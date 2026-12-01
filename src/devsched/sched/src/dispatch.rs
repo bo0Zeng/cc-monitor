@@ -3018,12 +3018,16 @@ mod tests {
         child: std::sync::Mutex<Vec<u64>>,
         /// 这几台远端连接不成（连接器报 `HostUnreachable`：推节点程序那一下 ssh 就不通）
         down: std::sync::Mutex<BTreeSet<String>>,
+        /// 置上 ⇒ 交出去的作业（不是环境作业）回的退出帧先压着、放下才交给调度（至多压 10 秒）：
+        /// 要看「跑着的号」的判据靠它让那一趟停在跑着，不靠赶上看一眼
+        hold_exit: std::sync::Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// 假连接器外面再套一层：`down` 里的台远端连接不成，别的照假连接器。
     struct DownOr<'a> {
         inner: &'a FakeConnector,
         down: &'a std::sync::Mutex<BTreeSet<String>>,
+        hold: &'a std::sync::Arc<std::sync::atomic::AtomicBool>,
         closed: &'a std::sync::Arc<std::sync::atomic::AtomicBool>,
         killed: &'a std::sync::atomic::AtomicBool,
     }
@@ -3033,16 +3037,33 @@ mod tests {
         inner: Box<dyn Conn>,
         closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
         killed: bool,
+        /// 见 `World::hold_exit`
+        hold: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        /// 这条连接上交出去的作业（带树的，不是环境作业）
+        jobs: BTreeSet<u64>,
     }
 
     impl Conn for Seen {
         fn send(&mut self, f: &Frame) -> io::Result<()> {
+            if let Frame::Job(j) = f {
+                if !j.tree.is_empty() {
+                    self.jobs.insert(j.job);
+                }
+            }
             self.inner.send(f)
         }
         fn recv_timeout(&mut self, d: Duration) -> Recv {
             let r = self.inner.recv_timeout(d);
             if matches!(r, Recv::Closed) {
                 self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            if matches!(&r, Recv::Frame(Frame::Exit(e)) if self.jobs.contains(&e.job)) {
+                let t0 = Instant::now();
+                while self.hold.load(std::sync::atomic::Ordering::SeqCst)
+                    && t0.elapsed() < Duration::from_secs(10)
+                {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
             }
             r
         }
@@ -3068,6 +3089,8 @@ mod tests {
                 inner,
                 closed: self.closed.clone(),
                 killed: self.killed.load(std::sync::atomic::Ordering::SeqCst),
+                hold: self.hold.clone(),
+                jobs: BTreeSet::new(),
             }))
         }
     }
@@ -3091,6 +3114,7 @@ mod tests {
                 written: std::sync::Mutex::new(Some(0)),
                 child: Default::default(),
                 down: Default::default(),
+                hold_exit: Default::default(),
             }
         }
         /// 在一个照这个世界搭的调度上做点什么（直接调它的方法）。
@@ -3103,6 +3127,7 @@ mod tests {
             let conn = DownOr {
                 inner: &self.conn,
                 down: &self.down,
+                hold: &self.hold_exit,
                 closed: &self.closed,
                 killed: &self.killed,
             };
@@ -3153,6 +3178,7 @@ mod tests {
             let conn = DownOr {
                 inner: &self.conn,
                 down: &self.down,
+                hold: &self.hold_exit,
                 closed: &self.closed,
                 killed: &self.killed,
             };
@@ -3323,6 +3349,23 @@ mod tests {
         assert_eq!(w.conn.job_hosts(), ["a", "b", "a"]);
         let v = w.job_vars(2);
         assert!(v.contains("GOOD_V") && !v.contains("BAD_V"), "{v:?}");
+    }
+
+    /// 环境作业跑得比调度端等它的心跳时限（`beat × 3 ＋ 1 秒`）还久：节点照答心跳，调度端等它跑完、照常派那台。
+    #[test]
+    fn an_env_job_slower_than_the_heartbeat_window_still_counts() {
+        let w = World::new("a 1 ssh:a\n", &[]);
+        w.sh_node("a", "ra");
+        let t = quick();
+        let slow = (t.beat * 3 + Duration::from_secs(1) + Duration::from_millis(500)).as_secs_f64();
+        let decl = format!("[slow]\nprobe = sleep {slow:.2}; echo slow\ncap slowcap = ^slow\n");
+        assert_eq!(
+            w.run(waits(w.decl_plan(&decl, &["slowcap"]), "60"), t),
+            0,
+            "{}",
+            w.err.text()
+        );
+        assert_eq!(w.conn.job_hosts(), ["a"], "{}", w.err.text());
     }
 
     /// 探针从那台根里的 `zqver` 读版本：`zq` 报值、`zq32` 门槛写在正则里。
@@ -3792,7 +3835,8 @@ mod tests {
             .unwrap();
         let mut p = w.plan(&["cargo", "test"]);
         p.needs.insert("gui".into());
-        assert_eq!(w.run(waits(p, "1"), quick()), 0, "{}", w.err.text());
+        // 判的是不等 fallback 那 15 分钟：排队上限只是不挂死的那一道，远小于 15 分钟就行，不判几秒内跑完
+        assert_eq!(w.run(waits(p, "60"), quick()), 0, "{}", w.err.text());
         assert_eq!(w.local.runs.lock().unwrap().len(), 1, "在本机跑了");
     }
 
@@ -4323,14 +4367,14 @@ mod tests {
         };
         // 高于放行：一趟都不派，号上写磁盘压力
         let w = World::new("a 1 ssh:a iopsi=15\n", &[("a", busy(54.0))]);
-        let (code, seen) = run_watching_waits(&w, waits(w.plan(&["cargo", "test"]), "1"));
-        assert_eq!(code, EXIT_TIMEOUT, "{}", w.err.text());
+        let says = |s: &[String]| {
+            s.iter()
+                .any(|x| x.contains("a：磁盘压力 54.0% 未放行（放行线 15%）"))
+        };
+        let (code, seen) = run_watching_waits(&w, w.plan(&["cargo", "test"]), says);
+        assert!(says(&seen), "号上写磁盘压力：{seen:?}");
+        assert_eq!(code, EXIT_CALLER_GONE, "{}", w.err.text());
         assert!(w.conn.job_hosts().is_empty());
-        assert!(
-            seen.iter()
-                .any(|x| x.contains("a：磁盘压力 54.0% 未放行（放行线 15%）")),
-            "号上写磁盘压力：{seen:?}"
-        );
         // 低于放行：派
         let w = World::new("a 1 ssh:a iopsi=15\n", &[("a", busy(3.0))]);
         assert_eq!(w.run(w.plan(&["cargo", "test"]), quick()), 0);
@@ -4531,6 +4575,8 @@ mod tests {
 
     /// 本机那一支判门槛到号记成派出去拿着收人锁：别的趟拿着它（正判这台）⇒ 这一趟不交出作业、号上写在等什么；
     /// 锁放了 ⇒ 下一圈交出、跑完。
+    /// 不按墙钟窗口判：拿锁的那条线程看到号上写着在等才放锁（且不早于起点后 `hold`），起点两头共用一个；
+    /// 机器忙时调度第一圈来得再晚也照样等到它、判的还是那两件事。
     #[test]
     fn local_admission_waits_for_the_host_admit_lock() {
         let w = World::new("l 2 local\n", &[]);
@@ -4539,19 +4585,22 @@ mod tests {
         let held = w.state().try_admit("l").unwrap().expect("测试先拿着收人锁");
         let hold = Duration::from_millis(400);
         let st = w.state();
+        let t0 = Instant::now();
         let waited = std::thread::spawn(move || {
-            let t0 = Instant::now();
+            // 等不到号上写在等什么的上限只为不挂死：比这一趟的排队上限（`World::run` 补的 5 秒）长，到了就照没写红
             let mut said = None;
-            while t0.elapsed() < hold {
-                if let Some(t) = st.tickets().into_iter().find(|t| t.wait.is_some()) {
-                    said = t.wait;
+            while said.is_none() && t0.elapsed() < Duration::from_secs(10) {
+                said = st.tickets().into_iter().find_map(|t| t.wait);
+                if said.is_none() {
+                    std::thread::sleep(Duration::from_millis(10));
                 }
-                std::thread::sleep(Duration::from_millis(10));
+            }
+            if let Some(rest) = hold.checked_sub(t0.elapsed()) {
+                std::thread::sleep(rest);
             }
             drop(held);
             said
         });
-        let t0 = Instant::now();
         assert_eq!(w.run(p, quick()), 0);
         let took = t0.elapsed();
         let said = waited.join().unwrap();
@@ -5295,11 +5344,18 @@ mod tests {
         let st = w.state();
         let seen = std::sync::Mutex::new(Vec::<String>::new());
         let done = std::sync::atomic::AtomicBool::new(false);
+        // 那一趟的退出帧压着，看到跑着的号写了时限才放（不靠赶上看一眼）
+        w.hold_exit.store(true, std::sync::atomic::Ordering::SeqCst);
         std::thread::scope(|s| {
             s.spawn(|| {
                 while !done.load(std::sync::atomic::Ordering::SeqCst) {
                     for t in st.running().into_iter().chain(st.tickets()) {
-                        seen.lock().unwrap().push(t.req_words());
+                        let r = t.req_words();
+                        if r.ends_with("· 时限 30 秒（申请）") {
+                            w.hold_exit
+                                .store(false, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        seen.lock().unwrap().push(r);
                     }
                     std::thread::sleep(Duration::from_millis(2));
                 }
@@ -6157,15 +6213,14 @@ mod tests {
             );
             *w.written.lock().unwrap() = written;
             w.state().cool("a", 600).unwrap();
-            let (code, seen) = run_watching_waits(&w, waits(w.plan(&["cargo", "test"]), "1"));
-            assert_eq!(code, EXIT_TIMEOUT);
+            let said =
+                |seen: &[String]| seen.iter().any(|s| s.contains("写盘") && s.contains(says));
+            let (code, seen) = run_watching_waits(&w, w.plan(&["cargo", "test"]), said);
+            assert!(said(&seen), "{seen:?}");
+            assert_eq!(code, EXIT_CALLER_GONE);
             assert!(
                 w.local.runs.lock().unwrap().is_empty(),
                 "远端全冷着也不在本机跑"
-            );
-            assert!(
-                seen.iter().any(|s| s.contains("写盘") && s.contains(says)),
-                "{seen:?}"
             );
         }
         // 没过预算 ⇒ 照常：远端冷着、本机接
@@ -6208,11 +6263,21 @@ mod tests {
         assert_eq!(w.local.runs.lock().unwrap()[1].1, 2);
     }
 
-    /// 排着跑一趟（`wait_s` 秒到点退）；跑的时候一直看号上的「在等什么」，返回（退出码, 见过的全部 wait）。
-    fn run_watching_waits(w: &World, plan: Plan) -> (i32, Vec<String>) {
+    /// 排着跑一趟、一直看号上的「在等什么」，看到 `enough` 认的那一句、再看一会儿（[`LINGER`]，只当下限：
+    /// 「这一趟只连那台一次」这类要几圈的判据多看几圈）就当调用方走了（`gone` ⇒ 撤回、退 [`EXIT_CALLER_GONE`]）；
+    /// 返回（退出码, 见过的全部 wait）。不靠墙钟上限：排队上限只当防挂死（60 秒），机器忙时调度一圈走得再慢，
+    /// 号上那一句一直写着、总看得到。自己到点退的那一圈号上写着的那一句也算（收尾行的「在等待：」照它写）。
+    fn run_watching_waits(
+        w: &World,
+        plan: Plan,
+        enough: impl Fn(&[String]) -> bool,
+    ) -> (i32, Vec<String>) {
+        const LINGER: Duration = Duration::from_millis(200);
+        let before = w.err.text().len();
         let mut seen = Vec::new();
+        let mut since: Option<Instant> = None;
         let code = std::thread::scope(|s| {
-            let h = s.spawn(|| w.run(plan, quick()));
+            let h = s.spawn(|| w.run(waits(plan, "60"), quick()));
             while !h.is_finished() {
                 for t in w.state().tickets() {
                     if let Some(x) = t.wait {
@@ -6221,10 +6286,23 @@ mod tests {
                         }
                     }
                 }
+                if enough(&seen) && since.get_or_insert_with(Instant::now).elapsed() >= LINGER {
+                    w.gone.store(1, std::sync::atomic::Ordering::SeqCst);
+                }
                 std::thread::sleep(Duration::from_millis(5));
             }
             h.join().unwrap()
         });
+        w.gone.store(0, std::sync::atomic::Ordering::SeqCst);
+        let said = w.err.text()[before..].to_string();
+        for x in said
+            .lines()
+            .filter_map(|l| l.split_once("；在等待：").map(|(_, x)| x.to_string()))
+        {
+            if !seen.contains(&x) {
+                seen.push(x);
+            }
+        }
         (code, seen)
     }
 
@@ -6245,20 +6323,20 @@ mod tests {
         let st = w.state();
         std::fs::create_dir_all(&st.dir).unwrap();
         std::fs::write(st.dir.join("caps"), "").unwrap();
-        let mut p = waits(w.plan(&["cargo", "test"]), "1");
+        let mut p = w.plan(&["cargo", "test"]);
         p.needs.insert("gui".into());
-        let (code, seen) = run_watching_waits(&w, p);
-        assert_eq!(code, EXIT_TIMEOUT, "{}", w.err.text());
+        let says = |s: &[String]| {
+            s.iter()
+                .any(|x| x.contains("a：本次作业已排除该机器：") && x.contains("无法记录对账结果"))
+        };
+        let (code, seen) = run_watching_waits(&w, p, says);
+        assert!(says(&seen), "号上的「在等什么」写出原因：{seen:?}");
+        assert_eq!(code, EXIT_CALLER_GONE, "{}", w.err.text());
         assert_eq!(opened(&w, "a"), 1, "这一趟只连那台一次：{}", w.err.text());
         assert!(
             w.err.text().contains("无法记录对账结果"),
             "途中照实说：{}",
             w.err.text()
-        );
-        assert!(
-            seen.iter()
-                .any(|x| x.contains("a：本次作业已排除该机器：") && x.contains("无法记录对账结果")),
-            "号上的「在等什么」写出原因：{seen:?}"
         );
         assert!(w.log().contains("无法记录对账结果"), "{}", w.log());
     }
@@ -6270,11 +6348,12 @@ mod tests {
         let st = w.state();
         std::fs::create_dir_all(&st.dir).unwrap();
         std::fs::write(st.dir.join("cool"), "").unwrap();
-        let (code, seen) = run_watching_waits(&w, waits(w.plan(&["cargo", "test"]), "1"));
-        assert_eq!(code, EXIT_TIMEOUT, "{}", w.err.text());
+        let says = |s: &[String]| s.iter().any(|x| x.contains("无法记录冷却"));
+        let (code, seen) = run_watching_waits(&w, w.plan(&["cargo", "test"]), says);
+        assert!(says(&seen), "{seen:?}");
+        assert_eq!(code, EXIT_CALLER_GONE, "{}", w.err.text());
         assert_eq!(opened(&w, "a"), 1, "这一趟只连那台一次：{}", w.err.text());
         assert!(w.err.text().contains("无法记录冷却"), "{}", w.err.text());
-        assert!(seen.iter().any(|x| x.contains("无法记录冷却")), "{seen:?}");
     }
 
     /// 同一项目两棵树声明不同、先后在同一台对过账 ⇒ 两份各自的记录都还作数（后对的不盖掉先对的）。
@@ -6410,8 +6489,9 @@ mod tests {
                 )
                 .unwrap();
             let p = w.decl_plan(&decl, &["xc"]);
+            // 判的是不等 fallback 那 15 分钟：排队上限只防挂死，不判几秒内跑完
             assert_eq!(
-                w.run(waits(p, "2"), quick()),
+                w.run(waits(p, "60"), quick()),
                 code,
                 "{probe}：{}",
                 w.err.text()

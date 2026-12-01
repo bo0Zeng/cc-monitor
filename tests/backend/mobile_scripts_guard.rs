@@ -219,7 +219,12 @@ mod tests {
                 "#!/bin/sh\ncase \"$*\" in *get-state*) exit 1 ;; *getprop*) grep -q '^emulator ' '{l}' && echo 1 ;; esac\nexit 0\n"
             ),
         );
-        test_home::write_exe(&bin.join("avdmanager"), "#!/bin/sh\nexit 0\n");
+        // 照真的 avdmanager 读完标准输入再退：台架 `echo no | avdmanager …` 在 pipefail 下，不读就退的那一形让 echo 吃 SIGPIPE、
+        // 整条管道算失败、`set -e` 悄悄退出（stderr 一个字没有）—— 谁先谁后看机器，换一台 runner 就稳定红。
+        test_home::write_exe(
+            &bin.join("avdmanager"),
+            "#!/bin/sh\ncat >/dev/null\nexit 0\n",
+        );
         for wrap in ["systemd-run", "setsid"] {
             test_home::write_exe(
                 &bin.join(wrap),

@@ -452,6 +452,15 @@ pub struct Lock {
     pub path: PathBuf,
 }
 
+/// 放下时先显式解锁再关：flock 跟着打开的文件描述走，本进程这一刻 fork 出、还没 exec 的子进程也攥着同一个描述，
+/// 光关自己这一份，锁要等那个子进程 exec 才放；解锁对整个描述生效，放下就是放了。
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // SAFETY: flock 只读写这个 fd 上的锁
+        unsafe { libc::flock(self._f.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
 fn try_flock(path: &Path) -> io::Result<Option<Lock>> {
     try_flock_as(path, libc::LOCK_EX)
 }
@@ -487,8 +496,14 @@ fn held(path: &Path) -> bool {
     let Ok(f) = OpenOptions::new().read(true).open(path) else {
         return false;
     };
-    // SAFETY: flock 只读写这个 fd 上的锁；拿到了随 f 关掉就放
-    unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) != 0 }
+    // SAFETY: flock 只读写这个 fd 上的锁；拿到了当场显式放（理由同 `Lock` 的 drop）
+    unsafe {
+        if libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) != 0 {
+            return true;
+        }
+        libc::flock(f.as_raw_fd(), libc::LOCK_UN);
+    }
+    false
 }
 
 pub fn pid_alive(pid: u32) -> bool {
@@ -1567,6 +1582,24 @@ mod tests {
 
     fn caps(xs: &[&str]) -> Option<BTreeSet<String>> {
         Some(xs.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// 放下就是放了：同一个打开的描述别处还有一份（本进程这一刻 fork 出、还没 exec 的子进程攥着的那一份，这里用 dup 代替）
+    /// 也不再攥着锁。
+    #[test]
+    fn a_dropped_lock_is_free_even_while_its_description_is_shared() {
+        let t = TempDir::new("lock-shared-desc");
+        let p = t.path().join("l");
+        let l = try_flock(&p).unwrap().expect("拿得到");
+        // SAFETY: dup 同一描述的一份 fd，判完关掉
+        let other = unsafe { libc::dup(l._f.as_raw_fd()) };
+        assert!(other >= 0);
+        drop(l);
+        let again = try_flock(&p).unwrap();
+        assert!(again.is_some(), "放下了，同一描述别处还开着也不再攥着锁");
+        drop(again);
+        // SAFETY: 关掉上面 dup 的那一份
+        unsafe { libc::close(other) };
     }
 
     /// 两棵树：前面那棵的号带着产物目录、那把锁被别人拿着（它这一圈派不出去）⇒ 不挡后面另一棵的本机号；锁放了 ⇒ 挡。

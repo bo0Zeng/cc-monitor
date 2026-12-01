@@ -84,17 +84,13 @@ fn lock_rels(key: &str) -> [String; 2] {
     }
 }
 
-/// 在号 `acct` 里拿住一份锁文件上的排他锁（判据扮那一家自己正在写）。
-fn hold_lock(t: &Tmp, acct: &str, rel: &str) -> (PathBuf, std::fs::File) {
-    let lock = t.0.join(format!(".cc-monitor/accounts/{acct}/{rel}"));
+/// 在号 `acct` 里由「别人」拿住一份锁文件上的排他锁（判据扮那一家自己正在写）：经 [`test_home::held_elsewhere`]，
+/// 不在本进程里开那份锁文件（本进程开着时旁边判据线程 fork 出的子进程也攥着它，放了锁还在）。
+fn hold_lock(t: &Tmp, acct: &str, rel: &str) -> (PathBuf, test_home::Held) {
+    let dir = t.0.join(format!(".cc-monitor/accounts/{acct}"));
+    let lock = dir.join(rel);
     std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
-    let held = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock)
-        .unwrap();
-    held.try_lock().expect("判据先拿到那把锁");
+    let held = test_home::held_elsewhere(&dir, rel);
     (lock, held)
 }
 
@@ -115,6 +111,17 @@ const SVC_TWO: &str =
 /// 没建任何 `mkdir` 锁；另一家的号不收。
 #[test]
 fn a_login_syncs_between_two_accounts_taking_both_declared_file_locks() {
+    let forks = test_home::forking(4);
+    for round in 0..ROUNDS {
+        one_round(round);
+    }
+    drop(forks);
+}
+
+/// 旁边不停 fork 时整段跑几遍（每遍一套新的临时家目录）：撞上一次当场红、不重试。
+const ROUNDS: usize = 60;
+
+fn one_round(round: usize) {
     let t = library("mcp-logins-fake");
     let a1 = format!("# a1 自己的注释\nmode = fast\n{SVC_ONE}\n{SVC_TWO}\n");
     let a2 = format!("# a2\n{SVC_TWO}\ncolor = red\n");
@@ -130,13 +137,23 @@ fn a_login_syncs_between_two_accounts_taking_both_declared_file_locks() {
         let (lock, held) = hold_lock(&t, "a2", rel);
         assert!(sync(&t).changed.is_empty(), "{rel} 有人持着还是写了");
         assert_eq!(t.read(&logins_rel("a2")), a2, "{rel} 有人持着，a2 变了");
-        drop(held);
+        test_home::let_go(held);
         locks.push(lock);
     }
 
-    // 都放了 ⇒ 补上，只多那一行。
+    // 都放了 ⇒ 补上，只多那一行。上一趟产品拿到 `EntryFile` 那把、`WholeFile` 那把拿不到又放掉：它开的那份可能还被旁边
+    // fork 出的子进程攥着（到 exec 才关）⇒ 两把各由别人等着拿一下再放，放了就是真放了。
+    for rel in [&entry_rel, &whole_rel] {
+        let (_, held) = hold_lock(&t, "a2", rel);
+        test_home::let_go(held);
+    }
     let got = sync(&t);
-    assert_eq!(got.changed, vec!["a2".to_string()], "{:?}", got.notes);
+    assert_eq!(
+        got.changed,
+        vec!["a2".to_string()],
+        "第 {round} 遍：{:?}",
+        got.notes
+    );
     assert_eq!(t.read(&logins_rel("a2")), format!("{a2}{SVC_ONE}\n"));
     assert_eq!(t.read(&logins_rel("a1")), a1, "登录的那个号一个字节不动");
     assert_eq!(t.read(&logins_rel("b1")), b1, "另一家的号收了这一家的");
@@ -158,5 +175,14 @@ fn a_login_syncs_between_two_accounts_taking_both_declared_file_locks() {
         !store.contains("fake-b1") && !store.contains("fake-r1"),
         "共享集合里有了令牌"
     );
+    for rel in [&entry_rel, &whole_rel] {
+        let (_, held) = hold_lock(&t, "a2", rel);
+        test_home::let_go(held);
+    }
     assert!(sync(&t).changed.is_empty(), "第二趟还有要写的");
+    assert_eq!(
+        t.read(&logins_rel("a2")),
+        format!("{a2}{SVC_ONE}\n"),
+        "第二趟动了 a2"
+    );
 }

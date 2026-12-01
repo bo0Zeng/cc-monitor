@@ -6,7 +6,7 @@ use crate::plan::{Plan, Vars};
 use crate::rewrite::Rewriter;
 use devsched_wire::conn::{Conn, MemConn, Recv};
 use devsched_wire::{Exit, Facts, Frame, Hello, Job, Out, StopReason, Stream};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -240,9 +240,15 @@ impl Node {
         let mut hangup = false;
         // 在收 feed 的那一个 fetch：帧本身 · 各份收到的字节 · 收完了几份 · 送的那头说的送不成
         let mut fed: Option<(devsched_wire::Fetch, Vec<Vec<u8>>, Option<String>)> = None;
+        // 环境作业 · 下档跑着时收到的别的帧：跑完了照收到的先后处理
+        let mut pending: VecDeque<Recv> = VecDeque::new();
         loop {
             // 跟真节点一样：过了心跳时限收不到东西就断
-            match c.recv_timeout(Duration::from_secs(self.heartbeat_timeout_s)) {
+            let next = match pending.pop_front() {
+                Some(r) => r,
+                None => c.recv_timeout(Duration::from_secs(self.heartbeat_timeout_s)),
+            };
+            match next {
                 // 环境作业（对账 · 补装 · 删）：照真节点在 `<根>/env` 里跑完的样子回，报这台的能力；不记进交到的作业，另记一份
                 Recv::Frame(Frame::Job(j)) if j.tree.is_empty() => {
                     env_log.lock().unwrap().push((host.clone(), (*j).clone()));
@@ -253,13 +259,22 @@ impl Node {
                             let mut path = j.path.join(":");
                             path.push(':');
                             path.push_str(&std::env::var("PATH").unwrap_or_default());
-                            let o = std::process::Command::new(&j.argv[0])
-                                .args(&j.argv[1..])
-                                .current_dir(&envd)
-                                .envs(&j.env)
-                                .env("PATH", path)
-                                .output()
-                                .unwrap();
+                            let o = answering_beats(
+                                &mut c,
+                                &facts,
+                                &beats,
+                                silent,
+                                &mut pending,
+                                || {
+                                    std::process::Command::new(&j.argv[0])
+                                        .args(&j.argv[1..])
+                                        .current_dir(&envd)
+                                        .envs(&j.env)
+                                        .env("PATH", path)
+                                        .output()
+                                        .unwrap()
+                                },
+                            );
                             let mut d = String::from_utf8_lossy(&o.stdout).to_string();
                             d.push_str(&String::from_utf8_lossy(&o.stderr));
                             (d, o.status.code())
@@ -374,11 +389,15 @@ impl Node {
                     }
                     let error = match (&self.fetch_fail, &self.sh_root) {
                         (Some(why), _) => Some(why.clone()),
-                        (_, Some(root)) => devsched_fetch::fetch_into(
-                            &f.archives,
-                            &root.join(devsched_wire::ENV_DIR).join(&f.dir),
-                        )
-                        .err(),
+                        (_, Some(root)) => {
+                            answering_beats(&mut c, &facts, &beats, silent, &mut pending, || {
+                                devsched_fetch::fetch_into(
+                                    &f.archives,
+                                    &root.join(devsched_wire::ENV_DIR).join(&f.dir),
+                                )
+                            })
+                            .err()
+                        }
                         (_, None) => Some("假节点没有根，下不了".into()),
                     };
                     let _ = c.send(&Frame::Fetched(devsched_wire::Fetched { id: f.id, error }));
@@ -402,23 +421,27 @@ impl Node {
                     let (f, parts, why) = fed.take().unwrap();
                     let mut next = parts.into_iter();
                     let error = match &self.sh_root {
-                        Some(root) => devsched_fetch::fetch_into_with(
-                            &f.archives,
-                            &root.join(devsched_wire::ENV_DIR).join(&f.dir),
-                            |_| {
-                                let b = next.next().unwrap_or_default();
-                                // 送的那头送不成：这一份照真节点读到那一句为止
-                                let tail: Box<dyn std::io::Read> = match &why {
-                                    Some(w) => Box::new(Failing(w.clone())),
-                                    None => Box::new(std::io::empty()),
-                                };
-                                Ok(Box::new(std::io::Read::chain(
-                                    std::io::Cursor::new(b),
-                                    tail,
-                                )))
-                            },
-                        )
-                        .err(),
+                        Some(root) => {
+                            answering_beats(&mut c, &facts, &beats, silent, &mut pending, || {
+                                devsched_fetch::fetch_into_with(
+                                    &f.archives,
+                                    &root.join(devsched_wire::ENV_DIR).join(&f.dir),
+                                    |_| {
+                                        let b = next.next().unwrap_or_default();
+                                        // 送的那头送不成：这一份照真节点读到那一句为止
+                                        let tail: Box<dyn std::io::Read> = match &why {
+                                            Some(w) => Box::new(Failing(w.clone())),
+                                            None => Box::new(std::io::empty()),
+                                        };
+                                        Ok(Box::new(std::io::Read::chain(
+                                            std::io::Cursor::new(b),
+                                            tail,
+                                        )))
+                                    },
+                                )
+                            })
+                            .err()
+                        }
                         None => Some("假节点没有根，下不了".into()),
                     };
                     let _ = c.send(&Frame::Fetched(devsched_wire::Fetched { id: f.id, error }));
@@ -459,6 +482,42 @@ impl Node {
             }
         }
     }
+}
+
+/// 假节点做一件要些时候的事（环境作业的 `sh` · 下档 · 解包）时照真节点的样子守着连接：真节点那些在别的进程 · 线程里跑，
+/// 连接上照常收帧、心跳照答（`serve.rs` 收 `Beat` 回事实帧），调度端等它时按 `beat × 3 ＋ 1 秒` 收不到帧判断了。
+/// 这里 `work` 在旁边一条线程上跑，服务线程收到心跳照答（`silent` 的不答，同主循环），别的帧排进 `pending`、做完照先后处理。
+fn answering_beats<R: Send>(
+    c: &mut MemConn,
+    facts: &Facts,
+    beats: &AtomicUsize,
+    silent: bool,
+    pending: &mut VecDeque<Recv>,
+    work: impl FnOnce() -> R + Send,
+) -> R {
+    std::thread::scope(|s| {
+        let h = s.spawn(work);
+        let mut closed = false;
+        while !h.is_finished() {
+            if closed {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            match c.recv_timeout(Duration::from_millis(5)) {
+                Recv::Frame(Frame::Beat) if !silent => {
+                    beats.fetch_add(1, Ordering::SeqCst);
+                    let _ = c.send(&Frame::Facts(Box::new(facts.clone())));
+                }
+                Recv::Frame(Frame::Beat) | Recv::Timeout => {}
+                Recv::Closed => {
+                    closed = true;
+                    pending.push_back(Recv::Closed);
+                }
+                r => pending.push_back(r),
+            }
+        }
+        h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))
+    })
 }
 
 /// 假连接器：每台一份假节点（一串的话一次连接用掉一个，最后一个一直用）；没写的台连接不成。

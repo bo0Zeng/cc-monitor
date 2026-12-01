@@ -64,6 +64,10 @@ DEV="eth0"
 SET_DELAY_MS=200
 SET_JITTER_MS=50
 SET_LOSS_PCT=20
+# 丢包那一维每趟发几个包。丢包率是二项分布：100 个包时标准差 4 个百分点，门槛（设的一半）离均值只有
+# 2.5 个标准差，一趟落到门槛下的机会 0.23% —— 规则一个包不漏也会隔三差五判红。1000 个包时标准差约 1.3，
+# 落到门槛下的机会约 4×10⁻¹⁸；间隔 10ms，一趟约 10 秒。
+SET_LOSS_PKTS=1000
 SET_RATE_MBIT=2
 SET_SSH_DELAY_MS=300
 PAYLOAD_MB=2
@@ -76,6 +80,8 @@ THEORY_BW_MS=$(( PAYLOAD_MB * 1048576 * 8 * 1000 / (SET_RATE_MBIT * 1000000) ))
 GATE_BW_MS=$(( THEORY_BW_MS / 2 ))
 GATE_SSH_MS=1000
 GATE_CUT_PCT=90
+# 丢包对账的余量：ARP 也过 A 的出向规则、也会被丢，netem 的 dropped 可以比 ping 少回的多出这几个。
+LOSS_RECON_SLACK=5
 
 # ── ssh 的超时参数**显式给**（`WF1D2` 的 acceptor 失效点：ssh 自己的退避会伪装成「网况变差」）
 SSH_OPTS="-i /root/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=no"
@@ -208,9 +214,24 @@ rtt_us() { # $1=包数
   docker exec "$CA" sh -c "ping -c $1 -q -i 0.2 -W 3 $BIP 2>/dev/null" \
     | awk -F'= ' '/min\/avg\/max/ {split($2,a,"/"); printf "%d", a[2]*1000}'
 }
-loss_pct() { # $1=包数 $2=间隔 $3=等待
+# ping 收尾行的两个整数「发了 N 个 · 回了 M 个」，印成「N M」；读不出印空。
+# 不抠「x% packet loss」：包数多时 ping 印的是带小数的百分数（19.6%），按整数抠会抠成小数点后那一位。
+ping_sent_recv() { # $1=包数 $2=间隔 $3=等待
   docker exec "$CA" sh -c "ping -c $1 -q -i $2 -W $3 $BIP 2>/dev/null" \
-    | sed -n 's/.*, \([0-9]*\)% packet loss.*/\1/p'
+    | sed -n 's/^\([0-9][0-9]*\) packets transmitted, \([0-9][0-9]*\) received.*/\1 \2/p'
+}
+# 「N M」⇒ 丢包百分点（整数，向下取整）；读不出、或一个都没发出去 ⇒ 印空（调用方兜底）。
+pct_of() { # $1="N M"
+  local n m
+  read -r n m <<<"$1"
+  [ -n "${n:-}" ] && [ -n "${m:-}" ] && [ "$n" -gt 0 ] || return 0
+  echo $(( (n - m) * 100 / n ))
+}
+loss_pct() { pct_of "$(ping_sent_recv "$@")"; }
+# netem 自己的计数：A 的 $1 口上那条 root qdisc 印的「Sent … N pkt (dropped D, …」，印成「N D」。
+qdisc_sent_dropped() { # $1=设备
+  docker exec "$CA" tc -s qdisc show dev "$1" 2>/dev/null \
+    | sed -n 's/.*Sent [0-9][0-9]* bytes \([0-9][0-9]*\) pkt (dropped \([0-9][0-9]*\),.*/\1 \2/p' | head -n 1
 }
 # 删掉 loss 规则之后，等 A 到 B 的一个 ping 通了（链路回来了）再量：量的是「回得来」，不是「回来得够快」。
 link_back() { wall_until 'docker exec "$CA" ping -c 1 -W 1 "$BIP" >/dev/null 2>&1' || true; }
@@ -239,13 +260,35 @@ judge "延迟（往返，微秒）" "${SET_DELAY_MS}ms±${SET_JITTER_MS}ms 单�
       "$D_BEFORE" "$D_AFTER" "$(( GATE_DELAY_MS * 1000 ))" "us"
 line
 
-echo "== 维二 · 丢包（netem loss ${SET_LOSS_PCT}%，100 个包）"
-L_BEFORE="$(loss_pct 100 0.02 1)"
+echo "== 维二 · 丢包（netem loss ${SET_LOSS_PCT}%，${SET_LOSS_PKTS} 个包）"
+L_BEFORE="$(loss_pct "$SET_LOSS_PKTS" 0.01 1)"
 tc_add "$DEV" netem loss "${SET_LOSS_PCT}%"
-L_AFTER="$(loss_pct 100 0.02 1)"
+L_SR="$(ping_sent_recv "$SET_LOSS_PKTS" 0.01 1)"
+L_Q="$(qdisc_sent_dropped "$DEV")"
 tc_del "$DEV"
+L_AFTER="$(pct_of "$L_SR")"
 : "${L_BEFORE:=0}" "${L_AFTER:=0}"
 judge "丢包（百分点）" "${SET_LOSS_PCT}% 单向出向" "$L_BEFORE" "$L_AFTER" "$GATE_LOSS_PCT" "%"
+# 对账：读数只说「少回了几个」，说不出是不是规则丢的。拿 netem 自己的计数跟 ping 的两个整数比 ——
+#   ① 规则见过 ping 发的每一个包（Sent ＋ dropped ≥ 发）：包绕开了规则、规则打在别的口上 ⇒ 这一条红；
+#   ② 少回的就是规则丢的（|dropped − 少回| ≤ 余量，余量给同样过这条规则的 ARP）：包过了规则却在别处
+#      丢了或坏了（规则另加 corrupt 时就是这样）⇒ 这一条红。晚回的包 ping 照样算收到（它等到最后一个回包），这一条不管它。
+#   两条都只在这里判，读数落在门槛下时也照样印出这几个数，「规则没吃到」与「抽样落到下尾」分得开。
+read -r L_N L_M <<<"$L_SR"
+read -r Q_SENT Q_DROP <<<"$L_Q"
+: "${L_N:=0}" "${L_M:=0}" "${Q_SENT:=0}" "${Q_DROP:=0}"
+L_LOST=$(( L_N - L_M ))
+L_GAP=$(( Q_DROP - L_LOST )); [ "$L_GAP" -lt 0 ] && L_GAP=$(( -L_GAP ))
+echo "  [丢包对账] ping 发 $L_N · 回 $L_M · 少回 $L_LOST ｜ netem 过手 $(( Q_SENT + Q_DROP ))（Sent $Q_SENT ＋ dropped $Q_DROP）· 余量 ≤$LOSS_RECON_SLACK"
+if [ "$L_N" -le 0 ]; then
+  bad "丢包对账：ping 一个包都没发出去（收尾行读不出），对不了账"
+elif [ $(( Q_SENT + Q_DROP )) -lt "$L_N" ]; then
+  bad "丢包对账：规则只见过 $(( Q_SENT + Q_DROP )) 个包，ping 发了 $L_N 个 —— 有包绕开了 $DEV 上的规则"
+elif [ "$L_GAP" -gt "$LOSS_RECON_SLACK" ]; then
+  bad "丢包对账：netem 丢了 $Q_DROP 个，ping 少回 $L_LOST 个，差 $L_GAP > 余量 $LOSS_RECON_SLACK —— 少回的不全是规则丢的（或规则丢的没算进去）"
+else
+  ok "丢包对账：规则见过 ping 的每一个包（$(( Q_SENT + Q_DROP )) ≥ $L_N），丢 $Q_DROP 个 · ping 少回 $L_LOST 个，差 $L_GAP ≤ $LOSS_RECON_SLACK"
+fi
 line
 
 echo "== 维三 · 带宽（tbf rate ${SET_RATE_MBIT}mbit，载荷 ${PAYLOAD_MB}MiB，理论 ${THEORY_BW_MS}ms）"
