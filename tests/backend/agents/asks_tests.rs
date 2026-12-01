@@ -56,7 +56,7 @@ fn each_choice_carries_its_look_row_and_picks() {
     use ChoiceRow::{Hold, Main};
     let plan = ask_in(AskKind::Plan);
     assert_eq!(
-        looks(&product_of("a", &plan, STOPS, false, None)),
+        looks(&product_of("a", &plan, STOPS, None, None)),
         [
             ("plan-auto", Main, M, false),
             ("plan-edits", Main, Plain, false),
@@ -67,7 +67,7 @@ fn each_choice_carries_its_look_row_and_picks() {
     );
     let a = ask_in(AskKind::Approve);
     assert_eq!(
-        looks(&product_of("a", &a, STOPS, false, None)),
+        looks(&product_of("a", &a, STOPS, None, None)),
         [
             ("allow", Main, M, false),
             ("deny", Hold, Plain, false),
@@ -81,7 +81,7 @@ fn each_choice_carries_its_look_row_and_picks() {
             "a",
             &one_question(false, None),
             STOPS,
-            false,
+            None,
             None
         )),
         [("answer", Main, M, true), ("dismiss", Main, Ghost, false),],
@@ -92,7 +92,7 @@ fn each_choice_carries_its_look_row_and_picks() {
             "a",
             &ask_in(AskKind::Answer),
             STOPS,
-            false,
+            None,
             None
         )),
         [("dismiss", Main, M, false)],
@@ -107,14 +107,14 @@ fn deny_stop_only_for_a_family_that_can_stop() {
     let fake = crate::agents::fake::ASK;
     assert!(!fake.stop_on_deny, "替身家声明停不下");
     assert_eq!(
-        ids(&product_of("a", &a, fake.stop_on_deny, false, None)),
+        ids(&product_of("a", &a, fake.stop_on_deny, None, None)),
         ["allow", "deny", "deny-note"],
         "停不下的那一家：成品里不带「拒绝并停下」"
     );
     let claude = crate::agents::ask_face("claude").expect("claude 有答题口");
     assert!(claude.stop_on_deny, "Claude 声明停得下");
     assert_eq!(
-        ids(&product_of("a", &a, claude.stop_on_deny, false, None)),
+        ids(&product_of("a", &a, claude.stop_on_deny, None, None)),
         ["allow", "deny", "deny-note", "deny-stop"],
         "Claude：照旧有「拒绝并停下」"
     );
@@ -129,7 +129,7 @@ fn every_ask_has_exactly_one_main_and_it_leads_the_main_row() {
         .collect();
     cases.push(one_question(true, Some("H")));
     for a in &cases {
-        let p = product_of("a", a, STOPS, false, None);
+        let p = product_of("a", a, STOPS, None, None);
         let mains: Vec<_> = p
             .choices
             .iter()
@@ -145,7 +145,7 @@ fn every_ask_has_exactly_one_main_and_it_leads_the_main_row() {
 #[test]
 fn a_question_head_is_written_here() {
     let head = |multi, header| {
-        product_of("a", &one_question(multi, header), STOPS, false, None).questions[0]
+        product_of("a", &one_question(multi, header), STOPS, None, None).questions[0]
             .head
             .clone()
     };
@@ -168,7 +168,7 @@ fn each_choice_carries_the_row_it_goes_in() {
     let mut a = ask_in(AskKind::Approve);
     a.suggestions = vec![allow_dirs(&["/r"])];
     assert_eq!(
-        rows(&product_of("a", &a, STOPS, false, None)),
+        rows(&product_of("a", &a, STOPS, None, None)),
         [
             ("allow", Main),
             ("always-0", Main),
@@ -177,14 +177,14 @@ fn each_choice_carries_the_row_it_goes_in() {
             ("deny-stop", Hold),
         ]
     );
-    let plan = product_of("a", &ask_in(AskKind::Plan), STOPS, false, None);
+    let plan = product_of("a", &ask_in(AskKind::Plan), STOPS, None, None);
     assert!(rows(&plan).iter().all(|(_, r)| *r == Main));
     assert_eq!(
         rows(&product_of(
             "a",
             &ask_in(AskKind::Answer),
             STOPS,
-            false,
+            None,
             None
         )),
         [("dismiss", Main)],
@@ -198,7 +198,7 @@ fn each_choice_carries_the_row_it_goes_in() {
         options: Vec::new(),
     }];
     assert_eq!(
-        rows(&product_of("a", &q, STOPS, false, None)),
+        rows(&product_of("a", &q, STOPS, None, None)),
         [("answer", Main), ("dismiss", Main)]
     );
 }
@@ -208,7 +208,7 @@ fn each_choice_carries_the_row_it_goes_in() {
 fn approve_puts_allow_first_then_the_suggestions_then_the_denials() {
     let mut a = ask_in(AskKind::Approve);
     a.suggestions = vec![allow_dirs(&["/a"]), allow_dirs(&["/b"])];
-    let p = product_of("ask-9", &a, STOPS, false, None);
+    let p = product_of("ask-9", &a, STOPS, None, None);
     assert_eq!(
         ids(&p),
         [
@@ -244,7 +244,7 @@ fn approve_puts_allow_first_then_the_suggestions_then_the_denials() {
 /// 批计划：四档，最后那档「留在计划里」可附一句话。
 #[test]
 fn plan_offers_the_three_modes_and_keep_planning() {
-    let p = product_of("a", &ask_in(AskKind::Plan), STOPS, false, None);
+    let p = product_of("a", &ask_in(AskKind::Plan), STOPS, None, None);
     assert_eq!(
         ids(&p),
         ["plan-auto", "plan-edits", "plan-manual", "plan-keep"]
@@ -256,7 +256,7 @@ fn plan_offers_the_three_modes_and_keep_planning() {
 /// 提问：有题才有「回答」；题目与选项编号 `q<i>` · `q<i>o<j>`，每题都许自由文本。
 #[test]
 fn a_question_numbers_its_questions_and_options() {
-    let p = product_of("a", &ask_in(AskKind::Answer), STOPS, false, None);
+    let p = product_of("a", &ask_in(AskKind::Answer), STOPS, None, None);
     assert_eq!(ids(&p), ["dismiss"], "没有题就没有「回答」");
 
     let mut a = ask_in(AskKind::Answer);
@@ -283,7 +283,7 @@ fn a_question_numbers_its_questions_and_options() {
             ],
         },
     ];
-    let p = product_of("a", &a, STOPS, false, None);
+    let p = product_of("a", &a, STOPS, None, None);
     assert_eq!(ids(&p), ["answer", "dismiss"]);
     let q = &p.questions[1];
     assert_eq!(
@@ -307,7 +307,7 @@ fn a_terminal_blocking_ask_offers_no_choices_and_a_run_carries_the_agent() {
         a.blocks_terminal = true;
         a.agent_id = Some("ag".into());
         a.agent_type = Some("general".into());
-        let p = product_of("a", &a, STOPS, false, None);
+        let p = product_of("a", &a, STOPS, None, None);
         assert!(p.choices.is_empty(), "{kind:?}：{:?}", ids(&p));
         let at = |ask| Asked { ask, since_ms: 0 }.manual().map(|w| w.0);
         assert_eq!(
@@ -317,7 +317,7 @@ fn a_terminal_blocking_ask_offers_no_choices_and_a_run_carries_the_agent() {
         );
         a.blocks_terminal = false;
         assert_eq!(
-            at(product_of("a", &a, STOPS, false, None)),
+            at(product_of("a", &a, STOPS, None, None)),
             None,
             "在这里答得了 ⇒ 不写"
         );
@@ -336,14 +336,13 @@ fn a_terminal_blocking_ask_offers_no_choices_and_a_run_carries_the_agent() {
 fn who_asks_names_the_agent_and_its_kind_with_what_is_known() {
     let mut a = ask_in(AskKind::Approve);
     assert_eq!(
-        product_of("a", &a, STOPS, false, Some("l")).run,
+        product_of("a", &a, STOPS, None, Some("l")).run,
         None,
         "主会话发的不带 run"
     );
     a.agent_id = Some("ag".into());
-    let text = |a: &AskIn, label: Option<&str>| {
-        product_of("a", a, STOPS, false, label).run.unwrap().text.0
-    };
+    let text =
+        |a: &AskIn, label: Option<&str>| product_of("a", a, STOPS, None, label).run.unwrap().text.0;
     let named = copy_text("speaker.agent.title", &[("label", "Audit")]);
     assert_eq!(text(&a, Some("Audit")), named);
     assert_eq!(text(&a, None), copy_text("beProfile.slot.agent", &[]));
@@ -537,7 +536,7 @@ fn a_terminal_ask_answered_on_screen_offers_allow_and_deny_only() {
         rule: SuggestRule::AcceptEdits,
         raw: Value::Null,
     }];
-    let p = product_of("a", &a, STOPS, true, None);
+    let p = product_of("a", &a, STOPS, Some(&screen(false)), None);
     assert_eq!(ids(&p), ["allow", "deny"]);
     assert_eq!(p.choices[0].look, ChoiceLook::Main);
     assert!(p.choices.iter().all(|c| c.note == NoteNeed::None));
@@ -549,5 +548,41 @@ fn a_terminal_ask_answered_on_screen_offers_allow_and_deny_only() {
         .manual(),
         None
     );
-    assert!(product_of("a", &a, STOPS, false, None).choices.is_empty());
+    assert!(product_of("a", &a, STOPS, None, None).choices.is_empty());
+}
+
+/// 读屏答的那一家按拒绝那一下这一轮也停（`deny_stops`，Codex 的框里拒绝只有 Esc）⇒ 只给「允许 · 拒绝并停下」，后者危险样式；
+/// 不给「拒绝」（说不出只拒这一条）。
+#[test]
+fn a_terminal_ask_whose_deny_also_stops_offers_allow_and_deny_stop() {
+    let mut a = ask_in(AskKind::Approve);
+    a.blocks_terminal = true;
+    let p = product_of("a", &a, false, Some(&screen(true)), None);
+    assert_eq!(ids(&p), ["allow", "deny-stop"]);
+    assert_eq!(p.choices[1].look, ChoiceLook::Danger);
+    assert_eq!(p.choices[1].text.0, copy_text("beAsk.choice.denyStop", &[]));
+}
+
+/// 一份认框（判据只看 `deny_stops` 那一格怎么用）。
+fn screen(deny_stops: bool) -> crate::agents::OnScreen {
+    crate::agents::OnScreen {
+        covers: |_| true,
+        read: |_, _| None,
+        queued: |_| None,
+        keys: crate::agents::BoxKeys {
+            confirm: crate::agents::Keystroke::Key("enter"),
+            cancel: crate::agents::Keystroke::Key("esc"),
+            up: crate::agents::Keystroke::Key("up"),
+            down: crate::agents::Keystroke::Key("down"),
+        },
+        deny_stops,
+        unhooked: None,
+    }
+}
+
+/// Codex 的框都经 hook 交来，没有要从记录补的那一种：认框那一格 `unhooked` 是空的。
+#[test]
+fn codex_has_nothing_to_lift_from_the_record() {
+    let face = crate::agents::ask_face(crate::agents::codex::AGENT_KIND).expect("登着答题口");
+    assert!(face.on_screen.expect("登着认框").unhooked.is_none());
 }

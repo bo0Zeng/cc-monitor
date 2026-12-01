@@ -19,8 +19,23 @@ devsched-node.workspace = true
 devsched-sched.workspace = true
 devsched-wire.workspace = true
 devsched-policy.workspace = true
+life-core.workspace = true
+libc.workspace = true
+devsched-fetch = { workspace = true, features = ["fixtures"] }
 
 # 测试住仓根 tests/ 的同形位置（仓里的守卫只剥 #[cfg(test)] mod，src/ 下整份测试会被当生产段扫）
 [[test]]
 name = "pipe"
 path = "../../../tests/devsched/e2e/pipe.rs"
+
+[[test]]
+name = "environ"
+path = "../../../tests/devsched/e2e/environ.rs"
+
+[[test]]
+name = "request"
+path = "../../../tests/devsched/e2e/request.rs"
+
+[[test]]
+name = "idle"
+path = "../../../tests/devsched/e2e/idle.rs"

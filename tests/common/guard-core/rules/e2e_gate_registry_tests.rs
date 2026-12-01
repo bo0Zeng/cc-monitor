@@ -887,7 +887,11 @@ fn the_backend_wrapper_fixture_refuses_to_run_outside_a_rig() {
     // ①b 台架目录里缺 `tmux-sock`（台架那份私有 tmux socket 名）⇒ 没有隔离可给后端，同样拒。
     let rig = d.join("rig");
     std::fs::create_dir_all(&rig).expect("建台架目录");
-    std::fs::copy(&wrapper, rig.join("backend-wrapper.sh")).expect("拷夹具");
+    std::fs::write(
+        rig.join("backend-wrapper.sh"),
+        std::fs::read(&wrapper).expect("读夹具"),
+    )
+    .expect("拷夹具");
     std::fs::write(rig.join("backend-path"), stub.to_string_lossy().as_bytes())
         .expect("写 backend-path");
     let out = run(&rig.join("backend-wrapper.sh"));
@@ -1212,14 +1216,11 @@ fn every_tmux_call_names_its_server_and_drops_the_inherited_tmux() {
         "check_call([\"tmux\"",
     ];
     let root = guard_core::addr::repo_root();
-    let listing = std::process::Command::new("git")
-        .args(["ls-files", "-z", "--", "src", "tests"])
-        .current_dir(&root)
-        .output()
-        .expect("跑不动 git ls-files");
-    let tmux_files: Vec<String> = String::from_utf8_lossy(&listing.stdout)
-        .split('\0')
-        .filter(|r| !r.is_empty())
+    // 跟踪着的读树况（`guard_core::tracked_files`），不问 git
+    let tmux_files: Vec<String> = guard_core::tracked_files(&root)
+        .iter()
+        .map(String::as_str)
+        .filter(|r| r.starts_with("src/") || r.starts_with("tests/"))
         .filter(|r| !has(r, "/node_modules/") && !has(r, "__fixtures__"))
         .filter(|r| {
             let ext = r.rsplit('.').next().unwrap_or("");

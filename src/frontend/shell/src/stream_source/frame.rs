@@ -19,6 +19,8 @@ pub struct JsonlLine {
     /// 这一行是补历史（旁路快照补过来的、宣告那一刻已经在盘上的那几行，[`super::snapshot::catch_up_at`]），
     /// 不是刚写进来的。实时那两条流（远端 · 本机）恒 `false`。
     pub catch_up: bool,
+    /// 插件给这一行附的格（后端 `record_cells`，原样转交：读记录那几条行上的 · 实时行帧上的 `Line.cells`）；没附 ⇒ 空。
+    pub cells: Vec<cmd_wire::sessions::record::cells::RecordCell>,
 }
 
 /// 那台后端发来的一帧，按 `cmd-wire` 的类型解（记录那一格原文收下、不建树）。

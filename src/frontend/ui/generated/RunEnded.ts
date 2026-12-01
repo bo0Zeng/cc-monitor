@@ -3,10 +3,10 @@ import type { RunState } from "./RunState";
 import type { Words } from "./Words";
 
 /**
- * 被挤出运行表的一个已收场子运行（[`Frame::SessionRuns`] 的 `ended` 一项）：是哪个 · 派出它的那次工具调用 · 终态。
+ * 被移出运行表的一个已结束子 agent 运行（[`Frame::SessionRuns`] 的 `ended` 一项）：标识 · 启动它的工具调用 · 最终状态。
  */
 export type RunEnded = { run: string, tool: string, state: RunState, 
 /**
- * 终态写好的字（同 [`RunInfo::status_text`]）。
+ * 最终状态的已生成文本（同 [`RunInfo::status_text`]）。
  */
 status_text: Words, };

@@ -2,7 +2,7 @@ use super::*;
 
 // 「快照那一行计不计号」那一条随函数删了：后端只交可计行，口径只住后端 `observe::lines::counts`。
 
-/// 队列语义：sid 幂等、priority 优先出队、close 后清空账再 None。
+/// 队列语义：sid 幂等、priority 优先出队、撤销作废在途那一趟、close 后排队项作废、pop 回 None。
 #[tokio::test]
 async fn snapshot_queue_priority_idempotent_and_close() {
     fn item(sid: &str, path: &str) -> SnapshotItem {
@@ -23,18 +23,30 @@ async fn snapshot_queue_priority_idempotent_and_close() {
     // priority 不在队 → FIFO
     let got = q.pop(Some("nope".into())).await.unwrap();
     assert_eq!(got.sid, "s1");
-    // Batch8 审计 D-B1：cancel 摘排队项 + 标记取消 + seen 可重入队
+    // Batch8 审计 D-B1：cancel 摘排队项、作废在途那一趟的代号；可重入队
+    let s3 = q.pop(None).await.unwrap();
+    assert!(!q.is_cancelled(&s3), "没撤销的在途那一趟不算作废");
     q.cancel("s3");
-    assert!(q.is_cancelled("s3"), "cancel 后 inflight 检查命中");
-    q.push(item("s3", "/p3-again")); // removed→re-added：解除取消、重新入队
-    assert!(!q.is_cancelled("s3"), "重新宣告解除取消标记");
-    let got = q.pop(None).await.unwrap();
-    assert_eq!(got.path, "/p3-again");
+    assert!(q.is_cancelled(&s3), "cancel 后 inflight 检查命中");
+    q.push(item("s3", "/p3-again")); // removed→re-added：发新代号、重新入队
+    assert!(q.is_cancelled(&s3), "重新宣告之后旧那一趟仍作废");
+    let again = q.pop(None).await.unwrap();
+    assert_eq!(again.path, "/p3-again");
+    assert!(!q.is_cancelled(&again), "重新宣告的那一趟不作废");
     // Batch8 审计 D-B1：close 立即作废排队项（不清账）
     q.push(item("s4", "/p4"));
     q.close();
     assert!(q.pop(None).await.is_none(), "close 后排队项作废");
-    assert!(q.is_cancelled("s4"), "close 后 inflight 检查也命中（作废）");
+    assert!(
+        q.is_cancelled(&again),
+        "close 后 inflight 检查也命中（作废）"
+    );
+}
+
+/// 经队列排上一趟（发代号）再出队：在途那一趟只从这里来。
+async fn trip_of(q: &SnapshotQueue, item: SnapshotItem) -> SnapshotTrip {
+    q.push(item);
+    q.pop(None).await.expect("刚排上的那一趟")
 }
 
 /// close 唤醒等待中的 pop（分发器不悬挂）。
@@ -183,21 +195,25 @@ async fn one_snapshot(
     let (client, mut peer) = local_peer();
     let q = SnapshotQueue::new();
     let replay = Arc::new(EventReplay::new());
-    let item = SnapshotItem {
-        sid: sid.to_string(),
-        path: "/p/s.jsonl".to_string(),
-        expected_lines: None,
-    };
+    let trip = trip_of(
+        &q,
+        SnapshotItem {
+            sid: sid.to_string(),
+            path: "/p/s.jsonl".to_string(),
+            expected_lines: None,
+        },
+    )
+    .await;
     let host = origin.to_string();
     let run = tokio::spawn(async move {
-        fetch_snapshot(&q, &item, &host, &replay)
+        fetch_snapshot(&q, &trip, &host, &replay)
             .await
             .map(|o| match o {
                 FetchOutcome::Done(n) => n,
                 FetchOutcome::Cancelled => u64::MAX,
             })
     });
-    let first = next_ask(&mut peer, std::time::Duration::from_secs(5))
+    let first = next_ask(&mut peer, guard_core::wall::CEILING)
         .await
         .expect("一问都没发");
     assert_eq!(
@@ -237,7 +253,7 @@ async fn a_cold_snapshot_asks_once() {
 #[tokio::test]
 async fn a_resumed_snapshot_hands_back_what_it_holds_and_asks_once() {
     let origin = crate::origin::Origin::named("frame3-resume");
-    let held = cmd_wire::session::Held {
+    let held = cmd_wire::sessions::session::Held {
         path: "/p/s.jsonl".into(),
         next: 7,
         next_byte: 100,
@@ -259,4 +275,254 @@ async fn a_resumed_snapshot_hands_back_what_it_holds_and_asks_once() {
         Some((9, 120))
     );
     crate::snapshot_resume::forget(&origin, "s-resume");
+}
+
+/// 一个在看的会话的快照排队项。
+fn watched_item(sid: &str, expected_lines: Option<u64>) -> SnapshotItem {
+    SnapshotItem {
+        sid: sid.to_string(),
+        path: format!("/p/{sid}.jsonl"),
+        expected_lines,
+    }
+}
+
+/// 照 `reply` 答对端收到的那一问。
+fn answer(
+    client: &crate::inbound_client::InboundClient,
+    ask: &serde_json::Value,
+    reply: serde_json::Value,
+) {
+    client.route_reply(
+        ask["id"].as_str().expect("id"),
+        true,
+        None,
+        None,
+        None,
+        Some(reply),
+    );
+}
+
+/// ★ 同时在途的快照恰为 2：宣告五个在看的会话，后端一个都不答 ⇒ 只到两问、第三问不来；之后每答掉一趟补上一趟，任何时刻都不过 2。
+#[tokio::test]
+async fn at_most_two_snapshots_are_in_flight_and_two_do_run_together() {
+    let _g = crate::inbound_client::local_origin_test_lock();
+    let (client, mut peer) = local_peer();
+    let host = "snap-peak";
+    let q = SnapshotQueue::new();
+    let replay = Arc::new(EventReplay::new());
+    let sids = ["k1", "k2", "k3", "k4", "k5"];
+    replay.set_main_watch(sids.iter().map(|s| (host.to_string(), s.to_string())));
+    for s in sids {
+        q.push(watched_item(s, None));
+    }
+    let dispatcher = tokio::spawn(snapshot_dispatcher(
+        q.clone(),
+        replay.clone(),
+        host.to_string(),
+    ));
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        open.push(
+            next_ask(&mut peer, guard_core::wall::CEILING)
+                .await
+                .expect("两个会话都排着，却不到两趟同时在途"),
+        );
+    }
+    assert!(
+        next_ask(&mut peer, std::time::Duration::from_millis(300))
+            .await
+            .is_none(),
+        "两趟在途、一个都没答，又起了第三趟"
+    );
+    let mut done = 0;
+    while let Some(a) = (!open.is_empty()).then(|| open.remove(0)) {
+        answer(&client, &a, tail_reply("tail", 0));
+        done += 1;
+        while let Some(n) = next_ask(&mut peer, std::time::Duration::from_millis(300)).await {
+            open.push(n);
+            assert!(open.len() <= 2, "同时在途过了 2：{}", open.len());
+        }
+    }
+    assert_eq!(done, sids.len(), "排着的会话没都拉到");
+    q.close();
+    dispatcher.await.expect("分发器崩了");
+    crate::inbound_client::unregister(&client);
+    let origin = crate::origin::Origin::named(host);
+    for s in sids {
+        crate::snapshot_resume::forget(&origin, s);
+    }
+}
+
+/// ★ 后端那一份比预读完成那一帧说的行数（`session_primed.lines`）少 ⇒ 隔一下恰好重拉一次；再不上才告诉界面那一句（`HistoryUnfetched`），且只说一次。
+#[tokio::test]
+async fn a_short_snapshot_is_refetched_exactly_once_then_told() {
+    let _g = crate::inbound_client::local_origin_test_lock();
+    let (client, mut peer) = local_peer();
+    let host = "snap-short";
+    let q = SnapshotQueue::new();
+    let replay = Arc::new(EventReplay::new());
+    // 预读那一帧说 10 行，后端两次都只给到 2 行。
+    let trip = trip_of(&q, watched_item("short-1", Some(10))).await;
+    let mut asks = 0;
+    let told = crate::ui_error::tests::during_async(async {
+        let run = snapshot_one(&q, &trip, host, &replay);
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                () = &mut run => break,
+                ask = next_ask(&mut peer, guard_core::wall::CEILING) => {
+                    let ask = ask.expect("快照那一趟停住了：既没再问、也没收尾");
+                    assert_eq!(ask["cmd"], "history-tail");
+                    asks += 1;
+                    answer(&client, &ask, tail_reply("tail", 0));
+                }
+            }
+        }
+    })
+    .await;
+    crate::inbound_client::unregister(&client);
+    assert_eq!(asks, 2, "行数核不上：应恰好重拉一次（一共两问）");
+    let said: Vec<&str> = told.iter().filter_map(|e| e["said"].as_str()).collect();
+    assert_eq!(
+        said,
+        vec![copy_core::copy_text("rsSshSource.snapshot.failed", &[("sid", "short-1")]).as_str()],
+        "两次都核不上：应告诉界面那一句、只一次"
+    );
+    assert_eq!(
+        crate::snapshot_resume::cursor_of(&crate::origin::Origin::named(host), "short-1"),
+        None,
+        "核不上的那一份不许立续点"
+    );
+}
+
+/// ★ 撤销之后在途那一趟回来的结果不交管线：那一问问出去之后会话离开（`cancel`）或连接断了（`close`），回话到了也算取消，
+/// 行不进留存、不立续点；会话离开之后同一会话又被宣告（新的一趟排上了），旧那一趟回来的照样作废。
+/// 正控：不撤销的同一趟，行进了留存、续点立了（量得到才说明前几样不是空判）。
+#[tokio::test]
+async fn a_cancelled_snapshot_hands_nothing_to_the_pipeline() {
+    for (trigger, sid) in [
+        ("不撤销", "kept-0"),
+        ("会话离开", "gone-1"),
+        ("连接断了", "gone-2"),
+        ("离开后又宣告", "back-3"),
+    ] {
+        let _g = crate::inbound_client::local_origin_test_lock();
+        let (client, mut peer) = local_peer();
+        let host = "snap-cancel";
+        let origin = crate::origin::Origin::named(host);
+        let q = SnapshotQueue::new();
+        let replay = Arc::new(EventReplay::new());
+        let trip = trip_of(&q, watched_item(sid, None)).await;
+        let run = {
+            let (q, replay) = (q.clone(), replay.clone());
+            tokio::spawn(async move {
+                match fetch_snapshot(&q, &trip, host, &replay).await {
+                    Ok(FetchOutcome::Done(n)) => Ok(Some(n)),
+                    Ok(FetchOutcome::Cancelled) => Ok(None),
+                    Err(e) => Err(e),
+                }
+            })
+        };
+        let ask = next_ask(&mut peer, guard_core::wall::CEILING)
+            .await
+            .expect("一问都没发");
+        match trigger {
+            "会话离开" => q.cancel(sid),
+            "连接断了" => q.close(),
+            "离开后又宣告" => {
+                q.cancel(sid);
+                q.push(watched_item(sid, None));
+            }
+            _ => {}
+        }
+        // 两行都进界面（带成品）：交了管线就进留存。
+        let mut reply = tail_reply("tail", 0);
+        for row in reply["rows"].as_array_mut().expect("rows") {
+            row["record"] = serde_json::json!({"t": "r"});
+            row["cwd"] = serde_json::json!("/w");
+        }
+        answer(&client, &ask, reply);
+        let out = run.await.expect("快照那一趟崩了");
+        crate::inbound_client::unregister(&client);
+        let landed = (
+            out,
+            replay.kept(&origin).contains(sid),
+            crate::snapshot_resume::cursor_of(&origin, sid).is_some(),
+        );
+        crate::snapshot_resume::forget(&origin, sid);
+        if trigger == "不撤销" {
+            assert_eq!(
+                landed,
+                (Ok(Some(2)), true, true),
+                "正控：不撤销的那一趟没落进留存 / 没立续点"
+            );
+        } else {
+            assert_eq!(
+                landed,
+                (Ok(None), false, false),
+                "{trigger}之后那一趟（结果 · 进了留存 · 立了续点）"
+            );
+        }
+    }
+}
+
+/// ★ 作废了的那一趟连「文件变了」那一格也不交：会话先落过一趟快照（留存里有它），再排一趟、问出去之后会话离开、又被宣告，
+/// 旧那一趟的回话说「被改写了」（`rewritten`）⇒ 不交那一格（交了界面就丢掉这个会话的留存、整份重来）、行不交、续点不立。
+#[tokio::test]
+async fn a_cancelled_snapshot_tells_no_file_change() {
+    let _g = crate::inbound_client::local_origin_test_lock();
+    let (client, mut peer) = local_peer();
+    let host = "snap-cancel-notice";
+    let sid = "notice-1";
+    let origin = crate::origin::Origin::named(host);
+    let q = SnapshotQueue::new();
+    let replay = Arc::new(EventReplay::new());
+    // 带成品的两行：交了管线就进留存。
+    let landing = |how: &str| {
+        let mut reply = tail_reply(how, 0);
+        for row in reply["rows"].as_array_mut().expect("rows") {
+            row["record"] = serde_json::json!({"t": "r"});
+            row["cwd"] = serde_json::json!("/w");
+        }
+        reply
+    };
+    let fetch = |trip: SnapshotTrip| {
+        let (q, replay) = (q.clone(), replay.clone());
+        tokio::spawn(async move {
+            match fetch_snapshot(&q, &trip, host, &replay).await {
+                Ok(FetchOutcome::Done(n)) => Ok(Some(n)),
+                Ok(FetchOutcome::Cancelled) => Ok(None),
+                Err(e) => Err(e),
+            }
+        })
+    };
+    let first = fetch(trip_of(&q, watched_item(sid, None)).await);
+    let ask = next_ask(&mut peer, guard_core::wall::CEILING)
+        .await
+        .expect("头一趟一问都没发");
+    answer(&client, &ask, landing("tail"));
+    assert_eq!(first.await.expect("头一趟崩了"), Ok(Some(2)));
+    assert!(replay.kept(&origin).contains(sid), "量具：头一趟该落进留存");
+    crate::snapshot_resume::forget(&origin, sid);
+    q.cancel(sid);
+    let old = fetch(trip_of(&q, watched_item(sid, None)).await);
+    let ask = next_ask(&mut peer, guard_core::wall::CEILING)
+        .await
+        .expect("第二趟一问都没发");
+    q.cancel(sid);
+    q.push(watched_item(sid, None));
+    answer(&client, &ask, landing("rewritten"));
+    let out = old.await.expect("旧那一趟崩了");
+    crate::inbound_client::unregister(&client);
+    let landed = (
+        out,
+        replay.kept(&origin).contains(sid),
+        crate::snapshot_resume::cursor_of(&origin, sid).is_some(),
+    );
+    crate::snapshot_resume::forget(&origin, sid);
+    assert_eq!(
+        landed,
+        (Ok(None), true, false),
+        "作废了的那一趟（结果 · 留存还在 · 立了续点）：交了「被改写了」那一格，留存就被丢了"
+    );
 }

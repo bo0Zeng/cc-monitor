@@ -28,7 +28,7 @@
 //!
 //! 文件窗口存一份装不进一条请求行的文本（入方向一行 1 MiB，`stream/inbound/mod.rs::MAX_LINE_BYTES`）时，
 //! 切成几块逐块送进暂存区（`<key>.<seq>.chunk`，`O_EXCL` 新建：一块只写一次），再由 `files-commit-text` 按块号读回、
-//! 拼起来、核总长，交给写面那一份覆盖写（`write::overwrite_text`）—— 同一份文件 1 MiB 上下存出同一种结果
+//! 拼起来、核总长，交给写面那一份覆盖写（`write::overwrite_text_expecting`）—— 同一份文件 1 MiB 上下存出同一种结果
 //! （同目录暂存旁名 ＋ 换名上位：权限位沿用、链接解到底、不跨盘；怎么换住 `common::staging::land`）。
 //! 一块一份文件、不往一份上续写：`Face` 没有续写那几种开法（新建只有 `O_EXCL` 一种）。
 //! 块数没有单独的上限：每块至少 1 字节 ⇒ 块数 ≤ 总长 ≤ `files::READ_TEXT_MAX_BYTES`。
@@ -52,7 +52,7 @@ use copy_core::{copy_text, io_reason, Discard, Why};
 use std::path::{Path, PathBuf};
 
 /// 暂存区相对 `$HOME` 的那一段（`common::staging::DIR`；值只住契约 crate `relay_route_core::STAGING_DIR_REL`，monitor 的数据位置页按它列出）；
-/// 往里写的一侧（`ssh-dial/sftp.rs::STAGING_ROOT` · `control/transfer.rs`）在上层，读的是契约里同一个常量。
+/// 往里写的一侧（`ssh-dial/sftp.rs::STAGING_ROOT` · `control/files/transfer.rs`）在上层，读的是契约里同一个常量。
 pub const STAGING_DIR: &str = crate::common::staging::DIR;
 
 // 暂存件的键长与后缀住 `common/staging.rs`：造键的一侧（两台之间复制的 SFTP 腿，原生那一块）与提交的一侧（这里）各引各的。
@@ -91,13 +91,21 @@ pub fn is_key(key: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// 暂存键形状不对（契约错）⇒ 拒（**不**猜、不清洗），诊断进原话。
+fn checked_key(key: &str) -> Result<(), WriteRefusal> {
+    if is_key(key) {
+        return Ok(());
+    }
+    Err(WriteRefusal::Refused(
+        crate::common::contract::malformed_said(&format!(
+            "staging key must be {KEY_LEN} lowercase hex chars (got {key:?})"
+        )),
+    ))
+}
+
 /// 暂存件的绝对路径。`key` 不合法 ⇒ 拒（**不**猜、不清洗）。
 pub fn staged_path(home: &Path, key: &str) -> Result<PathBuf, WriteRefusal> {
-    if !is_key(key) {
-        return Err(WriteRefusal::Refused(crate::common::contract::malformed(
-            &format!("staging key must be {KEY_LEN} lowercase hex chars (got {key:?})"),
-        )));
-    }
+    checked_key(key)?;
     Ok(home.join(STAGING_DIR).join(format!("{key}{PART_SUFFIX}")))
 }
 
@@ -116,6 +124,25 @@ pub fn commit_upload(
     overwrite: bool,
     expect_sha256: &str,
 ) -> Result<(PathBuf, u64), WriteRefusal> {
+    commit_upload_with(face, home, key, root, rel, overwrite, expect_sha256, None)
+}
+
+/// [`commit_upload`]，`known` ＝ 这份暂存件在这台上刚拼出来时同一趟算的整份摘要（分块那一形，`upload_chunks::assemble_part` 交的）：
+/// 给了就照它比、不再把暂存件读一遍；没给（SFTP 腿写进来的 · 上一趟已拼好的）⇒ 读一遍算。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "就是 `commit_upload` 那几格加一份已知摘要；收成结构只是换个地方摊开"
+)]
+pub fn commit_upload_with(
+    face: &Face,
+    home: &Path,
+    key: &str,
+    root: &Path,
+    rel: impl AsRef<Path>,
+    overwrite: bool,
+    expect_sha256: &str,
+    known: Option<&str>,
+) -> Result<(PathBuf, u64), WriteRefusal> {
     let staged = staged_path(home, key)?;
     // 不跟链接地看暂存件一眼：它必须是一份普通文件（一条链接当「源」＝ 挪走链接指向之外的东西，不许）。
     let meta = Ro::symlink_metadata(&staged).map_err(|e| {
@@ -131,26 +158,29 @@ pub fn commit_upload(
         )
     })?;
     if !meta.file_type().is_file() {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesCommit.upload.stagedNotRegular",
             &[("path", &staged.display().to_string())],
         )));
     }
     let staging = home.join(STAGING_DIR);
     let staged_at = walk_in_root(Last::Link, &staging, format!("{key}{PART_SUFFIX}"))
-        .map_err(WriteRefusal::Refused)?;
-    let got = crate::files::file_sha256(&staged).map_err(|e| {
-        WriteRefusal::io(
-            copy_text(
-                "beFilesCommit.upload.stagedUnreadable",
-                &[
-                    ("path", &staged.display().to_string()),
-                    ("why", &io_reason(e.kind())),
-                ],
-            ),
-            &e,
-        )
-    })?;
+        .map_err(WriteRefusal::refused)?;
+    let got = match known {
+        Some(d) => d.to_string(),
+        None => crate::files::file_sha256(&staged).map_err(|e| {
+            WriteRefusal::io(
+                copy_text(
+                    "beFilesCommit.upload.stagedUnreadable",
+                    &[
+                        ("path", &staged.display().to_string()),
+                        ("why", &io_reason(e.kind())),
+                    ],
+                ),
+                &e,
+            )
+        })?,
+    };
     if got != expect_sha256 {
         let removed = face.delete_file(&staged_at).is_ok();
         return Err(WriteRefusal::Stale(copy_text(
@@ -184,7 +214,7 @@ pub fn commit_upload(
 fn ensure_staging(face: &Face, home: &Path) -> Result<PathBuf, WriteRefusal> {
     crate::common::staging::ensure(face, home).map_err(|s| match s.raw {
         Some(raw) => WriteRefusal::IoSaid { said: s.said, raw },
-        None => WriteRefusal::Refused(s.said),
+        None => WriteRefusal::Refused(s),
     })
 }
 
@@ -199,13 +229,9 @@ pub fn stage_chunk(
     bytes: &[u8],
 ) -> Result<u64, WriteRefusal> {
     use std::io::Write as _;
-    if !is_key(key) {
-        return Err(WriteRefusal::Refused(crate::common::contract::malformed(
-            &format!("staging key must be {KEY_LEN} lowercase hex chars (got {key:?})"),
-        )));
-    }
+    checked_key(key)?;
     let dir = ensure_staging(face, home)?;
-    let at = walk_in_root(Last::Link, &dir, chunk_name(key, seq)).map_err(WriteRefusal::Refused)?;
+    let at = walk_in_root(Last::Link, &dir, chunk_name(key, seq)).map_err(WriteRefusal::refused)?;
     let mut f = face.create_new(&at).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -240,11 +266,7 @@ pub fn stage_chunk(
 /// 按块号读回 `0..chunks`，拼起来。总长必须**恰好**等于 `bytes`，多出第 `chunks` 块也拒。
 /// **纯读**（不跟链接地看每一块一眼：它必须是一份普通文件）。
 fn gather_chunks(home: &Path, key: &str, chunks: u64, bytes: u64) -> Result<Vec<u8>, WriteRefusal> {
-    if !is_key(key) {
-        return Err(WriteRefusal::Refused(crate::common::contract::malformed(
-            &format!("staging key must be {KEY_LEN} lowercase hex chars (got {key:?})"),
-        )));
-    }
+    checked_key(key)?;
     let dir = home.join(STAGING_DIR);
     let want = usize::try_from(bytes).unwrap_or(usize::MAX);
     let mut out: Vec<u8> = Vec::with_capacity(want.min(crate::files::READ_TEXT_MAX_BYTES.as_len()));
@@ -265,7 +287,7 @@ fn gather_chunks(home: &Path, key: &str, chunks: u64, bytes: u64) -> Result<Vec<
             )
         })?;
         if !meta.file_type().is_file() {
-            return Err(WriteRefusal::Refused(copy_text(
+            return Err(WriteRefusal::refused(copy_text(
                 "beFilesCommit.chunk.notRegular",
                 &[
                     ("seq", &seq.to_string()),
@@ -440,7 +462,7 @@ crate::files::write::acts! {
 /// 上传提交没成：落点有同名、要问（那一句 ＋ 同名清单，码 `exists`）· 别的（码 ＋ 那一句）。
 #[derive(Debug)]
 pub enum CommitRefused {
-    Clash(String, cmd_wire::batch::Conflicts),
+    Clash(String, cmd_wire::files::batch::Conflicts),
     Fail(Said),
 }
 
@@ -480,17 +502,17 @@ pub fn commit_upload_at(
     req: wire::FilesCommitUploadReq,
     tz: &crate::common::time::Tz,
 ) -> Result<wire::FilesPathBytesReply, CommitRefused> {
-    use cmd_wire::batch::OnExists;
+    use cmd_wire::files::batch::OnExists;
     let root = root_of(&req.root, "root")?;
     // `rel` 也收 `{"b16": …}`：本机落点是非 UTF-8 名（有损名下载在 Linux 上按原始字节落名）时经这条提交。
     let mut rel = root_of(&req.rel, "rel")?;
     super::write::names_ok(req.single.unwrap_or(false), &rel)?;
     let on = req.on_exists.unwrap_or_default();
     if on == OnExists::Skip {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed("`on_exists: skip` has nothing to commit"),
+        return Err(crate::common::contract::malformed_said(
+            "`on_exists: skip` has nothing to commit",
         )
+        .coded("bad_args")
         .into());
     }
     let clash = |rel: &Path| {
@@ -524,18 +546,18 @@ pub fn commit_upload_at(
         }
     }
     // 块形（SFTP 起始目录不是后端 home ⇒ 窗口改走后端链路分块写）：先拼成暂存件，下面照旧同一条提交。
+    // 这一趟拼出来的 ⇒ 拼时同一趟算的摘要，提交照它比、不再读一遍暂存件。
+    let mut known = None;
     if let Some(chunks) = req.chunks {
         let bytes = req.bytes.ok_or_else(|| {
-            Said::new(
-                "bad_args",
-                crate::common::contract::malformed("`chunks` given without `bytes`"),
-            )
+            crate::common::contract::malformed_said("`chunks` given without `bytes`")
+                .coded("bad_args")
         })?;
-        super::upload_chunks::assemble_part(face, home, &req.key, chunks, bytes)
+        known = super::upload_chunks::assemble_part(face, home, &req.key, chunks, bytes)
             .map_err(refused)?;
     }
     let overwrite = on == OnExists::Overwrite;
-    let (landed, bytes) = commit_upload(
+    let (landed, bytes) = commit_upload_with(
         face,
         home,
         &req.key,
@@ -543,6 +565,7 @@ pub fn commit_upload_at(
         &rel,
         overwrite,
         &req.expect.sha256.0,
+        known.as_deref(),
     )
     .map_err(|e| {
         // 探的时候不在、提交那一下在了 ⇒ 照同名回（暂存件留着，改个答再交）。
@@ -578,8 +601,8 @@ fn asked(
         .map_or_else(Default::default, |n| wire_of(Path::new(n)));
     CommitRefused::Clash(
         copy_text("beFiles.batch.clash", &[("n", "1")]),
-        cmd_wire::batch::Conflicts {
-            conflicts: vec![cmd_wire::batch::Conflict {
+        cmd_wire::files::batch::Conflicts {
+            conflicts: vec![cmd_wire::files::batch::Conflict {
                 key: key_of(0),
                 name,
                 kind: wire::FileKind::File,
@@ -609,13 +632,13 @@ pub fn stage_chunk_at(
     home: &Path,
     req: wire::FilesStageChunkReq,
 ) -> Result<wire::FilesStageChunkReply, Said> {
-    if req.content.bytes().is_empty() {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed("empty chunk (each chunk is at least 1 byte)"),
-        ));
+    if req.content.is_empty() {
+        return Err(crate::common::contract::malformed_said(
+            "empty chunk (each chunk is at least 1 byte)",
+        )
+        .coded("bad_args"));
     }
-    let n = stage_chunk(face, home, &req.key, req.seq, req.content.bytes()).map_err(refused)?;
+    let n = stage_chunk(face, home, &req.key, req.seq, &req.content).map_err(refused)?;
     Ok(wire::FilesStageChunkReply { bytes: n })
 }
 
@@ -646,12 +669,10 @@ pub fn commit_text_at(
         ));
     }
     if chunks == 0 || chunks > bytes {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!(
-                "`chunks` is {chunks} and `bytes` is {bytes}; chunks must be within 1..=bytes"
-            )),
-        ));
+        return Err(crate::common::contract::malformed_said(&format!(
+            "`chunks` is {chunks} and `bytes` is {bytes}; chunks must be within 1..=bytes"
+        ))
+        .coded("bad_args"));
     }
     let (landed, n, sha) = commit_text(
         face,

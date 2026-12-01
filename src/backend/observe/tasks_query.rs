@@ -80,10 +80,10 @@ const NO_TASKS: &str = ".no-task-dir";
 /// 它要被拼进 `<tasks>/<sid>/`，分隔符 · `.` · `..` 都会让那一拼走出任务根。
 fn check_sid(sid: &str) -> Result<(), Said> {
     if !shell_quote_core::session_id_ok(sid) {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!("`sid` is not a session id: {sid:?}")),
-        ));
+        return Err(crate::common::contract::malformed_said(&format!(
+            "`sid` is not a session id: {sid:?}"
+        ))
+        .coded("bad_args"));
     }
     Ok(())
 }
@@ -154,7 +154,7 @@ pub(crate) fn session_task_lines(home: &AgentHome, sid: &str) -> Result<Vec<Stri
 }
 
 /// `tasks-list` 回包 `tasks[]` 里的一格（线上形住 cmd-wire；字段怎么读住那一家的适配层，注册表 `LocalFace.tasks`）。
-pub(crate) use cmd_wire::tasks::{Task, TaskStatus, TasksList};
+pub(crate) use cmd_wire::sessions::record::tasks::{Task, TaskStatus, TasksList};
 
 /// 一个任务对象 → **成品**（`tasks-list` 的 `tasks` 里的一格）：那一家读成码（`TasksFace::task`），状态字在这里照码写（[`status_text`]）；
 /// 那一家没有任务列表 · 解不成任务 ⇒ `None`。

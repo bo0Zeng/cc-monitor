@@ -12,7 +12,7 @@
 //! | [`left_and_right_walk_the_images_of_that_folder_and_stop_at_the_ends`] | 同目录只翻图（文本跳过）、到头不绕回；标签名跟着换 | 期望手写 |
 //! | [`the_page_draws_the_picture_and_shares_one_decode_with_the_preview`] | 预览先摆出这张图，再开查看页：线上从头读只一趟、两处同一张贴图；头条 · 状态栏的字真画出来 | 实得是合成后端那本账；字从这一帧读回 |
 //! | [`zoom_keys_the_wheel_and_dragging_move_the_picture`] | + ⇒ 放大一步；0 ⇒ 回适应窗口；滚轮 ⇒ 缩放；原尺寸下拖动 ⇒ 平移 | 读 `Viewer` 的看法与偏移 |
-//! | [`over_the_cap_says_why_and_reads_nothing`] | 列表那一行超上限 ⇒ 那一句 ＋「下载」画出来，线上零条 `files-read-chunk` | 线上那本账 |
+//! | [`over_the_cap_says_why_and_reads_nothing`] | 列表那一行超上限 ⇒ 那一句 ＋「下载」画出来，线上零条 `files-pull` | 线上那本账 |
 
 use super::*;
 use crate::copy::testing::{rects_of, text_in_frame, PaintedText};
@@ -192,7 +192,8 @@ async fn rig(tag: &str) -> (Wired, FileWindow, std::path::PathBuf) {
         &[
             "files-ls",
             "files-read-text",
-            "files-read-chunk",
+            "files-pull",
+            "files-pull-part",
             "files-stat",
         ],
         Declared::default(),
@@ -233,7 +234,14 @@ fn chunk_reads(wired: &Wired, from_zero: bool) -> usize {
         .lock()
         .unwrap()
         .iter()
-        .filter(|r| r["cmd"] == "files-read-chunk" && (!from_zero || r["args"]["offset"] == 0))
+        .filter(|r| {
+            r["cmd"]
+                == if from_zero {
+                    "files-pull"
+                } else {
+                    "files-pull-part"
+                }
+        })
         .count()
 }
 
@@ -581,6 +589,6 @@ async fn over_the_cap_says_why_and_reads_nothing() {
         rects_of(&painted, &crate::download::DOWNLOAD_LABEL).len() >= 2,
         "画面上没给「下载」（头条一颗 ＋ 画面一颗）"
     );
-    assert_eq!(chunk_reads(&wired, false), 0, "说了不读却读了");
+    assert_eq!(chunk_reads(&wired, true), 0, "说了不读却读了");
     crate::find::testing::synth_fs::remove_all(dir);
 }

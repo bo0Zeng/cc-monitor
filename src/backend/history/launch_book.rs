@@ -1,10 +1,10 @@
 //! **启动台账**（`launch-accounts.json`）的形状与读：`sid → 号` ＋ 起会话时给了 `--tab` 的那几条 `sid → 标签页` ＋ 经别名起的那几条 `sid → 别名`
 //! ＋ 起在宿主里的那几条 `sid → 宿主`。
 //! 历史清单并进每行的「上次用哪个号」· 隐藏的判定（起会话时那一格）· 起会话跟随上次的号 · 恢复照起时那一种都读它。
-//! 只有观测侧看见会话那一刻写它（认便条、锁里原子写：`control::launch_account::adopt`）。
+//! 只有观测侧看见会话那一刻写它（认便条、锁里原子写：`control::sessions::launch::launch_account::adopt`）。
 
 use crate::wire::typed::codes;
-use cmd_wire::session::LaunchTab;
+use cmd_wire::sessions::session::LaunchTab;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -40,7 +40,7 @@ pub fn read_book(home: &Path) -> Result<Book, crate::common::said::Said> {
     }
 }
 
-/// 整份写回（`dir` 是数据目录那一根，`held` 是它的锁；顶层带声明的版本）。写者只有 `control::launch_account::adopt`。
+/// 整份写回（`dir` 是数据目录那一根，`held` 是它的锁；顶层带声明的版本）。写者只有 `control::sessions::launch::launch_account::adopt`。
 pub fn write_book(
     own: &crate::platform::fs::Own,
     dir: &crate::platform::fs::OwnPath,
@@ -74,7 +74,7 @@ pub(crate) fn last_accounts_at(home: Option<&Path>) -> Result<LastAccounts, Last
     let book = match home {
         Some(h) => read_book(h).map_err(|e| {
             crate::wire::typed::of_fail(
-                crate::wire::spec::fail("unreadable", e),
+                crate::common::said::Said::new("unreadable", e),
                 LastAccountsErr::Unreadable,
             )
         })?,

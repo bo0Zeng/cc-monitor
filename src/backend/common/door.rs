@@ -4,8 +4,8 @@
 //! 写的规则（CAS · 相同不写 · 备份 · 暂存旁名换名上位 · 回读比对 · 回滚）只有 `files::write::put_text` 那一份。
 
 use crate::common::said::Said;
-use cmd_wire::batch::{BatchReply, ItemState, OnExists};
 use cmd_wire::files as wire;
+use cmd_wire::files::batch::{BatchReply, ItemState, OnExists};
 use copy_core::copy_text;
 
 /// 一次 `Door::peek` 读回来的。
@@ -59,9 +59,10 @@ pub trait Door {
     fn chmod(&self, req: wire::FilesChmodReq) -> Result<BatchReply, Said>;
 }
 
-/// 门那一侧的失败 → [`Said`]：门这一侧总带码；契约诊断那一截不带，原话也不带（原话在命令自己的应答里才进复制详情）。
-pub fn said_of(code: &str, said: &str) -> Said {
-    Said::new(code, crate::common::contract::parts(said, None).0)
+/// 门那一侧的失败 → [`Said`]：整份交（那一句 · 原话 · 写好的详情照带）；门这一侧总带码（缺 ⇒ 兜底码）。
+pub fn said_of(f: Said) -> Said {
+    let code = cmd_wire::failed::Failed::code_or_fallback(f.code.clone());
+    f.coded(&code)
 }
 
 fn refused(f: Said) -> Refused {
@@ -81,23 +82,22 @@ fn wp(s: &str) -> wire::WirePath {
     wire::WirePath::from(s)
 }
 
-/// 这台的家目录，写成字（门这一族的根都收字）。说不出 ⇒ 拒；🔴 家名不是 UTF-8 ⇒ 照实拒（`beAssets.door.homeNotUtf8`），
-/// 不按替换符拼出一个不存在的家 —— 经门拿家目录的读者都只在这里判这一回。
-pub fn home(d: &dyn Door) -> Result<String, String> {
-    let v = d.home(wire::HomeReq {}).map_err(|e| refused(e).said())?;
+/// 这台的家目录，写成字（门这一族的根都收字）。门拒了 ⇒ 门那一侧的那一份整份交回（码 · 原话照带）；说不出 ⇒ 拒；
+/// 🔴 家名不是 UTF-8 ⇒ 照实拒（`beAssets.door.homeNotUtf8`），不按替换符拼出一个不存在的家 —— 经门拿家目录的读者都只在这里判这一回。
+pub fn home(d: &dyn Door) -> Result<String, Said> {
+    let v = d.home(wire::HomeReq {})?;
     if v.path.bytes().is_empty() {
-        return Err(copy_text("beAssets.door.homeUnknown", &[]));
+        return Err(Said::from(copy_text("beAssets.door.homeUnknown", &[])));
     }
-    String::from_utf8(v.path.0).map_err(|_| copy_text("beAssets.door.homeNotUtf8", &[]))
+    String::from_utf8(v.path.0).map_err(|_| Said::from(copy_text("beAssets.door.homeNotUtf8", &[])))
 }
 
-pub fn peek(d: &dyn Door, root: &str, rel: &str) -> Result<Peeked, String> {
-    let v = d
-        .peek(wire::FilesPeekReq {
-            root: wp(root),
-            rel: wp(rel),
-        })
-        .map_err(|e| refused(e).said())?;
+/// 读一份（`None` = 确定不存在）。门拒了 ⇒ 门那一侧的那一份整份交回（码 · 原话照带）。
+pub fn peek(d: &dyn Door, root: &str, rel: &str) -> Result<Peeked, Said> {
+    let v = d.peek(wire::FilesPeekReq {
+        root: wp(root),
+        rel: wp(rel),
+    })?;
     Ok(Peeked {
         path: text_of(&v.path),
         text: v.text,
@@ -290,7 +290,8 @@ pub enum Edited {
 }
 
 /// 读 → 算 → 交。`plan` 拿到读到的全文（`None` = 不存在），回 `Some(新全文)` 或 `None`（没事可做）；
-/// `stale` ⇒ 重读重算，最多 [`EDIT_ATTEMPTS`] 趟。
+/// `stale` ⇒ 重读重算，最多 [`EDIT_ATTEMPTS`] 趟。没成 ⇒ 一份 [`Said`]：读那一步 · 写那一下被拒 ⇒ 门那一侧的失败整份交出（码 · 原话照带）；
+/// 要补目录的那一种读不成、再问父目录（[`stat_kind`]）也没成 ⇒ 只有那一句；`plan` 拒 ⇒ 只有那一句；试满 ⇒ 那一句只说结局与次数，最后一次被拒那一句进原话。
 pub fn edit(
     d: &dyn Door,
     root: &str,
@@ -298,7 +299,7 @@ pub fn edit(
     backup: bool,
     parents: bool,
     mut plan: impl FnMut(Option<&str>) -> Result<Option<String>, String>,
-) -> Result<Edited, String> {
+) -> Result<Edited, Said> {
     let mut last = String::new();
     for _ in 0..EDIT_ATTEMPTS {
         let got = match peek(d, root, rel) {
@@ -322,17 +323,14 @@ pub fn edit(
             Ok(landed) if landed.changed => return Ok(Edited::Written(landed)),
             Ok(_) => return Ok(Edited::Unchanged),
             Err(Refused::Stale(s)) => last = s,
-            Err(e) => return Err(e.said()),
+            Err(Refused::Peer(f)) => return Err(f),
         }
     }
-    // 最后一次被拒的原话跟着走（进复制详情，不进句子）。
-    Err(crate::common::contract::joined(
-        copy_text(
-            "beAssets.door.editGaveUp",
-            &[("attempts", &EDIT_ATTEMPTS.to_string())],
-        ),
-        Some(last),
+    Err(Said::from(copy_text(
+        "beAssets.door.editGaveUp",
+        &[("attempts", &EDIT_ATTEMPTS.to_string())],
     ))
+    .and_raw(Some(&last)))
 }
 
 /// `root/rel` 的父目录是不是确定不在（`files-stat` 答「读不到」）。

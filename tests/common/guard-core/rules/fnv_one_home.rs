@@ -47,17 +47,43 @@ fn hits(code: &str) -> Vec<u64> {
     out
 }
 
+/// 开发调度那一份：独立工作区、按设计不链产品包（引不到 `cmd-wire::fnv`），它自己的那一份只许住这里。
+const DEVSCHED_HOME: &str = "src/devsched/wire/src/shape.rs";
+
+/// 人群里摘掉的只有两个家；开发调度别的文件照扫（它里面再长一份就红）。
+fn scanned(rel: &str) -> bool {
+    rel != HOME && rel != DEVSCHED_HOME
+}
+
+#[test]
+fn only_the_two_homes_leave_the_population() {
+    assert!(!scanned(HOME) && !scanned(DEVSCHED_HOME));
+    for rel in [
+        "src/devsched/sched/src/dispatch.rs",
+        "src/devsched/wire/src/lib.rs",
+        "src/backend/lib.rs",
+    ] {
+        assert!(
+            scanned(rel),
+            "`{rel}` 被摘出了人群 —— 它里面再写一份 FNV 看不见"
+        );
+    }
+}
+
 #[test]
 fn fnv_lives_only_in_cmd_wire() {
     rule(|repo| {
         let home: BTreeSet<u64> = hits(repo.file(HOME).prod()).into_iter().collect();
         equal("FNV 那一份住处里的常数", home, CONSTANTS);
+        // 开发调度那一份真在那儿（摘掉的那一份没了 ⇒ 摘法过期，跟着改）。
+        assert!(
+            !hits(repo.file(DEVSCHED_HOME).prod()).is_empty(),
+            "`{DEVSCHED_HOME}` 里没有 FNV 了 —— 从人群里摘它的那一句跟着删"
+        );
         let found: Vec<String> = repo
             .under(&["src"], &["rs", "ts", "kt", "kts"])
             .into_iter()
-            .filter(|f| f.rel != HOME)
-            // 开发调度：独立工作区、按设计不链产品包（引不到 cmd-wire::fnv）；它里面只住 wire 一份，由它自己守。
-            .filter(|f| !f.rel.starts_with("src/devsched/"))
+            .filter(|f| scanned(&f.rel))
             .filter_map(|f| {
                 let code = if f.rel.ends_with(".rs") {
                     f.prod()

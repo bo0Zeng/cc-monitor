@@ -23,7 +23,7 @@ pub fn free_text_ok(s: &str) -> bool {
 }
 
 /// 〔`INVARIANTS §47` ②〕**交给 agent 的参数 · 登记备注**这一种自由文本可以跨行：
-/// 多行初始任务是真实能力（`ccm … "$(cat 任务.md)"`；后端 `control/launch.rs::check_typed_payload` 为它放行 `\n`）。
+/// 多行初始任务是真实能力（`ccm … "$(cat 任务.md)"`；后端 `control/sessions/launch/mod.rs::check_typed_payload` 为它放行 `\n`）。
 /// LF 在单引号里 quote 挡得住 —— 键进交互 shell 是续行、值原样，`sh -c` 里本来就原样；拒它就是「拒过头」。
 /// 只拒 NUL（截断参数）与 CR（键进终端就是回车键，值里变成 LF，原样不了）。
 pub const ARG_TEXT_REFUSED: [char; 2] = ['\0', '\r'];

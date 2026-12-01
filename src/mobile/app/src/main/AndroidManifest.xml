@@ -38,7 +38,7 @@
                 android:resource="@xml/attach_paths" />
         </provider>
 
-        <!-- SSH 保活前台服务（dataSync 型；会话数归零自停） -->
+        <!-- SSH 保活前台服务（dataSync 型；没活了自停：没有在等它回来的连接 · 没有在飞轮次 · 核心里没有在传的） -->
         <service
             android:name=".service.SshKeepAliveService"
             android:foregroundServiceType="dataSync"

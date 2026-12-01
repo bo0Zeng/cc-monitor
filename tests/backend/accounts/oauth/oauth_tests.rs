@@ -107,7 +107,7 @@ fn serve_tokens(
 
 fn endpoint_at(addr: SocketAddr) -> TokenEndpoint {
     TokenEndpoint {
-        base: crate::relay::base_of(&format!("http://127.0.0.1:{}", addr.port())).expect("base"),
+        base: backend_relay::base_of(&format!("http://127.0.0.1:{}", addr.port())).expect("base"),
         rest: "/v1/oauth/token".into(),
         deadline: std::time::Duration::from_secs(5),
     }
@@ -155,6 +155,16 @@ fn an_expiring_token_is_refreshed_and_the_whole_file_is_written_back_atomically(
     let acct = d.join("acct");
     // 还剩 1 分钟（< 5 分钟余量）⇒ 要续。
     write_creds(&acct, "acc-old", "ref-old", NOW_MS + 60_000);
+    // agent 的凭据文件已在：明确建成一个不是 0600 的模式，写回之后照原样（自家文件才收权限）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            acct.join(FACE.creds_file),
+            std::fs::Permissions::from_mode(0o640),
+        )
+        .expect("夹具");
+    }
     let (addr, posted) = spawn_token_endpoint(NEW_TOKENS, 200, None);
     let got = access_token(
         &own(),
@@ -204,7 +214,7 @@ fn an_expiring_token_is_refreshed_and_the_whole_file_is_written_back_atomically(
             .expect("meta")
             .permissions()
             .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(mode & 0o777, 0o640, "agent 的凭据文件写回后权限该照原样");
     }
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -358,7 +368,10 @@ fn a_write_lock_that_never_lets_go_is_reported_as_a_failed_write_back() {
         "期限过了也没报写回失败"
     );
     let said = said.unwrap_or_default();
-    assert!(said.contains('q') && said.contains("重新登录"), "{said}");
+    assert!(
+        said.contains('q') && said.contains(&copy_text("acct.tag.login", &[])),
+        "{said}"
+    );
     assert_eq!(on_disk(&acct), before, "写锁一直在，还是写了");
     assert!(wl.is_dir(), "别人的写锁不许动");
     let _ = std::fs::remove_dir_all(&d);
@@ -390,6 +403,96 @@ fn a_refused_refresh_says_log_in_again_and_leaves_the_file_as_it_was() {
     assert!(!said.contains("400"), "{said}");
     assert_eq!(s.raw.as_deref(), Some("HTTP 400"));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ★ 只有 401，或 400 带 `invalid_grant`，才算端点拒了（要重新登录）；别的 400（请求不对这一类）是这一趟没续成，
+/// 续不上的记录照一时没续上记，不记成要重新登录。
+#[test]
+fn only_401_or_invalid_grant_is_refused_other_400s_retry_later() {
+    for (body, status, refused) in [
+        (r#"{"error":"invalid_grant"}"#, 400, true),
+        (r#"{"error":"invalid_request"}"#, 400, false),
+        ("{}", 400, false),
+        (r#"{"error":"invalid_token"}"#, 401, true),
+    ] {
+        let d = temp_dir("refused-400");
+        let acct = d.join("acct");
+        write_creds(&acct, "acc-old", "ref-old", NOW_MS - 1);
+        let (addr, _) = spawn_token_endpoint(body, status, None);
+        let r = access_token(
+            &own(),
+            &acct,
+            &FACE,
+            Some(&endpoint_at(addr)),
+            NOW_MS,
+            "q",
+            ANYTIME,
+        )
+        .map(|s| expose(&s));
+        let noted = missed::missed(&acct, &FACE, NOW_MS / 1000);
+        if refused {
+            assert_eq!(r, Err(Unusable::Refused(status)), "{status} {body}");
+            assert_eq!(noted, Some(missed::Unrenewed::Manual), "{status} {body}");
+        } else {
+            assert!(
+                matches!(r, Err(Unusable::NotRenewed(_))),
+                "{status} {body}：{r:?}"
+            );
+            assert!(
+                matches!(noted, Some(missed::Unrenewed::RetryAt(_))),
+                "{status} {body}：{noted:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// ★ 带令牌的那几样 `{:?}` 一下不露令牌：只印键名与条数（日志里没有令牌形状）。
+#[test]
+fn token_bearing_values_debug_print_only_names_and_counts() {
+    use crate::manage::mcp_logins::{LoginPlan, LoginWrite, SeenLogins};
+    let secret = "sk-ant-oat01-made-up-debug-token-0000";
+    let entry = serde_json::json!({ "accessToken": secret, "refreshToken": secret });
+    let entries: Map<String, Value> = [("srv|abc".to_string(), entry.clone())]
+        .into_iter()
+        .collect();
+    let texts = [
+        format!(
+            "{:?}",
+            store::LoginsText {
+                text: entry.to_string(),
+                entries: entries.clone(),
+            }
+        ),
+        format!(
+            "{:?}",
+            SeenLogins {
+                dir: "/d/a".into(),
+                now: Some(entries.clone()),
+            }
+        ),
+        format!(
+            "{:?}",
+            LoginPlan {
+                writes: vec![LoginWrite {
+                    dir: "/d/a".into(),
+                    key: "srv|abc".into(),
+                    to: Some(entry.clone()),
+                    if_rev: Some(secret.into()),
+                }],
+                base: [(
+                    "/d/a".to_string(),
+                    [("srv|abc".to_string(), secret.to_string())].into(),
+                )]
+                .into(),
+            }
+        ),
+    ];
+    for t in &texts {
+        assert!(!t.contains(secret), "{t}");
+        assert_eq!(token_shapes(t), Vec::<String>::new(), "{t}");
+        assert!(t.contains("srv|abc"), "键名不见了：{t}");
+    }
 }
 
 #[test]
@@ -454,47 +557,12 @@ fn logged<T>(f: impl FnOnce() -> T) -> (T, String) {
     (out.expect("f 跑过了"), lines.join("\n"))
 }
 
-/// 日志里像令牌的东西：`sk-ant` 前缀 · UUID（8-4-4-4-12 位十六进制）· 连着 24 个以上的令牌字符。
-fn token_shapes(text: &str) -> Vec<String> {
-    let mut hits = Vec::new();
-    if text.contains("sk-ant") {
-        hits.push("sk-ant".to_string());
-    }
-    let tok =
-        |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '+' | '/' | '=');
-    for run in text.split(|c: char| !tok(c)).filter(|r| !r.is_empty()) {
-        if run.chars().count() >= 24 {
-            hits.push(run.to_string());
-        }
-        let parts: Vec<&str> = run.split('-').collect();
-        let lens: Vec<usize> = parts.iter().map(|p| p.len()).collect();
-        if parts.len() >= 5
-            && lens.windows(5).any(|w| w == [8, 4, 4, 4, 12])
-            && parts.iter().all(|p| {
-                p.chars()
-                    .all(|c| c.is_ascii_hexdigit() || c.is_ascii_alphabetic())
-            })
-        {
-            hits.push(run.to_string());
-        }
-    }
-    hits
-}
+// 日志里像令牌的东西只问共用的那一份探测。
+use crate::token_shapes::token_shapes;
 
 const UUID: &str = "8c1f3b2a-4d5e-4f60-9a7b-0c1d2e3f4a5b";
 const LIVE_ACCESS: &str = "sk-ant-oat01-Qm9vYmFyQmF6UXV4Q29yZ2VHcmF1bHRHYXJwbHk";
 const LIVE_REFRESH: &str = "sk-ant-ort01-WmFwRm9vQmFyQmF6UXV4Q29yZ2VHcmF1bHQ";
-
-#[test]
-fn the_token_shape_detector_sees_every_shape_it_is_meant_to() {
-    assert!(!token_shapes(LIVE_ACCESS).is_empty());
-    assert!(!token_shapes(&format!("x {UUID} y")).is_empty());
-    assert!(!token_shapes("Qm9vYmFyQmF6UXV4Q29yZ2VHcmF1").is_empty());
-    assert!(token_shapes(
-        "[auth] 续期：号 b · 败 · 状态码 400 · 错误码 invalid_grant · 原因 refused"
-    )
-    .is_empty());
-}
 
 #[test]
 fn every_renewal_is_one_log_line_naming_the_account_outcome_code_and_status() {
@@ -649,21 +717,113 @@ fn no_token_refresh_token_or_account_uuid_reaches_the_renewal_log() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// ★ 目录 key 号只在 `store::api_key` 一处认，照 Codex 那一行账号面（`api_key` 那一格名 · 登录那一节）：
+/// 登录那一节缺 · `null` ⇒ 交盘上那一把（只经 `matches` 比）；登录那一节是对象 · key 空串 · 不是串 · 没有文件 ⇒ `None`；
+/// 账号面没声明 `api_key`（Claude 那一行）⇒ `None`。key 是造的。
 #[test]
-fn an_upstream_401_or_403_is_one_line_per_account_and_nothing_else_is() {
-    use crate::accounts::upstream_select::auth_refusal_line;
-    assert_eq!(
-        auth_refusal_line("b", 401).as_deref(),
-        Some("[auth] 被拒：号 b · 状态码 401 · 令牌不被上游认")
+fn a_key_kept_in_the_account_directory_is_read_only_in_its_plain_form() {
+    let codex = crate::agents::accounts_face_among(crate::agents::REGISTRY, "codex")
+        .expect("Codex 有账号面");
+    let d = temp_dir("dirkey").join("acct");
+    let put = |doc: serde_json::Value| {
+        std::fs::write(d.join("auth.json"), doc.to_string()).expect("夹具")
+    };
+    assert!(
+        store::api_key_at(&d.join("auth.json"), &codex).is_none(),
+        "没有文件"
     );
-    assert_eq!(
-        auth_refusal_line("b", 403).as_deref(),
-        Some("[auth] 被拒：号 b · 状态码 403 · 令牌不被上游认")
+    put(serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key"}));
+    assert!(store::api_key_at(&d.join("auth.json"), &codex)
+        .is_some_and(|k| k.matches("sk-made-up-dir-key")));
+    put(serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key", "tokens": null}));
+    assert!(store::api_key_at(&d.join("auth.json"), &codex)
+        .is_some_and(|k| k.matches("sk-made-up-dir-key")));
+    put(
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key", "tokens": {"access_token": "a"}}),
     );
-    for s in [200, 400, 404, 429, 500, 529, 0] {
-        assert_eq!(auth_refusal_line("b", s), None, "{s}");
+    assert!(
+        store::api_key_at(&d.join("auth.json"), &codex).is_none(),
+        "登录那一节在 ⇒ 订阅号"
+    );
+    put(serde_json::json!({"OPENAI_API_KEY": ""}));
+    assert!(
+        store::api_key_at(&d.join("auth.json"), &codex).is_none(),
+        "key 空串"
+    );
+    put(serde_json::json!({"OPENAI_API_KEY": 7}));
+    assert!(
+        store::api_key_at(&d.join("auth.json"), &codex).is_none(),
+        "key 不是串"
+    );
+    // 缺省那一家（Claude）：key 住号目录 `.claude.json` 顶层 `primaryApiKey`（它自己选 Console 登录写的那一格），不在凭据文件里。
+    let claude = crate::agents::account_kind(None)
+        .and_then(|k| crate::agents::accounts_face_among(crate::agents::REGISTRY, k))
+        .expect("Claude 有账号面");
+    std::fs::write(
+        d.join(claude.login.expect("登录面").creds_file),
+        r#"{"primaryApiKey":"sk-made-up-dir-key"}"#,
+    )
+    .expect("夹具");
+    assert!(
+        store::api_key_at(&d.join(".claude.json"), &claude).is_none(),
+        "凭据文件里那一格不是 Claude 存 key 的地方"
+    );
+    let conf = |doc: serde_json::Value| {
+        std::fs::write(d.join(".claude.json"), doc.to_string()).expect("夹具")
+    };
+    conf(serde_json::json!({"primaryApiKey": "sk-made-up-claude-key", "projects": {}}));
+    assert!(store::api_key_at(&d.join(".claude.json"), &claude)
+        .is_some_and(|k| k.matches("sk-made-up-claude-key")));
+    assert!(store::holds_key_at(&d.join(".claude.json"), &claude));
+    conf(serde_json::json!({"primaryApiKey": "", "hasCompletedOnboarding": true}));
+    assert!(
+        store::api_key_at(&d.join(".claude.json"), &claude).is_none(),
+        "key 空串"
+    );
+}
+
+/// ★ 只问是不是目录 key 号（`store::holds_key_at`）照同一认法答，照凭据文件的戳（改动时刻 · 字节数）记住：
+/// 戳没变不重读 —— 读过一次之后把凭据文件改成读不了（权限动了，戳不变）仍答是；文件换了（戳变了）⇒ 照新的答。key 是造的。
+#[cfg(unix)]
+#[test]
+fn whether_a_directory_holds_a_key_is_not_read_again_while_its_stamp_holds() {
+    use std::os::unix::fs::PermissionsExt;
+    let codex = crate::agents::accounts_face_among(crate::agents::REGISTRY, "codex")
+        .expect("Codex 有账号面");
+    let root = temp_dir("holdskey");
+    let d = root.join("acct");
+    let file = d.join("auth.json");
+    assert!(
+        !store::holds_key_at(&d.join("auth.json"), &codex),
+        "没有文件"
+    );
+    std::fs::write(
+        &file,
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key"}).to_string(),
+    )
+    .expect("夹具");
+    assert!(store::holds_key_at(&d.join("auth.json"), &codex));
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    // 照样读得到（以 root 跑）⇒ 这一半量不出来，不假装量过。
+    if std::fs::read(&file).is_err() {
+        assert!(
+            store::holds_key_at(&d.join("auth.json"), &codex),
+            "戳没变就不该再读那份文件"
+        );
     }
-    assert!(token_shapes(&auth_refusal_line("b", 401).unwrap_or_default()).is_empty());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    let fresh = root.join("auth.json.new");
+    std::fs::write(
+        &fresh,
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key", "tokens": {"access_token": "a"}})
+            .to_string(),
+    )
+    .expect("夹具");
+    std::fs::rename(&fresh, &file).expect("换上订阅那一份");
+    assert!(
+        !store::holds_key_at(&d.join("auth.json"), &codex),
+        "文件换了照新的答"
+    );
 }
 
 // ── 续期锁：持锁中途出事不留锁 · 过期的锁目录当无主 · 新鲜的照旧挡 ─────────────────────
@@ -1308,6 +1468,463 @@ fn bad_cell_writes_nothing(tag: &str, bad: &'static str) {
         std::fs::read_to_string(acct.join(face.creds_file)).expect("read"),
         body,
         "{tag}：盘上一个字节不变"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ★ 需登录那一记落盘：上游说令牌不认 ⇒ `save` 存进数据目录底下那一份；进程里那一记没了（后端重启）之后照盘上 `load` 回来仍是需登录；
+/// 凭据文件一动（重新登录了）⇒ 不作数，下一次存时那一条剪掉。
+#[test]
+fn a_needs_login_mark_survives_a_restart_and_dies_with_the_credentials() {
+    let root = temp_dir("refused-disk");
+    let acct = root.join("acct");
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).expect("mkdir");
+    write_creds(&acct, "a", "r", NOW_MS + 3_600_000);
+    write_creds(&other, "a", "r", NOW_MS + 3_600_000);
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).expect("mkdir");
+    let own = crate::platform::fs::Own::issue_data_at(&data);
+    let now = NOW_MS / 1000;
+    assert!(
+        missed::upstream_refused(&acct, &FACE, ANYTIME),
+        "头一回记上"
+    );
+    assert!(
+        !missed::upstream_refused(&acct, &FACE, ANYTIME),
+        "再来一次不算新记上"
+    );
+    missed::save(&own);
+    let file = missed::path_under(&data);
+    assert!(file.exists(), "落了盘：{}", file.display());
+    // 后端重启：进程里那一本没了（续成了那一下同样把它从进程里那一本删掉）。
+    missed::note(&acct, &FACE, now, &Ok(SecretKey::new("fresh")));
+    assert_eq!(missed::missed(&acct, &FACE, now), None, "前提：进程里忘了");
+    missed::load(&file);
+    assert_eq!(
+        missed::missed(&acct, &FACE, now),
+        Some(missed::Unrenewed::Manual),
+        "照盘上读回仍是需登录"
+    );
+    assert_eq!(missed::missed(&other, &FACE, now), None, "没记过的号不沾");
+    // 重新登录了：凭据文件换了一份 ⇒ 不作数；下一次存时那一条剪掉。
+    let fresh = root.join("fresh");
+    std::fs::create_dir_all(&fresh).expect("mkdir");
+    write_creds(&fresh, "b", "r", NOW_MS + 3_600_000);
+    std::fs::rename(fresh.join(FACE.creds_file), acct.join(FACE.creds_file)).expect("换上新凭据");
+    assert_eq!(missed::missed(&acct, &FACE, now), None, "凭据动过不作数");
+    missed::save(&own);
+    missed::load(&file);
+    assert_eq!(missed::missed(&acct, &FACE, now), None, "盘上那一条已剪掉");
+    let body = std::fs::read_to_string(&file).expect("read");
+    assert!(!body.contains(&*acct.to_string_lossy()), "{body}");
+}
+
+/// 记不记成那个号的事实只问 `is_account_fact`：每一种逐个钉 —— 别人正在续 · 那一家给不全 · 账号 0 不归我方续不算，
+/// 别的（没登录 · 读不出 · 过期没刷新令牌 · 端点拒了 · 续没成 · 写不回）都算。加一种不在表里的 ⇒ 这里编不过（穷举）。
+#[test]
+fn which_unusable_kinds_are_the_accounts_own_fact() {
+    let said = || crate::common::said::Said::from("x".to_string());
+    let all = [
+        Unusable::NotLoggedIn,
+        Unusable::Unreadable(said()),
+        Unusable::Expired,
+        Unusable::Busy,
+        Unusable::Refused(400),
+        Unusable::NotRenewed(said()),
+        Unusable::WriteFailed(said()),
+        Unusable::CannotRenew,
+        Unusable::BaseUntouched,
+    ];
+    for u in &all {
+        let want = match u {
+            Unusable::Busy | Unusable::CannotRenew | Unusable::BaseUntouched => false,
+            Unusable::NotLoggedIn
+            | Unusable::Unreadable(_)
+            | Unusable::Expired
+            | Unusable::Refused(_)
+            | Unusable::NotRenewed(_)
+            | Unusable::WriteFailed(_) => true,
+        };
+        assert_eq!(u.is_account_fact(), want, "{u:?}");
+    }
+}
+
+/// ★ 是不是 key 表号只看 key 表那一行（号自己的事实，一处认）：key 表里有这个号 ⇒ 它是 key 表号，
+/// 号目录 `auth.json` 里那一把（起会话时写进去的路由钥匙）一律不当目录 key 号算；表里没有才看目录。key 是造的。
+#[test]
+fn a_key_table_account_s_directory_key_is_not_a_directory_key() {
+    let root = temp_dir("tablefirst");
+    let d = root.join("acct");
+    std::fs::create_dir_all(&d).expect("夹具");
+    std::fs::write(
+        d.join("auth.json"),
+        serde_json::json!({"OPENAI_API_KEY": "made-up-route-key"}).to_string(),
+    )
+    .expect("夹具");
+    let a = acct_core::ManifestAccount {
+        name: "acct".into(),
+        config_dir: Some(d.display().to_string()),
+        agent: Some("codex".into()),
+        ..Default::default()
+    };
+    let said = store::kind_of(crate::agents::REGISTRY, "codex", &a, Some(&root), true);
+    assert!(said.key, "key 表里有这一行 ⇒ 按量号");
+    assert!(!said.dir_key, "key 表号的目录那一把被认成了目录 key 号");
+    let said = store::kind_of(crate::agents::REGISTRY, "codex", &a, Some(&root), false);
+    assert!(said.dir_key && said.key, "表里没有 ⇒ 照目录认");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// ★ 写 key 号的 key（`store::put_api_key`）：Claude 那一家写进 `.claude.json` 的 `primaryApiKey` 并把首启那一格写成 `true`，
+/// 那份文件里别的键原样留着、权限照原样（agent 的文件）；再写同一把不动文件；读回就是那一把。
+/// Codex 那一家的 `auth.json` 还不在 ⇒ cc-monitor 新建的那一份只本人可读。key 是造的。
+#[cfg(unix)]
+#[test]
+fn writing_a_key_sets_that_familys_cell_and_its_onboarding_cell_and_keeps_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+    let claude = crate::agents::accounts_face_among(crate::agents::REGISTRY, "claude")
+        .expect("Claude 有账号面");
+    let d = temp_dir("putkey").join("acct");
+    let file = store::key_file(&d, None, &claude).expect("Claude 声明了 key 那一格");
+    assert_eq!(file, d.join(".claude.json"));
+    std::fs::write(
+        &file,
+        r#"{"projects":{"/p":{"hasTrustDialogAccepted":true}}}"#,
+    )
+    .expect("夹具");
+    // 那份已在：明确建成一个不是 0600 的模式，写了 key 之后照原样（agent 的文件只写内容、不动权限）。
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).expect("夹具");
+    let key = creds_core::SecretKey::new("sk-made-up-written".to_string());
+    store::put_api_key(&own(), &file, &claude, &key).expect("写");
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).expect("读回")).expect("JSON");
+    assert_eq!(doc["primaryApiKey"], "sk-made-up-written");
+    assert_eq!(doc["hasCompletedOnboarding"], true);
+    assert_eq!(
+        doc["projects"]["/p"]["hasTrustDialogAccepted"], true,
+        "别的键被吃掉了"
+    );
+    let mode = std::fs::metadata(&file).expect("stat").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640, "已在的那份写了 key 之后权限该照原样");
+    assert!(store::api_key_at(&d.join(".claude.json"), &claude)
+        .is_some_and(|k| k.matches("sk-made-up-written")));
+    let before = std::fs::metadata(&file)
+        .expect("stat")
+        .modified()
+        .expect("mtime");
+    store::put_api_key(&own(), &file, &claude, &key).expect("再写");
+    let after = std::fs::metadata(&file)
+        .expect("stat")
+        .modified()
+        .expect("mtime");
+    assert_eq!(before, after, "同一把又写了一遍");
+    // Codex：`auth.json` 的 `OPENAI_API_KEY`，没有首启那一格。
+    let codex = crate::agents::accounts_face_among(crate::agents::REGISTRY, "codex")
+        .expect("Codex 有账号面");
+    let cx = store::key_file(&d, None, &codex).expect("Codex 声明了 key 那一格");
+    assert!(!cx.exists(), "夹具：Codex 那一份还不在");
+    store::put_api_key(&own(), &cx, &codex, &key).expect("写 Codex");
+    let mode = std::fs::metadata(&cx).expect("stat").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "cc-monitor 新建的那一份该只给本人");
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&cx).expect("读回")).expect("JSON");
+    assert_eq!(
+        doc,
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-written"})
+    );
+}
+
+/// ★ 账号 0 的 key 住哪：那份文件在身份表里原生根是家目录的那一家（Claude 的 `.claude.json`）⇒ 家目录下那一份；
+/// 原生根是配置目录的（Codex 的 `auth.json`）⇒ 还在那个目录里。
+#[test]
+fn the_base_accounts_key_file_follows_where_that_family_really_reads_it() {
+    let claude = crate::agents::accounts_face_among(crate::agents::REGISTRY, "claude")
+        .expect("Claude 有账号面");
+    let codex = crate::agents::accounts_face_among(crate::agents::REGISTRY, "codex")
+        .expect("Codex 有账号面");
+    let (dir, home) = (Path::new("/h/.claude"), Path::new("/h"));
+    assert_eq!(
+        store::key_file(dir, Some(home), &claude),
+        Some(home.join(".claude.json"))
+    );
+    let cdir = Path::new("/h/.codex");
+    assert_eq!(
+        store::key_file(cdir, Some(home), &codex),
+        Some(cdir.join("auth.json"))
+    );
+}
+
+/// ★ 账号 0 选 Console 登录过（key 在 `$HOME/.claude.json`，不在 `~/.claude/` 里）⇒ 认作 key 号。key 是造的。
+#[test]
+fn the_base_account_with_a_key_in_the_home_config_is_a_key_account() {
+    let root = temp_dir("basekey");
+    let home = root.join("home");
+    std::fs::create_dir_all(home.join(".claude")).expect("夹具");
+    std::fs::write(
+        home.join(".claude.json"),
+        r#"{"primaryApiKey":"sk-made-up-base"}"#,
+    )
+    .expect("夹具");
+    let a = acct_core::ManifestAccount {
+        name: "base".into(),
+        config_dir: None,
+        ..Default::default()
+    };
+    let said = store::kind_of(crate::agents::REGISTRY, "claude", &a, Some(&home), false);
+    assert!(
+        said.dir_key && said.key,
+        "账号 0 家目录那一份里的 key 没认出来"
+    );
+}
+
+/// ★ 账号库里写明是订阅号的号，`.claude.json` 里残留一格 `primaryApiKey` 也照订阅号认（照账号库的 `authKind`，不照文件猜）；
+/// 清单没写 `authKind` 的号照号目录那一格认。key 是造的。
+#[test]
+fn a_subscription_account_with_a_leftover_key_cell_stays_a_subscription() {
+    let root = temp_dir("leftover");
+    let d = root.join("acct");
+    std::fs::write(
+        d.join(".claude.json"),
+        r#"{"primaryApiKey":"sk-made-up-leftover"}"#,
+    )
+    .expect("夹具");
+    let mut a = acct_core::ManifestAccount {
+        name: "s".into(),
+        config_dir: Some(d.display().to_string()),
+        auth_kind: Some(acct_core::AUTH_KIND_SUBSCRIPTION.to_string()),
+        ..Default::default()
+    };
+    let said = store::kind_of(crate::agents::REGISTRY, "claude", &a, None, false);
+    assert!(
+        !said.dir_key && !said.key,
+        "写明的订阅号被那一格改认成了 key 号"
+    );
+    a.auth_kind = None;
+    let said = store::kind_of(crate::agents::REGISTRY, "claude", &a, None, false);
+    assert!(
+        said.dir_key && said.key,
+        "没写 authKind 的号没照号目录那一格认"
+    );
+}
+
+/// ★ 一个号 key 的掩码照号目录那一格（`store::key_masked`）：具名号读号目录那一份，账号 0 读家目录那一份；没有 ⇒ `None`。key 是造的。
+#[test]
+fn a_keys_mask_is_read_from_the_account_directory() {
+    let root = temp_dir("mask");
+    let d = root.join("acct");
+    std::fs::write(
+        d.join(".claude.json"),
+        r#"{"primaryApiKey":"sk-made-up-mask-WXYZ"}"#,
+    )
+    .expect("夹具");
+    let named = acct_core::ManifestAccount {
+        name: "n".into(),
+        config_dir: Some(d.display().to_string()),
+        ..Default::default()
+    };
+    assert_eq!(
+        store::key_masked(crate::agents::REGISTRY, "claude", &named, None),
+        Some(creds_core::SecretKey::new("sk-made-up-mask-WXYZ").masked())
+    );
+    let home = root.join("home");
+    std::fs::create_dir_all(home.join(".claude")).expect("夹具");
+    let base = acct_core::ManifestAccount {
+        name: "b".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        store::key_masked(crate::agents::REGISTRY, "claude", &base, Some(&home)),
+        None
+    );
+    std::fs::write(
+        home.join(".claude.json"),
+        r#"{"primaryApiKey":"sk-made-up-base-ABCD"}"#,
+    )
+    .expect("夹具");
+    assert_eq!(
+        store::key_masked(crate::agents::REGISTRY, "claude", &base, Some(&home)),
+        Some(creds_core::SecretKey::new("sk-made-up-base-ABCD").masked())
+    );
+}
+
+// ───────────── 续成了、写回在等写锁的那段窗口 ─────────────
+
+/// 写锁一直持着、等写回期间判据自己收场：期限给足（生产里是那一家登记的那个数），到期作废不会抢在判据前面。
+const LONG_WAIT: LoginFace = LoginFace {
+    write_wait_ms: 30_000,
+    ..FACE
+};
+
+/// ★ 续成了、写回碰上写锁；同一时刻另一条线程已过了拿锁前那一查、正排在续期锁上 ⇒ 它拿到锁先认内存里那份新令牌，
+/// 不拿已经发出去（作废了）的刷新令牌再续一次：假端点只收到一发，两条都拿到新令牌；锁一放照常写回。
+/// 第二条线程在假端点作答前起、排到续期锁上（作答前停一会儿让它排上；它要是没赶上，走的是拿锁前那一查，判据照样绿、只是没测到这一支）。
+#[test]
+fn a_renewal_queued_behind_a_deferred_write_does_not_spend_the_old_refresh_token_again() {
+    let d = temp_dir("queued");
+    let acct = d.join("acct");
+    write_creds(&acct, "acc-old", "ref-old", NOW_MS - 1);
+    let wl = acct.join(FACE.write_lock.expect("Claude 登记了整份写锁").name());
+    std::fs::create_dir(&wl).expect("别人的写锁");
+    type Second = std::thread::JoinHandle<Result<String, Unusable>>;
+    let second: Arc<Mutex<Option<Second>>> = Arc::default();
+    let at: Arc<std::sync::OnceLock<SocketAddr>> = Arc::default();
+    let (s2, at2, a2) = (Arc::clone(&second), Arc::clone(&at), acct.clone());
+    let (addr, posted) = serve_tokens(NEW_TOKENS, 200, move || {
+        let mut s = s2.lock().expect("lock");
+        if s.is_some() {
+            return;
+        }
+        let (acct, addr) = (a2.clone(), *at2.get().expect("端点地址"));
+        *s = Some(std::thread::spawn(move || {
+            access_token(
+                &own(),
+                &acct,
+                &LONG_WAIT,
+                Some(&endpoint_at(addr)),
+                NOW_MS,
+                "q",
+                ANYTIME,
+            )
+            .map(|k| expose(&k))
+        }));
+        drop(s);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    });
+    at.set(addr).expect("只设一次");
+    let first = access_token(
+        &own(),
+        &acct,
+        &LONG_WAIT,
+        Some(&endpoint_at(addr)),
+        NOW_MS,
+        "q",
+        ANYTIME,
+    )
+    .map(|k| expose(&k));
+    // 先取出来再 join：持着这把锁 join，第二条线程那一发进假端点时会卡在同一把锁上。
+    let queued = second.lock().expect("lock").take();
+    let later = queued.expect("第二条线程起了").join().expect("join");
+    assert_eq!(first, Ok("acc-new".to_string()));
+    assert_eq!(
+        later,
+        Ok("acc-new".to_string()),
+        "排在锁上的那一条照用内存里那份"
+    );
+    assert_eq!(
+        posted.lock().expect("lock").len(),
+        1,
+        "作废的刷新令牌又发了一次"
+    );
+    std::fs::remove_dir(&wl).expect("放写锁");
+    assert!(
+        wait_until(|| disk_has(&acct, "acc-new", "ref-new")),
+        "锁放了 ⇒ 写回"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ★ 等写锁期间盘上那份变得读不出、锁一放写回不成 ⇒ 内存里那份不悄悄丢：下一次要令牌交一次写回失败（不是「读不出」），
+/// 报过就清，再下一次照盘答「读不出」。
+#[test]
+fn a_deferred_write_that_cannot_land_is_reported_once_not_dropped() {
+    let d = temp_dir("gaveup");
+    let acct = d.join("acct");
+    write_creds(&acct, "acc-old", "ref-old", NOW_MS - 1);
+    let wl = acct.join(FACE.write_lock.expect("Claude 登记了整份写锁").name());
+    std::fs::create_dir(&wl).expect("别人的写锁");
+    let (addr, posted) = spawn_token_endpoint(NEW_TOKENS, 200, None);
+    let ep = endpoint_at(addr);
+    let ask = || access_token(&own(), &acct, &LONG_WAIT, Some(&ep), NOW_MS, "q", ANYTIME);
+    assert_eq!(ask().map(|k| expose(&k)), Ok("acc-new".to_string()));
+    std::fs::write(acct.join(FACE.creds_file), "not json").expect("写坏");
+    std::fs::remove_dir(&wl).expect("放写锁");
+    let mut got = None;
+    assert!(
+        wait_until(|| {
+            let r = ask();
+            let tried = r.is_err();
+            if tried {
+                got = Some(r);
+            }
+            tried
+        }),
+        "锁放了，等写回的那一位一直没试"
+    );
+    assert!(
+        matches!(got, Some(Err(Unusable::WriteFailed(_)))),
+        "写回不成要报一次写回失败：{got:?}"
+    );
+    assert!(
+        matches!(ask(), Err(Unusable::Unreadable(_))),
+        "报过一次就清，照盘说"
+    );
+    assert_eq!(posted.lock().expect("lock").len(), 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 等写锁期间盘上那份没了（号被登出）⇒ 不放弃、不报写回失败：照盘答「没登录」。
+#[test]
+fn a_deferred_write_whose_file_is_gone_follows_the_disk() {
+    let d = temp_dir("gone");
+    let acct = d.join("acct");
+    write_creds(&acct, "acc-old", "ref-old", NOW_MS - 1);
+    let wl = acct.join(FACE.write_lock.expect("Claude 登记了整份写锁").name());
+    std::fs::create_dir(&wl).expect("别人的写锁");
+    let (addr, _) = spawn_token_endpoint(NEW_TOKENS, 200, None);
+    let ep = endpoint_at(addr);
+    let ask = || access_token(&own(), &acct, &LONG_WAIT, Some(&ep), NOW_MS, "q", ANYTIME);
+    assert_eq!(ask().map(|k| expose(&k)), Ok("acc-new".to_string()));
+    std::fs::remove_file(acct.join(FACE.creds_file)).expect("登出");
+    std::fs::remove_dir(&wl).expect("放写锁");
+    let mut got = None;
+    assert!(
+        wait_until(|| {
+            let r = ask();
+            let tried = r.is_err();
+            if tried {
+                got = Some(r);
+            }
+            tried
+        }),
+        "锁放了，等写回的那一位一直没试"
+    );
+    assert!(
+        matches!(got, Some(Err(Unusable::NotLoggedIn))),
+        "盘上没了 ⇒ 照盘答没登录：{got:?}"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 续成的新令牌本身就快过期（回包期限比余量短）、写回还在等写锁 ⇒ 再来一发不拿盘上那个已经发出去的刷新令牌再续：
+/// 答「正在续」（不是号的事实），假端点只收到一发。
+#[test]
+fn a_deferred_token_that_is_itself_near_expiry_does_not_renew_with_the_spent_refresh_token() {
+    const SHORT_TTL: &str = r#"{"access_token":"acc-new","refresh_token":"ref-new","expires_in":1,"scope":"user:inference user:profile"}"#;
+    let d = temp_dir("shortttl");
+    let acct = d.join("acct");
+    write_creds(&acct, "acc-old", "ref-old", NOW_MS - 1);
+    let wl = acct.join(FACE.write_lock.expect("Claude 登记了整份写锁").name());
+    std::fs::create_dir(&wl).expect("别人的写锁");
+    let (addr, posted) = spawn_token_endpoint(SHORT_TTL, 200, None);
+    let ep = endpoint_at(addr);
+    let ask = || access_token(&own(), &acct, &LONG_WAIT, Some(&ep), NOW_MS, "q", ANYTIME);
+    assert_eq!(ask().map(|k| expose(&k)), Ok("acc-new".to_string()));
+    let again = ask();
+    assert!(
+        matches!(again, Err(Unusable::Busy)),
+        "等写回期间不再续：{:?}",
+        again.map(|k| expose(&k))
+    );
+    assert_eq!(
+        posted.lock().expect("lock").len(),
+        1,
+        "作废的刷新令牌又发了一次"
+    );
+    std::fs::remove_dir(&wl).expect("放写锁");
+    assert!(
+        wait_until(|| disk_has(&acct, "acc-new", "ref-new")),
+        "锁放了 ⇒ 写回"
     );
     let _ = std::fs::remove_dir_all(&d);
 }

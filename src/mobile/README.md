@@ -10,7 +10,7 @@ Claude Code 的手机前端：长得像 Claude app 的聊天，背后是用户�
 
 | 模块 | 管什么 |
 |---|---|
-| `app` | 屏与导航、注入、前台保活、主机连接的生死（只经 `ssh/HostConnector.kt`）；终端屏（手机一条 shell 命令都不拼：进哪儿 · 建会话 · 恢复 · 接回一问那台 `session-open`、原样敲回来的那一行；列会话 · 结束 · 抓屏 · 推公钥也都问那台核心）；聊天屏起会话 · 送字 · 正文都走那台核心（`ui/chat/ChatSession.kt`）；文件屏（`ui/files/`）读写都问那台后端的 `files-*`（列 · 读 · 存回 · 新建 · 改名 · 删 · 改权限 · 分块上传 / 下载，入参照桌面文件窗口） |
+| `app` | 屏与导航、注入、前台保活、主机连接的生死（只经 `ssh/HostConnector.kt`）；终端屏（手机一条 shell 命令都不拼：进哪儿 · 建会话 · 恢复 · 接回一问那台 `session-open`、原样敲回来的那一行；列会话 · 结束 · 抓屏 · 推公钥也都问那台核心）；聊天屏起会话 · 送字 · 正文都走那台核心（`ui/sessions/record/ChatSession.kt`）；文件屏（`ui/files/`）读写都问那台后端的 `files-*`（列 · 读 · 存回 · 新建 · 改名 · 删 · 改权限 · 分块上传 / 下载，入参照桌面文件窗口） |
 | `core-claude` | `link/`：那台常驻流交来的事落成手机这一侧的几条流（接 · 重连 · 握手 · 版本门 · 一问一答整条在 `core-rs` 里那份 `resident-client`，桌面同一份；会话簿 · 活卡在核心里照共享核心 `face-core` 那一份折好再交）；回包 · 核心交上来的几样事都照 `core-wire` 那份生成的类解（缺格报两端契约对不上）；手机里没有任何一家 agent 的知识：哪几家 · 叫什么 · 能换哪些模型都问那台 `session-open-facts`；`model/RecordUnits.kt` 把核心的通用记录映射成渲染单元 |
 | `core-wire` | 线上契约（`src/common/cmd-wire`）的 Kotlin 那一头：生成的类与编解码（`gen/`，`tests/scripts/gen-kotlin-wire.mjs` 从 ts-rs 导出的声明生成，不手改）＋ `Wire` 那几口；不放判定。回包金样 `RepliesGoldenTest` 解再写回与 Rust 逐字节同 |
 | `core-ssh` | 终端 · 文件走的那层连接（按机器单飞；自己不拨重连、不判死、不退避，跟着常驻流那条循环换连接）与 `RustTransport`：SSH 本身走 `core-rs` 那份 Rust 核心（竞速 · 跳板 · SFTP · host key · 鉴权都在核心里）；`~/.ssh/config` 导入与钥匙派生也经它 |
@@ -31,7 +31,7 @@ termlib `0.1.2` 已放进仓内 maven 仓 `libs/m2/`（预编好的，编它不�
 要 JDK 21、Android SDK（`platforms;android-36`、`build-tools;36.0.0`）与 NDK（版本住 `gradle.properties` 的 `ccm.ndkVersion`，今天 `27.3.13750724`），
 再加 Rust 与两个 android target（`rustup target add aarch64-linux-android x86_64-linux-android`）：`:core-rs` 由 Gradle 调 cargo 编那份 .so，NDK 只给它 clang 与链接器。
 每个构建类型只出一个 ABI（`gradle.properties` 的 `ccm.abi.*`）：release（发出去的包，真机也用它）只有 arm64-v8a，debug（模拟器 · androidTest · 冒烟）只有 x86_64；minified（混淆过的包、调试签名，只给冒烟装进模拟器）也只有 x86_64；32 位机不装。
-打完包 `:app:verify<变体>Abis` 读 APK 核「恰好那一个 ABI、Rust 核心在里面」。`scripts/env.sh` 在当前 shell 里激活一套隔离的工具链（默认 `$HOME/android-dev`，Gradle 缓存也放那里；Windows 用 `scripts/env.ps1`，装一套用 `scripts/bootstrap-android-env.ps1`，见 [`scripts/README.md`](scripts/README.md)）。
+打完包 `:app:verify<变体>Abis` 读 APK 核「恰好那一个 ABI、Rust 核心在里面」。`scripts/env.sh` 在当前 shell 里激活一套工具链：设了 `CCM_ANDROID_DEV` 只认那个根；外面已给了可用的 `JAVA_HOME` 与 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）就照用（开发调度的作业就是这样给的）；都没有就找隔离的那一套（默认 `$HOME/android-dev`，Gradle 缓存也放那里；Windows 用 `scripts/env.ps1`，装一套用 `scripts/bootstrap-android-env.ps1`，见 [`scripts/README.md`](scripts/README.md)）。
 
 ```sh
 cd src/mobile

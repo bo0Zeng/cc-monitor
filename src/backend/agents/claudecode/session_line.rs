@@ -3,7 +3,7 @@
 //! - 正文的形状（[`BodyShape`]：正文几段 · 折叠单元几个）—— 骨架索引按它粗估高度；
 //! - 正文 · 工具内容住哪一格（注册表 `TextFace.main` · `TextFace.tool`）—— 全文搜索与会话内查找交整条记录过来取。
 //!
-//! 字段名（`type` · `uuid` · `timestamp` · `sessionKind` · `aiTitle` · `customTitle` · `forkedFrom` · `message.content` 的块类型）只住这里；
+//! 字段名（`type` · `uuid` · `timestamp` · `sessionKind` · `entrypoint` · `aiTitle` · `customTitle` · `forkedFrom` · `message.content` 的块类型）只住这里；
 //! 通用层的扫描器（`history::listing_scan::SessionScan`）只拿翻好的那一行累计，不认这一家的格式。
 
 use crate::agents::record::TitleBy;
@@ -89,6 +89,8 @@ struct Head<'a> {
     #[serde(borrow, default)]
     session_kind: LooseStr<'a>,
     #[serde(borrow, default)]
+    entrypoint: LooseStr<'a>,
+    #[serde(borrow, default)]
     timestamp: LooseStr<'a>,
     #[serde(borrow, default)]
     uuid: LooseStr<'a>,
@@ -109,6 +111,7 @@ impl<'a> Head<'a> {
         Self {
             kind: s("type"),
             session_kind: s("sessionKind"),
+            entrypoint: s("entrypoint"),
             timestamp: s("timestamp"),
             uuid: s("uuid"),
             cwd: s("cwd"),
@@ -136,6 +139,7 @@ impl<'a> Head<'a> {
             role,
             title: title.map(|(t, by)| (t.into_owned(), by)),
             bg: self.session_kind.is("bg"),
+            once: super::pidfile::once_of(self.entrypoint.0.as_deref()),
             at_ms: self
                 .timestamp
                 .0

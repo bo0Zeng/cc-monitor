@@ -1,7 +1,14 @@
 package com.ccmonitor.mobile.ui.settings
 
+import com.ccmonitor.mobile.core.wire.gen.FeatureState
+import com.ccmonitor.mobile.core.wire.gen.Plugin
+import com.ccmonitor.mobile.core.wire.gen.Tier
 import com.ccmonitor.mobile.testing.KotlinSourceScanner
+import com.ccmonitor.mobile.ui.MOBILE_FEATURES
+import com.ccmonitor.mobile.ui.nav.PUBLIC_ROUTES
+import com.ccmonitor.mobile.ui.nav.ROUTE_ORDER
 import com.ccmonitor.mobile.ui.nav.Screen
+import com.ccmonitor.mobile.ui.nav.navRoutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,14 +21,27 @@ import java.io.File
  */
 class SettingsEntriesTest {
     @Test
-    fun theThreeEntriesAreAccountsRotationKeysInThatOrder() {
+    fun theEntriesAreAccountsRotationKeysPluginsInThatOrder() {
         // 机器表只一个入口：抽屉底行「机器」；设置里不再另给一行。
         assertEquals(
-            listOf(Screen.Accounts.route, Screen.RotationHere.route, Screen.Identities.route),
+            listOf(Screen.Accounts.route, Screen.RotationHere.route, Screen.Identities.route, Screen.Plugins.route),
             settingsEntries().map { it.route },
         )
-        assertEquals("读那台的是账号 · 轮换；密钥住手机", listOf(true, true, false), settingsEntries().map { it.readsMachine })
-        assertEquals("行尾数的是保险箱", listOf(null, null, EntryCount.KEYS), settingsEntries().map { it.count })
+        assertEquals("读那台的是账号 · 轮换 · 插件；密钥住手机", listOf(true, true, false, true), settingsEntries().map { it.readsMachine })
+        assertEquals("行尾数的是保险箱", listOf(null, null, EntryCount.KEYS, null), settingsEntries().map { it.count })
+    }
+
+    /**
+     * 设置那几行此刻都不带插件名：轮换的命令登在内核 accounts 底下，后端 `FEATURES` 里没有 rotation。
+     * 那台报什么（一格都没报 · 可选插件关着）都照列，不因为接上了就少一行。
+     */
+    @Test
+    fun noEntryHangsOnAPluginSoTheMachineNeverHidesOne() {
+        assertEquals(listOf(null, null, null, null), settingsEntries().map { it.plugin })
+        val all = settingsEntries().map { it.route }
+        assertEquals("接上了、一格都没报 ⇒ 照列", all, settingsEntries(emptyList()).map { it.route })
+        assertEquals("可选的都关着 ⇒ 照列", all, settingsEntries(machineWithOptionalsOff()).map { it.route })
+        assertEquals(all, settingsEntries(null).map { it.route })
     }
 
     /** 打错一个路由串在 Compose 里是运行期才炸的（`navigate` 找不到目的地）：这条把它提到门禁里。 */
@@ -38,48 +58,23 @@ class SettingsEntriesTest {
     @Test
     fun theScreenRendersTheDataAndScrolls() {
         val code = KotlinSourceScanner.codeOnlyKeepingLiterals(source("SettingsScreen.kt"))
-        assertTrue("设置屏必须去读那份数据", code.contains("settingsEntries()"))
+        assertTrue("设置屏必须去读那份数据", code.contains("settingsEntries("))
         assertFalse("设置屏不该自己认得任何一条路由", code.contains("Screen."))
         for (e in settingsEntries()) assertFalse("入口「${e.title}」的字被写死在设置屏里了", code.contains("\"${e.title}\""))
         assertTrue("那一列要能滚：不滚的话下面几节落在屏外", code.contains("verticalScroll(rememberScrollState"))
     }
 
-    /** `AppNavHost` 里所有 `composable(<x>)` 的第一个实参解成路由串（认不出的那种写法会误红，误红是安全的一侧）。 */
-    private fun registeredRoutes(): Set<String> {
-        val code = KotlinSourceScanner.codeOnlyKeepingLiterals(source("AppNavHost.kt"))
-        val args = Regex("""composable\(\s*([^,)\s]+)""").findAll(code).map { it.groupValues[1] }.toList()
-        assertTrue("前提：得真认出 `composable(` 调用（实得 ${args.size} 处）", args.size >= SCREENS.size)
-        return args
-            .mapNotNull { token ->
-                when {
-                    token.startsWith("\"") -> token.trim('"')
-                    token.startsWith("Screen.") && token.endsWith(".route") -> SCREENS[token.removePrefix("Screen.").removeSuffix(".route")]
-                    else -> null
-                }
-            }.toSet()
-    }
+    /** 导航图真加进去的那几条：登记处排出来的（与 `AppNavHost` 加的是同一份）。 */
+    private fun registeredRoutes(): Set<String> = navRoutes(MOBILE_FEATURES, PUBLIC_ROUTES, ROUTE_ORDER).map { it.route }.toSet()
 
     private fun source(name: String): String {
         val dir = File("src/main/kotlin").takeIf { it.isDirectory } ?: File("app/src/main/kotlin")
         return dir.walkTopDown().first { it.isFile && it.name == name }.readText()
     }
-
-    private companion object {
-        /** `Screen` 的每个 data object ⇒ 它的路由串（反射拿不到 sealed 子类的稳定顺序，手写；少一条 ⇒ 那条注册认不出 ⇒ 误红）。 */
-        val SCREENS: Map<String, String> =
-            mapOf(
-                "Launch" to Screen.Launch.route,
-                "Hosts" to Screen.Hosts.route,
-                "HostEdit" to Screen.HostEdit.route,
-                "Identities" to Screen.Identities.route,
-                "Keys" to Screen.Keys.route,
-                "Session" to Screen.Session.route,
-                "Conversations" to Screen.Conversations.route,
-                "Chat" to Screen.Chat.route,
-                "Settings" to Screen.Settings.route,
-                "Rotation" to Screen.Rotation.route,
-                "RotationHere" to Screen.RotationHere.route,
-                "Accounts" to Screen.Accounts.route,
-            )
-    }
 }
+
+/** 照生成的 [Plugin]（登记处编进来的全部）摆的一台：可选的都关着、内核的开着。 */
+internal fun machineWithOptionalsOff(): List<FeatureState> =
+    Plugin.entries.map { p ->
+        if (p.tier == Tier.OPTIONAL) FeatureState.Off(p.wire, p.tier, emptyList()) else FeatureState.On(p.wire, p.tier, emptyList())
+    }

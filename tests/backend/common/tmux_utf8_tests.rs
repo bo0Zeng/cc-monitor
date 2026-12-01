@@ -73,7 +73,10 @@ fn decl_anchor(kind: &str, ident: &str) -> String {
 }
 
 /// 本 crate 里**引用**这个家的两个消费者（相对 `src/`）—— 层各一个，正是门槛 ① 的那两层。
-const CONSUMERS: &[&str] = &["control/gate.rs", "observe/tmux_observe.rs"]; // observe 这一层的消费者随 A 块从 `watcher.rs` 搬走
+const CONSUMERS: &[&str] = &[
+    "control/sessions/terminals/gate.rs",
+    "observe/tmux_observe.rs",
+]; // observe 这一层的消费者随 A 块从 `watcher.rs` 搬走
 
 /// 判据的**核**：给一份 `(名字, 生产段)` 表与一条声明，数出「除家以外还有谁也声明了它」。
 ///
@@ -173,8 +176,10 @@ fn each_kou_jing_has_exactly_one_home_and_it_is_this_file() {
 fn both_consumer_layers_reference_the_home_instead_of_declaring_their_own() {
     let files: Vec<(String, String)> = vec![
         (
-            "control/gate.rs".to_string(),
-            guard_core::production_code(include_str!("../../../src/backend/control/gate.rs")),
+            "control/sessions/terminals/gate.rs".to_string(),
+            guard_core::production_code(include_str!(
+                "../../../src/backend/control/sessions/terminals/gate.rs"
+            )),
         ),
         (
             "observe/tmux_observe.rs".to_string(),

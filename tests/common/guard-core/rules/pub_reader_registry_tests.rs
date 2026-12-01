@@ -6,7 +6,8 @@
 //!   （`fn` · `const` · `static` · `struct` · `enum` · `type` · `trait`；`pub(crate)` 不在内 —— 那一档有编译器的 `dead_code`）。
 //!   生产段 ＝ `guard_core::production_code` 剥过的那一份；整份被 `#[cfg(test)] mod x;` 收进测试构建的文件不算；
 //!   带 `cfg(test)` / `cfg(any(test, …))` 属性的项不算。
-//! - **读者面**：人群那几棵 ＋ 文件窗口（`src/frontend/filewin/src`，它链共享 crate）的生产段。
+//! - **读者面**：人群那几棵 ＋ 文件窗口（`src/frontend/filewin/src`，它链共享 crate）的生产段；收场核心（`src/common/life-core`）的项另算
+//!   开发调度（`src/devsched`，经 path 依赖只链它）的生产段（[`DEVSCHED_LINKED`]）。
 //! - **判**：项名作为整词在读者面里出现的次数减去定义那一次 ＝ 读者数；零 ⇒ 必须在 [`EXEMPT`] 里（写理由），否则红。
 //! - **豁免表两向**：表里每一行都还在、而且还是零读者（有了读者就该摘掉 —— 自退役）。
 //!
@@ -17,6 +18,9 @@
 
 use guard_core::addr::repo_root;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// 开发调度（`src/devsched`）经 path 依赖链的那一个共享 crate：它的项也数开发调度生产段里的读者。
+const DEVSCHED_LINKED: &str = "src/common/life-core/";
 
 /// 零读者而留着的那几项：`(文件, 项名, 理由)`。
 const EXEMPT: &[(&str, &str, &str)] = &[
@@ -41,21 +45,6 @@ const EXEMPT: &[(&str, &str, &str)] = &[
         "用密码登着的那一行：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/resident.rs`，不在扫描面里）",
     ),
     (
-        "src/backend/control/ccm/mod.rs",
-        "task_plan",
-        "派活那一口的入口（选家选号那一路），接线前没有生产读者；跟派活那一面（TaskFace）一起接线，那一版仍不接就删",
-    ),
-    (
-        "src/backend/accounts/quota/rules/decide.rs",
-        "task_pick",
-        "派活选家选号的纯判，接线前没有生产读者（那一家能不能派活由调用方交进来）；跟派活那一面（TaskFace）一起接线，那一版仍不接就删",
-    ),
-    (
-        "src/backend/control/launch.rs",
-        "run_task",
-        "派活那一口的入口（选家选号那一路），接线前没有生产读者；跟派活那一面（TaskFace）一起接线，那一版仍不接就删",
-    ),
-    (
         "src/common/cmd-wire/src/phone.rs",
         "AttachDo",
         "手机核心与 Kotlin 之间附件那一口的进口形：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/attach.rs`，后端那棵 workspace，不在扫描面里）与从它生成的 Kotlin 类",
@@ -71,7 +60,7 @@ const EXEMPT: &[(&str, &str, &str)] = &[
         "手机核心与 Kotlin 之间的`attach` 那一件：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/attach.rs`，不在扫描面里）与从它生成的 Kotlin 类",
     ),
     (
-        "src/common/cmd-wire/src/transfer.rs",
+        "src/common/cmd-wire/src/files/transfer.rs",
         "Pulled",
         "分块下载的结局：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/transfer.rs`，后端那棵 workspace，不在扫描面里）",
     ),
@@ -147,8 +136,18 @@ const EXEMPT: &[(&str, &str, &str)] = &[
     ),
     (
         "src/common/batch-core/src/lib.rs",
-        "undo_plan",
-        "手机那一侧改权限一组的撤销（桌面经同一个 `undo_groups`）：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/batch.rs`，不在扫描面里）与本 crate 的判据",
+        "BATCH_BUDGET",
+        "手机那一侧一组那一问等多久：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/batch.rs`，不在扫描面里）；桌面那一组交本机后端代跑，不再读它",
+    ),
+    (
+        "src/common/batch-core/src/lib.rs",
+        "delete_plan",
+        "手机删一组的计划：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/batch.rs`，不在扫描面里）与本 crate 的判据；桌面那一组交本机后端代跑",
+    ),
+    (
+        "src/common/batch-core/src/lib.rs",
+        "chmod_plan",
+        "手机改权限一组的计划：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/batch.rs`，不在扫描面里）与本 crate 的判据；桌面那一组交本机后端代跑",
     ),
     (
         "src/common/batch-core/src/lib.rs",
@@ -167,21 +166,16 @@ const EXEMPT: &[(&str, &str, &str)] = &[
     ),
     (
         "src/common/cmd-wire/src/phone.rs",
-        "ChmodAsk",
-        "手机改权限那一框的回值：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/batch.rs`，不在扫描面里），另有从它生成的 Kotlin 类",
-    ),
-    (
-        "src/common/cmd-wire/src/phone.rs",
         "PhoneMenu",
         "手机文件页选中这几项那一份菜单：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/menu.rs`，不在扫描面里），另有从它生成的 Kotlin 类",
     ),
     (
-        "src/common/cmd-wire/src/record.rs",
+        "src/common/cmd-wire/src/sessions/record/mod.rs",
         "BODY_TAGS",
         "`t` 的闭集（解不开的那一条分「没见过」与「形状变了」）：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/record.rs`，不在扫描面里）与本 crate 的判据",
     ),
     (
-        "src/common/cmd-wire/src/record.rs",
+        "src/common/cmd-wire/src/sessions/record/mod.rs",
         "records_cell",
         "哪几条回包带记录、在哪一列：读者是手机嵌的 Rust 核心（`src/mobile/core-rs/rust/record.rs`，不在扫描面里）与本 crate 的回包金样判据",
     ),
@@ -204,6 +198,23 @@ const EXEMPT: &[(&str, &str, &str)] = &[
         "src/common/copy-core/src/lib.rs",
         "copy_matches",
         "共享 crate 给各包测试按文案键断言的口子：读者是别的包的测试，收不进本 crate 的 `cfg(test)`",
+    ),
+    (
+        "src/common/copy-core/src/lib.rs",
+        "table_on_disk",
+        "盘上那几份并成的一张：今天的读者是 copy-core · copy-table 的判据（盘上并成的与内嵌的那一张对拍）；\
+         内嵌那一张退役、没装表改读盘上那几份时它就有生产读者，那时摘掉这一行",
+    ),
+    (
+        "src/backend/common/id.rs",
+        "set_version",
+        "叶子交版本号的口：读者是后端二进制入口（入口头一件事交版本号）；入口接上之前照 `VERSION` 兜底，接上后摘掉这一行",
+    ),
+    (
+        "src/common/creds-core/src/store.rs",
+        "merge_account_key",
+        "号表里一条带 key 的旧形的写法：写侧已不往 key 表写 key，读侧还认这一形，判据拿它造那份盘上文件；\
+         读侧不再认旧形时连同它删",
     ),
 ];
 
@@ -408,20 +419,23 @@ fn non_test_uses(toml: &str, krate: &str, test_only: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// [`TEST_INFRA`] 那几个不进人群，凭的是「只为测试被引」：[`TEST_ONLY`] 每一个在各 `Cargo.toml`（`git ls-files` 列的）里
+/// [`TEST_INFRA`] 那几个不进人群，凭的是「只为测试被引」：[`TEST_ONLY`] 每一个在各 `Cargo.toml`（跟踪着的，读树况的索引）里
 /// 现读，不成立就红。
 #[test]
 fn the_excluded_crates_are_pulled_in_only_for_tests() {
     let root = repo_root();
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["ls-files", "*Cargo.toml"])
-        .output()
-        .expect("git ls-files");
-    let tomls: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(str::to_string)
+    // 跟踪着的文件读树况（tests/scripts/tree-facts.sh 在本机写好；编译机上的树没有 .git，不问 git）
+    let stage = root.join(".ccm-tree/stage");
+    let raw = std::fs::read(&stage).unwrap_or_else(|e| {
+        panic!(
+            "读不到树况 {}（{e}）—— 先在本机跑 tests/scripts/tree-facts.sh",
+            stage.display()
+        )
+    });
+    let tomls: Vec<String> = String::from_utf8_lossy(&raw)
+        .split('\0')
+        .filter_map(|r| r.split_once('\t').map(|(_, p)| p.to_string()))
+        .filter(|p| p == "Cargo.toml" || p.ends_with("/Cargo.toml"))
         .collect();
     assert!(
         tomls.len() > 30,
@@ -560,7 +574,20 @@ fn every_pub_item_has_a_product_reader_or_a_registered_reason() {
         .sum();
     assert!(items > 500, "只认出 {items} 个 `pub` 项 —— 认法坏了");
 
-    let zero = zero_reader_items(&population, &readers);
+    // 开发调度（自己一棵工作区）经 path 依赖只链收场核心：它的生产段只算收场核心那几项的读者
+    // （别的共享 crate 它不链，同名的词不该替它们作读者）
+    let (core, rest): (Vec<(String, String)>, Vec<(String, String)>) = population
+        .iter()
+        .cloned()
+        .partition(|(f, _)| f.starts_with(DEVSCHED_LINKED));
+    let mut core_readers = readers.clone();
+    core_readers.extend(
+        production(rs_files("src/devsched"))
+            .into_iter()
+            .map(|(_, s)| s),
+    );
+    let mut zero = zero_reader_items(&rest, &readers);
+    zero.extend(zero_reader_items(&core, &core_readers));
     let exempt: BTreeSet<(String, String)> = EXEMPT
         .iter()
         .map(|(f, n, _)| ((*f).to_string(), (*n).to_string()))

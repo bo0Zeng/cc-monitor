@@ -17,7 +17,7 @@ import {
   resolveProfile,
   writeProfiles,
   type ProfileOp,
-} from "../../../src/frontend/ui/profiles-reads";
+} from "../../../src/frontend/ui/features/sessions/launch/profiles-reads";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, refusedReply, type ChanCallArgs } from "../../test-support/chan-fake";
 import { write } from "../../../src/frontend/ui/ipc/write";

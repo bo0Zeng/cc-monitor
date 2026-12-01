@@ -42,7 +42,7 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../../src/frontend/ui/behavior", () => ({
   getBehavior: vi.fn().mockResolvedValue({ resumeCommand: "cct" }),
 }));
@@ -59,7 +59,7 @@ import {
   settleOutline,
   type RigPayload,
 } from "../../../test-support/session-viewer-rig";
-import { TabManager, type Tab } from "../../../../src/frontend/ui/tabs";
+import { TabManager, type Tab } from "../../../../src/frontend/ui/features/sessions/tabs";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { UNTIL_CEILING } from "../../../test-support/wall-ceiling";
 
@@ -107,7 +107,7 @@ describe("A2-15 大纲含到此刻为止人说的每一句", () => {
     const order = [...Array.from({ length: N - 390 }, (_, k) => 390 + k), ...Array.from({ length: 390 }, (_, k) => k)];
     const lineAt = (k: number): RigPayload => (said[k] !== undefined ? userLine(k, `u${k}`, said[k]) : assistantLine(k, `u${k}`, `回复 ${k}`));
     feed(lineAt(order[0]));
-    // jsdom 没布局 ⇒ 「满没满一屏」退回算术判据；给一个已满屏的几何，不然批结束把账本整份物化、floor 落到 0（同 `tabs.vitest.ts::replay`）
+    // jsdom 没布局 ⇒ 「满没满一屏」退回算术判据；给一个已满屏的几何，不然批结束把账本整份物化、floor 落到 0（同 `tabs-skeleton.vitest.ts::replay`）
     Object.defineProperty(peek("s1").streamEl, "scrollHeight", { value: 2000, configurable: true });
     Object.defineProperty(peek("s1").streamEl, "clientHeight", { value: 800, configurable: true });
     for (const k of order.slice(1)) feed(lineAt(k));

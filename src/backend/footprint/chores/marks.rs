@@ -18,7 +18,7 @@ const DOC: crate::common::own_state::Doc<Marks> =
     ts(
         export,
         rename = "ChoresMarks",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")
     )
 )]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -45,7 +45,7 @@ pub(crate) fn marks_path() -> Option<PathBuf> {
 /// `chores-mark` 的入参：按 `op` 分（多一个键 ⇒ `bad_args`；不带参数的那几种也写成空结构体：内标签枚举的单元变体不拒多出来的键）。
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ChoresMarkReq {
     /// 不用了（`id` 同 `data-report` 的 `todo[].id`）。
@@ -80,7 +80,9 @@ pub fn mark_at(
     own: &crate::platform::fs::Own,
     req: &ChoresMarkReq,
 ) -> Result<Marks, crate::common::said::Said> {
-    let bad = |d: &str| crate::wire::spec::fail("bad_args", crate::common::contract::malformed(d));
+    let bad = |d: &str| {
+        crate::common::said::Said::new("bad_args", crate::common::contract::malformed_said(d))
+    };
     let nonempty = |s: &str, k: &str| {
         if s.is_empty() {
             Err(bad(&format!("`{k}` missing")))
@@ -94,15 +96,15 @@ pub fn mark_at(
     if let ChoresMarkReq::SelfPaste { rc } = req {
         nonempty(rc, "rc")?;
     }
-    let io = |e: crate::common::said::Said| crate::wire::spec::fail("io_failed", e);
+    let io = |e: crate::common::said::Said| crate::common::said::Said::new("io_failed", e);
     let dir = own.home_dir().map_err(|_| {
-        crate::wire::spec::fail("io_failed", copy_text("beChore.marks.noHome", &[]))
+        crate::common::said::Said::new("io_failed", copy_text("beChore.marks.noHome", &[]))
     })?;
     let file = own.at_home(DOC.rel).map_err(io)?;
     let path = file.as_path();
     // 只建那一层、建的那一下就是 0700。
     own.ensure_dir(&dir).map_err(|e| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "io_failed",
             crate::common::said::Said::with_raw(
                 copy_text(
@@ -121,7 +123,7 @@ pub fn mark_at(
         crate::common::own_state::Read::Absent => Marks::default(),
         crate::common::own_state::Read::Present(m) => m,
         crate::common::own_state::Read::Unreadable(why) => {
-            return Err(crate::wire::spec::fail("marks_unreadable", why))
+            return Err(crate::common::said::Said::new("marks_unreadable", why))
         }
     };
     match req {

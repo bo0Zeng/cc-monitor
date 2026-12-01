@@ -14,6 +14,19 @@ path = "src/main.rs"
 
 [dependencies]
 devsched-wire.workspace = true
+life-core.workspace = true
 devsched-policy.workspace = true
+devsched-fetch.workspace = true
 libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+devsched-fetch = { workspace = true, features = ["fixtures"] }
+# 只判据用：核 skill 列的参数跟参数表一样
 regex.workspace = true
+
+# 端到端（起真 devsched 程序）：测试住仓根 tests/ 的同形位置
+[[test]]
+name = "nested"
+path = "../../../tests/devsched/sched/nested.rs"

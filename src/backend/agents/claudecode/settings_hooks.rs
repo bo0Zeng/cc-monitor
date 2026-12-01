@@ -1,6 +1,6 @@
 //! Claude Code 用户级设置文件（`settings.json`）里钩子那一格的形状：`hooks.<事件>[].hooks[].command`。
 //! 读 · 拼都只在这里，经注册表足迹面那两格（`FootprintFace::stop_hook_commands` · `stop_hook_slots`）给通用层：
-//! cc-bus 钩子诊断（`assets/cc_bus_hooks.rs`）按它认「装没装」、拼「要加的内容」，「待办」按它算 diff。
+//! cc-bus 钩子诊断（`control/bus/hooks.rs`）按它认「装没装」、拼「要加的内容」，「待办」按它算 diff。
 
 use serde_json::{json, Value};
 

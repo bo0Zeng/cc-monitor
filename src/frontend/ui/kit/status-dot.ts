@@ -2,12 +2,14 @@
  * 状态点：会话 · agent · 机器 · 任务全产品一套。颜色 ＝ 现在在干什么，形状 ＝ 进程还在不在。
  *
  * 每个点带悬停提示与读屏名（调用方给人话状态名，文案表那几个）；只有「运行中」会动（减弱动效时常亮）。
- * `up` 是机器「已连接」：实心成功色、不呼吸（呼吸只给在跑的会话 / agent）。
+ * 每一档画成什么（形 · 色令牌 · 呼不呼吸）只住 `cmd_wire::dot_look`，这里照生成物 `dot-looks.ts` 在点上写 `data-form` · `data-ink` ·
+ * `data-breathe`，样式表只按形与色令牌各写一条。`up` 是机器「已连接」、`failed` 是 agent · 任务出错（同机器没连上那一档的样子）。
  * 窗口不在前台（失焦 / 看不见）时不呼吸：点照旧是绿的，只是不闪（`installDotRest`）。
  * 判据：`tests/frontend/ui/kit/components.vitest.ts`「转圈 · 计量条 · 徽标 · 键帽 · 骨架 · 状态点」那一节 · `status-dot-rest.vitest.ts`。
  */
 import s from "./status-dot.module.css";
 import type { SessionDot } from "../generated/SessionDot";
+import { MACHINE_DOT_LOOKS, SESSION_DOT_LOOKS, type DotLook } from "../generated/dot-looks";
 
 /** 会话那几颗是后端的 `SessionDot`（同一套线上名）；`failed` 给 agent · 任务出错那一颗。 */
 export type DotState = SessionDot | "failed";
@@ -32,11 +34,15 @@ export function setDot(d: HTMLElement, state: DotState | MachineDotState | null,
 
 /**
  * 只换点的样子与读屏名（不碰悬停提示：标签页栏那颗点的悬停由悬停卡说）。`state` 为 `null` ⇒ 不画、读屏跳过。
- * 只写真变了的那几格（一个状态变了 ⇒ 恰好样子与读屏名两笔）。
+ * 只写真变了的那几格（`data-state` · 形 · 色令牌 · 呼吸 · 读屏名，没变的不碰）。
  */
 export function paintDot(d: HTMLElement, state: DotState | MachineDotState | null, label: string | null): void {
   const want = state ?? "none";
   if (d.dataset.state !== want) d.dataset.state = want;
+  const look = state === null ? null : lookOf(state);
+  setData(d, "form", look?.form);
+  setData(d, "ink", look?.ink);
+  setData(d, "breathe", look?.breathe ? "" : undefined);
   if (state === null) {
     if (!d.hasAttribute("aria-hidden")) d.setAttribute("aria-hidden", "true");
     if (d.hasAttribute("aria-label")) d.removeAttribute("aria-label");
@@ -46,10 +52,22 @@ export function paintDot(d: HTMLElement, state: DotState | MachineDotState | nul
   if (d.getAttribute("aria-label") !== (label ?? "")) d.setAttribute("aria-label", label ?? "");
 }
 
-/** 这一段动画是不是运行中那颗点的呼吸（样式里只有它会动）。 */
+/** 一档画成什么：机器「已连接」与出错那一颗取机器那一张，别的名字就是会话那几颗。 */
+function lookOf(state: DotState | MachineDotState): DotLook {
+  return state === "up" || state === "failed" ? MACHINE_DOT_LOOKS[state] : SESSION_DOT_LOOKS[state];
+}
+
+/** 只写真变了的那一格；`undefined` ⇒ 摘掉。 */
+function setData(d: HTMLElement, key: "form" | "ink" | "breathe", v: string | undefined): void {
+  if (d.dataset[key] === v) return;
+  if (v === undefined) delete d.dataset[key];
+  else d.dataset[key] = v;
+}
+
+/** 这一段动画是不是状态点的呼吸（样式里只有它会动）。 */
 function isBreath(a: Animation): boolean {
   const t = (a.effect as KeyframeEffect | null)?.target;
-  return t instanceof Element && t.classList.contains(s.dot) && t.getAttribute("data-state") === "running";
+  return t instanceof Element && t.classList.contains(s.dot) && t.hasAttribute("data-breathe");
 }
 
 /** 停在起点（不透明，颜色照旧）。 */

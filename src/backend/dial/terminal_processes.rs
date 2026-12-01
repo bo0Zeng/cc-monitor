@@ -1,4 +1,4 @@
-//! ↗ 那一问（`session-window`，`faces/session_window_face.rs`）的本机那一半：那台报来的「此刻显示这个会话的终端」
+//! ↗ 那一问（`session-window`，`faces/sessions/session_window_face.rs`）的本机那一半：那台报来的「此刻显示这个会话的终端」
 //! （那台 `session-terminals` 的 `terminals`）⇒ **这台电脑上开着那条连接的进程，和它往上的进程链**；或一条说得出的原因。
 //! 本机会话的链也从这里数（[`chain`]：从显示它的那个终端进程往上）。
 //!
@@ -54,8 +54,8 @@ pub struct Tables {
     pub procs: HashMap<u32, Proc>,
 }
 
-/// 进程链的一级（线上形住 `cmd_wire::session`：壳照同一个类型解）。
-pub use cmd_wire::session::ChainLink as Link;
+/// 进程链的一级（线上形住 `cmd_wire::sessions::session`：壳照同一个类型解）。
+pub use cmd_wire::sessions::session::ChainLink as Link;
 
 /// 查到的事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,7 +133,7 @@ pub(crate) fn product(found: &Found) -> Processes {
 }
 
 fn bad(msg: &str) -> Said {
-    Said::new("bad_args", crate::common::contract::malformed(msg))
+    crate::common::contract::malformed_said(msg).coded("bad_args")
 }
 
 /// 入参 ⇒ 每格要找的连接（`None` = 不是经 ssh）。个数 1–16；地址认不出 ⇒ `bad_args`。

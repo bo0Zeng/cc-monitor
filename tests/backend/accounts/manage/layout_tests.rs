@@ -844,3 +844,71 @@ fn a_stand_in_familys_account_is_laid_out_by_its_own_identity_and_shared_tables(
         "缺省那一家的号不补那一格"
     );
 }
+
+/// ★ 「修复」盖住「对齐」的每一步：核对不再顺手补链，补链那一半交给常驻起来时那一次与人点的「修复」。
+/// 同一份快照上，对齐要建的按需目录修复也建（或把恰好一个号的那份挪进共享库），对齐补的每条链修复也补，对齐摘的每条旧链修复也摘。
+#[test]
+fn repair_covers_every_step_align_would_take() {
+    let acct = |n: &str| format!("/h/.cc-monitor/accounts/{n}");
+    let text = r#"{"version":1,"sharedStore":"/h/.claude","accounts":[{"name":"z","email":"","configDir":"/h/.cc-monitor/accounts/z","isDefault":true},{"name":"b","email":"","configDir":"/h/.cc-monitor/accounts/b","isDefault":false}]}"#;
+    let two = |z: DirState, b: DirState| {
+        let mut s = snap(z);
+        s.manifest_text = Some(text.into());
+        s.manifest = Some(Manifest::parse(text));
+        s.dirs.insert(acct("b"), b);
+        s.shared.entries.remove("agents");
+        s.shared.entries.remove("plans");
+        s.shared.entries.insert("history.jsonl".into(), file(0o600));
+        s
+    };
+    let bare = || {
+        let mut d = healthy();
+        d.entries.remove("agents");
+        d.entries.remove("plans");
+        d.entries.remove("skills");
+        d
+    };
+    let with = |n: &str| {
+        let mut d = bare();
+        d.entries.insert(n.into(), Item::Dir { mode: Some(0o700) });
+        d
+    };
+    let stale = || {
+        let mut d = bare();
+        d.entries.insert(
+            ".oauth_refresh.lock".into(),
+            link("/h/.claude/.oauth_refresh.lock"),
+        );
+        d.entries.insert(
+            "foo".into(),
+            Item::Link {
+                target: "/h/.claude/foo".into(),
+                dangling: true,
+            },
+        );
+        d
+    };
+    let cases = [
+        ("两个号都缺", two(bare(), bare())),
+        ("一个号有 plans 实体", two(with("plans"), bare())),
+        ("两个号各有 agents", two(with("agents"), with("agents"))),
+        ("号里留着旧链", two(stale(), bare())),
+    ];
+    for (tag, s) in &cases {
+        let align = plan_align(s).unwrap();
+        assert!(!align.ops.is_empty(), "{tag}：夹具没让对齐有事可做");
+        let repair = plan_repair(s).unwrap();
+        for op in &align.ops {
+            let covered = match op {
+                Op::MkDir(at) => repair.ops.iter().any(|r| match r {
+                    Op::MkDir(x) => x == at,
+                    Op::Move { to, .. } => to == at,
+                    _ => false,
+                }),
+                Op::Link { .. } | Op::Remove(_) => repair.ops.contains(op),
+                other => panic!("{tag}：对齐出了预料之外的一步 {other:?}"),
+            };
+            assert!(covered, "{tag}：对齐的 {op:?} 修复里没有：{:?}", repair.ops);
+        }
+    }
+}

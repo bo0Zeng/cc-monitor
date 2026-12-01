@@ -1,4 +1,4 @@
-// 生成的文件（tests/scripts/gen-kotlin-wire.mjs 读 ts-rs 导出的声明出的）。不要手改：改 Rust 那一份类型，再跑 `npm run gen:types`。
+// 生成的文件（tests/scripts/gen-kotlin-wire.mjs 读 ts-rs 导出的声明出的）。不要手改：改 Rust 那一份类型；生成物只在合并树里重打（`npm run gen:types`），各分支不重打、不提交。
 @file:Suppress("ktlint", "detekt:all")
 
 package com.ccmonitor.mobile.core.wire.gen
@@ -317,415 +317,26 @@ fun <T> tuple(lazyAds: List<() -> JsonAdapter<*>>, build: (Array<Any?>) -> T, ge
 /** 本机那台的机器键（`cmd_wire::machine::LOCAL`）。 */
 const val LOCAL: String = "<local>"
 
-@Suppress("UNCHECKED_CAST")
-data class AccountAddArgs(
-    val name: String,
-    val kind: AccountKind,
-    val credFile: String? = null,
-    val baseUrl: String? = null,
-    val key: String? = null,
-    val isDefault: Boolean? = null,
-    val dryRun: Boolean? = null,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+/** 那台记见过 · 撤过的编号多久（毫秒）；待发的寿命：挂过的不照原编号重交（`cmd_wire::sessions::record::queue::SEEN_KEEP_MS`）。 */
+const val SEEN_KEEP_MS: Long = 2592000000L
 
-    companion object {
-        val ADAPTER: JsonAdapter<AccountAddArgs> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("kind", { AccountKind.ADAPTER }, optional = false, nullable = false),
-            Field("credFile", { opt(Str) }, optional = true, nullable = true),
-            Field("baseUrl", { opt(Str) }, optional = true, nullable = true),
-            Field("key", { opt(Str) }, optional = true, nullable = true),
-            Field("isDefault", { opt(Bool) }, optional = true, nullable = true),
-            Field("dryRun", { opt(Bool) }, optional = true, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AccountAddArgs(a[0] as String, a[1] as AccountKind, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as Boolean?, a[6] as Boolean?, a[7] as String?) },
-            { v -> arrayOf(v.name, v.kind, v.credFile, v.baseUrl, v.key, v.isDefault, v.dryRun, v.agent) },
-        )
-    }
-}
+/** 投一句那台回的码里算没回执的：留在待发、接上照原编号再交（`cmd_wire::sessions::record::queue::PUT_NO_RECEIPT`）。 */
+val PUT_NO_RECEIPT: List<String> = listOf("offline", "unsure", "doing")
 
-sealed interface AccountAsk {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
+/** 投一句那台回的码里要去读那台名单才定的：不重交、不标拒（`cmd_wire::sessions::record::queue::PUT_READ_LIST`）。 */
+val PUT_READ_LIST: List<String> = listOf("cut")
 
-    data object Follow : AccountAsk {
-        override val kind: String get() = "follow"
-    }
-    data object Base : AccountAsk {
-        override val kind: String get() = "base"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Named(
-        val name: String,
-    ) : AccountAsk, Ordered {
-        override val kind: String get() = "named"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountAsk> =
-            tagged<AccountAsk>(
-                "kind",
-                listOf(
-                Variant("follow", AccountAsk.Follow::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("follow") }, optional = false, nullable = false),
-                        ),
-                        { AccountAsk.Follow },
-                        { arrayOf("follow") },
-                    )),
-                Variant("base", AccountAsk.Base::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("base") }, optional = false, nullable = false),
-                        ),
-                        { AccountAsk.Base },
-                        { arrayOf("base") },
-                    )),
-                Variant("named", AccountAsk.Named::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("named") }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> AccountAsk.Named(a[1] as String) },
-                        { v -> arrayOf("named", v.name) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountChange(
-    val applied: Boolean,
-    val steps: List<String>,
-    val notes: List<String>,
-    val backup: String?,
-    val account: AccountRef?,
-    val aliasNames: List<String>,
-    val keyMasked: String?,
-    val keyProblem: String?,
-    val aliases: List<AliasChange>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountChange> = obj(
-            listOf(
-            Field("applied", { Bool }, optional = false, nullable = false),
-            Field("steps", { arr(Str) }, optional = false, nullable = false),
-            Field("notes", { arr(Str) }, optional = false, nullable = false),
-            Field("backup", { opt(Str) }, optional = false, nullable = true),
-            Field("account", { opt(AccountRef.ADAPTER) }, optional = false, nullable = true),
-            Field("aliasNames", { arr(Str) }, optional = false, nullable = false),
-            Field("keyMasked", { opt(Str) }, optional = false, nullable = true),
-            Field("keyProblem", { opt(Str) }, optional = false, nullable = true),
-            Field("aliases", { arr(AliasChange.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AccountChange(a[0] as Boolean, a[1] as List<String>, a[2] as List<String>, a[3] as String?, a[4] as AccountRef?, a[5] as List<String>, a[6] as String?, a[7] as String?, a[8] as List<AliasChange>) },
-            { v -> arrayOf(v.applied, v.steps, v.notes, v.backup, v.account, v.aliasNames, v.keyMasked, v.keyProblem, v.aliases) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountInitArgs(
-    val name: String,
-    val dryRun: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountInitArgs> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("dryRun", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AccountInitArgs(a[0] as String, a[1] as Boolean?) },
-            { v -> arrayOf(v.name, v.dryRun) },
-        )
-    }
-}
-
-enum class AccountKind(val wire: String) {
-    SUBSCRIPTION("subscription"),
-    API_KEY("api-key"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountLoginCmd(
-    val cmd: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountLoginCmd> = obj(
-            listOf(
-            Field("cmd", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AccountLoginCmd(a[0] as String) },
-            { v -> arrayOf(v.cmd) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpChoice(
-    val from: String?,
-    val holders: List<String>,
-    val gone: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpChoice> = obj(
-            listOf(
-            Field("from", { opt(Str) }, optional = false, nullable = true),
-            Field("holders", { arr(Str) }, optional = false, nullable = false),
-            Field("gone", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> AccountMcpChoice(a[0] as String?, a[1] as List<String>, a[2] as Boolean) },
-            { v -> arrayOf(v.from, v.holders, v.gone) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpConflict(
-    val name: String,
-    val agent: String? = null,
-    val agentSaid: String? = null,
-    val choices: List<AccountMcpChoice>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpConflict> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("agentSaid", { opt(Str) }, optional = true, nullable = true),
-            Field("choices", { arr(AccountMcpChoice.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AccountMcpConflict(a[0] as String, a[1] as String?, a[2] as String?, a[3] as List<AccountMcpChoice>) },
-            { v -> arrayOf(v.name, v.agent, v.agentSaid, v.choices) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpNameArgs(
-    val name: String,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpNameArgs> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AccountMcpNameArgs(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.name, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpPickArgs(
-    val name: String,
-    val from: String? = null,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpPickArgs> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("from", { opt(Str) }, optional = true, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AccountMcpPickArgs(a[0] as String, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.name, v.from, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpServer(
-    val name: String,
-    val agent: String? = null,
-    val agentSaid: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpServer> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("agentSaid", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AccountMcpServer(a[0] as String, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.name, v.agent, v.agentSaid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpSyncArgs(
-    val on: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpSyncArgs> = obj(
-            listOf(
-            Field("on", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> AccountMcpSyncArgs(a[0] as Boolean) },
-            { v -> arrayOf(v.on) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountMcpView(
-    val enabled: Boolean,
-    val sync: Boolean,
-    val servers: List<AccountMcpServer>,
-    val conflicts: List<AccountMcpConflict>,
-    val changed: List<String>,
-    val notes: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountMcpView> = obj(
-            listOf(
-            Field("enabled", { Bool }, optional = false, nullable = false),
-            Field("sync", { Bool }, optional = false, nullable = false),
-            Field("servers", { arr(AccountMcpServer.ADAPTER) }, optional = false, nullable = false),
-            Field("conflicts", { arr(AccountMcpConflict.ADAPTER) }, optional = false, nullable = false),
-            Field("changed", { arr(Str) }, optional = false, nullable = false),
-            Field("notes", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> AccountMcpView(a[0] as Boolean, a[1] as Boolean, a[2] as List<AccountMcpServer>, a[3] as List<AccountMcpConflict>, a[4] as List<String>, a[5] as List<String>) },
-            { v -> arrayOf(v.enabled, v.sync, v.servers, v.conflicts, v.changed, v.notes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountNameArgs(
-    val name: String,
-    val dryRun: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountNameArgs> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("dryRun", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AccountNameArgs(a[0] as String, a[1] as Boolean?) },
-            { v -> arrayOf(v.name, v.dryRun) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountRef(
-    val name: String,
-    val configDir: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountRef> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("configDir", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AccountRef(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.name, v.configDir) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountRemoveArgs(
-    val name: String,
-    val force: Boolean? = null,
-    val dryRun: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountRemoveArgs> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("force", { opt(Bool) }, optional = true, nullable = true),
-            Field("dryRun", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AccountRemoveArgs(a[0] as String, a[1] as Boolean?, a[2] as Boolean?) },
-            { v -> arrayOf(v.name, v.force, v.dryRun) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountRepairArgs(
-    val dryRun: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountRepairArgs> = obj(
-            listOf(
-            Field("dryRun", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AccountRepairArgs(a[0] as Boolean?) },
-            { v -> arrayOf(v.dryRun) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AccountRollbackArgs(
-    val backup: String? = null,
-    val dryRun: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountRollbackArgs> = obj(
-            listOf(
-            Field("backup", { opt(Str) }, optional = true, nullable = true),
-            Field("dryRun", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AccountRollbackArgs(a[0] as String?, a[1] as Boolean?) },
-            { v -> arrayOf(v.backup, v.dryRun) },
-        )
-    }
-}
+/** 投一句等那台答复多久（毫秒）（`cmd_wire::sessions::record::queue::PUT_WAIT_MS`）。 */
+const val PUT_WAIT_MS: Long = 20000L
 
 @Suppress("UNCHECKED_CAST")
 data class AccountRow(
     val configDirShown: String?,
     val keyMasked: String?,
     val endpointHost: String?,
+    val authStyle: AuthStyle? = null,
+    val models: KeyModels? = null,
+    val modelSlots: List<String>? = null,
     val badge: Badge,
     val plate: String,
     val kindLine: String,
@@ -737,6 +348,8 @@ data class AccountRow(
     val signOut: Boolean? = null,
     val status: Boolean? = null,
     val newSession: Boolean,
+    val commands: List<String>? = null,
+    val removeAsk: RemoveAsk? = null,
     val name: String,
     val label: String,
     val email: String,
@@ -760,6 +373,9 @@ data class AccountRow(
             Field("configDirShown", { opt(Str) }, optional = false, nullable = true),
             Field("keyMasked", { opt(Str) }, optional = false, nullable = true),
             Field("endpointHost", { opt(Str) }, optional = false, nullable = true),
+            Field("authStyle", { opt(AuthStyle.ADAPTER) }, optional = true, nullable = true),
+            Field("models", { opt(KeyModels.ADAPTER) }, optional = true, nullable = true),
+            Field("modelSlots", { opt(arr(Str)) }, optional = true, nullable = true),
             Field("badge", { Badge.ADAPTER }, optional = false, nullable = false),
             Field("plate", { Str }, optional = false, nullable = false),
             Field("kindLine", { Str }, optional = false, nullable = false),
@@ -771,6 +387,8 @@ data class AccountRow(
             Field("signOut", { opt(Bool) }, optional = true, nullable = true),
             Field("status", { opt(Bool) }, optional = true, nullable = true),
             Field("newSession", { Bool }, optional = false, nullable = false),
+            Field("commands", { opt(arr(Str)) }, optional = true, nullable = true),
+            Field("removeAsk", { opt(RemoveAsk.ADAPTER) }, optional = true, nullable = true),
             Field("name", { Str }, optional = false, nullable = false),
             Field("label", { Str }, optional = false, nullable = false),
             Field("email", { Str }, optional = false, nullable = false),
@@ -786,34 +404,19 @@ data class AccountRow(
             Field("agent", { opt(Str) }, optional = true, nullable = true),
             Field("unknownAgent", { opt(Str) }, optional = true, nullable = true),
             ),
-            { a -> AccountRow(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as Badge, a[4] as String, a[5] as String, a[6] as List<SlotShow>, a[7] as List<List<QuotaCell>>?, a[8] as String?, a[9] as String?, a[10] as Boolean, a[11] as Boolean?, a[12] as Boolean?, a[13] as Boolean, a[14] as String, a[15] as String, a[16] as String, a[17] as String?, a[18] as Boolean, a[19] as String, a[20] as Boolean, a[21] as Boolean, a[22] as String, a[23] as Boolean, a[24] as Boolean, a[25] as Int?, a[26] as String?, a[27] as String?) },
-            { v -> arrayOf(v.configDirShown, v.keyMasked, v.endpointHost, v.badge, v.plate, v.kindLine, v.slots, v.quota, v.unselectable, v.mcpLogins, v.login, v.signOut, v.status, v.newSession, v.name, v.label, v.email, v.configDir, v.isDefault, v.mode, v.exists, v.loggedIn, v.authKind, v.authReady, v.selectable, v.color, v.agent, v.unknownAgent) },
+            { a -> AccountRow(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as AuthStyle?, a[4] as KeyModels?, a[5] as List<String>?, a[6] as Badge, a[7] as String, a[8] as String, a[9] as List<SlotShow>, a[10] as List<List<QuotaCell>>?, a[11] as String?, a[12] as String?, a[13] as Boolean, a[14] as Boolean?, a[15] as Boolean?, a[16] as Boolean, a[17] as List<String>?, a[18] as RemoveAsk?, a[19] as String, a[20] as String, a[21] as String, a[22] as String?, a[23] as Boolean, a[24] as String, a[25] as Boolean, a[26] as Boolean, a[27] as String, a[28] as Boolean, a[29] as Boolean, a[30] as Int?, a[31] as String?, a[32] as String?) },
+            { v -> arrayOf(v.configDirShown, v.keyMasked, v.endpointHost, v.authStyle, v.models, v.modelSlots, v.badge, v.plate, v.kindLine, v.slots, v.quota, v.unselectable, v.mcpLogins, v.login, v.signOut, v.status, v.newSession, v.commands, v.removeAsk, v.name, v.label, v.email, v.configDir, v.isDefault, v.mode, v.exists, v.loggedIn, v.authKind, v.authReady, v.selectable, v.color, v.agent, v.unknownAgent) },
         )
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class AccountUnavailable(
-    val requested: String,
-    val pinned: Boolean,
-    val listKnown: Boolean,
-    val alternative: String?,
-    val login: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+enum class AccountsFace(val wire: String) {
+    READY("ready"),
+    NOT_ENABLED("notEnabled"),
+    ;
 
     companion object {
-        val ADAPTER: JsonAdapter<AccountUnavailable> = obj(
-            listOf(
-            Field("requested", { Str }, optional = false, nullable = false),
-            Field("pinned", { Bool }, optional = false, nullable = false),
-            Field("listKnown", { Bool }, optional = false, nullable = false),
-            Field("alternative", { opt(Str) }, optional = false, nullable = true),
-            Field("login", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> AccountUnavailable(a[0] as String, a[1] as Boolean, a[2] as Boolean, a[3] as String?, a[4] as Boolean) },
-            { v -> arrayOf(v.requested, v.pinned, v.listKnown, v.alternative, v.login) },
-        )
+        val ADAPTER: JsonAdapter<AccountsFace> = enumOf(entries) { it.wire }
     }
 }
 
@@ -838,170 +441,7 @@ data class AccountsList(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class AccountsListReq(
-    val agent: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AccountsListReq> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AccountsListReq(a[0] as String) },
-            { v -> arrayOf(v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AckReq(
-    val ticket: String,
-    val seq: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AckReq> = obj(
-            listOf(
-            Field("ticket", { Str }, optional = false, nullable = false),
-            Field("seq", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> AckReq(a[0] as String, a[1] as Long) },
-            { v -> arrayOf(v.ticket, v.seq) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ActState(
-    val action: Action,
-    val text: String,
-    val why: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ActState> = obj(
-            listOf(
-            Field("action", { Action.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ActState(a[0] as Action, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.action, v.text, v.why) },
-        )
-    }
-}
-
-enum class Action(val wire: String) {
-    OPEN("open"),
-    EDIT("edit"),
-    VIEW("view"),
-    COPY("copy"),
-    DOWNLOAD("download"),
-    SIZE("size"),
-    EXTRACT("extract"),
-    CROSS_COPY("cross_copy"),
-    ACROSS("across"),
-    COPY_TO("copy_to"),
-    RENAME("rename"),
-    CHMOD("chmod"),
-    DELETE("delete"),
-    PROPERTIES("properties"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Action> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AgentFacts(
-    val kind: String,
-    val text: String,
-    val models: List<AgentPick>,
-    val modelDefault: AgentPick?,
-    val modelNote: String?,
-    val permissionModes: List<AgentPick>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AgentFacts> = obj(
-            listOf(
-            Field("kind", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("models", { arr(AgentPick.ADAPTER) }, optional = false, nullable = false),
-            Field("modelDefault", { opt(AgentPick.ADAPTER) }, optional = false, nullable = true),
-            Field("modelNote", { opt(Str) }, optional = false, nullable = true),
-            Field("permissionModes", { arr(AgentPick.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AgentFacts(a[0] as String, a[1] as String, a[2] as List<AgentPick>, a[3] as AgentPick?, a[4] as String?, a[5] as List<AgentPick>) },
-            { v -> arrayOf(v.kind, v.text, v.models, v.modelDefault, v.modelNote, v.permissionModes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AgentHomeCheck(
-    val said: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AgentHomeCheck> = obj(
-            listOf(
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> AgentHomeCheck(a[0] as String?) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AgentHomeCheckReq(
-    val path: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AgentHomeCheckReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AgentHomeCheckReq(a[0] as String) },
-            { v -> arrayOf(v.path) },
-        )
-    }
-}
-
 typealias AgentKind = String
-
-@Suppress("UNCHECKED_CAST")
-data class AgentPick(
-    val value: String,
-    val text: String,
-    val efforts: List<AgentPick>? = null,
-    val defaultEffort: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AgentPick> = obj(
-            listOf(
-            Field("value", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("efforts", { opt(arr(AgentPick.ADAPTER)) }, optional = true, nullable = true),
-            Field("defaultEffort", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AgentPick(a[0] as String, a[1] as String, a[2] as List<AgentPick>?, a[3] as String?) },
-            { v -> arrayOf(v.value, v.text, v.efforts, v.defaultEffort) },
-        )
-    }
-}
 
 enum class AlertKind(val wire: String) {
     NOTE("note"),
@@ -1013,153 +453,6 @@ enum class AlertKind(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<AlertKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AliasBlockState(
-    val present: Boolean,
-    val conflictingFunctions: List<AliasNameClash>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasBlockState> = obj(
-            listOf(
-            Field("present", { Bool }, optional = false, nullable = false),
-            Field("conflictingFunctions", { arr(AliasNameClash.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AliasBlockState(a[0] as Boolean, a[1] as List<AliasNameClash>) },
-            { v -> arrayOf(v.present, v.conflictingFunctions) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AliasChange(
-    val path: String,
-    val changed: Boolean,
-    val added: List<String>,
-    val removed: List<String>,
-    val skipped: List<String>,
-    val note: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasChange> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("changed", { Bool }, optional = false, nullable = false),
-            Field("added", { arr(Str) }, optional = false, nullable = false),
-            Field("removed", { arr(Str) }, optional = false, nullable = false),
-            Field("skipped", { arr(Str) }, optional = false, nullable = false),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> AliasChange(a[0] as String, a[1] as Boolean, a[2] as List<String>, a[3] as List<String>, a[4] as List<String>, a[5] as String?) },
-            { v -> arrayOf(v.path, v.changed, v.added, v.removed, v.skipped, v.note) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AliasListing(
-    val shell: ShellKind,
-    val rcCandidates: List<AliasStartupFile>,
-    val otherRc: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasListing> = obj(
-            listOf(
-            Field("shell", { ShellKind.ADAPTER }, optional = false, nullable = false),
-            Field("rcCandidates", { arr(AliasStartupFile.ADAPTER) }, optional = false, nullable = false),
-            Field("otherRc", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> AliasListing(a[0] as ShellKind, a[1] as List<AliasStartupFile>, a[2] as String?) },
-            { v -> arrayOf(v.shell, v.rcCandidates, v.otherRc) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AliasNameClash(
-    val name: String,
-    val line: Long,
-    val wins: AliasWins,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasNameClash> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("line", { Lng }, optional = false, nullable = false),
-            Field("wins", { AliasWins.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> AliasNameClash(a[0] as String, a[1] as Long, a[2] as AliasWins) },
-            { v -> arrayOf(v.name, v.line, v.wins) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AliasStartupFile(
-    val path: String,
-    val shown: String,
-    val sourced: Boolean,
-    val exists: Boolean,
-    val block: AliasBlockState,
-    val unreadable: String?,
-    val policy: PsExecPolicy?,
-    val blockLines: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasStartupFile> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("shown", { Str }, optional = false, nullable = false),
-            Field("sourced", { Bool }, optional = false, nullable = false),
-            Field("exists", { Bool }, optional = false, nullable = false),
-            Field("block", { AliasBlockState.ADAPTER }, optional = false, nullable = false),
-            Field("unreadable", { opt(Str) }, optional = false, nullable = true),
-            Field("policy", { opt(PsExecPolicy.ADAPTER) }, optional = false, nullable = true),
-            Field("blockLines", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> AliasStartupFile(a[0] as String, a[1] as String, a[2] as Boolean, a[3] as Boolean, a[4] as AliasBlockState, a[5] as String?, a[6] as PsExecPolicy?, a[7] as Long) },
-            { v -> arrayOf(v.path, v.shown, v.sourced, v.exists, v.block, v.unreadable, v.policy, v.blockLines) },
-        )
-    }
-}
-
-enum class AliasWins(val wire: String) {
-    YOURS("yours"),
-    LIST("list"),
-    UNCLEAR("unclear"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasWins> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AliasesReadReq(
-    val rcPath: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AliasesReadReq> = obj(
-            listOf(
-            Field("rcPath", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AliasesReadReq(a[0] as String?) },
-            { v -> arrayOf(v.rcPath) },
-        )
     }
 }
 
@@ -1204,260 +497,52 @@ sealed interface Allow {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class AnnotateReq(
-    val sid: String,
-    val patch: Patch,
+data class Alt(
+    val t: AltT,
+    val blocks: List<MdBlock>,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<AnnotateReq> = obj(
+        val ADAPTER: JsonAdapter<Alt> = obj(
             listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("patch", { Patch.ADAPTER }, optional = false, nullable = false),
+            Field("t", { AltT.ADAPTER }, optional = false, nullable = false),
+            Field("blocks", { arr(MdBlock.ADAPTER) }, optional = false, nullable = false),
             ),
-            { a -> AnnotateReq(a[0] as String, a[1] as Patch) },
-            { v -> arrayOf(v.sid, v.patch) },
+            { a -> Alt(a[0] as AltT, a[1] as List<MdBlock>) },
+            { v -> arrayOf(v.t, v.blocks) },
         )
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class Annotated(
-    val entry: Entry,
-    val prev: Hide?,
-    val prevTitle: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Annotated> = obj(
-            listOf(
-            Field("entry", { Entry.ADAPTER }, optional = false, nullable = false),
-            Field("prev", { opt(Hide.ADAPTER) }, optional = false, nullable = true),
-            Field("prev_title", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> Annotated(a[0] as Entry, a[1] as Hide?, a[2] as String?) },
-            { v -> arrayOf(v.entry, v.prev, v.prevTitle) },
-        )
-    }
-}
-
-sealed interface Answer {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    data object Approved : Answer {
-        override val kind: String get() = "approved"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Picked(
-        val options: List<String>,
-    ) : Answer, Ordered {
-        override val kind: String get() = "picked"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<Answer> =
-            tagged<Answer>(
-                "kind",
-                listOf(
-                Variant("approved", Answer.Approved::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("approved") }, optional = false, nullable = false),
-                        ),
-                        { Answer.Approved },
-                        { arrayOf("approved") },
-                    )),
-                Variant("picked", Answer.Picked::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("picked") }, optional = false, nullable = false),
-                        Field("options", { arr(Str) }, optional = false, nullable = false),
-                        ),
-                        { a -> Answer.Picked(a[1] as List<String>) },
-                        { v -> arrayOf("picked", v.options) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AnswerReq(
-    val sid: String,
-    val ask: String,
-    val choice: String,
-    val note: String? = null,
-    val picks: Map<String, AskPick>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AnswerReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("ask", { Str }, optional = false, nullable = false),
-            Field("choice", { Str }, optional = false, nullable = false),
-            Field("note", { opt(Str) }, optional = true, nullable = true),
-            Field("picks", { opt(dict(AskPick.ADAPTER)) }, optional = true, nullable = true),
-            ),
-            { a -> AnswerReq(a[0] as String, a[1] as String, a[2] as String, a[3] as String?, a[4] as Map<String, AskPick>?) },
-            { v -> arrayOf(v.sid, v.ask, v.choice, v.note, v.picks) },
-        )
-    }
-}
-
-enum class AnswerResult(val wire: String) {
-    ANSWERED("answered"),
-    GONE("gone"),
+enum class AltT(val wire: String) {
+    PROSE("prose"),
     ;
 
     companion object {
-        val ADAPTER: JsonAdapter<AnswerResult> = enumOf(entries) { it.wire }
+        val ADAPTER: JsonAdapter<AltT> = enumOf(entries) { it.wire }
     }
 }
 
 @Suppress("UNCHECKED_CAST")
-data class Answered(
-    val result: AnswerResult,
-    val said: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
+data class AndroidNodeBounds(
+    val p0: Long,
+    val p1: Long,
+    val p2: Long,
+    val p3: Long,
+) {
     companion object {
-        val ADAPTER: JsonAdapter<Answered> = obj(
-            listOf(
-            Field("result", { AnswerResult.ADAPTER }, optional = false, nullable = false),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> Answered(a[0] as AnswerResult, a[1] as String?) },
-            { v -> arrayOf(v.result, v.said) },
+        val ADAPTER: JsonAdapter<AndroidNodeBounds> = tuple(
+            listOf({ Lng }, { Lng }, { Lng }, { Lng }),
+            { a -> AndroidNodeBounds(a[0] as Long, a[1] as Long, a[2] as Long, a[3] as Long) },
+            { v -> arrayOf(v.p0, v.p1, v.p2, v.p3) },
         )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ArriveAsk(
-    val by: ArriveBy,
-    val since: Long,
-    val session: String?,
-    val host: TerminalHost?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ArriveAsk> = obj(
-            listOf(
-            Field("by", { ArriveBy.ADAPTER }, optional = false, nullable = false),
-            Field("since", { U64 }, optional = false, nullable = false),
-            Field("session", { opt(Str) }, optional = false, nullable = true),
-            Field("host", { opt(TerminalHost.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> ArriveAsk(a[0] as ArriveBy, a[1] as Long, a[2] as String?, a[3] as TerminalHost?) },
-            { v -> arrayOf(v.by, v.since, v.session, v.host) },
-        )
-    }
-}
-
-sealed interface ArriveBy {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Sid(
-        val sid: String,
-    ) : ArriveBy, Ordered {
-        override val kind: String get() = "sid"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Cwd(
-        val cwd: String,
-    ) : ArriveBy, Ordered {
-        override val kind: String get() = "cwd"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ArriveBy> =
-            tagged<ArriveBy>(
-                "kind",
-                listOf(
-                Variant("sid", ArriveBy.Sid::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("sid") }, optional = false, nullable = false),
-                        Field("sid", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ArriveBy.Sid(a[1] as String) },
-                        { v -> arrayOf("sid", v.sid) },
-                    )),
-                Variant("cwd", ArriveBy.Cwd::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("cwd") }, optional = false, nullable = false),
-                        Field("cwd", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ArriveBy.Cwd(a[1] as String) },
-                        { v -> arrayOf("cwd", v.cwd) },
-                    )),
-                ),
-            )
-    }
-}
-
-sealed interface ArriveEnd {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Arrived(
-        val sid: String,
-    ) : ArriveEnd, Ordered {
-        override val kind: String get() = "arrived"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Missed(
-        val title: String,
-        val said: String,
-        val words: String?,
-        val terminal: String?,
-    ) : ArriveEnd, Ordered {
-        override val kind: String get() = "missed"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ArriveEnd> =
-            tagged<ArriveEnd>(
-                "kind",
-                listOf(
-                Variant("arrived", ArriveEnd.Arrived::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("arrived") }, optional = false, nullable = false),
-                        Field("sid", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ArriveEnd.Arrived(a[1] as String) },
-                        { v -> arrayOf("arrived", v.sid) },
-                    )),
-                Variant("missed", ArriveEnd.Missed::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("missed") }, optional = false, nullable = false),
-                        Field("title", { Str }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        Field("words", { opt(Str) }, optional = false, nullable = true),
-                        Field("terminal", { opt(Str) }, optional = false, nullable = true),
-                        ),
-                        { a -> ArriveEnd.Missed(a[1] as String, a[2] as String, a[3] as String?, a[4] as String?) },
-                        { v -> arrayOf("missed", v.title, v.said, v.words, v.terminal) },
-                    )),
-                ),
-            )
     }
 }
 
 @Suppress("UNCHECKED_CAST")
 data class AskEnd(
+    val id: String,
     val said: String,
     val stays: Boolean,
 ) : Ordered {
@@ -1466,30 +551,12 @@ data class AskEnd(
     companion object {
         val ADAPTER: JsonAdapter<AskEnd> = obj(
             listOf(
+            Field("id", { Str }, optional = false, nullable = false),
             Field("said", { Str }, optional = false, nullable = false),
             Field("stays", { Bool }, optional = false, nullable = false),
             ),
-            { a -> AskEnd(a[0] as String, a[1] as Boolean) },
-            { v -> arrayOf(v.said, v.stays) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AskEndRow(
-    val sid: String,
-    val end: AskEnd,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AskEndRow> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("end", { AskEnd.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> AskEndRow(a[0] as String, a[1] as AskEnd) },
-            { v -> arrayOf(v.sid, v.end) },
+            { a -> AskEnd(a[0] as String, a[1] as String, a[2] as Boolean) },
+            { v -> arrayOf(v.id, v.said, v.stays) },
         )
     }
 }
@@ -1506,280 +573,27 @@ enum class AskKind(val wire: String) {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class AskOption(
-    val label: String,
-    val description: String? = null,
+data class AskRow(
+    val key: String,
+    val name: String,
+    val dir: Boolean,
+    val meta: String,
+    val choices: List<ClashChoice>,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<AskOption> = obj(
+        val ADAPTER: JsonAdapter<AskRow> = obj(
             listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("description", { opt(Str) }, optional = true, nullable = true),
+            Field("key", { Str }, optional = false, nullable = false),
+            Field("name", { Str }, optional = false, nullable = false),
+            Field("dir", { Bool }, optional = false, nullable = false),
+            Field("meta", { Str }, optional = false, nullable = false),
+            Field("choices", { arr(ClashChoice.ADAPTER) }, optional = false, nullable = false),
             ),
-            { a -> AskOption(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.label, v.description) },
+            { a -> AskRow(a[0] as String, a[1] as String, a[2] as Boolean, a[3] as String, a[4] as List<ClashChoice>) },
+            { v -> arrayOf(v.key, v.name, v.dir, v.meta, v.choices) },
         )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AskPick(
-    val options: List<String>? = null,
-    val text: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AskPick> = obj(
-            listOf(
-            Field("options", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("text", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AskPick(a[0] as List<String>?, a[1] as String?) },
-            { v -> arrayOf(v.options, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AskQuestion(
-    val header: String? = null,
-    val question: String,
-    val multi: Boolean,
-    val options: List<AskOption>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AskQuestion> = obj(
-            listOf(
-            Field("header", { opt(Str) }, optional = true, nullable = true),
-            Field("question", { Str }, optional = false, nullable = false),
-            Field("multi", { Bool }, optional = false, nullable = false),
-            Field("options", { arr(AskOption.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AskQuestion(a[0] as String?, a[1] as String, a[2] as Boolean, a[3] as List<AskOption>) },
-            { v -> arrayOf(v.header, v.question, v.multi, v.options) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AskReply(
-    val decision: Raw,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AskReply> = obj(
-            listOf(
-            Field("decision", { RawJson }, optional = false, nullable = false),
-            ),
-            { a -> AskReply(a[0] as Raw) },
-            { v -> arrayOf(v.decision) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AskReq(
-    val agent: String,
-    val hook: Raw,
-    val asker: Int? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AskReq> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("hook", { RawJson }, optional = false, nullable = false),
-            Field("asker", { opt(Int32) }, optional = true, nullable = true),
-            ),
-            { a -> AskReq(a[0] as String, a[1] as Raw, a[2] as Int?) },
-            { v -> arrayOf(v.agent, v.hook, v.asker) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AssetsCatalogMergeReq(
-    val catalog: CatalogIn,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AssetsCatalogMergeReq> = obj(
-            listOf(
-            Field("catalog", { CatalogIn.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> AssetsCatalogMergeReq(a[0] as CatalogIn) },
-            { v -> arrayOf(v.catalog) },
-        )
-    }
-}
-
-data object AssetsCatalogReq {
-    val ADAPTER: JsonAdapter<AssetsCatalogReq> = obj(emptyList(), { AssetsCatalogReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AssetsSyncReq(
-    val origin: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AssetsSyncReq> = obj(
-            listOf(
-            Field("origin", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AssetsSyncReq(a[0] as String?) },
-            { v -> arrayOf(v.origin) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AssetsSyncRow(
-    val origin: String,
-    val peer: String?,
-    val changed: Boolean,
-    val pushed: Long,
-    val error: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AssetsSyncRow> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("peer", { opt(Str) }, optional = false, nullable = true),
-            Field("changed", { Bool }, optional = false, nullable = false),
-            Field("pushed", { Lng }, optional = false, nullable = false),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> AssetsSyncRow(a[0] as String, a[1] as String?, a[2] as Boolean, a[3] as Long, a[4] as String?) },
-            { v -> arrayOf(v.origin, v.peer, v.changed, v.pushed, v.error) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AssetsSynced(
-    val self: String,
-    val synced: List<AssetsSyncRow>,
-    val reach: List<ReachRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AssetsSynced> = obj(
-            listOf(
-            Field("self", { Str }, optional = false, nullable = false),
-            Field("synced", { arr(AssetsSyncRow.ADAPTER) }, optional = false, nullable = false),
-            Field("reach", { arr(ReachRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AssetsSynced(a[0] as String, a[1] as List<AssetsSyncRow>, a[2] as List<ReachRow>) },
-            { v -> arrayOf(v.self, v.synced, v.reach) },
-        )
-    }
-}
-
-enum class AttachAct(val wire: String) {
-    RETRY("retry"),
-    REPICK("repick"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachAct> = enumOf(entries) { it.wire }
-    }
-}
-
-sealed interface AttachCardPhase {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    data object Queued : AttachCardPhase {
-        override val kind: String get() = "queued"
-    }
-    data object Moving : AttachCardPhase {
-        override val kind: String get() = "moving"
-    }
-    data object Landed : AttachCardPhase {
-        override val kind: String get() = "landed"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Refused(
-        val said: String,
-    ) : AttachCardPhase, Ordered {
-        override val kind: String get() = "refused"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Failed(
-        val said: String,
-    ) : AttachCardPhase, Ordered {
-        override val kind: String get() = "failed"
-        override var wireOrder: IntArray? = null
-    }
-    data object Lost : AttachCardPhase {
-        override val kind: String get() = "lost"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachCardPhase> =
-            tagged<AttachCardPhase>(
-                "kind",
-                listOf(
-                Variant("queued", AttachCardPhase.Queued::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("queued") }, optional = false, nullable = false),
-                        ),
-                        { AttachCardPhase.Queued },
-                        { arrayOf("queued") },
-                    )),
-                Variant("moving", AttachCardPhase.Moving::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("moving") }, optional = false, nullable = false),
-                        ),
-                        { AttachCardPhase.Moving },
-                        { arrayOf("moving") },
-                    )),
-                Variant("landed", AttachCardPhase.Landed::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("landed") }, optional = false, nullable = false),
-                        ),
-                        { AttachCardPhase.Landed },
-                        { arrayOf("landed") },
-                    )),
-                Variant("refused", AttachCardPhase.Refused::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("refused") }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> AttachCardPhase.Refused(a[1] as String) },
-                        { v -> arrayOf("refused", v.said) },
-                    )),
-                Variant("failed", AttachCardPhase.Failed::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("failed") }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> AttachCardPhase.Failed(a[1] as String) },
-                        { v -> arrayOf("failed", v.said) },
-                    )),
-                Variant("lost", AttachCardPhase.Lost::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("lost") }, optional = false, nullable = false),
-                        ),
-                        { AttachCardPhase.Lost },
-                        { arrayOf("lost") },
-                    )),
-                ),
-            )
     }
 }
 
@@ -1948,201 +762,6 @@ data class AttachDone(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class AttachDraftCard(
-    val key: String,
-    val name: String,
-    val path: String,
-    val bytes: Long,
-    val dir: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftCard> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("dir", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AttachDraftCard(a[0] as String, a[1] as String, a[2] as String, a[3] as Long, a[4] as Boolean?) },
-            { v -> arrayOf(v.key, v.name, v.path, v.bytes, v.dir) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftDropReq(
-    val draft: String,
-    val key: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftDropReq> = obj(
-            listOf(
-            Field("draft", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftDropReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.draft, v.key) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftPutReq(
-    val draft: String,
-    val machine: String,
-    val sid: String,
-    val cards: List<AttachDraftCard>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftPutReq> = obj(
-            listOf(
-            Field("draft", { Str }, optional = false, nullable = false),
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("cards", { arr(AttachDraftCard.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftPutReq(a[0] as String, a[1] as String, a[2] as String, a[3] as List<AttachDraftCard>) },
-            { v -> arrayOf(v.draft, v.machine, v.sid, v.cards) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftRetryReq(
-    val draft: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftRetryReq> = obj(
-            listOf(
-            Field("draft", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftRetryReq(a[0] as String) },
-            { v -> arrayOf(v.draft) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftShown(
-    val draft: String,
-    val cards: List<AttachDraftShownCard>,
-    val note: AttachFaceNote?,
-    val offline: Boolean,
-    val ready: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftShown> = obj(
-            listOf(
-            Field("draft", { Str }, optional = false, nullable = false),
-            Field("cards", { arr(AttachDraftShownCard.ADAPTER) }, optional = false, nullable = false),
-            Field("note", { opt(AttachFaceNote.ADAPTER) }, optional = false, nullable = true),
-            Field("offline", { Bool }, optional = false, nullable = false),
-            Field("ready", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftShown(a[0] as String, a[1] as List<AttachDraftShownCard>, a[2] as AttachFaceNote?, a[3] as Boolean, a[4] as Boolean) },
-            { v -> arrayOf(v.draft, v.cards, v.note, v.offline, v.ready) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftShownCard(
-    val key: String,
-    val name: String,
-    val phase: AttachCardPhase,
-    val done: Long,
-    val bytes: Long,
-    val id: String?,
-    val line: String?,
-    val remove: String,
-    val `class`: FileClass,
-    val classText: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftShownCard> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("phase", { AttachCardPhase.ADAPTER }, optional = false, nullable = false),
-            Field("done", { U64 }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("id", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { opt(Str) }, optional = false, nullable = true),
-            Field("remove", { Str }, optional = false, nullable = false),
-            Field("class", { FileClass.ADAPTER }, optional = false, nullable = false),
-            Field("class_text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftShownCard(a[0] as String, a[1] as String, a[2] as AttachCardPhase, a[3] as Long, a[4] as Long, a[5] as String?, a[6] as String?, a[7] as String, a[8] as FileClass, a[9] as String) },
-            { v -> arrayOf(v.key, v.name, v.phase, v.done, v.bytes, v.id, v.line, v.remove, v.`class`, v.classText) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftTakeReq(
-    val draft: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftTakeReq> = obj(
-            listOf(
-            Field("draft", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftTakeReq(a[0] as String) },
-            { v -> arrayOf(v.draft) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftTaken(
-    val ids: List<String>?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftTaken> = obj(
-            listOf(
-            Field("ids", { opt(arr(Str)) }, optional = false, nullable = true),
-            ),
-            { a -> AttachDraftTaken(a[0] as List<String>?) },
-            { v -> arrayOf(v.ids) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachDraftViewReq(
-    val draft: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachDraftViewReq> = obj(
-            listOf(
-            Field("draft", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AttachDraftViewReq(a[0] as String) },
-            { v -> arrayOf(v.draft) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class AttachFace(
     val cards: List<AttachFaceCard>,
     val note: AttachFaceNote?,
@@ -2181,48 +800,6 @@ data class AttachFaceCard(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class AttachFaceNote(
-    val text: String,
-    val act: AttachAct?,
-    val dashed: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachFaceNote> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("act", { opt(AttachAct.ADAPTER) }, optional = false, nullable = true),
-            Field("dashed", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> AttachFaceNote(a[0] as String, a[1] as AttachAct?, a[2] as Boolean) },
-            { v -> arrayOf(v.text, v.act, v.dashed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AttachItem(
-    val name: String,
-    val bytes: Long,
-    val dir: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachItem> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("dir", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> AttachItem(a[0] as String, a[1] as Long, a[2] as Boolean?) },
-            { v -> arrayOf(v.name, v.bytes, v.dir) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class AttachKept(
     val key: String,
     val name: String,
@@ -2254,21 +831,6 @@ enum class AttachLocal(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<AttachLocal> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class AttachRefused(val wire: String) {
-    IS_DIR("is_dir"),
-    TOO_BIG("too_big"),
-    TOO_MANY("too_many"),
-    TOO_MUCH("too_much"),
-    DIR_FULL("dir_full"),
-    NOT_WRITABLE("not_writable"),
-    NO_SESSION("no_session"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachRefused> = enumOf(entries) { it.wire }
     }
 }
 
@@ -2325,31 +887,6 @@ data class AttachShownCard(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class AttachVerdict(
-    val ok: Boolean,
-    val `class`: FileClass,
-    val classText: String,
-    val why: AttachRefused? = null,
-    val said: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AttachVerdict> = obj(
-            listOf(
-            Field("ok", { Bool }, optional = false, nullable = false),
-            Field("class", { FileClass.ADAPTER }, optional = false, nullable = false),
-            Field("class_text", { Str }, optional = false, nullable = false),
-            Field("why", { opt(AttachRefused.ADAPTER) }, optional = true, nullable = true),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AttachVerdict(a[0] as Boolean, a[1] as FileClass, a[2] as String, a[3] as AttachRefused?, a[4] as String?) },
-            { v -> arrayOf(v.ok, v.`class`, v.classText, v.why, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class AttachWant(
     val cards: List<AttachWantCard>,
     val offline: String?,
@@ -2389,25 +926,6 @@ data class AttachWantCard(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class Attached(
-    val kind: AttachedKind,
-    val since: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Attached> = obj(
-            listOf(
-            Field("kind", { AttachedKind.ADAPTER }, optional = false, nullable = false),
-            Field("since", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> Attached(a[0] as AttachedKind, a[1] as Long) },
-            { v -> arrayOf(v.kind, v.since) },
-        )
-    }
-}
-
 enum class AttachedKind(val wire: String) {
     TERMINAL_WINDOW("terminal-window"),
     ;
@@ -2417,70 +935,14 @@ enum class AttachedKind(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class Attachment(
-    val name: String,
-    val rel: String,
-    val `class`: FileClass,
-    val classText: String,
-    val bytes: Long? = null,
-    val sizeText: String? = null,
-    val gone: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+enum class AuthStyle(val wire: String) {
+    BEARER("bearer"),
+    X_API_KEY("x-api-key"),
+    NONE("none"),
+    ;
 
     companion object {
-        val ADAPTER: JsonAdapter<Attachment> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("rel", { Str }, optional = false, nullable = false),
-            Field("class", { FileClass.ADAPTER }, optional = false, nullable = false),
-            Field("classText", { Str }, optional = false, nullable = false),
-            Field("bytes", { opt(U64) }, optional = true, nullable = true),
-            Field("sizeText", { opt(Str) }, optional = true, nullable = true),
-            Field("gone", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> Attachment(a[0] as String, a[1] as String, a[2] as FileClass, a[3] as String, a[4] as Long?, a[5] as String?, a[6] as Boolean?) },
-            { v -> arrayOf(v.name, v.rel, v.`class`, v.classText, v.bytes, v.sizeText, v.gone) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AutoAnswer(
-    val afterMin: Int,
-    val say: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AutoAnswer> = obj(
-            listOf(
-            Field("afterMin", { Int32 }, optional = false, nullable = false),
-            Field("say", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> AutoAnswer(a[0] as Int, a[1] as String?) },
-            { v -> arrayOf(v.afterMin, v.say) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class AutoChoice(
-    val min: Int,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<AutoChoice> = obj(
-            listOf(
-            Field("min", { Int32 }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> AutoChoice(a[0] as Int, a[1] as String) },
-            { v -> arrayOf(v.min, v.text) },
-        )
+        val ADAPTER: JsonAdapter<AuthStyle> = enumOf(entries) { it.wire }
     }
 }
 
@@ -2499,23 +961,6 @@ data class AutoLaunchConfig(
             ),
             { a -> AutoLaunchConfig(a[0] as Boolean, a[1] as String?) },
             { v -> arrayOf(v.autoLaunchEnabled, v.monitorExePath) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BackendLogReq(
-    val maxBytes: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BackendLogReq> = obj(
-            listOf(
-            Field("maxBytes", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> BackendLogReq(a[0] as Long?) },
-            { v -> arrayOf(v.maxBytes) },
         )
     }
 }
@@ -2584,6 +1029,52 @@ sealed interface BatchAnswer {
                 Ext("each", BatchAnswer.Each::class.java, { dict(Decide.ADAPTER) }, { BatchAnswer.Each(it as Map<String, Decide>) }, { (it as BatchAnswer.Each).value }),
                 ),
             )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class BatchAsk(
+    val title: String,
+    val count: String,
+    val rows: List<AskRow>,
+    val whole: List<ClashChoice>,
+    val act: String,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<BatchAsk> = obj(
+            listOf(
+            Field("title", { Str }, optional = false, nullable = false),
+            Field("count", { Str }, optional = false, nullable = false),
+            Field("rows", { arr(AskRow.ADAPTER) }, optional = false, nullable = false),
+            Field("whole", { arr(ClashChoice.ADAPTER) }, optional = false, nullable = false),
+            Field("act", { Str }, optional = false, nullable = false),
+            ),
+            { a -> BatchAsk(a[0] as String, a[1] as String, a[2] as List<AskRow>, a[3] as List<ClashChoice>, a[4] as String) },
+            { v -> arrayOf(v.title, v.count, v.rows, v.whole, v.act) },
+        )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class BatchDress(
+    val title: String,
+    val cut: String? = null,
+    val ask: BatchAsk? = null,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<BatchDress> = obj(
+            listOf(
+            Field("title", { Str }, optional = false, nullable = false),
+            Field("cut", { opt(Str) }, optional = true, nullable = true),
+            Field("ask", { opt(BatchAsk.ADAPTER) }, optional = true, nullable = true),
+            ),
+            { a -> BatchDress(a[0] as String, a[1] as String?, a[2] as BatchAsk?) },
+            { v -> arrayOf(v.title, v.cut, v.ask) },
+        )
     }
 }
 
@@ -2780,81 +1271,6 @@ sealed interface BatchLine {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class BatchOutcome(
-    val key: String,
-    val state: ItemState,
-    val path: WirePath? = null,
-    val newName: WirePath? = null,
-    val bytes: Long? = null,
-    val files: Long? = null,
-    val dirs: Long? = null,
-    val removed: Long? = null,
-    val before: Int? = null,
-    val code: String? = null,
-    val reason: String? = null,
-    val detail: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BatchOutcome> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("state", { ItemState.ADAPTER }, optional = false, nullable = false),
-            Field("path", { opt(WirePath.ADAPTER) }, optional = true, nullable = true),
-            Field("new_name", { opt(WirePath.ADAPTER) }, optional = true, nullable = true),
-            Field("bytes", { opt(U64) }, optional = true, nullable = true),
-            Field("files", { opt(U64) }, optional = true, nullable = true),
-            Field("dirs", { opt(U64) }, optional = true, nullable = true),
-            Field("removed", { opt(U64) }, optional = true, nullable = true),
-            Field("before", { opt(Int32) }, optional = true, nullable = true),
-            Field("code", { opt(Str) }, optional = true, nullable = true),
-            Field("reason", { opt(Str) }, optional = true, nullable = true),
-            Field("detail", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> BatchOutcome(a[0] as String, a[1] as ItemState, a[2] as WirePath?, a[3] as WirePath?, a[4] as Long?, a[5] as Long?, a[6] as Long?, a[7] as Long?, a[8] as Int?, a[9] as String?, a[10] as String?, a[11] as String?) },
-            { v -> arrayOf(v.key, v.state, v.path, v.newName, v.bytes, v.files, v.dirs, v.removed, v.before, v.code, v.reason, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BatchReply(
-    val outcomes: List<BatchOutcome>,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BatchReply> = obj(
-            listOf(
-            Field("outcomes", { arr(BatchOutcome.ADAPTER) }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BatchReply(a[0] as List<BatchOutcome>, a[1] as String) },
-            { v -> arrayOf(v.outcomes, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Batched(
-    val results: List<SessionOutcome>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Batched> = obj(
-            listOf(
-            Field("results", { arr(SessionOutcome.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> Batched(a[0] as List<SessionOutcome>) },
-            { v -> arrayOf(v.results) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class BgTask(
     val call: String,
     val task: String?,
@@ -2877,139 +1293,6 @@ data class BgTask(
     }
 }
 
-sealed interface Block {
-    /** 判别格（`type`）那个词。 */
-    val `type`: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Prose(
-        val doc: Doc,
-        val more: String,
-    ) : Block, Ordered {
-        override val `type`: String get() = "prose"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Text(
-        val text: String,
-        val bytes: Long,
-    ) : Block, Ordered {
-        override val `type`: String get() = "text"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Thinking(
-        val text: String,
-        val preview: String,
-    ) : Block, Ordered {
-        override val `type`: String get() = "thinking"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class ToolUse(
-        val id: String,
-        val name: String,
-        val input: Raw,
-    ) : Block, Ordered {
-        override val `type`: String get() = "tool_use"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class ToolResult(
-        val `for`: String,
-        val content: List<Block>,
-        val isError: Boolean,
-        val bytes: Long,
-        val sizeText: String,
-    ) : Block, Ordered {
-        override val `type`: String get() = "tool_result"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Image(
-        val mediaType: String,
-        val bytes: Long,
-        val at: Long,
-        val n: Int,
-    ) : Block, Ordered {
-        override val `type`: String get() = "image"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<Block> =
-            tagged<Block>(
-                "type",
-                listOf(
-                Variant("prose", Block.Prose::class.java, obj(
-                        listOf(
-                        Field("type", { tag("prose") }, optional = false, nullable = false),
-                        Field("doc", { Doc.ADAPTER }, optional = false, nullable = false),
-                        Field("more", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> Block.Prose(a[1] as Doc, a[2] as String) },
-                        { v -> arrayOf("prose", v.doc, v.more) },
-                    )),
-                Variant("text", Block.Text::class.java, obj(
-                        listOf(
-                        Field("type", { tag("text") }, optional = false, nullable = false),
-                        Field("text", { Str }, optional = false, nullable = false),
-                        Field("bytes", { U64 }, optional = false, nullable = false),
-                        ),
-                        { a -> Block.Text(a[1] as String, a[2] as Long) },
-                        { v -> arrayOf("text", v.text, v.bytes) },
-                    )),
-                Variant("thinking", Block.Thinking::class.java, obj(
-                        listOf(
-                        Field("type", { tag("thinking") }, optional = false, nullable = false),
-                        Field("text", { Str }, optional = false, nullable = false),
-                        Field("preview", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> Block.Thinking(a[1] as String, a[2] as String) },
-                        { v -> arrayOf("thinking", v.text, v.preview) },
-                    )),
-                Variant("tool_use", Block.ToolUse::class.java, obj(
-                        listOf(
-                        Field("type", { tag("tool_use") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        Field("input", { RawJson }, optional = false, nullable = false),
-                        ),
-                        { a -> Block.ToolUse(a[1] as String, a[2] as String, a[3] as Raw) },
-                        { v -> arrayOf("tool_use", v.id, v.name, v.input) },
-                    )),
-                Variant("tool_result", Block.ToolResult::class.java, obj(
-                        listOf(
-                        Field("type", { tag("tool_result") }, optional = false, nullable = false),
-                        Field("for", { Str }, optional = false, nullable = false),
-                        Field("content", { arr(Block.ADAPTER) }, optional = false, nullable = false),
-                        Field("isError", { Bool }, optional = false, nullable = false),
-                        Field("bytes", { U64 }, optional = false, nullable = false),
-                        Field("sizeText", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> Block.ToolResult(a[1] as String, a[2] as List<Block>, a[3] as Boolean, a[4] as Long, a[5] as String) },
-                        { v -> arrayOf("tool_result", v.`for`, v.content, v.isError, v.bytes, v.sizeText) },
-                    )),
-                Variant("image", Block.Image::class.java, obj(
-                        listOf(
-                        Field("type", { tag("image") }, optional = false, nullable = false),
-                        Field("mediaType", { Str }, optional = false, nullable = false),
-                        Field("bytes", { U64 }, optional = false, nullable = false),
-                        Field("at", { U64 }, optional = false, nullable = false),
-                        Field("n", { Int32 }, optional = false, nullable = false),
-                        ),
-                        { a -> Block.Image(a[1] as String, a[2] as Long, a[3] as Long, a[4] as Int) },
-                        { v -> arrayOf("image", v.mediaType, v.bytes, v.at, v.n) },
-                    )),
-                ),
-            )
-    }
-}
-
-data object BlockDone {
-    val ADAPTER: JsonAdapter<BlockDone> = obj(emptyList(), { BlockDone }, { emptyArray() })
-}
-
 enum class BlockKind(val wire: String) {
     TEXT("text"),
     THINKING("thinking"),
@@ -3019,207 +1302,6 @@ enum class BlockKind(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<BlockKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BlockReq(
-    val rcPath: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BlockReq> = obj(
-            listOf(
-            Field("rcPath", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BlockReq(a[0] as String) },
-            { v -> arrayOf(v.rcPath) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BlockText(
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BlockText> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BlockText(a[0] as String) },
-            { v -> arrayOf(v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardDown(
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardDown> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BoardDown(a[0] as String) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardFilter(
-    val tag: BoardTag,
-    val label: String,
-    val count: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardFilter> = obj(
-            listOf(
-            Field("tag", { BoardTag.ADAPTER }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("count", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> BoardFilter(a[0] as BoardTag, a[1] as String, a[2] as Int) },
-            { v -> arrayOf(v.tag, v.label, v.count) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardGroup(
-    val machine: String,
-    val name: String,
-    val sub: String,
-    val down: BoardDown? = null,
-    val complete: Boolean,
-    val rows: List<BoardRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardGroup> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("sub", { Str }, optional = false, nullable = false),
-            Field("down", { opt(BoardDown.ADAPTER) }, optional = true, nullable = true),
-            Field("complete", { Bool }, optional = false, nullable = false),
-            Field("rows", { arr(BoardRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> BoardGroup(a[0] as String, a[1] as String, a[2] as String, a[3] as BoardDown?, a[4] as Boolean, a[5] as List<BoardRow>) },
-            { v -> arrayOf(v.machine, v.name, v.sub, v.down, v.complete, v.rows) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardHere(
-    val rows: List<BoardRow>,
-    val complete: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardHere> = obj(
-            listOf(
-            Field("rows", { arr(BoardRow.ADAPTER) }, optional = false, nullable = false),
-            Field("complete", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> BoardHere(a[0] as List<BoardRow>, a[1] as Boolean) },
-            { v -> arrayOf(v.rows, v.complete) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardHereReq(
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardHereReq> = obj(
-            listOf(
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> BoardHereReq(a[0] as String?) },
-            { v -> arrayOf(v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardReq(
-    val machines: List<String>,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardReq> = obj(
-            listOf(
-            Field("machines", { arr(Str) }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> BoardReq(a[0] as List<String>, a[1] as String?) },
-            { v -> arrayOf(v.machines, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BoardRow(
-    val key: String,
-    val terminal: String,
-    val name: String,
-    val sid: String? = null,
-    val dot: SessionDot,
-    val dotName: String,
-    val title: String,
-    val windowTitle: String,
-    val mono: Boolean,
-    val badge: String? = null,
-    val meta: String,
-    val chips: List<String>,
-    val atText: String,
-    val tags: List<BoardTag>,
-    val find: String,
-    val canEnd: BoardRowCanEnd,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardRow> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("terminal", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            Field("dot", { SessionDot.ADAPTER }, optional = false, nullable = false),
-            Field("dot_name", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("window_title", { Str }, optional = false, nullable = false),
-            Field("mono", { Bool }, optional = false, nullable = false),
-            Field("badge", { opt(Str) }, optional = true, nullable = true),
-            Field("meta", { Str }, optional = false, nullable = false),
-            Field("chips", { arr(Str) }, optional = false, nullable = false),
-            Field("at_text", { Str }, optional = false, nullable = false),
-            Field("tags", { arr(BoardTag.ADAPTER) }, optional = false, nullable = false),
-            Field("find", { Str }, optional = false, nullable = false),
-            Field("can_end", { BoardRowCanEnd.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> BoardRow(a[0] as String, a[1] as String, a[2] as String, a[3] as String?, a[4] as SessionDot, a[5] as String, a[6] as String, a[7] as String, a[8] as Boolean, a[9] as String?, a[10] as String, a[11] as List<String>, a[12] as String, a[13] as List<BoardTag>, a[14] as String, a[15] as BoardRowCanEnd) },
-            { v -> arrayOf(v.key, v.terminal, v.name, v.sid, v.dot, v.dotName, v.title, v.windowTitle, v.mono, v.badge, v.meta, v.chips, v.atText, v.tags, v.find, v.canEnd) },
-        )
     }
 }
 
@@ -3261,58 +1343,6 @@ data class BoardRowCanEndObjValue(
     }
 }
 
-enum class BoardTag(val wire: String) {
-    ALL("all"),
-    SESSION("session"),
-    BARE("bare"),
-    BACKGROUND("background"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<BoardTag> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Bookmarks(
-    val dirs: List<String>,
-    val here: Map<String, Long>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Bookmarks> = obj(
-            listOf(
-            Field("dirs", { arr(Str) }, optional = false, nullable = false),
-            Field("here", { opt(dict(Lng)) }, optional = true, nullable = true),
-            ),
-            { a -> Bookmarks(a[0] as List<String>, a[1] as Map<String, Long>?) },
-            { v -> arrayOf(v.dirs, v.here) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BookmarksEditReq(
-    val op: BookmarksEditReqOp,
-    val dirs: List<String>,
-    val at: List<String>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BookmarksEditReq> = obj(
-            listOf(
-            Field("op", { BookmarksEditReqOp.ADAPTER }, optional = false, nullable = false),
-            Field("dirs", { arr(Str) }, optional = false, nullable = false),
-            Field("at", { opt(arr(Str)) }, optional = true, nullable = true),
-            ),
-            { a -> BookmarksEditReq(a[0] as BookmarksEditReqOp, a[1] as List<String>, a[2] as List<String>?) },
-            { v -> arrayOf(v.op, v.dirs, v.at) },
-        )
-    }
-}
-
 enum class BookmarksEditReqOp(val wire: String) {
     TOGGLE("toggle"),
     REMOVE("remove"),
@@ -3321,230 +1351,6 @@ enum class BookmarksEditReqOp(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<BookmarksEditReqOp> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BookmarksReadReq(
-    val at: List<String>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BookmarksReadReq> = obj(
-            listOf(
-            Field("at", { opt(arr(Str)) }, optional = true, nullable = true),
-            ),
-            { a -> BookmarksReadReq(a[0] as List<String>?) },
-            { v -> arrayOf(v.at) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Branch(
-    val off: List<String>,
-    val runs: List<BranchRun>,
-    val end: Long,
-    val next: Long?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Branch> = obj(
-            listOf(
-            Field("off", { arr(Str) }, optional = false, nullable = false),
-            Field("runs", { arr(BranchRun.ADAPTER) }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            Field("next", { opt(U64) }, optional = false, nullable = true),
-            ),
-            { a -> Branch(a[0] as List<String>, a[1] as List<BranchRun>, a[2] as Long, a[3] as Long?) },
-            { v -> arrayOf(v.off, v.runs, v.end, v.next) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BranchHeld(
-    val sid: String,
-    val path: String? = null,
-    val at: Long? = null,
-    val sum: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BranchHeld> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("path", { opt(Str) }, optional = true, nullable = true),
-            Field("at", { opt(U64) }, optional = true, nullable = true),
-            Field("sum", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> BranchHeld(a[0] as String, a[1] as String?, a[2] as Long?, a[3] as String?) },
-            { v -> arrayOf(v.sid, v.path, v.at, v.sum) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BranchReq(
-    val path: String,
-    val from: Long? = null,
-    val limit: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BranchReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("from", { opt(U64) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> BranchReq(a[0] as String, a[1] as Long?, a[2] as Long?) },
-            { v -> arrayOf(v.path, v.from, v.limit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BranchRun(
-    val at: Long,
-    val n: Long,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BranchRun> = obj(
-            listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("n", { U64 }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BranchRun(a[0] as Long, a[1] as Long, a[2] as String) },
-            { v -> arrayOf(v.at, v.n, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BrowseReply(
-    val added: Long,
-    val removed: Long,
-    val rejected: Long,
-    val browseWatchCap: Long,
-    val watching: Long,
-    val watchFailed: Long,
-    val watchError: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BrowseReply> = obj(
-            listOf(
-            Field("added", { U64 }, optional = false, nullable = false),
-            Field("removed", { U64 }, optional = false, nullable = false),
-            Field("rejected", { U64 }, optional = false, nullable = false),
-            Field("browse_watch_cap", { U64 }, optional = false, nullable = false),
-            Field("watching", { U64 }, optional = false, nullable = false),
-            Field("watch_failed", { U64 }, optional = false, nullable = false),
-            Field("watch_error", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> BrowseReply(a[0] as Long, a[1] as Long, a[2] as Long, a[3] as Long, a[4] as Long, a[5] as Long, a[6] as String?) },
-            { v -> arrayOf(v.added, v.removed, v.rejected, v.browseWatchCap, v.watching, v.watchFailed, v.watchError) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BrowseReq(
-    val dirs: List<WirePath>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BrowseReq> = obj(
-            listOf(
-            Field("dirs", { arr(WirePath.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> BrowseReq(a[0] as List<WirePath>) },
-            { v -> arrayOf(v.dirs) },
-        )
-    }
-}
-
-enum class BusAct(val wire: String) {
-    ASK("ask"),
-    ANSWER("answer"),
-    REQUEST("request"),
-    INFORM("inform"),
-    HANDBACK("handback"),
-    CORRECT("correct"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusAct> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusAgent(
-    val id: String,
-    val title: String,
-    val unread: Long,
-    val live: Boolean?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusAgent> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("unread", { Lng }, optional = false, nullable = false),
-            Field("live", { opt(Bool) }, optional = false, nullable = true),
-            ),
-            { a -> BusAgent(a[0] as String, a[1] as String, a[2] as Long, a[3] as Boolean?) },
-            { v -> arrayOf(v.id, v.title, v.unread, v.live) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusCommitReq(
-    val id: String,
-    val token: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusCommitReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("token", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BusCommitReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.id, v.token) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusCommitted(
-    val read: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusCommitted> = obj(
-            listOf(
-            Field("read", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> BusCommitted(a[0] as Long) },
-            { v -> arrayOf(v.read) },
-        )
     }
 }
 
@@ -3579,230 +1385,6 @@ data class BusEnvelope(
             ),
             { a -> BusEnvelope(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as Int, a[5] as BusAct, a[6] as String, a[7] as String?, a[8] as List<String>, a[9] as String) },
             { v -> arrayOf(v.id, v.ts, v.from, v.to, v.tier, v.act, v.title, v.re, v.refs, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusEnvelopeReq(
-    val from: String,
-    val to: String,
-    val machine: String? = null,
-    val tier: Int? = null,
-    val act: BusAct,
-    val title: String,
-    val re: String? = null,
-    val refs: List<String>? = null,
-    val text: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusEnvelopeReq> = obj(
-            listOf(
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            Field("machine", { opt(Str) }, optional = true, nullable = true),
-            Field("tier", { opt(Int32) }, optional = true, nullable = true),
-            Field("act", { BusAct.ADAPTER }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("re", { opt(Str) }, optional = true, nullable = true),
-            Field("refs", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("text", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> BusEnvelopeReq(a[0] as String, a[1] as String, a[2] as String?, a[3] as Int?, a[4] as BusAct, a[5] as String, a[6] as String?, a[7] as List<String>?, a[8] as String?) },
-            { v -> arrayOf(v.from, v.to, v.machine, v.tier, v.act, v.title, v.re, v.refs, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusInbox(
-    val messages: List<BusInboxItem>,
-    val skipped: Long,
-    val truncated: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusInbox> = obj(
-            listOf(
-            Field("messages", { arr(BusInboxItem.ADAPTER) }, optional = false, nullable = false),
-            Field("skipped", { Lng }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> BusInbox(a[0] as List<BusInboxItem>, a[1] as Long, a[2] as Boolean) },
-            { v -> arrayOf(v.messages, v.skipped, v.truncated) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusInboxItem(
-    val actSaid: String,
-    val line: String,
-    val id: String,
-    val ts: String,
-    val from: String,
-    val to: String,
-    val tier: Int,
-    val act: BusAct,
-    val title: String,
-    val re: String?,
-    val refs: List<String>,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusInboxItem> = obj(
-            listOf(
-            Field("act_said", { Str }, optional = false, nullable = false),
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("ts", { Str }, optional = false, nullable = false),
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            Field("tier", { Int32 }, optional = false, nullable = false),
-            Field("act", { BusAct.ADAPTER }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("re", { opt(Str) }, optional = false, nullable = true),
-            Field("refs", { arr(Str) }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BusInboxItem(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as String, a[5] as String, a[6] as Int, a[7] as BusAct, a[8] as String, a[9] as String?, a[10] as List<String>, a[11] as String) },
-            { v -> arrayOf(v.actSaid, v.line, v.id, v.ts, v.from, v.to, v.tier, v.act, v.title, v.re, v.refs, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusInboxReq(
-    val id: String,
-    val lines: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusInboxReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("lines", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> BusInboxReq(a[0] as String, a[1] as Long?) },
-            { v -> arrayOf(v.id, v.lines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusList(
-    val agents: List<BusAgent>,
-    val summary: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusList> = obj(
-            listOf(
-            Field("agents", { arr(BusAgent.ADAPTER) }, optional = false, nullable = false),
-            Field("summary", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BusList(a[0] as List<BusAgent>, a[1] as String) },
-            { v -> arrayOf(v.agents, v.summary) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusPeekReq(
-    val id: String,
-    val maxLines: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusPeekReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("max_lines", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> BusPeekReq(a[0] as String, a[1] as Long?) },
-            { v -> arrayOf(v.id, v.maxLines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusPeeked(
-    val text: String,
-    val token: String?,
-    val count: Long,
-    val skipped: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusPeeked> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("token", { opt(Str) }, optional = false, nullable = true),
-            Field("count", { U64 }, optional = false, nullable = false),
-            Field("skipped", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> BusPeeked(a[0] as String, a[1] as String?, a[2] as Long, a[3] as Long) },
-            { v -> arrayOf(v.text, v.token, v.count, v.skipped) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusSent(
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusSent> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BusSent(a[0] as String) },
-            { v -> arrayOf(v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusUnread(
-    val unread: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusUnread> = obj(
-            listOf(
-            Field("unread", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> BusUnread(a[0] as Long) },
-            { v -> arrayOf(v.unread) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class BusUnreadReq(
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<BusUnreadReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> BusUnreadReq(a[0] as String) },
-            { v -> arrayOf(v.id) },
         )
     }
 }
@@ -3855,6 +1437,15 @@ sealed interface CallEnd {
         override val call: Long,
     ) : CallEnd, Ordered {
         override val end: String get() = "down"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Unsure(
+        override val call: Long,
+        val said: String,
+        val detail: String,
+    ) : CallEnd, Ordered {
+        override val end: String get() = "unsure"
         override var wireOrder: IntArray? = null
     }
     @Suppress("UNCHECKED_CAST")
@@ -3920,6 +1511,16 @@ sealed interface CallEnd {
                         { a -> CallEnd.Down(a[1] as Long) },
                         { v -> arrayOf("down", v.call) },
                     )),
+                Variant("unsure", CallEnd.Unsure::class.java, obj(
+                        listOf(
+                        Field("end", { tag("unsure") }, optional = false, nullable = false),
+                        Field("call", { Lng }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        Field("detail", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> CallEnd.Unsure(a[1] as Long, a[2] as String, a[3] as String) },
+                        { v -> arrayOf("unsure", v.call, v.said, v.detail) },
+                    )),
                 Variant("unreadable", CallEnd.Unreadable::class.java, obj(
                         listOf(
                         Field("end", { tag("unreadable") }, optional = false, nullable = false),
@@ -3931,31 +1532,6 @@ sealed interface CallEnd {
                     )),
                 ),
             )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Can(
-    val resume: CanResume,
-    val resumeWhy: String? = null,
-    val accounts: Boolean,
-    val fork: Boolean,
-    val delete: CanDelete,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Can> = obj(
-            listOf(
-            Field("resume", { CanResume.ADAPTER }, optional = false, nullable = false),
-            Field("resumeWhy", { opt(Str) }, optional = true, nullable = true),
-            Field("accounts", { Bool }, optional = false, nullable = false),
-            Field("fork", { Bool }, optional = false, nullable = false),
-            Field("delete", { CanDelete.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Can(a[0] as CanResume, a[1] as String?, a[2] as Boolean, a[3] as Boolean, a[4] as CanDelete) },
-            { v -> arrayOf(v.resume, v.resumeWhy, v.accounts, v.fork, v.delete) },
-        )
     }
 }
 
@@ -4006,29 +1582,6 @@ sealed interface CanClose {
                     )),
                 ),
             )
-    }
-}
-
-enum class CanDelete(val wire: String) {
-    YES("yes"),
-    LIVE("live"),
-    UNSURE("unsure"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<CanDelete> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class CanResume(val wire: String) {
-    YES("yes"),
-    SWITCH("switch"),
-    BG("bg"),
-    NO("no"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<CanResume> = enumOf(entries) { it.wire }
     }
 }
 
@@ -4121,23 +1674,6 @@ sealed interface CanView {
                     )),
                 ),
             )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CancelReq(
-    val target: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CancelReq> = obj(
-            listOf(
-            Field("target", { Str }, optional = false, nullable = false),
-            ),
-            { a -> CancelReq(a[0] as String) },
-            { v -> arrayOf(v.target) },
-        )
     }
 }
 
@@ -4248,300 +1784,75 @@ data class Captured(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class CatalogAsset(
-    val agent: String? = null,
-    val kind: ExtKind,
-    val name: String,
-    val project: String? = null,
-    val dir: String? = null,
-    val digest: String,
-    val summary: Raw,
-    val off: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+sealed interface CellState {
+    /** 判别格（`t`）那个词。 */
+    val t: String
 
-    companion object {
-        val ADAPTER: JsonAdapter<CatalogAsset> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("project", { opt(Str) }, optional = true, nullable = true),
-            Field("dir", { opt(Str) }, optional = true, nullable = true),
-            Field("digest", { Str }, optional = false, nullable = false),
-            Field("summary", { RawJson }, optional = false, nullable = false),
-            Field("off", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> CatalogAsset(a[0] as String?, a[1] as ExtKind, a[2] as String, a[3] as String?, a[4] as String?, a[5] as String, a[6] as Raw, a[7] as Boolean?) },
-            { v -> arrayOf(v.agent, v.kind, v.name, v.project, v.dir, v.digest, v.summary, v.off) },
-        )
+    @Suppress("UNCHECKED_CAST")
+    data class Ready(
+        val alt: Alt,
+    ) : CellState, Ordered {
+        override val t: String get() = "ready"
+        override var wireOrder: IntArray? = null
     }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CatalogFrom(
-    val machine: String,
-    val project: String?,
-    val digest: String,
-    val summary: Raw,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CatalogFrom> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("project", { opt(Str) }, optional = false, nullable = true),
-            Field("digest", { Str }, optional = false, nullable = false),
-            Field("summary", { RawJson }, optional = false, nullable = false),
-            ),
-            { a -> CatalogFrom(a[0] as String, a[1] as String?, a[2] as String, a[3] as Raw) },
-            { v -> arrayOf(v.machine, v.project, v.digest, v.summary) },
-        )
+    @Suppress("UNCHECKED_CAST")
+    data class Pending(
+        val note: String,
+    ) : CellState, Ordered {
+        override val t: String get() = "pending"
+        override var wireOrder: IntArray? = null
     }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CatalogIn(
-    val machines: List<CatalogMachine>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CatalogIn> = obj(
-            listOf(
-            Field("machines", { arr(CatalogMachine.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> CatalogIn(a[0] as List<CatalogMachine>) },
-            { v -> arrayOf(v.machines) },
-        )
+    @Suppress("UNCHECKED_CAST")
+    data class Failed(
+        val said: com.ccmonitor.mobile.core.wire.gen.Failed,
+        val note: String,
+    ) : CellState, Ordered {
+        override val t: String get() = "failed"
+        override var wireOrder: IntArray? = null
     }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CatalogMachine(
-    val id: String,
-    val label: String,
-    val gen: Long,
-    val seenAt: Long,
-    val assets: List<CatalogAsset>,
-    val projectDirs: List<String>,
-    val notes: Map<String, CatalogNote>,
-    val sharedMcp: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CatalogMachine> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("gen", { U64 }, optional = false, nullable = false),
-            Field("seenAt", { U64 }, optional = false, nullable = false),
-            Field("assets", { arr(CatalogAsset.ADAPTER) }, optional = false, nullable = false),
-            Field("projectDirs", { arr(Str) }, optional = false, nullable = false),
-            Field("notes", { dict(CatalogNote.ADAPTER) }, optional = false, nullable = false),
-            Field("sharedMcp", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> CatalogMachine(a[0] as String, a[1] as String, a[2] as Long, a[3] as Long, a[4] as List<CatalogAsset>, a[5] as List<String>, a[6] as Map<String, CatalogNote>, a[7] as Boolean) },
-            { v -> arrayOf(v.id, v.label, v.gen, v.seenAt, v.assets, v.projectDirs, v.notes, v.sharedMcp) },
-        )
+    data object Same : CellState {
+        override val t: String get() = "same"
     }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CatalogNote(
-    val text: String,
-    val rev: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<CatalogNote> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("rev", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> CatalogNote(a[0] as String, a[1] as Long) },
-            { v -> arrayOf(v.text, v.rev) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CatalogReply(
-    val self: String,
-    val machines: List<CatalogMachine>,
-    val rows: List<CatalogRow>,
-    val problems: List<String>,
-    val changed: Boolean,
-    val path: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CatalogReply> = obj(
-            listOf(
-            Field("self", { Str }, optional = false, nullable = false),
-            Field("machines", { arr(CatalogMachine.ADAPTER) }, optional = false, nullable = false),
-            Field("rows", { arr(CatalogRow.ADAPTER) }, optional = false, nullable = false),
-            Field("problems", { arr(Str) }, optional = false, nullable = false),
-            Field("changed", { Bool }, optional = false, nullable = false),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> CatalogReply(a[0] as String, a[1] as List<CatalogMachine>, a[2] as List<CatalogRow>, a[3] as List<String>, a[4] as Boolean, a[5] as String?) },
-            { v -> arrayOf(v.self, v.machines, v.rows, v.problems, v.changed, v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CatalogRow(
-    val agent: String? = null,
-    val kind: ExtKind,
-    val name: String,
-    val state: String,
-    val from: List<CatalogFrom>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CatalogRow> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("state", { Str }, optional = false, nullable = false),
-            Field("from", { arr(CatalogFrom.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> CatalogRow(a[0] as String?, a[1] as ExtKind, a[2] as String, a[3] as String, a[4] as List<CatalogFrom>) },
-            { v -> arrayOf(v.agent, v.kind, v.name, v.state, v.from) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CcBusInstalled(
-    val dest: String,
-    val written: List<String>,
-    val backup: String?,
-    val recordFailed: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CcBusInstalled> = obj(
-            listOf(
-            Field("dest", { Str }, optional = false, nullable = false),
-            Field("written", { arr(Str) }, optional = false, nullable = false),
-            Field("backup", { opt(Str) }, optional = false, nullable = true),
-            Field("recordFailed", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> CcBusInstalled(a[0] as String, a[1] as List<String>, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.dest, v.written, v.backup, v.recordFailed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CcBusState(
-    val dest: String,
-    val writes: List<String>,
-    val existing: Boolean,
-    val version: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CcBusState> = obj(
-            listOf(
-            Field("dest", { Str }, optional = false, nullable = false),
-            Field("writes", { arr(Str) }, optional = false, nullable = false),
-            Field("existing", { Bool }, optional = false, nullable = false),
-            Field("version", { Str }, optional = false, nullable = false),
-            ),
-            { a -> CcBusState(a[0] as String, a[1] as List<String>, a[2] as Boolean, a[3] as String) },
-            { v -> arrayOf(v.dest, v.writes, v.existing, v.version) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CcmCard(
-    val version: String,
-    val agents: List<String>,
-    val build: String,
-    val onPath: OnPath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CcmCard> = obj(
-            listOf(
-            Field("version", { Str }, optional = false, nullable = false),
-            Field("agents", { arr(Str) }, optional = false, nullable = false),
-            Field("build", { Str }, optional = false, nullable = false),
-            Field("onPath", { OnPath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> CcmCard(a[0] as String, a[1] as List<String>, a[2] as String, a[3] as OnPath) },
-            { v -> arrayOf(v.version, v.agents, v.build, v.onPath) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CcmLine(
-    val line: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CcmLine> = obj(
-            listOf(
-            Field("line", { Str }, optional = false, nullable = false),
-            ),
-            { a -> CcmLine(a[0] as String) },
-            { v -> arrayOf(v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CcmPrintReq(
-    val args: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CcmPrintReq> = obj(
-            listOf(
-            Field("args", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> CcmPrintReq(a[0] as List<String>) },
-            { v -> arrayOf(v.args) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChainLink(
-    val pid: Int,
-    val name: String,
-    val start: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChainLink> = obj(
-            listOf(
-            Field("pid", { Int32 }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("start", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> ChainLink(a[0] as Int, a[1] as String, a[2] as Long) },
-            { v -> arrayOf(v.pid, v.name, v.start) },
-        )
+        val ADAPTER: JsonAdapter<CellState> =
+            tagged<CellState>(
+                "t",
+                listOf(
+                Variant("ready", CellState.Ready::class.java, obj(
+                        listOf(
+                        Field("t", { tag("ready") }, optional = false, nullable = false),
+                        Field("alt", { Alt.ADAPTER }, optional = false, nullable = false),
+                        ),
+                        { a -> CellState.Ready(a[1] as Alt) },
+                        { v -> arrayOf("ready", v.alt) },
+                    )),
+                Variant("pending", CellState.Pending::class.java, obj(
+                        listOf(
+                        Field("t", { tag("pending") }, optional = false, nullable = false),
+                        Field("note", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> CellState.Pending(a[1] as String) },
+                        { v -> arrayOf("pending", v.note) },
+                    )),
+                Variant("failed", CellState.Failed::class.java, obj(
+                        listOf(
+                        Field("t", { tag("failed") }, optional = false, nullable = false),
+                        Field("said", { com.ccmonitor.mobile.core.wire.gen.Failed.ADAPTER }, optional = false, nullable = false),
+                        Field("note", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> CellState.Failed(a[1] as com.ccmonitor.mobile.core.wire.gen.Failed, a[2] as String) },
+                        { v -> arrayOf("failed", v.said, v.note) },
+                    )),
+                Variant("same", CellState.Same::class.java, obj(
+                        listOf(
+                        Field("t", { tag("same") }, optional = false, nullable = false),
+                        ),
+                        { CellState.Same },
+                        { arrayOf("same") },
+                    )),
+                ),
+            )
     }
 }
 
@@ -4661,6 +1972,25 @@ sealed interface Changed {
         val body: AttachDraftShown? = null,
     ) : Changed, Ordered {
         override val topic: String get() = "attach"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Outbox(
+        val key: String,
+        val body: OutboxShown? = null,
+    ) : Changed, Ordered {
+        override val topic: String get() = "outbox"
+        override var wireOrder: IntArray? = null
+    }
+    data object Screens : Changed {
+        override val topic: String get() = "screens"
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Translate(
+        val key: String,
+        val body: TranslateNow? = null,
+    ) : Changed, Ordered {
+        override val topic: String get() = "translate"
         override var wireOrder: IntArray? = null
     }
 
@@ -4816,31 +2146,33 @@ sealed interface Changed {
                         { a -> Changed.Attach(a[1] as String, a[2] as AttachDraftShown?) },
                         { v -> arrayOf("attach", v.key, v.body) },
                     )),
+                Variant("outbox", Changed.Outbox::class.java, obj(
+                        listOf(
+                        Field("topic", { tag("outbox") }, optional = false, nullable = false),
+                        Field("key", { Str }, optional = false, nullable = false),
+                        Field("body", { opt(OutboxShown.ADAPTER) }, optional = true, nullable = true),
+                        ),
+                        { a -> Changed.Outbox(a[1] as String, a[2] as OutboxShown?) },
+                        { v -> arrayOf("outbox", v.key, v.body) },
+                    )),
+                Variant("screens", Changed.Screens::class.java, obj(
+                        listOf(
+                        Field("topic", { tag("screens") }, optional = false, nullable = false),
+                        ),
+                        { Changed.Screens },
+                        { arrayOf("screens") },
+                    )),
+                Variant("translate", Changed.Translate::class.java, obj(
+                        listOf(
+                        Field("topic", { tag("translate") }, optional = false, nullable = false),
+                        Field("key", { Str }, optional = false, nullable = false),
+                        Field("body", { opt(TranslateNow.ADAPTER) }, optional = true, nullable = true),
+                        ),
+                        { a -> Changed.Translate(a[1] as String, a[2] as TranslateNow?) },
+                        { v -> arrayOf("translate", v.key, v.body) },
+                    )),
                 ),
             )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChangedFile(
-    val path: String,
-    val what: String,
-    val undo: UndoAt?,
-    val revert: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChangedFile> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("what", { Str }, optional = false, nullable = false),
-            Field("undo", { opt(UndoAt.ADAPTER) }, optional = false, nullable = true),
-            Field("revert", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> ChangedFile(a[0] as String, a[1] as String, a[2] as UndoAt?, a[3] as Boolean?) },
-            { v -> arrayOf(v.path, v.what, v.undo, v.revert) },
-        )
     }
 }
 
@@ -4880,430 +2212,6 @@ data class ChatsColumnAsk(
             ),
             { a -> ChatsColumnAsk(a[0] as List<ColumnHost>, a[1] as List<ColumnFork>) },
             { v -> arrayOf(v.hosts, v.forks) },
-        )
-    }
-}
-
-enum class CheckLevel(val wire: String) {
-    OK("ok"),
-    WARN("warn"),
-    FAIL("fail"),
-    SKIP("skip"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<CheckLevel> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChildRunTag(
-    val label: String,
-    val kind: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChildRunTag> = obj(
-            listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("kind", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ChildRunTag(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.label, v.kind) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChmodAsk(
-    val title: String,
-    val line: String,
-    val prefill: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChmodAsk> = obj(
-            listOf(
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("prefill", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ChmodAsk(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.title, v.line, v.prefill) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChmodItem(
-    val rel: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChmodItem> = obj(
-            listOf(
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ChmodItem(a[0] as WirePath) },
-            { v -> arrayOf(v.rel) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Chore(
-    val id: String,
-    val kind: ChoreKind,
-    val state: ChoreState,
-    val name: String,
-    val loc: String,
-    val said: String,
-    val why: String,
-    val steps: List<String>,
-    val diff: LineDiff?,
-    val copy: String?,
-    val whole: String?,
-    val wholeCovers: List<String>,
-    val file: String?,
-    val go: UndoAt?,
-    val howUrl: String?,
-    val action: ChoreAction,
-    val tag: ChoreTag,
-    val tone: ChoreTone,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Chore> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("kind", { ChoreKind.ADAPTER }, optional = false, nullable = false),
-            Field("state", { ChoreState.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("loc", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("why", { Str }, optional = false, nullable = false),
-            Field("steps", { arr(Str) }, optional = false, nullable = false),
-            Field("diff", { opt(LineDiff.ADAPTER) }, optional = false, nullable = true),
-            Field("copy", { opt(Str) }, optional = false, nullable = true),
-            Field("whole", { opt(Str) }, optional = false, nullable = true),
-            Field("wholeCovers", { arr(Str) }, optional = false, nullable = false),
-            Field("file", { opt(Str) }, optional = false, nullable = true),
-            Field("go", { opt(UndoAt.ADAPTER) }, optional = false, nullable = true),
-            Field("howUrl", { opt(Str) }, optional = false, nullable = true),
-            Field("action", { ChoreAction.ADAPTER }, optional = false, nullable = false),
-            Field("tag", { ChoreTag.ADAPTER }, optional = false, nullable = false),
-            Field("tone", { ChoreTone.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Chore(a[0] as String, a[1] as ChoreKind, a[2] as ChoreState, a[3] as String, a[4] as String, a[5] as String, a[6] as String, a[7] as List<String>, a[8] as LineDiff?, a[9] as String?, a[10] as String?, a[11] as List<String>, a[12] as String?, a[13] as UndoAt?, a[14] as String?, a[15] as ChoreAction, a[16] as ChoreTag, a[17] as ChoreTone) },
-            { v -> arrayOf(v.id, v.kind, v.state, v.name, v.loc, v.said, v.why, v.steps, v.diff, v.copy, v.whole, v.wholeCovers, v.file, v.go, v.howUrl, v.action, v.tag, v.tone) },
-        )
-    }
-}
-
-enum class ChoreAction(val wire: String) {
-    COPY_COMMAND("copyCommand"),
-    COPY_SNIPPET("copySnippet"),
-    DECIDE("decide"),
-    LOCATE("locate"),
-    HOW("how"),
-    INSTALL_FIRST("installFirst"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoreAction> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChoreCounts(
-    val badge: Long,
-    val open: Long,
-    val must: Long,
-    val decide: Long,
-    val install: Long,
-    val optional: Long,
-    val done: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoreCounts> = obj(
-            listOf(
-            Field("badge", { Lng }, optional = false, nullable = false),
-            Field("open", { Lng }, optional = false, nullable = false),
-            Field("must", { Lng }, optional = false, nullable = false),
-            Field("decide", { Lng }, optional = false, nullable = false),
-            Field("install", { Lng }, optional = false, nullable = false),
-            Field("optional", { Lng }, optional = false, nullable = false),
-            Field("done", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> ChoreCounts(a[0] as Long, a[1] as Long, a[2] as Long, a[3] as Long, a[4] as Long, a[5] as Long, a[6] as Long) },
-            { v -> arrayOf(v.badge, v.open, v.must, v.decide, v.install, v.optional, v.done) },
-        )
-    }
-}
-
-enum class ChoreKind(val wire: String) {
-    MUST("must"),
-    DECIDE("decide"),
-    INSTALL("install"),
-    INSTALL_OPTIONAL("installOptional"),
-    OPTIONAL("optional"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoreKind> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class ChoreState(val wire: String) {
-    TODO("todo"),
-    DONE("done"),
-    EXPIRED("expired"),
-    BLOCKED("blocked"),
-    DECLINED("declined"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoreState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChoreTag(
-    val text: String,
-    val kind: ChoreKind,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoreTag> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("kind", { ChoreKind.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ChoreTag(a[0] as String, a[1] as ChoreKind) },
-            { v -> arrayOf(v.text, v.kind) },
-        )
-    }
-}
-
-enum class ChoreTone(val wire: String) {
-    OK("ok"),
-    BAD("bad"),
-    WARN("warn"),
-    MUTED("muted"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoreTone> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChoresAt(
-    val origin: String,
-    val report: DataReport? = null,
-    val said: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoresAt> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("report", { opt(DataReport.ADAPTER) }, optional = true, nullable = true),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ChoresAt(a[0] as String, a[1] as DataReport?, a[2] as String?) },
-            { v -> arrayOf(v.origin, v.report, v.said) },
-        )
-    }
-}
-
-sealed interface ChoresMarkReq {
-    /** 判别格（`op`）那个词。 */
-    val op: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Decline(
-        val id: String,
-    ) : ChoresMarkReq, Ordered {
-        override val op: String get() = "decline"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Undecline(
-        val id: String,
-    ) : ChoresMarkReq, Ordered {
-        override val op: String get() = "undecline"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class SelfPaste(
-        val rc: String,
-    ) : ChoresMarkReq, Ordered {
-        override val op: String get() = "selfPaste"
-        override var wireOrder: IntArray? = null
-    }
-    data object UnselfPaste : ChoresMarkReq {
-        override val op: String get() = "unselfPaste"
-    }
-    data object SkipStart : ChoresMarkReq {
-        override val op: String get() = "skipStart"
-    }
-    data object UnskipStart : ChoresMarkReq {
-        override val op: String get() = "unskipStart"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoresMarkReq> =
-            tagged<ChoresMarkReq>(
-                "op",
-                listOf(
-                Variant("decline", ChoresMarkReq.Decline::class.java, obj(
-                        listOf(
-                        Field("op", { tag("decline") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ChoresMarkReq.Decline(a[1] as String) },
-                        { v -> arrayOf("decline", v.id) },
-                    )),
-                Variant("undecline", ChoresMarkReq.Undecline::class.java, obj(
-                        listOf(
-                        Field("op", { tag("undecline") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ChoresMarkReq.Undecline(a[1] as String) },
-                        { v -> arrayOf("undecline", v.id) },
-                    )),
-                Variant("selfPaste", ChoresMarkReq.SelfPaste::class.java, obj(
-                        listOf(
-                        Field("op", { tag("selfPaste") }, optional = false, nullable = false),
-                        Field("rc", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ChoresMarkReq.SelfPaste(a[1] as String) },
-                        { v -> arrayOf("selfPaste", v.rc) },
-                    )),
-                Variant("unselfPaste", ChoresMarkReq.UnselfPaste::class.java, obj(
-                        listOf(
-                        Field("op", { tag("unselfPaste") }, optional = false, nullable = false),
-                        ),
-                        { ChoresMarkReq.UnselfPaste },
-                        { arrayOf("unselfPaste") },
-                    )),
-                Variant("skipStart", ChoresMarkReq.SkipStart::class.java, obj(
-                        listOf(
-                        Field("op", { tag("skipStart") }, optional = false, nullable = false),
-                        ),
-                        { ChoresMarkReq.SkipStart },
-                        { arrayOf("skipStart") },
-                    )),
-                Variant("unskipStart", ChoresMarkReq.UnskipStart::class.java, obj(
-                        listOf(
-                        Field("op", { tag("unskipStart") }, optional = false, nullable = false),
-                        ),
-                        { ChoresMarkReq.UnskipStart },
-                        { arrayOf("unskipStart") },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChoresMarks(
-    val declined: List<String>,
-    val selfPaste: String?,
-    val startSkipped: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoresMarks> = obj(
-            listOf(
-            Field("declined", { arr(Str) }, optional = false, nullable = false),
-            Field("selfPaste", { opt(Str) }, optional = false, nullable = true),
-            Field("startSkipped", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> ChoresMarks(a[0] as List<String>, a[1] as String?, a[2] as Boolean) },
-            { v -> arrayOf(v.declined, v.selfPaste, v.startSkipped) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChoresMergeReq(
-    val client: FootprintClient? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoresMergeReq> = obj(
-            listOf(
-            Field("client", { opt(FootprintClient.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> ChoresMergeReq(a[0] as FootprintClient?) },
-            { v -> arrayOf(v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChoresMerged(
-    val total: ChoreCounts,
-    val machines: List<ChoresAt>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChoresMerged> = obj(
-            listOf(
-            Field("total", { ChoreCounts.ADAPTER }, optional = false, nullable = false),
-            Field("machines", { arr(ChoresAt.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ChoresMerged(a[0] as ChoreCounts, a[1] as List<ChoresAt>) },
-            { v -> arrayOf(v.total, v.machines) },
-        )
-    }
-}
-
-sealed interface ChunkBytes {
-    data class Text(
-        val value: String,
-    ) : ChunkBytes
-    data class Obj(
-        val value: ChunkBytesObjValue,
-    ) : ChunkBytes
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChunkBytes> =
-            byToken<ChunkBytes>(
-                listOf(
-                Tok(JsonReader.Token.STRING, ChunkBytes.Text::class.java, { Str }, { ChunkBytes.Text(it as String) }, { (it as ChunkBytes.Text).value }),
-                Tok(JsonReader.Token.BEGIN_OBJECT, ChunkBytes.Obj::class.java, { ChunkBytesObjValue.ADAPTER }, { ChunkBytes.Obj(it as ChunkBytesObjValue) }, { (it as ChunkBytes.Obj).value }),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ChunkBytesObjValue(
-    val b16: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ChunkBytesObjValue> = obj(
-            listOf(
-            Field("b16", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ChunkBytesObjValue(a[0] as String) },
-            { v -> arrayOf(v.b16) },
         )
     }
 }
@@ -5507,14 +2415,17 @@ data class ColumnSection(
     }
 }
 
-enum class CommandScope(val wire: String) {
-    BUILTIN("builtin"),
-    PROJECT("project"),
-    USER("user"),
-    ;
-
+@Suppress("UNCHECKED_CAST")
+data class ComposeRowHit(
+    val p0: Long,
+    val p1: Long,
+) {
     companion object {
-        val ADAPTER: JsonAdapter<CommandScope> = enumOf(entries) { it.wire }
+        val ADAPTER: JsonAdapter<ComposeRowHit> = tuple(
+            listOf({ Lng }, { Lng }),
+            { a -> ComposeRowHit(a[0] as Long, a[1] as Long) },
+            { v -> arrayOf(v.p0, v.p1) },
+        )
     }
 }
 
@@ -5571,7 +2482,7 @@ sealed interface ConfigEdit {
 data class ConfigHost(
     val alias: String,
     val hostName: String,
-    val port: Int,
+    val port: Int?,
     val user: String?,
     val identityFile: String?,
 ) : Ordered {
@@ -5582,64 +2493,12 @@ data class ConfigHost(
             listOf(
             Field("alias", { Str }, optional = false, nullable = false),
             Field("host_name", { Str }, optional = false, nullable = false),
-            Field("port", { Int32 }, optional = false, nullable = false),
+            Field("port", { opt(Int32) }, optional = false, nullable = true),
             Field("user", { opt(Str) }, optional = false, nullable = true),
             Field("identity_file", { opt(Str) }, optional = false, nullable = true),
             ),
-            { a -> ConfigHost(a[0] as String, a[1] as String, a[2] as Int, a[3] as String?, a[4] as String?) },
+            { a -> ConfigHost(a[0] as String, a[1] as String, a[2] as Int?, a[3] as String?, a[4] as String?) },
             { v -> arrayOf(v.alias, v.hostName, v.port, v.user, v.identityFile) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Conflict(
-    val key: String,
-    val name: WirePath,
-    val kind: FileKind,
-    val size: Long? = null,
-    val sizeText: String? = null,
-    val mtimeText: String? = null,
-    val there: FileKind,
-    val thereSizeText: String? = null,
-    val thereMtimeText: String? = null,
-    val answers: List<Decide>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Conflict> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("name", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("kind", { FileKind.ADAPTER }, optional = false, nullable = false),
-            Field("size", { opt(U64) }, optional = true, nullable = true),
-            Field("size_text", { opt(Str) }, optional = true, nullable = true),
-            Field("mtime_text", { opt(Str) }, optional = true, nullable = true),
-            Field("there", { FileKind.ADAPTER }, optional = false, nullable = false),
-            Field("there_size_text", { opt(Str) }, optional = true, nullable = true),
-            Field("there_mtime_text", { opt(Str) }, optional = true, nullable = true),
-            Field("answers", { arr(Decide.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> Conflict(a[0] as String, a[1] as WirePath, a[2] as FileKind, a[3] as Long?, a[4] as String?, a[5] as String?, a[6] as FileKind, a[7] as String?, a[8] as String?, a[9] as List<Decide>) },
-            { v -> arrayOf(v.key, v.name, v.kind, v.size, v.sizeText, v.mtimeText, v.there, v.thereSizeText, v.thereMtimeText, v.answers) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Conflicts(
-    val conflicts: List<Conflict>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Conflicts> = obj(
-            listOf(
-            Field("conflicts", { arr(Conflict.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> Conflicts(a[0] as List<Conflict>) },
-            { v -> arrayOf(v.conflicts) },
         )
     }
 }
@@ -5649,6 +2508,7 @@ data class ConnTestResult(
     val backendHello: String?,
     val backendGaps: List<GapCount>,
     val detail: String?,
+    val hostKeyUnknown: String?,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -5658,156 +2518,10 @@ data class ConnTestResult(
             Field("backendHello", { opt(Str) }, optional = false, nullable = true),
             Field("backendGaps", { arr(GapCount.ADAPTER) }, optional = false, nullable = false),
             Field("detail", { opt(Str) }, optional = false, nullable = true),
+            Field("hostKeyUnknown", { opt(Str) }, optional = false, nullable = true),
             ),
-            { a -> ConnTestResult(a[0] as String?, a[1] as List<GapCount>, a[2] as String?) },
-            { v -> arrayOf(v.backendHello, v.backendGaps, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CopyFrom(
-    val path: WirePath,
-    val name: WirePath? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CopyFrom> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("name", { opt(WirePath.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> CopyFrom(a[0] as WirePath, a[1] as WirePath?) },
-            { v -> arrayOf(v.path, v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class CopyItem(
-    val from: WirePath,
-    val to: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<CopyItem> = obj(
-            listOf(
-            Field("from", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("to", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> CopyItem(a[0] as WirePath, a[1] as WirePath) },
-            { v -> arrayOf(v.from, v.to) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Crumb(
-    val name: WirePath,
-    val path: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Crumb> = obj(
-            listOf(
-            Field("name", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Crumb(a[0] as WirePath, a[1] as WirePath) },
-            { v -> arrayOf(v.name, v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Cursor(
-    val x: Int,
-    val y: Int,
-    val visible: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Cursor> = obj(
-            listOf(
-            Field("x", { Int32 }, optional = false, nullable = false),
-            Field("y", { Int32 }, optional = false, nullable = false),
-            Field("visible", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> Cursor(a[0] as Int, a[1] as Int, a[2] as Boolean) },
-            { v -> arrayOf(v.x, v.y, v.visible) },
-        )
-    }
-}
-
-enum class Cut(val wire: String) {
-    MACHINE("machine"),
-    MONITOR("monitor"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Cut> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DataReport(
-    val changedFiles: List<ChangedFile>,
-    val todo: List<Chore>,
-    val tmux: Boolean?,
-    val counts: ChoreCounts,
-    val rank: Int,
-    val own: List<OwnItem>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DataReport> = obj(
-            listOf(
-            Field("changedFiles", { arr(ChangedFile.ADAPTER) }, optional = false, nullable = false),
-            Field("todo", { arr(Chore.ADAPTER) }, optional = false, nullable = false),
-            Field("tmux", { opt(Bool) }, optional = false, nullable = true),
-            Field("counts", { ChoreCounts.ADAPTER }, optional = false, nullable = false),
-            Field("rank", { Int32 }, optional = false, nullable = false),
-            Field("own", { arr(OwnItem.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> DataReport(a[0] as List<ChangedFile>, a[1] as List<Chore>, a[2] as Boolean?, a[3] as ChoreCounts, a[4] as Int, a[5] as List<OwnItem>) },
-            { v -> arrayOf(v.changedFiles, v.todo, v.tmux, v.counts, v.rank, v.own) },
-        )
-    }
-}
-
-enum class Decide(val wire: String) {
-    OVERWRITE("overwrite"),
-    SKIP("skip"),
-    KEEP_BOTH("keep_both"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Decide> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DeleteItem(
-    val rel: WirePath,
-    val recursive: Boolean? = null,
-    val expect: Raw? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DeleteItem> = obj(
-            listOf(
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("recursive", { opt(Bool) }, optional = true, nullable = true),
-            Field("expect", { opt(RawJson) }, optional = true, nullable = true),
-            ),
-            { a -> DeleteItem(a[0] as WirePath, a[1] as Boolean?, a[2] as Raw?) },
-            { v -> arrayOf(v.rel, v.recursive, v.expect) },
+            { a -> ConnTestResult(a[0] as String?, a[1] as List<GapCount>, a[2] as String?, a[3] as String?) },
+            { v -> arrayOf(v.backendHello, v.backendGaps, v.detail, v.hostKeyUnknown) },
         )
     }
 }
@@ -5864,80 +2578,6 @@ sealed interface DeployEnd {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class DeployInstallReq(
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DeployInstallReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> DeployInstallReq(a[0] as String) },
-            { v -> arrayOf(v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DeployUninstallReq(
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DeployUninstallReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> DeployUninstallReq(a[0] as String) },
-            { v -> arrayOf(v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DeskEntry(
-    val item: Raw,
-    val text: String,
-    val why: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DeskEntry> = obj(
-            listOf(
-            Field("item", { RawJson }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> DeskEntry(a[0] as Raw, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.item, v.text, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DeskMenu(
-    val groups: List<List<DeskEntry>>,
-    val acts: List<ActState>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DeskMenu> = obj(
-            listOf(
-            Field("groups", { arr(arr(DeskEntry.ADAPTER)) }, optional = false, nullable = false),
-            Field("acts", { arr(ActState.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> DeskMenu(a[0] as List<List<DeskEntry>>, a[1] as List<ActState>) },
-            { v -> arrayOf(v.groups, v.acts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class DiagnosticsConfig(
     val logEnabled: Boolean,
     val logLevel: String,
@@ -5961,48 +2601,6 @@ data class DiagnosticsConfig(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class DiagnosticsReport(
-    val text: String,
-    val unknown: List<UnknownOnMachine>,
-    val configUnknown: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DiagnosticsReport> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("unknown", { arr(UnknownOnMachine.ADAPTER) }, optional = false, nullable = false),
-            Field("configUnknown", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> DiagnosticsReport(a[0] as String, a[1] as List<UnknownOnMachine>, a[2] as Long) },
-            { v -> arrayOf(v.text, v.unknown, v.configUnknown) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DiagnosticsReportReq(
-    val version: String,
-    val logFile: String? = null,
-    val configKeys: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DiagnosticsReportReq> = obj(
-            listOf(
-            Field("version", { Str }, optional = false, nullable = false),
-            Field("logFile", { opt(Str) }, optional = true, nullable = true),
-            Field("configKeys", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> DiagnosticsReportReq(a[0] as String, a[1] as String?, a[2] as List<String>) },
-            { v -> arrayOf(v.version, v.logFile, v.configKeys) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class DialAck(
     val ok: Boolean,
     val said: String?,
@@ -6011,6 +2609,7 @@ data class DialAck(
     val keyType: String? = null,
     val expectedFingerprint: String? = null,
     val unreached: Boolean,
+    val hostKeyUnknown: Boolean,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -6024,9 +2623,10 @@ data class DialAck(
             Field("key_type", { opt(Str) }, optional = true, nullable = true),
             Field("expected_fingerprint", { opt(Str) }, optional = true, nullable = true),
             Field("unreached", { Bool }, optional = false, nullable = false),
+            Field("host_key_unknown", { Bool }, optional = false, nullable = false),
             ),
-            { a -> DialAck(a[0] as Boolean, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as Boolean) },
-            { v -> arrayOf(v.ok, v.said, v.detail, v.fingerprint, v.keyType, v.expectedFingerprint, v.unreached) },
+            { a -> DialAck(a[0] as Boolean, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as Boolean, a[7] as Boolean) },
+            { v -> arrayOf(v.ok, v.said, v.detail, v.fingerprint, v.keyType, v.expectedFingerprint, v.unreached, v.hostKeyUnknown) },
         )
     }
 }
@@ -6045,6 +2645,7 @@ sealed interface DialPlan {
     @Suppress("UNCHECKED_CAST")
     data class Refused(
         val said: String,
+        val detail: String?,
     ) : DialPlan, Ordered {
         override val kind: String get() = "refused"
         override var wireOrder: IntArray? = null
@@ -6067,9 +2668,10 @@ sealed interface DialPlan {
                         listOf(
                         Field("kind", { tag("refused") }, optional = false, nullable = false),
                         Field("said", { Str }, optional = false, nullable = false),
+                        Field("detail", { opt(Str) }, optional = false, nullable = true),
                         ),
-                        { a -> DialPlan.Refused(a[1] as String) },
-                        { v -> arrayOf("refused", v.said) },
+                        { a -> DialPlan.Refused(a[1] as String, a[2] as String?) },
+                        { v -> arrayOf("refused", v.said, v.detail) },
                     )),
                 ),
             )
@@ -6093,6 +2695,7 @@ data class DialRequest(
     val probe: Boolean,
     val agentSock: String?,
     val progress: Boolean,
+    val confirmedHostKey: String?,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -6114,9 +2717,10 @@ data class DialRequest(
             Field("probe", { Bool }, optional = false, nullable = false),
             Field("agent_sock", { opt(Str) }, optional = false, nullable = true),
             Field("progress", { Bool }, optional = false, nullable = false),
+            Field("confirmed_host_key", { opt(Str) }, optional = false, nullable = true),
             ),
-            { a -> DialRequest(a[0] as String, a[1] as Int, a[2] as String, a[3] as String?, a[4] as String, a[5] as List<Endpoint>, a[6] as JumpHop?, a[7] as DialUse, a[8] as CaptureOpts?, a[9] as ForwardSpec?, a[10] as PtyOpts?, a[11] as Boolean, a[12] as Boolean, a[13] as String?, a[14] as Boolean) },
-            { v -> arrayOf(v.host, v.port, v.user, v.keyPath, v.command, v.endpoints, v.jump, v.use, v.capture, v.forward, v.pty, v.stages, v.probe, v.agentSock, v.progress) },
+            { a -> DialRequest(a[0] as String, a[1] as Int, a[2] as String, a[3] as String?, a[4] as String, a[5] as List<Endpoint>, a[6] as JumpHop?, a[7] as DialUse, a[8] as CaptureOpts?, a[9] as ForwardSpec?, a[10] as PtyOpts?, a[11] as Boolean, a[12] as Boolean, a[13] as String?, a[14] as Boolean, a[15] as String?) },
+            { v -> arrayOf(v.host, v.port, v.user, v.keyPath, v.command, v.endpoints, v.jump, v.use, v.capture, v.forward, v.pty, v.stages, v.probe, v.agentSock, v.progress, v.confirmedHostKey) },
         )
     }
 }
@@ -6127,49 +2731,11 @@ enum class DialUse(val wire: String) {
     FORWARD("forward"),
     SHELL("shell"),
     HOLD("hold"),
+    PICTURE("picture"),
     ;
 
     companion object {
         val ADAPTER: JsonAdapter<DialUse> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class DialWhy(val wire: String) {
-    RESOLVE("resolve"),
-    UNREACHABLE("unreachable"),
-    TIMEOUT("timeout"),
-    HOST_KEY("host_key"),
-    AUTH("auth"),
-    PASSWORD("password"),
-    KEY_UNREADABLE("key_unreadable"),
-    JUMP("jump"),
-    SESSION_DENIED("session_denied"),
-    OTHER("other"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<DialWhy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DirChecked(
-    val said: String?,
-    val shown: String,
-    val tmuxName: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DirChecked> = obj(
-            listOf(
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("shown", { Str }, optional = false, nullable = false),
-            Field("tmuxName", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> DirChecked(a[0] as String?, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.said, v.shown, v.tmuxName) },
-        )
     }
 }
 
@@ -6188,94 +2754,6 @@ data class Doc(
             ),
             { a -> Doc(a[0] as List<MdBlock>, a[1] as List<Int>) },
             { v -> arrayOf(v.blocks, v.segs) },
-        )
-    }
-}
-
-enum class Draw(val wire: String) {
-    CARD("card"),
-    STEPS("steps"),
-    STRIP("strip"),
-    NONE("none"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Draw> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DriftEntry(
-    val key: String,
-    val count: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DriftEntry> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("count", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> DriftEntry(a[0] as String, a[1] as Long) },
-            { v -> arrayOf(v.key, v.count) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DriftFaceReport(
-    val face: String,
-    val entries: List<DriftEntry>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DriftFaceReport> = obj(
-            listOf(
-            Field("face", { Str }, optional = false, nullable = false),
-            Field("entries", { arr(DriftEntry.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> DriftFaceReport(a[0] as String, a[1] as List<DriftEntry>) },
-            { v -> arrayOf(v.face, v.entries) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class DriftReport(
-    val faces: List<DriftFaceReport>,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<DriftReport> = obj(
-            listOf(
-            Field("faces", { arr(DriftFaceReport.ADAPTER) }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> DriftReport(a[0] as List<DriftFaceReport>, a[1] as String) },
-            { v -> arrayOf(v.faces, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ElemKey(
-    val fields: List<String>,
-    val equals: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ElemKey> = obj(
-            listOf(
-            Field("fields", { arr(Str) }, optional = false, nullable = false),
-            Field("equals", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ElemKey(a[0] as List<String>, a[1] as String) },
-            { v -> arrayOf(v.fields, v.equals) },
         )
     }
 }
@@ -6299,37 +2777,6 @@ data class Endpoint(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class Entry(
-    val starred: Boolean,
-    val customTitle: String?,
-    val hide: Hide? = null,
-    val autoAnswer: AutoAnswer? = null,
-    val resumeWith: ResumeWith? = null,
-    val groups: List<String>? = null,
-    val pinned: Boolean? = null,
-    val updatedAt: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Entry> = obj(
-            listOf(
-            Field("starred", { Bool }, optional = false, nullable = false),
-            Field("customTitle", { opt(Str) }, optional = false, nullable = true),
-            Field("hide", { opt(Hide.ADAPTER) }, optional = true, nullable = true),
-            Field("autoAnswer", { opt(AutoAnswer.ADAPTER) }, optional = true, nullable = true),
-            Field("resumeWith", { opt(ResumeWith.ADAPTER) }, optional = true, nullable = true),
-            Field("groups", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("pinned", { opt(Bool) }, optional = true, nullable = true),
-            Field("updatedAt", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> Entry(a[0] as Boolean, a[1] as String?, a[2] as Hide?, a[3] as AutoAnswer?, a[4] as ResumeWith?, a[5] as List<String>?, a[6] as Boolean?, a[7] as Long) },
-            { v -> arrayOf(v.starred, v.customTitle, v.hide, v.autoAnswer, v.resumeWith, v.groups, v.pinned, v.updatedAt) },
-        )
-    }
-}
-
 enum class EnvTier(val wire: String) {
     APP_INSTALLS("AppInstalls"),
     APP_SHIPS_NO_INSTALLER_YET("AppShipsNoInstallerYet"),
@@ -6339,767 +2786,6 @@ enum class EnvTier(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<EnvTier> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExitPolicy(
-    val state: FileState,
-    val killOnExit: Boolean,
-    val reason: String?,
-    val detail: String?,
-    val path: String?,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExitPolicy> = obj(
-            listOf(
-            Field("state", { FileState.ADAPTER }, optional = false, nullable = false),
-            Field("killOnExit", { Bool }, optional = false, nullable = false),
-            Field("reason", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExitPolicy(a[0] as FileState, a[1] as Boolean, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as String) },
-            { v -> arrayOf(v.state, v.killOnExit, v.reason, v.detail, v.path, v.said) },
-        )
-    }
-}
-
-data object ExitPolicyReadReq {
-    val ADAPTER: JsonAdapter<ExitPolicyReadReq> = obj(emptyList(), { ExitPolicyReadReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExitPolicySetReq(
-    val killOnExit: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExitPolicySetReq> = obj(
-            listOf(
-            Field("killOnExit", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> ExitPolicySetReq(a[0] as Boolean) },
-            { v -> arrayOf(v.killOnExit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtBring(
-    val from: String?,
-    val scope: ExtScope,
-    val targets: List<ExtTarget>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtBring> = obj(
-            listOf(
-            Field("from", { opt(Str) }, optional = false, nullable = true),
-            Field("scope", { ExtScope.ADAPTER }, optional = false, nullable = false),
-            Field("targets", { arr(ExtTarget.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ExtBring(a[0] as String?, a[1] as ExtScope, a[2] as List<ExtTarget>) },
-            { v -> arrayOf(v.from, v.scope, v.targets) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtCard(
-    val kind: ExtKind,
-    val name: String,
-    val path: String,
-    val writes: List<String>,
-    val unchanged: Boolean,
-    val suspects: List<String>,
-    val stop: String?,
-    val config: String?,
-    val slots: List<ExtSlot>,
-    val tokens: ExtTokens,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtCard> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("writes", { arr(Str) }, optional = false, nullable = false),
-            Field("unchanged", { Bool }, optional = false, nullable = false),
-            Field("suspects", { arr(Str) }, optional = false, nullable = false),
-            Field("stop", { opt(Str) }, optional = false, nullable = true),
-            Field("config", { opt(Str) }, optional = false, nullable = true),
-            Field("slots", { arr(ExtSlot.ADAPTER) }, optional = false, nullable = false),
-            Field("tokens", { ExtTokens.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ExtCard(a[0] as ExtKind, a[1] as String, a[2] as String, a[3] as List<String>, a[4] as Boolean, a[5] as List<String>, a[6] as String?, a[7] as String?, a[8] as List<ExtSlot>, a[9] as ExtTokens) },
-            { v -> arrayOf(v.kind, v.name, v.path, v.writes, v.unchanged, v.suspects, v.stop, v.config, v.slots, v.tokens) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtCell(
-    val state: ExtState,
-    val said: String,
-    val places: List<ExtPlace>,
-    val bring: ExtBring?,
-    val note: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtCell> = obj(
-            listOf(
-            Field("state", { ExtState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("places", { arr(ExtPlace.ADAPTER) }, optional = false, nullable = false),
-            Field("bring", { opt(ExtBring.ADAPTER) }, optional = false, nullable = true),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ExtCell(a[0] as ExtState, a[1] as String, a[2] as List<ExtPlace>, a[3] as ExtBring?, a[4] as String?) },
-            { v -> arrayOf(v.state, v.said, v.places, v.bring, v.note) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtDetail(
-    val label: String,
-    val value: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtDetail> = obj(
-            listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("value", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtDetail(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.label, v.value) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtDone(
-    val path: String,
-    val changed: List<String>,
-    val note: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtDone> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("changed", { arr(Str) }, optional = false, nullable = false),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ExtDone(a[0] as String, a[1] as List<String>, a[2] as String?) },
-            { v -> arrayOf(v.path, v.changed, v.note) },
-        )
-    }
-}
-
-enum class ExtKind(val wire: String) {
-    SKILL("skill"),
-    MCP("mcp"),
-    PLUGIN("plugin"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtKnown(
-    val from: String,
-    val note: String?,
-    val hooks: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtKnown> = obj(
-            listOf(
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            Field("hooks", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> ExtKnown(a[0] as String, a[1] as String?, a[2] as Boolean) },
-            { v -> arrayOf(v.from, v.note, v.hooks) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtLegend(
-    val state: ExtState,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtLegend> = obj(
-            listOf(
-            Field("state", { ExtState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtLegend(a[0] as ExtState, a[1] as String) },
-            { v -> arrayOf(v.state, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtList(
-    val machines: List<ExtMachine>,
-    val rows: List<ExtRow>,
-    val problems: List<String>,
-    val legend: List<ExtLegend>,
-    val knownTitle: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtList> = obj(
-            listOf(
-            Field("machines", { arr(ExtMachine.ADAPTER) }, optional = false, nullable = false),
-            Field("rows", { arr(ExtRow.ADAPTER) }, optional = false, nullable = false),
-            Field("problems", { arr(Str) }, optional = false, nullable = false),
-            Field("legend", { arr(ExtLegend.ADAPTER) }, optional = false, nullable = false),
-            Field("knownTitle", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtList(a[0] as List<ExtMachine>, a[1] as List<ExtRow>, a[2] as List<String>, a[3] as List<ExtLegend>, a[4] as String) },
-            { v -> arrayOf(v.machines, v.rows, v.problems, v.legend, v.knownTitle) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtListReq(
-    val visit: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtListReq> = obj(
-            listOf(
-            Field("visit", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> ExtListReq(a[0] as Boolean?) },
-            { v -> arrayOf(v.visit) },
-        )
-    }
-}
-
-sealed interface ExtLoc {
-    /** 判别格（`level`）那个词。 */
-    val level: String
-
-    data object User : ExtLoc {
-        override val level: String get() = "user"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Project(
-        val dir: String,
-    ) : ExtLoc, Ordered {
-        override val level: String get() = "project"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtLoc> =
-            tagged<ExtLoc>(
-                "level",
-                listOf(
-                Variant("user", ExtLoc.User::class.java, obj(
-                        listOf(
-                        Field("level", { tag("user") }, optional = false, nullable = false),
-                        ),
-                        { ExtLoc.User },
-                        { arrayOf("user") },
-                    )),
-                Variant("project", ExtLoc.Project::class.java, obj(
-                        listOf(
-                        Field("level", { tag("project") }, optional = false, nullable = false),
-                        Field("dir", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ExtLoc.Project(a[1] as String) },
-                        { v -> arrayOf("project", v.dir) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtMachine(
-    val key: String?,
-    val here: Boolean,
-    val reachable: Boolean,
-    val name: String,
-    val mcp: Raw? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtMachine> = obj(
-            listOf(
-            Field("key", { opt(Str) }, optional = false, nullable = true),
-            Field("here", { Bool }, optional = false, nullable = false),
-            Field("reachable", { Bool }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("mcp", { opt(RawJson) }, optional = true, nullable = true),
-            ),
-            { a -> ExtMachine(a[0] as String?, a[1] as Boolean, a[2] as Boolean, a[3] as String, a[4] as Raw?) },
-            { v -> arrayOf(v.key, v.here, v.reachable, v.name, v.mcp) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtNote(
-    val note: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtNote> = obj(
-            listOf(
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ExtNote(a[0] as String?) },
-            { v -> arrayOf(v.note) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtNoteReq(
-    val kind: ExtKind,
-    val name: String,
-    val agent: String? = null,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtNoteReq> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtNoteReq(a[0] as ExtKind, a[1] as String, a[2] as String?, a[3] as String) },
-            { v -> arrayOf(v.kind, v.name, v.agent, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtPlace(
-    val at: ExtLoc,
-    val state: ExtState,
-    val said: String,
-    val dir: String?,
-    val uninstall: Boolean,
-    val note: String?,
-    val line: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtPlace> = obj(
-            listOf(
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("state", { ExtState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("dir", { opt(Str) }, optional = false, nullable = true),
-            Field("uninstall", { Bool }, optional = false, nullable = false),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ExtPlace(a[0] as ExtLoc, a[1] as ExtState, a[2] as String, a[3] as String?, a[4] as Boolean, a[5] as String?, a[6] as String?) },
-            { v -> arrayOf(v.at, v.state, v.said, v.dir, v.uninstall, v.note, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtRow(
-    val agent: String? = null,
-    val agentSaid: String? = null,
-    val kind: ExtKind,
-    val kindSaid: String,
-    val name: String,
-    val about: String?,
-    val detail: List<ExtDetail>,
-    val new: Boolean,
-    val known: ExtKnown?,
-    val note: String?,
-    val cells: List<ExtCell>,
-    val variant: Int? = null,
-    val picks: List<Long?>? = null,
-    val heldSaid: String? = null,
-    val source: ExtSource? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtRow> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("agentSaid", { opt(Str) }, optional = true, nullable = true),
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("kindSaid", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("about", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { arr(ExtDetail.ADAPTER) }, optional = false, nullable = false),
-            Field("new", { Bool }, optional = false, nullable = false),
-            Field("known", { opt(ExtKnown.ADAPTER) }, optional = false, nullable = true),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            Field("cells", { arr(ExtCell.ADAPTER) }, optional = false, nullable = false),
-            Field("variant", { opt(Int32) }, optional = true, nullable = true),
-            Field("picks", { opt(arr(opt(Lng))) }, optional = true, nullable = true),
-            Field("heldSaid", { opt(Str) }, optional = true, nullable = true),
-            Field("source", { opt(ExtSource.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> ExtRow(a[0] as String?, a[1] as String?, a[2] as ExtKind, a[3] as String, a[4] as String, a[5] as String?, a[6] as List<ExtDetail>, a[7] as Boolean, a[8] as ExtKnown?, a[9] as String?, a[10] as List<ExtCell>, a[11] as Int?, a[12] as List<Long?>?, a[13] as String?, a[14] as ExtSource?) },
-            { v -> arrayOf(v.agent, v.agentSaid, v.kind, v.kindSaid, v.name, v.about, v.detail, v.new, v.known, v.note, v.cells, v.variant, v.picks, v.heldSaid, v.source) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtScope(
-    val from: ExtLoc,
-    val to: ExtLoc,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtScope> = obj(
-            listOf(
-            Field("from", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("to", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ExtScope(a[0] as ExtLoc, a[1] as ExtLoc) },
-            { v -> arrayOf(v.from, v.to) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtSlot(
-    val field: String,
-    val key: String,
-    val kept: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtSlot> = obj(
-            listOf(
-            Field("field", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("kept", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> ExtSlot(a[0] as String, a[1] as String, a[2] as Boolean) },
-            { v -> arrayOf(v.field, v.key, v.kept) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtSource(
-    val key: String,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtSource> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtSource(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.key, v.said) },
-        )
-    }
-}
-
-enum class ExtState(val wire: String) {
-    SAME("same"),
-    DIFFERS("differs"),
-    MISSING("missing"),
-    PROJECT("project"),
-    OFF("off"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtTarget(
-    val at: ExtLoc,
-    val ok: Boolean,
-    val note: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtTarget> = obj(
-            listOf(
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("ok", { Bool }, optional = false, nullable = false),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ExtTarget(a[0] as ExtLoc, a[1] as Boolean, a[2] as String?) },
-            { v -> arrayOf(v.at, v.ok, v.note) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtTokens(
-    val source: String,
-    val target: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtTokens> = obj(
-            listOf(
-            Field("source", { Str }, optional = false, nullable = false),
-            Field("target", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ExtTokens(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.source, v.target) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtUninstallApplyReq(
-    val kind: ExtKind,
-    val name: String,
-    val agent: String? = null,
-    val source: String? = null,
-    val at: ExtLoc,
-    val token: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtUninstallApplyReq> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("source", { opt(Str) }, optional = true, nullable = true),
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("token", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtUninstallApplyReq(a[0] as ExtKind, a[1] as String, a[2] as String?, a[3] as String?, a[4] as ExtLoc, a[5] as String) },
-            { v -> arrayOf(v.kind, v.name, v.agent, v.source, v.at, v.token) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtUninstallCard(
-    val kind: ExtKind,
-    val name: String,
-    val agent: String? = null,
-    val path: String,
-    val recorded: Boolean,
-    val files: List<String>,
-    val backup: String?,
-    val said: String,
-    val token: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtUninstallCard> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("recorded", { Bool }, optional = false, nullable = false),
-            Field("files", { arr(Str) }, optional = false, nullable = false),
-            Field("backup", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("token", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ExtUninstallCard(a[0] as ExtKind, a[1] as String, a[2] as String?, a[3] as String, a[4] as Boolean, a[5] as List<String>, a[6] as String?, a[7] as String, a[8] as String) },
-            { v -> arrayOf(v.kind, v.name, v.agent, v.path, v.recorded, v.files, v.backup, v.said, v.token) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ExtUninstallReq(
-    val kind: ExtKind,
-    val name: String,
-    val agent: String? = null,
-    val source: String? = null,
-    val at: ExtLoc,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ExtUninstallReq> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("source", { opt(Str) }, optional = true, nullable = true),
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ExtUninstallReq(a[0] as ExtKind, a[1] as String, a[2] as String?, a[3] as String?, a[4] as ExtLoc) },
-            { v -> arrayOf(v.kind, v.name, v.agent, v.source, v.at) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Fact(
-    val account: String,
-    val kind: QuotaKind,
-    val w5h: WinFact,
-    val w7d: WinFact,
-    val weekly: Boolean? = null,
-    val login: LoginState,
-    val blocked: FactBlocked? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Fact> = obj(
-            listOf(
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("kind", { QuotaKind.ADAPTER }, optional = false, nullable = false),
-            Field("w5h", { WinFact.ADAPTER }, optional = false, nullable = false),
-            Field("w7d", { WinFact.ADAPTER }, optional = false, nullable = false),
-            Field("weekly", { opt(Bool) }, optional = true, nullable = true),
-            Field("login", { LoginState.ADAPTER }, optional = false, nullable = false),
-            Field("blocked", { opt(FactBlocked.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> Fact(a[0] as String, a[1] as QuotaKind, a[2] as WinFact, a[3] as WinFact, a[4] as Boolean?, a[5] as LoginState, a[6] as FactBlocked?) },
-            { v -> arrayOf(v.account, v.kind, v.w5h, v.w7d, v.weekly, v.login, v.blocked) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FactBlocked(
-    val why: FactWhy,
-    val until: Long? = null,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FactBlocked> = obj(
-            listOf(
-            Field("why", { FactWhy.ADAPTER }, optional = false, nullable = false),
-            Field("until", { opt(U64) }, optional = true, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FactBlocked(a[0] as FactWhy, a[1] as Long?, a[2] as String) },
-            { v -> arrayOf(v.why, v.until, v.text) },
-        )
-    }
-}
-
-enum class FactWhy(val wire: String) {
-    REFUSED("refused"),
-    OVERAGE("overage"),
-    USED("used"),
-    LOGIN("login"),
-    KEY("key"),
-    BASE_UNTOUCHED("baseUntouched"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FactWhy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FactsBackground(
-    val text: String,
-    val clock: FactsClock?,
-    val what: String?,
-    val count: Int,
-    val tone: Tone,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FactsBackground> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("clock", { opt(FactsClock.ADAPTER) }, optional = false, nullable = true),
-            Field("what", { opt(Str) }, optional = false, nullable = true),
-            Field("count", { Int32 }, optional = false, nullable = false),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FactsBackground(a[0] as String, a[1] as FactsClock?, a[2] as String?, a[3] as Int, a[4] as Tone) },
-            { v -> arrayOf(v.text, v.clock, v.what, v.count, v.tone) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FactsByPath(
-    val path: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FactsByPath> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FactsByPath(a[0] as String) },
-            { v -> arrayOf(v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FactsBySid(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FactsBySid> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FactsBySid(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
     }
 }
 
@@ -7118,83 +2804,6 @@ data class FactsClock(
             ),
             { a -> FactsClock(a[0] as String, a[1] as Long) },
             { v -> arrayOf(v.text, v.from) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FactsReply(
-    val path: String? = null,
-    val touchedFiles: List<String>,
-    val touchedText: String? = null,
-    val usage: UsageFact?,
-    val modelText: String?,
-    val modelPick: String?,
-    val projectDir: String?,
-    val cwdShown: String? = null,
-    val projectName: String? = null,
-    val agent: String?,
-    val writers: List<Int>,
-    val writersLine: String? = null,
-    val forkedLine: String? = null,
-    val whereLine: String? = null,
-    val pending: List<PendingCall>,
-    val lastSay: LastSay?,
-    val needs: Needs?,
-    val retries: List<RetryRun>,
-    val notices: List<NoticeRun>,
-    val permissionMode: String?,
-    val permissionModeText: String?,
-    val tokens: TokenUse?,
-    val background: FactsBackground?,
-    val autoAnswer: Int?,
-    val autoAnswerChoices: List<AutoChoice>,
-    val askEnd: AskEnd?,
-    val mcp: List<McpTrouble>,
-    val startedBy: Kin?,
-    val children: List<Kin>,
-    val startedByText: String?,
-    val childrenText: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FactsReply> = obj(
-            listOf(
-            Field("path", { opt(Str) }, optional = true, nullable = true),
-            Field("touchedFiles", { arr(Str) }, optional = false, nullable = false),
-            Field("touchedText", { opt(Str) }, optional = true, nullable = true),
-            Field("usage", { opt(UsageFact.ADAPTER) }, optional = false, nullable = true),
-            Field("modelText", { opt(Str) }, optional = false, nullable = true),
-            Field("modelPick", { opt(Str) }, optional = false, nullable = true),
-            Field("projectDir", { opt(Str) }, optional = false, nullable = true),
-            Field("cwdShown", { opt(Str) }, optional = true, nullable = true),
-            Field("projectName", { opt(Str) }, optional = true, nullable = true),
-            Field("agent", { opt(Str) }, optional = false, nullable = true),
-            Field("writers", { arr(Int32) }, optional = false, nullable = false),
-            Field("writersLine", { opt(Str) }, optional = true, nullable = true),
-            Field("forkedLine", { opt(Str) }, optional = true, nullable = true),
-            Field("whereLine", { opt(Str) }, optional = true, nullable = true),
-            Field("pending", { arr(PendingCall.ADAPTER) }, optional = false, nullable = false),
-            Field("lastSay", { opt(LastSay.ADAPTER) }, optional = false, nullable = true),
-            Field("needs", { opt(Needs.ADAPTER) }, optional = false, nullable = true),
-            Field("retries", { arr(RetryRun.ADAPTER) }, optional = false, nullable = false),
-            Field("notices", { arr(NoticeRun.ADAPTER) }, optional = false, nullable = false),
-            Field("permissionMode", { opt(Str) }, optional = false, nullable = true),
-            Field("permissionModeText", { opt(Str) }, optional = false, nullable = true),
-            Field("tokens", { opt(TokenUse.ADAPTER) }, optional = false, nullable = true),
-            Field("background", { opt(FactsBackground.ADAPTER) }, optional = false, nullable = true),
-            Field("autoAnswer", { opt(Int32) }, optional = false, nullable = true),
-            Field("autoAnswerChoices", { arr(AutoChoice.ADAPTER) }, optional = false, nullable = false),
-            Field("askEnd", { opt(AskEnd.ADAPTER) }, optional = false, nullable = true),
-            Field("mcp", { arr(McpTrouble.ADAPTER) }, optional = false, nullable = false),
-            Field("startedBy", { opt(Kin.ADAPTER) }, optional = false, nullable = true),
-            Field("children", { arr(Kin.ADAPTER) }, optional = false, nullable = false),
-            Field("startedByText", { opt(Str) }, optional = false, nullable = true),
-            Field("childrenText", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> FactsReply(a[0] as String?, a[1] as List<String>, a[2] as String?, a[3] as UsageFact?, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as String?, a[10] as List<Int>, a[11] as String?, a[12] as String?, a[13] as String?, a[14] as List<PendingCall>, a[15] as LastSay?, a[16] as Needs?, a[17] as List<RetryRun>, a[18] as List<NoticeRun>, a[19] as String?, a[20] as String?, a[21] as TokenUse?, a[22] as FactsBackground?, a[23] as Int?, a[24] as List<AutoChoice>, a[25] as AskEnd?, a[26] as List<McpTrouble>, a[27] as Kin?, a[28] as List<Kin>, a[29] as String?, a[30] as String?) },
-            { v -> arrayOf(v.path, v.touchedFiles, v.touchedText, v.usage, v.modelText, v.modelPick, v.projectDir, v.cwdShown, v.projectName, v.agent, v.writers, v.writersLine, v.forkedLine, v.whereLine, v.pending, v.lastSay, v.needs, v.retries, v.notices, v.permissionMode, v.permissionModeText, v.tokens, v.background, v.autoAnswer, v.autoAnswerChoices, v.askEnd, v.mcp, v.startedBy, v.children, v.startedByText, v.childrenText) },
         )
     }
 }
@@ -7222,30 +2831,160 @@ data class Failed(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class FamilyHooks(
-    val kind: String,
-    val name: String,
-    val diagnosis: HooksDiagnosis,
-    val snippet: String?,
-    val source: String,
-    val trust: HookTrustDiagnosis?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+sealed interface FeatureOn {
+    /** 判别格（`state`）那个词。 */
+    val state: String
+
+    data object On : FeatureOn {
+        override val state: String get() = "on"
+    }
+    data object Off : FeatureOn {
+        override val state: String get() = "off"
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Gap(
+        val code: String,
+    ) : FeatureOn, Ordered {
+        override val state: String get() = "gap"
+        override var wireOrder: IntArray? = null
+    }
 
     companion object {
-        val ADAPTER: JsonAdapter<FamilyHooks> = obj(
-            listOf(
-            Field("kind", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("diagnosis", { HooksDiagnosis.ADAPTER }, optional = false, nullable = false),
-            Field("snippet", { opt(Str) }, optional = false, nullable = true),
-            Field("source", { Str }, optional = false, nullable = false),
-            Field("trust", { opt(HookTrustDiagnosis.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> FamilyHooks(a[0] as String, a[1] as String, a[2] as HooksDiagnosis, a[3] as String?, a[4] as String, a[5] as HookTrustDiagnosis?) },
-            { v -> arrayOf(v.kind, v.name, v.diagnosis, v.snippet, v.source, v.trust) },
-        )
+        val ADAPTER: JsonAdapter<FeatureOn> =
+            tagged<FeatureOn>(
+                "state",
+                listOf(
+                Variant("on", FeatureOn.On::class.java, obj(
+                        listOf(
+                        Field("state", { tag("on") }, optional = false, nullable = false),
+                        ),
+                        { FeatureOn.On },
+                        { arrayOf("on") },
+                    )),
+                Variant("off", FeatureOn.Off::class.java, obj(
+                        listOf(
+                        Field("state", { tag("off") }, optional = false, nullable = false),
+                        ),
+                        { FeatureOn.Off },
+                        { arrayOf("off") },
+                    )),
+                Variant("gap", FeatureOn.Gap::class.java, obj(
+                        listOf(
+                        Field("state", { tag("gap") }, optional = false, nullable = false),
+                        Field("code", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> FeatureOn.Gap(a[1] as String) },
+                        { v -> arrayOf("gap", v.code) },
+                    )),
+                ),
+            )
+    }
+}
+
+sealed interface FeatureState {
+    /** 判别格（`state`）那个词。 */
+    val state: String
+
+    val name: String
+
+    val tier: Tier
+
+    val needs: List<String>
+
+    val next: Boolean?
+
+    val title: String?
+
+    @Suppress("UNCHECKED_CAST")
+    data class On(
+        override val name: String,
+        override val tier: Tier,
+        override val needs: List<String>,
+        override val next: Boolean? = null,
+        override val title: String? = null,
+    ) : FeatureState, Ordered {
+        override val state: String get() = "on"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Off(
+        override val name: String,
+        override val tier: Tier,
+        override val needs: List<String>,
+        override val next: Boolean? = null,
+        override val title: String? = null,
+    ) : FeatureState, Ordered {
+        override val state: String get() = "off"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Gap(
+        override val name: String,
+        override val tier: Tier,
+        override val needs: List<String>,
+        override val next: Boolean? = null,
+        override val title: String? = null,
+        val code: String,
+    ) : FeatureState, Ordered {
+        override val state: String get() = "gap"
+        override var wireOrder: IntArray? = null
+    }
+
+    companion object {
+        val ADAPTER: JsonAdapter<FeatureState> =
+            tagged<FeatureState>(
+                "state",
+                listOf(
+                Variant("on", FeatureState.On::class.java, obj(
+                        listOf(
+                        Field("name", { Str }, optional = false, nullable = false),
+                        Field("tier", { Tier.ADAPTER }, optional = false, nullable = false),
+                        Field("needs", { arr(Str) }, optional = false, nullable = false),
+                        Field("next", { opt(Bool) }, optional = true, nullable = true),
+                        Field("title", { opt(Str) }, optional = true, nullable = true),
+                        Field("state", { tag("on") }, optional = false, nullable = false),
+                        ),
+                        { a -> FeatureState.On(a[0] as String, a[1] as Tier, a[2] as List<String>, a[3] as Boolean?, a[4] as String?) },
+                        { v -> arrayOf(v.name, v.tier, v.needs, v.next, v.title, "on") },
+                    )),
+                Variant("off", FeatureState.Off::class.java, obj(
+                        listOf(
+                        Field("name", { Str }, optional = false, nullable = false),
+                        Field("tier", { Tier.ADAPTER }, optional = false, nullable = false),
+                        Field("needs", { arr(Str) }, optional = false, nullable = false),
+                        Field("next", { opt(Bool) }, optional = true, nullable = true),
+                        Field("title", { opt(Str) }, optional = true, nullable = true),
+                        Field("state", { tag("off") }, optional = false, nullable = false),
+                        ),
+                        { a -> FeatureState.Off(a[0] as String, a[1] as Tier, a[2] as List<String>, a[3] as Boolean?, a[4] as String?) },
+                        { v -> arrayOf(v.name, v.tier, v.needs, v.next, v.title, "off") },
+                    )),
+                Variant("gap", FeatureState.Gap::class.java, obj(
+                        listOf(
+                        Field("name", { Str }, optional = false, nullable = false),
+                        Field("tier", { Tier.ADAPTER }, optional = false, nullable = false),
+                        Field("needs", { arr(Str) }, optional = false, nullable = false),
+                        Field("next", { opt(Bool) }, optional = true, nullable = true),
+                        Field("title", { opt(Str) }, optional = true, nullable = true),
+                        Field("state", { tag("gap") }, optional = false, nullable = false),
+                        Field("code", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> FeatureState.Gap(a[0] as String, a[1] as Tier, a[2] as List<String>, a[3] as Boolean?, a[4] as String?, a[6] as String) },
+                        { v -> arrayOf(v.name, v.tier, v.needs, v.next, v.title, "gap", v.code) },
+                    )),
+                ),
+            )
+    }
+}
+
+enum class FileChange(val wire: String) {
+    GONE("gone"),
+    TRUNCATED("truncated"),
+    REWRITTEN("rewritten"),
+    ;
+
+    companion object {
+        val ADAPTER: JsonAdapter<FileChange> = enumOf(entries) { it.wire }
     }
 }
 
@@ -7265,303 +3004,6 @@ enum class FileClass(val wire: String) {
     }
 }
 
-enum class FileKind(val wire: String) {
-    DIR("dir"),
-    FILE("file"),
-    SYMLINK("symlink"),
-    OTHER("other"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FileKind> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class FileState(val wire: String) {
-    ABSENT("absent"),
-    OK("ok"),
-    UNREADABLE("unreadable"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FileState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesArchiveSessionReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesArchiveSessionReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FilesArchiveSessionReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesBatchStopReply(
-    val stopping: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesBatchStopReply> = obj(
-            listOf(
-            Field("stopping", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> FilesBatchStopReply(a[0] as Boolean) },
-            { v -> arrayOf(v.stopping) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesBatchStopReq(
-    val ticket: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesBatchStopReq> = obj(
-            listOf(
-            Field("ticket", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FilesBatchStopReq(a[0] as String) },
-            { v -> arrayOf(v.ticket) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesChmodReq(
-    val root: WirePath,
-    val items: List<ChmodItem>,
-    val mode: String,
-    val ticket: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesChmodReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("items", { arr(ChmodItem.ADAPTER) }, optional = false, nullable = false),
-            Field("mode", { Str }, optional = false, nullable = false),
-            Field("ticket", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> FilesChmodReq(a[0] as WirePath, a[1] as List<ChmodItem>, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.root, v.items, v.mode, v.ticket) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesCommitTextReq(
-    val root: WirePath,
-    val rel: WirePath,
-    val key: String,
-    val chunks: Long,
-    val bytes: Long,
-    val expect: Sha256Expect,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesCommitTextReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("chunks", { U64 }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("expect", { Sha256Expect.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FilesCommitTextReq(a[0] as WirePath, a[1] as WirePath, a[2] as String, a[3] as Long, a[4] as Long, a[5] as Sha256Expect) },
-            { v -> arrayOf(v.root, v.rel, v.key, v.chunks, v.bytes, v.expect) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesCommitUploadReq(
-    val root: WirePath,
-    val rel: WirePath,
-    val key: String,
-    val onExists: OnExists? = null,
-    val expect: Sha256Expect,
-    val chunks: Long? = null,
-    val bytes: Long? = null,
-    val single: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesCommitUploadReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("on_exists", { opt(OnExists.ADAPTER) }, optional = true, nullable = true),
-            Field("expect", { Sha256Expect.ADAPTER }, optional = false, nullable = false),
-            Field("chunks", { opt(U64) }, optional = true, nullable = true),
-            Field("bytes", { opt(U64) }, optional = true, nullable = true),
-            Field("single", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FilesCommitUploadReq(a[0] as WirePath, a[1] as WirePath, a[2] as String, a[3] as OnExists?, a[4] as Sha256Expect, a[5] as Long?, a[6] as Long?, a[7] as Boolean?) },
-            { v -> arrayOf(v.root, v.rel, v.key, v.onExists, v.expect, v.chunks, v.bytes, v.single) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesCopyReq(
-    val root: WirePath,
-    val items: List<CopyItem>,
-    val onExists: OnExists? = null,
-    val decide: Map<String, Decide>? = null,
-    val ticket: String? = null,
-    val single: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesCopyReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("items", { arr(CopyItem.ADAPTER) }, optional = false, nullable = false),
-            Field("on_exists", { opt(OnExists.ADAPTER) }, optional = true, nullable = true),
-            Field("decide", { opt(dict(Decide.ADAPTER)) }, optional = true, nullable = true),
-            Field("ticket", { opt(Str) }, optional = true, nullable = true),
-            Field("single", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FilesCopyReq(a[0] as WirePath, a[1] as List<CopyItem>, a[2] as OnExists?, a[3] as Map<String, Decide>?, a[4] as String?, a[5] as Boolean?) },
-            { v -> arrayOf(v.root, v.items, v.onExists, v.decide, v.ticket, v.single) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesCreateReq(
-    val root: WirePath,
-    val rel: WirePath,
-    val content: WirePath? = null,
-    val single: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesCreateReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("content", { opt(WirePath.ADAPTER) }, optional = true, nullable = true),
-            Field("single", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FilesCreateReq(a[0] as WirePath, a[1] as WirePath, a[2] as WirePath?, a[3] as Boolean?) },
-            { v -> arrayOf(v.root, v.rel, v.content, v.single) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesDeleteReq(
-    val root: WirePath,
-    val items: List<DeleteItem>,
-    val ticket: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesDeleteReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("items", { arr(DeleteItem.ADAPTER) }, optional = false, nullable = false),
-            Field("ticket", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> FilesDeleteReq(a[0] as WirePath, a[1] as List<DeleteItem>, a[2] as String?) },
-            { v -> arrayOf(v.root, v.items, v.ticket) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesDeleteSessionReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesDeleteSessionReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FilesDeleteSessionReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesExtractReq(
-    val root: WirePath,
-    val rel: WirePath,
-    val fresh: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesExtractReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("fresh", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FilesExtractReq(a[0] as WirePath, a[1] as WirePath, a[2] as Boolean?) },
-            { v -> arrayOf(v.root, v.rel, v.fresh) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesFindHit(
-    val path: WirePath,
-    val kind: FileKind,
-    val `class`: FileClass,
-    val location: WirePath,
-    val size: Long?,
-    val sizeText: String? = null,
-    val mtimeSecs: Long?,
-    val mtimeText: String?,
-    val marks: List<FilesFindHitMarks>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesFindHit> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("kind", { FileKind.ADAPTER }, optional = false, nullable = false),
-            Field("class", { FileClass.ADAPTER }, optional = false, nullable = false),
-            Field("location", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("size", { opt(U64) }, optional = false, nullable = true),
-            Field("size_text", { opt(Str) }, optional = true, nullable = true),
-            Field("mtime_secs", { opt(U64) }, optional = false, nullable = true),
-            Field("mtime_text", { opt(Str) }, optional = false, nullable = true),
-            Field("marks", { arr(FilesFindHitMarks.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> FilesFindHit(a[0] as WirePath, a[1] as FileKind, a[2] as FileClass, a[3] as WirePath, a[4] as Long?, a[5] as String?, a[6] as Long?, a[7] as String?, a[8] as List<FilesFindHitMarks>) },
-            { v -> arrayOf(v.path, v.kind, v.`class`, v.location, v.size, v.sizeText, v.mtimeSecs, v.mtimeText, v.marks) },
-        )
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 data class FilesFindHitMarks(
     val p0: Long,
@@ -7572,252 +3014,6 @@ data class FilesFindHitMarks(
             listOf({ Lng }, { Lng }),
             { a -> FilesFindHitMarks(a[0] as Long, a[1] as Long) },
             { v -> arrayOf(v.p0, v.p1) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesMenuReq(
-    val picked: List<LsEntry>,
-    val here: Here,
-    val plan: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesMenuReq> = obj(
-            listOf(
-            Field("picked", { arr(LsEntry.ADAPTER) }, optional = false, nullable = false),
-            Field("here", { Here.ADAPTER }, optional = false, nullable = false),
-            Field("plan", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> FilesMenuReq(a[0] as List<LsEntry>, a[1] as Here, a[2] as String?) },
-            { v -> arrayOf(v.picked, v.here, v.plan) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesMkdirReq(
-    val root: WirePath,
-    val rel: WirePath,
-    val single: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesMkdirReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("single", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FilesMkdirReq(a[0] as WirePath, a[1] as WirePath, a[2] as Boolean?) },
-            { v -> arrayOf(v.root, v.rel, v.single) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesPathBytesReply(
-    val path: WirePath,
-    val bytes: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesPathBytesReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> FilesPathBytesReply(a[0] as WirePath, a[1] as Long) },
-            { v -> arrayOf(v.path, v.bytes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesPathReply(
-    val path: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesPathReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FilesPathReply(a[0] as WirePath) },
-            { v -> arrayOf(v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesRenameReq(
-    val root: WirePath,
-    val from: WirePath,
-    val to: WirePath,
-    val single: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesRenameReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("from", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("to", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("single", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FilesRenameReq(a[0] as WirePath, a[1] as WirePath, a[2] as WirePath, a[3] as Boolean?) },
-            { v -> arrayOf(v.root, v.from, v.to, v.single) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesStageChunkReply(
-    val bytes: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesStageChunkReply> = obj(
-            listOf(
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> FilesStageChunkReply(a[0] as Long) },
-            { v -> arrayOf(v.bytes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesStageChunkReq(
-    val key: String,
-    val seq: Long,
-    val content: ChunkBytes,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesStageChunkReq> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("seq", { U64 }, optional = false, nullable = false),
-            Field("content", { ChunkBytes.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FilesStageChunkReq(a[0] as String, a[1] as Long, a[2] as ChunkBytes) },
-            { v -> arrayOf(v.key, v.seq, v.content) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesTreeReply(
-    val path: WirePath,
-    val bytes: Long,
-    val sizeText: String,
-    val files: Long,
-    val dirs: Long,
-    val links: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesTreeReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("size_text", { Str }, optional = false, nullable = false),
-            Field("files", { U64 }, optional = false, nullable = false),
-            Field("dirs", { U64 }, optional = false, nullable = false),
-            Field("links", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> FilesTreeReply(a[0] as WirePath, a[1] as Long, a[2] as String, a[3] as Long, a[4] as Long, a[5] as Long) },
-            { v -> arrayOf(v.path, v.bytes, v.sizeText, v.files, v.dirs, v.links) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesUnarchiveSessionReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesUnarchiveSessionReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FilesUnarchiveSessionReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesWriteTextReq(
-    val root: WirePath,
-    val rel: WirePath,
-    val content: WirePath,
-    val expect: Sha256Expect,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesWriteTextReq> = obj(
-            listOf(
-            Field("root", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("content", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("expect", { Sha256Expect.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FilesWriteTextReq(a[0] as WirePath, a[1] as WirePath, a[2] as WirePath, a[3] as Sha256Expect) },
-            { v -> arrayOf(v.root, v.rel, v.content, v.expect) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilesWrittenReply(
-    val path: WirePath,
-    val bytes: Long,
-    val sha256: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilesWrittenReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("sha256", { Str }, optional = false, nullable = false),
-            ),
-            { a -> FilesWrittenReply(a[0] as WirePath, a[1] as Long, a[2] as String) },
-            { v -> arrayOf(v.path, v.bytes, v.sha256) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FilewinBusy(
-    val unsaved: Int,
-    val running: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FilewinBusy> = obj(
-            listOf(
-            Field("unsaved", { Int32 }, optional = false, nullable = false),
-            Field("running", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> FilewinBusy(a[0] as Int, a[1] as Int) },
-            { v -> arrayOf(v.unsaved, v.running) },
         )
     }
 }
@@ -7843,300 +3039,6 @@ data class FilewinTotals(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class FindHit(
-    val uuid: String,
-    val line: Long,
-    val before: String,
-    val matched: String,
-    val after: String,
-    val turn: Long,
-    val meta: String,
-    val tool: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FindHit> = obj(
-            listOf(
-            Field("uuid", { Str }, optional = false, nullable = false),
-            Field("line", { U64 }, optional = false, nullable = false),
-            Field("before", { Str }, optional = false, nullable = false),
-            Field("matched", { Str }, optional = false, nullable = false),
-            Field("after", { Str }, optional = false, nullable = false),
-            Field("turn", { U64 }, optional = false, nullable = false),
-            Field("meta", { Str }, optional = false, nullable = false),
-            Field("tool", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> FindHit(a[0] as String, a[1] as Long, a[2] as String, a[3] as String, a[4] as String, a[5] as Long, a[6] as String, a[7] as String?) },
-            { v -> arrayOf(v.uuid, v.line, v.before, v.matched, v.after, v.turn, v.meta, v.tool) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FindReply(
-    val hits: List<FilesFindHit>,
-    val start: WirePath?,
-    val sort: FindSort,
-    val desc: Boolean,
-    val totalHits: Long,
-    val truncated: Boolean,
-    val scanned: Long,
-    val indexAgeSecs: Long,
-    val indexMissing: Boolean,
-    val stale: Boolean,
-    val indexRoot: WirePath?,
-    val outOfIndex: Boolean,
-    val coverRoot: WirePath?,
-    val seq: Long?,
-    val offset: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FindReply> = obj(
-            listOf(
-            Field("hits", { arr(FilesFindHit.ADAPTER) }, optional = false, nullable = false),
-            Field("start", { opt(WirePath.ADAPTER) }, optional = false, nullable = true),
-            Field("sort", { FindSort.ADAPTER }, optional = false, nullable = false),
-            Field("desc", { Bool }, optional = false, nullable = false),
-            Field("total_hits", { U64 }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("scanned", { U64 }, optional = false, nullable = false),
-            Field("index_age_secs", { U64 }, optional = false, nullable = false),
-            Field("index_missing", { Bool }, optional = false, nullable = false),
-            Field("stale", { Bool }, optional = false, nullable = false),
-            Field("index_root", { opt(WirePath.ADAPTER) }, optional = false, nullable = true),
-            Field("out_of_index", { Bool }, optional = false, nullable = false),
-            Field("cover_root", { opt(WirePath.ADAPTER) }, optional = false, nullable = true),
-            Field("seq", { opt(U64) }, optional = false, nullable = true),
-            Field("offset", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> FindReply(a[0] as List<FilesFindHit>, a[1] as WirePath?, a[2] as FindSort, a[3] as Boolean, a[4] as Long, a[5] as Boolean, a[6] as Long, a[7] as Long, a[8] as Boolean, a[9] as Boolean, a[10] as WirePath?, a[11] as Boolean, a[12] as WirePath?, a[13] as Long?, a[14] as Long) },
-            { v -> arrayOf(v.hits, v.start, v.sort, v.desc, v.totalHits, v.truncated, v.scanned, v.indexAgeSecs, v.indexMissing, v.stale, v.indexRoot, v.outOfIndex, v.coverRoot, v.seq, v.offset) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FindReq(
-    val query: String,
-    val under: WirePath? = null,
-    val scope: FindScope? = null,
-    val seq: Long? = null,
-    val stream: String? = null,
-    val offset: Long? = null,
-    val limit: Long? = null,
-    val sort: FindSort? = null,
-    val desc: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FindReq> = obj(
-            listOf(
-            Field("query", { Str }, optional = false, nullable = false),
-            Field("under", { opt(WirePath.ADAPTER) }, optional = true, nullable = true),
-            Field("scope", { opt(FindScope.ADAPTER) }, optional = true, nullable = true),
-            Field("seq", { opt(U64) }, optional = true, nullable = true),
-            Field("stream", { opt(Str) }, optional = true, nullable = true),
-            Field("offset", { opt(U64) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            Field("sort", { opt(FindSort.ADAPTER) }, optional = true, nullable = true),
-            Field("desc", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> FindReq(a[0] as String, a[1] as WirePath?, a[2] as FindScope?, a[3] as Long?, a[4] as String?, a[5] as Long?, a[6] as Long?, a[7] as FindSort?, a[8] as Boolean?) },
-            { v -> arrayOf(v.query, v.under, v.scope, v.seq, v.stream, v.offset, v.limit, v.sort, v.desc) },
-        )
-    }
-}
-
-enum class FindScope(val wire: String) {
-    UNDER("under"),
-    MACHINE("machine"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FindScope> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class FindSort(val wire: String) {
-    RELEVANCE("relevance"),
-    NAME("name"),
-    LOCATION("location"),
-    MTIME("mtime"),
-    SIZE("size"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FindSort> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FirstRun(
-    val steps: List<FirstRunStep>,
-    val skipped: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FirstRun> = obj(
-            listOf(
-            Field("steps", { arr(FirstRunStep.ADAPTER) }, optional = false, nullable = false),
-            Field("skipped", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> FirstRun(a[0] as List<FirstRunStep>, a[1] as Boolean) },
-            { v -> arrayOf(v.steps, v.skipped) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FirstRunAct(
-    val label: String,
-    val go: FirstRunGo,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FirstRunAct> = obj(
-            listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("go", { FirstRunGo.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FirstRunAct(a[0] as String, a[1] as FirstRunGo) },
-            { v -> arrayOf(v.label, v.go) },
-        )
-    }
-}
-
-enum class FirstRunGo(val wire: String) {
-    ALIASES("aliases"),
-    ADD_MACHINE("add_machine"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FirstRunGo> = enumOf(entries) { it.wire }
-    }
-}
-
-data object FirstRunReq {
-    val ADAPTER: JsonAdapter<FirstRunReq> = obj(emptyList(), { FirstRunReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FirstRunStep(
-    val id: FirstRunStepId,
-    val done: Boolean,
-    val name: String,
-    val hint: String,
-    val act: FirstRunAct,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FirstRunStep> = obj(
-            listOf(
-            Field("id", { FirstRunStepId.ADAPTER }, optional = false, nullable = false),
-            Field("done", { Bool }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("hint", { Str }, optional = false, nullable = false),
-            Field("act", { FirstRunAct.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FirstRunStep(a[0] as FirstRunStepId, a[1] as Boolean, a[2] as String, a[3] as String, a[4] as FirstRunAct) },
-            { v -> arrayOf(v.id, v.done, v.name, v.hint, v.act) },
-        )
-    }
-}
-
-enum class FirstRunStepId(val wire: String) {
-    TERMINAL("terminal"),
-    REMOTE("remote"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FirstRunStepId> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FleetLines(
-    val line: String,
-    val hint: String,
-    val count: String,
-    val allListed: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FleetLines> = obj(
-            listOf(
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("hint", { Str }, optional = false, nullable = false),
-            Field("count", { Str }, optional = false, nullable = false),
-            Field("allListed", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> FleetLines(a[0] as String, a[1] as String, a[2] as String, a[3] as Boolean) },
-            { v -> arrayOf(v.line, v.hint, v.count, v.allListed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FoldFail(
-    val uuid: String,
-    val tool: String?,
-    val line: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FoldFail> = obj(
-            listOf(
-            Field("uuid", { Str }, optional = false, nullable = false),
-            Field("tool", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> FoldFail(a[0] as String, a[1] as String?, a[2] as Long) },
-            { v -> arrayOf(v.uuid, v.tool, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FoldSegment(
-    val after: String,
-    val afterLine: Long,
-    val parts: List<TurnPart>,
-    val span: TurnSpan,
-    val until: String?,
-    val untilLine: Long?,
-    val phase: TurnPhase,
-    val firstFail: FoldFail?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FoldSegment> = obj(
-            listOf(
-            Field("after", { Str }, optional = false, nullable = false),
-            Field("afterLine", { U64 }, optional = false, nullable = false),
-            Field("parts", { arr(TurnPart.ADAPTER) }, optional = false, nullable = false),
-            Field("span", { TurnSpan.ADAPTER }, optional = false, nullable = false),
-            Field("until", { opt(Str) }, optional = false, nullable = true),
-            Field("untilLine", { opt(U64) }, optional = false, nullable = true),
-            Field("phase", { TurnPhase.ADAPTER }, optional = false, nullable = false),
-            Field("firstFail", { opt(FoldFail.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> FoldSegment(a[0] as String, a[1] as Long, a[2] as List<TurnPart>, a[3] as TurnSpan, a[4] as String?, a[5] as Long?, a[6] as TurnPhase, a[7] as FoldFail?) },
-            { v -> arrayOf(v.after, v.afterLine, v.parts, v.span, v.until, v.untilLine, v.phase, v.firstFail) },
-        )
-    }
-}
-
 enum class FollowEnd(val wire: String) {
     GONE("gone"),
     LOST("lost"),
@@ -8145,352 +3047,6 @@ enum class FollowEnd(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<FollowEnd> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class FollowLive(val wire: String) {
-    SNAPSHOT_ONLY("snapshot_only"),
-    STOPPED("stopped"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FollowLive> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FollowRefused(
-    val live: FollowLive,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FollowRefused> = obj(
-            listOf(
-            Field("live", { FollowLive.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> FollowRefused(a[0] as FollowLive) },
-            { v -> arrayOf(v.live) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FollowReq(
-    val ticket: String,
-    val terminal: String? = null,
-    val sid: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FollowReq> = obj(
-            listOf(
-            Field("ticket", { Str }, optional = false, nullable = false),
-            Field("terminal", { opt(Str) }, optional = true, nullable = true),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> FollowReq(a[0] as String, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.ticket, v.terminal, v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FootprintClient(
-    val home: String,
-    val path: String? = null,
-    val webview: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FootprintClient> = obj(
-            listOf(
-            Field("home", { Str }, optional = false, nullable = false),
-            Field("path", { opt(Str) }, optional = true, nullable = true),
-            Field("webview", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> FootprintClient(a[0] as String, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.home, v.path, v.webview) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FootprintReq(
-    val client: FootprintClient? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FootprintReq> = obj(
-            listOf(
-            Field("client", { opt(FootprintClient.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> FootprintReq(a[0] as FootprintClient?) },
-            { v -> arrayOf(v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForkFacts(
-    val agent: String,
-    val launch: ForkLaunch,
-    val turn: Long?,
-    val startText: String?,
-    val fromText: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkFacts> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("launch", { ForkLaunch.ADAPTER }, optional = false, nullable = false),
-            Field("turn", { opt(U64) }, optional = false, nullable = true),
-            Field("startText", { opt(Str) }, optional = false, nullable = true),
-            Field("fromText", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForkFacts(a[0] as String, a[1] as ForkLaunch, a[2] as Long?, a[3] as String?, a[4] as String) },
-            { v -> arrayOf(v.agent, v.launch, v.turn, v.startText, v.fromText) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForkFrom(
-    val sid: String,
-    val uuid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkFrom> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("uuid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForkFrom(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.sid, v.uuid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForkLaunch(
-    val cwd: ForkSlot<String>,
-    val account: ForkSlot<String?>,
-    val terminal: ForkSlot<ForkTerminal>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkLaunch> = obj(
-            listOf(
-            Field("cwd", { ForkSlot.adapter(Str) }, optional = false, nullable = false),
-            Field("account", { ForkSlot.adapter(opt(Str)) }, optional = false, nullable = false),
-            Field("terminal", { ForkSlot.adapter(ForkTerminal.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ForkLaunch(a[0] as ForkSlot<String>, a[1] as ForkSlot<String?>, a[2] as ForkSlot<ForkTerminal>) },
-            { v -> arrayOf(v.cwd, v.account, v.terminal) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForkReq(
-    val sid: String,
-    val uuid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("uuid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForkReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.sid, v.uuid) },
-        )
-    }
-}
-
-sealed interface ForkSlot<T> {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Known<T>(
-        val value: T,
-        val from: ForkWhence,
-    ) : ForkSlot<T>, Ordered {
-        override val kind: String get() = "known"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Unknown<T>(
-        val why: ForkWhy,
-    ) : ForkSlot<T>, Ordered {
-        override val kind: String get() = "unknown"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        fun <T> adapter(adT: JsonAdapter<T>): JsonAdapter<ForkSlot<T>> =
-            tagged<ForkSlot<T>>(
-                "kind",
-                listOf(
-                Variant("known", ForkSlot.Known::class.java as Class<out ForkSlot<T>>, obj(
-                        listOf(
-                        Field("kind", { tag("known") }, optional = false, nullable = false),
-                        Field("value", { adT }, optional = false, nullable = false),
-                        Field("from", { ForkWhence.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> ForkSlot.Known<T>(a[1] as T, a[2] as ForkWhence) },
-                        { v -> arrayOf("known", v.value, v.from) },
-                    )),
-                Variant("unknown", ForkSlot.Unknown::class.java as Class<out ForkSlot<T>>, obj(
-                        listOf(
-                        Field("kind", { tag("unknown") }, optional = false, nullable = false),
-                        Field("why", { ForkWhy.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> ForkSlot.Unknown<T>(a[1] as ForkWhy) },
-                        { v -> arrayOf("unknown", v.why) },
-                    )),
-                ),
-            )
-    }
-}
-
-sealed interface ForkTerminal {
-    /** 判别格（`host`）那个词。 */
-    val host: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Tmux(
-        val terminal: String,
-    ) : ForkTerminal, Ordered {
-        override val host: String get() = "tmux"
-        override var wireOrder: IntArray? = null
-    }
-    data object None : ForkTerminal {
-        override val host: String get() = "none"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkTerminal> =
-            tagged<ForkTerminal>(
-                "host",
-                listOf(
-                Variant("tmux", ForkTerminal.Tmux::class.java, obj(
-                        listOf(
-                        Field("host", { tag("tmux") }, optional = false, nullable = false),
-                        Field("terminal", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ForkTerminal.Tmux(a[1] as String) },
-                        { v -> arrayOf("tmux", v.terminal) },
-                    )),
-                Variant("none", ForkTerminal.None::class.java, obj(
-                        listOf(
-                        Field("host", { tag("none") }, optional = false, nullable = false),
-                        ),
-                        { ForkTerminal.None },
-                        { arrayOf("none") },
-                    )),
-                ),
-            )
-    }
-}
-
-enum class ForkWhence(val wire: String) {
-    RECORD("record"),
-    PROCESS("process"),
-    TERMINAL_LIST("terminal_list"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkWhence> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class ForkWhy(val wire: String) {
-    EXITED("exited"),
-    NO_CWD("no_cwd"),
-    LIVE_NO_ACCOUNT("live_no_account"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForkWhy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Forked(
-    val sessionId: String,
-    val jsonlPath: String,
-    val launch: ForkLaunch,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Forked> = obj(
-            listOf(
-            Field("sessionId", { Str }, optional = false, nullable = false),
-            Field("jsonlPath", { Str }, optional = false, nullable = false),
-            Field("launch", { ForkLaunch.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Forked(a[0] as String, a[1] as String, a[2] as ForkLaunch) },
-            { v -> arrayOf(v.sessionId, v.jsonlPath, v.launch) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForwardId(
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForwardId> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForwardId(a[0] as String) },
-            { v -> arrayOf(v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForwardRow(
-    val id: String,
-    val origin: String,
-    val localPort: Int,
-    val remoteHost: String,
-    val remotePort: Int,
-    val state: ForwardRowState,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForwardRow> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("localPort", { Int32 }, optional = false, nullable = false),
-            Field("remoteHost", { Str }, optional = false, nullable = false),
-            Field("remotePort", { Int32 }, optional = false, nullable = false),
-            Field("state", { ForwardRowState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForwardRow(a[0] as String, a[1] as String, a[2] as Int, a[3] as String, a[4] as Int, a[5] as ForwardRowState, a[6] as String) },
-            { v -> arrayOf(v.id, v.origin, v.localPort, v.remoteHost, v.remotePort, v.state, v.said) },
-        )
     }
 }
 
@@ -8523,201 +3079,6 @@ data class ForwardSpec(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class ForwardStartReq(
-    val origin: String,
-    val localPort: String,
-    val remoteHost: String,
-    val remotePort: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForwardStartReq> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("localPort", { Str }, optional = false, nullable = false),
-            Field("remoteHost", { Str }, optional = false, nullable = false),
-            Field("remotePort", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForwardStartReq(a[0] as String, a[1] as String, a[2] as String, a[3] as String) },
-            { v -> arrayOf(v.origin, v.localPort, v.remoteHost, v.remotePort) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ForwardStarted(
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ForwardStarted> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ForwardStarted(a[0] as String) },
-            { v -> arrayOf(v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Forwards(
-    val forwards: List<ForwardRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Forwards> = obj(
-            listOf(
-            Field("forwards", { arr(ForwardRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> Forwards(a[0] as List<ForwardRow>) },
-            { v -> arrayOf(v.forwards) },
-        )
-    }
-}
-
-sealed interface FrontAct {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    data object Connect : FrontAct {
-        override val kind: String get() = "connect"
-    }
-    data object OpenInTerminal : FrontAct {
-        override val kind: String get() = "open-in-terminal"
-    }
-    data object OpenHere : FrontAct {
-        override val kind: String get() = "open-here"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Copy(
-        val detail: String,
-    ) : FrontAct, Ordered {
-        override val kind: String get() = "copy"
-        override var wireOrder: IntArray? = null
-    }
-    data object Update : FrontAct {
-        override val kind: String get() = "update"
-    }
-    data object Retry : FrontAct {
-        override val kind: String get() = "retry"
-    }
-    data object Reconnect : FrontAct {
-        override val kind: String get() = "reconnect"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<FrontAct> =
-            tagged<FrontAct>(
-                "kind",
-                listOf(
-                Variant("connect", FrontAct.Connect::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("connect") }, optional = false, nullable = false),
-                        ),
-                        { FrontAct.Connect },
-                        { arrayOf("connect") },
-                    )),
-                Variant("open-in-terminal", FrontAct.OpenInTerminal::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("open-in-terminal") }, optional = false, nullable = false),
-                        ),
-                        { FrontAct.OpenInTerminal },
-                        { arrayOf("open-in-terminal") },
-                    )),
-                Variant("open-here", FrontAct.OpenHere::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("open-here") }, optional = false, nullable = false),
-                        ),
-                        { FrontAct.OpenHere },
-                        { arrayOf("open-here") },
-                    )),
-                Variant("copy", FrontAct.Copy::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("copy") }, optional = false, nullable = false),
-                        Field("detail", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> FrontAct.Copy(a[1] as String) },
-                        { v -> arrayOf("copy", v.detail) },
-                    )),
-                Variant("update", FrontAct.Update::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("update") }, optional = false, nullable = false),
-                        ),
-                        { FrontAct.Update },
-                        { arrayOf("update") },
-                    )),
-                Variant("retry", FrontAct.Retry::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("retry") }, optional = false, nullable = false),
-                        ),
-                        { FrontAct.Retry },
-                        { arrayOf("retry") },
-                    )),
-                Variant("reconnect", FrontAct.Reconnect::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("reconnect") }, optional = false, nullable = false),
-                        ),
-                        { FrontAct.Reconnect },
-                        { arrayOf("reconnect") },
-                    )),
-                ),
-            )
-    }
-}
-
-enum class FrontCode(val wire: String) {
-    GONE("gone"),
-    UNCLEAR("unclear"),
-    REFUSED("refused"),
-    NO_WINDOW("no-window"),
-    DESKTOP_WONT_SWITCH("desktop-wont-switch"),
-    UNSUPPORTED("unsupported"),
-    SEVERAL_UNREGISTERED("several-unregistered"),
-    SEVERAL_CONSOLE("several-console"),
-    SEVERAL_ELEVATED("several-elevated"),
-    SEVERAL_FOREIGN("several-foreign"),
-    TAB_TITLE_IGNORED("tab-title-ignored"),
-    TAB_NO_UIA("tab-no-uia"),
-    TAB_ELEVATED("tab-elevated"),
-    TAB_NO_CONSOLE("tab-no-console"),
-    TIMED_OUT("timed-out"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<FrontCode> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class FrontFace(
-    val title: String,
-    val body: String,
-    val hint: String? = null,
-    val tone: Tone,
-    val acts: List<FrontAct>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<FrontFace> = obj(
-            listOf(
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("body", { Str }, optional = false, nullable = false),
-            Field("hint", { opt(Str) }, optional = true, nullable = true),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            Field("acts", { arr(FrontAct.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> FrontFace(a[0] as String, a[1] as String, a[2] as String?, a[3] as Tone, a[4] as List<FrontAct>) },
-            { v -> arrayOf(v.title, v.body, v.hint, v.tone, v.acts) },
-        )
-    }
-}
-
 sealed interface FrontTold {
     /** 判别格（`kind`）那个词。 */
     val kind: String
@@ -8734,6 +3095,14 @@ sealed interface FrontTold {
         val acts: List<FrontAct>,
     ) : FrontTold, Ordered {
         override val kind: String get() = "said"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Pick(
+        val face: FrontFace,
+        val windows: List<FrontWindow>,
+    ) : FrontTold, Ordered {
+        override val kind: String get() = "pick"
         override var wireOrder: IntArray? = null
     }
 
@@ -8761,8 +3130,42 @@ sealed interface FrontTold {
                         { a -> FrontTold.Said(a[1] as String, a[2] as String, a[3] as String?, a[4] as Tone, a[5] as List<FrontAct>) },
                         { v -> arrayOf("said", v.title, v.body, v.hint, v.tone, v.acts) },
                     )),
+                Variant("pick", FrontTold.Pick::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("pick") }, optional = false, nullable = false),
+                        Field("face", { FrontFace.ADAPTER }, optional = false, nullable = false),
+                        Field("windows", { arr(FrontWindow.ADAPTER) }, optional = false, nullable = false),
+                        ),
+                        { a -> FrontTold.Pick(a[1] as FrontFace, a[2] as List<FrontWindow>) },
+                        { v -> arrayOf("pick", v.face, v.windows) },
+                    )),
                 ),
             )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class FrontWindow(
+    val title: String,
+    val program: String,
+    val hwnd: Long,
+    val pid: Int,
+    val start: String,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<FrontWindow> = obj(
+            listOf(
+            Field("title", { Str }, optional = false, nullable = false),
+            Field("program", { Str }, optional = false, nullable = false),
+            Field("hwnd", { Lng }, optional = false, nullable = false),
+            Field("pid", { Int32 }, optional = false, nullable = false),
+            Field("start", { Str }, optional = false, nullable = false),
+            ),
+            { a -> FrontWindow(a[0] as String, a[1] as String, a[2] as Long, a[3] as Int, a[4] as String) },
+            { v -> arrayOf(v.title, v.program, v.hwnd, v.pid, v.start) },
+        )
     }
 }
 
@@ -8806,94 +3209,6 @@ data class GapCount(
     }
 }
 
-sealed interface Gate {
-    data class Cap(
-        val value: Long,
-    ) : Gate
-    data class No(
-        val value: String,
-    ) : Gate
-
-    companion object {
-        val ADAPTER: JsonAdapter<Gate> =
-            external<Gate>(
-                listOf(
-                Ext("cap", Gate.Cap::class.java, { Lng }, { Gate.Cap(it as Long) }, { (it as Gate.Cap).value }),
-                Ext("no", Gate.No::class.java, { Str }, { Gate.No(it as String) }, { (it as Gate.No).value }),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Gates(
-    val preview: PreviewGate,
-    val view: Gate? = null,
-    val edit: Gate,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Gates> = obj(
-            listOf(
-            Field("preview", { PreviewGate.ADAPTER }, optional = false, nullable = false),
-            Field("view", { opt(Gate.ADAPTER) }, optional = true, nullable = true),
-            Field("edit", { Gate.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Gates(a[0] as PreviewGate, a[1] as Gate?, a[2] as Gate) },
-            { v -> arrayOf(v.preview, v.view, v.edit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GrepHit(
-    val path: WirePath,
-    val rel: WirePath,
-    val line: Long,
-    val text: WirePath,
-    val matches: Long,
-    val lines: List<GrepLine>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GrepHit> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("rel", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("line", { U64 }, optional = false, nullable = false),
-            Field("text", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("matches", { U64 }, optional = false, nullable = false),
-            Field("lines", { arr(GrepLine.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> GrepHit(a[0] as WirePath, a[1] as WirePath, a[2] as Long, a[3] as WirePath, a[4] as Long, a[5] as List<GrepLine>) },
-            { v -> arrayOf(v.path, v.rel, v.line, v.text, v.matches, v.lines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GrepLine(
-    val line: Long,
-    val text: WirePath,
-    val marks: List<GrepLineMarks>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GrepLine> = obj(
-            listOf(
-            Field("line", { U64 }, optional = false, nullable = false),
-            Field("text", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("marks", { arr(GrepLineMarks.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> GrepLine(a[0] as Long, a[1] as WirePath, a[2] as List<GrepLineMarks>) },
-            { v -> arrayOf(v.line, v.text, v.marks) },
-        )
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 data class GrepLineMarks(
     val p0: Long,
@@ -8905,463 +3220,6 @@ data class GrepLineMarks(
             { a -> GrepLineMarks(a[0] as Long, a[1] as Long) },
             { v -> arrayOf(v.p0, v.p1) },
         )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GrepReply(
-    val path: WirePath,
-    val hits: List<GrepHit>,
-    val files: Long,
-    val bytes: Long,
-    val links: Long,
-    val skippedBinary: Long,
-    val skippedLarge: Long,
-    val skippedMounts: Long,
-    val unreadable: Long,
-    val limit: Long,
-    val truncated: Boolean,
-    val stopped: GrepStopped?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GrepReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("hits", { arr(GrepHit.ADAPTER) }, optional = false, nullable = false),
-            Field("files", { U64 }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("links", { U64 }, optional = false, nullable = false),
-            Field("skipped_binary", { U64 }, optional = false, nullable = false),
-            Field("skipped_large", { U64 }, optional = false, nullable = false),
-            Field("skipped_mounts", { U64 }, optional = false, nullable = false),
-            Field("unreadable", { U64 }, optional = false, nullable = false),
-            Field("limit", { U64 }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("stopped", { opt(GrepStopped.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> GrepReply(a[0] as WirePath, a[1] as List<GrepHit>, a[2] as Long, a[3] as Long, a[4] as Long, a[5] as Long, a[6] as Long, a[7] as Long, a[8] as Long, a[9] as Long, a[10] as Boolean, a[11] as GrepStopped?) },
-            { v -> arrayOf(v.path, v.hits, v.files, v.bytes, v.links, v.skippedBinary, v.skippedLarge, v.skippedMounts, v.unreadable, v.limit, v.truncated, v.stopped) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GrepReq(
-    val path: WirePath,
-    val needle: WirePath,
-    val ignoreAsciiCase: Boolean? = null,
-    val limit: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GrepReq> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("needle", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("ignore_ascii_case", { opt(Bool) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> GrepReq(a[0] as WirePath, a[1] as WirePath, a[2] as Boolean?, a[3] as Long?) },
-            { v -> arrayOf(v.path, v.needle, v.ignoreAsciiCase, v.limit) },
-        )
-    }
-}
-
-enum class GrepStopped(val wire: String) {
-    HITS("hits"),
-    BYTES("bytes"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<GrepStopped> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupCount(
-    val dot: SessionDot,
-    val n: Int,
-    val word: String,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupCount> = obj(
-            listOf(
-            Field("dot", { SessionDot.ADAPTER }, optional = false, nullable = false),
-            Field("n", { Int32 }, optional = false, nullable = false),
-            Field("word", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> GroupCount(a[0] as SessionDot, a[1] as Int, a[2] as String, a[3] as String) },
-            { v -> arrayOf(v.dot, v.n, v.word, v.text) },
-        )
-    }
-}
-
-sealed interface GroupKnown {
-    /** 判别格（`is`）那个词。 */
-    val `is`: String
-
-    data object Now : GroupKnown {
-        override val `is`: String get() = "now"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Before(
-        val at: String,
-    ) : GroupKnown, Ordered {
-        override val `is`: String get() = "before"
-        override var wireOrder: IntArray? = null
-    }
-    data object Unknown : GroupKnown {
-        override val `is`: String get() = "unknown"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupKnown> =
-            tagged<GroupKnown>(
-                "is",
-                listOf(
-                Variant("now", GroupKnown.Now::class.java, obj(
-                        listOf(
-                        Field("is", { tag("now") }, optional = false, nullable = false),
-                        ),
-                        { GroupKnown.Now },
-                        { arrayOf("now") },
-                    )),
-                Variant("before", GroupKnown.Before::class.java, obj(
-                        listOf(
-                        Field("is", { tag("before") }, optional = false, nullable = false),
-                        Field("at", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupKnown.Before(a[1] as String) },
-                        { v -> arrayOf("before", v.at) },
-                    )),
-                Variant("unknown", GroupKnown.Unknown::class.java, obj(
-                        listOf(
-                        Field("is", { tag("unknown") }, optional = false, nullable = false),
-                        ),
-                        { GroupKnown.Unknown },
-                        { arrayOf("unknown") },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupMember(
-    val origin: String,
-    val sid: String,
-    val pinned: Boolean,
-    val face: SessionFace,
-    val facts: MemberFacts,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupMember> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("pinned", { Bool }, optional = false, nullable = false),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            Field("facts", { MemberFacts.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> GroupMember(a[0] as String, a[1] as String, a[2] as Boolean, a[3] as SessionFace, a[4] as MemberFacts) },
-            { v -> arrayOf(v.origin, v.sid, v.pinned, v.face, v.facts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupMissed(
-    val origin: String,
-    val why: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupMissed> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("why", { Str }, optional = false, nullable = false),
-            ),
-            { a -> GroupMissed(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.origin, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupRead(
-    val id: String,
-    val name: String?,
-    val title: String,
-    val made: Long?,
-    val named: Long?,
-    val known: GroupKnown,
-    val members: List<GroupMember>,
-    val counts: List<GroupCount>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupRead> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { opt(Str) }, optional = false, nullable = true),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("made", { opt(Lng) }, optional = false, nullable = true),
-            Field("named", { opt(Lng) }, optional = false, nullable = true),
-            Field("known", { GroupKnown.ADAPTER }, optional = false, nullable = false),
-            Field("members", { arr(GroupMember.ADAPTER) }, optional = false, nullable = false),
-            Field("counts", { arr(GroupCount.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> GroupRead(a[0] as String, a[1] as String?, a[2] as String, a[3] as Long?, a[4] as Long?, a[5] as GroupKnown, a[6] as List<GroupMember>, a[7] as List<GroupCount>) },
-            { v -> arrayOf(v.id, v.name, v.title, v.made, v.named, v.known, v.members, v.counts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupRef(
-    val id: String,
-    val name: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupRef> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            ),
-            { a -> GroupRef(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.id, v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupsHere(
-    val groups: List<HereGroup>,
-    val members: List<HereMember>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupsHere> = obj(
-            listOf(
-            Field("groups", { arr(HereGroup.ADAPTER) }, optional = false, nullable = false),
-            Field("members", { arr(HereMember.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> GroupsHere(a[0] as List<HereGroup>, a[1] as List<HereMember>) },
-            { v -> arrayOf(v.groups, v.members) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupsMachine(
-    val origin: String,
-    val read: HistoryMachineRead,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupsMachine> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("read", { HistoryMachineRead.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> GroupsMachine(a[0] as String, a[1] as HistoryMachineRead) },
-            { v -> arrayOf(v.origin, v.read) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class GroupsRead(
-    val groups: List<GroupRead>,
-    val pinned: List<GroupMember>,
-    val machines: List<GroupsMachine>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupsRead> = obj(
-            listOf(
-            Field("groups", { arr(GroupRead.ADAPTER) }, optional = false, nullable = false),
-            Field("pinned", { arr(GroupMember.ADAPTER) }, optional = false, nullable = false),
-            Field("machines", { arr(GroupsMachine.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> GroupsRead(a[0] as List<GroupRead>, a[1] as List<GroupMember>, a[2] as List<GroupsMachine>) },
-            { v -> arrayOf(v.groups, v.pinned, v.machines) },
-        )
-    }
-}
-
-data object GroupsReadReq {
-    val ADAPTER: JsonAdapter<GroupsReadReq> = obj(emptyList(), { GroupsReadReq }, { emptyArray() })
-}
-
-sealed interface GroupsWriteReq {
-    /** 判别格（`op`）那个词。 */
-    val op: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Make(
-        val name: String,
-    ) : GroupsWriteReq, Ordered {
-        override val op: String get() = "make"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Move(
-        val sid: String,
-        val join: HereGroup? = null,
-        val leave: String? = null,
-    ) : GroupsWriteReq, Ordered {
-        override val op: String get() = "move"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Rename(
-        val id: String,
-        val name: String,
-        val machines: List<String>,
-    ) : GroupsWriteReq, Ordered {
-        override val op: String get() = "rename"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Dissolve(
-        val id: String,
-        val machines: List<String>,
-    ) : GroupsWriteReq, Ordered {
-        override val op: String get() = "dissolve"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupsWriteReq> =
-            tagged<GroupsWriteReq>(
-                "op",
-                listOf(
-                Variant("make", GroupsWriteReq.Make::class.java, obj(
-                        listOf(
-                        Field("op", { tag("make") }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupsWriteReq.Make(a[1] as String) },
-                        { v -> arrayOf("make", v.name) },
-                    )),
-                Variant("move", GroupsWriteReq.Move::class.java, obj(
-                        listOf(
-                        Field("op", { tag("move") }, optional = false, nullable = false),
-                        Field("sid", { Str }, optional = false, nullable = false),
-                        Field("join", { opt(HereGroup.ADAPTER) }, optional = true, nullable = true),
-                        Field("leave", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> GroupsWriteReq.Move(a[1] as String, a[2] as HereGroup?, a[3] as String?) },
-                        { v -> arrayOf("move", v.sid, v.join, v.leave) },
-                    )),
-                Variant("rename", GroupsWriteReq.Rename::class.java, obj(
-                        listOf(
-                        Field("op", { tag("rename") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        Field("machines", { arr(Str) }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupsWriteReq.Rename(a[1] as String, a[2] as String, a[3] as List<String>) },
-                        { v -> arrayOf("rename", v.id, v.name, v.machines) },
-                    )),
-                Variant("dissolve", GroupsWriteReq.Dissolve::class.java, obj(
-                        listOf(
-                        Field("op", { tag("dissolve") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("machines", { arr(Str) }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupsWriteReq.Dissolve(a[1] as String, a[2] as List<String>) },
-                        { v -> arrayOf("dissolve", v.id, v.machines) },
-                    )),
-                ),
-            )
-    }
-}
-
-sealed interface GroupsWritten {
-    /** 判别格（`is`）那个词。 */
-    val `is`: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Made(
-        val id: String,
-        val name: String,
-        val made: Long,
-        val named: Long,
-    ) : GroupsWritten, Ordered {
-        override val `is`: String get() = "made"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Moved(
-        val sid: String,
-        val groups: List<String>,
-    ) : GroupsWritten, Ordered {
-        override val `is`: String get() = "moved"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Sent(
-        val id: String,
-        val missed: List<GroupMissed>,
-    ) : GroupsWritten, Ordered {
-        override val `is`: String get() = "sent"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<GroupsWritten> =
-            tagged<GroupsWritten>(
-                "is",
-                listOf(
-                Variant("made", GroupsWritten.Made::class.java, obj(
-                        listOf(
-                        Field("is", { tag("made") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        Field("made", { Lng }, optional = false, nullable = false),
-                        Field("named", { Lng }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupsWritten.Made(a[1] as String, a[2] as String, a[3] as Long, a[4] as Long) },
-                        { v -> arrayOf("made", v.id, v.name, v.made, v.named) },
-                    )),
-                Variant("moved", GroupsWritten.Moved::class.java, obj(
-                        listOf(
-                        Field("is", { tag("moved") }, optional = false, nullable = false),
-                        Field("sid", { Str }, optional = false, nullable = false),
-                        Field("groups", { arr(Str) }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupsWritten.Moved(a[1] as String, a[2] as List<String>) },
-                        { v -> arrayOf("moved", v.sid, v.groups) },
-                    )),
-                Variant("sent", GroupsWritten.Sent::class.java, obj(
-                        listOf(
-                        Field("is", { tag("sent") }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("missed", { arr(GroupMissed.ADAPTER) }, optional = false, nullable = false),
-                        ),
-                        { a -> GroupsWritten.Sent(a[1] as String, a[2] as List<GroupMissed>) },
-                        { v -> arrayOf("sent", v.id, v.missed) },
-                    )),
-                ),
-            )
     }
 }
 
@@ -9400,145 +3258,6 @@ enum class HealthState(val wire: String) {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class Held(
-    val path: String,
-    val next: Long,
-    val nextByte: Long,
-    val mark: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Held> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("next", { U64 }, optional = false, nullable = false),
-            Field("next_byte", { U64 }, optional = false, nullable = false),
-            Field("mark", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Held(a[0] as String, a[1] as Long, a[2] as Long, a[3] as String) },
-            { v -> arrayOf(v.path, v.next, v.nextByte, v.mark) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Here(
-    val offline: Cut?,
-    val unavailable: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Here> = obj(
-            listOf(
-            Field("offline", { opt(Cut.ADAPTER) }, optional = false, nullable = true),
-            Field("unavailable", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> Here(a[0] as Cut?, a[1] as List<String>) },
-            { v -> arrayOf(v.offline, v.unavailable) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HereGroup(
-    val id: String,
-    val name: String,
-    val made: Long,
-    val named: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HereGroup> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("made", { Lng }, optional = false, nullable = false),
-            Field("named", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> HereGroup(a[0] as String, a[1] as String, a[2] as Long, a[3] as Long) },
-            { v -> arrayOf(v.id, v.name, v.made, v.named) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HereMember(
-    val sid: String,
-    val groups: List<String>,
-    val pinned: Boolean,
-    val face: SessionFace,
-    val facts: MemberFacts,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HereMember> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("groups", { arr(Str) }, optional = false, nullable = false),
-            Field("pinned", { Bool }, optional = false, nullable = false),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            Field("facts", { MemberFacts.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> HereMember(a[0] as String, a[1] as List<String>, a[2] as Boolean, a[3] as SessionFace, a[4] as MemberFacts) },
-            { v -> arrayOf(v.sid, v.groups, v.pinned, v.face, v.facts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HexBytes(
-    val b16: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HexBytes> = obj(
-            listOf(
-            Field("b16", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HexBytes(a[0] as String) },
-            { v -> arrayOf(v.b16) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Hidden(
-    val by: HiddenBy,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Hidden> = obj(
-            listOf(
-            Field("by", { HiddenBy.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Hidden(a[0] as HiddenBy, a[1] as String) },
-            { v -> arrayOf(v.by, v.said) },
-        )
-    }
-}
-
-enum class HiddenBy(val wire: String) {
-    SELF("self"),
-    ALIAS("alias"),
-    LAUNCH("launch"),
-    CHILD("child"),
-    BG("bg"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<HiddenBy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class HiddenNow(
     val hidden: Hidden?,
 ) : Ordered {
@@ -9551,1405 +3270,6 @@ data class HiddenNow(
             ),
             { a -> HiddenNow(a[0] as Hidden?) },
             { v -> arrayOf(v.hidden) },
-        )
-    }
-}
-
-enum class Hide(val wire: String) {
-    ON("on"),
-    OFF("off"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Hide> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class HideAsk(val wire: String) {
-    ON("on"),
-    OFF("off"),
-    RULE("rule"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<HideAsk> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryBrowseHead(
-    val machines: List<HistoryMachine>,
-    val grouped: Long,
-    val sections: List<HistorySection>,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryBrowseHead> = obj(
-            listOf(
-            Field("machines", { arr(HistoryMachine.ADAPTER) }, optional = false, nullable = false),
-            Field("grouped", { U64 }, optional = false, nullable = false),
-            Field("sections", { arr(HistorySection.ADAPTER) }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryBrowseHead(a[0] as List<HistoryMachine>, a[1] as Long, a[2] as List<HistorySection>, a[3] as String) },
-            { v -> arrayOf(v.machines, v.grouped, v.sections, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryBrowseReq(
-    val here: Boolean,
-    val remotes: List<String>,
-    val fresh: List<String>,
-    val query: String? = null,
-    val sort: HistorySort? = null,
-    val withinDays: Long? = null,
-    val hidden: Boolean? = null,
-    val by: HistoryBy,
-    val groups: HistoryFold,
-    val forks: List<HistoryRowId>,
-    val range: SyncRange,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryBrowseReq> = obj(
-            listOf(
-            Field("here", { Bool }, optional = false, nullable = false),
-            Field("remotes", { arr(Str) }, optional = false, nullable = false),
-            Field("fresh", { arr(Str) }, optional = false, nullable = false),
-            Field("query", { opt(Str) }, optional = true, nullable = true),
-            Field("sort", { opt(HistorySort.ADAPTER) }, optional = true, nullable = true),
-            Field("within_days", { opt(U64) }, optional = true, nullable = true),
-            Field("hidden", { opt(Bool) }, optional = true, nullable = true),
-            Field("by", { HistoryBy.ADAPTER }, optional = false, nullable = false),
-            Field("groups", { HistoryFold.ADAPTER }, optional = false, nullable = false),
-            Field("forks", { arr(HistoryRowId.ADAPTER) }, optional = false, nullable = false),
-            Field("range", { SyncRange.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> HistoryBrowseReq(a[0] as Boolean, a[1] as List<String>, a[2] as List<String>, a[3] as String?, a[4] as HistorySort?, a[5] as Long?, a[6] as Boolean?, a[7] as HistoryBy, a[8] as HistoryFold, a[9] as List<HistoryRowId>, a[10] as SyncRange) },
-            { v -> arrayOf(v.here, v.remotes, v.fresh, v.query, v.sort, v.withinDays, v.hidden, v.by, v.groups, v.forks, v.range) },
-        )
-    }
-}
-
-enum class HistoryBy(val wire: String) {
-    TIME("time"),
-    PROJECT("project"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryBy> = enumOf(entries) { it.wire }
-    }
-}
-
-sealed interface HistoryFactsReq {
-    data class Path(
-        val value: String,
-    ) : HistoryFactsReq
-    data class Sid(
-        val value: String,
-    ) : HistoryFactsReq
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryFactsReq> =
-            external<HistoryFactsReq>(
-                listOf(
-                Ext("path", HistoryFactsReq.Path::class.java, { Str }, { HistoryFactsReq.Path(it as String) }, { (it as HistoryFactsReq.Path).value }),
-                Ext("sid", HistoryFactsReq.Sid::class.java, { Str }, { HistoryFactsReq.Sid(it as String) }, { (it as HistoryFactsReq.Sid).value }),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryFailedDir(
-    val agent: String,
-    val projectDir: String,
-    val error: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryFailedDir> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("projectDir", { Str }, optional = false, nullable = false),
-            Field("error", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryFailedDir(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.agent, v.projectDir, v.error) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryFind(
-    val total: Long,
-    val hits: List<FindHit>,
-    val head: String,
-    val widen: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryFind> = obj(
-            listOf(
-            Field("total", { U64 }, optional = false, nullable = false),
-            Field("hits", { arr(FindHit.ADAPTER) }, optional = false, nullable = false),
-            Field("head", { Str }, optional = false, nullable = false),
-            Field("widen", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> HistoryFind(a[0] as Long, a[1] as List<FindHit>, a[2] as String, a[3] as Boolean) },
-            { v -> arrayOf(v.total, v.hits, v.head, v.widen) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryFindReq(
-    val path: String,
-    val query: String,
-    val includeTools: Boolean? = null,
-    val scope: SearchScope? = null,
-    val limit: Long? = null,
-    val skip: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryFindReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("query", { Str }, optional = false, nullable = false),
-            Field("include_tools", { opt(Bool) }, optional = true, nullable = true),
-            Field("scope", { opt(SearchScope.ADAPTER) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            Field("skip", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryFindReq(a[0] as String, a[1] as String, a[2] as Boolean?, a[3] as SearchScope?, a[4] as Long?, a[5] as Long?) },
-            { v -> arrayOf(v.path, v.query, v.includeTools, v.scope, v.limit, v.skip) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryFold(
-    val open: Boolean,
-    val except: List<HistoryGroupId>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryFold> = obj(
-            listOf(
-            Field("open", { Bool }, optional = false, nullable = false),
-            Field("except", { arr(HistoryGroupId.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> HistoryFold(a[0] as Boolean, a[1] as List<HistoryGroupId>) },
-            { v -> arrayOf(v.open, v.except) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryGroup(
-    val key: String,
-    val agent: String? = null,
-    val projectName: String,
-    val projectPath: String,
-    val projectDir: String,
-    val count: Long,
-    val countText: String,
-    val hasLive: Boolean?,
-    val starred: Boolean,
-    val atText: String?,
-    val order: Long,
-    val failed: String?,
-    val origin: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryGroup> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("projectName", { Str }, optional = false, nullable = false),
-            Field("projectPath", { Str }, optional = false, nullable = false),
-            Field("projectDir", { Str }, optional = false, nullable = false),
-            Field("count", { U64 }, optional = false, nullable = false),
-            Field("countText", { Str }, optional = false, nullable = false),
-            Field("hasLive", { opt(Bool) }, optional = false, nullable = true),
-            Field("starred", { Bool }, optional = false, nullable = false),
-            Field("atText", { opt(Str) }, optional = false, nullable = true),
-            Field("order", { Lng }, optional = false, nullable = false),
-            Field("failed", { opt(Str) }, optional = false, nullable = true),
-            Field("origin", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryGroup(a[0] as String, a[1] as String?, a[2] as String, a[3] as String, a[4] as String, a[5] as Long, a[6] as String, a[7] as Boolean?, a[8] as Boolean, a[9] as String?, a[10] as Long, a[11] as String?, a[12] as String) },
-            { v -> arrayOf(v.key, v.agent, v.projectName, v.projectPath, v.projectDir, v.count, v.countText, v.hasLive, v.starred, v.atText, v.order, v.failed, v.origin) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryGroupId(
-    val origin: String,
-    val key: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryGroupId> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryGroupId(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.origin, v.key) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryHead(
-    val groups: List<HistoryGroup>,
-    val notice: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryHead> = obj(
-            listOf(
-            Field("groups", { arr(HistoryGroup.ADAPTER) }, optional = false, nullable = false),
-            Field("notice", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> HistoryHead(a[0] as List<HistoryGroup>, a[1] as String?) },
-            { v -> arrayOf(v.groups, v.notice) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryImage(
-    val mediaType: String,
-    val data: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryImage> = obj(
-            listOf(
-            Field("mediaType", { Str }, optional = false, nullable = false),
-            Field("data", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryImage(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.mediaType, v.data) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryImageReq(
-    val path: String,
-    val at: Long,
-    val n: Int,
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryImageReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("n", { Int32 }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryImageReq(a[0] as String, a[1] as Long, a[2] as Int, a[3] as String) },
-            { v -> arrayOf(v.path, v.at, v.n, v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryIndex(
-    val from: Long,
-    val end: Long,
-    val next: Long?,
-    val count: Long,
-    val classes: List<RecordClass>,
-    val draws: List<Draw>,
-    val o: List<Long>,
-    val n: List<Long>,
-    val t: List<Long>,
-    val dr: List<Long>,
-    val fd: List<Int>,
-    val body: IndexBody,
-    val hu: List<Long>,
-    val inputs: IndexInputs,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryIndex> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            Field("next", { opt(U64) }, optional = false, nullable = true),
-            Field("count", { Lng }, optional = false, nullable = false),
-            Field("classes", { arr(RecordClass.ADAPTER) }, optional = false, nullable = false),
-            Field("draws", { arr(Draw.ADAPTER) }, optional = false, nullable = false),
-            Field("o", { arr(U64) }, optional = false, nullable = false),
-            Field("n", { arr(U64) }, optional = false, nullable = false),
-            Field("t", { arr(Lng) }, optional = false, nullable = false),
-            Field("dr", { arr(Lng) }, optional = false, nullable = false),
-            Field("fd", { arr(Int32) }, optional = false, nullable = false),
-            Field("body", { IndexBody.ADAPTER }, optional = false, nullable = false),
-            Field("hu", { arr(U64) }, optional = false, nullable = false),
-            Field("inputs", { IndexInputs.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> HistoryIndex(a[0] as Long, a[1] as Long, a[2] as Long?, a[3] as Long, a[4] as List<RecordClass>, a[5] as List<Draw>, a[6] as List<Long>, a[7] as List<Long>, a[8] as List<Long>, a[9] as List<Long>, a[10] as List<Int>, a[11] as IndexBody, a[12] as List<Long>, a[13] as IndexInputs) },
-            { v -> arrayOf(v.from, v.end, v.next, v.count, v.classes, v.draws, v.o, v.n, v.t, v.dr, v.fd, v.body, v.hu, v.inputs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryIndexReq(
-    val path: String,
-    val offset: Long? = null,
-    val until: Long? = null,
-    val limit: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryIndexReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("offset", { opt(U64) }, optional = true, nullable = true),
-            Field("until", { opt(U64) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryIndexReq(a[0] as String, a[1] as Long?, a[2] as Long?, a[3] as Long?) },
-            { v -> arrayOf(v.path, v.offset, v.until, v.limit) },
-        )
-    }
-}
-
-sealed interface HistoryLine {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Group(
-        val group: HistoryGroup,
-        val open: Boolean,
-    ) : HistoryLine, Ordered {
-        override val kind: String get() = "group"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Row(
-        val row: HistoryRow,
-        val child: Boolean,
-        val forks: Int,
-        val forksOpen: Boolean,
-        val orphan: Boolean,
-        val forksText: String?,
-    ) : HistoryLine, Ordered {
-        override val kind: String get() = "row"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryLine> =
-            tagged<HistoryLine>(
-                "kind",
-                listOf(
-                Variant("group", HistoryLine.Group::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("group") }, optional = false, nullable = false),
-                        Field("group", { HistoryGroup.ADAPTER }, optional = false, nullable = false),
-                        Field("open", { Bool }, optional = false, nullable = false),
-                        ),
-                        { a -> HistoryLine.Group(a[1] as HistoryGroup, a[2] as Boolean) },
-                        { v -> arrayOf("group", v.group, v.open) },
-                    )),
-                Variant("row", HistoryLine.Row::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("row") }, optional = false, nullable = false),
-                        Field("row", { HistoryRow.ADAPTER }, optional = false, nullable = false),
-                        Field("child", { Bool }, optional = false, nullable = false),
-                        Field("forks", { Int32 }, optional = false, nullable = false),
-                        Field("forksOpen", { Bool }, optional = false, nullable = false),
-                        Field("orphan", { Bool }, optional = false, nullable = false),
-                        Field("forksText", { opt(Str) }, optional = false, nullable = true),
-                        ),
-                        { a -> HistoryLine.Row(a[1] as HistoryRow, a[2] as Boolean, a[3] as Int, a[4] as Boolean, a[5] as Boolean, a[6] as String?) },
-                        { v -> arrayOf("row", v.row, v.child, v.forks, v.forksOpen, v.orphan, v.forksText) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryLines(
-    val from: Long,
-    val next: Long,
-    val eof: Boolean,
-    val end: Long,
-    val lines: List<RecordLine>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryLines> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("next", { U64 }, optional = false, nullable = false),
-            Field("eof", { Bool }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            Field("lines", { arr(RecordLine.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> HistoryLines(a[0] as Long, a[1] as Long, a[2] as Boolean, a[3] as Long, a[4] as List<RecordLine>) },
-            { v -> arrayOf(v.from, v.next, v.eof, v.end, v.lines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryLinesReq(
-    val path: String,
-    val from: Long? = null,
-    val until: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryLinesReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("from", { opt(U64) }, optional = true, nullable = true),
-            Field("until", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryLinesReq(a[0] as String, a[1] as Long?, a[2] as Long?) },
-            { v -> arrayOf(v.path, v.from, v.until) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryListReq(
-    val origin: String,
-    val sid: String? = null,
-    val query: String? = null,
-    val sort: HistorySort? = null,
-    val withinDays: Long? = null,
-    val hidden: Boolean? = null,
-    val held: String? = null,
-    val range: SyncRange? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryListReq> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            Field("query", { opt(Str) }, optional = true, nullable = true),
-            Field("sort", { opt(HistorySort.ADAPTER) }, optional = true, nullable = true),
-            Field("within_days", { opt(U64) }, optional = true, nullable = true),
-            Field("hidden", { opt(Bool) }, optional = true, nullable = true),
-            Field("held", { opt(Str) }, optional = true, nullable = true),
-            Field("range", { opt(SyncRange.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryListReq(a[0] as String, a[1] as String?, a[2] as String?, a[3] as HistorySort?, a[4] as Long?, a[5] as Boolean?, a[6] as String?, a[7] as SyncRange?) },
-            { v -> arrayOf(v.origin, v.sid, v.query, v.sort, v.withinDays, v.hidden, v.held, v.range) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryListingHead(
-    val failed: List<HistoryFailedDir>,
-    val annotations: Map<String, Entry>?,
-    val annotationsNotice: String?,
-    val rules: Rules,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryListingHead> = obj(
-            listOf(
-            Field("failed", { arr(HistoryFailedDir.ADAPTER) }, optional = false, nullable = false),
-            Field("annotations", { opt(dict(Entry.ADAPTER)) }, optional = false, nullable = true),
-            Field("annotationsNotice", { opt(Str) }, optional = false, nullable = true),
-            Field("rules", { Rules.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> HistoryListingHead(a[0] as List<HistoryFailedDir>, a[1] as Map<String, Entry>?, a[2] as String?, a[3] as Rules) },
-            { v -> arrayOf(v.failed, v.annotations, v.annotationsNotice, v.rules) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryListingReq(
-    val held: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryListingReq> = obj(
-            listOf(
-            Field("held", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> HistoryListingReq(a[0] as String?) },
-            { v -> arrayOf(v.held) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryMachine(
-    val origin: String,
-    val total: Int,
-    val read: HistoryMachineRead,
-    val seen: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryMachine> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("total", { Int32 }, optional = false, nullable = false),
-            Field("read", { HistoryMachineRead.ADAPTER }, optional = false, nullable = false),
-            Field("seen", { opt(Lng) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryMachine(a[0] as String, a[1] as Int, a[2] as HistoryMachineRead, a[3] as Long?) },
-            { v -> arrayOf(v.origin, v.total, v.read, v.seen) },
-        )
-    }
-}
-
-sealed interface HistoryMachineRead {
-    /** 判别格（`is`）那个词。 */
-    val `is`: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Ok(
-        val notice: String?,
-    ) : HistoryMachineRead, Ordered {
-        override val `is`: String get() = "ok"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Stale(
-        val why: String,
-        val at: String,
-    ) : HistoryMachineRead, Ordered {
-        override val `is`: String get() = "stale"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Failed(
-        val why: String,
-    ) : HistoryMachineRead, Ordered {
-        override val `is`: String get() = "failed"
-        override var wireOrder: IntArray? = null
-    }
-    data object Unread : HistoryMachineRead {
-        override val `is`: String get() = "unread"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryMachineRead> =
-            tagged<HistoryMachineRead>(
-                "is",
-                listOf(
-                Variant("ok", HistoryMachineRead.Ok::class.java, obj(
-                        listOf(
-                        Field("is", { tag("ok") }, optional = false, nullable = false),
-                        Field("notice", { opt(Str) }, optional = false, nullable = true),
-                        ),
-                        { a -> HistoryMachineRead.Ok(a[1] as String?) },
-                        { v -> arrayOf("ok", v.notice) },
-                    )),
-                Variant("stale", HistoryMachineRead.Stale::class.java, obj(
-                        listOf(
-                        Field("is", { tag("stale") }, optional = false, nullable = false),
-                        Field("why", { Str }, optional = false, nullable = false),
-                        Field("at", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> HistoryMachineRead.Stale(a[1] as String, a[2] as String) },
-                        { v -> arrayOf("stale", v.why, v.at) },
-                    )),
-                Variant("failed", HistoryMachineRead.Failed::class.java, obj(
-                        listOf(
-                        Field("is", { tag("failed") }, optional = false, nullable = false),
-                        Field("why", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> HistoryMachineRead.Failed(a[1] as String) },
-                        { v -> arrayOf("failed", v.why) },
-                    )),
-                Variant("unread", HistoryMachineRead.Unread::class.java, obj(
-                        listOf(
-                        Field("is", { tag("unread") }, optional = false, nullable = false),
-                        ),
-                        { HistoryMachineRead.Unread },
-                        { arrayOf("unread") },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryPage(
-    val lines: List<RecordLine>,
-    val next: Long,
-    val nextSeq: Long,
-    val eof: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryPage> = obj(
-            listOf(
-            Field("lines", { arr(RecordLine.ADAPTER) }, optional = false, nullable = false),
-            Field("next", { U64 }, optional = false, nullable = false),
-            Field("nextSeq", { U64 }, optional = false, nullable = false),
-            Field("eof", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> HistoryPage(a[0] as List<RecordLine>, a[1] as Long, a[2] as Long, a[3] as Boolean) },
-            { v -> arrayOf(v.lines, v.next, v.nextSeq, v.eof) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryPageReq(
-    val path: String,
-    val offset: Long? = null,
-    val until: Long? = null,
-    val seq: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryPageReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("offset", { opt(U64) }, optional = true, nullable = true),
-            Field("until", { opt(U64) }, optional = true, nullable = true),
-            Field("seq", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryPageReq(a[0] as String, a[1] as Long?, a[2] as Long?, a[3] as Long?) },
-            { v -> arrayOf(v.path, v.offset, v.until, v.seq) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRawRow(
-    val agent: String? = null,
-    val sessionId: String,
-    val projectPath: String,
-    val projectName: String,
-    val aiTitle: String?,
-    val firstUserExcerpt: String,
-    val title: String,
-    val startedAt: Long,
-    val updatedAt: Long,
-    val jsonlPath: String,
-    val life: Life,
-    val housed: SessionContainer? = null,
-    val asks: Boolean,
-    val messageCountApprox: Int,
-    val isBg: Boolean,
-    val starred: Boolean,
-    val customTitle: String?,
-    val launchTab: LaunchTab? = null,
-    val parent: String? = null,
-    val forkedFromSessionId: String? = null,
-    val projectDir: String,
-    val group: String,
-    val lastAccount: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRawRow> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("sessionId", { Str }, optional = false, nullable = false),
-            Field("projectPath", { Str }, optional = false, nullable = false),
-            Field("projectName", { Str }, optional = false, nullable = false),
-            Field("aiTitle", { opt(Str) }, optional = false, nullable = true),
-            Field("firstUserExcerpt", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("startedAt", { Lng }, optional = false, nullable = false),
-            Field("updatedAt", { Lng }, optional = false, nullable = false),
-            Field("jsonlPath", { Str }, optional = false, nullable = false),
-            Field("life", { Life.ADAPTER }, optional = false, nullable = false),
-            Field("housed", { opt(SessionContainer.ADAPTER) }, optional = true, nullable = true),
-            Field("asks", { Bool }, optional = false, nullable = false),
-            Field("messageCountApprox", { Int32 }, optional = false, nullable = false),
-            Field("isBg", { Bool }, optional = false, nullable = false),
-            Field("starred", { Bool }, optional = false, nullable = false),
-            Field("customTitle", { opt(Str) }, optional = false, nullable = true),
-            Field("launchTab", { opt(LaunchTab.ADAPTER) }, optional = true, nullable = true),
-            Field("parent", { opt(Str) }, optional = true, nullable = true),
-            Field("forkedFromSessionId", { opt(Str) }, optional = true, nullable = true),
-            Field("projectDir", { Str }, optional = false, nullable = false),
-            Field("group", { Str }, optional = false, nullable = false),
-            Field("lastAccount", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryRawRow(a[0] as String?, a[1] as String, a[2] as String, a[3] as String, a[4] as String?, a[5] as String, a[6] as String, a[7] as Long, a[8] as Long, a[9] as String, a[10] as Life, a[11] as SessionContainer?, a[12] as Boolean, a[13] as Int, a[14] as Boolean, a[15] as Boolean, a[16] as String?, a[17] as LaunchTab?, a[18] as String?, a[19] as String?, a[20] as String, a[21] as String, a[22] as String?) },
-            { v -> arrayOf(v.agent, v.sessionId, v.projectPath, v.projectName, v.aiTitle, v.firstUserExcerpt, v.title, v.startedAt, v.updatedAt, v.jsonlPath, v.life, v.housed, v.asks, v.messageCountApprox, v.isBg, v.starred, v.customTitle, v.launchTab, v.parent, v.forkedFromSessionId, v.projectDir, v.group, v.lastAccount) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRead(
-    val rows: List<ReadRow>,
-    val next: Long,
-    val eof: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRead> = obj(
-            listOf(
-            Field("rows", { arr(ReadRow.ADAPTER) }, optional = false, nullable = false),
-            Field("next", { U64 }, optional = false, nullable = false),
-            Field("eof", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> HistoryRead(a[0] as List<ReadRow>, a[1] as Long, a[2] as Boolean) },
-            { v -> arrayOf(v.rows, v.next, v.eof) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryReadReq(
-    val path: String,
-    val offset: Long? = null,
-    val until: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryReadReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("offset", { opt(U64) }, optional = true, nullable = true),
-            Field("until", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryReadReq(a[0] as String, a[1] as Long?, a[2] as Long?) },
-            { v -> arrayOf(v.path, v.offset, v.until) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRecordReq(
-    val sid: String,
-    val configDir: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRecordReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("configDir", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryRecordReq(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.sid, v.configDir) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRow(
-    val agent: String? = null,
-    val sessionId: String,
-    val projectPath: String,
-    val projectName: String,
-    val aiTitle: String?,
-    val firstUserExcerpt: String,
-    val title: String,
-    val startedAt: Long,
-    val updatedAt: Long,
-    val jsonlPath: String,
-    val messageCountApprox: Int,
-    val isBg: Boolean,
-    val starred: Boolean,
-    val customTitle: String?,
-    val hidden: Hidden?,
-    val forkedFromSessionId: String? = null,
-    val projectDir: String,
-    val group: String,
-    val lastAccount: String? = null,
-    val label: String,
-    val untitled: Boolean,
-    val face: SessionFace,
-    val can: Can,
-    val archive: RowArchive?,
-    val agentTag: String?,
-    val context: Boolean? = null,
-    val at: Long,
-    val atText: String,
-    val sectionText: String,
-    val spanText: String,
-    val origin: String,
-    val reveal: Boolean,
-    val deleteAsk: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRow> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("sessionId", { Str }, optional = false, nullable = false),
-            Field("projectPath", { Str }, optional = false, nullable = false),
-            Field("projectName", { Str }, optional = false, nullable = false),
-            Field("aiTitle", { opt(Str) }, optional = false, nullable = true),
-            Field("firstUserExcerpt", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("startedAt", { Lng }, optional = false, nullable = false),
-            Field("updatedAt", { Lng }, optional = false, nullable = false),
-            Field("jsonlPath", { Str }, optional = false, nullable = false),
-            Field("messageCountApprox", { Int32 }, optional = false, nullable = false),
-            Field("isBg", { Bool }, optional = false, nullable = false),
-            Field("starred", { Bool }, optional = false, nullable = false),
-            Field("customTitle", { opt(Str) }, optional = false, nullable = true),
-            Field("hidden", { opt(Hidden.ADAPTER) }, optional = false, nullable = true),
-            Field("forkedFromSessionId", { opt(Str) }, optional = true, nullable = true),
-            Field("projectDir", { Str }, optional = false, nullable = false),
-            Field("group", { Str }, optional = false, nullable = false),
-            Field("lastAccount", { opt(Str) }, optional = true, nullable = true),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("untitled", { Bool }, optional = false, nullable = false),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            Field("can", { Can.ADAPTER }, optional = false, nullable = false),
-            Field("archive", { opt(RowArchive.ADAPTER) }, optional = false, nullable = true),
-            Field("agentTag", { opt(Str) }, optional = false, nullable = true),
-            Field("context", { opt(Bool) }, optional = true, nullable = true),
-            Field("at", { Lng }, optional = false, nullable = false),
-            Field("atText", { Str }, optional = false, nullable = false),
-            Field("sectionText", { Str }, optional = false, nullable = false),
-            Field("spanText", { Str }, optional = false, nullable = false),
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("reveal", { Bool }, optional = false, nullable = false),
-            Field("deleteAsk", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryRow(a[0] as String?, a[1] as String, a[2] as String, a[3] as String, a[4] as String?, a[5] as String, a[6] as String, a[7] as Long, a[8] as Long, a[9] as String, a[10] as Int, a[11] as Boolean, a[12] as Boolean, a[13] as String?, a[14] as Hidden?, a[15] as String?, a[16] as String, a[17] as String, a[18] as String?, a[19] as String, a[20] as Boolean, a[21] as SessionFace, a[22] as Can, a[23] as RowArchive?, a[24] as String?, a[25] as Boolean?, a[26] as Long, a[27] as String, a[28] as String, a[29] as String, a[30] as String, a[31] as Boolean, a[32] as String) },
-            { v -> arrayOf(v.agent, v.sessionId, v.projectPath, v.projectName, v.aiTitle, v.firstUserExcerpt, v.title, v.startedAt, v.updatedAt, v.jsonlPath, v.messageCountApprox, v.isBg, v.starred, v.customTitle, v.hidden, v.forkedFromSessionId, v.projectDir, v.group, v.lastAccount, v.label, v.untitled, v.face, v.can, v.archive, v.agentTag, v.context, v.at, v.atText, v.sectionText, v.spanText, v.origin, v.reveal, v.deleteAsk) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRowId(
-    val origin: String,
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRowId> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistoryRowId(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.origin, v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRun(
-    val run: String,
-    val path: String,
-    val rows: List<RunRow>,
-    val from: Long,
-    val end: Long,
-    val more: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRun> = obj(
-            listOf(
-            Field("run", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("rows", { arr(RunRow.ADAPTER) }, optional = false, nullable = false),
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            Field("more", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> HistoryRun(a[0] as String, a[1] as String, a[2] as List<RunRow>, a[3] as Long, a[4] as Long, a[5] as Boolean) },
-            { v -> arrayOf(v.run, v.path, v.rows, v.from, v.end, v.more) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryRunReq(
-    val parent: String,
-    val run: String? = null,
-    val tool: String? = null,
-    val from: Long? = null,
-    val tail: Boolean? = null,
-    val before: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryRunReq> = obj(
-            listOf(
-            Field("parent", { Str }, optional = false, nullable = false),
-            Field("run", { opt(Str) }, optional = true, nullable = true),
-            Field("tool", { opt(Str) }, optional = true, nullable = true),
-            Field("from", { opt(U64) }, optional = true, nullable = true),
-            Field("tail", { opt(Bool) }, optional = true, nullable = true),
-            Field("before", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryRunReq(a[0] as String, a[1] as String?, a[2] as String?, a[3] as Long?, a[4] as Boolean?, a[5] as Long?) },
-            { v -> arrayOf(v.parent, v.run, v.tool, v.from, v.tail, v.before) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistorySearchMergeReq(
-    val search: HistorySearchReq,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistorySearchMergeReq> = obj(
-            listOf(
-            Field("search", { HistorySearchReq.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> HistorySearchMergeReq(a[0] as HistorySearchReq) },
-            { v -> arrayOf(v.search) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistorySearchReply(
-    val sessions: List<SearchRow>,
-    val unreadable: Long,
-    val skipped: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistorySearchReply> = obj(
-            listOf(
-            Field("sessions", { arr(SearchRow.ADAPTER) }, optional = false, nullable = false),
-            Field("unreadable", { Lng }, optional = false, nullable = false),
-            Field("skipped", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> HistorySearchReply(a[0] as List<SearchRow>, a[1] as Long, a[2] as List<String>) },
-            { v -> arrayOf(v.sessions, v.unreadable, v.skipped) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistorySearchReq(
-    val query: String,
-    val includeTools: Boolean? = null,
-    val scope: SearchScope? = null,
-    val withinDays: Long? = null,
-    val limit: Long? = null,
-    val titles: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistorySearchReq> = obj(
-            listOf(
-            Field("query", { Str }, optional = false, nullable = false),
-            Field("include_tools", { opt(Bool) }, optional = true, nullable = true),
-            Field("scope", { opt(SearchScope.ADAPTER) }, optional = true, nullable = true),
-            Field("within_days", { opt(U64) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            Field("titles", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> HistorySearchReq(a[0] as String, a[1] as Boolean?, a[2] as SearchScope?, a[3] as Long?, a[4] as Long?, a[5] as Boolean?) },
-            { v -> arrayOf(v.query, v.includeTools, v.scope, v.withinDays, v.limit, v.titles) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistorySection(
-    val at: Int,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistorySection> = obj(
-            listOf(
-            Field("at", { Int32 }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HistorySection(a[0] as Int, a[1] as String) },
-            { v -> arrayOf(v.at, v.text) },
-        )
-    }
-}
-
-enum class HistorySort(val wire: String) {
-    ACTIVITY("activity"),
-    CREATED("created"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistorySort> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryTail(
-    val how: TailHow,
-    val said: String? = null,
-    val from: Long,
-    val rows: List<ReadRow>,
-    val next: Long,
-    val eof: Boolean,
-    val held: Held,
-    val total: Long,
-    val tailFrom: Long,
-    val splitAt: Long,
-    val end: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryTail> = obj(
-            listOf(
-            Field("how", { TailHow.ADAPTER }, optional = false, nullable = false),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("rows", { arr(ReadRow.ADAPTER) }, optional = false, nullable = false),
-            Field("next", { U64 }, optional = false, nullable = false),
-            Field("eof", { Bool }, optional = false, nullable = false),
-            Field("held", { Held.ADAPTER }, optional = false, nullable = false),
-            Field("total", { U64 }, optional = false, nullable = false),
-            Field("tail_from", { U64 }, optional = false, nullable = false),
-            Field("split_at", { U64 }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> HistoryTail(a[0] as TailHow, a[1] as String?, a[2] as Long, a[3] as List<ReadRow>, a[4] as Long, a[5] as Boolean, a[6] as Held, a[7] as Long, a[8] as Long, a[9] as Long, a[10] as Long) },
-            { v -> arrayOf(v.how, v.said, v.from, v.rows, v.next, v.eof, v.held, v.total, v.tailFrom, v.splitAt, v.end) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryTailReq(
-    val path: String,
-    val n: Long,
-    val held: Held? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryTailReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("n", { U64 }, optional = false, nullable = false),
-            Field("held", { opt(Held.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryTailReq(a[0] as String, a[1] as Long, a[2] as Held?) },
-            { v -> arrayOf(v.path, v.n, v.held) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryTurns(
-    val from: Long,
-    val end: Long,
-    val next: Long?,
-    val turns: List<TurnRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryTurns> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            Field("next", { opt(U64) }, optional = false, nullable = true),
-            Field("turns", { arr(TurnRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> HistoryTurns(a[0] as Long, a[1] as Long, a[2] as Long?, a[3] as List<TurnRow>) },
-            { v -> arrayOf(v.from, v.end, v.next, v.turns) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HistoryTurnsReq(
-    val path: String,
-    val from: Long? = null,
-    val cover: Long? = null,
-    val to: Long? = null,
-    val limit: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HistoryTurnsReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("from", { opt(U64) }, optional = true, nullable = true),
-            Field("cover", { opt(U64) }, optional = true, nullable = true),
-            Field("to", { opt(U64) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> HistoryTurnsReq(a[0] as String, a[1] as Long?, a[2] as Long?, a[3] as Long?, a[4] as Long?) },
-            { v -> arrayOf(v.path, v.from, v.cover, v.to, v.limit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HlCode(
-    val lang: String?,
-    val x: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HlCode> = obj(
-            listOf(
-            Field("lang", { opt(Str) }, optional = false, nullable = true),
-            Field("x", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HlCode(a[0] as String?, a[1] as String) },
-            { v -> arrayOf(v.lang, v.x) },
-        )
-    }
-}
-
-data object HomeReq {
-    val ADAPTER: JsonAdapter<HomeReq> = obj(emptyList(), { HomeReq }, { emptyArray() })
-}
-
-sealed interface HookState {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    data object NotInstalled : HookState {
-        override val kind: String get() = "not-installed"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class InstalledViaPath(
-        val command: String,
-    ) : HookState, Ordered {
-        override val kind: String get() = "installed-via-path"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class InstalledAtPath(
-        val command: String,
-        val path: String,
-    ) : HookState, Ordered {
-        override val kind: String get() = "installed-at-path"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class PathMissing(
-        val command: String,
-        val path: String,
-    ) : HookState, Ordered {
-        override val kind: String get() = "path-missing"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Unknown(
-        val command: String,
-    ) : HookState, Ordered {
-        override val kind: String get() = "unknown"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<HookState> =
-            tagged<HookState>(
-                "kind",
-                listOf(
-                Variant("not-installed", HookState.NotInstalled::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("not-installed") }, optional = false, nullable = false),
-                        ),
-                        { HookState.NotInstalled },
-                        { arrayOf("not-installed") },
-                    )),
-                Variant("installed-via-path", HookState.InstalledViaPath::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("installed-via-path") }, optional = false, nullable = false),
-                        Field("command", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> HookState.InstalledViaPath(a[1] as String) },
-                        { v -> arrayOf("installed-via-path", v.command) },
-                    )),
-                Variant("installed-at-path", HookState.InstalledAtPath::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("installed-at-path") }, optional = false, nullable = false),
-                        Field("command", { Str }, optional = false, nullable = false),
-                        Field("path", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> HookState.InstalledAtPath(a[1] as String, a[2] as String) },
-                        { v -> arrayOf("installed-at-path", v.command, v.path) },
-                    )),
-                Variant("path-missing", HookState.PathMissing::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("path-missing") }, optional = false, nullable = false),
-                        Field("command", { Str }, optional = false, nullable = false),
-                        Field("path", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> HookState.PathMissing(a[1] as String, a[2] as String) },
-                        { v -> arrayOf("path-missing", v.command, v.path) },
-                    )),
-                Variant("unknown", HookState.Unknown::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("unknown") }, optional = false, nullable = false),
-                        Field("command", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> HookState.Unknown(a[1] as String) },
-                        { v -> arrayOf("unknown", v.command) },
-                    )),
-                ),
-            )
-    }
-}
-
-enum class HookTone(val wire: String) {
-    OK("ok"),
-    BAD("bad"),
-    UNKNOWN("unknown"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<HookTone> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HookTrustDiagnosis(
-    val trusted: Boolean,
-    val said: String,
-    val tone: HookTone,
-    val file: String,
-    val line: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HookTrustDiagnosis> = obj(
-            listOf(
-            Field("trusted", { Bool }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("tone", { HookTone.ADAPTER }, optional = false, nullable = false),
-            Field("file", { Str }, optional = false, nullable = false),
-            Field("line", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> HookTrustDiagnosis(a[0] as Boolean, a[1] as String, a[2] as HookTone, a[3] as String, a[4] as String?) },
-            { v -> arrayOf(v.trusted, v.said, v.tone, v.file, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HooksDiagnosis(
-    val stop: HookState,
-    val said: String,
-    val tone: HookTone,
-    val note: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HooksDiagnosis> = obj(
-            listOf(
-            Field("stop", { HookState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("tone", { HookTone.ADAPTER }, optional = false, nullable = false),
-            Field("note", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HooksDiagnosis(a[0] as HookState, a[1] as String, a[2] as HookTone, a[3] as String) },
-            { v -> arrayOf(v.stop, v.said, v.tone, v.note) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HooksReport(
-    val supported: Boolean,
-    val families: List<FamilyHooks>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HooksReport> = obj(
-            listOf(
-            Field("supported", { Bool }, optional = false, nullable = false),
-            Field("families", { arr(FamilyHooks.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> HooksReport(a[0] as Boolean, a[1] as List<FamilyHooks>) },
-            { v -> arrayOf(v.supported, v.families) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Host(
-    val label: String,
-    val host: String,
-    val port: Long? = null,
-    val user: String,
-    val keyPath: String,
-    val addresses: List<String>,
-    val jump: String,
-    val connect: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Host> = obj(
-            listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("host", { Str }, optional = false, nullable = false),
-            Field("port", { opt(Lng) }, optional = true, nullable = true),
-            Field("user", { Str }, optional = false, nullable = false),
-            Field("keyPath", { Str }, optional = false, nullable = false),
-            Field("addresses", { arr(Str) }, optional = false, nullable = false),
-            Field("jump", { Str }, optional = false, nullable = false),
-            Field("connect", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> Host(a[0] as String, a[1] as String, a[2] as Long?, a[3] as String, a[4] as String, a[5] as List<String>, a[6] as String, a[7] as Boolean) },
-            { v -> arrayOf(v.label, v.host, v.port, v.user, v.keyPath, v.addresses, v.jump, v.connect) },
         )
     }
 }
@@ -10971,289 +3291,6 @@ data class HostFacts(
             { v -> arrayOf(v.os, v.terminalFront) },
         )
     }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HostKeysForgetReq(
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HostKeysForgetReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> HostKeysForgetReq(a[0] as String) },
-            { v -> arrayOf(v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubApplied(
-    val machines: List<HubMachineDone>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubApplied> = obj(
-            listOf(
-            Field("machines", { arr(HubMachineDone.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> HubApplied(a[0] as List<HubMachineDone>) },
-            { v -> arrayOf(v.machines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubApplyReq(
-    val kind: ExtKind,
-    val name: String,
-    val to: List<String?>,
-    val place: ExtLoc?,
-    val tokens: Map<String, ExtTokens>,
-    val fill: Map<String, Map<String, String>>,
-    val agent: String? = null,
-    val source: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubApplyReq> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("to", { arr(opt(Str)) }, optional = false, nullable = false),
-            Field("place", { opt(ExtLoc.ADAPTER) }, optional = false, nullable = true),
-            Field("tokens", { dict(ExtTokens.ADAPTER) }, optional = false, nullable = false),
-            Field("fill", { dict(dict(Str)) }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("source", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> HubApplyReq(a[0] as ExtKind, a[1] as String, a[2] as List<String?>, a[3] as ExtLoc?, a[4] as Map<String, ExtTokens>, a[5] as Map<String, Map<String, String>>, a[6] as String?, a[7] as String?) },
-            { v -> arrayOf(v.kind, v.name, v.to, v.place, v.tokens, v.fill, v.agent, v.source) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubMachineCard(
-    val to: String?,
-    val name: String,
-    val card: ExtCard?,
-    val files: List<String>,
-    val error: String?,
-    val detail: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubMachineCard> = obj(
-            listOf(
-            Field("to", { opt(Str) }, optional = false, nullable = true),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("card", { opt(ExtCard.ADAPTER) }, optional = false, nullable = true),
-            Field("files", { arr(Str) }, optional = false, nullable = false),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> HubMachineCard(a[0] as String?, a[1] as String, a[2] as ExtCard?, a[3] as List<String>, a[4] as String?, a[5] as String?) },
-            { v -> arrayOf(v.to, v.name, v.card, v.files, v.error, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubMachineDone(
-    val to: String?,
-    val name: String,
-    val done: ExtDone?,
-    val error: String?,
-    val detail: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubMachineDone> = obj(
-            listOf(
-            Field("to", { opt(Str) }, optional = false, nullable = true),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("done", { opt(ExtDone.ADAPTER) }, optional = false, nullable = true),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> HubMachineDone(a[0] as String?, a[1] as String, a[2] as ExtDone?, a[3] as String?, a[4] as String?) },
-            { v -> arrayOf(v.to, v.name, v.done, v.error, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubPreview(
-    val places: List<ExtTarget>,
-    val place: ExtLoc?,
-    val slots: List<HubSlot>,
-    val machines: List<HubMachineCard>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubPreview> = obj(
-            listOf(
-            Field("places", { arr(ExtTarget.ADAPTER) }, optional = false, nullable = false),
-            Field("place", { opt(ExtLoc.ADAPTER) }, optional = false, nullable = true),
-            Field("slots", { arr(HubSlot.ADAPTER) }, optional = false, nullable = false),
-            Field("machines", { arr(HubMachineCard.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> HubPreview(a[0] as List<ExtTarget>, a[1] as ExtLoc?, a[2] as List<HubSlot>, a[3] as List<HubMachineCard>) },
-            { v -> arrayOf(v.places, v.place, v.slots, v.machines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubReq(
-    val kind: ExtKind,
-    val name: String,
-    val to: List<String?>,
-    val place: ExtLoc?,
-    val agent: String? = null,
-    val source: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubReq> = obj(
-            listOf(
-            Field("kind", { ExtKind.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("to", { arr(opt(Str)) }, optional = false, nullable = false),
-            Field("place", { opt(ExtLoc.ADAPTER) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("source", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> HubReq(a[0] as ExtKind, a[1] as String, a[2] as List<String?>, a[3] as ExtLoc?, a[4] as String?, a[5] as String?) },
-            { v -> arrayOf(v.kind, v.name, v.to, v.place, v.agent, v.source) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class HubSlot(
-    val field: String,
-    val key: String,
-    val kept: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<HubSlot> = obj(
-            listOf(
-            Field("field", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("kept", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> HubSlot(a[0] as String, a[1] as String, a[2] as List<String>) },
-            { v -> arrayOf(v.field, v.key, v.kept) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class IndexBody(
-    val at: List<Long>,
-    val ch: List<Int>,
-    val cj: List<Int>,
-    val pl: List<Int>,
-    val cb: List<Int>,
-    val cl: List<Int>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<IndexBody> = obj(
-            listOf(
-            Field("at", { arr(U64) }, optional = false, nullable = false),
-            Field("ch", { arr(Int32) }, optional = false, nullable = false),
-            Field("cj", { arr(Int32) }, optional = false, nullable = false),
-            Field("pl", { arr(Int32) }, optional = false, nullable = false),
-            Field("cb", { arr(Int32) }, optional = false, nullable = false),
-            Field("cl", { arr(Int32) }, optional = false, nullable = false),
-            ),
-            { a -> IndexBody(a[0] as List<Long>, a[1] as List<Int>, a[2] as List<Int>, a[3] as List<Int>, a[4] as List<Int>, a[5] as List<Int>) },
-            { v -> arrayOf(v.at, v.ch, v.cj, v.pl, v.cb, v.cl) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class IndexInputs(
-    val at: List<Long>,
-    val u: List<String>,
-    val x: List<String>,
-    val ts: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<IndexInputs> = obj(
-            listOf(
-            Field("at", { arr(U64) }, optional = false, nullable = false),
-            Field("u", { arr(Str) }, optional = false, nullable = false),
-            Field("x", { arr(Str) }, optional = false, nullable = false),
-            Field("ts", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> IndexInputs(a[0] as List<Long>, a[1] as List<String>, a[2] as List<String>, a[3] as List<String>) },
-            { v -> arrayOf(v.at, v.u, v.x, v.ts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class IndexStatusReply(
-    val indexMissing: Boolean,
-    val entries: Long,
-    val residentBytes: Long,
-    val unreadableDirs: Long,
-    val unreadablePaths: List<WirePath>,
-    val truncated: Boolean,
-    val skippedMounts: Long,
-    val ageSecs: Long,
-    val rewalkIntervalSecs: Long,
-    val stale: Boolean,
-    val browseWatches: Long,
-    val browseWatchCap: Long,
-    val coldFirstBuildSecs: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<IndexStatusReply> = obj(
-            listOf(
-            Field("index_missing", { Bool }, optional = false, nullable = false),
-            Field("entries", { U64 }, optional = false, nullable = false),
-            Field("resident_bytes", { U64 }, optional = false, nullable = false),
-            Field("unreadable_dirs", { U64 }, optional = false, nullable = false),
-            Field("unreadable_paths", { arr(WirePath.ADAPTER) }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("skipped_mounts", { U64 }, optional = false, nullable = false),
-            Field("age_secs", { U64 }, optional = false, nullable = false),
-            Field("rewalk_interval_secs", { U64 }, optional = false, nullable = false),
-            Field("stale", { Bool }, optional = false, nullable = false),
-            Field("browse_watches", { U64 }, optional = false, nullable = false),
-            Field("browse_watch_cap", { U64 }, optional = false, nullable = false),
-            Field("cold_first_build_secs", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> IndexStatusReply(a[0] as Boolean, a[1] as Long, a[2] as Long, a[3] as Long, a[4] as List<WirePath>, a[5] as Boolean, a[6] as Long, a[7] as Long, a[8] as Long, a[9] as Boolean, a[10] as Long, a[11] as Long, a[12] as Long) },
-            { v -> arrayOf(v.indexMissing, v.entries, v.residentBytes, v.unreadableDirs, v.unreadablePaths, v.truncated, v.skippedMounts, v.ageSecs, v.rewalkIntervalSecs, v.stale, v.browseWatches, v.browseWatchCap, v.coldFirstBuildSecs) },
-        )
-    }
-}
-
-data object IndexStatusReq {
-    val ADAPTER: JsonAdapter<IndexStatusReq> = obj(emptyList(), { IndexStatusReq }, { emptyArray() })
 }
 
 sealed interface Inl {
@@ -11446,71 +3483,6 @@ sealed interface InlNode {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class InputHolder(
-    val mine: Boolean,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<InputHolder> = obj(
-            listOf(
-            Field("mine", { Bool }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> InputHolder(a[0] as Boolean, a[1] as String) },
-            { v -> arrayOf(v.mine, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class InputNow(
-    val input: TermInput,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<InputNow> = obj(
-            listOf(
-            Field("input", { TermInput.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> InputNow(a[0] as TermInput) },
-            { v -> arrayOf(v.input) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Installed(
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Installed> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Installed(a[0] as String) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-enum class InterruptAct(val wire: String) {
-    STOP("stop"),
-    RESTART("restart"),
-    UPDATE("update"),
-    UNINSTALL("uninstall"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<InterruptAct> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class InterruptRow(
     val label: String,
     val items: List<String>,
@@ -11526,19 +3498,6 @@ data class InterruptRow(
             { a -> InterruptRow(a[0] as String, a[1] as List<String>) },
             { v -> arrayOf(v.label, v.items) },
         )
-    }
-}
-
-enum class ItemState(val wire: String) {
-    DONE("done"),
-    SKIPPED("skipped"),
-    EXISTS("exists"),
-    FAILED("failed"),
-    CANCELLED("cancelled"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ItemState> = enumOf(entries) { it.wire }
     }
 }
 
@@ -11570,37 +3529,22 @@ data class JumpHop(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class KeyAddReq(
-    val key: String,
+data class KeyModels(
+    val main: String? = null,
+    val small: String? = null,
+    val subagent: String? = null,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<KeyAddReq> = obj(
+        val ADAPTER: JsonAdapter<KeyModels> = obj(
             listOf(
-            Field("key", { Str }, optional = false, nullable = false),
+            Field("main", { opt(Str) }, optional = true, nullable = true),
+            Field("small", { opt(Str) }, optional = true, nullable = true),
+            Field("subagent", { opt(Str) }, optional = true, nullable = true),
             ),
-            { a -> KeyAddReq(a[0] as String) },
-            { v -> arrayOf(v.key) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class KeyAdded(
-    val outcome: PushOutcome,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<KeyAdded> = obj(
-            listOf(
-            Field("outcome", { PushOutcome.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> KeyAdded(a[0] as PushOutcome, a[1] as String) },
-            { v -> arrayOf(v.outcome, v.said) },
+            { a -> KeyModels(a[0] as String?, a[1] as String?, a[2] as String?) },
+            { v -> arrayOf(v.main, v.small, v.subagent) },
         )
     }
 }
@@ -11620,211 +3564,6 @@ data class KeyPair(
             ),
             { a -> KeyPair(a[0] as String, a[1] as SshPublicKey) },
             { v -> arrayOf(v.pem, v.public) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class KeySetReq(
-    val configDir: String,
-    val key: String,
-    val baseUrl: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<KeySetReq> = obj(
-            listOf(
-            Field("configDir", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("baseUrl", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> KeySetReq(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.configDir, v.key, v.baseUrl) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Kin(
-    val sid: String,
-    val title: String,
-    val face: SessionFace,
-    val hidden: Hidden?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Kin> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            Field("hidden", { opt(Hidden.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> Kin(a[0] as String, a[1] as String, a[2] as SessionFace, a[3] as Hidden?) },
-            { v -> arrayOf(v.sid, v.title, v.face, v.hidden) },
-        )
-    }
-}
-
-enum class Landed(val wire: String) {
-    STARTED("started"),
-    IN_PLACE("in_place"),
-    RUNNING("running"),
-    IDLE("idle"),
-    WINDOW("window"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Landed> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LastSay(
-    val text: String,
-    val at: String?,
-    val atMs: Long?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LastSay> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("at", { opt(Str) }, optional = false, nullable = true),
-            Field("atMs", { opt(Lng) }, optional = false, nullable = true),
-            ),
-            { a -> LastSay(a[0] as String, a[1] as String?, a[2] as Long?) },
-            { v -> arrayOf(v.text, v.at, v.atMs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LastSeen(
-    val accounts: Seen<AccountsList>?,
-    val data: Seen<DataReport>?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LastSeen> = obj(
-            listOf(
-            Field("accounts", { opt(Seen.adapter(AccountsList.ADAPTER)) }, optional = false, nullable = true),
-            Field("data", { opt(Seen.adapter(DataReport.ADAPTER)) }, optional = false, nullable = true),
-            ),
-            { a -> LastSeen(a[0] as Seen<AccountsList>?, a[1] as Seen<DataReport>?) },
-            { v -> arrayOf(v.accounts, v.data) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LastSeenReadReq(
-    val origin: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LastSeenReadReq> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            ),
-            { a -> LastSeenReadReq(a[0] as String) },
-            { v -> arrayOf(v.origin) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LastSeenWriteReq(
-    val origin: String,
-    val kind: SeenKind? = null,
-    val value: Map<String, Raw>? = null,
-    val forget: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LastSeenWriteReq> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("kind", { opt(SeenKind.ADAPTER) }, optional = true, nullable = true),
-            Field("value", { opt(dict(RawJson)) }, optional = true, nullable = true),
-            Field("forget", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> LastSeenWriteReq(a[0] as String, a[1] as SeenKind?, a[2] as Map<String, Raw>?, a[3] as Boolean?) },
-            { v -> arrayOf(v.origin, v.kind, v.value, v.forget) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LastSeenWritten(
-    val atMs: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LastSeenWritten> = obj(
-            listOf(
-            Field("atMs", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> LastSeenWritten(a[0] as Long) },
-            { v -> arrayOf(v.atMs) },
-        )
-    }
-}
-
-enum class Launch(val wire: String) {
-    MANAGED("managed"),
-    TMUX("tmux"),
-    DIRECT("direct"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Launch> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LaunchTab(
-    val tab: Tab,
-    val alias: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LaunchTab> = obj(
-            listOf(
-            Field("tab", { Tab.ADAPTER }, optional = false, nullable = false),
-            Field("alias", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> LaunchTab(a[0] as Tab, a[1] as String?) },
-            { v -> arrayOf(v.tab, v.alias) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LaunchedAccount(
-    val name: String,
-    val configDir: String,
-    val model: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LaunchedAccount> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("configDir", { Str }, optional = false, nullable = false),
-            Field("model", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> LaunchedAccount(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.name, v.configDir, v.model) },
         )
     }
 }
@@ -11932,6 +3671,7 @@ data class Line<R>(
     val cwd: String? = null,
     val byteOffset: Long,
     val rid: String? = null,
+    val cells: List<RecordCell>? = null,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -11945,9 +3685,10 @@ data class Line<R>(
             Field("cwd", { opt(Str) }, optional = true, nullable = true),
             Field("byte_offset", { U64 }, optional = false, nullable = false),
             Field("rid", { opt(Str) }, optional = true, nullable = true),
+            Field("cells", { opt(arr(RecordCell.ADAPTER)) }, optional = true, nullable = true),
             ),
-            { a -> Line<R>(a[0] as String, a[1] as String, a[2] as Long, a[3] as R?, a[4] as String?, a[5] as Long, a[6] as String?) },
-            { v -> arrayOf(v.sessionId, v.path, v.seq, v.record, v.cwd, v.byteOffset, v.rid) },
+            { a -> Line<R>(a[0] as String, a[1] as String, a[2] as Long, a[3] as R?, a[4] as String?, a[5] as Long, a[6] as String?, a[7] as List<RecordCell>?) },
+            { v -> arrayOf(v.sessionId, v.path, v.seq, v.record, v.cwd, v.byteOffset, v.rid, v.cells) },
         )
     }
 }
@@ -12015,210 +3756,6 @@ data class LineDiffRow(
             { a -> LineDiffRow(a[0] as LineDiffKind, a[1] as String, a[2] as Int?, a[3] as Int?) },
             { v -> arrayOf(v.kind, v.text, v.oldNo, v.newNo) },
         )
-    }
-}
-
-sealed interface LineRecord {
-    /** 判别格（`t`）那个词。 */
-    val t: String
-
-    val agent: String
-
-    val id: String
-
-    val at: String?
-
-    val timeText: String?
-
-    val atMs: Long?
-
-    val draw: Draw
-
-    val human: Boolean
-
-    @Suppress("UNCHECKED_CAST")
-    data class Said(
-        override val agent: String,
-        override val id: String,
-        override val at: String? = null,
-        override val timeText: String? = null,
-        override val atMs: Long? = null,
-        override val draw: Draw,
-        override val human: Boolean,
-        val who: UserText,
-        val blocks: List<Block>,
-        val results: Map<String, StepResult>? = null,
-        val cwd: String? = null,
-        val attachments: List<Attachment>? = null,
-    ) : LineRecord, Ordered {
-        override val t: String get() = "said"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Reply(
-        override val agent: String,
-        override val id: String,
-        override val at: String? = null,
-        override val timeText: String? = null,
-        override val atMs: Long? = null,
-        override val draw: Draw,
-        override val human: Boolean,
-        val blocks: List<Block>,
-        val autoReply: Boolean,
-        val cards: Map<String, ToolCard>? = null,
-        val steps: Map<String, ToolStep>? = null,
-        val runs: Map<String, ChildRunTag>? = null,
-        val error: ReplyError? = null,
-    ) : LineRecord, Ordered {
-        override val t: String get() = "reply"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Retry(
-        override val agent: String,
-        override val id: String,
-        override val at: String? = null,
-        override val timeText: String? = null,
-        override val atMs: Long? = null,
-        override val draw: Draw,
-        override val human: Boolean,
-        val text: String? = null,
-    ) : LineRecord, Ordered {
-        override val t: String get() = "retry"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Title(
-        override val agent: String,
-        override val id: String,
-        override val at: String? = null,
-        override val timeText: String? = null,
-        override val atMs: Long? = null,
-        override val draw: Draw,
-        override val human: Boolean,
-        val text: String,
-        val by: TitleBy,
-    ) : LineRecord, Ordered {
-        override val t: String get() = "title"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Unread(
-        override val agent: String,
-        override val id: String,
-        override val at: String? = null,
-        override val timeText: String? = null,
-        override val atMs: Long? = null,
-        override val draw: Draw,
-        override val human: Boolean,
-        val why: UnreadWhy,
-        val `type`: String?,
-        val text: String,
-        val tone: LineRecordUnreadTone,
-        val excerpt: String,
-        val count: Int,
-    ) : LineRecord, Ordered {
-        override val t: String get() = "unread"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<LineRecord> =
-            tagged<LineRecord>(
-                "t",
-                listOf(
-                Variant("said", LineRecord.Said::class.java, obj(
-                        listOf(
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("at", { opt(Str) }, optional = true, nullable = true),
-                        Field("timeText", { opt(Str) }, optional = true, nullable = true),
-                        Field("atMs", { opt(Lng) }, optional = true, nullable = true),
-                        Field("draw", { Draw.ADAPTER }, optional = false, nullable = false),
-                        Field("human", { Bool }, optional = false, nullable = false),
-                        Field("t", { tag("said") }, optional = false, nullable = false),
-                        Field("who", { UserText.ADAPTER }, optional = false, nullable = false),
-                        Field("blocks", { arr(Block.ADAPTER) }, optional = false, nullable = false),
-                        Field("results", { opt(dict(StepResult.ADAPTER)) }, optional = true, nullable = true),
-                        Field("cwd", { opt(Str) }, optional = true, nullable = true),
-                        Field("attachments", { opt(arr(Attachment.ADAPTER)) }, optional = true, nullable = true),
-                        ),
-                        { a -> LineRecord.Said(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Long?, a[5] as Draw, a[6] as Boolean, a[8] as UserText, a[9] as List<Block>, a[10] as Map<String, StepResult>?, a[11] as String?, a[12] as List<Attachment>?) },
-                        { v -> arrayOf(v.agent, v.id, v.at, v.timeText, v.atMs, v.draw, v.human, "said", v.who, v.blocks, v.results, v.cwd, v.attachments) },
-                    )),
-                Variant("reply", LineRecord.Reply::class.java, obj(
-                        listOf(
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("at", { opt(Str) }, optional = true, nullable = true),
-                        Field("timeText", { opt(Str) }, optional = true, nullable = true),
-                        Field("atMs", { opt(Lng) }, optional = true, nullable = true),
-                        Field("draw", { Draw.ADAPTER }, optional = false, nullable = false),
-                        Field("human", { Bool }, optional = false, nullable = false),
-                        Field("t", { tag("reply") }, optional = false, nullable = false),
-                        Field("blocks", { arr(Block.ADAPTER) }, optional = false, nullable = false),
-                        Field("autoReply", { Bool }, optional = false, nullable = false),
-                        Field("cards", { opt(dict(ToolCard.ADAPTER)) }, optional = true, nullable = true),
-                        Field("steps", { opt(dict(ToolStep.ADAPTER)) }, optional = true, nullable = true),
-                        Field("runs", { opt(dict(ChildRunTag.ADAPTER)) }, optional = true, nullable = true),
-                        Field("error", { opt(ReplyError.ADAPTER) }, optional = true, nullable = true),
-                        ),
-                        { a -> LineRecord.Reply(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Long?, a[5] as Draw, a[6] as Boolean, a[8] as List<Block>, a[9] as Boolean, a[10] as Map<String, ToolCard>?, a[11] as Map<String, ToolStep>?, a[12] as Map<String, ChildRunTag>?, a[13] as ReplyError?) },
-                        { v -> arrayOf(v.agent, v.id, v.at, v.timeText, v.atMs, v.draw, v.human, "reply", v.blocks, v.autoReply, v.cards, v.steps, v.runs, v.error) },
-                    )),
-                Variant("retry", LineRecord.Retry::class.java, obj(
-                        listOf(
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("at", { opt(Str) }, optional = true, nullable = true),
-                        Field("timeText", { opt(Str) }, optional = true, nullable = true),
-                        Field("atMs", { opt(Lng) }, optional = true, nullable = true),
-                        Field("draw", { Draw.ADAPTER }, optional = false, nullable = false),
-                        Field("human", { Bool }, optional = false, nullable = false),
-                        Field("t", { tag("retry") }, optional = false, nullable = false),
-                        Field("text", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> LineRecord.Retry(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Long?, a[5] as Draw, a[6] as Boolean, a[8] as String?) },
-                        { v -> arrayOf(v.agent, v.id, v.at, v.timeText, v.atMs, v.draw, v.human, "retry", v.text) },
-                    )),
-                Variant("title", LineRecord.Title::class.java, obj(
-                        listOf(
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("at", { opt(Str) }, optional = true, nullable = true),
-                        Field("timeText", { opt(Str) }, optional = true, nullable = true),
-                        Field("atMs", { opt(Lng) }, optional = true, nullable = true),
-                        Field("draw", { Draw.ADAPTER }, optional = false, nullable = false),
-                        Field("human", { Bool }, optional = false, nullable = false),
-                        Field("t", { tag("title") }, optional = false, nullable = false),
-                        Field("text", { Str }, optional = false, nullable = false),
-                        Field("by", { TitleBy.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> LineRecord.Title(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Long?, a[5] as Draw, a[6] as Boolean, a[8] as String, a[9] as TitleBy) },
-                        { v -> arrayOf(v.agent, v.id, v.at, v.timeText, v.atMs, v.draw, v.human, "title", v.text, v.by) },
-                    )),
-                Variant("unread", LineRecord.Unread::class.java, obj(
-                        listOf(
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("id", { Str }, optional = false, nullable = false),
-                        Field("at", { opt(Str) }, optional = true, nullable = true),
-                        Field("timeText", { opt(Str) }, optional = true, nullable = true),
-                        Field("atMs", { opt(Lng) }, optional = true, nullable = true),
-                        Field("draw", { Draw.ADAPTER }, optional = false, nullable = false),
-                        Field("human", { Bool }, optional = false, nullable = false),
-                        Field("t", { tag("unread") }, optional = false, nullable = false),
-                        Field("why", { UnreadWhy.ADAPTER }, optional = false, nullable = false),
-                        Field("type", { opt(Str) }, optional = false, nullable = true),
-                        Field("text", { Str }, optional = false, nullable = false),
-                        Field("tone", { LineRecordUnreadTone.ADAPTER }, optional = false, nullable = false),
-                        Field("excerpt", { Str }, optional = false, nullable = false),
-                        Field("count", { Int32 }, optional = false, nullable = false),
-                        ),
-                        { a -> LineRecord.Unread(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Long?, a[5] as Draw, a[6] as Boolean, a[8] as UnreadWhy, a[9] as String?, a[10] as String, a[11] as LineRecordUnreadTone, a[12] as String, a[13] as Int) },
-                        { v -> arrayOf(v.agent, v.id, v.at, v.timeText, v.atMs, v.draw, v.human, "unread", v.why, v.`type`, v.text, v.tone, v.excerpt, v.count) },
-                    )),
-                ),
-            )
     }
 }
 
@@ -12424,17 +3961,6 @@ sealed interface LinkLine {
     }
 }
 
-enum class LinkTo(val wire: String) {
-    DIR("dir"),
-    FILE("file"),
-    MISSING("missing"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<LinkTo> = enumOf(entries) { it.wire }
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 data class ListMeta(
     val enabled: Boolean,
@@ -12445,6 +3971,10 @@ data class ListMeta(
     val unsupported: String?,
     val nextDefault: String?,
     val effectiveDefault: String?,
+    val newSlots: List<String>? = null,
+    val face: AccountsFace,
+    val colorsActive: Boolean,
+    val summary: String,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -12459,9 +3989,13 @@ data class ListMeta(
             Field("unsupported", { opt(Str) }, optional = false, nullable = true),
             Field("nextDefault", { opt(Str) }, optional = false, nullable = true),
             Field("effectiveDefault", { opt(Str) }, optional = false, nullable = true),
+            Field("newSlots", { opt(arr(Str)) }, optional = true, nullable = true),
+            Field("face", { AccountsFace.ADAPTER }, optional = false, nullable = false),
+            Field("colorsActive", { Bool }, optional = false, nullable = false),
+            Field("summary", { Str }, optional = false, nullable = false),
             ),
-            { a -> ListMeta(a[0] as Boolean, a[1] as String, a[2] as String?, a[3] as Long, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as String?) },
-            { v -> arrayOf(v.enabled, v.manifestPath, v.updatedAt, v.count, v.error, v.unsupported, v.nextDefault, v.effectiveDefault) },
+            { a -> ListMeta(a[0] as Boolean, a[1] as String, a[2] as String?, a[3] as Long, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as String?, a[8] as List<String>?, a[9] as AccountsFace, a[10] as Boolean, a[11] as String) },
+            { v -> arrayOf(v.enabled, v.manifestPath, v.updatedAt, v.count, v.error, v.unsupported, v.nextDefault, v.effectiveDefault, v.newSlots, v.face, v.colorsActive, v.summary) },
         )
     }
 }
@@ -13165,228 +4699,6 @@ data class LogFileInfo(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class LogTail(
-    val path: String?,
-    val sizeText: String?,
-    val text: String,
-    val truncated: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LogTail> = obj(
-            listOf(
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("size_text", { opt(Str) }, optional = false, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> LogTail(a[0] as String?, a[1] as String?, a[2] as String, a[3] as Boolean) },
-            { v -> arrayOf(v.path, v.sizeText, v.text, v.truncated) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginAccountReq(
-    val agent: String? = null,
-    val account: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginAccountReq> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("account", { Str }, optional = false, nullable = false),
-            ),
-            { a -> LoginAccountReq(a[0] as String?, a[1] as String) },
-            { v -> arrayOf(v.agent, v.account) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginAgain(
-    val again: LoginAgainHow,
-    val terminal: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginAgain> = obj(
-            listOf(
-            Field("again", { LoginAgainHow.ADAPTER }, optional = false, nullable = false),
-            Field("terminal", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> LoginAgain(a[0] as LoginAgainHow, a[1] as Boolean) },
-            { v -> arrayOf(v.again, v.terminal) },
-        )
-    }
-}
-
-enum class LoginAgainHow(val wire: String) {
-    PASTE("paste"),
-    RESTART("restart"),
-    NONE("none"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginAgainHow> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginCancelReq(
-    val job: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginCancelReq> = obj(
-            listOf(
-            Field("job", { Str }, optional = false, nullable = false),
-            ),
-            { a -> LoginCancelReq(a[0] as String) },
-            { v -> arrayOf(v.job) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginCancelled(
-    val was: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginCancelled> = obj(
-            listOf(
-            Field("was", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> LoginCancelled(a[0] as Boolean) },
-            { v -> arrayOf(v.was) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginDone(
-    val target: LoginStartReq,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginDone> = obj(
-            listOf(
-            Field("target", { LoginStartReq.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> LoginDone(a[0] as LoginStartReq) },
-            { v -> arrayOf(v.target) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginFinishReq(
-    val job: String,
-    val pasted: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginFinishReq> = obj(
-            listOf(
-            Field("job", { Str }, optional = false, nullable = false),
-            Field("pasted", { Str }, optional = false, nullable = false),
-            ),
-            { a -> LoginFinishReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.job, v.pasted) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginSignedOut(
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginSignedOut> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> LoginSignedOut(a[0] as String) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-sealed interface LoginStartArgs {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    val browserHere: Boolean?
-
-    val agent: String?
-
-    val account: String?
-
-    @Suppress("UNCHECKED_CAST")
-    data class Account(
-        override val browserHere: Boolean? = null,
-        override val agent: String? = null,
-        override val account: String,
-    ) : LoginStartArgs, Ordered {
-        override val kind: String get() = "account"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Mcp(
-        override val browserHere: Boolean? = null,
-        override val agent: String,
-        override val account: String?,
-        val server: String,
-        val projectDir: String?,
-    ) : LoginStartArgs, Ordered {
-        override val kind: String get() = "mcp"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginStartArgs> =
-            tagged<LoginStartArgs>(
-                "kind",
-                listOf(
-                Variant("account", LoginStartArgs.Account::class.java, obj(
-                        listOf(
-                        Field("browserHere", { opt(Bool) }, optional = true, nullable = true),
-                        Field("kind", { tag("account") }, optional = false, nullable = false),
-                        Field("agent", { opt(Str) }, optional = true, nullable = true),
-                        Field("account", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> LoginStartArgs.Account(a[0] as Boolean?, a[2] as String?, a[3] as String) },
-                        { v -> arrayOf(v.browserHere, "account", v.agent, v.account) },
-                    )),
-                Variant("mcp", LoginStartArgs.Mcp::class.java, obj(
-                        listOf(
-                        Field("browserHere", { opt(Bool) }, optional = true, nullable = true),
-                        Field("kind", { tag("mcp") }, optional = false, nullable = false),
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("account", { opt(Str) }, optional = false, nullable = true),
-                        Field("server", { Str }, optional = false, nullable = false),
-                        Field("projectDir", { opt(Str) }, optional = false, nullable = true),
-                        ),
-                        { a -> LoginStartArgs.Mcp(a[0] as Boolean?, a[2] as String, a[3] as String?, a[4] as String, a[5] as String?) },
-                        { v -> arrayOf(v.browserHere, "mcp", v.agent, v.account, v.server, v.projectDir) },
-                    )),
-                ),
-            )
-    }
-}
-
 sealed interface LoginStartReq {
     /** 判别格（`kind`）那个词。 */
     val kind: String
@@ -13444,209 +4756,6 @@ sealed interface LoginStartReq {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class LoginStarted(
-    val job: String,
-    val url: String,
-    val paste: PasteKind,
-    val code: String?,
-    val auto: Boolean,
-    val opened: Boolean,
-    val elsewhere: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginStarted> = obj(
-            listOf(
-            Field("job", { Str }, optional = false, nullable = false),
-            Field("url", { Str }, optional = false, nullable = false),
-            Field("paste", { PasteKind.ADAPTER }, optional = false, nullable = false),
-            Field("code", { opt(Str) }, optional = false, nullable = true),
-            Field("auto", { Bool }, optional = false, nullable = false),
-            Field("opened", { Bool }, optional = false, nullable = false),
-            Field("elsewhere", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> LoginStarted(a[0] as String, a[1] as String, a[2] as PasteKind, a[3] as String?, a[4] as Boolean, a[5] as Boolean, a[6] as String?) },
-            { v -> arrayOf(v.job, v.url, v.paste, v.code, v.auto, v.opened, v.elsewhere) },
-        )
-    }
-}
-
-enum class LoginState(val wire: String) {
-    OK("ok"),
-    NEEDS_LOGIN("needsLogin"),
-    NEEDS_KEY("needsKey"),
-    BASE_UNTOUCHED("baseUntouched"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LoginStatusRead(
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LoginStatusRead> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> LoginStatusRead(a[0] as String) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-enum class Looked(val wire: String) {
-    EVERY("every"),
-    THIS_MACHINE("this_machine"),
-    NOTHING("nothing"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Looked> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LsEntry(
-    val path: WirePath,
-    val name: WirePath,
-    val kind: FileKind,
-    val size: Long? = null,
-    val sizeText: String? = null,
-    val mtimeSecs: Long? = null,
-    val mtimeText: String? = null,
-    val mtimeFull: String? = null,
-    val linkDir: Boolean? = null,
-    val linkTo: LinkTo? = null,
-    val `class`: FileClass,
-    val typeText: String,
-    val gates: Gates? = null,
-    val shown: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LsEntry> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("name", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("kind", { FileKind.ADAPTER }, optional = false, nullable = false),
-            Field("size", { opt(U64) }, optional = true, nullable = true),
-            Field("size_text", { opt(Str) }, optional = true, nullable = true),
-            Field("mtime_secs", { opt(U64) }, optional = true, nullable = true),
-            Field("mtime_text", { opt(Str) }, optional = true, nullable = true),
-            Field("mtime_full", { opt(Str) }, optional = true, nullable = true),
-            Field("link_dir", { opt(Bool) }, optional = true, nullable = true),
-            Field("link_to", { opt(LinkTo.ADAPTER) }, optional = true, nullable = true),
-            Field("class", { FileClass.ADAPTER }, optional = false, nullable = false),
-            Field("type_text", { Str }, optional = false, nullable = false),
-            Field("gates", { opt(Gates.ADAPTER) }, optional = true, nullable = true),
-            Field("shown", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> LsEntry(a[0] as WirePath, a[1] as WirePath, a[2] as FileKind, a[3] as Long?, a[4] as String?, a[5] as Long?, a[6] as String?, a[7] as String?, a[8] as Boolean?, a[9] as LinkTo?, a[10] as FileClass, a[11] as String, a[12] as Gates?, a[13] as WirePath) },
-            { v -> arrayOf(v.path, v.name, v.kind, v.size, v.sizeText, v.mtimeSecs, v.mtimeText, v.mtimeFull, v.linkDir, v.linkTo, v.`class`, v.typeText, v.gates, v.shown) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LsHead(
-    val shown: WirePath,
-    val up: WirePath?,
-    val crumbs: List<Crumb>,
-    val truncated: Boolean,
-    val total: Long,
-    val unreadable: Long,
-    val atHome: Boolean,
-    val by: LsSortBy,
-    val descending: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LsHead> = obj(
-            listOf(
-            Field("shown", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("up", { opt(WirePath.ADAPTER) }, optional = false, nullable = true),
-            Field("crumbs", { arr(Crumb.ADAPTER) }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("total", { U64 }, optional = false, nullable = false),
-            Field("unreadable", { U64 }, optional = false, nullable = false),
-            Field("at_home", { Bool }, optional = false, nullable = false),
-            Field("by", { LsSortBy.ADAPTER }, optional = false, nullable = false),
-            Field("descending", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> LsHead(a[0] as WirePath, a[1] as WirePath?, a[2] as List<Crumb>, a[3] as Boolean, a[4] as Long, a[5] as Long, a[6] as Boolean, a[7] as LsSortBy, a[8] as Boolean) },
-            { v -> arrayOf(v.shown, v.up, v.crumbs, v.truncated, v.total, v.unreadable, v.atHome, v.by, v.descending) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LsReq(
-    val path: WirePath,
-    val limit: Long? = null,
-    val dirsOnly: Boolean? = null,
-    val sort: LsSort? = null,
-    val held: String? = null,
-    val range: SyncRange? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LsReq> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            Field("dirs_only", { opt(Bool) }, optional = true, nullable = true),
-            Field("sort", { opt(LsSort.ADAPTER) }, optional = true, nullable = true),
-            Field("held", { opt(Str) }, optional = true, nullable = true),
-            Field("range", { opt(SyncRange.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> LsReq(a[0] as WirePath, a[1] as Long?, a[2] as Boolean?, a[3] as LsSort?, a[4] as String?, a[5] as SyncRange?) },
-            { v -> arrayOf(v.path, v.limit, v.dirsOnly, v.sort, v.held, v.range) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class LsSort(
-    val by: LsSortBy,
-    val reverse: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<LsSort> = obj(
-            listOf(
-            Field("by", { LsSortBy.ADAPTER }, optional = false, nullable = false),
-            Field("reverse", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> LsSort(a[0] as LsSortBy, a[1] as Boolean?) },
-            { v -> arrayOf(v.by, v.reverse) },
-        )
-    }
-}
-
-enum class LsSortBy(val wire: String) {
-    NAME("name"),
-    SIZE("size"),
-    MTIME("mtime"),
-    TYPE("type"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<LsSortBy> = enumOf(entries) { it.wire }
-    }
-}
-
 typealias Machine = String
 
 enum class MachineBlocker(val wire: String) {
@@ -13679,333 +4788,6 @@ data class MachineCheck(
             { v -> arrayOf(v.fault, v.endpoints, v.shown) },
         )
     }
-}
-
-enum class MachineDot(val wire: String) {
-    UP("up"),
-    PENDING("pending"),
-    WARN("warn"),
-    FAILED("failed"),
-    OFF("off"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineDot> = enumOf(entries) { it.wire }
-    }
-}
-
-sealed interface MachineEdit {
-    /** 判别格（`op`）那个词。 */
-    val op: String
-
-    val where: List<ElemKey>
-
-    @Suppress("UNCHECKED_CAST")
-    data class Setin(
-        override val where: List<ElemKey>,
-        val field: String,
-        val value: Raw,
-    ) : MachineEdit, Ordered {
-        override val op: String get() = "setin"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Insertin(
-        override val where: List<ElemKey>,
-        val value: Raw,
-    ) : MachineEdit, Ordered {
-        override val op: String get() = "insertin"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Removein(
-        override val where: List<ElemKey>,
-    ) : MachineEdit, Ordered {
-        override val op: String get() = "removein"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineEdit> =
-            tagged<MachineEdit>(
-                "op",
-                listOf(
-                Variant("setin", MachineEdit.Setin::class.java, obj(
-                        listOf(
-                        Field("op", { tag("setin") }, optional = false, nullable = false),
-                        Field("where", { arr(ElemKey.ADAPTER) }, optional = false, nullable = false),
-                        Field("field", { Str }, optional = false, nullable = false),
-                        Field("value", { RawJson }, optional = false, nullable = false),
-                        ),
-                        { a -> MachineEdit.Setin(a[1] as List<ElemKey>, a[2] as String, a[3] as Raw) },
-                        { v -> arrayOf("setin", v.where, v.field, v.value) },
-                    )),
-                Variant("insertin", MachineEdit.Insertin::class.java, obj(
-                        listOf(
-                        Field("op", { tag("insertin") }, optional = false, nullable = false),
-                        Field("where", { arr(ElemKey.ADAPTER) }, optional = false, nullable = false),
-                        Field("value", { RawJson }, optional = false, nullable = false),
-                        ),
-                        { a -> MachineEdit.Insertin(a[1] as List<ElemKey>, a[2] as Raw) },
-                        { v -> arrayOf("insertin", v.where, v.value) },
-                    )),
-                Variant("removein", MachineEdit.Removein::class.java, obj(
-                        listOf(
-                        Field("op", { tag("removein") }, optional = false, nullable = false),
-                        Field("where", { arr(ElemKey.ADAPTER) }, optional = false, nullable = false),
-                        ),
-                        { a -> MachineEdit.Removein(a[1] as List<ElemKey>) },
-                        { v -> arrayOf("removein", v.where) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineFault(
-    val code: MachineFaultCode,
-    val name: String,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFault> = obj(
-            listOf(
-            Field("code", { MachineFaultCode.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineFault(a[0] as MachineFaultCode, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.code, v.name, v.said) },
-        )
-    }
-}
-
-enum class MachineFaultCode(val wire: String) {
-    NO_HOST("no_host"),
-    NO_USER("no_user"),
-    PORT("port"),
-    NAME_TAKEN("name_taken"),
-    LEADING_DASH("leading_dash"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFaultCode> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineFind(
-    val hit: MachineHit?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFind> = obj(
-            listOf(
-            Field("hit", { opt(MachineHit.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> MachineFind(a[0] as MachineHit?) },
-            { v -> arrayOf(v.hit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineFindReq(
-    val query: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFindReq> = obj(
-            listOf(
-            Field("query", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineFindReq(a[0] as String) },
-            { v -> arrayOf(v.query) },
-        )
-    }
-}
-
-enum class MachineFix(val wire: String) {
-    RETRY("retry"),
-    CONN_SETTINGS("conn_settings"),
-    PUSH_KEY("push_key"),
-    COMPARE_FINGERPRINT("compare_fingerprint"),
-    UPDATE("update"),
-    CONNECT("connect"),
-    INSTALL("install"),
-    USE_KEY("use_key"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFix> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineFixButton(
-    val fix: MachineFix,
-    val label: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFixButton> = obj(
-            listOf(
-            Field("fix", { MachineFix.ADAPTER }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineFixButton(a[0] as MachineFix, a[1] as String) },
-            { v -> arrayOf(v.fix, v.label) },
-        )
-    }
-}
-
-enum class MachineFrom(val wire: String) {
-    LOCAL("local"),
-    TABLE("table"),
-    SSH_CONFIG("ssh_config"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineFrom> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineHit(
-    val machine: String,
-    val from: MachineFrom,
-    val nth: Int?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineHit> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("from", { MachineFrom.ADAPTER }, optional = false, nullable = false),
-            Field("nth", { opt(Int32) }, optional = false, nullable = true),
-            ),
-            { a -> MachineHit(a[0] as String, a[1] as MachineFrom, a[2] as Int?) },
-            { v -> arrayOf(v.machine, v.from, v.nth) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineInterruptsReply(
-    val relayedSessions: Int?,
-    val relayedMaybe: Int,
-    val liveStreams: Int,
-    val forwards: Int,
-    val rows: List<InterruptRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineInterruptsReply> = obj(
-            listOf(
-            Field("relayedSessions", { opt(Int32) }, optional = false, nullable = true),
-            Field("relayedMaybe", { Int32 }, optional = false, nullable = false),
-            Field("liveStreams", { Int32 }, optional = false, nullable = false),
-            Field("forwards", { Int32 }, optional = false, nullable = false),
-            Field("rows", { arr(InterruptRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MachineInterruptsReply(a[0] as Int?, a[1] as Int, a[2] as Int, a[3] as Int, a[4] as List<InterruptRow>) },
-            { v -> arrayOf(v.relayedSessions, v.relayedMaybe, v.liveStreams, v.forwards, v.rows) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineInterruptsReq(
-    val machine: String? = null,
-    val appExit: Boolean? = null,
-    val fleet: Boolean? = null,
-    val act: InterruptAct? = null,
-    val files: FilewinBusy? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineInterruptsReq> = obj(
-            listOf(
-            Field("machine", { opt(Str) }, optional = true, nullable = true),
-            Field("appExit", { opt(Bool) }, optional = true, nullable = true),
-            Field("fleet", { opt(Bool) }, optional = true, nullable = true),
-            Field("act", { opt(InterruptAct.ADAPTER) }, optional = true, nullable = true),
-            Field("files", { opt(FilewinBusy.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> MachineInterruptsReq(a[0] as String?, a[1] as Boolean?, a[2] as Boolean?, a[3] as InterruptAct?, a[4] as FilewinBusy?) },
-            { v -> arrayOf(v.machine, v.appExit, v.fleet, v.act, v.files) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineMenu(
-    val from: MachineFrom,
-    val head: MachineState?,
-    val actions: List<MenuAction>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineMenu> = obj(
-            listOf(
-            Field("from", { MachineFrom.ADAPTER }, optional = false, nullable = false),
-            Field("head", { opt(MachineState.ADAPTER) }, optional = false, nullable = true),
-            Field("actions", { arr(MenuAction.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MachineMenu(a[0] as MachineFrom, a[1] as MachineState?, a[2] as List<MenuAction>) },
-            { v -> arrayOf(v.from, v.head, v.actions) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineMenuReq(
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineMenuReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineMenuReq(a[0] as String) },
-            { v -> arrayOf(v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineRead(
-    val machines: Map<String, MachineState>,
-    val empty: FleetLines,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineRead> = obj(
-            listOf(
-            Field("machines", { dict(MachineState.ADAPTER) }, optional = false, nullable = false),
-            Field("empty", { FleetLines.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> MachineRead(a[0] as Map<String, MachineState>, a[1] as FleetLines) },
-            { v -> arrayOf(v.machines, v.empty) },
-        )
-    }
-}
-
-data object MachineReadReq {
-    val ADAPTER: JsonAdapter<MachineReadReq> = obj(emptyList(), { MachineReadReq }, { emptyArray() })
 }
 
 sealed interface MachineRound {
@@ -14070,6 +4852,7 @@ sealed interface MachineRound {
 @Suppress("UNCHECKED_CAST")
 data class MachineRoundProblem(
     val said: String,
+    val raw: String,
     val detail: String,
     val why: DialWhy?,
     val seenKey: String?,
@@ -14081,270 +4864,14 @@ data class MachineRoundProblem(
         val ADAPTER: JsonAdapter<MachineRoundProblem> = obj(
             listOf(
             Field("said", { Str }, optional = false, nullable = false),
+            Field("raw", { Str }, optional = false, nullable = false),
             Field("detail", { Str }, optional = false, nullable = false),
             Field("why", { opt(DialWhy.ADAPTER) }, optional = false, nullable = true),
             Field("seen_key", { opt(Str) }, optional = false, nullable = true),
             Field("expected_key", { opt(Str) }, optional = false, nullable = true),
             ),
-            { a -> MachineRoundProblem(a[0] as String, a[1] as String, a[2] as DialWhy?, a[3] as String?, a[4] as String?) },
-            { v -> arrayOf(v.said, v.detail, v.why, v.seenKey, v.expectedKey) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineRow(
-    val name: String,
-    val host: Host,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineRow> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("host", { Host.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> MachineRow(a[0] as String, a[1] as Host) },
-            { v -> arrayOf(v.name, v.host) },
-        )
-    }
-}
-
-enum class MachineStage(val wire: String) {
-    DEPLOY("deploy"),
-    ATTACH("attach"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineStage> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineState(
-    val name: String,
-    val state: MachineStateKind,
-    val dot: MachineDot,
-    val linked: Boolean,
-    val offline: Boolean,
-    val reason: DialWhy?,
-    val stage: MachineStage?,
-    val version: String?,
-    val os: String?,
-    val word: String,
-    val said: String,
-    val offlineSaid: String,
-    val heldSaid: String,
-    val withdrawHeld: String,
-    val rewindHeld: String,
-    val fixes: List<MachineFixButton>,
-    val seenHostKey: String?,
-    val expectedHostKey: String?,
-    val detail: String?,
-    val route: String? = null,
-    val strip: MachineStripLine? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineState> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("state", { MachineStateKind.ADAPTER }, optional = false, nullable = false),
-            Field("dot", { MachineDot.ADAPTER }, optional = false, nullable = false),
-            Field("linked", { Bool }, optional = false, nullable = false),
-            Field("offline", { Bool }, optional = false, nullable = false),
-            Field("reason", { opt(DialWhy.ADAPTER) }, optional = false, nullable = true),
-            Field("stage", { opt(MachineStage.ADAPTER) }, optional = false, nullable = true),
-            Field("version", { opt(Str) }, optional = false, nullable = true),
-            Field("os", { opt(Str) }, optional = false, nullable = true),
-            Field("word", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("offlineSaid", { Str }, optional = false, nullable = false),
-            Field("heldSaid", { Str }, optional = false, nullable = false),
-            Field("withdrawHeld", { Str }, optional = false, nullable = false),
-            Field("rewindHeld", { Str }, optional = false, nullable = false),
-            Field("fixes", { arr(MachineFixButton.ADAPTER) }, optional = false, nullable = false),
-            Field("seenHostKey", { opt(Str) }, optional = false, nullable = true),
-            Field("expectedHostKey", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("route", { opt(Str) }, optional = true, nullable = true),
-            Field("strip", { opt(MachineStripLine.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> MachineState(a[0] as String, a[1] as MachineStateKind, a[2] as MachineDot, a[3] as Boolean, a[4] as Boolean, a[5] as DialWhy?, a[6] as MachineStage?, a[7] as String?, a[8] as String?, a[9] as String, a[10] as String, a[11] as String, a[12] as String, a[13] as String, a[14] as String, a[15] as List<MachineFixButton>, a[16] as String?, a[17] as String?, a[18] as String?, a[19] as String?, a[20] as MachineStripLine?) },
-            { v -> arrayOf(v.name, v.state, v.dot, v.linked, v.offline, v.reason, v.stage, v.version, v.os, v.word, v.said, v.offlineSaid, v.heldSaid, v.withdrawHeld, v.rewindHeld, v.fixes, v.seenHostKey, v.expectedHostKey, v.detail, v.route, v.strip) },
-        )
-    }
-}
-
-enum class MachineStateKind(val wire: String) {
-    UP("up"),
-    CONNECTING("connecting"),
-    INSTALLING("installing"),
-    UPDATING("updating"),
-    DOWN("down"),
-    HOST_KEY_CHANGED("host_key_changed"),
-    NEEDS_UPDATE("needs_update"),
-    NEWER("newer"),
-    DISABLED("disabled"),
-    UNSUPPORTED("unsupported"),
-    UNKNOWN("unknown"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineStateKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineStopReq(
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineStopReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineStopReq(a[0] as String) },
-            { v -> arrayOf(v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineStopped(
-    val stopped: String,
-    val pid: Int?,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineStopped> = obj(
-            listOf(
-            Field("stopped", { Str }, optional = false, nullable = false),
-            Field("pid", { opt(Int32) }, optional = false, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineStopped(a[0] as String, a[1] as Int?, a[2] as String) },
-            { v -> arrayOf(v.stopped, v.pid, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineStripLine(
-    val tone: Tone,
-    val progress: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineStripLine> = obj(
-            listOf(
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            Field("progress", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> MachineStripLine(a[0] as Tone, a[1] as Boolean) },
-            { v -> arrayOf(v.tone, v.progress) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachineWakeReq(
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachineWakeReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MachineWakeReq(a[0] as String) },
-            { v -> arrayOf(v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachinesEdits(
-    val edits: List<MachineEdit>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachinesEdits> = obj(
-            listOf(
-            Field("edits", { arr(MachineEdit.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MachinesEdits(a[0] as List<MachineEdit>) },
-            { v -> arrayOf(v.edits) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachinesReply(
-    val state: FileState,
-    val reason: String?,
-    val detail: String?,
-    val path: String?,
-    val hosts: List<MachineRow>,
-    val hostKeys: Map<String, List<String>>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachinesReply> = obj(
-            listOf(
-            Field("state", { FileState.ADAPTER }, optional = false, nullable = false),
-            Field("reason", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("hosts", { arr(MachineRow.ADAPTER) }, optional = false, nullable = false),
-            Field("hostKeys", { dict(arr(Str)) }, optional = false, nullable = false),
-            ),
-            { a -> MachinesReply(a[0] as FileState, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as List<MachineRow>, a[5] as Map<String, List<String>>) },
-            { v -> arrayOf(v.state, v.reason, v.detail, v.path, v.hosts, v.hostKeys) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachinesSet(
-    val machines: MachinesReply,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachinesSet> = obj(
-            listOf(
-            Field("machines", { MachinesReply.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> MachinesSet(a[0] as MachinesReply) },
-            { v -> arrayOf(v.machines) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MachinesTried(
-    val fault: MachineFault?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MachinesTried> = obj(
-            listOf(
-            Field("fault", { opt(MachineFault.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> MachinesTried(a[0] as MachineFault?) },
-            { v -> arrayOf(v.fault) },
+            { a -> MachineRoundProblem(a[0] as String, a[1] as String, a[2] as String, a[3] as DialWhy?, a[4] as String?, a[5] as String?) },
+            { v -> arrayOf(v.said, v.raw, v.detail, v.why, v.seenKey, v.expectedKey) },
         )
     }
 }
@@ -14365,132 +4892,6 @@ data class ManualFix(
             { a -> ManualFix(a[0] as String, a[1] as LoginStartReq) },
             { v -> arrayOf(v.command, v.args) },
         )
-    }
-}
-
-sealed interface ManualItem {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    val said: String
-
-    val fix: ManualFix?
-
-    @Suppress("UNCHECKED_CAST")
-    data class AccountLogin(
-        val agent: String,
-        val account: String,
-        override val said: String,
-        override val fix: ManualFix,
-    ) : ManualItem, Ordered {
-        override val kind: String get() = "accountLogin"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class McpLogin(
-        val account: String?,
-        val server: String,
-        val scope: String,
-        override val said: String,
-        override val fix: ManualFix?,
-        val why: String? = null,
-    ) : ManualItem, Ordered {
-        override val kind: String get() = "mcpLogin"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class AccountNoAgent(
-        val agent: String,
-        val account: String,
-        override val said: String,
-        val go: String,
-        override val fix: ManualFix?,
-    ) : ManualItem, Ordered {
-        override val kind: String get() = "accountNoAgent"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class SecretFile(
-        override val said: String,
-        override val fix: ManualFix?,
-        val why: String? = null,
-    ) : ManualItem, Ordered {
-        override val kind: String get() = "secretFile"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class OwnFile(
-        override val said: String,
-        override val fix: ManualFix?,
-        val why: String? = null,
-    ) : ManualItem, Ordered {
-        override val kind: String get() = "ownFile"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ManualItem> =
-            tagged<ManualItem>(
-                "kind",
-                listOf(
-                Variant("accountLogin", ManualItem.AccountLogin::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("accountLogin") }, optional = false, nullable = false),
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("account", { Str }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        Field("fix", { ManualFix.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> ManualItem.AccountLogin(a[1] as String, a[2] as String, a[3] as String, a[4] as ManualFix) },
-                        { v -> arrayOf("accountLogin", v.agent, v.account, v.said, v.fix) },
-                    )),
-                Variant("mcpLogin", ManualItem.McpLogin::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("mcpLogin") }, optional = false, nullable = false),
-                        Field("account", { opt(Str) }, optional = false, nullable = true),
-                        Field("server", { Str }, optional = false, nullable = false),
-                        Field("scope", { Str }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        Field("fix", { opt(ManualFix.ADAPTER) }, optional = false, nullable = true),
-                        Field("why", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> ManualItem.McpLogin(a[1] as String?, a[2] as String, a[3] as String, a[4] as String, a[5] as ManualFix?, a[6] as String?) },
-                        { v -> arrayOf("mcpLogin", v.account, v.server, v.scope, v.said, v.fix, v.why) },
-                    )),
-                Variant("accountNoAgent", ManualItem.AccountNoAgent::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("accountNoAgent") }, optional = false, nullable = false),
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("account", { Str }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        Field("go", { Str }, optional = false, nullable = false),
-                        Field("fix", { opt(ManualFix.ADAPTER) }, optional = false, nullable = true),
-                        ),
-                        { a -> ManualItem.AccountNoAgent(a[1] as String, a[2] as String, a[3] as String, a[4] as String, a[5] as ManualFix?) },
-                        { v -> arrayOf("accountNoAgent", v.agent, v.account, v.said, v.go, v.fix) },
-                    )),
-                Variant("secretFile", ManualItem.SecretFile::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("secretFile") }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        Field("fix", { opt(ManualFix.ADAPTER) }, optional = false, nullable = true),
-                        Field("why", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> ManualItem.SecretFile(a[1] as String, a[2] as ManualFix?, a[3] as String?) },
-                        { v -> arrayOf("secretFile", v.said, v.fix, v.why) },
-                    )),
-                Variant("ownFile", ManualItem.OwnFile::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("ownFile") }, optional = false, nullable = false),
-                        Field("said", { Str }, optional = false, nullable = false),
-                        Field("fix", { opt(ManualFix.ADAPTER) }, optional = false, nullable = true),
-                        Field("why", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> ManualItem.OwnFile(a[1] as String, a[2] as ManualFix?, a[3] as String?) },
-                        { v -> arrayOf("ownFile", v.said, v.fix, v.why) },
-                    )),
-                ),
-            )
     }
 }
 
@@ -14729,235 +5130,6 @@ sealed interface MathPath {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class McpApplied(
-    val path: String,
-    val written: Boolean,
-    val recordFailed: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpApplied> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("written", { Bool }, optional = false, nullable = false),
-            Field("recordFailed", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> McpApplied(a[0] as String, a[1] as Boolean, a[2] as String?) },
-            { v -> arrayOf(v.path, v.written, v.recordFailed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpApplyReq(
-    val name: String,
-    val at: ExtLoc,
-    val def: Raw,
-    val fill: Map<String, Map<String, String>>?,
-    val target: String?,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpApplyReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("def", { RawJson }, optional = false, nullable = false),
-            Field("fill", { opt(dict(dict(Str))) }, optional = false, nullable = true),
-            Field("target", { opt(Str) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> McpApplyReq(a[0] as String, a[1] as ExtLoc, a[2] as Raw, a[3] as Map<String, Map<String, String>>?, a[4] as String?, a[5] as String?) },
-            { v -> arrayOf(v.name, v.at, v.def, v.fill, v.target, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpFailedMark(
-    val said: String,
-    val tip: String,
-    val detail: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpFailedMark> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("tip", { Str }, optional = false, nullable = false),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> McpFailedMark(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.said, v.tip, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpHeldMark(
-    val said: String,
-    val tip: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpHeldMark> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("tip", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> McpHeldMark(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.said, v.tip) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpLoginFix(
-    val account: String?,
-    val fix: ManualFix?,
-    val why: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpLoginFix> = obj(
-            listOf(
-            Field("account", { opt(Str) }, optional = false, nullable = true),
-            Field("fix", { opt(ManualFix.ADAPTER) }, optional = false, nullable = true),
-            Field("why", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> McpLoginFix(a[0] as String?, a[1] as ManualFix?, a[2] as String?) },
-            { v -> arrayOf(v.account, v.fix, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpLoginMark(
-    val said: String,
-    val tip: String,
-    val fix: List<McpLoginFix>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpLoginMark> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("tip", { Str }, optional = false, nullable = false),
-            Field("fix", { arr(McpLoginFix.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> McpLoginMark(a[0] as String, a[1] as String, a[2] as List<McpLoginFix>) },
-            { v -> arrayOf(v.said, v.tip, v.fix) },
-        )
-    }
-}
-
-enum class McpMark(val wire: String) {
-    NEEDS_LOGIN("needsLogin"),
-    FAILED("failed"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpMark> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpPreview(
-    val path: String,
-    val state: String,
-    val def: Raw,
-    val slots: List<ExtSlot>,
-    val suspects: List<McpSuspect>,
-    val target: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpPreview> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("state", { Str }, optional = false, nullable = false),
-            Field("def", { RawJson }, optional = false, nullable = false),
-            Field("slots", { arr(ExtSlot.ADAPTER) }, optional = false, nullable = false),
-            Field("suspects", { arr(McpSuspect.ADAPTER) }, optional = false, nullable = false),
-            Field("target", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> McpPreview(a[0] as String, a[1] as String, a[2] as Raw, a[3] as List<ExtSlot>, a[4] as List<McpSuspect>, a[5] as String?) },
-            { v -> arrayOf(v.path, v.state, v.def, v.slots, v.suspects, v.target) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpPreviewReq(
-    val name: String,
-    val at: ExtLoc,
-    val def: Raw,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpPreviewReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("def", { RawJson }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> McpPreviewReq(a[0] as String, a[1] as ExtLoc, a[2] as Raw, a[3] as String?) },
-            { v -> arrayOf(v.name, v.at, v.def, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpReadEntry(
-    val agent: String? = null,
-    val scope: McpReadEntryScope,
-    val name: String,
-    val server: Raw,
-    val sourcePath: String,
-    val accounts: List<String>? = null,
-    val mismatch: Boolean? = null,
-    val held: McpHeldMark? = null,
-    val status: McpReadEntryStatus,
-    val mark: McpMark?,
-    val login: McpLoginMark?,
-    val failed: McpFailedMark?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpReadEntry> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            Field("scope", { McpReadEntryScope.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("server", { RawJson }, optional = false, nullable = false),
-            Field("sourcePath", { Str }, optional = false, nullable = false),
-            Field("accounts", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("mismatch", { opt(Bool) }, optional = true, nullable = true),
-            Field("held", { opt(McpHeldMark.ADAPTER) }, optional = true, nullable = true),
-            Field("status", { McpReadEntryStatus.ADAPTER }, optional = false, nullable = false),
-            Field("mark", { opt(McpMark.ADAPTER) }, optional = false, nullable = true),
-            Field("login", { opt(McpLoginMark.ADAPTER) }, optional = false, nullable = true),
-            Field("failed", { opt(McpFailedMark.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> McpReadEntry(a[0] as String?, a[1] as McpReadEntryScope, a[2] as String, a[3] as Raw, a[4] as String, a[5] as List<String>?, a[6] as Boolean?, a[7] as McpHeldMark?, a[8] as McpReadEntryStatus, a[9] as McpMark?, a[10] as McpLoginMark?, a[11] as McpFailedMark?) },
-            { v -> arrayOf(v.agent, v.scope, v.name, v.server, v.sourcePath, v.accounts, v.mismatch, v.held, v.status, v.mark, v.login, v.failed) },
-        )
-    }
-}
-
 enum class McpReadEntryScope(val wire: String) {
     USER("user"),
     LOCAL("local"),
@@ -14980,198 +5152,6 @@ enum class McpReadEntryStatus(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class McpReadReply(
-    val entries: List<McpReadEntry>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpReadReply> = obj(
-            listOf(
-            Field("entries", { arr(McpReadEntry.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> McpReadReply(a[0] as List<McpReadEntry>) },
-            { v -> arrayOf(v.entries) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpReadReq(
-    val projectDir: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpReadReq> = obj(
-            listOf(
-            Field("projectDir", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> McpReadReq(a[0] as String?) },
-            { v -> arrayOf(v.projectDir) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpRevertReq(
-    val file: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpRevertReq> = obj(
-            listOf(
-            Field("file", { Str }, optional = false, nullable = false),
-            ),
-            { a -> McpRevertReq(a[0] as String) },
-            { v -> arrayOf(v.file) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpReverted(
-    val path: String,
-    val removed: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpReverted> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("removed", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> McpReverted(a[0] as String, a[1] as Boolean) },
-            { v -> arrayOf(v.path, v.removed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpSource(
-    val path: String,
-    val def: Raw,
-    val slots: List<McpSourceSlot>,
-    val token: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpSource> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("def", { RawJson }, optional = false, nullable = false),
-            Field("slots", { arr(McpSourceSlot.ADAPTER) }, optional = false, nullable = false),
-            Field("token", { Str }, optional = false, nullable = false),
-            ),
-            { a -> McpSource(a[0] as String, a[1] as Raw, a[2] as List<McpSourceSlot>, a[3] as String) },
-            { v -> arrayOf(v.path, v.def, v.slots, v.token) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpSourceReq(
-    val name: String,
-    val at: ExtLoc,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpSourceReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("at", { ExtLoc.ADAPTER }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> McpSourceReq(a[0] as String, a[1] as ExtLoc, a[2] as String?) },
-            { v -> arrayOf(v.name, v.at, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpSourceSlot(
-    val field: String,
-    val key: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpSourceSlot> = obj(
-            listOf(
-            Field("field", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            ),
-            { a -> McpSourceSlot(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.field, v.key) },
-        )
-    }
-}
-
-enum class McpStatus(val wire: String) {
-    NEEDS_LOGIN("needsLogin"),
-    FAILED("failed"),
-    PENDING("pending"),
-    DISABLED("disabled"),
-    UNKNOWN("unknown"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpStatus> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpSuspect(
-    val kind: String,
-    val field: String,
-    val value: String,
-    val there: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpSuspect> = obj(
-            listOf(
-            Field("kind", { Str }, optional = false, nullable = false),
-            Field("field", { Str }, optional = false, nullable = false),
-            Field("value", { Str }, optional = false, nullable = false),
-            Field("there", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> McpSuspect(a[0] as String, a[1] as String, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.kind, v.field, v.value, v.there) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class McpTrouble(
-    val name: String,
-    val status: McpStatus,
-    val detail: String?,
-    val at: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<McpTrouble> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("status", { McpStatus.ADAPTER }, optional = false, nullable = false),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("at", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> McpTrouble(a[0] as String, a[1] as McpStatus, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.name, v.status, v.detail, v.at) },
-        )
-    }
-}
-
 enum class MdAlign(val wire: String) {
     NONE("none"),
     LEFT("left"),
@@ -15181,16 +5161,6 @@ enum class MdAlign(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<MdAlign> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class MdAs(val wire: String) {
-    PROSE("prose"),
-    TOOL_RESULT("tool_result"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MdAs> = enumOf(entries) { it.wire }
     }
 }
 
@@ -15373,27 +5343,6 @@ sealed interface MdBlock {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class MdDocReq(
-    val text: String,
-    val `as`: MdAs,
-    val refs: List<PlanRef>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MdDocReq> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("as", { MdAs.ADAPTER }, optional = false, nullable = false),
-            Field("refs", { arr(PlanRef.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MdDocReq(a[0] as String, a[1] as MdAs, a[2] as List<PlanRef>) },
-            { v -> arrayOf(v.text, v.`as`, v.refs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class MdItem(
     val task: Boolean?,
     val blocks: List<MdBlock>,
@@ -15432,69 +5381,6 @@ data class MdNote(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class MemberFacts(
-    val title: String,
-    val cwd: String?,
-    val record: String?,
-    val account: String?,
-    val bg: Boolean,
-    val at: Long?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MemberFacts> = obj(
-            listOf(
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("cwd", { opt(Str) }, optional = false, nullable = true),
-            Field("record", { opt(Str) }, optional = false, nullable = true),
-            Field("account", { opt(Str) }, optional = false, nullable = true),
-            Field("bg", { Bool }, optional = false, nullable = false),
-            Field("at", { opt(Lng) }, optional = false, nullable = true),
-            ),
-            { a -> MemberFacts(a[0] as String, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as Boolean, a[5] as Long?) },
-            { v -> arrayOf(v.title, v.cwd, v.record, v.account, v.bg, v.at) },
-        )
-    }
-}
-
-enum class MenuAct(val wire: String) {
-    OPEN_TERMINAL("open_terminal"),
-    NEW_SESSION("new_session"),
-    FILES("files"),
-    MACHINE_STATUS("machine_status"),
-    ADD_MACHINE("add_machine"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<MenuAct> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MenuAction(
-    val act: MenuAct,
-    val sub: String?,
-    val blocked: String?,
-    val note: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MenuAction> = obj(
-            listOf(
-            Field("act", { MenuAct.ADAPTER }, optional = false, nullable = false),
-            Field("sub", { opt(Str) }, optional = false, nullable = true),
-            Field("blocked", { opt(Str) }, optional = false, nullable = true),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> MenuAction(a[0] as MenuAct, a[1] as String?, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.act, v.sub, v.blocked, v.note) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class MenuEntry(
     val id: String,
     val text: String,
@@ -15513,308 +5399,6 @@ data class MenuEntry(
             ),
             { a -> MenuEntry(a[0] as String, a[1] as String, a[2] as Boolean, a[3] as String?) },
             { v -> arrayOf(v.id, v.text, v.enabled, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Merged(
-    val totalHits: Long,
-    val truncated: Boolean,
-    val sessions: List<MergedRow>,
-    val notes: List<String>,
-    val down: List<SearchDown>,
-    val summary: String? = null,
-    val empty: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Merged> = obj(
-            listOf(
-            Field("totalHits", { U64 }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("sessions", { arr(MergedRow.ADAPTER) }, optional = false, nullable = false),
-            Field("notes", { arr(Str) }, optional = false, nullable = false),
-            Field("down", { arr(SearchDown.ADAPTER) }, optional = false, nullable = false),
-            Field("summary", { opt(Str) }, optional = true, nullable = true),
-            Field("empty", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> Merged(a[0] as Long, a[1] as Boolean, a[2] as List<MergedRow>, a[3] as List<String>, a[4] as List<SearchDown>, a[5] as String?, a[6] as String?) },
-            { v -> arrayOf(v.totalHits, v.truncated, v.sessions, v.notes, v.down, v.summary, v.empty) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MergedRow(
-    val origin: String,
-    val reveal: Boolean,
-    val deleteAsk: String,
-    val moreText: String? = null,
-    val atText: String,
-    val spanText: String,
-    val label: String,
-    val starred: Boolean,
-    val hidden: Hidden?,
-    val agent: String,
-    val sessionId: String,
-    val projectPath: String,
-    val projectName: String,
-    val jsonlPath: String,
-    val title: String,
-    val updatedAt: Long,
-    val hits: List<SearchHit>,
-    val moreHits: Int,
-    val hitsTruncated: Boolean,
-    val isBg: Boolean,
-    val can: Can,
-    val face: SessionFace,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MergedRow> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("reveal", { Bool }, optional = false, nullable = false),
-            Field("deleteAsk", { Str }, optional = false, nullable = false),
-            Field("moreText", { opt(Str) }, optional = true, nullable = true),
-            Field("atText", { Str }, optional = false, nullable = false),
-            Field("spanText", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("starred", { Bool }, optional = false, nullable = false),
-            Field("hidden", { opt(Hidden.ADAPTER) }, optional = false, nullable = true),
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("sessionId", { Str }, optional = false, nullable = false),
-            Field("projectPath", { Str }, optional = false, nullable = false),
-            Field("projectName", { Str }, optional = false, nullable = false),
-            Field("jsonlPath", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("updatedAt", { Lng }, optional = false, nullable = false),
-            Field("hits", { arr(SearchHit.ADAPTER) }, optional = false, nullable = false),
-            Field("moreHits", { Int32 }, optional = false, nullable = false),
-            Field("hitsTruncated", { Bool }, optional = false, nullable = false),
-            Field("isBg", { Bool }, optional = false, nullable = false),
-            Field("can", { Can.ADAPTER }, optional = false, nullable = false),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> MergedRow(a[0] as String, a[1] as Boolean, a[2] as String, a[3] as String?, a[4] as String, a[5] as String, a[6] as String, a[7] as Boolean, a[8] as Hidden?, a[9] as String, a[10] as String, a[11] as String, a[12] as String, a[13] as String, a[14] as String, a[15] as Long, a[16] as List<SearchHit>, a[17] as Int, a[18] as Boolean, a[19] as Boolean, a[20] as Can, a[21] as SessionFace) },
-            { v -> arrayOf(v.origin, v.reveal, v.deleteAsk, v.moreText, v.atText, v.spanText, v.label, v.starred, v.hidden, v.agent, v.sessionId, v.projectPath, v.projectName, v.jsonlPath, v.title, v.updatedAt, v.hits, v.moreHits, v.hitsTruncated, v.isBg, v.can, v.face) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MissedFace(
-    val code: FrontCode,
-    val face: FrontFace,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MissedFace> = obj(
-            listOf(
-            Field("code", { FrontCode.ADAPTER }, optional = false, nullable = false),
-            Field("face", { FrontFace.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> MissedFace(a[0] as FrontCode, a[1] as FrontFace) },
-            { v -> arrayOf(v.code, v.face) },
-        )
-    }
-}
-
-enum class ModeSwitchResult(val wire: String) {
-    DONE("done"),
-    UNSURE("unsure"),
-    REFUSED("refused"),
-    SENT("sent"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ModeSwitchResult> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ModeSwitched(
-    val result: ModeSwitchResult,
-    val mode: String?,
-    val modeText: String?,
-    val why: Refused? = null,
-    val said: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ModeSwitched> = obj(
-            listOf(
-            Field("result", { ModeSwitchResult.ADAPTER }, optional = false, nullable = false),
-            Field("mode", { opt(Str) }, optional = false, nullable = true),
-            Field("modeText", { opt(Str) }, optional = false, nullable = true),
-            Field("why", { opt(Refused.ADAPTER) }, optional = true, nullable = true),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ModeSwitched(a[0] as ModeSwitchResult, a[1] as String?, a[2] as String?, a[3] as Refused?, a[4] as String?) },
-            { v -> arrayOf(v.result, v.mode, v.modeText, v.why, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ModelSwitched(
-    val result: ModeSwitchResult,
-    val model: String?,
-    val why: Refused? = null,
-    val said: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ModelSwitched> = obj(
-            listOf(
-            Field("result", { ModeSwitchResult.ADAPTER }, optional = false, nullable = false),
-            Field("model", { opt(Str) }, optional = false, nullable = true),
-            Field("why", { opt(Refused.ADAPTER) }, optional = true, nullable = true),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ModelSwitched(a[0] as ModeSwitchResult, a[1] as String?, a[2] as Refused?, a[3] as String?) },
-            { v -> arrayOf(v.result, v.model, v.why, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorAsk(
-    val machine: String,
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorAsk> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> MonitorAsk(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.machine, v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorBoard(
-    val summary: String,
-    val groups: List<MonitorGroup>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorBoard> = obj(
-            listOf(
-            Field("summary", { Str }, optional = false, nullable = false),
-            Field("groups", { arr(MonitorGroup.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MonitorBoard(a[0] as String, a[1] as List<MonitorGroup>) },
-            { v -> arrayOf(v.summary, v.groups) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorBoardReq(
-    val sessions: List<MonitorAsk>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorBoardReq> = obj(
-            listOf(
-            Field("sessions", { arr(MonitorAsk.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MonitorBoardReq(a[0] as List<MonitorAsk>) },
-            { v -> arrayOf(v.sessions) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorGroup(
-    val machine: String,
-    val title: String,
-    val sids: List<String>,
-    val down: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorGroup> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("sids", { arr(Str) }, optional = false, nullable = false),
-            Field("down", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> MonitorGroup(a[0] as String, a[1] as String, a[2] as List<String>, a[3] as String?) },
-            { v -> arrayOf(v.machine, v.title, v.sids, v.down) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorHere(
-    val rows: List<MonitorHereRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorHere> = obj(
-            listOf(
-            Field("rows", { arr(MonitorHereRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> MonitorHere(a[0] as List<MonitorHereRow>) },
-            { v -> arrayOf(v.rows) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorHereReq(
-    val sids: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorHereReq> = obj(
-            listOf(
-            Field("sids", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> MonitorHereReq(a[0] as List<String>) },
-            { v -> arrayOf(v.sids) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class MonitorHereRow(
-    val sid: String,
-    val order: Int,
-    val live: Boolean,
-    val running: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<MonitorHereRow> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("order", { Int32 }, optional = false, nullable = false),
-            Field("live", { Bool }, optional = false, nullable = false),
-            Field("running", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> MonitorHereRow(a[0] as String, a[1] as Int, a[2] as Boolean, a[3] as Int) },
-            { v -> arrayOf(v.sid, v.order, v.live, v.running) },
         )
     }
 }
@@ -15851,8 +5435,7 @@ data class Needs(
     val headCode: String?,
     val tone: Tone,
     val rank: Long,
-    val waitedMs: Long?,
-    val sinceMs: Long? = null,
+    val sinceMs: Long?,
     val ask: NeedsAsk?,
     val manualText: String?,
     val askHead: String? = null,
@@ -15872,15 +5455,14 @@ data class Needs(
             Field("headCode", { opt(Str) }, optional = false, nullable = true),
             Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
             Field("rank", { U64 }, optional = false, nullable = false),
-            Field("waitedMs", { opt(U64) }, optional = false, nullable = true),
-            Field("sinceMs", { opt(U64) }, optional = true, nullable = true),
+            Field("sinceMs", { opt(U64) }, optional = false, nullable = true),
             Field("ask", { opt(NeedsAsk.ADAPTER) }, optional = false, nullable = true),
             Field("manualText", { opt(Str) }, optional = false, nullable = true),
             Field("askHead", { opt(Str) }, optional = true, nullable = true),
             Field("askPage", { opt(Str) }, optional = true, nullable = true),
             ),
-            { a -> Needs(a[0] as NeedsKind, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String, a[5] as String, a[6] as String?, a[7] as Tone, a[8] as Long, a[9] as Long?, a[10] as Long?, a[11] as NeedsAsk?, a[12] as String?, a[13] as String?, a[14] as String?) },
-            { v -> arrayOf(v.kind, v.tool, v.call, v.what, v.text, v.head, v.headCode, v.tone, v.rank, v.waitedMs, v.sinceMs, v.ask, v.manualText, v.askHead, v.askPage) },
+            { a -> Needs(a[0] as NeedsKind, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String, a[5] as String, a[6] as String?, a[7] as Tone, a[8] as Long, a[9] as Long?, a[10] as NeedsAsk?, a[11] as String?, a[12] as String?, a[13] as String?) },
+            { v -> arrayOf(v.kind, v.tool, v.call, v.what, v.text, v.head, v.headCode, v.tone, v.rank, v.sinceMs, v.ask, v.manualText, v.askHead, v.askPage) },
         )
     }
 }
@@ -15936,44 +5518,6 @@ data class NeedsAskRun(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class NeedsAt(
-    val origin: String,
-    val item: NeedsItem,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsAt> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("item", { NeedsItem.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> NeedsAt(a[0] as String, a[1] as NeedsItem) },
-            { v -> arrayOf(v.origin, v.item) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsCell(
-    val id: String,
-    val label: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsCell> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            ),
-            { a -> NeedsCell(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.id, v.label) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class NeedsChoice(
     val id: String,
     val text: String,
@@ -16022,164 +5566,6 @@ enum class NeedsChoiceRow(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class NeedsClock(
-    val text: String,
-    val head: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsClock> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("head", { Str }, optional = false, nullable = false),
-            ),
-            { a -> NeedsClock(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.text, v.head) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsColumn(
-    val items: List<NeedsAt>,
-    val total: Int,
-    val head: String,
-    val sure: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsColumn> = obj(
-            listOf(
-            Field("items", { arr(NeedsAt.ADAPTER) }, optional = false, nullable = false),
-            Field("total", { Int32 }, optional = false, nullable = false),
-            Field("head", { Str }, optional = false, nullable = false),
-            Field("sure", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> NeedsColumn(a[0] as List<NeedsAt>, a[1] as Int, a[2] as String, a[3] as Boolean) },
-            { v -> arrayOf(v.items, v.total, v.head, v.sure) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsDown(
-    val origin: String,
-    val said: String,
-    val detail: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsDown> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("detail", { Str }, optional = false, nullable = false),
-            ),
-            { a -> NeedsDown(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.origin, v.said, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsEnded(
-    val origin: String,
-    val sid: String,
-    val end: AskEnd,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsEnded> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("end", { AskEnd.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> NeedsEnded(a[0] as String, a[1] as String, a[2] as AskEnd) },
-            { v -> arrayOf(v.origin, v.sid, v.end) },
-        )
-    }
-}
-
-sealed interface NeedsItem {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    val rank: Long
-
-    @Suppress("UNCHECKED_CAST")
-    data class Session(
-        override val rank: Long,
-        val clock: NeedsClock? = null,
-        val session: NeedsRow,
-    ) : NeedsItem, Ordered {
-        override val kind: String get() = "session"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Plan(
-        override val rank: Long,
-        val workspace: String,
-        val slice: String,
-        val cell: NeedsCell? = null,
-    ) : NeedsItem, Ordered {
-        override val kind: String get() = "plan"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Manual(
-        override val rank: Long,
-        val manual: ManualItem,
-    ) : NeedsItem, Ordered {
-        override val kind: String get() = "manual"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsItem> =
-            tagged<NeedsItem>(
-                "kind",
-                listOf(
-                Variant("session", NeedsItem.Session::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("session") }, optional = false, nullable = false),
-                        Field("rank", { U64 }, optional = false, nullable = false),
-                        Field("clock", { opt(NeedsClock.ADAPTER) }, optional = true, nullable = true),
-                        Field("session", { NeedsRow.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> NeedsItem.Session(a[1] as Long, a[2] as NeedsClock?, a[3] as NeedsRow) },
-                        { v -> arrayOf("session", v.rank, v.clock, v.session) },
-                    )),
-                Variant("plan", NeedsItem.Plan::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("plan") }, optional = false, nullable = false),
-                        Field("rank", { U64 }, optional = false, nullable = false),
-                        Field("workspace", { Str }, optional = false, nullable = false),
-                        Field("slice", { Str }, optional = false, nullable = false),
-                        Field("cell", { opt(NeedsCell.ADAPTER) }, optional = true, nullable = true),
-                        ),
-                        { a -> NeedsItem.Plan(a[1] as Long, a[2] as String, a[3] as String, a[4] as NeedsCell?) },
-                        { v -> arrayOf("plan", v.rank, v.workspace, v.slice, v.cell) },
-                    )),
-                Variant("manual", NeedsItem.Manual::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("manual") }, optional = false, nullable = false),
-                        Field("rank", { U64 }, optional = false, nullable = false),
-                        Field("manual", { ManualItem.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> NeedsItem.Manual(a[1] as Long, a[2] as ManualItem) },
-                        { v -> arrayOf("manual", v.rank, v.manual) },
-                    )),
-                ),
-            )
-    }
-}
-
 enum class NeedsKind(val wire: String) {
     APPROVE("approve"),
     ANSWER("answer"),
@@ -16193,58 +5579,6 @@ enum class NeedsKind(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<NeedsKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsList(
-    val items: List<NeedsItem>,
-    val ended: List<AskEndRow>,
-    val manualUnreadable: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsList> = obj(
-            listOf(
-            Field("items", { arr(NeedsItem.ADAPTER) }, optional = false, nullable = false),
-            Field("ended", { arr(AskEndRow.ADAPTER) }, optional = false, nullable = false),
-            Field("manualUnreadable", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> NeedsList(a[0] as List<NeedsItem>, a[1] as List<AskEndRow>, a[2] as String?) },
-            { v -> arrayOf(v.items, v.ended, v.manualUnreadable) },
-        )
-    }
-}
-
-data object NeedsMergeReq {
-    val ADAPTER: JsonAdapter<NeedsMergeReq> = obj(emptyList(), { NeedsMergeReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsMerged(
-    val asks: NeedsColumn,
-    val manual: NeedsColumn,
-    val unreadable: List<NeedsUnreadable>,
-    val down: List<NeedsDown>,
-    val ended: List<NeedsEnded>,
-    val windowTitle: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsMerged> = obj(
-            listOf(
-            Field("asks", { NeedsColumn.ADAPTER }, optional = false, nullable = false),
-            Field("manual", { NeedsColumn.ADAPTER }, optional = false, nullable = false),
-            Field("unreadable", { arr(NeedsUnreadable.ADAPTER) }, optional = false, nullable = false),
-            Field("down", { arr(NeedsDown.ADAPTER) }, optional = false, nullable = false),
-            Field("ended", { arr(NeedsEnded.ADAPTER) }, optional = false, nullable = false),
-            Field("windowTitle", { Str }, optional = false, nullable = false),
-            ),
-            { a -> NeedsMerged(a[0] as NeedsColumn, a[1] as NeedsColumn, a[2] as List<NeedsUnreadable>, a[3] as List<NeedsDown>, a[4] as List<NeedsEnded>, a[5] as String) },
-            { v -> arrayOf(v.asks, v.manual, v.unreadable, v.down, v.ended, v.windowTitle) },
-        )
     }
 }
 
@@ -16307,416 +5641,8 @@ data class NeedsQuestionOption(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class NeedsRow(
-    val sid: String,
-    val label: String,
-    val needs: Needs,
-    val hidden: Hidden?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsRow> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("needs", { Needs.ADAPTER }, optional = false, nullable = false),
-            Field("hidden", { opt(Hidden.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> NeedsRow(a[0] as String, a[1] as String, a[2] as Needs, a[3] as Hidden?) },
-            { v -> arrayOf(v.sid, v.label, v.needs, v.hidden) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NeedsUnreadable(
-    val origin: String,
-    val said: String,
-    val line: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NeedsUnreadable> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("line", { Str }, optional = false, nullable = false),
-            ),
-            { a -> NeedsUnreadable(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.origin, v.said, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NewOpen(
-    val agent: String,
-    val cwd: String,
-    val tmuxName: String? = null,
-    val command: String? = null,
-    val fork: ForkFrom? = null,
-    val prompt: String? = null,
-    val model: String? = null,
-    val effort: String? = null,
-    val permissionMode: String? = null,
-    val rotation: RotationPick? = null,
-    val alias: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NewOpen> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("tmuxName", { opt(Str) }, optional = true, nullable = true),
-            Field("command", { opt(Str) }, optional = true, nullable = true),
-            Field("fork", { opt(ForkFrom.ADAPTER) }, optional = true, nullable = true),
-            Field("prompt", { opt(Str) }, optional = true, nullable = true),
-            Field("model", { opt(Str) }, optional = true, nullable = true),
-            Field("effort", { opt(Str) }, optional = true, nullable = true),
-            Field("permissionMode", { opt(Str) }, optional = true, nullable = true),
-            Field("rotation", { opt(RotationPick.ADAPTER) }, optional = true, nullable = true),
-            Field("alias", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> NewOpen(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as ForkFrom?, a[5] as String?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as RotationPick?, a[10] as String?) },
-            { v -> arrayOf(v.agent, v.cwd, v.tmuxName, v.command, v.fork, v.prompt, v.model, v.effort, v.permissionMode, v.rotation, v.alias) },
-        )
-    }
-}
-
 data object NoArgs {
     val ADAPTER: JsonAdapter<NoArgs> = obj(emptyList(), { NoArgs }, { emptyArray() })
-}
-
-data object NoReq {
-    val ADAPTER: JsonAdapter<NoReq> = obj(emptyList(), { NoReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class NoticeRun(
-    val id: String,
-    val members: List<String>,
-    val hidden: List<String>,
-    val head: String?,
-    val failed: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<NoticeRun> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("members", { arr(Str) }, optional = false, nullable = false),
-            Field("hidden", { arr(Str) }, optional = false, nullable = false),
-            Field("head", { opt(Str) }, optional = false, nullable = true),
-            Field("failed", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> NoticeRun(a[0] as String, a[1] as List<String>, a[2] as List<String>, a[3] as String?, a[4] as Boolean) },
-            { v -> arrayOf(v.id, v.members, v.hidden, v.head, v.failed) },
-        )
-    }
-}
-
-enum class OnExists(val wire: String) {
-    ASK("ask"),
-    OVERWRITE("overwrite"),
-    SKIP("skip"),
-    KEEP_BOTH("keep_both"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<OnExists> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class OnPath(
-    val verdict: OnPathVerdict,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<OnPath> = obj(
-            listOf(
-            Field("verdict", { OnPathVerdict.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> OnPath(a[0] as OnPathVerdict, a[1] as String) },
-            { v -> arrayOf(v.verdict, v.said) },
-        )
-    }
-}
-
-enum class OnPathVerdict(val wire: String) {
-    OURS("ours"),
-    OTHER("other"),
-    ABSENT("absent"),
-    UNKNOWN("unknown"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<OnPathVerdict> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class OpenDirReq(
-    val cwd: String,
-    val forkOf: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenDirReq> = obj(
-            listOf(
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("forkOf", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> OpenDirReq(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.cwd, v.forkOf) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class OpenFacts(
-    val recent: List<RecentDir>,
-    val hosts: List<Launch>,
-    val run: Launch,
-    val agents: List<AgentFacts>,
-    val fork: ForkFacts?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenFacts> = obj(
-            listOf(
-            Field("recent", { arr(RecentDir.ADAPTER) }, optional = false, nullable = false),
-            Field("hosts", { arr(Launch.ADAPTER) }, optional = false, nullable = false),
-            Field("run", { Launch.ADAPTER }, optional = false, nullable = false),
-            Field("agents", { arr(AgentFacts.ADAPTER) }, optional = false, nullable = false),
-            Field("fork", { opt(ForkFacts.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> OpenFacts(a[0] as List<RecentDir>, a[1] as List<Launch>, a[2] as Launch, a[3] as List<AgentFacts>, a[4] as ForkFacts?) },
-            { v -> arrayOf(v.recent, v.hosts, v.run, v.agents, v.fork) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class OpenFactsReq(
-    val forkOf: String? = null,
-    val at: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenFactsReq> = obj(
-            listOf(
-            Field("forkOf", { opt(Str) }, optional = true, nullable = true),
-            Field("at", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> OpenFactsReq(a[0] as String?, a[1] as String?) },
-            { v -> arrayOf(v.forkOf, v.at) },
-        )
-    }
-}
-
-enum class OpenField(val wire: String) {
-    AGENT("agent"),
-    COMMAND("command"),
-    CWD("cwd"),
-    ACCOUNT("account"),
-    PLACE("place"),
-    TMUX_NAME("tmuxName"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenField> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class OpenRefusal(
-    val field: OpenField?,
-    val unavailable: AccountUnavailable?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenRefusal> = obj(
-            listOf(
-            Field("field", { opt(OpenField.ADAPTER) }, optional = false, nullable = true),
-            Field("unavailable", { opt(AccountUnavailable.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> OpenRefusal(a[0] as OpenField?, a[1] as AccountUnavailable?) },
-            { v -> arrayOf(v.field, v.unavailable) },
-        )
-    }
-}
-
-sealed interface OpenWhat {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class New(
-        val agent: String,
-        val cwd: String,
-        val tmuxName: String? = null,
-        val command: String? = null,
-        val fork: ForkFrom? = null,
-        val prompt: String? = null,
-        val model: String? = null,
-        val effort: String? = null,
-        val permissionMode: String? = null,
-        val rotation: RotationPick? = null,
-        val alias: String? = null,
-    ) : OpenWhat, Ordered {
-        override val kind: String get() = "new"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Resume(
-        val sid: String,
-    ) : OpenWhat, Ordered {
-        override val kind: String get() = "resume"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Look(
-        val sid: String? = null,
-        val session: String? = null,
-    ) : OpenWhat, Ordered {
-        override val kind: String get() = "look"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Shell(
-        val session: String? = null,
-        val cwd: String? = null,
-    ) : OpenWhat, Ordered {
-        override val kind: String get() = "shell"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenWhat> =
-            tagged<OpenWhat>(
-                "kind",
-                listOf(
-                Variant("new", OpenWhat.New::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("new") }, optional = false, nullable = false),
-                        Field("agent", { Str }, optional = false, nullable = false),
-                        Field("cwd", { Str }, optional = false, nullable = false),
-                        Field("tmuxName", { opt(Str) }, optional = true, nullable = true),
-                        Field("command", { opt(Str) }, optional = true, nullable = true),
-                        Field("fork", { opt(ForkFrom.ADAPTER) }, optional = true, nullable = true),
-                        Field("prompt", { opt(Str) }, optional = true, nullable = true),
-                        Field("model", { opt(Str) }, optional = true, nullable = true),
-                        Field("effort", { opt(Str) }, optional = true, nullable = true),
-                        Field("permissionMode", { opt(Str) }, optional = true, nullable = true),
-                        Field("rotation", { opt(RotationPick.ADAPTER) }, optional = true, nullable = true),
-                        Field("alias", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> OpenWhat.New(a[1] as String, a[2] as String, a[3] as String?, a[4] as String?, a[5] as ForkFrom?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as String?, a[10] as RotationPick?, a[11] as String?) },
-                        { v -> arrayOf("new", v.agent, v.cwd, v.tmuxName, v.command, v.fork, v.prompt, v.model, v.effort, v.permissionMode, v.rotation, v.alias) },
-                    )),
-                Variant("resume", OpenWhat.Resume::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("resume") }, optional = false, nullable = false),
-                        Field("sid", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> OpenWhat.Resume(a[1] as String) },
-                        { v -> arrayOf("resume", v.sid) },
-                    )),
-                Variant("look", OpenWhat.Look::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("look") }, optional = false, nullable = false),
-                        Field("sid", { opt(Str) }, optional = true, nullable = true),
-                        Field("session", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> OpenWhat.Look(a[1] as String?, a[2] as String?) },
-                        { v -> arrayOf("look", v.sid, v.session) },
-                    )),
-                Variant("shell", OpenWhat.Shell::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("shell") }, optional = false, nullable = false),
-                        Field("session", { opt(Str) }, optional = true, nullable = true),
-                        Field("cwd", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> OpenWhat.Shell(a[1] as String?, a[2] as String?) },
-                        { v -> arrayOf("shell", v.session, v.cwd) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class OpenWindow(
-    val machine: String,
-    val sid: String,
-    val line: String,
-    val cwd: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<OpenWindow> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("cwd", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> OpenWindow(a[0] as String, a[1] as String, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.machine, v.sid, v.line, v.cwd) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Opened(
-    val landed: Landed,
-    val session: String?,
-    val at: String? = null,
-    val line: String?,
-    val sid: String?,
-    val agent: String?,
-    val cwd: String?,
-    val account: LaunchedAccount?,
-    val note: String?,
-    val prompt: Sent?,
-    val arrival: ArriveAsk?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Opened> = obj(
-            listOf(
-            Field("landed", { Landed.ADAPTER }, optional = false, nullable = false),
-            Field("session", { opt(Str) }, optional = false, nullable = true),
-            Field("at", { opt(Str) }, optional = true, nullable = true),
-            Field("line", { opt(Str) }, optional = false, nullable = true),
-            Field("sid", { opt(Str) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = false, nullable = true),
-            Field("cwd", { opt(Str) }, optional = false, nullable = true),
-            Field("account", { opt(LaunchedAccount.ADAPTER) }, optional = false, nullable = true),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            Field("prompt", { opt(Sent.ADAPTER) }, optional = false, nullable = true),
-            Field("arrival", { opt(ArriveAsk.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> Opened(a[0] as Landed, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as LaunchedAccount?, a[8] as String?, a[9] as Sent?, a[10] as ArriveAsk?) },
-            { v -> arrayOf(v.landed, v.session, v.at, v.line, v.sid, v.agent, v.cwd, v.account, v.note, v.prompt, v.arrival) },
-        )
-    }
 }
 
 @Suppress("UNCHECKED_CAST")
@@ -16806,118 +5732,649 @@ sealed interface OsOpen {
     }
 }
 
-enum class OwnClass(val wire: String) {
-    TRUTH("truth"),
-    CACHE("cache"),
+@Suppress("UNCHECKED_CAST")
+data class OutboxDown(
+    val heldSaid: String,
+    val withdrawHeld: String,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxDown> = obj(
+            listOf(
+            Field("heldSaid", { Str }, optional = false, nullable = false),
+            Field("withdrawHeld", { Str }, optional = false, nullable = false),
+            ),
+            { a -> OutboxDown(a[0] as String, a[1] as String) },
+            { v -> arrayOf(v.heldSaid, v.withdrawHeld) },
+        )
+    }
+}
+
+enum class OutboxDue(val wire: String) {
+    RESEND("resend"),
+    ASK_WITHDRAW("askWithdraw"),
+    LEAVE("leave"),
     ;
 
     companion object {
-        val ADAPTER: JsonAdapter<OwnClass> = enumOf(entries) { it.wire }
+        val ADAPTER: JsonAdapter<OutboxDue> = enumOf(entries) { it.wire }
     }
 }
 
 @Suppress("UNCHECKED_CAST")
-data class OwnItem(
-    val id: String,
-    val what: String,
-    val path: String,
-    val label: String,
-    val abs: String,
-    val dir: Boolean,
-    val `class`: OwnClass,
-    val exists: Boolean,
-    val absentSaid: String?,
-    val sizeText: String?,
+data class OutboxDueAsk(
+    val items: List<OutboxItem>,
+    val now: Long,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<OwnItem> = obj(
+        val ADAPTER: JsonAdapter<OutboxDueAsk> = obj(
             listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("what", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("abs", { Str }, optional = false, nullable = false),
-            Field("dir", { Bool }, optional = false, nullable = false),
-            Field("class", { OwnClass.ADAPTER }, optional = false, nullable = false),
-            Field("exists", { Bool }, optional = false, nullable = false),
-            Field("absent_said", { opt(Str) }, optional = false, nullable = true),
-            Field("size_text", { opt(Str) }, optional = false, nullable = true),
+            Field("items", { arr(OutboxItem.ADAPTER) }, optional = false, nullable = false),
+            Field("now", { Lng }, optional = false, nullable = false),
             ),
-            { a -> OwnItem(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as String, a[5] as Boolean, a[6] as OwnClass, a[7] as Boolean, a[8] as String?, a[9] as String?) },
-            { v -> arrayOf(v.id, v.what, v.path, v.label, v.abs, v.dir, v.`class`, v.exists, v.absentSaid, v.sizeText) },
+            { a -> OutboxDueAsk(a[0] as List<OutboxItem>, a[1] as Long) },
+            { v -> arrayOf(v.items, v.now) },
         )
     }
 }
 
-enum class PasteKind(val wire: String) {
-    CODE("code"),
-    REDIRECT_URL("redirectUrl"),
-    SHOW_CODE("showCode"),
-    NO_PASTE("noPaste"),
+@Suppress("UNCHECKED_CAST")
+data class OutboxDues(
+    val due: List<OutboxDue>,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxDues> = obj(
+            listOf(
+            Field("due", { arr(OutboxDue.ADAPTER) }, optional = false, nullable = false),
+            ),
+            { a -> OutboxDues(a[0] as List<OutboxDue>) },
+            { v -> arrayOf(v.due) },
+        )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class OutboxEdits(
+    val held: List<String>,
+    val unclear: List<String>,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxEdits> = obj(
+            listOf(
+            Field("held", { arr(Str) }, optional = false, nullable = false),
+            Field("unclear", { arr(Str) }, optional = false, nullable = false),
+            ),
+            { a -> OutboxEdits(a[0] as List<String>, a[1] as List<String>) },
+            { v -> arrayOf(v.held, v.unclear) },
+        )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class OutboxEditsAsk(
+    val items: List<OutboxItem>,
+    val to: List<String>,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxEditsAsk> = obj(
+            listOf(
+            Field("items", { arr(OutboxItem.ADAPTER) }, optional = false, nullable = false),
+            Field("to", { arr(Str) }, optional = false, nullable = false),
+            ),
+            { a -> OutboxEditsAsk(a[0] as List<OutboxItem>, a[1] as List<String>) },
+            { v -> arrayOf(v.items, v.to) },
+        )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class OutboxItem(
+    val id: String,
+    val sid: String,
+    val text: String,
+    val rewind: Rewind?,
+    val bornMs: Long?,
+    val refused: String?,
+    val withdrawing: Boolean,
+    val unclear: Boolean,
+    val handed: Boolean,
+    val opening: Boolean,
+    val flying: Boolean,
+    val asking: Boolean,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxItem> = obj(
+            listOf(
+            Field("id", { Str }, optional = false, nullable = false),
+            Field("sid", { Str }, optional = false, nullable = false),
+            Field("text", { Str }, optional = false, nullable = false),
+            Field("rewind", { opt(Rewind.ADAPTER) }, optional = false, nullable = true),
+            Field("bornMs", { opt(Lng) }, optional = false, nullable = true),
+            Field("refused", { opt(Str) }, optional = false, nullable = true),
+            Field("withdrawing", { Bool }, optional = false, nullable = false),
+            Field("unclear", { Bool }, optional = false, nullable = false),
+            Field("handed", { Bool }, optional = false, nullable = false),
+            Field("opening", { Bool }, optional = false, nullable = false),
+            Field("flying", { Bool }, optional = false, nullable = false),
+            Field("asking", { Bool }, optional = false, nullable = false),
+            ),
+            { a -> OutboxItem(a[0] as String, a[1] as String, a[2] as String, a[3] as Rewind?, a[4] as Long?, a[5] as String?, a[6] as Boolean, a[7] as Boolean, a[8] as Boolean, a[9] as Boolean, a[10] as Boolean, a[11] as Boolean) },
+            { v -> arrayOf(v.id, v.sid, v.text, v.rewind, v.bornMs, v.refused, v.withdrawing, v.unclear, v.handed, v.opening, v.flying, v.asking) },
+        )
+    }
+}
+
+sealed interface OutboxPutReply {
+    /** 判别格（`kind`）那个词。 */
+    val kind: String
+
+    val said: String
+
+    @Suppress("UNCHECKED_CAST")
+    data class Receipt(
+        override val said: String,
+    ) : OutboxPutReply, Ordered {
+        override val kind: String get() = "receipt"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Code(
+        val code: String,
+        override val said: String,
+    ) : OutboxPutReply, Ordered {
+        override val kind: String get() = "code"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class NoAnswer(
+        override val said: String,
+    ) : OutboxPutReply, Ordered {
+        override val kind: String get() = "noAnswer"
+        override var wireOrder: IntArray? = null
+    }
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxPutReply> =
+            tagged<OutboxPutReply>(
+                "kind",
+                listOf(
+                Variant("receipt", OutboxPutReply.Receipt::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("receipt") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxPutReply.Receipt(a[1] as String) },
+                        { v -> arrayOf("receipt", v.said) },
+                    )),
+                Variant("code", OutboxPutReply.Code::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("code") }, optional = false, nullable = false),
+                        Field("code", { Str }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxPutReply.Code(a[1] as String, a[2] as String) },
+                        { v -> arrayOf("code", v.code, v.said) },
+                    )),
+                Variant("noAnswer", OutboxPutReply.NoAnswer::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("noAnswer") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxPutReply.NoAnswer(a[1] as String) },
+                        { v -> arrayOf("noAnswer", v.said) },
+                    )),
+                ),
+            )
+    }
+}
+
+sealed interface OutboxPutTry {
+    /** 判别格（`kind`）那个词。 */
+    val kind: String
+
+    @Suppress("UNCHECKED_CAST")
+    data class Receipt(
+        val said: String,
+    ) : OutboxPutTry, Ordered {
+        override val kind: String get() = "receipt"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Refused(
+        val said: String,
+    ) : OutboxPutTry, Ordered {
+        override val kind: String get() = "refused"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class NoReceipt(
+        val said: String,
+    ) : OutboxPutTry, Ordered {
+        override val kind: String get() = "noReceipt"
+        override var wireOrder: IntArray? = null
+    }
+    data object Cut : OutboxPutTry {
+        override val kind: String get() = "cut"
+    }
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxPutTry> =
+            tagged<OutboxPutTry>(
+                "kind",
+                listOf(
+                Variant("receipt", OutboxPutTry.Receipt::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("receipt") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxPutTry.Receipt(a[1] as String) },
+                        { v -> arrayOf("receipt", v.said) },
+                    )),
+                Variant("refused", OutboxPutTry.Refused::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("refused") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxPutTry.Refused(a[1] as String) },
+                        { v -> arrayOf("refused", v.said) },
+                    )),
+                Variant("noReceipt", OutboxPutTry.NoReceipt::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("noReceipt") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxPutTry.NoReceipt(a[1] as String) },
+                        { v -> arrayOf("noReceipt", v.said) },
+                    )),
+                Variant("cut", OutboxPutTry.Cut::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("cut") }, optional = false, nullable = false),
+                        ),
+                        { OutboxPutTry.Cut },
+                        { arrayOf("cut") },
+                    )),
+                ),
+            )
+    }
+}
+
+sealed interface OutboxRead {
+    /** 判别格（`kind`）那个词。 */
+    val kind: String
+
+    @Suppress("UNCHECKED_CAST")
+    data class List(
+        val list: QueueList,
+    ) : OutboxRead, Ordered {
+        override val kind: String get() = "list"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Failed(
+        val said: String,
+    ) : OutboxRead, Ordered {
+        override val kind: String get() = "failed"
+        override var wireOrder: IntArray? = null
+    }
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxRead> =
+            tagged<OutboxRead>(
+                "kind",
+                listOf(
+                Variant("list", OutboxRead.List::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("list") }, optional = false, nullable = false),
+                        Field("list", { QueueList.ADAPTER }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxRead.List(a[1] as QueueList) },
+                        { v -> arrayOf("list", v.list) },
+                    )),
+                Variant("failed", OutboxRead.Failed::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("failed") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxRead.Failed(a[1] as String) },
+                        { v -> arrayOf("failed", v.said) },
+                    )),
+                ),
+            )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class OutboxRows(
+    val rows: List<OutboxRow>,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxRows> = obj(
+            listOf(
+            Field("rows", { arr(OutboxRow.ADAPTER) }, optional = false, nullable = false),
+            ),
+            { a -> OutboxRows(a[0] as List<OutboxRow>) },
+            { v -> arrayOf(v.rows) },
+        )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class OutboxRowsAsk(
+    val items: List<OutboxItem>,
+    val down: OutboxDown?,
+    val now: Long,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxRowsAsk> = obj(
+            listOf(
+            Field("items", { arr(OutboxItem.ADAPTER) }, optional = false, nullable = false),
+            Field("down", { opt(OutboxDown.ADAPTER) }, optional = false, nullable = true),
+            Field("now", { Lng }, optional = false, nullable = false),
+            ),
+            { a -> OutboxRowsAsk(a[0] as List<OutboxItem>, a[1] as OutboxDown?, a[2] as Long) },
+            { v -> arrayOf(v.items, v.down, v.now) },
+        )
+    }
+}
+
+sealed interface OutboxSettle {
+    /** 判别格（`kind`）那个词。 */
+    val kind: String
+
+    @Suppress("UNCHECKED_CAST")
+    data class Land(
+        val said: String,
+    ) : OutboxSettle, Ordered {
+        override val kind: String get() = "land"
+        override var wireOrder: IntArray? = null
+    }
+    data object Sent : OutboxSettle {
+        override val kind: String get() = "sent"
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Refuse(
+        val said: String,
+    ) : OutboxSettle, Ordered {
+        override val kind: String get() = "refuse"
+        override var wireOrder: IntArray? = null
+    }
+    data object Unclear : OutboxSettle {
+        override val kind: String get() = "unclear"
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Keep(
+        val said: String,
+    ) : OutboxSettle, Ordered {
+        override val kind: String get() = "keep"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Gone(
+        val receipt: Boolean,
+        val announce: Boolean,
+    ) : OutboxSettle, Ordered {
+        override val kind: String get() = "gone"
+        override var wireOrder: IntArray? = null
+    }
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxSettle> =
+            tagged<OutboxSettle>(
+                "kind",
+                listOf(
+                Variant("land", OutboxSettle.Land::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("land") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxSettle.Land(a[1] as String) },
+                        { v -> arrayOf("land", v.said) },
+                    )),
+                Variant("sent", OutboxSettle.Sent::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("sent") }, optional = false, nullable = false),
+                        ),
+                        { OutboxSettle.Sent },
+                        { arrayOf("sent") },
+                    )),
+                Variant("refuse", OutboxSettle.Refuse::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("refuse") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxSettle.Refuse(a[1] as String) },
+                        { v -> arrayOf("refuse", v.said) },
+                    )),
+                Variant("unclear", OutboxSettle.Unclear::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("unclear") }, optional = false, nullable = false),
+                        ),
+                        { OutboxSettle.Unclear },
+                        { arrayOf("unclear") },
+                    )),
+                Variant("keep", OutboxSettle.Keep::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("keep") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxSettle.Keep(a[1] as String) },
+                        { v -> arrayOf("keep", v.said) },
+                    )),
+                Variant("gone", OutboxSettle.Gone::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("gone") }, optional = false, nullable = false),
+                        Field("receipt", { Bool }, optional = false, nullable = false),
+                        Field("announce", { Bool }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxSettle.Gone(a[1] as Boolean, a[2] as Boolean) },
+                        { v -> arrayOf("gone", v.receipt, v.announce) },
+                    )),
+                ),
+            )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+data class OutboxSettleAsk(
+    val at: OutboxWhere,
+    val tried: OutboxPutTry,
+    val read: OutboxRead?,
+    val id: String,
+) : Ordered {
+    override var wireOrder: IntArray? = null
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxSettleAsk> = obj(
+            listOf(
+            Field("at", { OutboxWhere.ADAPTER }, optional = false, nullable = false),
+            Field("tried", { OutboxPutTry.ADAPTER }, optional = false, nullable = false),
+            Field("read", { opt(OutboxRead.ADAPTER) }, optional = false, nullable = true),
+            Field("id", { Str }, optional = false, nullable = false),
+            ),
+            { a -> OutboxSettleAsk(a[0] as OutboxWhere, a[1] as OutboxPutTry, a[2] as OutboxRead?, a[3] as String) },
+            { v -> arrayOf(v.at, v.tried, v.read, v.id) },
+        )
+    }
+}
+
+enum class OutboxTone(val wire: String) {
+    PLAIN("plain"),
+    FAINT("faint"),
+    REFUSED("refused"),
     ;
 
     companion object {
-        val ADAPTER: JsonAdapter<PasteKind> = enumOf(entries) { it.wire }
+        val ADAPTER: JsonAdapter<OutboxTone> = enumOf(entries) { it.wire }
+    }
+}
+
+enum class OutboxWhere(val wire: String) {
+    HERE("here"),
+    WENT_IN("wentIn"),
+    RECALLED("recalled"),
+    DROPPED("dropped"),
+    ;
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxWhere> = enumOf(entries) { it.wire }
+    }
+}
+
+sealed interface OutboxWithdraw {
+    /** 判别格（`kind`）那个词。 */
+    val kind: String
+
+    data object Ignore : OutboxWithdraw {
+        override val kind: String get() = "ignore"
+    }
+    data object Back : OutboxWithdraw {
+        override val kind: String get() = "back"
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class LostUnclear(
+        val said: String,
+    ) : OutboxWithdraw, Ordered {
+        override val kind: String get() = "lostUnclear"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Ask(
+        val resumed: Boolean,
+    ) : OutboxWithdraw, Ordered {
+        override val kind: String get() = "ask"
+        override var wireOrder: IntArray? = null
+    }
+
+    companion object {
+        val ADAPTER: JsonAdapter<OutboxWithdraw> =
+            tagged<OutboxWithdraw>(
+                "kind",
+                listOf(
+                Variant("ignore", OutboxWithdraw.Ignore::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("ignore") }, optional = false, nullable = false),
+                        ),
+                        { OutboxWithdraw.Ignore },
+                        { arrayOf("ignore") },
+                    )),
+                Variant("back", OutboxWithdraw.Back::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("back") }, optional = false, nullable = false),
+                        ),
+                        { OutboxWithdraw.Back },
+                        { arrayOf("back") },
+                    )),
+                Variant("lostUnclear", OutboxWithdraw.LostUnclear::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("lostUnclear") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxWithdraw.LostUnclear(a[1] as String) },
+                        { v -> arrayOf("lostUnclear", v.said) },
+                    )),
+                Variant("ask", OutboxWithdraw.Ask::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("ask") }, optional = false, nullable = false),
+                        Field("resumed", { Bool }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxWithdraw.Ask(a[1] as Boolean) },
+                        { v -> arrayOf("ask", v.resumed) },
+                    )),
+                ),
+            )
     }
 }
 
 @Suppress("UNCHECKED_CAST")
-data class Patch(
-    val starred: Boolean? = null,
-    val customTitle: String? = null,
-    val hide: HideAsk? = null,
-    val autoAnswer: AutoAnswer? = null,
-    val pinned: Boolean? = null,
+data class OutboxWithdrawAsk(
+    val resumed: Boolean,
+    val answer: QueueCancelled?,
+    val said: String,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<Patch> = obj(
+        val ADAPTER: JsonAdapter<OutboxWithdrawAsk> = obj(
             listOf(
-            Field("starred", { opt(Bool) }, optional = true, nullable = true),
-            Field("customTitle", { opt(Str) }, optional = true, nullable = true),
-            Field("hide", { opt(HideAsk.ADAPTER) }, optional = true, nullable = true),
-            Field("autoAnswer", { opt(AutoAnswer.ADAPTER) }, optional = true, nullable = true),
-            Field("pinned", { opt(Bool) }, optional = true, nullable = true),
+            Field("resumed", { Bool }, optional = false, nullable = false),
+            Field("answer", { opt(QueueCancelled.ADAPTER) }, optional = false, nullable = true),
+            Field("said", { Str }, optional = false, nullable = false),
             ),
-            { a -> Patch(a[0] as Boolean?, a[1] as String?, a[2] as HideAsk?, a[3] as AutoAnswer?, a[4] as Boolean?) },
-            { v -> arrayOf(v.starred, v.customTitle, v.hide, v.autoAnswer, v.pinned) },
+            { a -> OutboxWithdrawAsk(a[0] as Boolean, a[1] as QueueCancelled?, a[2] as String) },
+            { v -> arrayOf(v.resumed, v.answer, v.said) },
         )
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PendingCall(
-    val id: String,
-    val name: String,
-    val what: String?,
-    val at: String?,
-    val atMs: Long?,
-    val state: StepWait,
-    val why: UnclearWhy?,
-    val text: String?,
-    val whyText: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+sealed interface OutboxWithdrawEnd {
+    /** 判别格（`kind`）那个词。 */
+    val kind: String
+
+    data object Back : OutboxWithdrawEnd {
+        override val kind: String get() = "back"
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class In(
+        val said: String,
+    ) : OutboxWithdrawEnd, Ordered {
+        override val kind: String get() = "in"
+        override var wireOrder: IntArray? = null
+    }
+    @Suppress("UNCHECKED_CAST")
+    data class Lost(
+        val said: String,
+        val keep: Boolean,
+    ) : OutboxWithdrawEnd, Ordered {
+        override val kind: String get() = "lost"
+        override var wireOrder: IntArray? = null
+    }
 
     companion object {
-        val ADAPTER: JsonAdapter<PendingCall> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("what", { opt(Str) }, optional = false, nullable = true),
-            Field("at", { opt(Str) }, optional = false, nullable = true),
-            Field("atMs", { opt(Lng) }, optional = false, nullable = true),
-            Field("state", { StepWait.ADAPTER }, optional = false, nullable = false),
-            Field("why", { opt(UnclearWhy.ADAPTER) }, optional = false, nullable = true),
-            Field("text", { opt(Str) }, optional = false, nullable = true),
-            Field("whyText", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PendingCall(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Long?, a[5] as StepWait, a[6] as UnclearWhy?, a[7] as String?, a[8] as String?) },
-            { v -> arrayOf(v.id, v.name, v.what, v.at, v.atMs, v.state, v.why, v.text, v.whyText) },
-        )
+        val ADAPTER: JsonAdapter<OutboxWithdrawEnd> =
+            tagged<OutboxWithdrawEnd>(
+                "kind",
+                listOf(
+                Variant("back", OutboxWithdrawEnd.Back::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("back") }, optional = false, nullable = false),
+                        ),
+                        { OutboxWithdrawEnd.Back },
+                        { arrayOf("back") },
+                    )),
+                Variant("in", OutboxWithdrawEnd.In::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("in") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxWithdrawEnd.In(a[1] as String) },
+                        { v -> arrayOf("in", v.said) },
+                    )),
+                Variant("lost", OutboxWithdrawEnd.Lost::class.java, obj(
+                        listOf(
+                        Field("kind", { tag("lost") }, optional = false, nullable = false),
+                        Field("said", { Str }, optional = false, nullable = false),
+                        Field("keep", { Bool }, optional = false, nullable = false),
+                        ),
+                        { a -> OutboxWithdrawEnd.Lost(a[1] as String, a[2] as Boolean) },
+                        { v -> arrayOf("lost", v.said, v.keep) },
+                    )),
+                ),
+            )
     }
 }
 
@@ -16942,25 +6399,6 @@ data class PhoneMenu(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlaceAnswer(
-    val action: PlaceAnswerAction,
-    val why: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlaceAnswer> = obj(
-            listOf(
-            Field("action", { PlaceAnswerAction.ADAPTER }, optional = false, nullable = false),
-            Field("why", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlaceAnswer(a[0] as PlaceAnswerAction, a[1] as String) },
-            { v -> arrayOf(v.action, v.why) },
-        )
-    }
-}
-
 enum class PlaceAnswerAction(val wire: String) {
     PLACE("place"),
     KEEP("keep"),
@@ -16971,167 +6409,6 @@ enum class PlaceAnswerAction(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlaceReq(
-    val dest: String,
-    val machine: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlaceReq> = obj(
-            listOf(
-            Field("dest", { Str }, optional = false, nullable = false),
-            Field("machine", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlaceReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.dest, v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAckReply(
-    val key: String,
-    val needCount: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAckReply> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("needCount", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> PlanAckReply(a[0] as String, a[1] as Int) },
-            { v -> arrayOf(v.key, v.needCount) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAckReq(
-    val workspace: String,
-    val slice: String,
-    val key: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAckReq> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("slice", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanAckReq(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.workspace, v.slice, v.key) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAdopted(
-    val slice: String,
-    val path: String,
-    val switched: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAdopted> = obj(
-            listOf(
-            Field("slice", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("switched", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> PlanAdopted(a[0] as String, a[1] as String, a[2] as Boolean) },
-            { v -> arrayOf(v.slice, v.path, v.switched) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAsk(
-    val title: String,
-    val alias: String?,
-    val line: String,
-    val runs: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAsk> = obj(
-            listOf(
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("alias", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("runs", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanAsk(a[0] as String, a[1] as String?, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.title, v.alias, v.line, v.runs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAskReq(
-    val workspace: String,
-    val slice: String,
-    val id: String,
-    val alias: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAskReq> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("slice", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("alias", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PlanAskReq(a[0] as String, a[1] as String, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.workspace, v.slice, v.id, v.alias) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAudit(
-    val file: String,
-    val by: PlanAuditBy?,
-    val who: PlanWho?,
-    val startedAt: String?,
-    val tree: String?,
-    val due: Int,
-    val nodes: List<String>,
-    val status: PlanAuditStatus?,
-    val check: Int,
-    val said: PlanAuditSaid,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAudit> = obj(
-            listOf(
-            Field("file", { Str }, optional = false, nullable = false),
-            Field("by", { opt(PlanAuditBy.ADAPTER) }, optional = false, nullable = true),
-            Field("who", { opt(PlanWho.ADAPTER) }, optional = false, nullable = true),
-            Field("startedAt", { opt(Str) }, optional = false, nullable = true),
-            Field("tree", { opt(Str) }, optional = false, nullable = true),
-            Field("due", { Int32 }, optional = false, nullable = false),
-            Field("nodes", { arr(Str) }, optional = false, nullable = false),
-            Field("status", { opt(PlanAuditStatus.ADAPTER) }, optional = false, nullable = true),
-            Field("check", { Int32 }, optional = false, nullable = false),
-            Field("said", { PlanAuditSaid.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanAudit(a[0] as String, a[1] as PlanAuditBy?, a[2] as PlanWho?, a[3] as String?, a[4] as String?, a[5] as Int, a[6] as List<String>, a[7] as PlanAuditStatus?, a[8] as Int, a[9] as PlanAuditSaid) },
-            { v -> arrayOf(v.file, v.by, v.who, v.startedAt, v.tree, v.due, v.nodes, v.status, v.check, v.said) },
-        )
-    }
-}
-
 enum class PlanAuditBy(val wire: String) {
     PERSON("person"),
     AGENT("agent"),
@@ -17139,29 +6416,6 @@ enum class PlanAuditBy(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanAuditBy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanAuditSaid(
-    val what: String,
-    val by: String?,
-    val result: String,
-    val at: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanAuditSaid> = obj(
-            listOf(
-            Field("what", { Str }, optional = false, nullable = false),
-            Field("by", { opt(Str) }, optional = false, nullable = true),
-            Field("result", { Str }, optional = false, nullable = false),
-            Field("at", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanAuditSaid(a[0] as String, a[1] as String?, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.what, v.by, v.result, v.at) },
-        )
     }
 }
 
@@ -17176,177 +6430,6 @@ enum class PlanAuditStatus(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlanBlock(
-    val id: String,
-    val cells: List<String>,
-    val inside: PlanKids?,
-    val dir: String?,
-    val owner: PlanWho?,
-    val phase: String?,
-    val at: String?,
-    val listed: Boolean,
-    val handoff: String?,
-    val handoffError: String?,
-    val takeover: PlanTakeover,
-    val groups: PlanBlockGroups,
-    val said: PlanBlockSaid,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanBlock> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("cells", { arr(Str) }, optional = false, nullable = false),
-            Field("inside", { opt(PlanKids.ADAPTER) }, optional = false, nullable = true),
-            Field("dir", { opt(Str) }, optional = false, nullable = true),
-            Field("owner", { opt(PlanWho.ADAPTER) }, optional = false, nullable = true),
-            Field("phase", { opt(Str) }, optional = false, nullable = true),
-            Field("at", { opt(Str) }, optional = false, nullable = true),
-            Field("listed", { Bool }, optional = false, nullable = false),
-            Field("handoff", { opt(Str) }, optional = false, nullable = true),
-            Field("handoffError", { opt(Str) }, optional = false, nullable = true),
-            Field("takeover", { PlanTakeover.ADAPTER }, optional = false, nullable = false),
-            Field("groups", { PlanBlockGroups.ADAPTER }, optional = false, nullable = false),
-            Field("said", { PlanBlockSaid.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanBlock(a[0] as String, a[1] as List<String>, a[2] as PlanKids?, a[3] as String?, a[4] as PlanWho?, a[5] as String?, a[6] as String?, a[7] as Boolean, a[8] as String?, a[9] as String?, a[10] as PlanTakeover, a[11] as PlanBlockGroups, a[12] as PlanBlockSaid) },
-            { v -> arrayOf(v.id, v.cells, v.inside, v.dir, v.owner, v.phase, v.at, v.listed, v.handoff, v.handoffError, v.takeover, v.groups, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanBlockGroups(
-    val groups: List<PlanGroup>,
-    val text: String,
-    val unread: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanBlockGroups> = obj(
-            listOf(
-            Field("groups", { arr(PlanGroup.ADAPTER) }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("unread", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanBlockGroups(a[0] as List<PlanGroup>, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.groups, v.text, v.unread) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanBlockSaid(
-    val name: String,
-    val inside: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanBlockSaid> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("inside", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanBlockSaid(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.name, v.inside) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCell(
-    val id: String,
-    val title: String?,
-    val kind: String?,
-    val body: String?,
-    val parent: String?,
-    val children: List<String>,
-    val edges: PlanEdges,
-    val pointedBy: PlanEdges,
-    val files: List<PlanFile>,
-    val state: List<PlanState>,
-    val stateLine: String?,
-    val evidencedBy: List<String>,
-    val statusCode: PlanCellStatusCode?,
-    val undecided: Boolean,
-    val look: PlanLook,
-    val end: String?,
-    val quiet: String?,
-    val whyShort: PlanWhyShort?,
-    val sets: List<PlanSetsTo>,
-    val block: String?,
-    val rootOf: String?,
-    val owner: PlanWho?,
-    val signer: PlanWho?,
-    val covers: List<String>,
-    val coveredBy: List<String>,
-    val refs: PlanRefs,
-    val returned: PlanReturned?,
-    val said: PlanCellSaid,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCell> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("title", { opt(Str) }, optional = false, nullable = true),
-            Field("kind", { opt(Str) }, optional = false, nullable = true),
-            Field("body", { opt(Str) }, optional = false, nullable = true),
-            Field("parent", { opt(Str) }, optional = false, nullable = true),
-            Field("children", { arr(Str) }, optional = false, nullable = false),
-            Field("edges", { PlanEdges.ADAPTER }, optional = false, nullable = false),
-            Field("pointedBy", { PlanEdges.ADAPTER }, optional = false, nullable = false),
-            Field("files", { arr(PlanFile.ADAPTER) }, optional = false, nullable = false),
-            Field("state", { arr(PlanState.ADAPTER) }, optional = false, nullable = false),
-            Field("stateLine", { opt(Str) }, optional = false, nullable = true),
-            Field("evidencedBy", { arr(Str) }, optional = false, nullable = false),
-            Field("statusCode", { opt(PlanCellStatusCode.ADAPTER) }, optional = false, nullable = true),
-            Field("undecided", { Bool }, optional = false, nullable = false),
-            Field("look", { PlanLook.ADAPTER }, optional = false, nullable = false),
-            Field("end", { opt(Str) }, optional = false, nullable = true),
-            Field("quiet", { opt(Str) }, optional = false, nullable = true),
-            Field("whyShort", { opt(PlanWhyShort.ADAPTER) }, optional = false, nullable = true),
-            Field("sets", { arr(PlanSetsTo.ADAPTER) }, optional = false, nullable = false),
-            Field("block", { opt(Str) }, optional = false, nullable = true),
-            Field("rootOf", { opt(Str) }, optional = false, nullable = true),
-            Field("owner", { opt(PlanWho.ADAPTER) }, optional = false, nullable = true),
-            Field("signer", { opt(PlanWho.ADAPTER) }, optional = false, nullable = true),
-            Field("covers", { arr(Str) }, optional = false, nullable = false),
-            Field("coveredBy", { arr(Str) }, optional = false, nullable = false),
-            Field("refs", { PlanRefs.ADAPTER }, optional = false, nullable = false),
-            Field("returned", { opt(PlanReturned.ADAPTER) }, optional = false, nullable = true),
-            Field("said", { PlanCellSaid.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanCell(a[0] as String, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as List<String>, a[6] as PlanEdges, a[7] as PlanEdges, a[8] as List<PlanFile>, a[9] as List<PlanState>, a[10] as String?, a[11] as List<String>, a[12] as PlanCellStatusCode?, a[13] as Boolean, a[14] as PlanLook, a[15] as String?, a[16] as String?, a[17] as PlanWhyShort?, a[18] as List<PlanSetsTo>, a[19] as String?, a[20] as String?, a[21] as PlanWho?, a[22] as PlanWho?, a[23] as List<String>, a[24] as List<String>, a[25] as PlanRefs, a[26] as PlanReturned?, a[27] as PlanCellSaid) },
-            { v -> arrayOf(v.id, v.title, v.kind, v.body, v.parent, v.children, v.edges, v.pointedBy, v.files, v.state, v.stateLine, v.evidencedBy, v.statusCode, v.undecided, v.look, v.end, v.quiet, v.whyShort, v.sets, v.block, v.rootOf, v.owner, v.signer, v.covers, v.coveredBy, v.refs, v.returned, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCellSaid(
-    val trail: String?,
-    val blockRoot: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCellSaid> = obj(
-            listOf(
-            Field("trail", { opt(Str) }, optional = false, nullable = true),
-            Field("blockRoot", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanCellSaid(a[0] as String?, a[1] as String?) },
-            { v -> arrayOf(v.trail, v.blockRoot) },
-        )
-    }
-}
-
 enum class PlanCellStatusCode(val wire: String) {
     DONE("done"),
     OPEN("open"),
@@ -17354,113 +6437,6 @@ enum class PlanCellStatusCode(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanCellStatusCode> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCellView(
-    val view: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCellView> = obj(
-            listOf(
-            Field("view", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanCellView(a[0] as String) },
-            { v -> arrayOf(v.view) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCellViewReq(
-    val workspace: String,
-    val slice: String,
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCellViewReq> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("slice", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanCellViewReq(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.workspace, v.slice, v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCheck(
-    val unreadable: List<PlanReadError>,
-    val unparsed: List<String>,
-    val red: List<PlanRed>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCheck> = obj(
-            listOf(
-            Field("unreadable", { arr(PlanReadError.ADAPTER) }, optional = false, nullable = false),
-            Field("unparsed", { arr(Str) }, optional = false, nullable = false),
-            Field("red", { arr(PlanRed.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanCheck(a[0] as List<PlanReadError>, a[1] as List<String>, a[2] as List<PlanRed>) },
-            { v -> arrayOf(v.unreadable, v.unparsed, v.red) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCmdReply(
-    val rc: Int,
-    val said: String?,
-    val path: String?,
-    val adopted: PlanAdopted?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCmdReply> = obj(
-            listOf(
-            Field("rc", { Int32 }, optional = false, nullable = false),
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("adopted", { opt(PlanAdopted.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> PlanCmdReply(a[0] as Int, a[1] as String?, a[2] as String?, a[3] as PlanAdopted?) },
-            { v -> arrayOf(v.rc, v.said, v.path, v.adopted) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanCommandReq(
-    val workspace: String,
-    val cmd: PlanCommandReqCmd,
-    val slice: String? = null,
-    val path: String? = null,
-    val domain: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanCommandReq> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("cmd", { PlanCommandReqCmd.ADAPTER }, optional = false, nullable = false),
-            Field("slice", { opt(Str) }, optional = true, nullable = true),
-            Field("path", { opt(Str) }, optional = true, nullable = true),
-            Field("domain", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PlanCommandReq(a[0] as String, a[1] as PlanCommandReqCmd, a[2] as String?, a[3] as String?, a[4] as String?) },
-            { v -> arrayOf(v.workspace, v.cmd, v.slice, v.path, v.domain) },
-        )
     }
 }
 
@@ -17474,154 +6450,6 @@ enum class PlanCommandReqCmd(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanCommandReqCmd> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanDomain(
-    val name: String?,
-    val error: String?,
-    val kinds: List<PlanKind>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanDomain> = obj(
-            listOf(
-            Field("name", { opt(Str) }, optional = false, nullable = true),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            Field("kinds", { arr(PlanKind.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanDomain(a[0] as String?, a[1] as String?, a[2] as List<PlanKind>) },
-            { v -> arrayOf(v.name, v.error, v.kinds) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanEdgeWords(
-    val to: String?,
-    val with: String?,
-    val after: String?,
-    val replaces: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanEdgeWords> = obj(
-            listOf(
-            Field("to", { opt(Str) }, optional = false, nullable = true),
-            Field("with", { opt(Str) }, optional = false, nullable = true),
-            Field("after", { opt(Str) }, optional = false, nullable = true),
-            Field("replaces", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanEdgeWords(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.to, v.with, v.after, v.replaces) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanEdges(
-    val to: List<String>,
-    val with: List<String>,
-    val after: List<String>,
-    val replaces: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanEdges> = obj(
-            listOf(
-            Field("to", { arr(Str) }, optional = false, nullable = false),
-            Field("with", { arr(Str) }, optional = false, nullable = false),
-            Field("after", { arr(Str) }, optional = false, nullable = false),
-            Field("replaces", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> PlanEdges(a[0] as List<String>, a[1] as List<String>, a[2] as List<String>, a[3] as List<String>) },
-            { v -> arrayOf(v.to, v.with, v.after, v.replaces) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanFile(
-    val path: String,
-    val stateCode: PlanFileStateCode?,
-    val note: String?,
-    val checkText: String?,
-    val alsoBy: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanFile> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("stateCode", { opt(PlanFileStateCode.ADAPTER) }, optional = false, nullable = true),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            Field("checkText", { opt(Str) }, optional = false, nullable = true),
-            Field("alsoBy", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> PlanFile(a[0] as String, a[1] as PlanFileStateCode?, a[2] as String?, a[3] as String?, a[4] as List<String>) },
-            { v -> arrayOf(v.path, v.stateCode, v.note, v.checkText, v.alsoBy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanFileDup(
-    val id: String,
-    val label: String,
-    val title: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanFileDup> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("title", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanFileDup(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.id, v.label, v.title) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanFileOwner(
-    val name: String,
-    val id: String,
-    val label: String,
-    val title: String?,
-    val statusCode: PlanFileOwnerStatusCode?,
-    val status: String?,
-    val block: String?,
-    val fileState: PlanFileOwnerFileState?,
-    val fileNote: String?,
-    val dup: List<PlanFileDup>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanFileOwner> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("title", { opt(Str) }, optional = false, nullable = true),
-            Field("statusCode", { opt(PlanFileOwnerStatusCode.ADAPTER) }, optional = false, nullable = true),
-            Field("status", { opt(Str) }, optional = false, nullable = true),
-            Field("block", { opt(Str) }, optional = false, nullable = true),
-            Field("fileState", { opt(PlanFileOwnerFileState.ADAPTER) }, optional = false, nullable = true),
-            Field("fileNote", { opt(Str) }, optional = false, nullable = true),
-            Field("dup", { arr(PlanFileDup.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanFileOwner(a[0] as String, a[1] as String, a[2] as String, a[3] as String?, a[4] as PlanFileOwnerStatusCode?, a[5] as String?, a[6] as String?, a[7] as PlanFileOwnerFileState?, a[8] as String?, a[9] as List<PlanFileDup>) },
-            { v -> arrayOf(v.name, v.id, v.label, v.title, v.statusCode, v.status, v.block, v.fileState, v.fileNote, v.dup) },
-        )
     }
 }
 
@@ -17661,300 +6489,6 @@ enum class PlanFileStateCode(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlanFiles(
-    val workspace: String?,
-    val slice: String?,
-    val unreadable: String?,
-    val entries: List<PlanFileOwner>,
-    val unowned: List<String>?,
-    val unownedWhy: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanFiles> = obj(
-            listOf(
-            Field("workspace", { opt(Str) }, optional = false, nullable = true),
-            Field("slice", { opt(Str) }, optional = false, nullable = true),
-            Field("unreadable", { opt(Str) }, optional = false, nullable = true),
-            Field("entries", { arr(PlanFileOwner.ADAPTER) }, optional = false, nullable = false),
-            Field("unowned", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("unownedWhy", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanFiles(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as List<PlanFileOwner>, a[4] as List<String>?, a[5] as String?) },
-            { v -> arrayOf(v.workspace, v.slice, v.unreadable, v.entries, v.unowned, v.unownedWhy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanFilesReq(
-    val dir: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanFilesReq> = obj(
-            listOf(
-            Field("dir", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanFilesReq(a[0] as String) },
-            { v -> arrayOf(v.dir) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanGroup(
-    val id: String,
-    val title: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanGroup> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanGroup(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.id, v.title) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanKids(
-    val done: Int,
-    val of: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanKids> = obj(
-            listOf(
-            Field("done", { Int32 }, optional = false, nullable = false),
-            Field("of", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> PlanKids(a[0] as Int, a[1] as Int) },
-            { v -> arrayOf(v.done, v.of) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanKind(
-    val name: String?,
-    val edgeWords: PlanEdgeWords,
-    val values: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanKind> = obj(
-            listOf(
-            Field("name", { opt(Str) }, optional = false, nullable = true),
-            Field("edgeWords", { PlanEdgeWords.ADAPTER }, optional = false, nullable = false),
-            Field("values", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> PlanKind(a[0] as String?, a[1] as PlanEdgeWords, a[2] as List<String>) },
-            { v -> arrayOf(v.name, v.edgeWords, v.values) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanList(
-    val pb: PlanPb,
-    val workspaces: List<PlanListWorkspace>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanList> = obj(
-            listOf(
-            Field("pb", { PlanPb.ADAPTER }, optional = false, nullable = false),
-            Field("workspaces", { arr(PlanListWorkspace.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanList(a[0] as PlanPb, a[1] as List<PlanListWorkspace>) },
-            { v -> arrayOf(v.pb, v.workspaces) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanListReq(
-    val fresh: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanListReq> = obj(
-            listOf(
-            Field("fresh", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> PlanListReq(a[0] as Boolean?) },
-            { v -> arrayOf(v.fresh) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanListSlice(
-    val name: String,
-    val domain: String?,
-    val current: Boolean,
-    val progress: PlanProgress?,
-    val needCount: Int,
-    val error: String?,
-    val stale: PlanStale?,
-    val said: PlanSliceSaid,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanListSlice> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("domain", { opt(Str) }, optional = false, nullable = true),
-            Field("current", { Bool }, optional = false, nullable = false),
-            Field("progress", { opt(PlanProgress.ADAPTER) }, optional = false, nullable = true),
-            Field("needCount", { Int32 }, optional = false, nullable = false),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            Field("stale", { opt(PlanStale.ADAPTER) }, optional = false, nullable = true),
-            Field("said", { PlanSliceSaid.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanListSlice(a[0] as String, a[1] as String?, a[2] as Boolean, a[3] as PlanProgress?, a[4] as Int, a[5] as String?, a[6] as PlanStale?, a[7] as PlanSliceSaid) },
-            { v -> arrayOf(v.name, v.domain, v.current, v.progress, v.needCount, v.error, v.stale, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanListWorkspace(
-    val workspace: String,
-    val repo: String?,
-    val auto: Boolean,
-    val rev: String,
-    val stale: PlanStale?,
-    val needCount: Int,
-    val bySession: Map<String, PlanSessionBlock>,
-    val slices: List<PlanListSlice>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanListWorkspace> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("repo", { opt(Str) }, optional = false, nullable = true),
-            Field("auto", { Bool }, optional = false, nullable = false),
-            Field("rev", { Str }, optional = false, nullable = false),
-            Field("stale", { opt(PlanStale.ADAPTER) }, optional = false, nullable = true),
-            Field("needCount", { Int32 }, optional = false, nullable = false),
-            Field("bySession", { dict(PlanSessionBlock.ADAPTER) }, optional = false, nullable = false),
-            Field("slices", { arr(PlanListSlice.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanListWorkspace(a[0] as String, a[1] as String?, a[2] as Boolean, a[3] as String, a[4] as PlanStale?, a[5] as Int, a[6] as Map<String, PlanSessionBlock>, a[7] as List<PlanListSlice>) },
-            { v -> arrayOf(v.workspace, v.repo, v.auto, v.rev, v.stale, v.needCount, v.bySession, v.slices) },
-        )
-    }
-}
-
-enum class PlanLook(val wire: String) {
-    DONE("done"),
-    OPEN("open"),
-    UNDECIDED("undecided"),
-    NONE("none"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanLook> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanMsgRef(
-    val start: Int,
-    val end: Int,
-    val ids: List<String>,
-    val label: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanMsgRef> = obj(
-            listOf(
-            Field("start", { Int32 }, optional = false, nullable = false),
-            Field("end", { Int32 }, optional = false, nullable = false),
-            Field("ids", { arr(Str) }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanMsgRef(a[0] as Int, a[1] as Int, a[2] as List<String>, a[3] as String) },
-            { v -> arrayOf(v.start, v.end, v.ids, v.label) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanMsgRefs(
-    val workspace: String?,
-    val slice: String?,
-    val refs: List<List<PlanMsgRef>>,
-    val docs: List<Doc?>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanMsgRefs> = obj(
-            listOf(
-            Field("workspace", { opt(Str) }, optional = false, nullable = true),
-            Field("slice", { opt(Str) }, optional = false, nullable = true),
-            Field("refs", { arr(arr(PlanMsgRef.ADAPTER)) }, optional = false, nullable = false),
-            Field("docs", { arr(opt(Doc.ADAPTER)) }, optional = false, nullable = false),
-            ),
-            { a -> PlanMsgRefs(a[0] as String?, a[1] as String?, a[2] as List<List<PlanMsgRef>>, a[3] as List<Doc?>) },
-            { v -> arrayOf(v.workspace, v.slice, v.refs, v.docs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanNeed(
-    val key: String,
-    val kind: PlanNeedKind,
-    val block: String?,
-    val cell: String?,
-    val sid: String?,
-    val red: Int? = null,
-    val title: String,
-    val lines: List<String>,
-    val pos: String?,
-    val who: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanNeed> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("kind", { PlanNeedKind.ADAPTER }, optional = false, nullable = false),
-            Field("block", { opt(Str) }, optional = false, nullable = true),
-            Field("cell", { opt(Str) }, optional = false, nullable = true),
-            Field("sid", { opt(Str) }, optional = false, nullable = true),
-            Field("red", { opt(Int32) }, optional = true, nullable = true),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("lines", { arr(Str) }, optional = false, nullable = false),
-            Field("pos", { opt(Str) }, optional = false, nullable = true),
-            Field("who", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanNeed(a[0] as String, a[1] as PlanNeedKind, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as Int?, a[6] as String, a[7] as List<String>, a[8] as String?, a[9] as String?) },
-            { v -> arrayOf(v.key, v.kind, v.block, v.cell, v.sid, v.red, v.title, v.lines, v.pos, v.who) },
-        )
-    }
-}
-
 enum class PlanNeedKind(val wire: String) {
     TOP("top"),
     RED("red"),
@@ -17985,135 +6519,24 @@ data class PlanNeeds(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class PlanNewExisting(
+data class PlanOpenPayload(
+    val origin: String,
+    val workspace: String,
     val slice: String,
-    val domain: String?,
+    val id: String,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<PlanNewExisting> = obj(
+        val ADAPTER: JsonAdapter<PlanOpenPayload> = obj(
             listOf(
+            Field("origin", { Str }, optional = false, nullable = false),
+            Field("workspace", { Str }, optional = false, nullable = false),
             Field("slice", { Str }, optional = false, nullable = false),
-            Field("domain", { opt(Str) }, optional = false, nullable = true),
+            Field("id", { Str }, optional = false, nullable = false),
             ),
-            { a -> PlanNewExisting(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.slice, v.domain) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanNewForm(
-    val pb: PlanPb,
-    val workspace: String?,
-    val root: String,
-    val slice: String?,
-    val domains: List<PlanDomain>,
-    val existing: PlanNewExisting?,
-    val repoDir: String?,
-    val note: String?,
-    val line: String?,
-    val failed: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanNewForm> = obj(
-            listOf(
-            Field("pb", { PlanPb.ADAPTER }, optional = false, nullable = false),
-            Field("workspace", { opt(Str) }, optional = false, nullable = true),
-            Field("root", { Str }, optional = false, nullable = false),
-            Field("slice", { opt(Str) }, optional = false, nullable = true),
-            Field("domains", { arr(PlanDomain.ADAPTER) }, optional = false, nullable = false),
-            Field("existing", { opt(PlanNewExisting.ADAPTER) }, optional = false, nullable = true),
-            Field("repoDir", { opt(Str) }, optional = false, nullable = true),
-            Field("note", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { opt(Str) }, optional = false, nullable = true),
-            Field("failed", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanNewForm(a[0] as PlanPb, a[1] as String?, a[2] as String, a[3] as String?, a[4] as List<PlanDomain>, a[5] as PlanNewExisting?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as String?) },
-            { v -> arrayOf(v.pb, v.workspace, v.root, v.slice, v.domains, v.existing, v.repoDir, v.note, v.line, v.failed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanNewReq(
-    val dir: String,
-    val path: String,
-    val domain: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanNewReq> = obj(
-            listOf(
-            Field("dir", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("domain", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PlanNewReq(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.dir, v.path, v.domain) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanPb(
-    val state: PlanPbState,
-    val said: String?,
-    val hint: String? = null,
-    val version: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanPb> = obj(
-            listOf(
-            Field("state", { PlanPbState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("hint", { opt(Str) }, optional = true, nullable = true),
-            Field("version", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PlanPb(a[0] as PlanPbState, a[1] as String?, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.state, v.said, v.hint, v.version) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanPbCheck(
-    val state: PlanPbCheckState,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanPbCheck> = obj(
-            listOf(
-            Field("state", { PlanPbCheckState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanPbCheck(a[0] as PlanPbCheckState, a[1] as String) },
-            { v -> arrayOf(v.state, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanPbCheckReq(
-    val dir: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanPbCheckReq> = obj(
-            listOf(
-            Field("dir", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanPbCheckReq(a[0] as String) },
-            { v -> arrayOf(v.dir) },
+            { a -> PlanOpenPayload(a[0] as String, a[1] as String, a[2] as String, a[3] as String) },
+            { v -> arrayOf(v.origin, v.workspace, v.slice, v.id) },
         )
     }
 }
@@ -18142,150 +6565,6 @@ enum class PlanPbState(val wire: String) {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class PlanPendingSet(
-    val source: String?,
-    val target: String?,
-    val said: String?,
-    val blockedReason: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanPendingSet> = obj(
-            listOf(
-            Field("source", { opt(Str) }, optional = false, nullable = true),
-            Field("target", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("blockedReason", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanPendingSet(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.source, v.target, v.said, v.blockedReason) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanProgress(
-    val done: Int,
-    val of: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanProgress> = obj(
-            listOf(
-            Field("done", { Int32 }, optional = false, nullable = false),
-            Field("of", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> PlanProgress(a[0] as Int, a[1] as Int) },
-            { v -> arrayOf(v.done, v.of) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanRead(
-    val pb: String?,
-    val workspace: String,
-    val repo: String?,
-    val auto: Boolean,
-    val domains: List<PlanDomain>,
-    val slices: List<PlanSlice>,
-    val bySession: Map<String, PlanSessionBlock>,
-    val rev: String,
-    val readAt: Long,
-    val seen: SeenAt? = null,
-    val stale: PlanStale?,
-    val needCount: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanRead> = obj(
-            listOf(
-            Field("pb", { opt(Str) }, optional = false, nullable = true),
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("repo", { opt(Str) }, optional = false, nullable = true),
-            Field("auto", { Bool }, optional = false, nullable = false),
-            Field("domains", { arr(PlanDomain.ADAPTER) }, optional = false, nullable = false),
-            Field("slices", { arr(PlanSlice.ADAPTER) }, optional = false, nullable = false),
-            Field("bySession", { dict(PlanSessionBlock.ADAPTER) }, optional = false, nullable = false),
-            Field("rev", { Str }, optional = false, nullable = false),
-            Field("readAt", { U64 }, optional = false, nullable = false),
-            Field("seen", { opt(SeenAt.ADAPTER) }, optional = true, nullable = true),
-            Field("stale", { opt(PlanStale.ADAPTER) }, optional = false, nullable = true),
-            Field("needCount", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> PlanRead(a[0] as String?, a[1] as String, a[2] as String?, a[3] as Boolean, a[4] as List<PlanDomain>, a[5] as List<PlanSlice>, a[6] as Map<String, PlanSessionBlock>, a[7] as String, a[8] as Long, a[9] as SeenAt?, a[10] as PlanStale?, a[11] as Int) },
-            { v -> arrayOf(v.pb, v.workspace, v.repo, v.auto, v.domains, v.slices, v.bySession, v.rev, v.readAt, v.seen, v.stale, v.needCount) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanReadError(
-    val file: String?,
-    val line: Long?,
-    val message: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanReadError> = obj(
-            listOf(
-            Field("file", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { opt(U64) }, optional = false, nullable = true),
-            Field("message", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanReadError(a[0] as String?, a[1] as Long?, a[2] as String?) },
-            { v -> arrayOf(v.file, v.line, v.message) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanReadReq(
-    val workspace: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanReadReq> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanReadReq(a[0] as String) },
-            { v -> arrayOf(v.workspace) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanRed(
-    val rule: String?,
-    val what: String?,
-    val block: String?,
-    val fix: String?,
-    val refs: List<PlanRef>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanRed> = obj(
-            listOf(
-            Field("rule", { opt(Str) }, optional = false, nullable = true),
-            Field("what", { opt(Str) }, optional = false, nullable = true),
-            Field("block", { opt(Str) }, optional = false, nullable = true),
-            Field("fix", { opt(Str) }, optional = false, nullable = true),
-            Field("refs", { arr(PlanRef.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanRed(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as List<PlanRef>) },
-            { v -> arrayOf(v.rule, v.what, v.block, v.fix, v.refs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class PlanRef(
     val start: Int,
     val end: Int,
@@ -18306,71 +6585,6 @@ data class PlanRef(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlanRefs(
-    val title: List<PlanRef>,
-    val body: List<PlanRef>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanRefs> = obj(
-            listOf(
-            Field("title", { arr(PlanRef.ADAPTER) }, optional = false, nullable = false),
-            Field("body", { arr(PlanRef.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanRefs(a[0] as List<PlanRef>, a[1] as List<PlanRef>) },
-            { v -> arrayOf(v.title, v.body) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanRefsReq(
-    val sid: String,
-    val texts: List<String>,
-    val docs: List<Doc>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanRefsReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("texts", { arr(Str) }, optional = false, nullable = false),
-            Field("docs", { arr(Doc.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> PlanRefsReq(a[0] as String, a[1] as List<String>, a[2] as List<Doc>) },
-            { v -> arrayOf(v.sid, v.texts, v.docs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanReturnReply(
-    val line: String,
-    val to: PlanWho?,
-    val result: PlanReturnReplyResult,
-    val why: String?,
-    val said: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanReturnReply> = obj(
-            listOf(
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("to", { opt(PlanWho.ADAPTER) }, optional = false, nullable = true),
-            Field("result", { PlanReturnReplyResult.ADAPTER }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanReturnReply(a[0] as String, a[1] as PlanWho?, a[2] as PlanReturnReplyResult, a[3] as String?, a[4] as String?) },
-            { v -> arrayOf(v.line, v.to, v.result, v.why, v.said) },
-        )
-    }
-}
-
 enum class PlanReturnReplyResult(val wire: String) {
     QUEUED("queued"),
     COPY("copy"),
@@ -18378,35 +6592,6 @@ enum class PlanReturnReplyResult(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanReturnReplyResult> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanReturnReq(
-    val workspace: String,
-    val slice: String,
-    val id: String,
-    val text: String,
-    val to: PlanReturnReqTo? = null,
-    val client: String? = null,
-    val resume: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanReturnReq> = obj(
-            listOf(
-            Field("workspace", { Str }, optional = false, nullable = false),
-            Field("slice", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("to", { opt(PlanReturnReqTo.ADAPTER) }, optional = true, nullable = true),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            Field("resume", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> PlanReturnReq(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as PlanReturnReqTo?, a[5] as String?, a[6] as Boolean?) },
-            { v -> arrayOf(v.workspace, v.slice, v.id, v.text, v.to, v.client, v.resume) },
-        )
     }
 }
 
@@ -18420,33 +6605,6 @@ enum class PlanReturnReqTo(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlanReturned(
-    val at: Long,
-    val atText: String? = null,
-    val to: PlanWho?,
-    val state: PlanReturnedState,
-    val by: PlanReturnedBy?,
-    val child: PlanReturnedChild?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanReturned> = obj(
-            listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("atText", { opt(Str) }, optional = true, nullable = true),
-            Field("to", { opt(PlanWho.ADAPTER) }, optional = false, nullable = true),
-            Field("state", { PlanReturnedState.ADAPTER }, optional = false, nullable = false),
-            Field("by", { opt(PlanReturnedBy.ADAPTER) }, optional = false, nullable = true),
-            Field("child", { opt(PlanReturnedChild.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> PlanReturned(a[0] as Long, a[1] as String?, a[2] as PlanWho?, a[3] as PlanReturnedState, a[4] as PlanReturnedBy?, a[5] as PlanReturnedChild?) },
-            { v -> arrayOf(v.at, v.atText, v.to, v.state, v.by, v.child) },
-        )
-    }
-}
-
 enum class PlanReturnedBy(val wire: String) {
     CHILD("child"),
     BODY("body"),
@@ -18454,25 +6612,6 @@ enum class PlanReturnedBy(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanReturnedBy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanReturnedChild(
-    val id: String,
-    val title: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanReturnedChild> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("title", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanReturnedChild(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.id, v.title) },
-        )
     }
 }
 
@@ -18487,39 +6626,6 @@ enum class PlanReturnedState(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlanSessionBlock(
-    val slice: String,
-    val block: String,
-    val cell: String?,
-    val title: String?,
-    val top: Boolean,
-    val phase: String?,
-    val at: String?,
-    val via: PlanSessionBlockVia,
-    val said: PlanSessionSaid,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanSessionBlock> = obj(
-            listOf(
-            Field("slice", { Str }, optional = false, nullable = false),
-            Field("block", { Str }, optional = false, nullable = false),
-            Field("cell", { opt(Str) }, optional = false, nullable = true),
-            Field("title", { opt(Str) }, optional = false, nullable = true),
-            Field("top", { Bool }, optional = false, nullable = false),
-            Field("phase", { opt(Str) }, optional = false, nullable = true),
-            Field("at", { opt(Str) }, optional = false, nullable = true),
-            Field("via", { PlanSessionBlockVia.ADAPTER }, optional = false, nullable = false),
-            Field("said", { PlanSessionSaid.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanSessionBlock(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as Boolean, a[5] as String?, a[6] as String?, a[7] as PlanSessionBlockVia, a[8] as PlanSessionSaid) },
-            { v -> arrayOf(v.slice, v.block, v.cell, v.title, v.top, v.phase, v.at, v.via, v.said) },
-        )
-    }
-}
-
 enum class PlanSessionBlockVia(val wire: String) {
     SESSION("session"),
     SUBAGENT("subagent"),
@@ -18527,46 +6633,6 @@ enum class PlanSessionBlockVia(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanSessionBlockVia> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanSessionSaid(
-    val name: String,
-    val mark: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanSessionSaid> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("mark", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanSessionSaid(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.name, v.mark) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanSetsTo(
-    val target: String?,
-    val value: String?,
-    val op: PlanSetsToOp,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanSetsTo> = obj(
-            listOf(
-            Field("target", { opt(Str) }, optional = false, nullable = true),
-            Field("value", { opt(Str) }, optional = false, nullable = true),
-            Field("op", { PlanSetsToOp.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanSetsTo(a[0] as String?, a[1] as String?, a[2] as PlanSetsToOp) },
-            { v -> arrayOf(v.target, v.value, v.op) },
-        )
     }
 }
 
@@ -18580,233 +6646,6 @@ enum class PlanSetsToOp(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class PlanSlice(
-    val name: String,
-    val domain: String?,
-    val path: String?,
-    val current: Boolean,
-    val docsOnly: Boolean,
-    val error: String?,
-    val stale: PlanStale?,
-    val bare: Boolean,
-    val kinds: List<PlanKind>,
-    val top: List<String>,
-    val progress: PlanProgress?,
-    val openCells: Int,
-    val blocks: List<PlanBlock>,
-    val unbuiltBlocks: List<PlanUnbuilt>,
-    val unowned: PlanUnowned,
-    val pendingSets: List<PlanPendingSet>,
-    val check: PlanCheck,
-    val labels: Map<String, String>,
-    val cells: List<PlanCell>,
-    val audits: List<PlanAudit>,
-    val needs: List<PlanNeed>,
-    val needCount: Int,
-    val returned: PlanReturned?,
-    val said: PlanSliceSaid,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanSlice> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("domain", { opt(Str) }, optional = false, nullable = true),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("current", { Bool }, optional = false, nullable = false),
-            Field("docsOnly", { Bool }, optional = false, nullable = false),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            Field("stale", { opt(PlanStale.ADAPTER) }, optional = false, nullable = true),
-            Field("bare", { Bool }, optional = false, nullable = false),
-            Field("kinds", { arr(PlanKind.ADAPTER) }, optional = false, nullable = false),
-            Field("top", { arr(Str) }, optional = false, nullable = false),
-            Field("progress", { opt(PlanProgress.ADAPTER) }, optional = false, nullable = true),
-            Field("openCells", { Int32 }, optional = false, nullable = false),
-            Field("blocks", { arr(PlanBlock.ADAPTER) }, optional = false, nullable = false),
-            Field("unbuiltBlocks", { arr(PlanUnbuilt.ADAPTER) }, optional = false, nullable = false),
-            Field("unowned", { PlanUnowned.ADAPTER }, optional = false, nullable = false),
-            Field("pendingSets", { arr(PlanPendingSet.ADAPTER) }, optional = false, nullable = false),
-            Field("check", { PlanCheck.ADAPTER }, optional = false, nullable = false),
-            Field("labels", { dict(Str) }, optional = false, nullable = false),
-            Field("cells", { arr(PlanCell.ADAPTER) }, optional = false, nullable = false),
-            Field("audits", { arr(PlanAudit.ADAPTER) }, optional = false, nullable = false),
-            Field("needs", { arr(PlanNeed.ADAPTER) }, optional = false, nullable = false),
-            Field("needCount", { Int32 }, optional = false, nullable = false),
-            Field("returned", { opt(PlanReturned.ADAPTER) }, optional = false, nullable = true),
-            Field("said", { PlanSliceSaid.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PlanSlice(a[0] as String, a[1] as String?, a[2] as String?, a[3] as Boolean, a[4] as Boolean, a[5] as String?, a[6] as PlanStale?, a[7] as Boolean, a[8] as List<PlanKind>, a[9] as List<String>, a[10] as PlanProgress?, a[11] as Int, a[12] as List<PlanBlock>, a[13] as List<PlanUnbuilt>, a[14] as PlanUnowned, a[15] as List<PlanPendingSet>, a[16] as PlanCheck, a[17] as Map<String, String>, a[18] as List<PlanCell>, a[19] as List<PlanAudit>, a[20] as List<PlanNeed>, a[21] as Int, a[22] as PlanReturned?, a[23] as PlanSliceSaid) },
-            { v -> arrayOf(v.name, v.domain, v.path, v.current, v.docsOnly, v.error, v.stale, v.bare, v.kinds, v.top, v.progress, v.openCells, v.blocks, v.unbuiltBlocks, v.unowned, v.pendingSets, v.check, v.labels, v.cells, v.audits, v.needs, v.needCount, v.returned, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanSliceSaid(
-    val strip: String?,
-    val bare: String?,
-    val readAt: String?,
-    val top: String?,
-    val root: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanSliceSaid> = obj(
-            listOf(
-            Field("strip", { opt(Str) }, optional = false, nullable = true),
-            Field("bare", { opt(Str) }, optional = false, nullable = true),
-            Field("readAt", { opt(Str) }, optional = false, nullable = true),
-            Field("top", { opt(Str) }, optional = false, nullable = true),
-            Field("root", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanSliceSaid(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String?) },
-            { v -> arrayOf(v.strip, v.bare, v.readAt, v.top, v.root) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanStale(
-    val said: String?,
-    val raw: String?,
-    val since: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanStale> = obj(
-            listOf(
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("raw", { opt(Str) }, optional = false, nullable = true),
-            Field("since", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> PlanStale(a[0] as String?, a[1] as String?, a[2] as Long) },
-            { v -> arrayOf(v.said, v.raw, v.since) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanState(
-    val value: String,
-    val count: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanState> = obj(
-            listOf(
-            Field("value", { Str }, optional = false, nullable = false),
-            Field("count", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> PlanState(a[0] as String, a[1] as Int) },
-            { v -> arrayOf(v.value, v.count) },
-        )
-    }
-}
-
-enum class PlanTakeover(val wire: String) {
-    OPEN("open"),
-    NO_LINE("no_line"),
-    RUNNING("running"),
-    UNSURE("unsure"),
-    MERGING("merging"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanTakeover> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanTitle(
-    val waiting: String,
-    val approved: String,
-    val kept: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanTitle> = obj(
-            listOf(
-            Field("waiting", { Str }, optional = false, nullable = false),
-            Field("approved", { Str }, optional = false, nullable = false),
-            Field("kept", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanTitle(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.waiting, v.approved, v.kept) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanUnbuilt(
-    val id: String?,
-    val cells: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanUnbuilt> = obj(
-            listOf(
-            Field("id", { opt(Str) }, optional = false, nullable = true),
-            Field("cells", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> PlanUnbuilt(a[0] as String?, a[1] as List<String>) },
-            { v -> arrayOf(v.id, v.cells) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanUnowned(
-    val paths: List<String>?,
-    val why: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanUnowned> = obj(
-            listOf(
-            Field("paths", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PlanUnowned(a[0] as List<String>?, a[1] as String?) },
-            { v -> arrayOf(v.paths, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanWho(
-    val id: String,
-    val kind: PlanWhoKind,
-    val sid: String?,
-    val needs: String?,
-    val face: SessionFace,
-    val label: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanWho> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("kind", { PlanWhoKind.ADAPTER }, optional = false, nullable = false),
-            Field("sid", { opt(Str) }, optional = false, nullable = true),
-            Field("needs", { opt(Str) }, optional = false, nullable = true),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PlanWho(a[0] as String, a[1] as PlanWhoKind, a[2] as String?, a[3] as String?, a[4] as SessionFace, a[5] as String) },
-            { v -> arrayOf(v.id, v.kind, v.sid, v.needs, v.face, v.label) },
-        )
-    }
-}
-
 enum class PlanWhoKind(val wire: String) {
     SESSION("session"),
     SUBAGENT("subagent"),
@@ -18815,235 +6654,6 @@ enum class PlanWhoKind(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<PlanWhoKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PlanWhyShort(
-    val text: String,
-    val wait: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PlanWhyShort> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("wait", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> PlanWhyShort(a[0] as String, a[1] as Boolean) },
-            { v -> arrayOf(v.text, v.wait) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PluginInstallReq(
-    val name: String,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PluginInstallReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PluginInstallReq(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.name, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PolicySet(
-    val policy: PsExecPolicy,
-    val setError: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PolicySet> = obj(
-            listOf(
-            Field("policy", { PsExecPolicy.ADAPTER }, optional = false, nullable = false),
-            Field("setError", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PolicySet(a[0] as PsExecPolicy, a[1] as String?) },
-            { v -> arrayOf(v.policy, v.setError) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PolicySetReq(
-    val host: PsHost,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PolicySetReq> = obj(
-            listOf(
-            Field("host", { PsHost.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> PolicySetReq(a[0] as PsHost) },
-            { v -> arrayOf(v.host) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Prefs(
-    val launchers: Map<String, String>,
-    val resumeWhere: ResumeWhere,
-    val models: Map<String, String>,
-    val permissionModes: Map<String, String>,
-    val contextLimits: Map<String, Long>,
-    val agentHomes: Map<String, String>,
-    val pbDir: String?,
-    val planDirs: List<String>,
-    val childTab: Tab,
-    val bgTab: Tab,
-    val statusLine: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Prefs> = obj(
-            listOf(
-            Field("launchers", { dict(Str) }, optional = false, nullable = false),
-            Field("resumeWhere", { ResumeWhere.ADAPTER }, optional = false, nullable = false),
-            Field("models", { dict(Str) }, optional = false, nullable = false),
-            Field("permissionModes", { dict(Str) }, optional = false, nullable = false),
-            Field("contextLimits", { dict(Lng) }, optional = false, nullable = false),
-            Field("agentHomes", { dict(Str) }, optional = false, nullable = false),
-            Field("pbDir", { opt(Str) }, optional = false, nullable = true),
-            Field("planDirs", { arr(Str) }, optional = false, nullable = false),
-            Field("childTab", { Tab.ADAPTER }, optional = false, nullable = false),
-            Field("bgTab", { Tab.ADAPTER }, optional = false, nullable = false),
-            Field("statusLine", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> Prefs(a[0] as Map<String, String>, a[1] as ResumeWhere, a[2] as Map<String, String>, a[3] as Map<String, String>, a[4] as Map<String, Long>, a[5] as Map<String, String>, a[6] as String?, a[7] as List<String>, a[8] as Tab, a[9] as Tab, a[10] as String?) },
-            { v -> arrayOf(v.launchers, v.resumeWhere, v.models, v.permissionModes, v.contextLimits, v.agentHomes, v.pbDir, v.planDirs, v.childTab, v.bgTab, v.statusLine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PrefsReply(
-    val state: FileState,
-    val reason: String?,
-    val detail: String?,
-    val path: String?,
-    val prefs: Prefs,
-    val contextLimitsText: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PrefsReply> = obj(
-            listOf(
-            Field("state", { FileState.ADAPTER }, optional = false, nullable = false),
-            Field("reason", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("prefs", { Prefs.ADAPTER }, optional = false, nullable = false),
-            Field("contextLimitsText", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PrefsReply(a[0] as FileState, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as Prefs, a[5] as String?) },
-            { v -> arrayOf(v.state, v.reason, v.detail, v.path, v.prefs, v.contextLimitsText) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PrefsSet(
-    val launchers: Map<String, String>? = null,
-    val resumeWhere: ResumeWhere? = null,
-    val models: Map<String, String?>? = null,
-    val permissionModes: Map<String, String?>? = null,
-    val contextLimits: Map<String, Long>? = null,
-    val agentHomes: Map<String, String>? = null,
-    val childTab: Tab? = null,
-    val bgTab: Tab? = null,
-    val pbDir: String? = null,
-    val planDirs: List<String>? = null,
-    val statusLine: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PrefsSet> = obj(
-            listOf(
-            Field("launchers", { opt(dict(Str)) }, optional = true, nullable = true),
-            Field("resumeWhere", { opt(ResumeWhere.ADAPTER) }, optional = true, nullable = true),
-            Field("models", { opt(dict(opt(Str))) }, optional = true, nullable = true),
-            Field("permissionModes", { opt(dict(opt(Str))) }, optional = true, nullable = true),
-            Field("contextLimits", { opt(dict(Lng)) }, optional = true, nullable = true),
-            Field("agentHomes", { opt(dict(Str)) }, optional = true, nullable = true),
-            Field("childTab", { opt(Tab.ADAPTER) }, optional = true, nullable = true),
-            Field("bgTab", { opt(Tab.ADAPTER) }, optional = true, nullable = true),
-            Field("pbDir", { opt(Str) }, optional = true, nullable = true),
-            Field("planDirs", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("statusLine", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PrefsSet(a[0] as Map<String, String>?, a[1] as ResumeWhere?, a[2] as Map<String, String?>?, a[3] as Map<String, String?>?, a[4] as Map<String, Long>?, a[5] as Map<String, String>?, a[6] as Tab?, a[7] as Tab?, a[8] as String?, a[9] as List<String>?, a[10] as String?) },
-            { v -> arrayOf(v.launchers, v.resumeWhere, v.models, v.permissionModes, v.contextLimits, v.agentHomes, v.childTab, v.bgTab, v.pbDir, v.planDirs, v.statusLine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Preview(
-    val screen: String,
-    val cols: Int,
-    val rows: Int,
-    val cursor: Cursor,
-    val lines: List<ScreenLine>,
-    val scrollbackLines: Long,
-    val capped: Boolean,
-    val capturedAtText: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Preview> = obj(
-            listOf(
-            Field("screen", { Str }, optional = false, nullable = false),
-            Field("cols", { Int32 }, optional = false, nullable = false),
-            Field("rows", { Int32 }, optional = false, nullable = false),
-            Field("cursor", { Cursor.ADAPTER }, optional = false, nullable = false),
-            Field("lines", { arr(ScreenLine.ADAPTER) }, optional = false, nullable = false),
-            Field("scrollback_lines", { Lng }, optional = false, nullable = false),
-            Field("capped", { Bool }, optional = false, nullable = false),
-            Field("captured_at_text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Preview(a[0] as String, a[1] as Int, a[2] as Int, a[3] as Cursor, a[4] as List<ScreenLine>, a[5] as Long, a[6] as Boolean, a[7] as String) },
-            { v -> arrayOf(v.screen, v.cols, v.rows, v.cursor, v.lines, v.scrollbackLines, v.capped, v.capturedAtText) },
-        )
-    }
-}
-
-sealed interface PreviewGate {
-    data class Text(
-        val value: TextPreview,
-    ) : PreviewGate
-    data class Image(
-        val value: Long,
-    ) : PreviewGate
-    data class No(
-        val value: String,
-    ) : PreviewGate
-
-    companion object {
-        val ADAPTER: JsonAdapter<PreviewGate> =
-            external<PreviewGate>(
-                listOf(
-                Ext("text", PreviewGate.Text::class.java, { TextPreview.ADAPTER }, { PreviewGate.Text(it as TextPreview) }, { (it as PreviewGate.Text).value }),
-                Ext("image", PreviewGate.Image::class.java, { Lng }, { PreviewGate.Image(it as Long) }, { (it as PreviewGate.Image).value }),
-                Ext("no", PreviewGate.No::class.java, { Str }, { PreviewGate.No(it as String) }, { (it as PreviewGate.No).value }),
-                ),
-            )
     }
 }
 
@@ -19070,837 +6680,6 @@ data class ProbeCell(
     }
 }
 
-enum class ProbeFrom(val wire: String) {
-    USAGE("usage"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProbeFrom> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProbeReq(
-    val ticket: String,
-    val machine: Host,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProbeReq> = obj(
-            listOf(
-            Field("ticket", { Str }, optional = false, nullable = false),
-            Field("machine", { Host.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ProbeReq(a[0] as String, a[1] as Host) },
-            { v -> arrayOf(v.ticket, v.machine) },
-        )
-    }
-}
-
-enum class ProbeState(val wire: String) {
-    READ("read"),
-    UNREADABLE("unreadable"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProbeState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Probed(
-    val agent: String,
-    val account: String,
-    val from: ProbeFrom,
-    val now: Long,
-    val state: ProbeState,
-    val reason: String?,
-    val windows: List<QuotaWindow>,
-    val path: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Probed> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("from", { ProbeFrom.ADAPTER }, optional = false, nullable = false),
-            Field("now", { U64 }, optional = false, nullable = false),
-            Field("state", { ProbeState.ADAPTER }, optional = false, nullable = false),
-            Field("reason", { opt(Str) }, optional = false, nullable = true),
-            Field("windows", { arr(QuotaWindow.ADAPTER) }, optional = false, nullable = false),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> Probed(a[0] as String, a[1] as String, a[2] as ProbeFrom, a[3] as Long, a[4] as ProbeState, a[5] as String?, a[6] as List<QuotaWindow>, a[7] as String?) },
-            { v -> arrayOf(v.agent, v.account, v.from, v.now, v.state, v.reason, v.windows, v.path) },
-        )
-    }
-}
-
-sealed interface ProfileAccountPick {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Account(
-        val name: String,
-    ) : ProfileAccountPick, Ordered {
-        override val kind: String get() = "account"
-        override var wireOrder: IntArray? = null
-    }
-    data object Base : ProfileAccountPick {
-        override val kind: String get() = "base"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileAccountPick> =
-            tagged<ProfileAccountPick>(
-                "kind",
-                listOf(
-                Variant("account", ProfileAccountPick.Account::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("account") }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ProfileAccountPick.Account(a[1] as String) },
-                        { v -> arrayOf("account", v.name) },
-                    )),
-                Variant("base", ProfileAccountPick.Base::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("base") }, optional = false, nullable = false),
-                        ),
-                        { ProfileAccountPick.Base },
-                        { arrayOf("base") },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileAccountShape(
-    val account: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileAccountShape> = obj(
-            listOf(
-            Field("account", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileAccountShape(a[0] as String) },
-            { v -> arrayOf(v.account) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileAffected(
-    val name: String,
-    val changes: List<ProfileSlotChange>,
-    val problem: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileAffected> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("changes", { arr(ProfileSlotChange.ADAPTER) }, optional = false, nullable = false),
-            Field("problem", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfileAffected(a[0] as String, a[1] as List<ProfileSlotChange>, a[2] as String?) },
-            { v -> arrayOf(v.name, v.changes, v.problem) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileBase(
-    val name: String,
-    val from: String?,
-    val said: String,
-    val selectable: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileBase> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("from", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("selectable", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> ProfileBase(a[0] as String, a[1] as String?, a[2] as String, a[3] as Boolean) },
-            { v -> arrayOf(v.name, v.from, v.said, v.selectable) },
-        )
-    }
-}
-
-enum class ProfileChildren(val wire: String) {
-    REPARENT("reparent"),
-    CASCADE("cascade"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileChildren> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileCwdCase(
-    val at: String,
-    val to: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileCwdCase> = obj(
-            listOf(
-            Field("at", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileCwdCase(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.at, v.to) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileDrop(
-    val label: String,
-    val kids: List<String>,
-    val restores: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileDrop> = obj(
-            listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("kids", { arr(Str) }, optional = false, nullable = false),
-            Field("restores", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> ProfileDrop(a[0] as String, a[1] as List<String>, a[2] as Boolean) },
-            { v -> arrayOf(v.label, v.kids, v.restores) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileForm(
-    val name: String,
-    val from: String?,
-    val account: ProfileAccountPick?,
-    val tmux: ProfileTmuxPick?,
-    val cwdIf: List<ProfileCwdCase>?,
-    val cwd: String?,
-    val agent: String?,
-    val args: String?,
-    val launcher: String?,
-    val tmuxSize: String?,
-    val detach: Boolean,
-    val tab: Tab?,
-    val tabGroup: String?,
-    val say: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileForm> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("from", { opt(Str) }, optional = false, nullable = true),
-            Field("account", { opt(ProfileAccountPick.ADAPTER) }, optional = false, nullable = true),
-            Field("tmux", { opt(ProfileTmuxPick.ADAPTER) }, optional = false, nullable = true),
-            Field("cwdIf", { opt(arr(ProfileCwdCase.ADAPTER)) }, optional = false, nullable = true),
-            Field("cwd", { opt(Str) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = false, nullable = true),
-            Field("args", { opt(Str) }, optional = false, nullable = true),
-            Field("launcher", { opt(Str) }, optional = false, nullable = true),
-            Field("tmuxSize", { opt(Str) }, optional = false, nullable = true),
-            Field("detach", { Bool }, optional = false, nullable = false),
-            Field("tab", { opt(Tab.ADAPTER) }, optional = false, nullable = true),
-            Field("tabGroup", { opt(Str) }, optional = false, nullable = true),
-            Field("say", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfileForm(a[0] as String, a[1] as String?, a[2] as ProfileAccountPick?, a[3] as ProfileTmuxPick?, a[4] as List<ProfileCwdCase>?, a[5] as String?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as String?, a[10] as Boolean, a[11] as Tab?, a[12] as String?, a[13] as String?) },
-            { v -> arrayOf(v.name, v.from, v.account, v.tmux, v.cwdIf, v.cwd, v.agent, v.args, v.launcher, v.tmuxSize, v.detach, v.tab, v.tabGroup, v.say) },
-        )
-    }
-}
-
-enum class ProfileKind(val wire: String) {
-    LINK("link"),
-    FUNCTION("function"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileMergeRow(
-    val key: String,
-    val slot: ProfileSlotId,
-    val label: String,
-    val vals: List<String>,
-    val said: String,
-    val from: String,
-    val fromSaid: String,
-    val overriddenBy: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileMergeRow> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("slot", { ProfileSlotId.ADAPTER }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("vals", { arr(Str) }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("fromSaid", { Str }, optional = false, nullable = false),
-            Field("overriddenBy", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfileMergeRow(a[0] as String, a[1] as ProfileSlotId, a[2] as String, a[3] as List<String>, a[4] as String, a[5] as String, a[6] as String, a[7] as String?) },
-            { v -> arrayOf(v.key, v.slot, v.label, v.vals, v.said, v.from, v.fromSaid, v.overriddenBy) },
-        )
-    }
-}
-
-sealed interface ProfileOp {
-    /** 判别格（`op`）那个词。 */
-    val op: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Set(
-        val was: String?,
-        val form: ProfileForm,
-    ) : ProfileOp, Ordered {
-        override val op: String get() = "set"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Remove(
-        val name: String,
-        val children: ProfileChildren? = null,
-    ) : ProfileOp, Ordered {
-        override val op: String get() = "remove"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class SaveSet(
-        val was: String?,
-        val set: SetEdit,
-    ) : ProfileOp, Ordered {
-        override val op: String get() = "saveSet"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class RemoveSet(
-        val name: String,
-    ) : ProfileOp, Ordered {
-        override val op: String get() = "removeSet"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileOp> =
-            tagged<ProfileOp>(
-                "op",
-                listOf(
-                Variant("set", ProfileOp.Set::class.java, obj(
-                        listOf(
-                        Field("op", { tag("set") }, optional = false, nullable = false),
-                        Field("was", { opt(Str) }, optional = false, nullable = true),
-                        Field("form", { ProfileForm.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> ProfileOp.Set(a[1] as String?, a[2] as ProfileForm) },
-                        { v -> arrayOf("set", v.was, v.form) },
-                    )),
-                Variant("remove", ProfileOp.Remove::class.java, obj(
-                        listOf(
-                        Field("op", { tag("remove") }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        Field("children", { opt(ProfileChildren.ADAPTER) }, optional = true, nullable = true),
-                        ),
-                        { a -> ProfileOp.Remove(a[1] as String, a[2] as ProfileChildren?) },
-                        { v -> arrayOf("remove", v.name, v.children) },
-                    )),
-                Variant("saveSet", ProfileOp.SaveSet::class.java, obj(
-                        listOf(
-                        Field("op", { tag("saveSet") }, optional = false, nullable = false),
-                        Field("was", { opt(Str) }, optional = false, nullable = true),
-                        Field("set", { SetEdit.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> ProfileOp.SaveSet(a[1] as String?, a[2] as SetEdit) },
-                        { v -> arrayOf("saveSet", v.was, v.set) },
-                    )),
-                Variant("removeSet", ProfileOp.RemoveSet::class.java, obj(
-                        listOf(
-                        Field("op", { tag("removeSet") }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> ProfileOp.RemoveSet(a[1] as String) },
-                        { v -> arrayOf("removeSet", v.name) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileOwnItem(
-    val key: String,
-    val slot: ProfileSlotId,
-    val vals: List<String>,
-    val line: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileOwnItem> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("slot", { ProfileSlotId.ADAPTER }, optional = false, nullable = false),
-            Field("vals", { arr(Str) }, optional = false, nullable = false),
-            Field("line", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> ProfileOwnItem(a[0] as String, a[1] as ProfileSlotId, a[2] as List<String>, a[3] as Long) },
-            { v -> arrayOf(v.key, v.slot, v.vals, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileProblem(
-    val line: Long?,
-    val message: String,
-    val detail: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileProblem> = obj(
-            listOf(
-            Field("line", { opt(Lng) }, optional = false, nullable = true),
-            Field("message", { Str }, optional = false, nullable = false),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfileProblem(a[0] as Long?, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.line, v.message, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileResolved(
-    val chain: List<String>,
-    val rows: List<ProfileMergeRow>,
-    val line: String?,
-    val lineShort: String?,
-    val lineError: String?,
-    val problem: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileResolved> = obj(
-            listOf(
-            Field("chain", { arr(Str) }, optional = false, nullable = false),
-            Field("rows", { arr(ProfileMergeRow.ADAPTER) }, optional = false, nullable = false),
-            Field("line", { opt(Str) }, optional = false, nullable = true),
-            Field("lineShort", { opt(Str) }, optional = false, nullable = true),
-            Field("lineError", { opt(Str) }, optional = false, nullable = true),
-            Field("problem", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfileResolved(a[0] as List<String>, a[1] as List<ProfileMergeRow>, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as String?) },
-            { v -> arrayOf(v.chain, v.rows, v.line, v.lineShort, v.lineError, v.problem) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileRow(
-    val name: String,
-    val from: String?,
-    val own: List<ProfileOwnItem>,
-    val agent: List<String>,
-    val usable: Boolean,
-    val problem: ProfileProblem?,
-    val badge: String?,
-    val drop: ProfileDrop?,
-    val kind: ProfileKind,
-    val functionWhy: String?,
-    val functionLine: String?,
-    val said: String,
-    val form: ProfileForm,
-    val accountShape: ProfileAccountShape?,
-    val start: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileRow> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("from", { opt(Str) }, optional = false, nullable = true),
-            Field("own", { arr(ProfileOwnItem.ADAPTER) }, optional = false, nullable = false),
-            Field("agent", { arr(Str) }, optional = false, nullable = false),
-            Field("usable", { Bool }, optional = false, nullable = false),
-            Field("problem", { opt(ProfileProblem.ADAPTER) }, optional = false, nullable = true),
-            Field("badge", { opt(Str) }, optional = false, nullable = true),
-            Field("drop", { opt(ProfileDrop.ADAPTER) }, optional = false, nullable = true),
-            Field("kind", { ProfileKind.ADAPTER }, optional = false, nullable = false),
-            Field("functionWhy", { opt(Str) }, optional = false, nullable = true),
-            Field("functionLine", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("form", { ProfileForm.ADAPTER }, optional = false, nullable = false),
-            Field("accountShape", { opt(ProfileAccountShape.ADAPTER) }, optional = false, nullable = true),
-            Field("start", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileRow(a[0] as String, a[1] as String?, a[2] as List<ProfileOwnItem>, a[3] as List<String>, a[4] as Boolean, a[5] as ProfileProblem?, a[6] as String?, a[7] as ProfileDrop?, a[8] as ProfileKind, a[9] as String?, a[10] as String?, a[11] as String, a[12] as ProfileForm, a[13] as ProfileAccountShape?, a[14] as String) },
-            { v -> arrayOf(v.name, v.from, v.own, v.agent, v.usable, v.problem, v.badge, v.drop, v.kind, v.functionWhy, v.functionLine, v.said, v.form, v.accountShape, v.start) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileSlot(
-    val id: ProfileSlotId,
-    val label: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileSlot> = obj(
-            listOf(
-            Field("id", { ProfileSlotId.ADAPTER }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileSlot(a[0] as ProfileSlotId, a[1] as String) },
-            { v -> arrayOf(v.id, v.label) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileSlotChange(
-    val slot: ProfileSlotId,
-    val label: String,
-    val before: String,
-    val after: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileSlotChange> = obj(
-            listOf(
-            Field("slot", { ProfileSlotId.ADAPTER }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("before", { Str }, optional = false, nullable = false),
-            Field("after", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileSlotChange(a[0] as ProfileSlotId, a[1] as String, a[2] as String, a[3] as String) },
-            { v -> arrayOf(v.slot, v.label, v.before, v.after) },
-        )
-    }
-}
-
-enum class ProfileSlotId(val wire: String) {
-    ACCOUNT("account"),
-    TMUX("tmux"),
-    CWD_IF("cwdIf"),
-    CWD("cwd"),
-    AGENT("agent"),
-    ARGS("args"),
-    LAUNCHER("launcher"),
-    TMUX_SIZE("tmuxSize"),
-    DETACH("detach"),
-    TAB("tab"),
-    TAB_GROUP("tabGroup"),
-    SAY("say"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileSlotId> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class ProfileTmuxMode(val wire: String) {
-    AUTO("auto"),
-    FIXED("fixed"),
-    BASE("base"),
-    HOSTED("hosted"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileTmuxMode> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileTmuxNaming(
-    val mode: ProfileTmuxMode,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileTmuxNaming> = obj(
-            listOf(
-            Field("mode", { ProfileTmuxMode.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileTmuxNaming(a[0] as ProfileTmuxMode, a[1] as String) },
-            { v -> arrayOf(v.mode, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfileTmuxPick(
-    val mode: ProfileTmuxMode,
-    val name: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfileTmuxPick> = obj(
-            listOf(
-            Field("mode", { ProfileTmuxMode.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfileTmuxPick(a[0] as ProfileTmuxMode, a[1] as String) },
-            { v -> arrayOf(v.mode, v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesBases(
-    val bases: List<ProfileBase>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesBases> = obj(
-            listOf(
-            Field("bases", { arr(ProfileBase.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ProfilesBases(a[0] as List<ProfileBase>) },
-            { v -> arrayOf(v.bases) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesBasesReq(
-    val name: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesBasesReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ProfilesBasesReq(a[0] as String) },
-            { v -> arrayOf(v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesBook(
-    val path: String,
-    val pathShown: String,
-    val rev: String?,
-    val editedAt: String?,
-    val fileProblem: ProfileProblem?,
-    val profiles: List<ProfileRow>,
-    val sets: List<SetOut>,
-    val binDir: String,
-    val accounts: List<String>,
-    val tmux: Boolean?,
-    val slots: List<ProfileSlot>,
-    val tmuxNaming: List<ProfileTmuxNaming>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesBook> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("pathShown", { Str }, optional = false, nullable = false),
-            Field("rev", { opt(Str) }, optional = false, nullable = true),
-            Field("editedAt", { opt(Str) }, optional = false, nullable = true),
-            Field("fileProblem", { opt(ProfileProblem.ADAPTER) }, optional = false, nullable = true),
-            Field("profiles", { arr(ProfileRow.ADAPTER) }, optional = false, nullable = false),
-            Field("sets", { arr(SetOut.ADAPTER) }, optional = false, nullable = false),
-            Field("binDir", { Str }, optional = false, nullable = false),
-            Field("accounts", { arr(Str) }, optional = false, nullable = false),
-            Field("tmux", { opt(Bool) }, optional = false, nullable = true),
-            Field("slots", { arr(ProfileSlot.ADAPTER) }, optional = false, nullable = false),
-            Field("tmuxNaming", { arr(ProfileTmuxNaming.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ProfilesBook(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, a[4] as ProfileProblem?, a[5] as List<ProfileRow>, a[6] as List<SetOut>, a[7] as String, a[8] as List<String>, a[9] as Boolean?, a[10] as List<ProfileSlot>, a[11] as List<ProfileTmuxNaming>) },
-            { v -> arrayOf(v.path, v.pathShown, v.rev, v.editedAt, v.fileProblem, v.profiles, v.sets, v.binDir, v.accounts, v.tmux, v.slots, v.tmuxNaming) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesImpact(
-    val affected: List<ProfileAffected>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesImpact> = obj(
-            listOf(
-            Field("affected", { arr(ProfileAffected.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ProfilesImpact(a[0] as List<ProfileAffected>) },
-            { v -> arrayOf(v.affected) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesImpactReq(
-    val changes: List<ProfileOp>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesImpactReq> = obj(
-            listOf(
-            Field("changes", { arr(ProfileOp.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ProfilesImpactReq(a[0] as List<ProfileOp>) },
-            { v -> arrayOf(v.changes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesResolveReq(
-    val name: String,
-    val edit: ProfileForm? = null,
-    val at: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesResolveReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("edit", { opt(ProfileForm.ADAPTER) }, optional = true, nullable = true),
-            Field("at", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ProfilesResolveReq(a[0] as String, a[1] as ProfileForm?, a[2] as String?) },
-            { v -> arrayOf(v.name, v.edit, v.at) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesWriteDone(
-    val rev: String?,
-    val reload: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesWriteDone> = obj(
-            listOf(
-            Field("rev", { opt(Str) }, optional = false, nullable = true),
-            Field("reload", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfilesWriteDone(a[0] as String?, a[1] as String?) },
-            { v -> arrayOf(v.rev, v.reload) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProfilesWriteReq(
-    val changes: List<ProfileOp>,
-    val ifRev: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProfilesWriteReq> = obj(
-            listOf(
-            Field("changes", { arr(ProfileOp.ADAPTER) }, optional = false, nullable = false),
-            Field("ifRev", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ProfilesWriteReq(a[0] as List<ProfileOp>, a[1] as String?) },
-            { v -> arrayOf(v.changes, v.ifRev) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ProseHlReq(
-    val codes: List<HlCode>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ProseHlReq> = obj(
-            listOf(
-            Field("codes", { arr(HlCode.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> ProseHlReq(a[0] as List<HlCode>) },
-            { v -> arrayOf(v.codes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PsExecPolicy(
-    val host: PsHost,
-    val effective: String?,
-    val loads: Boolean?,
-    val groupPolicy: Boolean,
-    val error: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PsExecPolicy> = obj(
-            listOf(
-            Field("host", { PsHost.ADAPTER }, optional = false, nullable = false),
-            Field("effective", { opt(Str) }, optional = false, nullable = true),
-            Field("loads", { opt(Bool) }, optional = false, nullable = true),
-            Field("groupPolicy", { Bool }, optional = false, nullable = false),
-            Field("error", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> PsExecPolicy(a[0] as PsHost, a[1] as String?, a[2] as Boolean?, a[3] as Boolean, a[4] as String?) },
-            { v -> arrayOf(v.host, v.effective, v.loads, v.groupPolicy, v.error) },
-        )
-    }
-}
-
-enum class PsHost(val wire: String) {
-    POWERSHELL("powershell"),
-    PWSH("pwsh"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<PsHost> = enumOf(entries) { it.wire }
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 data class PtyOpts(
     val term: String,
@@ -19923,42 +6702,6 @@ data class PtyOpts(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class PubkeyPushReq(
-    val machine: Host,
-    val pubKeyPath: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PubkeyPushReq> = obj(
-            listOf(
-            Field("machine", { Host.ADAPTER }, optional = false, nullable = false),
-            Field("pubKeyPath", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> PubkeyPushReq(a[0] as Host, a[1] as String?) },
-            { v -> arrayOf(v.machine, v.pubKeyPath) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class PubkeyPushed(
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<PubkeyPushed> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> PubkeyPushed(a[0] as String) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class Pulled(
     val bytes: Long,
 ) : Ordered {
@@ -19975,111 +6718,8 @@ data class Pulled(
     }
 }
 
-enum class PushOutcome(val wire: String) {
-    ADDED("added"),
-    ALREADY("already"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<PushOutcome> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QueueCancelled(
-    val cancelled: Boolean,
-    val said: String,
-    val queue: QueueList,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QueueCancelled> = obj(
-            listOf(
-            Field("cancelled", { Bool }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("queue", { QueueList.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> QueueCancelled(a[0] as Boolean, a[1] as String, a[2] as QueueList) },
-            { v -> arrayOf(v.cancelled, v.said, v.queue) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QueueItem(
-    val seq: Long? = null,
-    val id: String,
-    val end: String,
-    val text: String,
-    val attachments: List<String>? = null,
-    val rewind: Rewind? = null,
-    val state: QueueState,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QueueItem> = obj(
-            listOf(
-            Field("seq", { opt(U64) }, optional = true, nullable = true),
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("end", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("attachments", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("rewind", { opt(Rewind.ADAPTER) }, optional = true, nullable = true),
-            Field("state", { QueueState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> QueueItem(a[0] as Long?, a[1] as String, a[2] as String, a[3] as String, a[4] as List<String>?, a[5] as Rewind?, a[6] as QueueState, a[7] as String) },
-            { v -> arrayOf(v.seq, v.id, v.end, v.text, v.attachments, v.rewind, v.state, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QueueList(
-    val items: List<QueueItem>,
-    val sent: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QueueList> = obj(
-            listOf(
-            Field("items", { arr(QueueItem.ADAPTER) }, optional = false, nullable = false),
-            Field("sent", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> QueueList(a[0] as List<QueueItem>, a[1] as List<String>) },
-            { v -> arrayOf(v.items, v.sent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QueuePut(
-    val outcome: QueuePutOutcome,
-    val seq: Long? = null,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QueuePut> = obj(
-            listOf(
-            Field("outcome", { QueuePutOutcome.ADAPTER }, optional = false, nullable = false),
-            Field("seq", { opt(U64) }, optional = true, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> QueuePut(a[0] as QueuePutOutcome, a[1] as Long?, a[2] as String) },
-            { v -> arrayOf(v.outcome, v.seq, v.said) },
-        )
-    }
-}
-
 enum class QueuePutOutcome(val wire: String) {
     QUEUED("queued"),
-    HELD("held"),
     SEEN("seen"),
     ;
 
@@ -20090,7 +6730,7 @@ enum class QueuePutOutcome(val wire: String) {
 
 enum class QueueState(val wire: String) {
     QUEUED("queued"),
-    HELD("held"),
+    HANDED("handed"),
     UNDELIVERED("undelivered"),
     ;
 
@@ -20116,45 +6756,6 @@ data class QuietUnread(
             ),
             { a -> QuietUnread(a[0] as String, a[1] as Int, a[2] as List<String>) },
             { v -> arrayOf(v.text, v.count, v.kinds) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaAccount(
-    val rows: List<List<QuotaCell>>,
-    val sampled: String,
-    val warm: QuotaWarm,
-    val agent: String,
-    val account: String,
-    val kind: QuotaKind,
-    val state: QuotaState,
-    val stale: Boolean,
-    val slots: List<SlotShow>,
-    val login: LoginState,
-    val windows: List<WindowShow>? = null,
-    val usage: Usage,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaAccount> = obj(
-            listOf(
-            Field("rows", { arr(arr(QuotaCell.ADAPTER)) }, optional = false, nullable = false),
-            Field("sampled", { Str }, optional = false, nullable = false),
-            Field("warm", { QuotaWarm.ADAPTER }, optional = false, nullable = false),
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("kind", { QuotaKind.ADAPTER }, optional = false, nullable = false),
-            Field("state", { QuotaState.ADAPTER }, optional = false, nullable = false),
-            Field("stale", { Bool }, optional = false, nullable = false),
-            Field("slots", { arr(SlotShow.ADAPTER) }, optional = false, nullable = false),
-            Field("login", { LoginState.ADAPTER }, optional = false, nullable = false),
-            Field("windows", { opt(arr(WindowShow.ADAPTER)) }, optional = true, nullable = true),
-            Field("usage", { Usage.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> QuotaAccount(a[0] as List<List<QuotaCell>>, a[1] as String, a[2] as QuotaWarm, a[3] as String, a[4] as String, a[5] as QuotaKind, a[6] as QuotaState, a[7] as Boolean, a[8] as List<SlotShow>, a[9] as LoginState, a[10] as List<WindowShow>?, a[11] as Usage) },
-            { v -> arrayOf(v.rows, v.sampled, v.warm, v.agent, v.account, v.kind, v.state, v.stale, v.slots, v.login, v.windows, v.usage) },
         )
     }
 }
@@ -20193,27 +6794,6 @@ data class QuotaAccountHead(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class QuotaCandidate(
-    val agent: String,
-    val account: String,
-    val kind: QuotaKind,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaCandidate> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("kind", { QuotaKind.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> QuotaCandidate(a[0] as String, a[1] as String, a[2] as QuotaKind) },
-            { v -> arrayOf(v.agent, v.account, v.kind) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class QuotaCell(
     val text: String,
     val tone: Tone,
@@ -20229,104 +6809,6 @@ data class QuotaCell(
             { a -> QuotaCell(a[0] as String, a[1] as Tone) },
             { v -> arrayOf(v.text, v.tone) },
         )
-    }
-}
-
-enum class QuotaKind(val wire: String) {
-    SUB("sub"),
-    API("api"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaNames(
-    val slots: Map<String, String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaNames> = obj(
-            listOf(
-            Field("slots", { dict(Str) }, optional = false, nullable = false),
-            ),
-            { a -> QuotaNames(a[0] as Map<String, String>) },
-            { v -> arrayOf(v.slots) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaProbeReq(
-    val agent: String,
-    val account: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaProbeReq> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            ),
-            { a -> QuotaProbeReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.agent, v.account) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaRead(
-    val state: QuotaReadState,
-    val reason: String?,
-    val detail: String?,
-    val path: String?,
-    val now: Long,
-    val accounts: List<QuotaAccount>,
-    val unseen: List<QuotaUnseen>,
-    val candidates: List<QuotaCandidate>,
-    val text: String?,
-    val names: QuotaNames,
-    val verdict: QuotaVerdict?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaRead> = obj(
-            listOf(
-            Field("state", { QuotaReadState.ADAPTER }, optional = false, nullable = false),
-            Field("reason", { opt(Str) }, optional = false, nullable = true),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("path", { opt(Str) }, optional = false, nullable = true),
-            Field("now", { U64 }, optional = false, nullable = false),
-            Field("accounts", { arr(QuotaAccount.ADAPTER) }, optional = false, nullable = false),
-            Field("unseen", { arr(QuotaUnseen.ADAPTER) }, optional = false, nullable = false),
-            Field("candidates", { arr(QuotaCandidate.ADAPTER) }, optional = false, nullable = false),
-            Field("text", { opt(Str) }, optional = false, nullable = true),
-            Field("names", { QuotaNames.ADAPTER }, optional = false, nullable = false),
-            Field("verdict", { opt(QuotaVerdict.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> QuotaRead(a[0] as QuotaReadState, a[1] as String?, a[2] as String?, a[3] as String?, a[4] as Long, a[5] as List<QuotaAccount>, a[6] as List<QuotaUnseen>, a[7] as List<QuotaCandidate>, a[8] as String?, a[9] as QuotaNames, a[10] as QuotaVerdict?) },
-            { v -> arrayOf(v.state, v.reason, v.detail, v.path, v.now, v.accounts, v.unseen, v.candidates, v.text, v.names, v.verdict) },
-        )
-    }
-}
-
-data object QuotaReadReq {
-    val ADAPTER: JsonAdapter<QuotaReadReq> = obj(emptyList(), { QuotaReadReq }, { emptyArray() })
-}
-
-enum class QuotaReadState(val wire: String) {
-    PRESENT("present"),
-    ABSENT("absent"),
-    UNREADABLE("unreadable"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaReadState> = enumOf(entries) { it.wire }
     }
 }
 
@@ -20359,30 +6841,6 @@ data class QuotaShow(
     }
 }
 
-enum class QuotaSource(val wire: String) {
-    HEADERS("headers"),
-    USAGE("usage"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaSource> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class QuotaState(val wire: String) {
-    OK("ok"),
-    NEAR("near"),
-    REFUSED("refused"),
-    OVERAGE_IN_USE("overageInUse"),
-    UNSEEN("unseen"),
-    RESET_SINCE_SEEN("resetSinceSeen"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaState> = enumOf(entries) { it.wire }
-    }
-}
-
 enum class QuotaStatus(val wire: String) {
     ALLOWED("allowed"),
     WARNING("warning"),
@@ -20391,35 +6849,6 @@ enum class QuotaStatus(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<QuotaStatus> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaUnseen(
-    val rows: List<List<QuotaCell>>,
-    val warm: QuotaWarm,
-    val agent: String,
-    val account: String,
-    val kind: QuotaKind,
-    val login: LoginState,
-    val usage: QuotaUnseenUsage,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaUnseen> = obj(
-            listOf(
-            Field("rows", { arr(arr(QuotaCell.ADAPTER)) }, optional = false, nullable = false),
-            Field("warm", { QuotaWarm.ADAPTER }, optional = false, nullable = false),
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("kind", { QuotaKind.ADAPTER }, optional = false, nullable = false),
-            Field("login", { LoginState.ADAPTER }, optional = false, nullable = false),
-            Field("usage", { QuotaUnseenUsage.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> QuotaUnseen(a[0] as List<List<QuotaCell>>, a[1] as QuotaWarm, a[2] as String, a[3] as String, a[4] as QuotaKind, a[5] as LoginState, a[6] as QuotaUnseenUsage) },
-            { v -> arrayOf(v.rows, v.warm, v.agent, v.account, v.kind, v.login, v.usage) },
-        )
     }
 }
 
@@ -20448,416 +6877,30 @@ data class QuotaUnseenHead(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class QuotaUnseenUsage(
-    val slot: String? = null,
-    val window: String? = null,
-    val value: String,
-    val text: String,
-    val tone: Tone,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaUnseenUsage> = obj(
-            listOf(
-            Field("slot", { opt(Str) }, optional = true, nullable = true),
-            Field("window", { opt(Str) }, optional = true, nullable = true),
-            Field("value", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> QuotaUnseenUsage(a[0] as String?, a[1] as String?, a[2] as String, a[3] as String, a[4] as Tone) },
-            { v -> arrayOf(v.slot, v.window, v.value, v.text, v.tone) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaVerdict(
-    val text: String,
-    val sub: String?,
-    val tone: Tone,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaVerdict> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("sub", { opt(Str) }, optional = false, nullable = true),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> QuotaVerdict(a[0] as String, a[1] as String?, a[2] as Tone) },
-            { v -> arrayOf(v.text, v.sub, v.tone) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaWarm(
-    val act: QuotaWarmAct,
-    val at: Long? = null,
-    val atText: String? = null,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaWarm> = obj(
-            listOf(
-            Field("act", { QuotaWarmAct.ADAPTER }, optional = false, nullable = false),
-            Field("at", { opt(Lng) }, optional = true, nullable = true),
-            Field("atText", { opt(Str) }, optional = true, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> QuotaWarm(a[0] as QuotaWarmAct, a[1] as Long?, a[2] as String?, a[3] as String) },
-            { v -> arrayOf(v.act, v.at, v.atText, v.text) },
-        )
-    }
-}
-
-enum class QuotaWarmAct(val wire: String) {
-    SEND("send"),
-    WAIT("wait"),
+enum class RecordCellPlugin(val wire: String) {
+    TRANSLATE("translate"),
     ;
 
     companion object {
-        val ADAPTER: JsonAdapter<QuotaWarmAct> = enumOf(entries) { it.wire }
+        val ADAPTER: JsonAdapter<RecordCellPlugin> = enumOf(entries) { it.wire }
     }
 }
 
 @Suppress("UNCHECKED_CAST")
-data class QuotaWarmReq(
-    val agent: String,
-    val account: String,
+data class RemoveAsk(
+    val body: String? = null,
+    val rows: List<InterruptRow>,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<QuotaWarmReq> = obj(
+        val ADAPTER: JsonAdapter<RemoveAsk> = obj(
             listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
+            Field("body", { opt(Str) }, optional = true, nullable = true),
+            Field("rows", { arr(InterruptRow.ADAPTER) }, optional = false, nullable = false),
             ),
-            { a -> QuotaWarmReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.agent, v.account) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class QuotaWindow(
-    val name: String,
-    val used: Double? = null,
-    val resetsAt: Long? = null,
-    val warnedAt: Double? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<QuotaWindow> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("used", { opt(Dbl) }, optional = true, nullable = true),
-            Field("resetsAt", { opt(U64) }, optional = true, nullable = true),
-            Field("warnedAt", { opt(Dbl) }, optional = true, nullable = true),
-            ),
-            { a -> QuotaWindow(a[0] as String, a[1] as Double?, a[2] as Long?, a[3] as Double?) },
-            { v -> arrayOf(v.name, v.used, v.resetsAt, v.warnedAt) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReachRow(
-    val origin: String,
-    val machine: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReachRow> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("machine", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> ReachRow(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.origin, v.machine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReadChunkReply(
-    val path: WirePath,
-    val offset: Long,
-    val size: Long,
-    val eof: Boolean,
-    val content: HexBytes,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReadChunkReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("offset", { U64 }, optional = false, nullable = false),
-            Field("size", { U64 }, optional = false, nullable = false),
-            Field("eof", { Bool }, optional = false, nullable = false),
-            Field("content", { HexBytes.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> ReadChunkReply(a[0] as WirePath, a[1] as Long, a[2] as Long, a[3] as Boolean, a[4] as HexBytes) },
-            { v -> arrayOf(v.path, v.offset, v.size, v.eof, v.content) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReadChunkReq(
-    val path: WirePath,
-    val offset: Long,
-    val len: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReadChunkReq> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("offset", { U64 }, optional = false, nullable = false),
-            Field("len", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> ReadChunkReq(a[0] as WirePath, a[1] as Long, a[2] as Long) },
-            { v -> arrayOf(v.path, v.offset, v.len) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReadRow(
-    val end: Long?,
-    val hash: Long,
-    val record: LineRecord? = null,
-    val cwd: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReadRow> = obj(
-            listOf(
-            Field("end", { opt(U64) }, optional = false, nullable = true),
-            Field("hash", { U64 }, optional = false, nullable = false),
-            Field("record", { opt(LineRecord.ADAPTER) }, optional = true, nullable = true),
-            Field("cwd", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ReadRow(a[0] as Long?, a[1] as Long, a[2] as LineRecord?, a[3] as String?) },
-            { v -> arrayOf(v.end, v.hash, v.record, v.cwd) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReadTextReply(
-    val path: WirePath,
-    val text: String,
-    val bytes: Long,
-    val sha256: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReadTextReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("sha256", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ReadTextReply(a[0] as WirePath, a[1] as String, a[2] as Long, a[3] as String) },
-            { v -> arrayOf(v.path, v.text, v.bytes, v.sha256) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReadTextReq(
-    val path: WirePath,
-    val maxBytes: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReadTextReq> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("max_bytes", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> ReadTextReq(a[0] as WirePath, a[1] as Long) },
-            { v -> arrayOf(v.path, v.maxBytes) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RebuildReply(
-    val path: WirePath,
-    val entries: Long,
-    val residentBytes: Long,
-    val unreadableDirs: Long,
-    val unreadablePaths: List<WirePath>,
-    val truncated: Boolean,
-    val skippedMounts: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RebuildReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("entries", { U64 }, optional = false, nullable = false),
-            Field("resident_bytes", { U64 }, optional = false, nullable = false),
-            Field("unreadable_dirs", { U64 }, optional = false, nullable = false),
-            Field("unreadable_paths", { arr(WirePath.ADAPTER) }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("skipped_mounts", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> RebuildReply(a[0] as WirePath, a[1] as Long, a[2] as Long, a[3] as Long, a[4] as List<WirePath>, a[5] as Boolean, a[6] as Long) },
-            { v -> arrayOf(v.path, v.entries, v.residentBytes, v.unreadableDirs, v.unreadablePaths, v.truncated, v.skippedMounts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RebuildReq(
-    val path: WirePath? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RebuildReq> = obj(
-            listOf(
-            Field("path", { opt(WirePath.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> RebuildReq(a[0] as WirePath?) },
-            { v -> arrayOf(v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RecentDir(
-    val cwd: String,
-    val shown: String,
-    val lastText: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RecentDir> = obj(
-            listOf(
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("shown", { Str }, optional = false, nullable = false),
-            Field("lastText", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RecentDir(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.cwd, v.shown, v.lastText) },
-        )
-    }
-}
-
-enum class RecordClass(val wire: String) {
-    SAID("said"),
-    REPLY("reply"),
-    RETRY("retry"),
-    TITLE("title"),
-    UNREAD("unread"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<RecordClass> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RecordLine(
-    val sessionId: String,
-    val path: String,
-    val seq: Long,
-    val end: Long?,
-    val cwd: String?,
-    val record: LineRecord,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RecordLine> = obj(
-            listOf(
-            Field("session_id", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("seq", { U64 }, optional = false, nullable = false),
-            Field("end", { opt(U64) }, optional = false, nullable = true),
-            Field("cwd", { opt(Str) }, optional = false, nullable = true),
-            Field("record", { LineRecord.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> RecordLine(a[0] as String, a[1] as String, a[2] as Long, a[3] as Long?, a[4] as String?, a[5] as LineRecord) },
-            { v -> arrayOf(v.sessionId, v.path, v.seq, v.end, v.cwd, v.record) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RecordProbe(
-    val present: Boolean,
-    val root: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RecordProbe> = obj(
-            listOf(
-            Field("present", { Bool }, optional = false, nullable = false),
-            Field("root", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RecordProbe(a[0] as Boolean, a[1] as String) },
-            { v -> arrayOf(v.present, v.root) },
-        )
-    }
-}
-
-enum class Refused(val wire: String) {
-    NOT_YOURS("not_yours"),
-    NOT_MANAGED("not_managed"),
-    OTHER_WINDOWS("other_windows"),
-    NOT_KNOWN("not_known"),
-    AMBIGUOUS("ambiguous"),
-    ENDED("ended"),
-    SCREEN_CHANGED("screen_changed"),
-    WAITING("waiting"),
-    HELD_ELSEWHERE("held_elsewhere"),
-    HOST_OUTDATED("host_outdated"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<Refused> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ReplyError(
-    val status: Int? = null,
-    val title: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ReplyError> = obj(
-            listOf(
-            Field("status", { opt(Int32) }, optional = true, nullable = true),
-            Field("title", { Str }, optional = false, nullable = false),
-            ),
-            { a -> ReplyError(a[0] as Int?, a[1] as String) },
-            { v -> arrayOf(v.status, v.title) },
+            { a -> RemoveAsk(a[0] as String?, a[1] as List<InterruptRow>) },
+            { v -> arrayOf(v.body, v.rows) },
         )
     }
 }
@@ -20882,167 +6925,6 @@ enum class RestartHint(val wire: String) {
     }
 }
 
-enum class ResultKind(val wire: String) {
-    LAUNCHED("launched"),
-    HANDBACK("handback"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ResultKind> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class ResumeWhere(val wire: String) {
-    MANAGED("managed"),
-    TMUX("tmux"),
-    AS_STARTED("as_started"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ResumeWhere> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ResumeWith(
-    val model: String? = null,
-    val permissionMode: String? = null,
-    val end: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ResumeWith> = obj(
-            listOf(
-            Field("model", { opt(Str) }, optional = true, nullable = true),
-            Field("permissionMode", { opt(Str) }, optional = true, nullable = true),
-            Field("end", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> ResumeWith(a[0] as String?, a[1] as String?, a[2] as Long) },
-            { v -> arrayOf(v.model, v.permissionMode, v.end) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ResyncReq(
-    val sid: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ResyncReq> = obj(
-            listOf(
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> ResyncReq(a[0] as String?) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Resynced(
-    val added: Long,
-    val removed: Long,
-    val said: String,
-    val unavailable: List<Unavailable>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Resynced> = obj(
-            listOf(
-            Field("added", { Lng }, optional = false, nullable = false),
-            Field("removed", { Lng }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("unavailable", { arr(Unavailable.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> Resynced(a[0] as Long, a[1] as Long, a[2] as String, a[3] as List<Unavailable>) },
-            { v -> arrayOf(v.added, v.removed, v.said, v.unavailable) },
-        )
-    }
-}
-
-enum class RetryOutcome(val wire: String) {
-    RETRYING("retrying"),
-    RECOVERED("recovered"),
-    FAILED("failed"),
-    INTERRUPTED("interrupted"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<RetryOutcome> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RetryRun(
-    val id: String,
-    val outcome: RetryOutcome,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RetryRun> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("outcome", { RetryOutcome.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RetryRun(a[0] as String, a[1] as RetryOutcome, a[2] as String) },
-            { v -> arrayOf(v.id, v.outcome, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Rewind(
-    val to: String,
-    val how: RewindHow,
-    val `when`: RewindWhen,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Rewind> = obj(
-            listOf(
-            Field("to", { Str }, optional = false, nullable = false),
-            Field("how", { RewindHow.ADAPTER }, optional = false, nullable = false),
-            Field("when", { RewindWhen.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Rewind(a[0] as String, a[1] as RewindHow, a[2] as RewindWhen) },
-            { v -> arrayOf(v.to, v.how, v.`when`) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RewindChoiceRow(
-    val how: RewindHow,
-    val text: String,
-    val default: Boolean,
-    val enabled: Boolean,
-    val why: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RewindChoiceRow> = obj(
-            listOf(
-            Field("how", { RewindHow.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("default", { Bool }, optional = false, nullable = false),
-            Field("enabled", { Bool }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RewindChoiceRow(a[0] as RewindHow, a[1] as String, a[2] as Boolean, a[3] as Boolean, a[4] as String?) },
-            { v -> arrayOf(v.how, v.text, v.default, v.enabled, v.why) },
-        )
-    }
-}
-
 enum class RewindHow(val wire: String) {
     CONVERSATION("conversation"),
     CODE_AND_CONVERSATION("code_and_conversation"),
@@ -21053,27 +6935,6 @@ enum class RewindHow(val wire: String) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class RewindOptions(
-    val how: List<RewindChoiceRow>,
-    val `when`: List<RewindWhenRow>,
-    val said: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RewindOptions> = obj(
-            listOf(
-            Field("how", { arr(RewindChoiceRow.ADAPTER) }, optional = false, nullable = false),
-            Field("when", { arr(RewindWhenRow.ADAPTER) }, optional = false, nullable = false),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RewindOptions(a[0] as List<RewindChoiceRow>, a[1] as List<RewindWhenRow>, a[2] as String?) },
-            { v -> arrayOf(v.how, v.`when`, v.said) },
-        )
-    }
-}
-
 enum class RewindWhen(val wire: String) {
     AFTER_TURN("after_turn"),
     NOW("now"),
@@ -21081,280 +6942,6 @@ enum class RewindWhen(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<RewindWhen> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RewindWhenRow(
-    val `when`: RewindWhen,
-    val text: String,
-    val default: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RewindWhenRow> = obj(
-            listOf(
-            Field("when", { RewindWhen.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("default", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> RewindWhenRow(a[0] as RewindWhen, a[1] as String, a[2] as Boolean) },
-            { v -> arrayOf(v.`when`, v.text, v.default) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotAccount(
-    val plate: RotPlate,
-    val full: List<String>,
-    val account: String,
-    val kind: QuotaKind,
-    val w5h: WinFact,
-    val w7d: WinFact,
-    val weekly: Boolean? = null,
-    val login: LoginState,
-    val blocked: FactBlocked? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotAccount> = obj(
-            listOf(
-            Field("plate", { RotPlate.ADAPTER }, optional = false, nullable = false),
-            Field("full", { arr(Str) }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("kind", { QuotaKind.ADAPTER }, optional = false, nullable = false),
-            Field("w5h", { WinFact.ADAPTER }, optional = false, nullable = false),
-            Field("w7d", { WinFact.ADAPTER }, optional = false, nullable = false),
-            Field("weekly", { opt(Bool) }, optional = true, nullable = true),
-            Field("login", { LoginState.ADAPTER }, optional = false, nullable = false),
-            Field("blocked", { opt(FactBlocked.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> RotAccount(a[0] as RotPlate, a[1] as List<String>, a[2] as String, a[3] as QuotaKind, a[4] as WinFact, a[5] as WinFact, a[6] as Boolean?, a[7] as LoginState, a[8] as FactBlocked?) },
-            { v -> arrayOf(v.plate, v.full, v.account, v.kind, v.w5h, v.w7d, v.weekly, v.login, v.blocked) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotBadCell(
-    val cell: String,
-    val code: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotBadCell> = obj(
-            listOf(
-            Field("cell", { Str }, optional = false, nullable = false),
-            Field("code", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotBadCell(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.cell, v.code) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotBadStrategy(
-    val line: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotBadStrategy> = obj(
-            listOf(
-            Field("line", { opt(Lng) }, optional = true, nullable = true),
-            ),
-            { a -> RotBadStrategy(a[0] as Long?) },
-            { v -> arrayOf(v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotBoard(
-    val all: List<RotCell>,
-    val rows: List<RotRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotBoard> = obj(
-            listOf(
-            Field("all", { arr(RotCell.ADAPTER) }, optional = false, nullable = false),
-            Field("rows", { arr(RotRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> RotBoard(a[0] as List<RotCell>, a[1] as List<RotRow>) },
-            { v -> arrayOf(v.all, v.rows) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotCan(
-    val reorder: Boolean,
-    val off: Boolean,
-    val edit: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotCan> = obj(
-            listOf(
-            Field("reorder", { Bool }, optional = false, nullable = false),
-            Field("off", { Bool }, optional = false, nullable = false),
-            Field("edit", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> RotCan(a[0] as Boolean, a[1] as Boolean, a[2] as Boolean) },
-            { v -> arrayOf(v.reorder, v.off, v.edit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotCell(
-    val key: String,
-    val kind: RotFormKind,
-    val window: String? = null,
-    val label: String,
-    val help: String? = null,
-    val v: Raw,
-    val num: Double? = null,
-    val from: RotFrom,
-    val nullable: String? = null,
-    val choices: List<RotChoice>? = null,
-    val min: Double? = null,
-    val max: Double? = null,
-    val segs: List<RotDaySeg>? = null,
-    val lead: String? = null,
-    val under: String? = null,
-    val same: String? = null,
-    val reset: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotCell> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("kind", { RotFormKind.ADAPTER }, optional = false, nullable = false),
-            Field("window", { opt(Str) }, optional = true, nullable = true),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("help", { opt(Str) }, optional = true, nullable = true),
-            Field("v", { RawJson }, optional = false, nullable = false),
-            Field("num", { opt(Dbl) }, optional = true, nullable = true),
-            Field("from", { RotFrom.ADAPTER }, optional = false, nullable = false),
-            Field("nullable", { opt(Str) }, optional = true, nullable = true),
-            Field("choices", { opt(arr(RotChoice.ADAPTER)) }, optional = true, nullable = true),
-            Field("min", { opt(Dbl) }, optional = true, nullable = true),
-            Field("max", { opt(Dbl) }, optional = true, nullable = true),
-            Field("segs", { opt(arr(RotDaySeg.ADAPTER)) }, optional = true, nullable = true),
-            Field("lead", { opt(Str) }, optional = true, nullable = true),
-            Field("under", { opt(Str) }, optional = true, nullable = true),
-            Field("same", { opt(Str) }, optional = true, nullable = true),
-            Field("reset", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> RotCell(a[0] as String, a[1] as RotFormKind, a[2] as String?, a[3] as String, a[4] as String?, a[5] as Raw, a[6] as Double?, a[7] as RotFrom, a[8] as String?, a[9] as List<RotChoice>?, a[10] as Double?, a[11] as Double?, a[12] as List<RotDaySeg>?, a[13] as String?, a[14] as String?, a[15] as String?, a[16] as Boolean?) },
-            { v -> arrayOf(v.key, v.kind, v.window, v.label, v.help, v.v, v.num, v.from, v.nullable, v.choices, v.min, v.max, v.segs, v.lead, v.under, v.same, v.reset) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotChoice(
-    val v: String,
-    val label: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotChoice> = obj(
-            listOf(
-            Field("v", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotChoice(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.v, v.label) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotDaySeg(
-    val from: Long,
-    val to: Long,
-    val fromText: String,
-    val toText: String,
-    val v: Double,
-    val text: String,
-    val tip: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotDaySeg> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("to", { U64 }, optional = false, nullable = false),
-            Field("fromText", { Str }, optional = false, nullable = false),
-            Field("toText", { Str }, optional = false, nullable = false),
-            Field("v", { Dbl }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("tip", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotDaySeg(a[0] as Long, a[1] as Long, a[2] as String, a[3] as String, a[4] as Double, a[5] as String, a[6] as String) },
-            { v -> arrayOf(v.from, v.to, v.fromText, v.toText, v.v, v.text, v.tip) },
-        )
-    }
-}
-
-data object RotDone {
-    val ADAPTER: JsonAdapter<RotDone> = obj(emptyList(), { RotDone }, { emptyArray() })
-}
-
-sealed interface RotEdit {
-    data class Set(
-        val value: RotEditSetValue,
-    ) : RotEdit
-    data class Reset(
-        val value: RotEditResetValue,
-    ) : RotEdit
-    data class Seg(
-        val value: RotEditSegValue,
-    ) : RotEdit
-    data class Same(
-        val value: RotEditSameValue,
-    ) : RotEdit
-    data class Move(
-        val value: RotEditMoveValue,
-    ) : RotEdit
-    data class Add(
-        val value: RotEditAddValue,
-    ) : RotEdit
-    data class Remove(
-        val value: RotEditRemoveValue,
-    ) : RotEdit
-    data class Prune(
-        val value: RotEditPruneValue,
-    ) : RotEdit
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotEdit> =
-            external<RotEdit>(
-                listOf(
-                Ext("set", RotEdit.Set::class.java, { RotEditSetValue.ADAPTER }, { RotEdit.Set(it as RotEditSetValue) }, { (it as RotEdit.Set).value }),
-                Ext("reset", RotEdit.Reset::class.java, { RotEditResetValue.ADAPTER }, { RotEdit.Reset(it as RotEditResetValue) }, { (it as RotEdit.Reset).value }),
-                Ext("seg", RotEdit.Seg::class.java, { RotEditSegValue.ADAPTER }, { RotEdit.Seg(it as RotEditSegValue) }, { (it as RotEdit.Seg).value }),
-                Ext("same", RotEdit.Same::class.java, { RotEditSameValue.ADAPTER }, { RotEdit.Same(it as RotEditSameValue) }, { (it as RotEdit.Same).value }),
-                Ext("move", RotEdit.Move::class.java, { RotEditMoveValue.ADAPTER }, { RotEdit.Move(it as RotEditMoveValue) }, { (it as RotEdit.Move).value }),
-                Ext("add", RotEdit.Add::class.java, { RotEditAddValue.ADAPTER }, { RotEdit.Add(it as RotEditAddValue) }, { (it as RotEdit.Add).value }),
-                Ext("remove", RotEdit.Remove::class.java, { RotEditRemoveValue.ADAPTER }, { RotEdit.Remove(it as RotEditRemoveValue) }, { (it as RotEdit.Remove).value }),
-                Ext("prune", RotEdit.Prune::class.java, { RotEditPruneValue.ADAPTER }, { RotEdit.Prune(it as RotEditPruneValue) }, { (it as RotEdit.Prune).value }),
-                ),
-            )
     }
 }
 
@@ -21503,213 +7090,29 @@ data class RotEditSetValue(
     }
 }
 
-enum class RotFormKind(val wire: String) {
-    PERCENT("percent"),
-    MINUTES("minutes"),
-    TOGGLE("toggle"),
-    CHOICE("choice"),
-    DAY_SEGMENTS("daySegments"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotFormKind> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class RotFrom(val wire: String) {
-    OWN("own"),
-    ALL("all"),
-    DEFAULT("default"),
-    SAME("same"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotFrom> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class RotGroup(val wire: String) {
-    USE("use"),
-    NEXT("next"),
-    OUT("out"),
-    OFF("off"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotGroup> = enumOf(entries) { it.wire }
-    }
-}
-
-sealed interface RotHint {
-    /** 判别格（`k`）那个词。 */
-    val k: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Hold(
-        val account: String? = null,
-    ) : RotHint, Ordered {
-        override val k: String get() = "hold"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class StrategyError(
-        val error: RotStrategyError,
-        val path: String? = null,
-    ) : RotHint, Ordered {
-        override val k: String get() = "strategyError"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class TzUnknown(
-        val zone: String,
-    ) : RotHint, Ordered {
-        override val k: String get() = "tzUnknown"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class OldScripts(
-        val n: Long,
-        val files: List<RotOldFile>,
-    ) : RotHint, Ordered {
-        override val k: String get() = "oldScripts"
-        override var wireOrder: IntArray? = null
-    }
-    data object Newer : RotHint {
-        override val k: String get() = "newer"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Older(
-        val n: Long,
-    ) : RotHint, Ordered {
-        override val k: String get() = "older"
-        override var wireOrder: IntArray? = null
-    }
-    data object WordsBad : RotHint {
-        override val k: String get() = "wordsBad"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class BookUnreadable(
-        val text: String,
-    ) : RotHint, Ordered {
-        override val k: String get() = "bookUnreadable"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotHint> =
-            tagged<RotHint>(
-                "k",
-                listOf(
-                Variant("hold", RotHint.Hold::class.java, obj(
-                        listOf(
-                        Field("k", { tag("hold") }, optional = false, nullable = false),
-                        Field("account", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> RotHint.Hold(a[1] as String?) },
-                        { v -> arrayOf("hold", v.account) },
-                    )),
-                Variant("strategyError", RotHint.StrategyError::class.java, obj(
-                        listOf(
-                        Field("k", { tag("strategyError") }, optional = false, nullable = false),
-                        Field("error", { RotStrategyError.ADAPTER }, optional = false, nullable = false),
-                        Field("path", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> RotHint.StrategyError(a[1] as RotStrategyError, a[2] as String?) },
-                        { v -> arrayOf("strategyError", v.error, v.path) },
-                    )),
-                Variant("tzUnknown", RotHint.TzUnknown::class.java, obj(
-                        listOf(
-                        Field("k", { tag("tzUnknown") }, optional = false, nullable = false),
-                        Field("zone", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> RotHint.TzUnknown(a[1] as String) },
-                        { v -> arrayOf("tzUnknown", v.zone) },
-                    )),
-                Variant("oldScripts", RotHint.OldScripts::class.java, obj(
-                        listOf(
-                        Field("k", { tag("oldScripts") }, optional = false, nullable = false),
-                        Field("n", { Lng }, optional = false, nullable = false),
-                        Field("files", { arr(RotOldFile.ADAPTER) }, optional = false, nullable = false),
-                        ),
-                        { a -> RotHint.OldScripts(a[1] as Long, a[2] as List<RotOldFile>) },
-                        { v -> arrayOf("oldScripts", v.n, v.files) },
-                    )),
-                Variant("newer", RotHint.Newer::class.java, obj(
-                        listOf(
-                        Field("k", { tag("newer") }, optional = false, nullable = false),
-                        ),
-                        { RotHint.Newer },
-                        { arrayOf("newer") },
-                    )),
-                Variant("older", RotHint.Older::class.java, obj(
-                        listOf(
-                        Field("k", { tag("older") }, optional = false, nullable = false),
-                        Field("n", { Lng }, optional = false, nullable = false),
-                        ),
-                        { a -> RotHint.Older(a[1] as Long) },
-                        { v -> arrayOf("older", v.n) },
-                    )),
-                Variant("wordsBad", RotHint.WordsBad::class.java, obj(
-                        listOf(
-                        Field("k", { tag("wordsBad") }, optional = false, nullable = false),
-                        ),
-                        { RotHint.WordsBad },
-                        { arrayOf("wordsBad") },
-                    )),
-                Variant("bookUnreadable", RotHint.BookUnreadable::class.java, obj(
-                        listOf(
-                        Field("k", { tag("bookUnreadable") }, optional = false, nullable = false),
-                        Field("text", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> RotHint.BookUnreadable(a[1] as String) },
-                        { v -> arrayOf("bookUnreadable", v.text) },
-                    )),
-                ),
-            )
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
-data class RotInUse(
-    val sids: List<String>,
+data class RotJoinObjValue(
+    val own: String,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<RotInUse> = obj(
+        val ADAPTER: JsonAdapter<RotJoinObjValue> = obj(
             listOf(
-            Field("sids", { arr(Str) }, optional = false, nullable = false),
+            Field("own", { Str }, optional = false, nullable = false),
             ),
-            { a -> RotInUse(a[0] as List<String>) },
-            { v -> arrayOf(v.sids) },
+            { a -> RotJoinObjValue(a[0] as String) },
+            { v -> arrayOf(v.own) },
         )
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class RotLine(
-    val account: String,
-    val group: RotGroup,
-    val state: String,
-    val why: String? = null,
-    val movable: Boolean,
-    val stay: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
+enum class RotJoinTextValue(val wire: String) {
+    MACHINE("machine"),
+    ;
 
     companion object {
-        val ADAPTER: JsonAdapter<RotLine> = obj(
-            listOf(
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("group", { RotGroup.ADAPTER }, optional = false, nullable = false),
-            Field("state", { Str }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = true, nullable = true),
-            Field("movable", { Bool }, optional = false, nullable = false),
-            Field("stay", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotLine(a[0] as String, a[1] as RotGroup, a[2] as String, a[3] as String?, a[4] as Boolean, a[5] as String?) },
-            { v -> arrayOf(v.account, v.group, v.state, v.why, v.movable, v.stay) },
-        )
+        val ADAPTER: JsonAdapter<RotJoinTextValue> = enumOf(entries) { it.wire }
     }
 }
 
@@ -21736,1212 +7139,6 @@ data class RotLog(
             ),
             { a -> RotLog(a[0] as Long, a[1] as String, a[2] as String, a[3] as RotLogCause, a[4] as String?, a[5] as RotSaw?) },
             { v -> arrayOf(v.at, v.from, v.to, v.cause, v.why, v.saw) },
-        )
-    }
-}
-
-sealed interface RotLogCause {
-    /** 判别格（`k`）那个词。 */
-    val k: String
-
-    data object Order : RotLogCause {
-        override val k: String get() = "order"
-    }
-    data object Unusable : RotLogCause {
-        override val k: String get() = "unusable"
-    }
-    data object Temp : RotLogCause {
-        override val k: String get() = "temp"
-    }
-    data object UseNow : RotLogCause {
-        override val k: String get() = "useNow"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Hold(
-        val until: Long? = null,
-    ) : RotLogCause, Ordered {
-        override val k: String get() = "hold"
-        override var wireOrder: IntArray? = null
-    }
-    data object Error : RotLogCause {
-        override val k: String get() = "error"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotLogCause> =
-            tagged<RotLogCause>(
-                "k",
-                listOf(
-                Variant("order", RotLogCause.Order::class.java, obj(
-                        listOf(
-                        Field("k", { tag("order") }, optional = false, nullable = false),
-                        ),
-                        { RotLogCause.Order },
-                        { arrayOf("order") },
-                    )),
-                Variant("unusable", RotLogCause.Unusable::class.java, obj(
-                        listOf(
-                        Field("k", { tag("unusable") }, optional = false, nullable = false),
-                        ),
-                        { RotLogCause.Unusable },
-                        { arrayOf("unusable") },
-                    )),
-                Variant("temp", RotLogCause.Temp::class.java, obj(
-                        listOf(
-                        Field("k", { tag("temp") }, optional = false, nullable = false),
-                        ),
-                        { RotLogCause.Temp },
-                        { arrayOf("temp") },
-                    )),
-                Variant("useNow", RotLogCause.UseNow::class.java, obj(
-                        listOf(
-                        Field("k", { tag("useNow") }, optional = false, nullable = false),
-                        ),
-                        { RotLogCause.UseNow },
-                        { arrayOf("useNow") },
-                    )),
-                Variant("hold", RotLogCause.Hold::class.java, obj(
-                        listOf(
-                        Field("k", { tag("hold") }, optional = false, nullable = false),
-                        Field("until", { opt(U64) }, optional = true, nullable = true),
-                        ),
-                        { a -> RotLogCause.Hold(a[1] as Long?) },
-                        { v -> arrayOf("hold", v.until) },
-                    )),
-                Variant("error", RotLogCause.Error::class.java, obj(
-                        listOf(
-                        Field("k", { tag("error") }, optional = false, nullable = false),
-                        ),
-                        { RotLogCause.Error },
-                        { arrayOf("error") },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotLogRow(
-    val because: String,
-    val moved: String,
-    val at: Long,
-    val from: String,
-    val to: String,
-    val cause: RotLogCause,
-    val why: String? = null,
-    val saw: RotSaw? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotLogRow> = obj(
-            listOf(
-            Field("because", { Str }, optional = false, nullable = false),
-            Field("moved", { Str }, optional = false, nullable = false),
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            Field("cause", { RotLogCause.ADAPTER }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = true, nullable = true),
-            Field("saw", { opt(RotSaw.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> RotLogRow(a[0] as String, a[1] as String, a[2] as Long, a[3] as String, a[4] as String, a[5] as RotLogCause, a[6] as String?, a[7] as RotSaw?) },
-            { v -> arrayOf(v.because, v.moved, v.at, v.from, v.to, v.cause, v.why, v.saw) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotMark(
-    val glyph: String? = null,
-    val dashed: Boolean,
-    val tip: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotMark> = obj(
-            listOf(
-            Field("glyph", { opt(Str) }, optional = true, nullable = true),
-            Field("dashed", { Bool }, optional = false, nullable = false),
-            Field("tip", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotMark(a[0] as String?, a[1] as Boolean, a[2] as String) },
-            { v -> arrayOf(v.glyph, v.dashed, v.tip) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotNote(
-    val hint: RotHint,
-    val tone: Tone,
-    val text: String,
-    val detail: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotNote> = obj(
-            listOf(
-            Field("hint", { RotHint.ADAPTER }, optional = false, nullable = false),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("detail", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotNote(a[0] as RotHint, a[1] as Tone, a[2] as String, a[3] as String?) },
-            { v -> arrayOf(v.hint, v.tone, v.text, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotOldFile(
-    val name: String,
-    val path: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotOldFile> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotOldFile(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.name, v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotPlate(
-    val color: Int? = null,
-    val label: String,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotPlate> = obj(
-            listOf(
-            Field("color", { opt(Int32) }, optional = true, nullable = true),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotPlate(a[0] as Int?, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.color, v.label, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotRefused(
-    val cells: List<RotBadCell>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotRefused> = obj(
-            listOf(
-            Field("cells", { arr(RotBadCell.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> RotRefused(a[0] as List<RotBadCell>) },
-            { v -> arrayOf(v.cells) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotRemove(
-    val enabled: Boolean,
-    val why: String? = null,
-    val who: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotRemove> = obj(
-            listOf(
-            Field("enabled", { Bool }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = true, nullable = true),
-            Field("who", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotRemove(a[0] as Boolean, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.enabled, v.why, v.who) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotRow(
-    val account: String,
-    val row: Long,
-    val line: String,
-    val hover: String,
-    val cells: List<RotCell>,
-    val rules: List<String>,
-    val marks: List<RotMark>,
-    val missing: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotRow> = obj(
-            listOf(
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("row", { Lng }, optional = false, nullable = false),
-            Field("line", { Str }, optional = false, nullable = false),
-            Field("hover", { Str }, optional = false, nullable = false),
-            Field("cells", { arr(RotCell.ADAPTER) }, optional = false, nullable = false),
-            Field("rules", { arr(Str) }, optional = false, nullable = false),
-            Field("marks", { arr(RotMark.ADAPTER) }, optional = false, nullable = false),
-            Field("missing", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> RotRow(a[0] as String, a[1] as Long, a[2] as String, a[3] as String, a[4] as List<RotCell>, a[5] as List<String>, a[6] as List<RotMark>, a[7] as Boolean?) },
-            { v -> arrayOf(v.account, v.row, v.line, v.hover, v.cells, v.rules, v.marks, v.missing) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotSaw(
-    val accounts: List<RotSawAcct>,
-    val pace: Double? = null,
-    val spread: Double? = null,
-    val context: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotSaw> = obj(
-            listOf(
-            Field("accounts", { arr(RotSawAcct.ADAPTER) }, optional = false, nullable = false),
-            Field("pace", { opt(Dbl) }, optional = true, nullable = true),
-            Field("spread", { opt(Dbl) }, optional = true, nullable = true),
-            Field("context", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> RotSaw(a[0] as List<RotSawAcct>, a[1] as Double?, a[2] as Double?, a[3] as Long?) },
-            { v -> arrayOf(v.accounts, v.pace, v.spread, v.context) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotSawAcct(
-    val id: String,
-    val used5h: Double,
-    val resets5h: Long? = null,
-    val rate5h: Double? = null,
-    val others: Double? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotSawAcct> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("used5h", { Dbl }, optional = false, nullable = false),
-            Field("resets5h", { opt(U64) }, optional = true, nullable = true),
-            Field("rate5h", { opt(Dbl) }, optional = true, nullable = true),
-            Field("others", { opt(Dbl) }, optional = true, nullable = true),
-            ),
-            { a -> RotSawAcct(a[0] as String, a[1] as Double, a[2] as Long?, a[3] as Double?, a[4] as Double?) },
-            { v -> arrayOf(v.id, v.used5h, v.resets5h, v.rate5h, v.others) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotSeg(
-    val from: String,
-    val to: String,
-    val v: Double,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotSeg> = obj(
-            listOf(
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            Field("v", { Dbl }, optional = false, nullable = false),
-            ),
-            { a -> RotSeg(a[0] as String, a[1] as String, a[2] as Double) },
-            { v -> arrayOf(v.from, v.to, v.v) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotStale(
-    val rev: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotStale> = obj(
-            listOf(
-            Field("rev", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotStale(a[0] as String) },
-            { v -> arrayOf(v.rev) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotStrategyError(
-    val line: Long? = null,
-    val msg: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotStrategyError> = obj(
-            listOf(
-            Field("line", { opt(Lng) }, optional = true, nullable = true),
-            Field("msg", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotStrategyError(a[0] as Long?, a[1] as String) },
-            { v -> arrayOf(v.line, v.msg) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotStrategyId(
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotStrategyId> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotStrategyId(a[0] as String) },
-            { v -> arrayOf(v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotStrategyItem(
-    val id: String,
-    val description: String,
-    val summary: String,
-    val rev: String,
-    val error: RotStrategyError? = null,
-    val remove: RotRemove,
-    val forNew: Boolean,
-    val tzUnknown: Boolean,
-    val hand: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotStrategyItem> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("description", { Str }, optional = false, nullable = false),
-            Field("summary", { Str }, optional = false, nullable = false),
-            Field("rev", { Str }, optional = false, nullable = false),
-            Field("error", { opt(RotStrategyError.ADAPTER) }, optional = true, nullable = true),
-            Field("remove", { RotRemove.ADAPTER }, optional = false, nullable = false),
-            Field("forNew", { Bool }, optional = false, nullable = false),
-            Field("tzUnknown", { Bool }, optional = false, nullable = false),
-            Field("hand", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> RotStrategyItem(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as RotStrategyError?, a[5] as RotRemove, a[6] as Boolean, a[7] as Boolean, a[8] as Boolean) },
-            { v -> arrayOf(v.id, v.description, v.summary, v.rev, v.error, v.remove, v.forNew, v.tzUnknown, v.hand) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotStrategyRev(
-    val rev: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotStrategyRev> = obj(
-            listOf(
-            Field("rev", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotStrategyRev(a[0] as String) },
-            { v -> arrayOf(v.rev) },
-        )
-    }
-}
-
-sealed interface RotTarget {
-    data class Sid(
-        val value: String,
-    ) : RotTarget
-    data class Strategy(
-        val value: String,
-    ) : RotTarget
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTarget> =
-            external<RotTarget>(
-                listOf(
-                Ext("sid", RotTarget.Sid::class.java, { Str }, { RotTarget.Sid(it as String) }, { (it as RotTarget.Sid).value }),
-                Ext("strategy", RotTarget.Strategy::class.java, { Str }, { RotTarget.Strategy(it as String) }, { (it as RotTarget.Strategy).value }),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTryDecision(
-    val pick: String? = null,
-    val holdUntil: Long? = null,
-    val order: List<String>,
-    val why: List<RotTryRow>,
-    val fromTemp: Boolean,
-    val skipped: List<String>,
-    val temp: List<String>,
-    val nextNode: Long? = null,
-    val strategyError: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTryDecision> = obj(
-            listOf(
-            Field("pick", { opt(Str) }, optional = true, nullable = true),
-            Field("holdUntil", { opt(U64) }, optional = true, nullable = true),
-            Field("order", { arr(Str) }, optional = false, nullable = false),
-            Field("why", { arr(RotTryRow.ADAPTER) }, optional = false, nullable = false),
-            Field("fromTemp", { Bool }, optional = false, nullable = false),
-            Field("skipped", { arr(Str) }, optional = false, nullable = false),
-            Field("temp", { arr(Str) }, optional = false, nullable = false),
-            Field("nextNode", { opt(U64) }, optional = true, nullable = true),
-            Field("strategyError", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotTryDecision(a[0] as String?, a[1] as Long?, a[2] as List<String>, a[3] as List<RotTryRow>, a[4] as Boolean, a[5] as List<String>, a[6] as List<String>, a[7] as Long?, a[8] as String?) },
-            { v -> arrayOf(v.pick, v.holdUntil, v.order, v.why, v.fromTemp, v.skipped, v.temp, v.nextNode, v.strategyError) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTryLane(
-    val account: String,
-    val segs: List<RotTrySeg>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTryLane> = obj(
-            listOf(
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("segs", { arr(RotTrySeg.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> RotTryLane(a[0] as String, a[1] as List<RotTrySeg>) },
-            { v -> arrayOf(v.account, v.segs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTryRow(
-    val account: String,
-    val why: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTryRow> = obj(
-            listOf(
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("why", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotTryRow(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.account, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTrySeg(
-    val from: Long,
-    val to: Long,
-    val sendable: Boolean,
-    val reset: Boolean,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTrySeg> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("to", { U64 }, optional = false, nullable = false),
-            Field("sendable", { Bool }, optional = false, nullable = false),
-            Field("reset", { Bool }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotTrySeg(a[0] as Long, a[1] as Long, a[2] as Boolean, a[3] as Boolean, a[4] as String) },
-            { v -> arrayOf(v.from, v.to, v.sendable, v.reset, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTrySwitch(
-    val at: Long,
-    val atText: String,
-    val account: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTrySwitch> = obj(
-            listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("atText", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotTrySwitch(a[0] as Long, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.at, v.atText, v.account) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTryTick(
-    val at: Long,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTryTick> = obj(
-            listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotTryTick(a[0] as Long, a[1] as String) },
-            { v -> arrayOf(v.at, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTryTimeline(
-    val switches: List<RotTrySwitch>,
-    val uses: List<RotTryUse>,
-    val lanes: List<RotTryLane>,
-    val truncated: Boolean,
-    val ticks: List<RotTryTick>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTryTimeline> = obj(
-            listOf(
-            Field("switches", { arr(RotTrySwitch.ADAPTER) }, optional = false, nullable = false),
-            Field("uses", { arr(RotTryUse.ADAPTER) }, optional = false, nullable = false),
-            Field("lanes", { arr(RotTryLane.ADAPTER) }, optional = false, nullable = false),
-            Field("truncated", { Bool }, optional = false, nullable = false),
-            Field("ticks", { arr(RotTryTick.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> RotTryTimeline(a[0] as List<RotTrySwitch>, a[1] as List<RotTryUse>, a[2] as List<RotTryLane>, a[3] as Boolean, a[4] as List<RotTryTick>) },
-            { v -> arrayOf(v.switches, v.uses, v.lanes, v.truncated, v.ticks) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotTryUse(
-    val from: Long,
-    val to: Long,
-    val account: String? = null,
-    val fromTemp: Boolean,
-    val skipped: List<String>,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotTryUse> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("to", { U64 }, optional = false, nullable = false),
-            Field("account", { opt(Str) }, optional = true, nullable = true),
-            Field("fromTemp", { Bool }, optional = false, nullable = false),
-            Field("skipped", { arr(Str) }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotTryUse(a[0] as Long, a[1] as Long, a[2] as String?, a[3] as Boolean, a[4] as List<String>, a[5] as String) },
-            { v -> arrayOf(v.from, v.to, v.account, v.fromTemp, v.skipped, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationFactsReply(
-    val now: Long,
-    val accounts: List<Fact>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationFactsReply> = obj(
-            listOf(
-            Field("now", { U64 }, optional = false, nullable = false),
-            Field("accounts", { arr(Fact.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> RotationFactsReply(a[0] as Long, a[1] as List<Fact>) },
-            { v -> arrayOf(v.now, v.accounts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationFactsReq(
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationFactsReq> = obj(
-            listOf(
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotationFactsReq(a[0] as String?) },
-            { v -> arrayOf(v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationForNewReq(
-    val strategy: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationForNewReq> = obj(
-            listOf(
-            Field("strategy", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> RotationForNewReq(a[0] as String?) },
-            { v -> arrayOf(v.strategy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationPick(
-    val strategy: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationPick> = obj(
-            listOf(
-            Field("strategy", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> RotationPick(a[0] as String?) },
-            { v -> arrayOf(v.strategy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationReloadReq(
-    val strategy: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationReloadReq> = obj(
-            listOf(
-            Field("strategy", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationReloadReq(a[0] as String) },
-            { v -> arrayOf(v.strategy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationSettingsReq(
-    val strategy: String,
-    val edit: RotEdit,
-    val ifRev: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationSettingsReq> = obj(
-            listOf(
-            Field("strategy", { Str }, optional = false, nullable = false),
-            Field("edit", { RotEdit.ADAPTER }, optional = false, nullable = false),
-            Field("ifRev", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationSettingsReq(a[0] as String, a[1] as RotEdit, a[2] as String) },
-            { v -> arrayOf(v.strategy, v.edit, v.ifRev) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationStrategiesReply(
-    val strategies: List<RotStrategyItem>,
-    val forNew: String,
-    val oldScripts: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationStrategiesReply> = obj(
-            listOf(
-            Field("strategies", { arr(RotStrategyItem.ADAPTER) }, optional = false, nullable = false),
-            Field("forNew", { Str }, optional = false, nullable = false),
-            Field("oldScripts", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> RotationStrategiesReply(a[0] as List<RotStrategyItem>, a[1] as String, a[2] as Long) },
-            { v -> arrayOf(v.strategies, v.forNew, v.oldScripts) },
-        )
-    }
-}
-
-data object RotationStrategiesReq {
-    val ADAPTER: JsonAdapter<RotationStrategiesReq> = obj(emptyList(), { RotationStrategiesReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationStrategyAddReq(
-    val source: String? = null,
-    val name: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationStrategyAddReq> = obj(
-            listOf(
-            Field("source", { opt(Str) }, optional = true, nullable = true),
-            Field("name", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationStrategyAddReq(a[0] as String?, a[1] as String) },
-            { v -> arrayOf(v.source, v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationStrategyCopyReq(
-    val id: String,
-    val name: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationStrategyCopyReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationStrategyCopyReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.id, v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationStrategyDeleteReq(
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationStrategyDeleteReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationStrategyDeleteReq(a[0] as String) },
-            { v -> arrayOf(v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationStrategyRenameReq(
-    val id: String,
-    val name: String,
-    val ifRev: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationStrategyRenameReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("ifRev", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationStrategyRenameReq(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.id, v.name, v.ifRev) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationStrategyTzReq(
-    val id: String,
-    val tz: String,
-    val ifRev: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationStrategyTzReq> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("tz", { Str }, optional = false, nullable = false),
-            Field("ifRev", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationStrategyTzReq(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.id, v.tz, v.ifRev) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationTempReply(
-    val temp: List<String>,
-    val off: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationTempReply> = obj(
-            listOf(
-            Field("temp", { arr(Str) }, optional = false, nullable = false),
-            Field("off", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> RotationTempReply(a[0] as List<String>, a[1] as List<String>) },
-            { v -> arrayOf(v.temp, v.off) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationTempReq(
-    val sid: String,
-    val op: Raw,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationTempReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("op", { RawJson }, optional = false, nullable = false),
-            ),
-            { a -> RotationTempReq(a[0] as String, a[1] as Raw) },
-            { v -> arrayOf(v.sid, v.op) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationTryReply(
-    val now: Long,
-    val description: String,
-    val source: String? = null,
-    val useNowRefused: Long? = null,
-    val decision: RotTryDecision,
-    val timeline: RotTryTimeline,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationTryReply> = obj(
-            listOf(
-            Field("now", { U64 }, optional = false, nullable = false),
-            Field("description", { Str }, optional = false, nullable = false),
-            Field("source", { opt(Str) }, optional = true, nullable = true),
-            Field("useNowRefused", { opt(Lng) }, optional = true, nullable = true),
-            Field("decision", { RotTryDecision.ADAPTER }, optional = false, nullable = false),
-            Field("timeline", { RotTryTimeline.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> RotationTryReply(a[0] as Long, a[1] as String, a[2] as String?, a[3] as Long?, a[4] as RotTryDecision, a[5] as RotTryTimeline) },
-            { v -> arrayOf(v.now, v.description, v.source, v.useNowRefused, v.decision, v.timeline) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationTryReq(
-    val source: String,
-    val settings: Raw? = null,
-    val start: String? = null,
-    val current: String? = null,
-    val temp: List<String>,
-    val hours: Int? = null,
-    val useNow: String? = null,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationTryReq> = obj(
-            listOf(
-            Field("source", { Str }, optional = false, nullable = false),
-            Field("settings", { opt(RawJson) }, optional = true, nullable = true),
-            Field("start", { opt(Str) }, optional = true, nullable = true),
-            Field("current", { opt(Str) }, optional = true, nullable = true),
-            Field("temp", { arr(Str) }, optional = false, nullable = false),
-            Field("hours", { opt(Int32) }, optional = true, nullable = true),
-            Field("useNow", { opt(Str) }, optional = true, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotationTryReq(a[0] as String, a[1] as Raw?, a[2] as String?, a[3] as String?, a[4] as List<String>, a[5] as Int?, a[6] as String?, a[7] as String?) },
-            { v -> arrayOf(v.source, v.settings, v.start, v.current, v.temp, v.hours, v.useNow, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationUseNowReq(
-    val sid: String,
-    val account: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationUseNowReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RotationUseNowReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.sid, v.account) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationUseReq(
-    val sid: String,
-    val strategy: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationUseReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("strategy", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> RotationUseReq(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.sid, v.strategy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationViewReply(
-    val now: Long,
-    val nowText: String,
-    val title: String?,
-    val strategy: RotStrategyItem?,
-    val board: RotBoard,
-    val start: String,
-    val current: String,
-    val lineup: List<RotLine>,
-    val manual: Boolean,
-    val off: List<String>,
-    val accounts: List<RotAccount>,
-    val listed: Long,
-    val decision: RotTryDecision?,
-    val timeline: RotTryTimeline? = null,
-    val log: List<RotLogRow>,
-    val hints: List<RotNote>,
-    val can: RotCan? = null,
-    val foot: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationViewReply> = obj(
-            listOf(
-            Field("now", { U64 }, optional = false, nullable = false),
-            Field("nowText", { Str }, optional = false, nullable = false),
-            Field("title", { opt(Str) }, optional = false, nullable = true),
-            Field("strategy", { opt(RotStrategyItem.ADAPTER) }, optional = false, nullable = true),
-            Field("board", { RotBoard.ADAPTER }, optional = false, nullable = false),
-            Field("start", { Str }, optional = false, nullable = false),
-            Field("current", { Str }, optional = false, nullable = false),
-            Field("lineup", { arr(RotLine.ADAPTER) }, optional = false, nullable = false),
-            Field("manual", { Bool }, optional = false, nullable = false),
-            Field("off", { arr(Str) }, optional = false, nullable = false),
-            Field("accounts", { arr(RotAccount.ADAPTER) }, optional = false, nullable = false),
-            Field("listed", { Lng }, optional = false, nullable = false),
-            Field("decision", { opt(RotTryDecision.ADAPTER) }, optional = false, nullable = true),
-            Field("timeline", { opt(RotTryTimeline.ADAPTER) }, optional = true, nullable = true),
-            Field("log", { arr(RotLogRow.ADAPTER) }, optional = false, nullable = false),
-            Field("hints", { arr(RotNote.ADAPTER) }, optional = false, nullable = false),
-            Field("can", { opt(RotCan.ADAPTER) }, optional = true, nullable = true),
-            Field("foot", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RotationViewReply(a[0] as Long, a[1] as String, a[2] as String?, a[3] as RotStrategyItem?, a[4] as RotBoard, a[5] as String, a[6] as String, a[7] as List<RotLine>, a[8] as Boolean, a[9] as List<String>, a[10] as List<RotAccount>, a[11] as Long, a[12] as RotTryDecision?, a[13] as RotTryTimeline?, a[14] as List<RotLogRow>, a[15] as List<RotNote>, a[16] as RotCan?, a[17] as String?) },
-            { v -> arrayOf(v.now, v.nowText, v.title, v.strategy, v.board, v.start, v.current, v.lineup, v.manual, v.off, v.accounts, v.listed, v.decision, v.timeline, v.log, v.hints, v.can, v.foot) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RotationViewReq(
-    val target: RotTarget,
-    val hours: Int? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RotationViewReq> = obj(
-            listOf(
-            Field("target", { RotTarget.ADAPTER }, optional = false, nullable = false),
-            Field("hours", { opt(Int32) }, optional = true, nullable = true),
-            ),
-            { a -> RotationViewReq(a[0] as RotTarget, a[1] as Int?) },
-            { v -> arrayOf(v.target, v.hours) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RowArchive(
-    val archived: Boolean,
-    val label: String,
-    val failed: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RowArchive> = obj(
-            listOf(
-            Field("archived", { Bool }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("failed", { Str }, optional = false, nullable = false),
-            ),
-            { a -> RowArchive(a[0] as Boolean, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.archived, v.label, v.failed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RowEdit(
-    val cwd: String,
-    val alias: String,
-    val n: Int,
-    val tabGroup: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RowEdit> = obj(
-            listOf(
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("alias", { Str }, optional = false, nullable = false),
-            Field("n", { Int32 }, optional = false, nullable = false),
-            Field("tabGroup", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> RowEdit(a[0] as String, a[1] as String, a[2] as Int, a[3] as String?) },
-            { v -> arrayOf(v.cwd, v.alias, v.n, v.tabGroup) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RowLaunched(
-    val cwd: String,
-    val alias: String,
-    val group: GroupRef?,
-    val opened: List<Opened>,
-    val failed: List<Failed>,
-    val blocked: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RowLaunched> = obj(
-            listOf(
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("alias", { Str }, optional = false, nullable = false),
-            Field("group", { opt(GroupRef.ADAPTER) }, optional = false, nullable = true),
-            Field("opened", { arr(Opened.ADAPTER) }, optional = false, nullable = false),
-            Field("failed", { arr(Failed.ADAPTER) }, optional = false, nullable = false),
-            Field("blocked", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> RowLaunched(a[0] as String, a[1] as String, a[2] as GroupRef?, a[3] as List<Opened>, a[4] as List<Failed>, a[5] as String?) },
-            { v -> arrayOf(v.cwd, v.alias, v.group, v.opened, v.failed, v.blocked) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class RowPlan(
-    val cwd: String,
-    val alias: String,
-    val want: Int,
-    val have: Int,
-    val more: Int,
-    val group: String,
-    val blocked: String?,
-    val said: String,
-    val haveSaid: String,
-    val moreSaid: String,
-    val canMore: Boolean,
-    val moreWhy: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RowPlan> = obj(
-            listOf(
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("alias", { Str }, optional = false, nullable = false),
-            Field("want", { Int32 }, optional = false, nullable = false),
-            Field("have", { Int32 }, optional = false, nullable = false),
-            Field("more", { Int32 }, optional = false, nullable = false),
-            Field("group", { Str }, optional = false, nullable = false),
-            Field("blocked", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("haveSaid", { Str }, optional = false, nullable = false),
-            Field("moreSaid", { Str }, optional = false, nullable = false),
-            Field("canMore", { Bool }, optional = false, nullable = false),
-            Field("moreWhy", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> RowPlan(a[0] as String, a[1] as String, a[2] as Int, a[3] as Int, a[4] as Int, a[5] as String, a[6] as String?, a[7] as String, a[8] as String, a[9] as String, a[10] as Boolean, a[11] as String?) },
-            { v -> arrayOf(v.cwd, v.alias, v.want, v.have, v.more, v.group, v.blocked, v.said, v.haveSaid, v.moreSaid, v.canMore, v.moreWhy) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Rules(
-    val childTab: Tab,
-    val bgTab: Tab,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Rules> = obj(
-            listOf(
-            Field("childTab", { Tab.ADAPTER }, optional = false, nullable = false),
-            Field("bgTab", { Tab.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Rules(a[0] as Tab, a[1] as Tab) },
-            { v -> arrayOf(v.childTab, v.bgTab) },
         )
     }
 }
@@ -23174,25 +7371,6 @@ data class RunLine(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class RunRow(
-    val record: LineRecord,
-    val rid: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<RunRow> = obj(
-            listOf(
-            Field("record", { LineRecord.ADAPTER }, optional = false, nullable = false),
-            Field("rid", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> RunRow(a[0] as LineRecord, a[1] as String?) },
-            { v -> arrayOf(v.record, v.rid) },
-        )
-    }
-}
-
 enum class RunState(val wire: String) {
     RUNNING("running"),
     DONE("done"),
@@ -23215,25 +7393,6 @@ enum class RunWhy(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<RunWhy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SaidPart(
-    val text: String,
-    val fold: TextFold? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SaidPart> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("fold", { opt(TextFold.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> SaidPart(a[0] as String, a[1] as TextFold?) },
-            { v -> arrayOf(v.text, v.fold) },
-        )
     }
 }
 
@@ -23281,186 +7440,6 @@ data class ScannedAccount(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class ScreenLine(
-    val text: String,
-    val spans: List<Span>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ScreenLine> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("spans", { opt(arr(Span.ADAPTER)) }, optional = true, nullable = true),
-            ),
-            { a -> ScreenLine(a[0] as String, a[1] as List<Span>?) },
-            { v -> arrayOf(v.text, v.spans) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SearchDown(
-    val origin: String,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SearchDown> = obj(
-            listOf(
-            Field("origin", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SearchDown(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.origin, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SearchHit(
-    val uuid: String,
-    val who: String,
-    val before: String,
-    val matched: String,
-    val after: String,
-    val tool: String? = null,
-    val offset: Long,
-    val line: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SearchHit> = obj(
-            listOf(
-            Field("uuid", { Str }, optional = false, nullable = false),
-            Field("who", { Str }, optional = false, nullable = false),
-            Field("before", { Str }, optional = false, nullable = false),
-            Field("matched", { Str }, optional = false, nullable = false),
-            Field("after", { Str }, optional = false, nullable = false),
-            Field("tool", { opt(Str) }, optional = true, nullable = true),
-            Field("offset", { U64 }, optional = false, nullable = false),
-            Field("line", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> SearchHit(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as String, a[5] as String?, a[6] as Long, a[7] as Long) },
-            { v -> arrayOf(v.uuid, v.who, v.before, v.matched, v.after, v.tool, v.offset, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SearchRow(
-    val atText: String,
-    val spanText: String,
-    val label: String,
-    val starred: Boolean,
-    val hidden: Hidden?,
-    val agent: String,
-    val sessionId: String,
-    val projectPath: String,
-    val projectName: String,
-    val jsonlPath: String,
-    val title: String,
-    val updatedAt: Long,
-    val hits: List<SearchHit>,
-    val moreHits: Int,
-    val hitsTruncated: Boolean,
-    val isBg: Boolean,
-    val can: Can,
-    val face: SessionFace,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SearchRow> = obj(
-            listOf(
-            Field("atText", { Str }, optional = false, nullable = false),
-            Field("spanText", { Str }, optional = false, nullable = false),
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("starred", { Bool }, optional = false, nullable = false),
-            Field("hidden", { opt(Hidden.ADAPTER) }, optional = false, nullable = true),
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("sessionId", { Str }, optional = false, nullable = false),
-            Field("projectPath", { Str }, optional = false, nullable = false),
-            Field("projectName", { Str }, optional = false, nullable = false),
-            Field("jsonlPath", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("updatedAt", { Lng }, optional = false, nullable = false),
-            Field("hits", { arr(SearchHit.ADAPTER) }, optional = false, nullable = false),
-            Field("moreHits", { Int32 }, optional = false, nullable = false),
-            Field("hitsTruncated", { Bool }, optional = false, nullable = false),
-            Field("isBg", { Bool }, optional = false, nullable = false),
-            Field("can", { Can.ADAPTER }, optional = false, nullable = false),
-            Field("face", { SessionFace.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> SearchRow(a[0] as String, a[1] as String, a[2] as String, a[3] as Boolean, a[4] as Hidden?, a[5] as String, a[6] as String, a[7] as String, a[8] as String, a[9] as String, a[10] as String, a[11] as Long, a[12] as List<SearchHit>, a[13] as Int, a[14] as Boolean, a[15] as Boolean, a[16] as Can, a[17] as SessionFace) },
-            { v -> arrayOf(v.atText, v.spanText, v.label, v.starred, v.hidden, v.agent, v.sessionId, v.projectPath, v.projectName, v.jsonlPath, v.title, v.updatedAt, v.hits, v.moreHits, v.hitsTruncated, v.isBg, v.can, v.face) },
-        )
-    }
-}
-
-enum class SearchScope(val wire: String) {
-    USER("user"),
-    ASSISTANT("assistant"),
-    REPORT("report"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<SearchScope> = enumOf(entries) { it.wire }
-    }
-}
-
-sealed interface Seen<T> {
-    /** 判别格（`state`）那个词。 */
-    val state: String
-
-    val seen: SeenAt
-
-    @Suppress("UNCHECKED_CAST")
-    data class Kept<T>(
-        override val seen: SeenAt,
-        val value: T,
-    ) : Seen<T>, Ordered {
-        override val state: String get() = "kept"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Unreadable<T>(
-        override val seen: SeenAt,
-    ) : Seen<T>, Ordered {
-        override val state: String get() = "unreadable"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        fun <T> adapter(adT: JsonAdapter<T>): JsonAdapter<Seen<T>> =
-            tagged<Seen<T>>(
-                "state",
-                listOf(
-                Variant("kept", Seen.Kept::class.java as Class<out Seen<T>>, obj(
-                        listOf(
-                        Field("state", { tag("kept") }, optional = false, nullable = false),
-                        Field("seen", { SeenAt.ADAPTER }, optional = false, nullable = false),
-                        Field("value", { adT }, optional = false, nullable = false),
-                        ),
-                        { a -> Seen.Kept<T>(a[1] as SeenAt, a[2] as T) },
-                        { v -> arrayOf("kept", v.seen, v.value) },
-                    )),
-                Variant("unreadable", Seen.Unreadable::class.java as Class<out Seen<T>>, obj(
-                        listOf(
-                        Field("state", { tag("unreadable") }, optional = false, nullable = false),
-                        Field("seen", { SeenAt.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> Seen.Unreadable<T>(a[1] as SeenAt) },
-                        { v -> arrayOf("unreadable", v.seen) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class SeenAt(
     val atMs: Long,
     val said: String,
@@ -23475,33 +7454,6 @@ data class SeenAt(
             ),
             { a -> SeenAt(a[0] as Long, a[1] as String) },
             { v -> arrayOf(v.atMs, v.said) },
-        )
-    }
-}
-
-enum class SeenKind(val wire: String) {
-    ACCOUNTS("accounts"),
-    DATA("data"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<SeenKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SegHl(
-    val hl: List<List<Long>>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SegHl> = obj(
-            listOf(
-            Field("hl", { arr(arr(Lng)) }, optional = false, nullable = false),
-            ),
-            { a -> SegHl(a[0] as List<List<Long>>) },
-            { v -> arrayOf(v.hl) },
         )
     }
 }
@@ -23541,96 +7493,6 @@ data class Segs(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class Sent(
-    val result: SentResult,
-    val why: Refused? = null,
-    val said: String? = null,
-    val note: String,
-    val screen: String? = null,
-    val acts: List<SentAct>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Sent> = obj(
-            listOf(
-            Field("result", { SentResult.ADAPTER }, optional = false, nullable = false),
-            Field("why", { opt(Refused.ADAPTER) }, optional = true, nullable = true),
-            Field("said", { opt(Str) }, optional = true, nullable = true),
-            Field("note", { Str }, optional = false, nullable = false),
-            Field("screen", { opt(Str) }, optional = true, nullable = true),
-            Field("acts", { opt(arr(SentAct.ADAPTER)) }, optional = true, nullable = true),
-            ),
-            { a -> Sent(a[0] as SentResult, a[1] as Refused?, a[2] as String?, a[3] as String, a[4] as String?, a[5] as List<SentAct>?) },
-            { v -> arrayOf(v.result, v.why, v.said, v.note, v.screen, v.acts) },
-        )
-    }
-}
-
-enum class SentAct(val wire: String) {
-    RETRY("retry"),
-    RECAPTURE("recapture"),
-    RELIST("relist"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<SentAct> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class SentResult(val wire: String) {
-    DELIVERED("delivered"),
-    UNSURE("unsure"),
-    REFUSED("refused"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<SentResult> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAccountReply(
-    val account: String?,
-    val name: String,
-    val `when`: SessionAccountReplyWhen,
-    val from: String?,
-    val accountLine: String?,
-    val fromLine: String?,
-    val usage: Usage?,
-    val stale: Boolean,
-    val hover: List<List<QuotaCell>>,
-    val sampled: String?,
-    val differs: Boolean,
-    val badge: SessionAccountReplyBadge?,
-    val ownUpstream: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAccountReply> = obj(
-            listOf(
-            Field("account", { opt(Str) }, optional = false, nullable = true),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("when", { SessionAccountReplyWhen.ADAPTER }, optional = false, nullable = false),
-            Field("from", { opt(Str) }, optional = false, nullable = true),
-            Field("accountLine", { opt(Str) }, optional = false, nullable = true),
-            Field("fromLine", { opt(Str) }, optional = false, nullable = true),
-            Field("usage", { opt(Usage.ADAPTER) }, optional = false, nullable = true),
-            Field("stale", { Bool }, optional = false, nullable = false),
-            Field("hover", { arr(arr(QuotaCell.ADAPTER)) }, optional = false, nullable = false),
-            Field("sampled", { opt(Str) }, optional = false, nullable = true),
-            Field("differs", { Bool }, optional = false, nullable = false),
-            Field("badge", { opt(SessionAccountReplyBadge.ADAPTER) }, optional = false, nullable = true),
-            Field("ownUpstream", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SessionAccountReply(a[0] as String?, a[1] as String, a[2] as SessionAccountReplyWhen, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as Usage?, a[7] as Boolean, a[8] as List<List<QuotaCell>>, a[9] as String?, a[10] as Boolean, a[11] as SessionAccountReplyBadge?, a[12] as String?) },
-            { v -> arrayOf(v.account, v.name, v.`when`, v.from, v.accountLine, v.fromLine, v.usage, v.stale, v.hover, v.sampled, v.differs, v.badge, v.ownUpstream) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class SessionAccountReplyBadge(
     val ghost: Boolean,
     val title: String,
@@ -23657,42 +7519,6 @@ enum class SessionAccountReplyWhen(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<SessionAccountReplyWhen> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAccountReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAccountReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionAccountReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAct(
-    val say: String,
-    val confirm: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAct> = obj(
-            listOf(
-            Field("say", { Str }, optional = false, nullable = false),
-            Field("confirm", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> SessionAct(a[0] as String, a[1] as Boolean) },
-            { v -> arrayOf(v.say, v.confirm) },
-        )
     }
 }
 
@@ -23745,134 +7571,6 @@ data class SessionAdded(
             ),
             { a -> SessionAdded(a[0] as String, a[1] as String, a[2] as Boolean?, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as SessionFace, a[8] as Hidden?, a[9] as SessionContainer?, a[10] as Int, a[11] as String, a[12] as String) },
             { v -> arrayOf(v.sid, v.agentKind, v.background, v.cwd, v.projectDir, v.name, v.path, v.face, v.hidden, v.container, v.pid, v.label, v.title) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAttachmentCheckReply(
-    val items: List<AttachVerdict>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAttachmentCheckReply> = obj(
-            listOf(
-            Field("items", { arr(AttachVerdict.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> SessionAttachmentCheckReply(a[0] as List<AttachVerdict>) },
-            { v -> arrayOf(v.items) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAttachmentCheckReq(
-    val sid: String,
-    val items: List<AttachItem>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAttachmentCheckReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("items", { arr(AttachItem.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> SessionAttachmentCheckReq(a[0] as String, a[1] as List<AttachItem>) },
-            { v -> arrayOf(v.sid, v.items) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAttachmentCommitReply(
-    val id: String,
-    val name: String,
-    val path: String,
-    val rel: String,
-    val bytes: Long,
-    val sha256: String,
-    val `class`: FileClass,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAttachmentCommitReply> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("rel", { Str }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("sha256", { Str }, optional = false, nullable = false),
-            Field("class", { FileClass.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> SessionAttachmentCommitReply(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as Long, a[5] as String, a[6] as FileClass) },
-            { v -> arrayOf(v.id, v.name, v.path, v.rel, v.bytes, v.sha256, v.`class`) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAttachmentCommitReq(
-    val sid: String,
-    val key: String,
-    val name: String,
-    val bytes: Long,
-    val chunks: Long? = null,
-    val expect: Sha256Expect,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAttachmentCommitReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("chunks", { opt(U64) }, optional = true, nullable = true),
-            Field("expect", { Sha256Expect.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> SessionAttachmentCommitReq(a[0] as String, a[1] as String, a[2] as String, a[3] as Long, a[4] as Long?, a[5] as Sha256Expect) },
-            { v -> arrayOf(v.sid, v.key, v.name, v.bytes, v.chunks, v.expect) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAttachmentDropReply(
-    val removed: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAttachmentDropReply> = obj(
-            listOf(
-            Field("removed", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> SessionAttachmentDropReply(a[0] as Boolean) },
-            { v -> arrayOf(v.removed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionAttachmentDropReq(
-    val sid: String,
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionAttachmentDropReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionAttachmentDropReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.sid, v.id) },
         )
     }
 }
@@ -23995,132 +7693,6 @@ data class SessionCan(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class SessionCommand(
-    val name: String,
-    val text: String?,
-    val scope: CommandScope,
-    val scopeText: String,
-    val confirm: Boolean,
-    val needsArgsText: String?,
-    val confirmText: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionCommand> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("text", { opt(Str) }, optional = false, nullable = true),
-            Field("scope", { CommandScope.ADAPTER }, optional = false, nullable = false),
-            Field("scopeText", { Str }, optional = false, nullable = false),
-            Field("confirm", { Bool }, optional = false, nullable = false),
-            Field("needsArgsText", { opt(Str) }, optional = false, nullable = true),
-            Field("confirmText", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SessionCommand(a[0] as String, a[1] as String?, a[2] as CommandScope, a[3] as String, a[4] as Boolean, a[5] as String?, a[6] as String?) },
-            { v -> arrayOf(v.name, v.text, v.scope, v.scopeText, v.confirm, v.needsArgsText, v.confirmText) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionCommands(
-    val commands: List<SessionCommand>,
-    val skills: List<SessionSkill>,
-    val problems: List<String>,
-    val compact: SessionAct?,
-    val clear: SessionAct?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionCommands> = obj(
-            listOf(
-            Field("commands", { arr(SessionCommand.ADAPTER) }, optional = false, nullable = false),
-            Field("skills", { arr(SessionSkill.ADAPTER) }, optional = false, nullable = false),
-            Field("problems", { arr(Str) }, optional = false, nullable = false),
-            Field("compact", { opt(SessionAct.ADAPTER) }, optional = false, nullable = true),
-            Field("clear", { opt(SessionAct.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> SessionCommands(a[0] as List<SessionCommand>, a[1] as List<SessionSkill>, a[2] as List<String>, a[3] as SessionAct?, a[4] as SessionAct?) },
-            { v -> arrayOf(v.commands, v.skills, v.problems, v.compact, v.clear) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionCommandsReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionCommandsReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionCommandsReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-sealed interface SessionContainer {
-    /** 判别格（`host`）那个词。 */
-    val host: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Tmux(
-        val terminal: String? = null,
-    ) : SessionContainer, Ordered {
-        override val host: String get() = "tmux"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Managed(
-        val terminal: String? = null,
-    ) : SessionContainer, Ordered {
-        override val host: String get() = "managed"
-        override var wireOrder: IntArray? = null
-    }
-    data object None : SessionContainer {
-        override val host: String get() = "none"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionContainer> =
-            tagged<SessionContainer>(
-                "host",
-                listOf(
-                Variant("tmux", SessionContainer.Tmux::class.java, obj(
-                        listOf(
-                        Field("host", { tag("tmux") }, optional = false, nullable = false),
-                        Field("terminal", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> SessionContainer.Tmux(a[1] as String?) },
-                        { v -> arrayOf("tmux", v.terminal) },
-                    )),
-                Variant("managed", SessionContainer.Managed::class.java, obj(
-                        listOf(
-                        Field("host", { tag("managed") }, optional = false, nullable = false),
-                        Field("terminal", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> SessionContainer.Managed(a[1] as String?) },
-                        { v -> arrayOf("managed", v.terminal) },
-                    )),
-                Variant("none", SessionContainer.None::class.java, obj(
-                        listOf(
-                        Field("host", { tag("none") }, optional = false, nullable = false),
-                        ),
-                        { SessionContainer.None },
-                        { arrayOf("none") },
-                    )),
-                ),
-            )
-    }
-}
-
 enum class SessionDot(val wire: String) {
     RUNNING("running"),
     ASKS("asks"),
@@ -24152,6 +7724,10 @@ data class SessionFace(
     val order: Int,
     val can: SessionCan,
     val account: String? = null,
+    val needs: Needs? = null,
+    val askEnd: AskEnd? = null,
+    val sentAt: Long? = null,
+    val machine: String? = null,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -24170,9 +7746,13 @@ data class SessionFace(
             Field("order", { Int32 }, optional = false, nullable = false),
             Field("can", { SessionCan.ADAPTER }, optional = false, nullable = false),
             Field("account", { opt(Str) }, optional = true, nullable = true),
+            Field("needs", { opt(Needs.ADAPTER) }, optional = true, nullable = true),
+            Field("askEnd", { opt(AskEnd.ADAPTER) }, optional = true, nullable = true),
+            Field("sentAt", { opt(U64) }, optional = true, nullable = true),
+            Field("machine", { opt(Str) }, optional = true, nullable = true),
             ),
-            { a -> SessionFace(a[0] as SessionDot, a[1] as Life, a[2] as Boolean, a[3] as String, a[4] as String, a[5] as String, a[6] as FactsClock?, a[7] as String?, a[8] as Tone, a[9] as Int, a[10] as SessionCan, a[11] as String?) },
-            { v -> arrayOf(v.dot, v.life, v.settled, v.name, v.tip, v.line, v.clock, v.peek, v.tone, v.order, v.can, v.account) },
+            { a -> SessionFace(a[0] as SessionDot, a[1] as Life, a[2] as Boolean, a[3] as String, a[4] as String, a[5] as String, a[6] as FactsClock?, a[7] as String?, a[8] as Tone, a[9] as Int, a[10] as SessionCan, a[11] as String?, a[12] as Needs?, a[13] as AskEnd?, a[14] as Long?, a[15] as String?) },
+            { v -> arrayOf(v.dot, v.life, v.settled, v.name, v.tip, v.line, v.clock, v.peek, v.tone, v.order, v.can, v.account, v.needs, v.askEnd, v.sentAt, v.machine) },
         )
     }
 }
@@ -24194,7 +7774,6 @@ data class SessionFacts(
     val whereLine: String? = null,
     val pending: List<PendingCall>,
     val lastSay: LastSay?,
-    val needs: Needs?,
     val retries: List<RetryRun>,
     val notices: List<NoticeRun>,
     val permissionMode: String?,
@@ -24230,7 +7809,6 @@ data class SessionFacts(
             Field("whereLine", { opt(Str) }, optional = true, nullable = true),
             Field("pending", { arr(PendingCall.ADAPTER) }, optional = false, nullable = false),
             Field("lastSay", { opt(LastSay.ADAPTER) }, optional = false, nullable = true),
-            Field("needs", { opt(Needs.ADAPTER) }, optional = false, nullable = true),
             Field("retries", { arr(RetryRun.ADAPTER) }, optional = false, nullable = false),
             Field("notices", { arr(NoticeRun.ADAPTER) }, optional = false, nullable = false),
             Field("permissionMode", { opt(Str) }, optional = false, nullable = true),
@@ -24246,8 +7824,8 @@ data class SessionFacts(
             Field("startedByText", { opt(Str) }, optional = false, nullable = true),
             Field("childrenText", { opt(Str) }, optional = false, nullable = true),
             ),
-            { a -> SessionFacts(a[0] as List<String>, a[1] as String?, a[2] as UsageFact?, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as List<Int>, a[10] as String?, a[11] as String?, a[12] as String?, a[13] as List<PendingCall>, a[14] as LastSay?, a[15] as Needs?, a[16] as List<RetryRun>, a[17] as List<NoticeRun>, a[18] as String?, a[19] as String?, a[20] as TokenUse?, a[21] as FactsBackground?, a[22] as Int?, a[23] as List<AutoChoice>, a[24] as AskEnd?, a[25] as List<McpTrouble>, a[26] as Kin?, a[27] as List<Kin>, a[28] as String?, a[29] as String?) },
-            { v -> arrayOf(v.touchedFiles, v.touchedText, v.usage, v.modelText, v.modelPick, v.projectDir, v.cwdShown, v.projectName, v.agent, v.writers, v.writersLine, v.forkedLine, v.whereLine, v.pending, v.lastSay, v.needs, v.retries, v.notices, v.permissionMode, v.permissionModeText, v.tokens, v.background, v.autoAnswer, v.autoAnswerChoices, v.askEnd, v.mcp, v.startedBy, v.children, v.startedByText, v.childrenText) },
+            { a -> SessionFacts(a[0] as List<String>, a[1] as String?, a[2] as UsageFact?, a[3] as String?, a[4] as String?, a[5] as String?, a[6] as String?, a[7] as String?, a[8] as String?, a[9] as List<Int>, a[10] as String?, a[11] as String?, a[12] as String?, a[13] as List<PendingCall>, a[14] as LastSay?, a[15] as List<RetryRun>, a[16] as List<NoticeRun>, a[17] as String?, a[18] as String?, a[19] as TokenUse?, a[20] as FactsBackground?, a[21] as Int?, a[22] as List<AutoChoice>, a[23] as AskEnd?, a[24] as List<McpTrouble>, a[25] as Kin?, a[26] as List<Kin>, a[27] as String?, a[28] as String?) },
+            { v -> arrayOf(v.touchedFiles, v.touchedText, v.usage, v.modelText, v.modelPick, v.projectDir, v.cwdShown, v.projectName, v.agent, v.writers, v.writersLine, v.forkedLine, v.whereLine, v.pending, v.lastSay, v.retries, v.notices, v.permissionMode, v.permissionModeText, v.tokens, v.background, v.autoAnswer, v.autoAnswerChoices, v.askEnd, v.mcp, v.startedBy, v.children, v.startedByText, v.childrenText) },
         )
     }
 }
@@ -24256,7 +7834,7 @@ data class SessionFacts(
 data class SessionFileNoticePayload(
     val sessionId: String,
     val origin: String,
-    val change: String,
+    val change: FileChange,
     val said: String,
 ) : Ordered {
     override var wireOrder: IntArray? = null
@@ -24266,10 +7844,10 @@ data class SessionFileNoticePayload(
             listOf(
             Field("session_id", { Str }, optional = false, nullable = false),
             Field("origin", { Str }, optional = false, nullable = false),
-            Field("change", { Str }, optional = false, nullable = false),
+            Field("change", { FileChange.ADAPTER }, optional = false, nullable = false),
             Field("said", { Str }, optional = false, nullable = false),
             ),
-            { a -> SessionFileNoticePayload(a[0] as String, a[1] as String, a[2] as String, a[3] as String) },
+            { a -> SessionFileNoticePayload(a[0] as String, a[1] as String, a[2] as FileChange, a[3] as String) },
             { v -> arrayOf(v.sessionId, v.origin, v.change, v.said) },
         )
     }
@@ -24342,44 +7920,6 @@ data class SessionHits(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class SessionInterruptReq(
-    val sid: String,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionInterruptReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SessionInterruptReq(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.sid, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionItem(
-    val machine: String,
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionItem> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionItem(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.machine, v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class SessionLeft(
     val sid: String,
     val face: SessionFace,
@@ -24399,208 +7939,13 @@ data class SessionLeft(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class SessionModelReq(
-    val sid: String,
-    val model: String,
-    val client: String? = null,
-    val effort: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionModelReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("model", { Str }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            Field("effort", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SessionModelReq(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.sid, v.model, v.client, v.effort) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionOpenReq(
-    val what: OpenWhat,
-    val account: AccountAsk? = null,
-    val run: Launch? = null,
-    val local: Boolean,
-    val ticket: String? = null,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionOpenReq> = obj(
-            listOf(
-            Field("what", { OpenWhat.ADAPTER }, optional = false, nullable = false),
-            Field("account", { opt(AccountAsk.ADAPTER) }, optional = true, nullable = true),
-            Field("run", { opt(Launch.ADAPTER) }, optional = true, nullable = true),
-            Field("local", { Bool }, optional = false, nullable = false),
-            Field("ticket", { opt(Str) }, optional = true, nullable = true),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SessionOpenReq(a[0] as OpenWhat, a[1] as AccountAsk?, a[2] as Launch?, a[3] as Boolean, a[4] as String?, a[5] as String?) },
-            { v -> arrayOf(v.what, v.account, v.run, v.local, v.ticket, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionOutcome(
-    val machine: String,
-    val sid: String,
-    val outcome: SessionState,
-    val why: String?,
-    val said: String?,
-    val copyDetail: String,
-    val title: String,
-    val session: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionOutcome> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("outcome", { SessionState.ADAPTER }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("copyDetail", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("session", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SessionOutcome(a[0] as String, a[1] as String, a[2] as SessionState, a[3] as String?, a[4] as String?, a[5] as String, a[6] as String, a[7] as String?) },
-            { v -> arrayOf(v.machine, v.sid, v.outcome, v.why, v.said, v.copyDetail, v.title, v.session) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionPermissionReq(
-    val sid: String,
-    val mode: String,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionPermissionReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("mode", { Str }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SessionPermissionReq(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.sid, v.mode, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionQueueCancelReq(
-    val machine: String,
-    val sid: String,
-    val id: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionQueueCancelReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionQueueCancelReq(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.machine, v.sid, v.id) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionQueuePutReq(
-    val machine: String,
-    val sid: String,
-    val id: String,
-    val end: String,
-    val n: Long? = null,
-    val atMs: Long,
-    val text: String,
-    val attachments: List<String>? = null,
-    val rewind: Rewind? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionQueuePutReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("end", { Str }, optional = false, nullable = false),
-            Field("n", { opt(U64) }, optional = true, nullable = true),
-            Field("atMs", { Lng }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("attachments", { opt(arr(Str)) }, optional = true, nullable = true),
-            Field("rewind", { opt(Rewind.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> SessionQueuePutReq(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as Long?, a[5] as Long, a[6] as String, a[7] as List<String>?, a[8] as Rewind?) },
-            { v -> arrayOf(v.machine, v.sid, v.id, v.end, v.n, v.atMs, v.text, v.attachments, v.rewind) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionQueueReadReq(
-    val machine: String,
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionQueueReadReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionQueueReadReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.machine, v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionRewindOptionsReq(
-    val machine: String,
-    val sid: String,
-    val to: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionRewindOptionsReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionRewindOptionsReq(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.machine, v.sid, v.to) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class SessionRuns(
     val sid: String,
     val runs: List<RunInfo>,
     val ended: List<RunEnded>,
     val groups: RunGroups,
     val summary: String? = null,
+    val sentAt: Long? = null,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -24612,63 +7957,11 @@ data class SessionRuns(
             Field("ended", { arr(RunEnded.ADAPTER) }, optional = false, nullable = false),
             Field("groups", { RunGroups.ADAPTER }, optional = false, nullable = false),
             Field("summary", { opt(Str) }, optional = true, nullable = true),
+            Field("sentAt", { opt(U64) }, optional = true, nullable = true),
             ),
-            { a -> SessionRuns(a[0] as String, a[1] as List<RunInfo>, a[2] as List<RunEnded>, a[3] as RunGroups, a[4] as String?) },
-            { v -> arrayOf(v.sid, v.runs, v.ended, v.groups, v.summary) },
+            { a -> SessionRuns(a[0] as String, a[1] as List<RunInfo>, a[2] as List<RunEnded>, a[3] as RunGroups, a[4] as String?, a[5] as Long?) },
+            { v -> arrayOf(v.sid, v.runs, v.ended, v.groups, v.summary, v.sentAt) },
         )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionSelf(
-    val sid: String,
-    val groups: List<GroupRead>,
-    val looked: Looked,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionSelf> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("groups", { arr(GroupRead.ADAPTER) }, optional = false, nullable = false),
-            Field("looked", { Looked.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> SessionSelf(a[0] as String, a[1] as List<GroupRead>, a[2] as Looked) },
-            { v -> arrayOf(v.sid, v.groups, v.looked) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionSkill(
-    val name: String,
-    val text: String?,
-    val say: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionSkill> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("text", { opt(Str) }, optional = false, nullable = true),
-            Field("say", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionSkill(a[0] as String, a[1] as String?, a[2] as String) },
-            { v -> arrayOf(v.name, v.text, v.say) },
-        )
-    }
-}
-
-enum class SessionState(val wire: String) {
-    DONE("done"),
-    SKIPPED("skipped"),
-    FAILED("failed"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionState> = enumOf(entries) { it.wire }
     }
 }
 
@@ -24775,353 +8068,7 @@ data class SessionUnread(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class SessionWindow(
-    val labels: List<String>,
-    val chain: List<ChainLink>,
-    val face: FrontFace? = null,
-    val missed: List<MissedFace>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionWindow> = obj(
-            listOf(
-            Field("labels", { arr(Str) }, optional = false, nullable = false),
-            Field("chain", { arr(ChainLink.ADAPTER) }, optional = false, nullable = false),
-            Field("face", { opt(FrontFace.ADAPTER) }, optional = true, nullable = true),
-            Field("missed", { arr(MissedFace.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> SessionWindow(a[0] as List<String>, a[1] as List<ChainLink>, a[2] as FrontFace?, a[3] as List<MissedFace>) },
-            { v -> arrayOf(v.labels, v.chain, v.face, v.missed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionWindowReq(
-    val machine: String,
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionWindowReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SessionWindowReq(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.machine, v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionsBatchReply(
-    val results: List<SessionOutcome>,
-    val said: String,
-    val failed: Boolean,
-    val lines: List<String>,
-    val copyDetail: String,
-    val windows: List<OpenWindow>,
-    val undo: List<SessionsBatchReq>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionsBatchReply> = obj(
-            listOf(
-            Field("results", { arr(SessionOutcome.ADAPTER) }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("failed", { Bool }, optional = false, nullable = false),
-            Field("lines", { arr(Str) }, optional = false, nullable = false),
-            Field("copyDetail", { Str }, optional = false, nullable = false),
-            Field("windows", { arr(OpenWindow.ADAPTER) }, optional = false, nullable = false),
-            Field("undo", { arr(SessionsBatchReq.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> SessionsBatchReply(a[0] as List<SessionOutcome>, a[1] as String, a[2] as Boolean, a[3] as List<String>, a[4] as String, a[5] as List<OpenWindow>, a[6] as List<SessionsBatchReq>) },
-            { v -> arrayOf(v.results, v.said, v.failed, v.lines, v.copyDetail, v.windows, v.undo) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SessionsBatchReq(
-    val op: Raw,
-    val items: List<SessionItem>,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SessionsBatchReq> = obj(
-            listOf(
-            Field("op", { RawJson }, optional = false, nullable = false),
-            Field("items", { arr(SessionItem.ADAPTER) }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SessionsBatchReq(a[0] as Raw, a[1] as List<SessionItem>, a[2] as String?) },
-            { v -> arrayOf(v.op, v.items, v.client) },
-        )
-    }
-}
-
-data object SessionsNeedsReq {
-    val ADAPTER: JsonAdapter<SessionsNeedsReq> = obj(emptyList(), { SessionsNeedsReq }, { emptyArray() })
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetEdit(
-    val name: String,
-    val rows: List<RowEdit>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetEdit> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("rows", { arr(RowEdit.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> SetEdit(a[0] as String, a[1] as List<RowEdit>) },
-            { v -> arrayOf(v.name, v.rows) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetLaunchReq(
-    val name: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetLaunchReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SetLaunchReq(a[0] as String) },
-            { v -> arrayOf(v.name) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetLaunched(
-    val rows: List<RowLaunched>,
-    val started: Int,
-    val failed: Int,
-    val said: String,
-    val detail: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetLaunched> = obj(
-            listOf(
-            Field("rows", { arr(RowLaunched.ADAPTER) }, optional = false, nullable = false),
-            Field("started", { Int32 }, optional = false, nullable = false),
-            Field("failed", { Int32 }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("detail", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SetLaunched(a[0] as List<RowLaunched>, a[1] as Int, a[2] as Int, a[3] as String, a[4] as String) },
-            { v -> arrayOf(v.rows, v.started, v.failed, v.said, v.detail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetOut(
-    val name: String,
-    val rows: List<SetRowOut>,
-    val problems: List<ProfileProblem>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetOut> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("rows", { arr(SetRowOut.ADAPTER) }, optional = false, nullable = false),
-            Field("problems", { arr(ProfileProblem.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> SetOut(a[0] as String, a[1] as List<SetRowOut>, a[2] as List<ProfileProblem>) },
-            { v -> arrayOf(v.name, v.rows, v.problems) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetPlan(
-    val rows: List<RowPlan>,
-    val more: Int,
-    val short: String,
-    val moreSaid: String,
-    val totalSaid: String,
-    val startSaid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetPlan> = obj(
-            listOf(
-            Field("rows", { arr(RowPlan.ADAPTER) }, optional = false, nullable = false),
-            Field("more", { Int32 }, optional = false, nullable = false),
-            Field("short", { Str }, optional = false, nullable = false),
-            Field("moreSaid", { Str }, optional = false, nullable = false),
-            Field("totalSaid", { Str }, optional = false, nullable = false),
-            Field("startSaid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SetPlan(a[0] as List<RowPlan>, a[1] as Int, a[2] as String, a[3] as String, a[4] as String, a[5] as String) },
-            { v -> arrayOf(v.rows, v.more, v.short, v.moreSaid, v.totalSaid, v.startSaid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetPlanReq(
-    val name: String? = null,
-    val rows: List<RowEdit>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetPlanReq> = obj(
-            listOf(
-            Field("name", { opt(Str) }, optional = true, nullable = true),
-            Field("rows", { opt(arr(RowEdit.ADAPTER)) }, optional = true, nullable = true),
-            ),
-            { a -> SetPlanReq(a[0] as String?, a[1] as List<RowEdit>?) },
-            { v -> arrayOf(v.name, v.rows) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SetRowOut(
-    val cwd: String,
-    val alias: String,
-    val n: Int,
-    val tabGroup: String?,
-    val line: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SetRowOut> = obj(
-            listOf(
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("alias", { Str }, optional = false, nullable = false),
-            Field("n", { Int32 }, optional = false, nullable = false),
-            Field("tabGroup", { opt(Str) }, optional = false, nullable = true),
-            Field("line", { Lng }, optional = false, nullable = false),
-            ),
-            { a -> SetRowOut(a[0] as String, a[1] as String, a[2] as Int, a[3] as String?, a[4] as Long) },
-            { v -> arrayOf(v.cwd, v.alias, v.n, v.tabGroup, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Sha256Expect(
-    val sha256: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Sha256Expect> = obj(
-            listOf(
-            Field("sha256", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Sha256Expect(a[0] as String) },
-            { v -> arrayOf(v.sha256) },
-        )
-    }
-}
-
-typealias Sha256Hex = String
-
-enum class ShellKind(val wire: String) {
-    POSIX("posix"),
-    POWERSHELL("powershell"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ShellKind> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Showing(
-    val terminals: List<Terminal>,
-    val why: ShownWhy? = null,
-    val tmux: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Showing> = obj(
-            listOf(
-            Field("terminals", { arr(Terminal.ADAPTER) }, optional = false, nullable = false),
-            Field("why", { opt(ShownWhy.ADAPTER) }, optional = true, nullable = true),
-            Field("tmux", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> Showing(a[0] as List<Terminal>, a[1] as ShownWhy?, a[2] as Boolean) },
-            { v -> arrayOf(v.terminals, v.why, v.tmux) },
-        )
-    }
-}
-
-enum class ShownWhy(val wire: String) {
-    DETACHED("detached"),
-    NO_TERMINAL("no-terminal"),
-    UNREADABLE("unreadable"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ShownWhy> = enumOf(entries) { it.wire }
-    }
-}
-
 typealias Sid = String
-
-@Suppress("UNCHECKED_CAST")
-data class SidReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SidReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SidReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SidsReq(
-    val sids: List<String>,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SidsReq> = obj(
-            listOf(
-            Field("sids", { arr(Str) }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SidsReq(a[0] as List<String>, a[1] as String?) },
-            { v -> arrayOf(v.sids, v.client) },
-        )
-    }
-}
 
 sealed interface SignInState {
     /** 判别格（`state`）那个词。 */
@@ -25168,338 +8115,6 @@ sealed interface SignInState {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class SizeReply(
-    val path: WirePath,
-    val bytes: Long,
-    val sizeText: String,
-    val files: Long,
-    val dirs: Long,
-    val links: Long,
-    val other: Long,
-    val skippedMounts: Long,
-    val unreadableDirs: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SizeReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("size_text", { Str }, optional = false, nullable = false),
-            Field("files", { U64 }, optional = false, nullable = false),
-            Field("dirs", { U64 }, optional = false, nullable = false),
-            Field("links", { U64 }, optional = false, nullable = false),
-            Field("other", { U64 }, optional = false, nullable = false),
-            Field("skipped_mounts", { U64 }, optional = false, nullable = false),
-            Field("unreadable_dirs", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> SizeReply(a[0] as WirePath, a[1] as Long, a[2] as String, a[3] as Long, a[4] as Long, a[5] as Long, a[6] as Long, a[7] as Long, a[8] as Long) },
-            { v -> arrayOf(v.path, v.bytes, v.sizeText, v.files, v.dirs, v.links, v.other, v.skippedMounts, v.unreadableDirs) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SizeReq(
-    val path: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SizeReq> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> SizeReq(a[0] as WirePath) },
-            { v -> arrayOf(v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillApplied(
-    val dir: String,
-    val written: List<String>,
-    val chmodFailed: List<String>,
-    val recordFailed: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillApplied> = obj(
-            listOf(
-            Field("dir", { Str }, optional = false, nullable = false),
-            Field("written", { arr(Str) }, optional = false, nullable = false),
-            Field("chmodFailed", { arr(Str) }, optional = false, nullable = false),
-            Field("recordFailed", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SkillApplied(a[0] as String, a[1] as List<String>, a[2] as List<String>, a[3] as String?) },
-            { v -> arrayOf(v.dir, v.written, v.chmodFailed, v.recordFailed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillApplyReq(
-    val name: String,
-    val project: String?,
-    val source: List<SkillSourceFile>,
-    val target: List<SkillTargetFile>,
-    val take: List<String>?,
-    val overwrite: List<String>?,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillApplyReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("project", { opt(Str) }, optional = false, nullable = true),
-            Field("source", { arr(SkillSourceFile.ADAPTER) }, optional = false, nullable = false),
-            Field("target", { arr(SkillTargetFile.ADAPTER) }, optional = false, nullable = false),
-            Field("take", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("overwrite", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SkillApplyReq(a[0] as String, a[1] as String?, a[2] as List<SkillSourceFile>, a[3] as List<SkillTargetFile>, a[4] as List<String>?, a[5] as List<String>?, a[6] as String?) },
-            { v -> arrayOf(v.name, v.project, v.source, v.target, v.take, v.overwrite, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillLedgerFile(
-    val digest: String,
-    val created: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillLedgerFile> = obj(
-            listOf(
-            Field("digest", { Str }, optional = false, nullable = false),
-            Field("created", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> SkillLedgerFile(a[0] as String, a[1] as Boolean) },
-            { v -> arrayOf(v.digest, v.created) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillPlan(
-    val root: String,
-    val dir: String,
-    val base: String,
-    val prefix: String,
-    val rows: List<SkillPlanRow>,
-    val target: List<SkillTargetFile>,
-    val write: List<String>?,
-    val ledger: Map<String, SkillLedgerFile>?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillPlan> = obj(
-            listOf(
-            Field("root", { Str }, optional = false, nullable = false),
-            Field("dir", { Str }, optional = false, nullable = false),
-            Field("base", { Str }, optional = false, nullable = false),
-            Field("prefix", { Str }, optional = false, nullable = false),
-            Field("rows", { arr(SkillPlanRow.ADAPTER) }, optional = false, nullable = false),
-            Field("target", { arr(SkillTargetFile.ADAPTER) }, optional = false, nullable = false),
-            Field("write", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("ledger", { opt(dict(SkillLedgerFile.ADAPTER)) }, optional = false, nullable = true),
-            ),
-            { a -> SkillPlan(a[0] as String, a[1] as String, a[2] as String, a[3] as String, a[4] as List<SkillPlanRow>, a[5] as List<SkillTargetFile>, a[6] as List<String>?, a[7] as Map<String, SkillLedgerFile>?) },
-            { v -> arrayOf(v.root, v.dir, v.base, v.prefix, v.rows, v.target, v.write, v.ledger) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillPlanReq(
-    val name: String,
-    val source: List<SkillSourceFile>,
-    val project: String?,
-    val take: List<String>?,
-    val overwrite: List<String>?,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillPlanReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("source", { arr(SkillSourceFile.ADAPTER) }, optional = false, nullable = false),
-            Field("project", { opt(Str) }, optional = false, nullable = true),
-            Field("take", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("overwrite", { opt(arr(Str)) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SkillPlanReq(a[0] as String, a[1] as List<SkillSourceFile>, a[2] as String?, a[3] as List<String>?, a[4] as List<String>?, a[5] as String?) },
-            { v -> arrayOf(v.name, v.source, v.project, v.take, v.overwrite, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillPlanRow(
-    val path: String,
-    val state: String,
-    val suspects: List<SkillSuspect>,
-    val blocked: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillPlanRow> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("state", { Str }, optional = false, nullable = false),
-            Field("suspects", { arr(SkillSuspect.ADAPTER) }, optional = false, nullable = false),
-            Field("blocked", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SkillPlanRow(a[0] as String, a[1] as String, a[2] as List<SkillSuspect>, a[3] as String?) },
-            { v -> arrayOf(v.path, v.state, v.suspects, v.blocked) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillRead(
-    val root: String,
-    val dir: String,
-    val files: List<SkillReadFile>,
-    val skipped: List<String>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillRead> = obj(
-            listOf(
-            Field("root", { Str }, optional = false, nullable = false),
-            Field("dir", { Str }, optional = false, nullable = false),
-            Field("files", { arr(SkillReadFile.ADAPTER) }, optional = false, nullable = false),
-            Field("skipped", { arr(Str) }, optional = false, nullable = false),
-            ),
-            { a -> SkillRead(a[0] as String, a[1] as String, a[2] as List<SkillReadFile>, a[3] as List<String>) },
-            { v -> arrayOf(v.root, v.dir, v.files, v.skipped) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillReadFile(
-    val path: String,
-    val text: String?,
-    val bytes: Long,
-    val exec: Boolean,
-    val why: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillReadFile> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("text", { opt(Str) }, optional = false, nullable = true),
-            Field("bytes", { U64 }, optional = false, nullable = false),
-            Field("exec", { Bool }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SkillReadFile(a[0] as String, a[1] as String?, a[2] as Long, a[3] as Boolean, a[4] as String?) },
-            { v -> arrayOf(v.path, v.text, v.bytes, v.exec, v.why) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillReadReq(
-    val name: String,
-    val project: String?,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillReadReq> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("project", { opt(Str) }, optional = false, nullable = true),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> SkillReadReq(a[0] as String, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.name, v.project, v.agent) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillSourceFile(
-    val path: String,
-    val text: String?,
-    val exec: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillSourceFile> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("text", { opt(Str) }, optional = false, nullable = true),
-            Field("exec", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> SkillSourceFile(a[0] as String, a[1] as String?, a[2] as Boolean) },
-            { v -> arrayOf(v.path, v.text, v.exec) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillSuspect(
-    val kind: String,
-    val value: String,
-    val there: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillSuspect> = obj(
-            listOf(
-            Field("kind", { Str }, optional = false, nullable = false),
-            Field("value", { Str }, optional = false, nullable = false),
-            Field("there", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SkillSuspect(a[0] as String, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.kind, v.value, v.there) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SkillTargetFile(
-    val path: String,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SkillTargetFile> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SkillTargetFile(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.path, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class SlotShow(
     val slot: String,
     val pct: Int? = null,
@@ -25541,390 +8156,6 @@ data class SnapshotInflightPayload(
             ),
             { a -> SnapshotInflightPayload(a[0] as Long) },
             { v -> arrayOf(v.count) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Span(
-    val from: Long,
-    val to: Long,
-    val fg: String? = null,
-    val bg: String? = null,
-    val bold: Boolean? = null,
-    val dim: Boolean? = null,
-    val italic: Boolean? = null,
-    val underline: Boolean? = null,
-    val inverse: Boolean? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Span> = obj(
-            listOf(
-            Field("from", { Lng }, optional = false, nullable = false),
-            Field("to", { Lng }, optional = false, nullable = false),
-            Field("fg", { opt(Str) }, optional = true, nullable = true),
-            Field("bg", { opt(Str) }, optional = true, nullable = true),
-            Field("bold", { opt(Bool) }, optional = true, nullable = true),
-            Field("dim", { opt(Bool) }, optional = true, nullable = true),
-            Field("italic", { opt(Bool) }, optional = true, nullable = true),
-            Field("underline", { opt(Bool) }, optional = true, nullable = true),
-            Field("inverse", { opt(Bool) }, optional = true, nullable = true),
-            ),
-            { a -> Span(a[0] as Long, a[1] as Long, a[2] as String?, a[3] as String?, a[4] as Boolean?, a[5] as Boolean?, a[6] as Boolean?, a[7] as Boolean?, a[8] as Boolean?) },
-            { v -> arrayOf(v.from, v.to, v.fg, v.bg, v.bold, v.dim, v.italic, v.underline, v.inverse) },
-        )
-    }
-}
-
-sealed interface Speaker {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    data object Human : Speaker {
-        override val kind: String get() = "human"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class SlashCommand(
-        val name: String,
-        val args: String,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "slashCommand"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class BashInput(
-        val command: String,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "bashInput"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class BashOutput(
-        val stdout: String,
-        val stderr: String,
-        val stdoutFold: TextFold? = null,
-        val stderrFold: TextFold? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "bashOutput"
-        override var wireOrder: IntArray? = null
-    }
-    data object CommandOutput : Speaker {
-        override val kind: String get() = "commandOutput"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class TaskNotification(
-        val taskId: String? = null,
-        val status: String? = null,
-        val summary: String? = null,
-        val toolUseId: String? = null,
-        val end: TaskEnd? = null,
-        val row: String? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "taskNotification"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class AgentMessage(
-        val from: String? = null,
-        val name: String? = null,
-        val handback: Boolean,
-        val doc: Doc? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "agentMessage"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class PeerSession(
-        val from: String? = null,
-        val doc: Doc? = null,
-        val title: String? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "peerSession"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Coordinator(
-        val doc: Doc? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "coordinator"
-        override var wireOrder: IntArray? = null
-    }
-    data object AgentTask : Speaker {
-        override val kind: String get() = "agentTask"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class System(
-        val body: String? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "system"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class CompactSummary(
-        val titleText: String? = null,
-    ) : Speaker, Ordered {
-        override val kind: String get() = "compactSummary"
-        override var wireOrder: IntArray? = null
-    }
-    data object Interrupt : Speaker {
-        override val kind: String get() = "interrupt"
-    }
-    data object ToolResult : Speaker {
-        override val kind: String get() = "toolResult"
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<Speaker> =
-            tagged<Speaker>(
-                "kind",
-                listOf(
-                Variant("human", Speaker.Human::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("human") }, optional = false, nullable = false),
-                        ),
-                        { Speaker.Human },
-                        { arrayOf("human") },
-                    )),
-                Variant("slashCommand", Speaker.SlashCommand::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("slashCommand") }, optional = false, nullable = false),
-                        Field("name", { Str }, optional = false, nullable = false),
-                        Field("args", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> Speaker.SlashCommand(a[1] as String, a[2] as String) },
-                        { v -> arrayOf("slashCommand", v.name, v.args) },
-                    )),
-                Variant("bashInput", Speaker.BashInput::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("bashInput") }, optional = false, nullable = false),
-                        Field("command", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> Speaker.BashInput(a[1] as String) },
-                        { v -> arrayOf("bashInput", v.command) },
-                    )),
-                Variant("bashOutput", Speaker.BashOutput::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("bashOutput") }, optional = false, nullable = false),
-                        Field("stdout", { Str }, optional = false, nullable = false),
-                        Field("stderr", { Str }, optional = false, nullable = false),
-                        Field("stdoutFold", { opt(TextFold.ADAPTER) }, optional = true, nullable = true),
-                        Field("stderrFold", { opt(TextFold.ADAPTER) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.BashOutput(a[1] as String, a[2] as String, a[3] as TextFold?, a[4] as TextFold?) },
-                        { v -> arrayOf("bashOutput", v.stdout, v.stderr, v.stdoutFold, v.stderrFold) },
-                    )),
-                Variant("commandOutput", Speaker.CommandOutput::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("commandOutput") }, optional = false, nullable = false),
-                        ),
-                        { Speaker.CommandOutput },
-                        { arrayOf("commandOutput") },
-                    )),
-                Variant("taskNotification", Speaker.TaskNotification::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("taskNotification") }, optional = false, nullable = false),
-                        Field("taskId", { opt(Str) }, optional = true, nullable = true),
-                        Field("status", { opt(Str) }, optional = true, nullable = true),
-                        Field("summary", { opt(Str) }, optional = true, nullable = true),
-                        Field("toolUseId", { opt(Str) }, optional = true, nullable = true),
-                        Field("end", { opt(TaskEnd.ADAPTER) }, optional = true, nullable = true),
-                        Field("row", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.TaskNotification(a[1] as String?, a[2] as String?, a[3] as String?, a[4] as String?, a[5] as TaskEnd?, a[6] as String?) },
-                        { v -> arrayOf("taskNotification", v.taskId, v.status, v.summary, v.toolUseId, v.end, v.row) },
-                    )),
-                Variant("agentMessage", Speaker.AgentMessage::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("agentMessage") }, optional = false, nullable = false),
-                        Field("from", { opt(Str) }, optional = true, nullable = true),
-                        Field("name", { opt(Str) }, optional = true, nullable = true),
-                        Field("handback", { Bool }, optional = false, nullable = false),
-                        Field("doc", { opt(Doc.ADAPTER) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.AgentMessage(a[1] as String?, a[2] as String?, a[3] as Boolean, a[4] as Doc?) },
-                        { v -> arrayOf("agentMessage", v.from, v.name, v.handback, v.doc) },
-                    )),
-                Variant("peerSession", Speaker.PeerSession::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("peerSession") }, optional = false, nullable = false),
-                        Field("from", { opt(Str) }, optional = true, nullable = true),
-                        Field("doc", { opt(Doc.ADAPTER) }, optional = true, nullable = true),
-                        Field("title", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.PeerSession(a[1] as String?, a[2] as Doc?, a[3] as String?) },
-                        { v -> arrayOf("peerSession", v.from, v.doc, v.title) },
-                    )),
-                Variant("coordinator", Speaker.Coordinator::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("coordinator") }, optional = false, nullable = false),
-                        Field("doc", { opt(Doc.ADAPTER) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.Coordinator(a[1] as Doc?) },
-                        { v -> arrayOf("coordinator", v.doc) },
-                    )),
-                Variant("agentTask", Speaker.AgentTask::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("agentTask") }, optional = false, nullable = false),
-                        ),
-                        { Speaker.AgentTask },
-                        { arrayOf("agentTask") },
-                    )),
-                Variant("system", Speaker.System::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("system") }, optional = false, nullable = false),
-                        Field("body", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.System(a[1] as String?) },
-                        { v -> arrayOf("system", v.body) },
-                    )),
-                Variant("compactSummary", Speaker.CompactSummary::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("compactSummary") }, optional = false, nullable = false),
-                        Field("titleText", { opt(Str) }, optional = true, nullable = true),
-                        ),
-                        { a -> Speaker.CompactSummary(a[1] as String?) },
-                        { v -> arrayOf("compactSummary", v.titleText) },
-                    )),
-                Variant("interrupt", Speaker.Interrupt::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("interrupt") }, optional = false, nullable = false),
-                        ),
-                        { Speaker.Interrupt },
-                        { arrayOf("interrupt") },
-                    )),
-                Variant("toolResult", Speaker.ToolResult::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("toolResult") }, optional = false, nullable = false),
-                        ),
-                        { Speaker.ToolResult },
-                        { arrayOf("toolResult") },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SshCommand(
-    val window: String,
-    val line: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SshCommand> = obj(
-            listOf(
-            Field("window", { Str }, optional = false, nullable = false),
-            Field("line", { Str }, optional = false, nullable = false),
-            ),
-            { a -> SshCommand(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.window, v.line) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SshConnection(
-    val clientAddr: String,
-    val clientPort: Int,
-    val serverAddr: String,
-    val serverPort: Int,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SshConnection> = obj(
-            listOf(
-            Field("clientAddr", { Str }, optional = false, nullable = false),
-            Field("clientPort", { Int32 }, optional = false, nullable = false),
-            Field("serverAddr", { Str }, optional = false, nullable = false),
-            Field("serverPort", { Int32 }, optional = false, nullable = false),
-            ),
-            { a -> SshConnection(a[0] as String, a[1] as Int, a[2] as String, a[3] as Int) },
-            { v -> arrayOf(v.clientAddr, v.clientPort, v.serverAddr, v.serverPort) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SshImportGroup(
-    val label: String,
-    val host: String,
-    val port: Int,
-    val user: String,
-    val keyPath: String?,
-    val addresses: List<String>,
-    val jump: String?,
-    val members: List<SshImportMember>,
-    val inList: Boolean,
-    val summary: String,
-    val splitInto: String,
-    val splitAction: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SshImportGroup> = obj(
-            listOf(
-            Field("label", { Str }, optional = false, nullable = false),
-            Field("host", { Str }, optional = false, nullable = false),
-            Field("port", { Int32 }, optional = false, nullable = false),
-            Field("user", { Str }, optional = false, nullable = false),
-            Field("keyPath", { opt(Str) }, optional = false, nullable = true),
-            Field("addresses", { arr(Str) }, optional = false, nullable = false),
-            Field("jump", { opt(Str) }, optional = false, nullable = true),
-            Field("members", { arr(SshImportMember.ADAPTER) }, optional = false, nullable = false),
-            Field("inList", { Bool }, optional = false, nullable = false),
-            Field("summary", { Str }, optional = false, nullable = false),
-            Field("splitInto", { Str }, optional = false, nullable = false),
-            Field("splitAction", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SshImportGroup(a[0] as String, a[1] as String, a[2] as Int, a[3] as String, a[4] as String?, a[5] as List<String>, a[6] as String?, a[7] as List<SshImportMember>, a[8] as Boolean, a[9] as String, a[10] as String, a[11] as String?) },
-            { v -> arrayOf(v.label, v.host, v.port, v.user, v.keyPath, v.addresses, v.jump, v.members, v.inList, v.summary, v.splitInto, v.splitAction) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SshImportMember(
-    val alias: String,
-    val host: String,
-    val port: Int,
-    val proxyJump: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SshImportMember> = obj(
-            listOf(
-            Field("alias", { Str }, optional = false, nullable = false),
-            Field("host", { Str }, optional = false, nullable = false),
-            Field("port", { Int32 }, optional = false, nullable = false),
-            Field("proxyJump", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> SshImportMember(a[0] as String, a[1] as String, a[2] as Int, a[3] as String?) },
-            { v -> arrayOf(v.alias, v.host, v.port, v.proxyJump) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class SshImported(
-    val groups: List<SshImportGroup>,
-    val partial: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<SshImported> = obj(
-            listOf(
-            Field("groups", { arr(SshImportGroup.ADAPTER) }, optional = false, nullable = false),
-            Field("partial", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> SshImported(a[0] as List<SshImportGroup>, a[1] as Boolean) },
-            { v -> arrayOf(v.groups, v.partial) },
         )
     }
 }
@@ -26120,305 +8351,6 @@ data class Staged(
     }
 }
 
-enum class StandingWord(val wire: String) {
-    RUNNING("running"),
-    AMBIGUOUS("ambiguous"),
-    IDLE("idle"),
-    NONE("none"),
-    NO_TMUX("no_tmux"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<StandingWord> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StartedBy(
-    val client: String?,
-    val mine: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StartedBy> = obj(
-            listOf(
-            Field("client", { opt(Str) }, optional = false, nullable = true),
-            Field("mine", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> StartedBy(a[0] as String?, a[1] as Boolean) },
-            { v -> arrayOf(v.client, v.mine) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StatReply(
-    val path: WirePath,
-    val up: WirePath?,
-    val kind: FileKind,
-    val size: Long,
-    val sizeText: String,
-    val readonly: Boolean,
-    val mode: Int? = null,
-    val mtimeSecs: Long? = null,
-    val mtimeText: String? = null,
-    val mtimeFull: String? = null,
-    val owner: String?,
-    val linkTarget: WirePath?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StatReply> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("up", { opt(WirePath.ADAPTER) }, optional = false, nullable = true),
-            Field("kind", { FileKind.ADAPTER }, optional = false, nullable = false),
-            Field("size", { U64 }, optional = false, nullable = false),
-            Field("size_text", { Str }, optional = false, nullable = false),
-            Field("readonly", { Bool }, optional = false, nullable = false),
-            Field("mode", { opt(Int32) }, optional = true, nullable = true),
-            Field("mtime_secs", { opt(U64) }, optional = true, nullable = true),
-            Field("mtime_text", { opt(Str) }, optional = true, nullable = true),
-            Field("mtime_full", { opt(Str) }, optional = true, nullable = true),
-            Field("owner", { opt(Str) }, optional = false, nullable = true),
-            Field("link_target", { opt(WirePath.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> StatReply(a[0] as WirePath, a[1] as WirePath?, a[2] as FileKind, a[3] as Long, a[4] as String, a[5] as Boolean, a[6] as Int?, a[7] as Long?, a[8] as String?, a[9] as String?, a[10] as String?, a[11] as WirePath?) },
-            { v -> arrayOf(v.path, v.up, v.kind, v.size, v.sizeText, v.readonly, v.mode, v.mtimeSecs, v.mtimeText, v.mtimeFull, v.owner, v.linkTarget) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StatReq(
-    val path: WirePath,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StatReq> = obj(
-            listOf(
-            Field("path", { WirePath.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> StatReq(a[0] as WirePath) },
-            { v -> arrayOf(v.path) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StatusField(
-    val key: String,
-    val says: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StatusField> = obj(
-            listOf(
-            Field("key", { Str }, optional = false, nullable = false),
-            Field("says", { Str }, optional = false, nullable = false),
-            ),
-            { a -> StatusField(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.key, v.says) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StatusLinePreview(
-    val line: String?,
-    val unknownSaid: String?,
-    val fields: List<StatusField>,
-    val defaultTemplate: String,
-    val from: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StatusLinePreview> = obj(
-            listOf(
-            Field("line", { opt(Str) }, optional = false, nullable = true),
-            Field("unknownSaid", { opt(Str) }, optional = false, nullable = true),
-            Field("fields", { arr(StatusField.ADAPTER) }, optional = false, nullable = false),
-            Field("defaultTemplate", { Str }, optional = false, nullable = false),
-            Field("from", { Str }, optional = false, nullable = false),
-            ),
-            { a -> StatusLinePreview(a[0] as String?, a[1] as String?, a[2] as List<StatusField>, a[3] as String, a[4] as String) },
-            { v -> arrayOf(v.line, v.unknownSaid, v.fields, v.defaultTemplate, v.from) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StatusLinePreviewReq(
-    val template: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StatusLinePreviewReq> = obj(
-            listOf(
-            Field("template", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> StatusLinePreviewReq(a[0] as String?) },
-            { v -> arrayOf(v.template) },
-        )
-    }
-}
-
-sealed interface StepAsk {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Questions(
-        val questions: List<AskQuestion>,
-    ) : StepAsk, Ordered {
-        override val kind: String get() = "questions"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Plan(
-        val doc: Doc,
-        val title: PlanTitle,
-    ) : StepAsk, Ordered {
-        override val kind: String get() = "plan"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<StepAsk> =
-            tagged<StepAsk>(
-                "kind",
-                listOf(
-                Variant("questions", StepAsk.Questions::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("questions") }, optional = false, nullable = false),
-                        Field("questions", { arr(AskQuestion.ADAPTER) }, optional = false, nullable = false),
-                        ),
-                        { a -> StepAsk.Questions(a[1] as List<AskQuestion>) },
-                        { v -> arrayOf("questions", v.questions) },
-                    )),
-                Variant("plan", StepAsk.Plan::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("plan") }, optional = false, nullable = false),
-                        Field("doc", { Doc.ADAPTER }, optional = false, nullable = false),
-                        Field("title", { PlanTitle.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> StepAsk.Plan(a[1] as Doc, a[2] as PlanTitle) },
-                        { v -> arrayOf("plan", v.doc, v.title) },
-                    )),
-                ),
-            )
-    }
-}
-
-sealed interface StepBody {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    @Suppress("UNCHECKED_CAST")
-    data class Changes(
-        val diff: LineDiff,
-    ) : StepBody, Ordered {
-        override val kind: String get() = "changes"
-        override var wireOrder: IntArray? = null
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Command(
-        val line: String,
-    ) : StepBody, Ordered {
-        override val kind: String get() = "command"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<StepBody> =
-            tagged<StepBody>(
-                "kind",
-                listOf(
-                Variant("changes", StepBody.Changes::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("changes") }, optional = false, nullable = false),
-                        Field("diff", { LineDiff.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> StepBody.Changes(a[1] as LineDiff) },
-                        { v -> arrayOf("changes", v.diff) },
-                    )),
-                Variant("command", StepBody.Command::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("command") }, optional = false, nullable = false),
-                        Field("line", { Str }, optional = false, nullable = false),
-                        ),
-                        { a -> StepBody.Command(a[1] as String) },
-                        { v -> arrayOf("command", v.line) },
-                    )),
-                ),
-            )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class StepResult(
-    val ok: Boolean,
-    val rejected: Boolean? = null,
-    val lines: Int? = null,
-    val added: Int? = null,
-    val removed: Int? = null,
-    val files: Int? = null,
-    val answer: Answer? = null,
-    val exitCode: Int? = null,
-    val error: String? = null,
-    val file: String? = null,
-    val patch: LineDiff? = null,
-    val text: String,
-    val preview: String? = null,
-    val chars: Int? = null,
-    val kind: ResultKind? = null,
-    val resultText: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<StepResult> = obj(
-            listOf(
-            Field("ok", { Bool }, optional = false, nullable = false),
-            Field("rejected", { opt(Bool) }, optional = true, nullable = true),
-            Field("lines", { opt(Int32) }, optional = true, nullable = true),
-            Field("added", { opt(Int32) }, optional = true, nullable = true),
-            Field("removed", { opt(Int32) }, optional = true, nullable = true),
-            Field("files", { opt(Int32) }, optional = true, nullable = true),
-            Field("answer", { opt(Answer.ADAPTER) }, optional = true, nullable = true),
-            Field("exitCode", { opt(Int32) }, optional = true, nullable = true),
-            Field("error", { opt(Str) }, optional = true, nullable = true),
-            Field("file", { opt(Str) }, optional = true, nullable = true),
-            Field("patch", { opt(LineDiff.ADAPTER) }, optional = true, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("preview", { opt(Str) }, optional = true, nullable = true),
-            Field("chars", { opt(Int32) }, optional = true, nullable = true),
-            Field("kind", { opt(ResultKind.ADAPTER) }, optional = true, nullable = true),
-            Field("resultText", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> StepResult(a[0] as Boolean, a[1] as Boolean?, a[2] as Int?, a[3] as Int?, a[4] as Int?, a[5] as Int?, a[6] as Answer?, a[7] as Int?, a[8] as String?, a[9] as String?, a[10] as LineDiff?, a[11] as String, a[12] as String?, a[13] as Int?, a[14] as ResultKind?, a[15] as String?) },
-            { v -> arrayOf(v.ok, v.rejected, v.lines, v.added, v.removed, v.files, v.answer, v.exitCode, v.error, v.file, v.patch, v.text, v.preview, v.chars, v.kind, v.resultText) },
-        )
-    }
-}
-
-enum class StepWait(val wire: String) {
-    RUNNING("running"),
-    AWAITING("awaiting"),
-    UNCLEAR("unclear"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<StepWait> = enumOf(entries) { it.wire }
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 data class StrategyFail(
     val kind: StrategyFailKind,
@@ -26564,6 +8496,7 @@ data class SyncPatch<H, T>(
     val order: List<String>?,
     val up: Map<String, T>,
     val head: SyncHead<H>?,
+    val seen: SeenAt? = null,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
@@ -26576,9 +8509,10 @@ data class SyncPatch<H, T>(
             Field("order", { opt(arr(Str)) }, optional = false, nullable = true),
             Field("up", { dict(adT) }, optional = false, nullable = false),
             Field("head", { opt(SyncHead.adapter(adH)) }, optional = false, nullable = true),
+            Field("seen", { opt(SeenAt.ADAPTER) }, optional = true, nullable = true),
             ),
-            { a -> SyncPatch<H, T>(a[0] as String, a[1] as Boolean, a[2] as Boolean, a[3] as List<String>?, a[4] as Map<String, T>, a[5] as SyncHead<H>?) },
-            { v -> arrayOf(v.held, v.whole, v.same, v.order, v.up, v.head) },
+            { a -> SyncPatch<H, T>(a[0] as String, a[1] as Boolean, a[2] as Boolean, a[3] as List<String>?, a[4] as Map<String, T>, a[5] as SyncHead<H>?, a[6] as SeenAt?) },
+            { v -> arrayOf(v.held, v.whole, v.same, v.order, v.up, v.head, v.seen) },
         )
     }
 }
@@ -26631,19 +8565,6 @@ data class TabSession(
     }
 }
 
-enum class TailHow(val wire: String) {
-    TAIL("tail"),
-    RESUME("resume"),
-    HANDOFF("handoff"),
-    TRUNCATED("truncated"),
-    REWRITTEN("rewritten"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<TailHow> = enumOf(entries) { it.wire }
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 data class TailPlan(
     val total: Long,
@@ -26664,137 +8585,6 @@ data class TailPlan(
             { a -> TailPlan(a[0] as Long, a[1] as Long, a[2] as Long, a[3] as Long) },
             { v -> arrayOf(v.total, v.tailFrom, v.splitAt, v.end) },
         )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Task(
-    val id: String,
-    val subject: String,
-    val status: TaskStatus,
-    val statusText: String,
-    val blocks: List<String>,
-    val description: String? = null,
-    val activeForm: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Task> = obj(
-            listOf(
-            Field("id", { Str }, optional = false, nullable = false),
-            Field("subject", { Str }, optional = false, nullable = false),
-            Field("status", { TaskStatus.ADAPTER }, optional = false, nullable = false),
-            Field("statusText", { Str }, optional = false, nullable = false),
-            Field("blocks", { arr(Str) }, optional = false, nullable = false),
-            Field("description", { opt(Str) }, optional = true, nullable = true),
-            Field("activeForm", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> Task(a[0] as String, a[1] as String, a[2] as TaskStatus, a[3] as String, a[4] as List<String>, a[5] as String?, a[6] as String?) },
-            { v -> arrayOf(v.id, v.subject, v.status, v.statusText, v.blocks, v.description, v.activeForm) },
-        )
-    }
-}
-
-enum class TaskEnd(val wire: String) {
-    DONE("done"),
-    FAILED("failed"),
-    STOPPED("stopped"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<TaskEnd> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class TaskStatus(val wire: String) {
-    PENDING("pending"),
-    IN_PROGRESS("in_progress"),
-    COMPLETED("completed"),
-    DELETED("deleted"),
-    OTHER("other"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<TaskStatus> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TasksList(
-    val tasks: List<Task>,
-    val chip: String,
-    val hint: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TasksList> = obj(
-            listOf(
-            Field("tasks", { arr(Task.ADAPTER) }, optional = false, nullable = false),
-            Field("chip", { Str }, optional = false, nullable = false),
-            Field("hint", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TasksList(a[0] as List<Task>, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.tasks, v.chip, v.hint) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TasksListReq(
-    val sid: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TasksListReq> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TasksListReq(a[0] as String) },
-            { v -> arrayOf(v.sid) },
-        )
-    }
-}
-
-sealed interface TermInput {
-    /** 判别格（`kind`）那个词。 */
-    val kind: String
-
-    data object Shared : TermInput {
-        override val kind: String get() = "shared"
-    }
-    @Suppress("UNCHECKED_CAST")
-    data class Held(
-        val holder: InputHolder,
-    ) : TermInput, Ordered {
-        override val kind: String get() = "held"
-        override var wireOrder: IntArray? = null
-    }
-
-    companion object {
-        val ADAPTER: JsonAdapter<TermInput> =
-            tagged<TermInput>(
-                "kind",
-                listOf(
-                Variant("shared", TermInput.Shared::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("shared") }, optional = false, nullable = false),
-                        ),
-                        { TermInput.Shared },
-                        { arrayOf("shared") },
-                    )),
-                Variant("held", TermInput.Held::class.java, obj(
-                        listOf(
-                        Field("kind", { tag("held") }, optional = false, nullable = false),
-                        Field("holder", { InputHolder.ADAPTER }, optional = false, nullable = false),
-                        ),
-                        { a -> TermInput.Held(a[1] as InputHolder) },
-                        { v -> arrayOf("held", v.holder) },
-                    )),
-                ),
-            )
     }
 }
 
@@ -26835,95 +8625,6 @@ sealed interface TermOpen {
                     )),
                 ),
             )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TermSession(
-    val sid: String,
-    val agent: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TermSession> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("agent", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TermSession(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.sid, v.agent) },
-        )
-    }
-}
-
-enum class TermState(val wire: String) {
-    RUNNING("running"),
-    IDLE("idle"),
-    PROGRAM_EXITED("program_exited"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<TermState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Terminal(
-    val ssh: SshConnection?,
-    val activity: Long?,
-    val window: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Terminal> = obj(
-            listOf(
-            Field("ssh", { opt(SshConnection.ADAPTER) }, optional = false, nullable = true),
-            Field("activity", { opt(U64) }, optional = false, nullable = true),
-            Field("window", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> Terminal(a[0] as SshConnection?, a[1] as Long?, a[2] as String?) },
-            { v -> arrayOf(v.ssh, v.activity, v.window) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalAt(
-    val host: String,
-    val terminal: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalAt> = obj(
-            listOf(
-            Field("host", { Str }, optional = false, nullable = false),
-            Field("terminal", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TerminalAt(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.host, v.terminal) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalCan(
-    val input: TerminalCanInput,
-    val end: TerminalCanEnd,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalCan> = obj(
-            listOf(
-            Field("input", { TerminalCanInput.ADAPTER }, optional = false, nullable = false),
-            Field("end", { TerminalCanEnd.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> TerminalCan(a[0] as TerminalCanInput, a[1] as TerminalCanEnd) },
-            { v -> arrayOf(v.input, v.end) },
-        )
     }
 }
 
@@ -27037,44 +8738,6 @@ data class TerminalChoices(
 }
 
 @Suppress("UNCHECKED_CAST")
-data class TerminalEndReq(
-    val terminal: String? = null,
-    val sid: String? = null,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalEndReq> = obj(
-            listOf(
-            Field("terminal", { opt(Str) }, optional = true, nullable = true),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalEndReq(a[0] as String?, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.terminal, v.sid, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalEnded(
-    val terminal: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalEnded> = obj(
-            listOf(
-            Field("terminal", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TerminalEnded(a[0] as String) },
-            { v -> arrayOf(v.terminal) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class TerminalFollowEnd(
     val ticket: String,
     val why: FollowEnd,
@@ -27091,103 +8754,6 @@ data class TerminalFollowEnd(
             ),
             { a -> TerminalFollowEnd(a[0] as String, a[1] as FollowEnd, a[2] as String) },
             { v -> arrayOf(v.ticket, v.why, v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalHoldReq(
-    val terminal: String,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalHoldReq> = obj(
-            listOf(
-            Field("terminal", { Str }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalHoldReq(a[0] as String, a[1] as String?) },
-            { v -> arrayOf(v.terminal, v.client) },
-        )
-    }
-}
-
-enum class TerminalHost(val wire: String) {
-    TMUX("tmux"),
-    MANAGED("managed"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalHost> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalInputReq(
-    val terminal: String? = null,
-    val sid: String? = null,
-    val text: String? = null,
-    val enter: Boolean? = null,
-    val key: String? = null,
-    val seenScreen: String? = null,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalInputReq> = obj(
-            listOf(
-            Field("terminal", { opt(Str) }, optional = true, nullable = true),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            Field("text", { opt(Str) }, optional = true, nullable = true),
-            Field("enter", { opt(Bool) }, optional = true, nullable = true),
-            Field("key", { opt(Str) }, optional = true, nullable = true),
-            Field("seen_screen", { opt(Str) }, optional = true, nullable = true),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalInputReq(a[0] as String?, a[1] as String?, a[2] as String?, a[3] as Boolean?, a[4] as String?, a[5] as String?, a[6] as String?) },
-            { v -> arrayOf(v.terminal, v.sid, v.text, v.enter, v.key, v.seenScreen, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalItem(
-    val terminal: String,
-    val host: TerminalHost,
-    val name: String,
-    val title: String,
-    val program: String,
-    val cwd: String,
-    val session: TermSession? = null,
-    val startedBy: StartedBy,
-    val clients: List<Attached>,
-    val input: TermInput,
-    val state: TermState,
-    val can: TerminalCan,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalItem> = obj(
-            listOf(
-            Field("terminal", { Str }, optional = false, nullable = false),
-            Field("host", { TerminalHost.ADAPTER }, optional = false, nullable = false),
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            Field("program", { Str }, optional = false, nullable = false),
-            Field("cwd", { Str }, optional = false, nullable = false),
-            Field("session", { opt(TermSession.ADAPTER) }, optional = true, nullable = true),
-            Field("started_by", { StartedBy.ADAPTER }, optional = false, nullable = false),
-            Field("clients", { arr(Attached.ADAPTER) }, optional = false, nullable = false),
-            Field("input", { TermInput.ADAPTER }, optional = false, nullable = false),
-            Field("state", { TermState.ADAPTER }, optional = false, nullable = false),
-            Field("can", { TerminalCan.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> TerminalItem(a[0] as String, a[1] as TerminalHost, a[2] as String, a[3] as String, a[4] as String, a[5] as String, a[6] as TermSession?, a[7] as StartedBy, a[8] as List<Attached>, a[9] as TermInput, a[10] as TermState, a[11] as TerminalCan) },
-            { v -> arrayOf(v.terminal, v.host, v.name, v.title, v.program, v.cwd, v.session, v.startedBy, v.clients, v.input, v.state, v.can) },
         )
     }
 }
@@ -27237,58 +8803,6 @@ sealed interface TerminalOpened {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class TerminalOutcome(
-    val machine: String,
-    val terminal: String,
-    val outcome: SessionState,
-    val why: String?,
-    val said: String?,
-    val copyDetail: String,
-    val title: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalOutcome> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("terminal", { Str }, optional = false, nullable = false),
-            Field("outcome", { SessionState.ADAPTER }, optional = false, nullable = false),
-            Field("why", { opt(Str) }, optional = false, nullable = true),
-            Field("said", { opt(Str) }, optional = false, nullable = true),
-            Field("copyDetail", { Str }, optional = false, nullable = false),
-            Field("title", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TerminalOutcome(a[0] as String, a[1] as String, a[2] as SessionState, a[3] as String?, a[4] as String?, a[5] as String, a[6] as String) },
-            { v -> arrayOf(v.machine, v.terminal, v.outcome, v.why, v.said, v.copyDetail, v.title) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalPreviewReq(
-    val terminal: String? = null,
-    val sid: String? = null,
-    val color: Boolean? = null,
-    val scrollback: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalPreviewReq> = obj(
-            listOf(
-            Field("terminal", { opt(Str) }, optional = true, nullable = true),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            Field("color", { opt(Bool) }, optional = true, nullable = true),
-            Field("scrollback", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalPreviewReq(a[0] as String?, a[1] as String?, a[2] as Boolean?, a[3] as Long?) },
-            { v -> arrayOf(v.terminal, v.sid, v.color, v.scrollback) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
 data class TerminalScreen(
     val ticket: String,
     val seq: Long,
@@ -27307,29 +8821,6 @@ data class TerminalScreen(
             ),
             { a -> TerminalScreen(a[0] as String, a[1] as Long, a[2] as Preview, a[3] as TermInput) },
             { v -> arrayOf(v.ticket, v.seq, v.view, v.input) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalSshReq(
-    val machine: String,
-    val command: String? = null,
-    val cwd: TerminalSshReqCwd? = null,
-    val sid: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalSshReq> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("command", { opt(Str) }, optional = true, nullable = true),
-            Field("cwd", { opt(TerminalSshReqCwd.ADAPTER) }, optional = true, nullable = true),
-            Field("sid", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalSshReq(a[0] as String, a[1] as String?, a[2] as TerminalSshReqCwd?, a[3] as String?) },
-            { v -> arrayOf(v.machine, v.command, v.cwd, v.sid) },
         )
     }
 }
@@ -27370,195 +8861,6 @@ data class TerminalSshReqCwdObjValue(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class TerminalsBoard(
-    val filters: List<BoardFilter>,
-    val groups: List<BoardGroup>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalsBoard> = obj(
-            listOf(
-            Field("filters", { arr(BoardFilter.ADAPTER) }, optional = false, nullable = false),
-            Field("groups", { arr(BoardGroup.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> TerminalsBoard(a[0] as List<BoardFilter>, a[1] as List<BoardGroup>) },
-            { v -> arrayOf(v.filters, v.groups) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalsEndItem(
-    val machine: String,
-    val terminal: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalsEndItem> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("terminal", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TerminalsEndItem(a[0] as String, a[1] as String) },
-            { v -> arrayOf(v.machine, v.terminal) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalsEndReply(
-    val results: List<TerminalOutcome>,
-    val said: String,
-    val failed: Boolean,
-    val lines: List<String>,
-    val copyDetail: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalsEndReply> = obj(
-            listOf(
-            Field("results", { arr(TerminalOutcome.ADAPTER) }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("failed", { Bool }, optional = false, nullable = false),
-            Field("lines", { arr(Str) }, optional = false, nullable = false),
-            Field("copyDetail", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TerminalsEndReply(a[0] as List<TerminalOutcome>, a[1] as String, a[2] as Boolean, a[3] as List<String>, a[4] as String) },
-            { v -> arrayOf(v.results, v.said, v.failed, v.lines, v.copyDetail) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalsEndReq(
-    val items: List<TerminalsEndItem>,
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalsEndReq> = obj(
-            listOf(
-            Field("items", { arr(TerminalsEndItem.ADAPTER) }, optional = false, nullable = false),
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalsEndReq(a[0] as List<TerminalsEndItem>, a[1] as String?) },
-            { v -> arrayOf(v.items, v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalsList(
-    val terminals: List<TerminalItem>,
-    val complete: Boolean,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalsList> = obj(
-            listOf(
-            Field("terminals", { arr(TerminalItem.ADAPTER) }, optional = false, nullable = false),
-            Field("complete", { Bool }, optional = false, nullable = false),
-            ),
-            { a -> TerminalsList(a[0] as List<TerminalItem>, a[1] as Boolean) },
-            { v -> arrayOf(v.terminals, v.complete) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TerminalsListReq(
-    val client: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TerminalsListReq> = obj(
-            listOf(
-            Field("client", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TerminalsListReq(a[0] as String?) },
-            { v -> arrayOf(v.client) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TextFold(
-    val shown: Int,
-    val total: Int,
-    val more: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TextFold> = obj(
-            listOf(
-            Field("shown", { Int32 }, optional = false, nullable = false),
-            Field("total", { Int32 }, optional = false, nullable = false),
-            Field("more", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TextFold(a[0] as Int, a[1] as Int, a[2] as String) },
-            { v -> arrayOf(v.shown, v.total, v.more) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TextPreview(
-    val cap: Long,
-    val lang: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TextPreview> = obj(
-            listOf(
-            Field("cap", { U64 }, optional = false, nullable = false),
-            Field("lang", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> TextPreview(a[0] as Long, a[1] as String?) },
-            { v -> arrayOf(v.cap, v.lang) },
-        )
-    }
-}
-
-enum class TitleBy(val wire: String) {
-    AGENT("agent"),
-    USER("user"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<TitleBy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TokenUse(
-    val input: Long,
-    val output: Long,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TokenUse> = obj(
-            listOf(
-            Field("input", { U64 }, optional = false, nullable = false),
-            Field("output", { U64 }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> TokenUse(a[0] as Long, a[1] as Long, a[2] as String) },
-            { v -> arrayOf(v.input, v.output, v.text) },
-        )
-    }
-}
-
 enum class Tone(val wire: String) {
     PLAIN("plain"),
     FAIL("fail"),
@@ -27571,52 +8873,6 @@ enum class Tone(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<Tone> = enumOf(entries) { it.wire }
-    }
-}
-
-enum class ToolCard(val wire: String) {
-    AGENT("agent"),
-    INTERACTIVE("interactive"),
-    DIFF("diff"),
-    MD("md"),
-    COMMAND("command"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<ToolCard> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class ToolStep(
-    val tool: String,
-    val arg: String? = null,
-    val path: Boolean? = null,
-    val note: String? = null,
-    val file: String? = null,
-    val body: StepBody? = null,
-    val known: Boolean,
-    val text: String? = null,
-    val ask: StepAsk? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<ToolStep> = obj(
-            listOf(
-            Field("tool", { Str }, optional = false, nullable = false),
-            Field("arg", { opt(Str) }, optional = true, nullable = true),
-            Field("path", { opt(Bool) }, optional = true, nullable = true),
-            Field("note", { opt(Str) }, optional = true, nullable = true),
-            Field("file", { opt(Str) }, optional = true, nullable = true),
-            Field("body", { opt(StepBody.ADAPTER) }, optional = true, nullable = true),
-            Field("known", { Bool }, optional = false, nullable = false),
-            Field("text", { opt(Str) }, optional = true, nullable = true),
-            Field("ask", { opt(StepAsk.ADAPTER) }, optional = true, nullable = true),
-            ),
-            { a -> ToolStep(a[0] as String, a[1] as String?, a[2] as Boolean?, a[3] as String?, a[4] as String?, a[5] as StepBody?, a[6] as Boolean, a[7] as String?, a[8] as StepAsk?) },
-            { v -> arrayOf(v.tool, v.arg, v.path, v.note, v.file, v.body, v.known, v.text, v.ask) },
-        )
     }
 }
 
@@ -27639,6 +8895,9 @@ enum class Topic(val wire: String) {
     GROUPS("groups"),
     SESSION_QUEUE("session_queue"),
     ATTACH("attach"),
+    OUTBOX("outbox"),
+    SCREENS("screens"),
+    TRANSLATE("translate"),
     ;
 
     companion object {
@@ -27647,132 +8906,52 @@ enum class Topic(val wire: String) {
 }
 
 @Suppress("UNCHECKED_CAST")
-data class TransferCopyReq(
-    val from: String,
-    val to: String,
-    val items: List<CopyFrom>,
-    val toDir: WirePath,
-    val onExists: OnExists? = null,
-    val decide: Map<String, Decide>? = null,
-    val ticket: String? = null,
+data class TranslateAt(
+    val t: TranslateAtT,
+    val b: Int,
+    val s: Int,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<TransferCopyReq> = obj(
+        val ADAPTER: JsonAdapter<TranslateAt> = obj(
             listOf(
-            Field("from", { Str }, optional = false, nullable = false),
-            Field("to", { Str }, optional = false, nullable = false),
-            Field("items", { arr(CopyFrom.ADAPTER) }, optional = false, nullable = false),
-            Field("to_dir", { WirePath.ADAPTER }, optional = false, nullable = false),
-            Field("on_exists", { opt(OnExists.ADAPTER) }, optional = true, nullable = true),
-            Field("decide", { opt(dict(Decide.ADAPTER)) }, optional = true, nullable = true),
-            Field("ticket", { opt(Str) }, optional = true, nullable = true),
+            Field("t", { TranslateAtT.ADAPTER }, optional = false, nullable = false),
+            Field("b", { Int32 }, optional = false, nullable = false),
+            Field("s", { Int32 }, optional = false, nullable = false),
             ),
-            { a -> TransferCopyReq(a[0] as String, a[1] as String, a[2] as List<CopyFrom>, a[3] as WirePath, a[4] as OnExists?, a[5] as Map<String, Decide>?, a[6] as String?) },
-            { v -> arrayOf(v.from, v.to, v.items, v.toDir, v.onExists, v.decide, v.ticket) },
+            { a -> TranslateAt(a[0] as TranslateAtT, a[1] as Int, a[2] as Int) },
+            { v -> arrayOf(v.t, v.b, v.s) },
         )
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class TurnPart(
-    val text: String,
-    val tone: Tone,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TurnPart> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> TurnPart(a[0] as String, a[1] as Tone) },
-            { v -> arrayOf(v.text, v.tone) },
-        )
-    }
-}
-
-enum class TurnPhase(val wire: String) {
-    IDLE("idle"),
-    RUNNING("running"),
-    AWAITING("awaiting"),
+enum class TranslateAtT(val wire: String) {
+    PROSE("prose"),
     ;
 
     companion object {
-        val ADAPTER: JsonAdapter<TurnPhase> = enumOf(entries) { it.wire }
+        val ADAPTER: JsonAdapter<TranslateAtT> = enumOf(entries) { it.wire }
     }
 }
 
 @Suppress("UNCHECKED_CAST")
-data class TurnRow(
-    val at: Long,
-    val line: Long,
-    val uuid: String,
-    val start: String,
-    val end: String,
-    val startText: String,
-    val said: String,
-    val tools: Int,
-    val thinking: Int,
-    val agents: Int,
-    val background: Int,
-    val retries: Int,
-    val shown: List<String>,
-    val reply: String,
-    val done: Boolean,
-    val phase: TurnPhase,
-    val folds: List<FoldSegment>,
-    val tipText: String? = null,
+data class TranslateCell(
+    val id: String,
+    val at: TranslateAt,
+    val state: CellState,
 ) : Ordered {
     override var wireOrder: IntArray? = null
 
     companion object {
-        val ADAPTER: JsonAdapter<TurnRow> = obj(
+        val ADAPTER: JsonAdapter<TranslateCell> = obj(
             listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("line", { U64 }, optional = false, nullable = false),
-            Field("uuid", { Str }, optional = false, nullable = false),
-            Field("start", { Str }, optional = false, nullable = false),
-            Field("end", { Str }, optional = false, nullable = false),
-            Field("startText", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("tools", { Int32 }, optional = false, nullable = false),
-            Field("thinking", { Int32 }, optional = false, nullable = false),
-            Field("agents", { Int32 }, optional = false, nullable = false),
-            Field("background", { Int32 }, optional = false, nullable = false),
-            Field("retries", { Int32 }, optional = false, nullable = false),
-            Field("shown", { arr(Str) }, optional = false, nullable = false),
-            Field("reply", { Str }, optional = false, nullable = false),
-            Field("done", { Bool }, optional = false, nullable = false),
-            Field("phase", { TurnPhase.ADAPTER }, optional = false, nullable = false),
-            Field("folds", { arr(FoldSegment.ADAPTER) }, optional = false, nullable = false),
-            Field("tipText", { opt(Str) }, optional = true, nullable = true),
+            Field("id", { Str }, optional = false, nullable = false),
+            Field("at", { TranslateAt.ADAPTER }, optional = false, nullable = false),
+            Field("state", { CellState.ADAPTER }, optional = false, nullable = false),
             ),
-            { a -> TurnRow(a[0] as Long, a[1] as Long, a[2] as String, a[3] as String, a[4] as String, a[5] as String, a[6] as String, a[7] as Int, a[8] as Int, a[9] as Int, a[10] as Int, a[11] as Int, a[12] as List<String>, a[13] as String, a[14] as Boolean, a[15] as TurnPhase, a[16] as List<FoldSegment>, a[17] as String?) },
-            { v -> arrayOf(v.at, v.line, v.uuid, v.start, v.end, v.startText, v.said, v.tools, v.thinking, v.agents, v.background, v.retries, v.shown, v.reply, v.done, v.phase, v.folds, v.tipText) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class TurnSpan(
-    val text: String,
-    val from: Long?,
-    val to: Long?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<TurnSpan> = obj(
-            listOf(
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("from", { opt(Lng) }, optional = false, nullable = true),
-            Field("to", { opt(Lng) }, optional = false, nullable = true),
-            ),
-            { a -> TurnSpan(a[0] as String, a[1] as Long?, a[2] as Long?) },
-            { v -> arrayOf(v.text, v.from, v.to) },
+            { a -> TranslateCell(a[0] as String, a[1] as TranslateAt, a[2] as CellState) },
+            { v -> arrayOf(v.id, v.at, v.state) },
         )
     }
 }
@@ -27798,376 +8977,6 @@ data class UiErrorPayload(
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-data class Unavailable(
-    val command: String,
-    val code: String,
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Unavailable> = obj(
-            listOf(
-            Field("command", { Str }, optional = false, nullable = false),
-            Field("code", { Str }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Unavailable(a[0] as String, a[1] as String, a[2] as String) },
-            { v -> arrayOf(v.command, v.code, v.said) },
-        )
-    }
-}
-
-enum class UnclearWhy(val wire: String) {
-    NO_WRITER("noWriter"),
-    UNTRACKED("untracked"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<UnclearWhy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UndoAt(
-    val page: String,
-    val tab: String? = null,
-    val anchor: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UndoAt> = obj(
-            listOf(
-            Field("page", { Str }, optional = false, nullable = false),
-            Field("tab", { opt(Str) }, optional = true, nullable = true),
-            Field("anchor", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> UndoAt(a[0] as String, a[1] as String?, a[2] as String?) },
-            { v -> arrayOf(v.page, v.tab, v.anchor) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UnfollowReq(
-    val ticket: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UnfollowReq> = obj(
-            listOf(
-            Field("ticket", { Str }, optional = false, nullable = false),
-            ),
-            { a -> UnfollowReq(a[0] as String) },
-            { v -> arrayOf(v.ticket) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Uninstalled(
-    val said: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Uninstalled> = obj(
-            listOf(
-            Field("said", { Str }, optional = false, nullable = false),
-            ),
-            { a -> Uninstalled(a[0] as String) },
-            { v -> arrayOf(v.said) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UnknownOnMachine(
-    val machine: String,
-    val records: Long?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UnknownOnMachine> = obj(
-            listOf(
-            Field("machine", { Str }, optional = false, nullable = false),
-            Field("records", { opt(U64) }, optional = false, nullable = true),
-            ),
-            { a -> UnknownOnMachine(a[0] as String, a[1] as Long?) },
-            { v -> arrayOf(v.machine, v.records) },
-        )
-    }
-}
-
-enum class UnreadWhy(val wire: String) {
-    UNKNOWN_TYPE("unknownType"),
-    PARSE_FAILED("parseFailed"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<UnreadWhy> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Usage(
-    val slot: String? = null,
-    val window: String? = null,
-    val value: String,
-    val reset: String? = null,
-    val text: String,
-    val tone: Tone,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Usage> = obj(
-            listOf(
-            Field("slot", { opt(Str) }, optional = true, nullable = true),
-            Field("window", { opt(Str) }, optional = true, nullable = true),
-            Field("value", { Str }, optional = false, nullable = false),
-            Field("reset", { opt(Str) }, optional = true, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Usage(a[0] as String?, a[1] as String?, a[2] as String, a[3] as String?, a[4] as String, a[5] as Tone) },
-            { v -> arrayOf(v.slot, v.window, v.value, v.reset, v.text, v.tone) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UsageFact(
-    val model: String?,
-    val limit: Long,
-    val percent: Int?,
-    val contextText: String,
-    val contextTone: Tone,
-    val promptTokensText: String,
-    val limitText: String,
-    val limitFromText: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UsageFact> = obj(
-            listOf(
-            Field("model", { opt(Str) }, optional = false, nullable = true),
-            Field("limit", { U64 }, optional = false, nullable = false),
-            Field("percent", { opt(Int32) }, optional = false, nullable = true),
-            Field("contextText", { Str }, optional = false, nullable = false),
-            Field("contextTone", { Tone.ADAPTER }, optional = false, nullable = false),
-            Field("promptTokensText", { Str }, optional = false, nullable = false),
-            Field("limitText", { Str }, optional = false, nullable = false),
-            Field("limitFromText", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> UsageFact(a[0] as String?, a[1] as Long, a[2] as Int?, a[3] as String, a[4] as Tone, a[5] as String, a[6] as String, a[7] as String?) },
-            { v -> arrayOf(v.model, v.limit, v.percent, v.contextText, v.contextTone, v.promptTokensText, v.limitText, v.limitFromText) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UserInputRow(
-    val at: Long,
-    val line: Long,
-    val uuid: String,
-    val timestamp: String,
-    val excerpt: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserInputRow> = obj(
-            listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("line", { U64 }, optional = false, nullable = false),
-            Field("uuid", { Str }, optional = false, nullable = false),
-            Field("timestamp", { Str }, optional = false, nullable = false),
-            Field("excerpt", { Str }, optional = false, nullable = false),
-            ),
-            { a -> UserInputRow(a[0] as Long, a[1] as Long, a[2] as String, a[3] as String, a[4] as String) },
-            { v -> arrayOf(v.at, v.line, v.uuid, v.timestamp, v.excerpt) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UserInputs(
-    val from: Long,
-    val end: Long,
-    val next: Long?,
-    val entries: List<UserInputRow>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserInputs> = obj(
-            listOf(
-            Field("from", { U64 }, optional = false, nullable = false),
-            Field("end", { U64 }, optional = false, nullable = false),
-            Field("next", { opt(U64) }, optional = false, nullable = true),
-            Field("entries", { arr(UserInputRow.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> UserInputs(a[0] as Long, a[1] as Long, a[2] as Long?, a[3] as List<UserInputRow>) },
-            { v -> arrayOf(v.from, v.end, v.next, v.entries) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UserInputsReq(
-    val path: String,
-    val from: Long? = null,
-    val limit: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserInputsReq> = obj(
-            listOf(
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("from", { opt(U64) }, optional = true, nullable = true),
-            Field("limit", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> UserInputsReq(a[0] as String, a[1] as Long?, a[2] as Long?) },
-            { v -> arrayOf(v.path, v.from, v.limit) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UserPath(
-    val state: UserPathState,
-    val said: String,
-    val detail: String?,
-    val command: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserPath> = obj(
-            listOf(
-            Field("state", { UserPathState.ADAPTER }, optional = false, nullable = false),
-            Field("said", { Str }, optional = false, nullable = false),
-            Field("detail", { opt(Str) }, optional = false, nullable = true),
-            Field("command", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> UserPath(a[0] as UserPathState, a[1] as String, a[2] as String?, a[3] as String?) },
-            { v -> arrayOf(v.state, v.said, v.detail, v.command) },
-        )
-    }
-}
-
-enum class UserPathOp(val wire: String) {
-    READ("read"),
-    ADD("add"),
-    REMOVE("remove"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserPathOp> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UserPathReq(
-    val op: UserPathOp,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserPathReq> = obj(
-            listOf(
-            Field("op", { UserPathOp.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> UserPathReq(a[0] as UserPathOp) },
-            { v -> arrayOf(v.op) },
-        )
-    }
-}
-
-enum class UserPathState(val wire: String) {
-    ON("on"),
-    OFF("off"),
-    UNKNOWN("unknown"),
-    NOT_WINDOWS("not_windows"),
-    ;
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserPathState> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class UserText(
-    val speaker: Speaker,
-    val text: String,
-    val parts: List<SaidPart>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<UserText> = obj(
-            listOf(
-            Field("speaker", { Speaker.ADAPTER }, optional = false, nullable = false),
-            Field("text", { Str }, optional = false, nullable = false),
-            Field("parts", { opt(arr(SaidPart.ADAPTER)) }, optional = true, nullable = true),
-            ),
-            { a -> UserText(a[0] as Speaker, a[1] as String, a[2] as List<SaidPart>?) },
-            { v -> arrayOf(v.speaker, v.text, v.parts) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class VerifyCheck(
-    val level: CheckLevel,
-    val account: String?,
-    val text: String,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<VerifyCheck> = obj(
-            listOf(
-            Field("level", { CheckLevel.ADAPTER }, optional = false, nullable = false),
-            Field("account", { opt(Str) }, optional = false, nullable = true),
-            Field("text", { Str }, optional = false, nullable = false),
-            ),
-            { a -> VerifyCheck(a[0] as CheckLevel, a[1] as String?, a[2] as String) },
-            { v -> arrayOf(v.level, v.account, v.text) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class VerifyReport(
-    val pass: Boolean,
-    val fails: Int,
-    val checks: List<VerifyCheck>,
-    val headline: String? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<VerifyReport> = obj(
-            listOf(
-            Field("pass", { Bool }, optional = false, nullable = false),
-            Field("fails", { Int32 }, optional = false, nullable = false),
-            Field("checks", { arr(VerifyCheck.ADAPTER) }, optional = false, nullable = false),
-            Field("headline", { opt(Str) }, optional = true, nullable = true),
-            ),
-            { a -> VerifyReport(a[0] as Boolean, a[1] as Int, a[2] as List<VerifyCheck>, a[3] as String?) },
-            { v -> arrayOf(v.pass, v.fails, v.checks, v.headline) },
-        )
-    }
-}
-
 enum class VersionRelation(val wire: String) {
     SAME("same"),
     OLDER("older"),
@@ -28177,232 +8986,6 @@ enum class VersionRelation(val wire: String) {
 
     companion object {
         val ADAPTER: JsonAdapter<VersionRelation> = enumOf(entries) { it.wire }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class WarmFailed(
-    val at: Long,
-    val why: String,
-    val raw: String?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<WarmFailed> = obj(
-            listOf(
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("why", { Str }, optional = false, nullable = false),
-            Field("raw", { opt(Str) }, optional = false, nullable = true),
-            ),
-            { a -> WarmFailed(a[0] as Long, a[1] as String, a[2] as String?) },
-            { v -> arrayOf(v.at, v.why, v.raw) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Warmed(
-    val agent: String,
-    val account: String,
-    val sent: Boolean,
-    val at: Long,
-    val resetsAt: Long?,
-    val failed: WarmFailed?,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Warmed> = obj(
-            listOf(
-            Field("agent", { Str }, optional = false, nullable = false),
-            Field("account", { Str }, optional = false, nullable = false),
-            Field("sent", { Bool }, optional = false, nullable = false),
-            Field("at", { U64 }, optional = false, nullable = false),
-            Field("resets_at", { opt(U64) }, optional = false, nullable = true),
-            Field("failed", { opt(WarmFailed.ADAPTER) }, optional = false, nullable = true),
-            ),
-            { a -> Warmed(a[0] as String, a[1] as String, a[2] as Boolean, a[3] as Long, a[4] as Long?, a[5] as WarmFailed?) },
-            { v -> arrayOf(v.agent, v.account, v.sent, v.at, v.resetsAt, v.failed) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class WatchAsk(
-    val sids: List<String>,
-    val branch: List<BranchHeld>? = null,
-    val kept: List<String>? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<WatchAsk> = obj(
-            listOf(
-            Field("sids", { arr(Str) }, optional = false, nullable = false),
-            Field("branch", { opt(arr(BranchHeld.ADAPTER)) }, optional = true, nullable = true),
-            Field("kept", { opt(arr(Str)) }, optional = true, nullable = true),
-            ),
-            { a -> WatchAsk(a[0] as List<String>, a[1] as List<BranchHeld>?, a[2] as List<String>?) },
-            { v -> arrayOf(v.sids, v.branch, v.kept) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class WatchFrom(
-    val sid: String,
-    val path: String,
-    val seq: Long,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<WatchFrom> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("path", { Str }, optional = false, nullable = false),
-            Field("seq", { U64 }, optional = false, nullable = false),
-            ),
-            { a -> WatchFrom(a[0] as String, a[1] as String, a[2] as Long) },
-            { v -> arrayOf(v.sid, v.path, v.seq) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class WatchReply(
-    val from: List<WatchFrom>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<WatchReply> = obj(
-            listOf(
-            Field("from", { arr(WatchFrom.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> WatchReply(a[0] as List<WatchFrom>) },
-            { v -> arrayOf(v.from) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Whereabout(
-    val sid: String,
-    val standing: StandingWord,
-    val names: List<String>,
-    val terminals: List<TerminalAt>,
-    val run: Launch,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Whereabout> = obj(
-            listOf(
-            Field("sid", { Str }, optional = false, nullable = false),
-            Field("standing", { StandingWord.ADAPTER }, optional = false, nullable = false),
-            Field("names", { arr(Str) }, optional = false, nullable = false),
-            Field("terminals", { arr(TerminalAt.ADAPTER) }, optional = false, nullable = false),
-            Field("run", { Launch.ADAPTER }, optional = false, nullable = false),
-            ),
-            { a -> Whereabout(a[0] as String, a[1] as StandingWord, a[2] as List<String>, a[3] as List<TerminalAt>, a[4] as Launch) },
-            { v -> arrayOf(v.sid, v.standing, v.names, v.terminals, v.run) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class Whereabouts(
-    val results: List<Whereabout>,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<Whereabouts> = obj(
-            listOf(
-            Field("results", { arr(Whereabout.ADAPTER) }, optional = false, nullable = false),
-            ),
-            { a -> Whereabouts(a[0] as List<Whereabout>) },
-            { v -> arrayOf(v.results) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class WinFact(
-    val open: Boolean,
-    val used: Double,
-    val resets: Long? = null,
-    val rate: Double? = null,
-    val tokensPerPct: Long? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<WinFact> = obj(
-            listOf(
-            Field("open", { Bool }, optional = false, nullable = false),
-            Field("used", { Dbl }, optional = false, nullable = false),
-            Field("resets", { opt(U64) }, optional = true, nullable = true),
-            Field("rate", { opt(Dbl) }, optional = true, nullable = true),
-            Field("tokensPerPct", { opt(U64) }, optional = true, nullable = true),
-            ),
-            { a -> WinFact(a[0] as Boolean, a[1] as Double, a[2] as Long?, a[3] as Double?, a[4] as Long?) },
-            { v -> arrayOf(v.open, v.used, v.resets, v.rate, v.tokensPerPct) },
-        )
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-data class WindowShow(
-    val name: String,
-    val key: String? = null,
-    val pct: Int? = null,
-    val resetsAt: Long? = null,
-    val from: QuotaSource,
-    val tokensPerPct: Long? = null,
-    val perPctText: String? = null,
-    val tone: Tone,
-    val row: Int? = null,
-) : Ordered {
-    override var wireOrder: IntArray? = null
-
-    companion object {
-        val ADAPTER: JsonAdapter<WindowShow> = obj(
-            listOf(
-            Field("name", { Str }, optional = false, nullable = false),
-            Field("key", { opt(Str) }, optional = true, nullable = true),
-            Field("pct", { opt(Int32) }, optional = true, nullable = true),
-            Field("resetsAt", { opt(U64) }, optional = true, nullable = true),
-            Field("from", { QuotaSource.ADAPTER }, optional = false, nullable = false),
-            Field("tokensPerPct", { opt(U64) }, optional = true, nullable = true),
-            Field("perPctText", { opt(Str) }, optional = true, nullable = true),
-            Field("tone", { Tone.ADAPTER }, optional = false, nullable = false),
-            Field("row", { opt(Int32) }, optional = true, nullable = true),
-            ),
-            { a -> WindowShow(a[0] as String, a[1] as String?, a[2] as Int?, a[3] as Long?, a[4] as QuotaSource, a[5] as Long?, a[6] as String?, a[7] as Tone, a[8] as Int?) },
-            { v -> arrayOf(v.name, v.key, v.pct, v.resetsAt, v.from, v.tokensPerPct, v.perPctText, v.tone, v.row) },
-        )
-    }
-}
-
-sealed interface WirePath {
-    data class Text(
-        val value: String,
-    ) : WirePath
-    data class Obj(
-        val value: WirePathObjValue,
-    ) : WirePath
-
-    companion object {
-        val ADAPTER: JsonAdapter<WirePath> =
-            byToken<WirePath>(
-                listOf(
-                Tok(JsonReader.Token.STRING, WirePath.Text::class.java, { Str }, { WirePath.Text(it as String) }, { (it as WirePath.Text).value }),
-                Tok(JsonReader.Token.BEGIN_OBJECT, WirePath.Obj::class.java, { WirePathObjValue.ADAPTER }, { WirePath.Obj(it as WirePathObjValue) }, { (it as WirePath.Obj).value }),
-                ),
-            )
     }
 }
 

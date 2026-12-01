@@ -1,473 +1,392 @@
-//! `batch.rs` 的判据：一组带票 · 同名照 `data.conflicts` 问一次（默认跳过）· 断了等连回来、同一张票再问 · 撤带票 · 结局照后端画。
-//! 后端那一半是替身（按剧本回），真后端那一半的判据住 `tests/backend/files/batch_tests.rs`。
+//! `batch.rs` 的判据：窗口这一层只铸票、交 `files-batch-run`（哪台 ＋ 入参）、订 `files-batch/<票>` 照帧摆、答交 `files-batch-answer`、
+//! 撤交 `files-batch-stop`、结局照回包摆；全寻址本机后端。一组的全过程（同名问一次 · 断了同票再问 · 写字）在本机后端，
+//! 判据住 `tests/backend/control/files/batch_run_tests.rs`。对端是合成的本机后端（`transfer::tests::OneLine`），字全带「合成·」。
 
 use super::*;
-use batch_core::{copy_details, run, Rebuff, Verb, EXISTS};
-use cmd_wire::batch::ItemState;
-use cmd_wire::failed::Failed;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::transfer::tests::{
+    said_ask, step_of, OneLine, CMD_ANSWER, CMD_RUN, SAID_DONE, SAID_TITLE,
+};
+use cmd_wire::files::batch::{BatchEnd, BatchOrder, ClashChoice};
 
-/// 判据读看板用的两件（生产那一份里没有它们；本模块挂在 `batch` 底下，读得到私有字段）。
-impl BatchBoard {
-    /// 冲突框摆着的那几项。
-    pub(crate) fn conflicts(&self) -> Vec<Conflict> {
-        self.lock()
-            .asking
-            .as_ref()
-            .map(|a| a.conflicts.clone())
-            .unwrap_or_default()
-    }
-
-    /// 结局那一行底下逐项列的那几行（没成的那几项：名字 · 失败 · 原因）。
-    pub(crate) fn failed_lines(&self) -> Vec<String> {
-        let (plan, phase) = {
-            let d = self.lock();
-            (d.plan.clone(), d.phase.clone())
-        };
-        let Phase::Ended(r) = phase else {
-            return Vec::new();
-        };
-        batch_core::failed_lines(&plan, &r)
-    }
-}
-
-fn plan() -> Plan {
-    Plan {
-        verb: Verb::Copy,
-        cmd: "files-copy",
-        args: serde_json::json!({"root": "/r", "items": [{"from": "a", "to": "b/a"}, {"from": "c", "to": "b/c"}]}),
-        names: vec!["a".into(), "c".into()],
-        into: Some("/r/b".into()),
-        machine: "devbox".into(),
+fn job() -> BatchJob {
+    BatchJob {
+        machine: cmd_wire::Machine::named("devbox"),
+        order: BatchOrder::FilesCopy(cmd_wire::files::FilesCopyReq {
+            root: cmd_wire::files::WirePath::from("/r"),
+            items: vec![
+                cmd_wire::files::CopyItem {
+                    from: "a".into(),
+                    to: "b/a".into(),
+                },
+                cmd_wire::files::CopyItem {
+                    from: "c".into(),
+                    to: "b/c".into(),
+                },
+            ],
+            on_exists: None,
+            decide: None,
+            ticket: None,
+            single: None,
+        }),
     }
 }
 
-fn clash() -> Rebuff {
-    Rebuff {
-        failed: Failed {
-            code: EXISTS.into(),
-            said: "同名 2 项".into(),
-            detail: String::new(),
-            data: Some(serde_json::json!({"conflicts": [
-                {"key": "0", "name": "a", "kind": "file", "size": 3, "size_text": "3 字节", "mtime_text": "14:02",
-                 "there": "file", "there_size_text": "1 字节", "there_mtime_text": "10-01 09:10", "answers": ["overwrite", "skip", "keep_both"]},
-                {"key": "1", "name": "c", "kind": "dir", "there": "dir", "answers": ["skip", "keep_both"]},
-            ]})),
-        },
-        cut: false,
-    }
+/// 起一组，挂在合成本机后端上；交回看板与通道记录。
+fn started(clash: bool) -> (BatchBoard, crate::transfer::tests::Log) {
+    started_held(clash, None)
 }
 
-fn done(said: &str) -> serde_json::Value {
-    serde_json::json!({"outcomes": [
-        {"key": "0", "state": "done"},
-        {"key": "1", "state": "failed", "code": "refused", "reason": copy_text("reason.io.denied", &[]), "detail": "那台说：EACCES"},
-    ], "said": said})
+/// 同 [`started`]；给了 `hold` ⇒ 合成本机后端等它放行才答那一组。
+fn started_held(
+    clash: bool,
+    hold: Option<Arc<tokio::sync::Notify>>,
+) -> (BatchBoard, crate::transfer::tests::Log) {
+    let (be, log) = OneLine::new(hold, clash);
+    let line = crate::find::testing::wire(Arc::new(be), 1 << 20);
+    let board = BatchBoard::new(job(), Kind::Copy);
+    spawn(
+        &tokio::runtime::Handle::current(),
+        line,
+        super::super::source::Origin::named("devbox"),
+        board.clone(),
+    );
+    (board, log)
 }
 
 async fn until(f: impl Fn() -> bool) {
-    for _ in 0..2000 {
-        if f() {
-            return;
+    tokio::time::timeout(guard_core::wall::CEILING, async {
+        while !f() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
-        tokio::task::yield_now().await;
-    }
-    panic!("等不到");
+    })
+    .await
+    .expect("等不到");
 }
 
-#[tokio::test]
+/// 一组一张窗口铸的票（UUID，一组一张）；交本机后端的那一条带那张票与原样的那一组，订的是那张票的进度。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_group_carries_a_ticket_minted_by_the_window() {
-    let board = BatchBoard::new(plan());
-    let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
-    let s2 = seen.clone();
-    run(
-        &board,
-        |a| {
-            s2.lock().unwrap().push(a);
-            async { Ok(done("复制 2 项 · 完成 1 · 跳过 0 · 失败 ×1")) }
-        },
-        || async {},
-    )
-    .await;
-    let t = seen.lock().unwrap()[0]["ticket"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert_eq!(t, board.ticket());
+    let (board, log) = started(false);
+    let t = board.ticket();
     assert!(uuid::Uuid::parse_str(&t).is_ok(), "票是一张 UUID：{t}");
-    assert_ne!(BatchBoard::new(plan()).ticket(), t, "一组一张");
+    assert_ne!(BatchBoard::new(job(), Kind::Copy).ticket(), t, "一组一张");
+    let (at, args) = step_of(&log, CMD_RUN).await;
+    assert_eq!(at, cmd_wire::LOCAL, "交一组没寻址本机后端");
+    assert_eq!(
+        args,
+        serde_json::json!({ "ticket": t, "job": serde_json::to_value(job()).unwrap() })
+    );
+    let (sub_at, kind) = step_of(&log, "subscribe").await;
+    assert_eq!(sub_at, cmd_wire::LOCAL);
+    assert_eq!(
+        kind,
+        serde_json::json!(format!("{}{t}", filewin_contract::FILES_BATCH_KIND_PREFIX))
+    );
 }
 
-#[tokio::test]
-async fn a_clash_is_asked_once_from_the_conflicts_and_skip_is_the_default() {
-    let board = BatchBoard::new(plan());
-    let calls: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
-    let c2 = calls.clone();
-    let b2 = board.clone();
-    let task = tokio::spawn(async move {
-        run(
-            &b2,
-            move |a| {
-                let first = c2.lock().unwrap().is_empty();
-                c2.lock().unwrap().push(a);
-                async move {
-                    if first {
-                        Err(clash())
-                    } else {
-                        Ok(done("x"))
-                    }
-                }
-            },
-            || async {},
-        )
-        .await
-    });
-    until(|| board.is_asking()).await;
-    let c = board.conflicts();
-    assert_eq!(c.len(), 2, "照 data.conflicts 画：{c:?}");
-    assert!(
-        !c[1].answers.contains(&Decide::Overwrite),
-        "目录同名那一行不给覆盖"
-    );
-    assert_eq!(
-        conflict_row(&c[1]).meta,
-        copy_text("rsFilewinBatch.ask.dirNoMerge", &[])
-    );
-    // 两头的大小与时刻照抄后端写好的字（按看的那一台的钟），窗口不换算、不另写。
-    let sep = copy_text("kit.text.sep", &[]);
-    assert_eq!(
-        conflict_row(&c[0]).meta,
-        copy_text(
-            "rsFilewinBatch.meta.vs",
-            &[
-                ("mine", &format!("3 字节{sep}14:02")),
-                ("there", &format!("1 字节{sep}10-01 09:10")),
-            ]
-        )
-    );
-    // 打开时焦点落在「跳过同名」（不毁东西的那一个）；按下它 ⇒ 整组都答跳过。
-    assert_eq!(DEFAULT_ANSWER, 1);
-    assert!(board.answer(Some(Decide::Skip), false));
-    task.await.unwrap();
-    let calls = calls.lock().unwrap().clone();
-    assert_eq!(calls.len(), 2, "只问一次，答完再发一次");
-    assert_eq!(
-        calls[0]["ticket"], calls[1]["ticket"],
-        "答完那一发是同一张票"
-    );
-    assert_eq!(
-        calls[1]["decide"],
-        serde_json::json!({"0": "skip", "1": "skip"})
-    );
-    assert!(matches!(board.phase(), Phase::Ended(_)));
+/// 帧里的字照摆：标题 · 剩多久 · 进度是帧里那几格；回包到了 ⇒ 那一份结局原样落在看板上（标题 · 那一句都是回包的）。
+/// 合成后端先扣着回包、等帧摆上了再放（不然机器忙时回包先到、帧还在路上，看板上就没有那一格可比）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_board_shows_the_frame_and_lands_on_the_reply_as_given() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (board, _log) = started_held(false, Some(gate.clone()));
+    until(|| board.left().is_some()).await;
+    gate.notify_one();
+    until(|| matches!(board.phase(), Phase::Ended(_))).await;
+    let Phase::Ended(run) = board.phase() else {
+        unreachable!()
+    };
+    assert_eq!(run.said, SAID_DONE);
+    assert_eq!(board.title(), SAID_TITLE, "标题不是回包里那一句");
+    assert!(matches!(run.end, BatchEnd::Done { .. }));
+    assert_eq!(board.left().as_deref(), Some("合成·约 3 秒"));
+    assert_eq!(board.tick().bytes, Some((1024, 4096)));
 }
 
-#[tokio::test]
-async fn picking_each_uses_the_per_row_answers_and_cancel_does_nothing() {
-    let board = BatchBoard::new(plan());
-    let b2 = board.clone();
-    let calls = Arc::new(AtomicUsize::new(0));
-    let c2 = calls.clone();
-    let task = tokio::spawn(async move {
-        run(
-            &b2,
-            move |_| {
-                c2.fetch_add(1, Ordering::SeqCst);
-                async { Err(clash()) }
-            },
-            || async {},
-        )
-        .await
-    });
-    until(|| board.is_asking()).await;
-    assert!(board.answer(None, false), "冲突框上答了取消却没送出去");
-    task.await.unwrap();
-    assert_eq!(board.phase(), Phase::Dropped, "取消 ⇒ 一项都没做");
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+/// 断开那一行照帧：帧带 `cut` ⇒ 看板摆那一句；下一格不带 ⇒ 收起。
+#[test]
+fn the_cut_line_is_the_frames() {
+    let board = BatchBoard::new(job(), Kind::Copy);
+    let frame = |cut: Option<&str>| cmd_wire::frame::FilesBatch {
+        ticket: board.ticket(),
+        done: 1,
+        total: 2,
+        current: None,
+        bytes_done: None,
+        bytes_total: None,
+        left_text: None,
+        dress: Some(BatchDress {
+            title: "合成·标题".into(),
+            cut: cut.map(str::to_string),
+            ask: None,
+        }),
+    };
+    board.frame(frame(Some("合成·那台断了，连回来接着做")));
+    assert_eq!(board.cut().as_deref(), Some("合成·那台断了，连回来接着做"));
+    assert_eq!(board.title(), "合成·标题");
+    board.frame(frame(None));
+    assert_eq!(board.cut(), None);
+}
 
-    let board = BatchBoard::new(plan());
-    let b2 = board.clone();
-    let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
-    let s2 = seen.clone();
-    let task = tokio::spawn(async move {
-        run(
-            &b2,
-            move |a| {
-                let first = s2.lock().unwrap().is_empty();
-                s2.lock().unwrap().push(a);
-                async move {
-                    if first {
-                        Err(clash())
-                    } else {
-                        Ok(done("x"))
-                    }
-                }
-            },
-            || async {},
-        )
-        .await
-    });
+/// 同名那一问照帧里那一份摆；整组答 ⇒ 一条寻址本机的 `files-batch-answer`（同一张票 ＋ 那一颗）、那一问当场收起；
+/// 逐项答 ⇒ 交的是点过的那几项（没点的本机后端照跳过）；取消 ⇒ 两格都缺。不另交一组。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_clash_is_the_frames_ask_and_the_answer_goes_back_with_the_ticket() {
+    let (board, log) = started(true);
     until(|| board.is_asking()).await;
-    board.pick("0", Decide::Overwrite);
+    assert_eq!(board.asking(), Some(said_ask()));
+    board.each(true);
+    board.pick("0", Decide::KeepBoth);
     assert!(board.answer(None, true));
-    task.await.unwrap();
+    assert!(!board.is_asking(), "交了答那一问还摆着");
+    let (at, answer) = step_of(&log, CMD_ANSWER).await;
+    assert_eq!(at, cmd_wire::LOCAL);
     assert_eq!(
-        seen.lock().unwrap()[1]["decide"],
-        serde_json::json!({"0": "overwrite", "1": "skip"}),
-        "逐项选：点了的照点的，没点的跳过"
+        answer,
+        serde_json::json!({ "ticket": board.ticket(), "picks": { "0": "keep_both" } })
     );
+    until(|| matches!(board.phase(), Phase::Ended(_))).await;
+    let runs = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, s, _)| s == CMD_RUN)
+        .count();
+    assert_eq!(runs, 1, "答了却另交了一组");
+
+    let (board, log) = started(true);
+    until(|| board.is_asking()).await;
+    assert!(board.answer(None, false), "取消那一颗没交");
+    let (_, answer) = step_of(&log, CMD_ANSWER).await;
+    assert_eq!(answer, serde_json::json!({ "ticket": board.ticket() }));
+    until(|| matches!(board.phase(), Phase::Ended(_))).await;
+    assert!(matches!(
+        board.phase(),
+        Phase::Ended(BatchRun {
+            end: BatchEnd::Dropped,
+            ..
+        })
+    ));
 }
 
-#[tokio::test]
-async fn a_cut_waits_for_the_link_and_asks_again_with_the_same_ticket() {
-    let board = BatchBoard::new(plan());
-    let tickets: Arc<Mutex<Vec<String>>> = Arc::default();
-    let t2 = tickets.clone();
-    let ups = Arc::new(AtomicUsize::new(0));
-    let u2 = ups.clone();
-    let b2 = board.clone();
-    run(
-        &board,
-        move |a| {
-            let n = {
-                let mut g = t2.lock().unwrap();
-                g.push(a["ticket"].as_str().unwrap().to_string());
-                g.len()
-            };
-            async move {
-                if n == 1 {
-                    Err(Rebuff {
-                        failed: "断了".into(),
-                        cut: true,
-                    })
-                } else {
-                    Ok(done("复制 2 项 · 完成 1 · 跳过 0 · 失败 ×1"))
-                }
-            }
+/// 撤：一条寻址本机的 `files-batch-stop`，带窗口那张票；只发一次，落了地不再发。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_sends_the_ticket_to_the_local_backend_once() {
+    let (be, log) = OneLine::new(Some(Default::default()), false);
+    let line = crate::find::testing::wire(Arc::new(be), 1 << 20);
+    let board = BatchBoard::new(job(), Kind::Delete);
+    spawn(
+        &tokio::runtime::Handle::current(),
+        line,
+        super::super::source::Origin::named("devbox"),
+        board.clone(),
+    );
+    let _ = step_of(&log, CMD_RUN).await;
+    assert!(board.stop());
+    assert!(!board.stop(), "撤了两回");
+    let (at, args) = step_of(&log, "files-batch-stop").await;
+    assert_eq!(at, cmd_wire::LOCAL);
+    assert_eq!(args, serde_json::json!({ "ticket": board.ticket() }));
+}
+
+/// 冲突框只画帧里那一问：整组那几颗的字是那一问的，标题与清单那一行也是。
+#[test]
+fn the_ask_box_draws_only_the_frames_words() {
+    let board = BatchBoard::new(job(), Kind::Copy);
+    let mut ask = said_ask();
+    ask.whole = vec![ClashChoice {
+        decide: Decide::Skip,
+        label: "合成·整组跳过".into(),
+        pick: "合成·选跳过".into(),
+    }];
+    board.frame(cmd_wire::frame::FilesBatch {
+        ticket: board.ticket(),
+        done: 0,
+        total: 1,
+        current: None,
+        bytes_done: None,
+        bytes_total: None,
+        left_text: None,
+        dress: Some(BatchDress {
+            title: "合成·标题".into(),
+            cut: None,
+            ask: Some(ask),
+        }),
+    });
+    let ctx = egui::Context::default();
+    let mut text = Vec::new();
+    for _ in 0..2 {
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| ask_ui(ui, &board));
+        text = crate::copy::testing::text_in_frame(&out);
+        out.drop_without_applying_deltas();
+    }
+    let all: String = text
+        .iter()
+        .map(|(t, _)| t.clone())
+        .collect::<Vec<_>>()
+        .join("|");
+    for want in [
+        SAID_ASK_TITLE,
+        "合成·同名 1 项",
+        "a.bin",
+        "合成·这边新那边旧",
+        "合成·整组跳过",
+    ] {
+        assert!(all.contains(want), "冲突框上没有「{want}」：{all}");
+    }
+}
+
+const SAID_ASK_TITLE: &str = crate::transfer::tests::SAID_ASK;
+
+/// 🔴 交的答本机后端没收下（`taken: false`）⇒ 那一问摆回去（交出之后没来过新帧）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_not_taken_puts_the_ask_back() {
+    let (mut be, log) = OneLine::new(None, true);
+    be.untaken = true;
+    let line = crate::find::testing::wire(Arc::new(be), 1 << 20);
+    let board = BatchBoard::new(job(), Kind::Copy);
+    spawn(
+        &tokio::runtime::Handle::current(),
+        line,
+        super::super::source::Origin::named("devbox"),
+        board.clone(),
+    );
+    until(|| board.is_asking()).await;
+    assert!(board.answer(Some(Decide::Skip), false));
+    let _ = step_of(&log, CMD_ANSWER).await;
+    until(|| board.is_asking()).await;
+    assert_eq!(board.asking(), Some(said_ask()), "摆回去的不是那一问");
+}
+
+fn landed() -> BatchRun {
+    BatchRun {
+        end: BatchEnd::Dropped,
+        title: "合成·标题".into(),
+        said: String::new(),
+        lines: Vec::new(),
+        copy: None,
+        retry: None,
+        undo: Vec::new(),
+    }
+}
+
+fn cut_rebuff() -> super::super::source::Rebuff {
+    super::super::source::Rebuff {
+        failed: "合成·断了".into(),
+        cut: true,
+        overrun: false,
+    }
+}
+
+fn overrun_rebuff() -> super::super::source::Rebuff {
+    super::super::source::Rebuff {
+        failed: "合成·到点了".into(),
+        cut: true,
+        overrun: true,
+    }
+}
+
+/// 照排好的几样答一问一问（排完了 ⇒ 落地）；记问了几回 · 等了几回连回。
+async fn settle_on(
+    script: Vec<Result<BatchRun, super::super::source::Rebuff>>,
+) -> (Phase, usize, usize) {
+    let script = Arc::new(Mutex::new(std::collections::VecDeque::from(script)));
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let ups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (a, u) = (asks.clone(), ups.clone());
+    let end = settle(
+        move || {
+            a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let next = script.lock().unwrap().pop_front().unwrap_or(Ok(landed()));
+            async move { next }
         },
         move || {
-            // 等连回来那一刻：这一组摆着「其余待核」。
-            assert!(matches!(b2.phase(), Phase::Cut(_)), "{:?}", b2.phase());
-            u2.fetch_add(1, Ordering::SeqCst);
+            u.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             async {}
         },
     )
     .await;
-    let t = tickets.lock().unwrap().clone();
-    assert_eq!(t.len(), 2);
-    assert_eq!(t[0], t[1], "断开后带同一张票再问");
-    assert_eq!(ups.load(Ordering::SeqCst), 1, "先等那台连回来");
-    let Phase::Ended(r) = board.phase() else {
-        panic!("{:?}", board.phase())
-    };
-    assert_eq!(
-        r.said, "复制 2 项 · 完成 1 · 跳过 0 · 失败 ×1",
-        "结局直接是后端那一行"
-    );
-    assert_eq!(
-        board.failed_lines(),
-        vec![copy_text(
-            "rsFilewinProgress.detail.failedOne",
-            &[("name", "c"), ("why", &copy_text("reason.io.denied", &[]))]
-        )],
-        "没成的那一项照 outcomes 列"
-    );
-    assert!(copy_details(&board.plan(), &r).unwrap().contains("EACCES"));
+    (
+        end,
+        asks.load(std::sync::atomic::Ordering::SeqCst),
+        ups.load(std::sync::atomic::Ordering::SeqCst),
+    )
 }
 
-#[test]
-fn stopping_goes_through_the_stopper_once() {
-    let board = BatchBoard::new(plan());
-    let n = Arc::new(AtomicUsize::new(0));
-    let n2 = n.clone();
-    board.set_stopper(Arc::new(move || {
-        n2.fetch_add(1, Ordering::SeqCst);
-    }));
-    assert!(board.stop());
-    assert!(!board.stop(), "第二下不再发");
-    assert_eq!(n.load(Ordering::SeqCst), 1);
-}
-
-// ════════════════════════════════════════════════════════════════════════
-// 「停」那一跳，端到端：进度表上按下「停」→ 线上一条 `files-batch-stop`（同一张票）→ 那一组照回包收场
-// ════════════════════════════════════════════════════════════════════════
-
-/// 合成对端：一组删除在做（不回），直到收到同一张票的 `files-batch-stop` 才回 —— 手上那一项做完、剩下的 `cancelled`。
-struct StopHost {
-    log: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
-    stop: Arc<tokio::sync::Notify>,
-}
-
-impl comms_inward::chan::router::Backends for StopHost {
-    fn call(
-        &self,
-        _origin: comms_inward::chan::wire::Origin,
-        op: comms_inward::chan::wire::Op,
-        payload: comms_inward::chan::wire::Body,
-        _view: Option<serde_json::Value>,
-        _left: std::time::Duration,
-        _cancel: comms_inward::chan::wire::CancelToken,
-    ) -> futures::future::BoxFuture<
-        'static,
-        Result<comms_inward::chan::wire::Body, comms_inward::chan::wire::CallError>,
-    > {
-        let args: serde_json::Value = serde_json::from_slice(&payload.0).unwrap_or_default();
-        self.log.lock().unwrap().push((op.0.clone(), args.clone()));
-        let (log, stop) = (self.log.clone(), self.stop.clone());
-        let body =
-            |v: serde_json::Value| comms_inward::chan::wire::Body(serde_json::to_vec(&v).unwrap());
-        Box::pin(async move {
-            match op.0.as_str() {
-                "files-delete" => {
-                    let ticket = args["ticket"].clone();
-                    // 等到撤的那一条（同一张票）到了才收场：没有它，这一组永远在做。
-                    loop {
-                        let wait = stop.notified();
-                        let stopped = log
-                            .lock()
-                            .unwrap()
-                            .iter()
-                            .any(|(c, a)| c == "files-batch-stop" && a["ticket"] == ticket);
-                        if stopped {
-                            break;
-                        }
-                        wait.await;
-                    }
-                    Ok(body(serde_json::json!({"outcomes": [
-                        {"key": "0", "state": "done", "removed": 4096},
-                        {"key": "1", "state": "cancelled"},
-                        {"key": "2", "state": "cancelled"},
-                    ], "said": "删除 3 项 · 完成 1 · 跳过 0 · 失败 ×0 · 已取消 2"})))
-                }
-                "files-batch-stop" => {
-                    stop.notify_waiters();
-                    Ok(body(serde_json::json!({"stopping": true})))
-                }
-                _ => Ok(body(serde_json::json!({}))),
-            }
-        })
-    }
-
-    fn subscribe(
-        &self,
-        _origin: comms_inward::chan::wire::Origin,
-        _kind: comms_inward::chan::wire::Kind,
-        _from: Option<comms_inward::chan::wire::Cursor>,
-    ) -> futures::stream::BoxStream<'static, comms_inward::chan::wire::Item> {
-        use futures::StreamExt as _;
-        futures::stream::pending().boxed()
-    }
-}
-
-/// 🔴 删一棵大树那一组在做：「进度」表上按下「停」（那颗按钮交出的就是 [`super::super::progress::Act::Stop`]，窗口那一级照它调这一处）
-/// ⇒ 线上出现一条 `files-batch-stop`、票与那一组发出去的是同一张 ⇒ 对端收场，那一行照回包画：剩下的那几项 `cancelled`、整行是「已停」。
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn pressing_stop_on_a_tree_delete_reaches_the_backend_with_its_ticket_and_the_rest_comes_back_cancelled(
-) {
-    use super::super::progress::{Progress, State, Trip};
-    let log: Arc<Mutex<Vec<(String, serde_json::Value)>>> = Arc::default();
-    let line = crate::find::testing::wire(
-        Arc::new(StopHost {
-            log: log.clone(),
-            stop: Arc::default(),
-        }),
-        1 << 20,
-    );
-    let origin = comms_inward::chan::wire::Origin::named("判据机器·撤一组");
-    let board = BatchBoard::new(Plan {
-        verb: Verb::Delete,
-        cmd: "files-delete",
-        args: serde_json::json!({"root": "/srv", "items": [
-            {"rel": "node_modules", "recursive": true}, {"rel": "dist", "recursive": true}, {"rel": "out", "recursive": true}]}),
-        names: vec!["node_modules".into(), "dist".into(), "out".into()],
-        into: None,
-        machine: "devbox".into(),
-    });
-    let progress = Progress::default();
-    let id = progress.add(
-        Trip::Batch {
-            board: board.clone(),
-            icon: egui_phosphor::regular::TRASH,
-        },
-        Some("/srv".into()),
-        None,
-    );
-    let run = tokio::spawn(go(line, origin.clone(), origin, board.clone()));
-    let sent = |cmd: &str| {
-        log.lock()
-            .unwrap()
-            .iter()
-            .filter(|(c, _)| c == cmd)
-            .map(|(_, a)| a.clone())
-            .collect::<Vec<_>>()
-    };
-    tokio::time::timeout(guard_core::wall::CEILING, async {
-        while sent("files-delete").is_empty() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("那一组没发出去");
-    assert_eq!(progress.jobs()[0].state(), State::Running);
-    assert!(progress.stop(id), "「停」没按下去");
-    tokio::time::timeout(guard_core::wall::CEILING, run)
-        .await
-        .expect("按了停，那一组一直没收场")
-        .expect("任务没 panic");
-    let stops = sent("files-batch-stop");
-    assert_eq!(stops.len(), 1, "撤那一条不是恰好一次：{stops:?}");
-    assert_eq!(
-        stops[0],
-        serde_json::json!({"ticket": board.ticket()}),
-        "撤的不是那一组的票"
-    );
-    assert_eq!(sent("files-delete")[0]["ticket"], board.ticket());
-    let Phase::Ended(r) = board.phase() else {
-        panic!("收场不是一组的结局：{:?}", board.phase())
-    };
-    let left: Vec<ItemState> = r.outcomes.iter().map(|o| o.state).collect();
-    assert_eq!(
-        left,
-        [ItemState::Done, ItemState::Cancelled, ItemState::Cancelled]
-    );
-    let v = progress.jobs()[0].view();
-    assert_eq!(v.state, State::Stopped);
-    assert_eq!(v.title, r.said, "那一行没照后端那一行画");
-}
-
-/// 窗口发的上传 · 下载两组（一组 `transfer-copy`）带看板那张票、照 `TransferCopyReq` 解得开（多一个键就拒的那一种）；
-/// `batch_core` 此刻把这两种的回包当「开了哪几单」交出来（删 `Verb::opens` 那天收），`go` 照一组的结局落。看板上记的那一份不带票（「重试失败的」另铸一张）。
+/// 断了一回 ⇒ 先等连回、再问（同一份入参，就是同一张票）、落地。
 #[tokio::test]
-async fn the_upload_and_download_groups_carry_the_ticket_and_decode_as_transfer_copy() {
-    let here = crate::source::Origin::named("devbox");
-    for plan in [
-        crate::transfer::upload_plan(&here, "devbox".into(), &["/tmp/a.bin".into()], "/srv", None)
-            .unwrap(),
-        crate::download::many_plan(&here, vec![("/r/a".into(), "a".into())], "/tmp"),
-    ] {
-        let verb = plan.verb;
-        let board = BatchBoard::new(plan);
-        let sent: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
-        let s2 = sent.clone();
-        run(
-            &board,
-            |a| {
-                s2.lock().unwrap().push(a);
-                async { Ok(serde_json::json!({"outcomes": [], "said": "x"})) }
-            },
-            || async {},
-        )
-        .await;
-        let got = sent.lock().unwrap()[0].clone();
-        assert_eq!(
-            got["ticket"],
-            serde_json::json!(board.ticket()),
-            "{verb:?} 那一组没带票：{got}"
-        );
-        serde_json::from_value::<cmd_wire::transfer::TransferCopyReq>(got).unwrap();
-        assert!(
-            board.plan().args.get("ticket").is_none(),
-            "看板上记的那一份带了票"
-        );
-    }
+async fn a_cut_waits_for_the_link_then_asks_again() {
+    let (end, asks, ups) = settle_on(vec![Err(cut_rebuff()), Ok(landed())]).await;
+    assert_eq!(end, Phase::Ended(landed()));
+    assert_eq!((asks, ups), (2, 1));
+}
+
+/// 连着断过 `CUTS_MAX` 回 ⇒ 落那一份失败，不再问。
+#[tokio::test]
+async fn more_cuts_than_the_cap_end_in_the_failure() {
+    let (end, asks, ups) = settle_on(vec![Err(cut_rebuff()); CUTS_MAX + 1]).await;
+    assert_eq!(end, Phase::Refused(cut_rebuff().failed));
+    assert_eq!((asks, ups), (CUTS_MAX + 1, CUTS_MAX));
+}
+
+/// 🔴 到点不算断：本机后端那一组还在跑 ⇒ 不等连回、同票再问、不计数；到点比 `CUTS_MAX` 多两回照样等到结局。
+#[tokio::test]
+async fn an_overrun_asks_again_without_counting() {
+    let mut script = vec![Err(overrun_rebuff()); CUTS_MAX + 2];
+    script.push(Ok(landed()));
+    let (end, asks, ups) = settle_on(script).await;
+    assert_eq!(end, Phase::Ended(landed()));
+    assert_eq!((asks, ups), (CUTS_MAX + 3, 0));
+}
+
+/// 逐项选展开着点了几颗、再点取消 ⇒ 交出去的答两格都缺（不交逐项）。
+#[test]
+fn cancelling_with_picks_open_sends_no_picks() {
+    let board = BatchBoard::new(job(), Kind::Copy);
+    crate::transfer::tests::rig_frame(&board, Some(said_ask()), None, (0, 2));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let s = sent.clone();
+    board.set_answerer(Arc::new(move |(req, _)| s.lock().unwrap().push(req)));
+    board.each(true);
+    board.pick("0", Decide::KeepBoth);
+    assert!(board.answer(None, false));
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].picks, None, "取消却交了逐项");
+    assert_eq!(sent[0].answer, None);
+}
+
+/// 🔴 晚回来的上一回答（没送到）不把这一回交出去的那一问摆回来：只认最近交的那一回。
+#[test]
+fn a_late_failure_of_an_older_answer_does_not_put_back_the_newer_ask() {
+    let board = BatchBoard::new(job(), Kind::Copy);
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let s = sent.clone();
+    board.set_answerer(Arc::new(move |(_, nth)| s.lock().unwrap().push(nth)));
+    crate::transfer::tests::rig_frame(&board, Some(said_ask()), None, (0, 2));
+    assert!(board.answer(Some(Decide::Skip), false));
+    crate::transfer::tests::rig_frame(&board, Some(said_ask()), None, (1, 2));
+    assert!(board.answer(Some(Decide::Skip), false));
+    let first = sent.lock().unwrap()[0];
+    board.unsent(first, Some("合成·没送到".into()));
+    assert!(
+        !board.is_asking(),
+        "上一回的没送到把这一回交出去的那一问摆回来了"
+    );
+}
+
+/// 🔴 点了停之后回 `taken: false`（停把那一问当取消收走了）⇒ 不摆回去。
+#[test]
+fn an_answer_not_taken_after_stop_does_not_put_the_ask_back() {
+    let board = BatchBoard::new(job(), Kind::Copy);
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let s = sent.clone();
+    board.set_answerer(Arc::new(move |(_, nth)| s.lock().unwrap().push(nth)));
+    board.set_stopper(Arc::new(|()| {}));
+    crate::transfer::tests::rig_frame(&board, Some(said_ask()), None, (0, 2));
+    assert!(board.answer(Some(Decide::Skip), false));
+    assert!(board.stop());
+    let nth = sent.lock().unwrap()[0];
+    board.unsent(nth, None);
+    assert!(!board.is_asking(), "停了还把那一问摆回来");
 }

@@ -5,9 +5,9 @@
 #![cfg(unix)]
 
 use crate::accounts::sign_in::*;
-use crate::assets::aliases::test_support::HomeDoor;
 use crate::common::said::Said;
-use crate::faces::accounts_face::{test_support::answer, KeyDoor};
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
+use crate::faces::accounts::accounts_face::{test_support::answer, KeyDoor};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -170,13 +170,11 @@ impl Rig {
         let table = self.root.join(".cc-monitor/apikey-credentials.json");
         let own =
             || crate::platform::fs::Own::issue_data_at(table.parent().expect("表所在的那一层"));
-        let set = |v: &crate::accounts::upstream_select::file_face::KeySetReq| {
-            crate::accounts::upstream_select::file_face::answer_set_at(&own(), v)
+        let set = |v: &crate::accounts::relay::file_face::KeySetReq| {
+            crate::accounts::relay::file_face::answer_set_at(&own(), v)
         };
-        let drop =
-            |v: &Value| crate::accounts::upstream_select::file_face::answer_drop_at(&own(), v);
-        let restore =
-            |v: &Value| crate::accounts::upstream_select::file_face::answer_restore_at(&own(), v);
+        let drop = |v: &Value| crate::accounts::relay::file_face::answer_drop_at(&own(), v);
+        let restore = |v: &Value| crate::accounts::relay::file_face::answer_restore_at(&own(), v);
         let path = || Ok(table.clone());
         let keys = KeyDoor {
             set: &set,

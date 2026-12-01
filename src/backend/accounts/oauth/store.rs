@@ -34,6 +34,219 @@ pub(crate) fn read(dir: &Path, face: &LoginFace) -> Read {
     read_at(&creds_path(dir, face))
 }
 
+/// ★ key 号的 key（唯一一处认法）：那一家账号面声明的那一格（[`crate::agents::KeyStore`]：号目录里哪份 JSON · 顶层哪一格）
+/// 是非空串、同一份里登录那一节（`LoginFace::section`）不是对象（缺 · `null`）⇒ 那把 key（一读出就封进秘密类型）；
+/// 别的（没有那份文件 · 读不懂 · key 空 · 那一家没声明）⇒ `None`。账号清单认号的种类、换号判接不接得上与备料、中转换上游头都只问这一处。
+pub(crate) fn api_key_at(
+    file: &Path,
+    face: &crate::agents::AccountsFace,
+) -> Option<creds_core::SecretKey> {
+    let doc = key_doc(file, face)?;
+    key_in(&doc, face).map(creds_core::SecretKey::new)
+}
+
+/// ★ 这个号的 key 住的那份文件（唯一一处）：号目录 `dir` 里那一份；账号 0（给了它的家 `base_home`）而那份文件在账号面身份表里
+/// 登记的原生根是家目录 ⇒ 家目录下那一份（Claude Code 不设 `CLAUDE_CONFIG_DIR` 时读的是 `$HOME/.claude.json`）。那一家没声明 ⇒ `None`。
+pub(crate) fn key_file(
+    dir: &Path,
+    base_home: Option<&Path>,
+    face: &crate::agents::AccountsFace,
+) -> Option<PathBuf> {
+    let store = face.api_key?;
+    let home_rooted = face
+        .identity
+        .iter()
+        .any(|(name, root, _)| *name == store.file && *root == crate::agents::IdentityRoot::Home);
+    Some(match base_home {
+        Some(home) if home_rooted => home.join(store.file),
+        _ => dir.join(store.file),
+    })
+}
+
+/// 账号 0（清单没写号目录）⇒ 它的家（[`key_file`] 照它找那一家真读的那一份）；具名号 ⇒ `None`。「账号 0 ⇒ 用家目录」只这一句。
+pub(crate) fn base_of<'a>(
+    a: &acct_core::ManifestAccount,
+    home: Option<&'a Path>,
+) -> Option<&'a Path> {
+    a.config_dir.is_none().then_some(home).flatten()
+}
+
+/// ★ 一个号 key 的掩码（给人看那一形，`SecretKey::masked`），照号目录里那一家存 key 的那一格读（账号 0 读那一家真读的那一份）；
+/// 那一家没有 key 号这一形 · 那一格空 ⇒ `None`。界面上的掩码只问这一处（key 表里不再有 key）。
+pub(crate) fn key_masked(
+    reg: &[crate::agents::Adapter],
+    kind: &str,
+    a: &acct_core::ManifestAccount,
+    home: Option<&Path>,
+) -> Option<String> {
+    let face = crate::agents::accounts_face_among(reg, kind)?;
+    let dir = account_dir(reg, kind, a, home)?;
+    let file = key_file(&dir, base_of(a, home), &face)?;
+    api_key_at(&file, &face).map(|k| k.masked())
+}
+
+/// ★ 写一个 key 号的 key（唯一一处写法）：那一家存 key 的那份文件（`file`，[`key_file`] 答的那一份）里只改两格 ——
+/// key 那一格 ＋ 首启那一格（那一家声明了才写，写 `true`）；别的键原样留着，整份原子写、只本人可读。
+/// 那一家自己选 key 登录写的是同一格 ⇒ 在哪登都是同一形。已经是这样 ⇒ 不写；那份文件读不懂 ⇒ 拒、一个字节不写；
+/// 那一家没声明 key 那一格 · 写锁有人持着 ⇒ 拒。
+pub(crate) fn put_api_key(
+    own: &Own,
+    file: &Path,
+    face: &crate::agents::AccountsFace,
+    key: &creds_core::SecretKey,
+) -> Result<(), Said> {
+    let unsupported = || Said::new("unsupported", copy_text("beOauthStore.apiKey.noCell", &[]));
+    let (Some(store), Some(login)) = (face.api_key, face.login) else {
+        return Err(unsupported());
+    };
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name().and_then(|n| n.to_str())) else {
+        return Err(unsupported());
+    };
+    // 那份文件正是登录那一份（Codex 的 `auth.json`）⇒ 拿那一家整份写它时拿的那把写锁。
+    let write = (store.file == login.creds_file)
+        .then_some(login.write_lock)
+        .flatten()
+        .map(|w| match w {
+            crate::agents::WriteLock::Mkdir(n) => (n, crate::platform::fs::WriteLockForm::Dir),
+            crate::agents::WriteLock::File(n) => (n, crate::platform::fs::WriteLockForm::File),
+        });
+    let creds = own.account_creds(dir, name, None, None, write)?;
+    let held = creds.lock()?;
+    let done = rewrite(&creds, &login, &held, |now| {
+        let current = match now {
+            crate::common::own_state::Read::Present(m) => m,
+            crate::common::own_state::Read::Absent => Map::new(),
+            // 凭据文件那一档的读上限放不下（`.claude.json` 可以很大）⇒ 照那一家声明的读上限再读一次；还是读不懂 ⇒ 拒。
+            crate::common::own_state::Read::Unreadable(why) => match key_doc(file, face) {
+                Some(m) => m,
+                None => return (None, Err(why)),
+            },
+        };
+        let mut want = creds_core::store::merge_secret(&current, store.cell, key);
+        if let Some(cell) = store.onboarded {
+            want.insert(cell.to_string(), Value::Bool(true));
+        }
+        ((want != current).then_some(want), Ok(()))
+    })?;
+    match done {
+        Locked::Held(r) => r,
+        Locked::Busy => Err(Said::new(
+            "busy",
+            copy_text("beOauthStore.apiKey.busy", &[]),
+        )),
+    }
+}
+
+/// 那一家存 key 的那份文件读成 JSON 对象（照它声明的读上限）；不在 · 读不了 · 不是对象 ⇒ `None`。
+fn key_doc(path: &Path, face: &crate::agents::AccountsFace) -> Option<Map<String, Value>> {
+    match Ro::read_json(path, face.api_key?.cap).ok()? {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }
+}
+
+/// 那一份里 key 的那一格（认法只这一处，[`api_key_at`] · [`holds_key_at`] 都经它）。
+fn key_in<'a>(doc: &'a Map<String, Value>, face: &crate::agents::AccountsFace) -> Option<&'a str> {
+    let store = face.api_key?;
+    if face
+        .login
+        .is_some_and(|l| doc.get(l.section).is_some_and(Value::is_object))
+    {
+        return None;
+    }
+    doc.get(store.cell)
+        .and_then(Value::as_str)
+        .filter(|k| !k.is_empty())
+}
+
+/// 那份文件的戳：（改动时刻, 字节数）。
+type Stamp = (std::time::SystemTime, u64);
+
+/// 进程里记着的「这份文件里有没有 key」，照读那一刻的戳。
+static HOLDS: std::sync::Mutex<std::collections::BTreeMap<PathBuf, (Stamp, bool)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// ★ 那一份文件（[`key_file`] 答的那一份）里有没有 key：认法同 [`api_key_at`]，只答是不是、不解出 key。照那份文件的戳记在进程里，戳没变不重读
+/// （中转每一发都问；号多时不每发读每个号的文件）。文件不在 · 戳读不出 ⇒ 不是。
+pub(crate) fn holds_key_at(path: &Path, face: &crate::agents::AccountsFace) -> bool {
+    if face.api_key.is_none() {
+        return false;
+    }
+    let path = path.to_path_buf();
+    let Some(stamp) = Ro::metadata(&path)
+        .ok()
+        .and_then(|m| Some((m.modified().ok()?, m.len())))
+    else {
+        return false;
+    };
+    let mut seen = HOLDS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, held)) = seen.get(&path) {
+        if *s == stamp {
+            return *held;
+        }
+    }
+    let held = key_doc(&path, face).is_some_and(|doc| key_in(&doc, face).is_some());
+    seen.insert(path, (stamp, held));
+    held
+}
+
+/// 一个号在 `kind` 那一家（问的那一家，账号 0 哪一家都算）的号目录：清单写了号目录 ⇒ 它；账号 0 ⇒ 那一家账号面的共享根
+/// 照家 `home` 推（家说不出 · 那一家没有账号面 ⇒ 没有）。号目录在哪只这一处答；清单的 `sharedStore` 不拿来认号目录。
+pub(crate) fn account_dir(
+    reg: &[crate::agents::Adapter],
+    kind: &str,
+    a: &acct_core::ManifestAccount,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    match a.config_dir.as_deref() {
+        Some(d) => Some(PathBuf::from(d)),
+        None => Some((crate::agents::accounts_face_among(reg, kind)?.shared_root)(home?)),
+    }
+}
+
+/// [`kind_of`] 的答。
+pub(crate) struct KindSaid {
+    /// 号目录（[`account_dir`]）。
+    pub(crate) dir: Option<PathBuf>,
+    /// 号目录里只放 key（[`holds_key_at`]）。
+    pub(crate) dir_key: bool,
+    /// 鉴权种类（`acct_core::AUTH_KINDS` 之一）：清单那一格 · key 表那一行 · 目录 key 号三样并起来的。
+    pub(crate) auth_kind: &'static str,
+    /// 按量号（`auth_kind` 是 `AUTH_KIND_API_KEY`）。
+    pub(crate) key: bool,
+}
+
+/// ★ 号目录在哪 · 是不是目录 key 号 · 是不是按量号（唯一一处）：问的那一家 `kind` · 家 `home` ·
+/// 「这台 key 表里有没有它那一行」`in_table` 都由调用方交。三样并起来只经 `acct_core::auth_kind_with_apikey_table`。
+pub(crate) fn kind_of(
+    reg: &[crate::agents::Adapter],
+    kind: &str,
+    a: &acct_core::ManifestAccount,
+    home: Option<&Path>,
+    in_table: bool,
+) -> KindSaid {
+    let dir = account_dir(reg, kind, a, home);
+    // 先问 key 表：表里有这一行 ⇒ 第三方端点的 key 表号（key 也住号目录，上游 · 鉴权式照那一行），不当官方端点的目录 key 号算。
+    // 账号库里写明是订阅号 ⇒ 照订阅号认，号目录里残留的那一格不改认（照账号库，不照文件猜）。
+    let said_sub = a.auth_kind.as_deref() == Some(acct_core::AUTH_KIND_SUBSCRIPTION);
+    let dir_key = !in_table
+        && !said_sub
+        && crate::agents::accounts_face_among(reg, kind)
+            .zip(dir.as_deref())
+            .and_then(|(f, d)| Some((key_file(d, base_of(a, home), &f)?, f)))
+            .is_some_and(|(file, f)| holds_key_at(&file, &f));
+    let auth_kind = acct_core::auth_kind_with_apikey_table(
+        acct_core::auth_kind_from_manifest(a.auth_kind.as_deref()),
+        in_table || dir_key,
+    );
+    KindSaid {
+        dir,
+        dir_key,
+        auth_kind,
+        key: auth_kind == acct_core::AUTH_KIND_API_KEY,
+    }
+}
+
 fn read_at(path: &Path) -> Read {
     DOC.read_with(path, |b| match serde_json::from_slice::<Value>(&b) {
         Ok(Value::Object(m)) => Ok(m),
@@ -111,10 +324,21 @@ impl Drop for Holds<'_> {
 // 决定写什么（写前比对就在这一步）→ 整份原子写 → 倒序放锁。任一把有人持着 ⇒ `Busy`，一个字节不写。
 
 /// 一个号那份 MCP 登录文件：原文 ＋ 读出的各条（键 → 一条）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct LoginsText {
     pub(crate) text: String,
     pub(crate) entries: Map<String, Value>,
+}
+
+/// 原文与各条里都是令牌：`{:?}` 只印原文几个字节 · 键名与条数，不印值。
+impl std::fmt::Debug for LoginsText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginsText")
+            .field("text_bytes", &self.text.len())
+            .field("keys", &self.entries.keys().collect::<Vec<_>>())
+            .field("entries", &self.entries.len())
+            .finish()
+    }
 }
 
 /// MCP 登录文件（读上限同凭据文件那一类：同一类登录小文件）。

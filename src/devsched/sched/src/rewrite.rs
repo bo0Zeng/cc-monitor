@@ -13,6 +13,11 @@ pub struct Rewriter {
     own: Vec<String>,
     /// 同一层里送去的、却不是树的名字：兄弟仓（siblings）· 只读附带（data）
     shared: Vec<String>,
+    /// 那台 `<根>/projects/<项目>`
+    base: String,
+    project: String,
+    /// 只回来时改的 (本机, 那台内存盘里的真路径)：产物目录放了内存盘，输出里可能是链接指过去的那条
+    back_only: Vec<(String, String)>,
 }
 
 /// 路径名里的字：前缀之后紧跟着这些就不是这条路径（`/a/w1` 不改 `/a/w12`）。
@@ -60,16 +65,12 @@ impl Rewriter {
         let mut shared = Vec::new();
         // 兄弟仓（siblings）· 只读附带（data）：照树根一样送，路径照树根一样改
         if let Some(p) = &plan.project {
-            for d in p.list("siblings").into_iter().chain(p.list("data")) {
-                let name = crate::plan::tree_name(Path::new(&d));
-                pairs.push((
-                    d.trim_end_matches('/').to_string(),
-                    format!("{base}/{name}"),
-                ));
+            for (d, name) in shared_dirs(p) {
+                pairs.push((d, format!("{base}/{name}")));
                 shared.push(name);
             }
         }
-        if let Some(t) = &plan.target {
+        for t in &plan.targets {
             if !t.starts_with(&plan.root) {
                 let tl = t.to_string_lossy().to_string();
                 let name = format!("target-{}", digest8(&tl));
@@ -78,7 +79,33 @@ impl Rewriter {
             }
         }
         pairs.sort_by_key(|p| std::cmp::Reverse(p.0.len()));
-        Rewriter { pairs, own, shared }
+        Rewriter {
+            pairs,
+            own,
+            shared,
+            base,
+            project: project.to_string(),
+            back_only: Vec::new(),
+        }
+    }
+
+    /// 那台主机表写了 `ramdisk=<目录>:…`：这棵树与它的树外产物目录在内存盘里的那份
+    /// （`<目录>/<项目>/<树>` · `<目录>/<项目>/target-<摘要>`，节点放内存盘时照这个摆）回来也改成本机路径；出门不改。
+    pub fn with_ramdisk(mut self, dir: &str) -> Rewriter {
+        let rd = format!("{}/{}", dir.trim_end_matches('/'), self.project);
+        let extra: Vec<(String, String)> = self
+            .pairs
+            .iter()
+            .filter_map(|(l, r)| {
+                let name = r.strip_prefix(&self.base)?.strip_prefix('/')?;
+                self.own
+                    .iter()
+                    .any(|o| o == name)
+                    .then(|| (l.clone(), format!("{rd}/{name}")))
+            })
+            .collect();
+        self.back_only.extend(extra);
+        self
     }
 
     /// 这一趟跟着这棵树走、在项目目录下占的名字（树 · 树外产物目录）：一起记「用过」，这一趟都不删。
@@ -89,6 +116,14 @@ impl Rewriter {
     /// 项目目录下送去的、却不是树的名字（兄弟仓 · 只读附带）：按上限删树时不算。
     pub fn shared_names(&self) -> &[String] {
         &self.shared
+    }
+
+    /// 那台上各项目目录所在的那一层：`<节点报的根>/projects`。
+    pub fn projects_dir(&self) -> String {
+        self.base
+            .rsplit_once('/')
+            .map(|(d, _)| d.to_string())
+            .unwrap_or_default()
     }
 
     /// 那台上这棵树的根。
@@ -103,7 +138,8 @@ impl Rewriter {
     }
 
     pub fn back(&self, s: &str) -> String {
-        let mut by_remote: Vec<&(String, String)> = self.pairs.iter().collect();
+        let mut by_remote: Vec<&(String, String)> =
+            self.pairs.iter().chain(&self.back_only).collect();
         by_remote.sort_by_key(|p| std::cmp::Reverse(p.1.len()));
         by_remote
             .into_iter()
@@ -117,6 +153,20 @@ impl Rewriter {
     pub fn out_env(&self, env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         env.iter().map(|(k, v)| (k.clone(), self.out(v))).collect()
     }
+}
+
+/// 一个项目的兄弟仓（siblings）· 只读附带（data）：（本机目录, 那台项目目录下的名字）。送源码改路径与删树认「不是树」
+/// 都照这一份算（删树也给别的项目算）。
+pub fn shared_dirs(project: &crate::config::Project) -> Vec<(String, String)> {
+    project
+        .list("siblings")
+        .into_iter()
+        .chain(project.list("data"))
+        .map(|d| {
+            let name = crate::plan::tree_name(Path::new(&d));
+            (d.trim_end_matches('/').to_string(), name)
+        })
+        .collect()
 }
 
 /// 一行最多攒多少字节等换行；超了照改照放（不无限攒）。
@@ -166,6 +216,19 @@ mod tests {
     use crate::plan::Vars;
     use std::path::PathBuf;
 
+    /// 各项目目录那一层照节点报的根算，根带不带末尾的 `/` 都一样。
+    #[test]
+    fn projects_dir_is_the_layer_above_every_project() {
+        let p = plan("/home/u/w", None);
+        for root in ["/srv/ds", "/srv/ds/", "/srv/ds//"] {
+            assert_eq!(
+                Rewriter::new(&p, root).projects_dir(),
+                "/srv/ds/projects",
+                "{root}"
+            );
+        }
+    }
+
     fn plan(root: &str, target: Option<&str>) -> Plan {
         Plan {
             project: Some(Project {
@@ -180,9 +243,15 @@ mod tests {
             needs: Default::default(),
             own: false,
             local: None,
-            heavy: false,
+            cpus: 1,
+            mem: 1.0,
+            disk: 0.0,
+            fallback: None,
+            timeout: None,
+            wait: None,
+            long: false,
             prio: false,
-            target: target.map(PathBuf::from),
+            targets: target.map(PathBuf::from).into_iter().collect(),
             vars: Vars::new(),
         }
     }
@@ -216,6 +285,34 @@ mod tests {
         );
         // 跨趟不变
         assert_eq!(Rewriter::new(&p, "/srv/ds"), rw);
+    }
+
+    /// 产物目录放了内存盘的那台：输出里内存盘里的真路径（`<内存盘目录>/<项目>/<树>/…` · `…/target-<摘要>/…`）回来改成本机路径；
+    /// 出门不往内存盘改（作业照旧写树里的路径）。
+    #[test]
+    fn ramdisk_real_paths_come_back_as_local_paths() {
+        let p = plan("/home/u/wt/w1", Some("/home/u/tgt"));
+        let rw = Rewriter::new(&p, "/srv/ds").with_ramdisk("/dev/shm/ds/");
+        let tdig = digest8("/home/u/tgt");
+        let remote = format!(
+            "warning: /dev/shm/ds/alpha/{}/.build/debug/x.rs:1\n  --> /dev/shm/ds/alpha/target-{tdig}/debug\n/dev/shm/ds/alpha/other/y\n",
+            p.tree
+        );
+        assert_eq!(
+            rw.back(&remote),
+            "warning: /home/u/wt/w1/.build/debug/x.rs:1\n  --> /home/u/tgt/debug\n/dev/shm/ds/alpha/other/y\n",
+            "别的树在内存盘里的不动"
+        );
+        assert_eq!(
+            rw.out("/home/u/wt/w1/x"),
+            format!("/srv/ds/projects/alpha/{}/x", p.tree),
+            "出门照旧改成那台树里的路径"
+        );
+        assert_eq!(
+            rw.back(&format!("/srv/ds/projects/alpha/{}/x", p.tree)),
+            "/home/u/wt/w1/x",
+            "树里的路径照旧改回"
+        );
     }
 
     #[test]

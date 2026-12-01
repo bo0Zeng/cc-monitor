@@ -2,7 +2,7 @@
 //! 别的写者加的那一条换一次目录就看得见 · 问不成那一句画在栏上 · 先发后到的回包不盖掉后发的。
 //!
 //! 那台后端是本文件里一台合成的书签后端（[`Books`]，挂在真通道上）：切换 / 删照那台的规矩做一份，判据只看线上发了什么、
-//! 窗口照回包画了什么。切换 · 归一 · 两个写者不丢的本体判据在后端（`tests/backend/control/bookmarks_tests.rs`）。
+//! 窗口照回包画了什么。切换 · 归一 · 两个写者不丢的本体判据在后端（`tests/backend/control/files/bookmarks_tests.rs`）。
 
 use super::*;
 use crate::copy::testing::{rects_of, PaintedText};
@@ -44,7 +44,7 @@ pub(crate) fn holding(origin: &str, dirs: &[&str]) -> Shelf {
     s
 }
 
-/// 合成后端照那台的规矩比目录（真那一份是后端 `control/bookmarks.rs` 私有的 `normalize_dir`）：这几条判据只用得到去尾斜杠。
+/// 合成后端照那台的规矩比目录（真那一份是后端 `control/files/bookmarks.rs` 私有的 `normalize_dir`）：这几条判据只用得到去尾斜杠。
 fn backend_form(d: &str) -> String {
     match d.trim_end_matches('/') {
         "" => "/".to_string(),

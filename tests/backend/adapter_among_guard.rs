@@ -15,6 +15,7 @@
 //! 里逐处写明为什么可以留：要么不是 agent 那一族（资产 · 差异行 · 单元格 …的 kind），要么是 agent 那一族但不是在注册表里取那一行。
 //!
 //! 登记表 [`tests::REASONED`] 只许减：实得与表逐条对齐（按「文件 + 那一句比较」），多一处红、少一处也红（少了就把表改短）。
+//! 条数记在 [`tests::REASONED_CAP`]（相等才过）；这个上限登在 guard-core 的 `exit_debt_base_tests::CEILINGS`，对着与 main 的分叉点只许变小。
 //! 新冒出来的一处比较 ⇒ 是在注册表里取那一行就改问 `adapter_among`；真不是，才带着理由登表。
 //!
 //! ⚠ 诚实边界：认的是 `.kind` 这一格的 `==` · `!=` · `matches!`。还认不出的写法：
@@ -75,6 +76,9 @@ mod tests {
         ("footprint/chores/mod.rs", "r.kind == k", "差异行的种类（增 · 删 · 不变）计数，不是 agent 那一族"),
         ("plan/product.rs", "owner.kind != pass", "权力范围负责人是会话还是子 agent（`session` · `subagent`），不是 agent 那一族"),
     ];
+
+    /// [`REASONED`] 的条数：同一张表的上限，登在 guard-core 的 `exit_debt_base_tests::CEILINGS`，比分叉点只许变小。
+    const REASONED_CAP: usize = 14;
 
     /// 这个后端认得的那几家的名字（字符串常量等于它们之一 ⇒ 是在比那一家）。
     fn families() -> Vec<&'static str> {
@@ -335,6 +339,17 @@ mod tests {
              登记表外多出来的：{extra:#?}\n登记表里已经没有的：{gone:#?}\n\
              多了 ⇒ 是在注册表里取那一行就改问 `agents::adapter_among(registry, kind)`；真不是，带着理由登进 `REASONED`。\n\
              少了 ⇒ 把 `REASONED` 改短。"
+        );
+    }
+
+    /// 登记表的条数与上限相等（上限对分叉点只许变小，在 guard-core 那一边判）。
+    #[test]
+    fn the_kept_compares_match_their_cap() {
+        assert_eq!(
+            REASONED.len(),
+            REASONED_CAP,
+            "`REASONED` 有 {} 条、`REASONED_CAP` 记 {REASONED_CAP}：表改短了就把上限一起改小（上限只许变小）",
+            REASONED.len()
         );
     }
 

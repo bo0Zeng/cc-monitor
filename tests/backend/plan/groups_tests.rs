@@ -5,7 +5,7 @@ use super::*;
 use crate::history::groups::unlisted;
 use crate::plan::fixture::{dump, made_with, who, MAIN};
 use crate::wire::WireLife;
-use cmd_wire::groups::{GroupsHere, HereGroup, HereMember};
+use cmd_wire::sessions::groups::{GroupsHere, HereGroup, HereMember};
 use cmd_wire::Machine;
 use copy_core::copy_text;
 use face_core::groups::{merge, Half};
@@ -21,6 +21,9 @@ fn ties() -> GroupsRead {
             pinned: false,
             face,
             facts,
+            rank: None,
+            started: None,
+            bar: true,
         }
     };
     let group = |id: &str, name: &str, made: i64| HereGroup {
@@ -28,6 +31,7 @@ fn ties() -> GroupsRead {
         name: name.into(),
         made,
         named: 1,
+        ..Default::default()
     };
     let here = GroupsHere {
         groups: vec![
@@ -81,7 +85,7 @@ fn 接手会话在哪几组_子agent照父会话_字照排() {
     );
     assert_eq!(g.unread, None);
     // A2 的负责人是 MAIN 底下的子 agent ⇒ 照 MAIN 那一条。
-    assert_eq!(&block(&doc, "alpha", "A2").groups, g);
+    assert_eq!(&block(&doc, "alpha", "P3").groups, g);
 }
 
 #[test]

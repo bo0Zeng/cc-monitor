@@ -981,3 +981,34 @@ fn a_new_press_clears_the_old_selection_and_copy_mode_does_not_select() {
     }
     assert_eq!(clipboard_writes(&s).len(), 1, "翻看里拖动不复制");
 }
+
+/// 托管口那头一直写、这边一帧都不取：读那一头停在小容量的队列上，不再读 socket ⇒ 写的那一头写不完（背压回到托管那一端），
+/// 瘦客户端这边攒下的帧不过队列那么多。
+#[tokio::test]
+async fn a_client_that_does_not_draw_pushes_back_on_the_socket() {
+    // 管子只留 4 KiB：照写 200 帧（每帧约 1 KiB）放不下，不读就写不完。
+    let (mut host, client) = tokio::io::duplex(4 * 1024);
+    let (ftx, frx) = frame_queue();
+    let pump = tokio::spawn(pump(client, ftx));
+    let writer = tokio::spawn(async move {
+        for _ in 0..200 {
+            if wire::write_frame(&mut host, &Frame::Out(vec![b'x'; 1024]))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    for _ in 0..1000 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !writer.is_finished(),
+        "这边一帧不取，托管口那头照样写完了 200 帧：读那一头没停，帧都攒在瘦客户端这边"
+    );
+    assert!(!pump.is_finished(), "读那一头不该收场：它停在队列上等");
+    drop(frx);
+    writer.abort();
+    pump.abort();
+}

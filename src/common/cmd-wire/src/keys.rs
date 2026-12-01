@@ -1,10 +1,10 @@
-//! xterm 那一套键码（与 `TERM=xterm-256color` 一致）：一下 ⇒ 送进终端的字节，与反过来。
+//! xterm 键码（与 `TERM=xterm-256color` 一致）：按键 ⇒ 发送给终端的字节，以及反向解析。
 //!
-//! 全仓只此一张表：后端托管终端送键（`key_bytes`）· 手机键条送输入 · 软键盘带修饰 · 旧转义按钮迁移（经 JNI）都从这里出。
-//! 编码 [`presses_bytes`] 与解码 [`presses_of`] 读同一张 [`KEYS`]；解码只多认几个别名（`~` 号 1/7 ＝ Home、4/8 ＝ End；
-//! SS3 也认 CSI 字母那几颗），编码只出规范的那一形。
+//! 全仓库唯一的一张表：后端托管终端发送按键（`key_bytes`）· 手机键条发送输入 · 软键盘组合修饰键 · 旧转义按钮迁移（经 JNI）都使用它。
+//! 编码 [`presses_bytes`] 与解码 [`presses_of`] 读取同一张 [`KEYS`]；解码额外识别几个别名（`~` 编号 1/7 ＝ Home、4/8 ＝ End；
+//! SS3 也识别 CSI 字母键），编码只输出规范格式。
 
-/// 一颗特殊键（手机软键盘打不出的那几颗）。线上名（手机库里存的字）见 [`Key::wire`]。
+/// 特殊键（手机软键盘无法输入的键）。线上名称（手机端存储的字符串）见 [`Key::wire`]。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Esc,
@@ -34,20 +34,20 @@ pub enum Key {
     F12,
 }
 
-/// 一颗键送出去的那一形。
+/// 按键发送时的编码格式。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Form {
-    /// 单字节（Esc · Tab · 回车 · 退格）：Alt 前缀 ESC；Shift-Tab 是 `ESC [ Z`；Ctrl 与别的 Shift 不变。
+    /// 单字节（Esc · Tab · 回车 · 退格）：Alt 加前缀 ESC；Shift-Tab 是 `ESC [ Z`；Ctrl 与其他 Shift 组合不变。
     Byte(u8),
     /// `ESC [ <字母>`，带修饰 `ESC [ 1 ; <参数> <字母>`。
     Letter(u8),
     /// `ESC O <字母>`，带修饰同 [`Form::Letter`]。
     Ss3(u8),
-    /// `ESC [ <号> ~`，带修饰 `ESC [ <号> ; <参数> ~`。
+    /// `ESC [ <编号> ~`，带修饰 `ESC [ <编号> ; <参数> ~`。
     Tilde(u8),
 }
 
-/// ★ 那一张表：键 · 线上名 · 送出去的那一形。一颗一行。
+/// ★ 键码表：键 · 线上名称 · 发送格式。每个键一行。
 const KEYS: [(Key, &str, Form); 25] = [
     (Key::Esc, "esc", Form::Byte(0x1b)),
     (Key::Tab, "tab", Form::Byte(0x09)),
@@ -76,14 +76,14 @@ const KEYS: [(Key, &str, Form); 25] = [
     (Key::F12, "f12", Form::Tilde(24)),
 ];
 
-/// 解码才认的 `~` 号别名（老终端的 Home · End）。
+/// 仅解码时识别的 `~` 编号别名（旧终端的 Home · End）。
 const TILDE_ALIASES: [(u8, Key); 4] =
     [(1, Key::Home), (4, Key::End), (7, Key::Home), (8, Key::End)];
 
 const ESC: u8 = 0x1b;
 
 impl Key {
-    /// 表里的每一颗，照表的先后。
+    /// 表中的每个键，按表中顺序。
     pub const ALL: [Key; 25] = {
         let mut out = [Key::Esc; 25];
         let mut i = 0;
@@ -94,12 +94,12 @@ impl Key {
         out
     };
 
-    /// 线上名（小写英文）。
+    /// 线上名称（小写英文）。
     pub fn wire(self) -> &'static str {
         row(self).1
     }
 
-    /// [`Key::wire`] 的逆；不认得 ⇒ `None`。
+    /// [`Key::wire`] 的逆运算；无法识别 ⇒ `None`。
     pub fn from_wire(s: &str) -> Option<Key> {
         KEYS.iter().find(|r| r.1 == s).map(|r| r.0)
     }
@@ -115,7 +115,7 @@ fn form(key: Key) -> Form {
     row(key).2
 }
 
-/// 一下带的修饰。
+/// 一次按键携带的修饰键。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
     pub ctrl: bool,
@@ -123,7 +123,7 @@ pub struct Mods {
     pub shift: bool,
 }
 
-/// 修饰的线上名，照记号里的先后。
+/// 修饰键的线上名称，按记号中的顺序。
 const MOD_WORDS: [&str; 3] = ["ctrl", "alt", "shift"];
 
 impl Mods {
@@ -137,7 +137,7 @@ impl Mods {
             .then(|| 1 + u32::from(self.shift) + 2 * u32::from(self.alt) + 4 * u32::from(self.ctrl))
     }
 
-    /// [`Mods::param`] 的逆：没给 · 1 ⇒ 不带；出界 ⇒ `None`。
+    /// [`Mods::param`] 的逆运算：缺省 · 1 ⇒ 无修饰；越界 ⇒ `None`。
     fn from_param(p: Option<u32>) -> Option<Mods> {
         let bits = match p {
             None | Some(1) => return Some(Mods::default()),
@@ -155,19 +155,19 @@ impl Mods {
     }
 }
 
-/// 「送输入」里的一下。
+/// 「发送输入」中的一次按键。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
-    /// 照原样打出的一段字。
+    /// 原样输入的一段文本。
     Text(String),
-    /// 一颗特殊键，可带修饰（`Shift-Tab` · `Ctrl-End`）。
+    /// 特殊键，可带修饰（`Shift-Tab` · `Ctrl-End`）。
     Special(Key, Mods),
-    /// 带修饰的一个字（`Ctrl-B` · `Alt-x`）。
+    /// 带修饰的单个字符（`Ctrl-B` · `Alt-x`）。
     Chord(char, Mods),
 }
 
 impl Press {
-    /// 一下的记号（JNI 两侧与金样同这一形）：`t<字>` · `s<修饰>:<键>` · `c<修饰>:<字>`，修饰是线上名的逗号连写（照 ctrl · alt · shift 的先后）。
+    /// 按键的记号（JNI 两侧与金样使用同一格式）：`t<文本>` · `s<修饰>:<键>` · `c<修饰>:<字符>`，修饰是线上名称以逗号连接（按 ctrl · alt · shift 的顺序）。
     pub fn token(&self) -> String {
         let mods = |m: Mods| {
             MOD_WORDS
@@ -185,7 +185,7 @@ impl Press {
         }
     }
 
-    /// [`Press::token`] 的逆；形不对 · 名不认得 · 修饰没照先后 ⇒ `None`。
+    /// [`Press::token`] 的逆运算；格式错误 · 名称无法识别 · 修饰顺序不对 ⇒ `None`。
     pub fn from_token(s: &str) -> Option<Press> {
         if let Some(text) = s.strip_prefix('t') {
             return Some(Press::Text(text.to_string()));
@@ -222,7 +222,7 @@ impl Press {
 }
 
 /// Ctrl 组合的标准控制码（xterm 语义）：字母（大小写同码）与 `@ [ \ ] ^ _` 取 `& 0x1F`；空格 ⇒ NUL；`?` ⇒ DEL。
-/// 别的（数字 · 标点）没有标准 Ctrl 码 ⇒ `None`：不能盲取 `& 0x1F`，Ctrl-1 · Ctrl-3 会成 XON · XOFF、冻住终端输出。
+/// 其他字符（数字 · 标点）没有标准 Ctrl 码 ⇒ `None`：不能直接取 `& 0x1F`，否则 Ctrl-1 · Ctrl-3 会变成 XON · XOFF、冻结终端输出。
 fn ctrl_code(b: u8) -> Option<u8> {
     match b {
         b'a'..=b'z' | b'A'..=b'Z' | b'@' | b'['..=b'_' => Some(b & 0x1f),
@@ -232,7 +232,7 @@ fn ctrl_code(b: u8) -> Option<u8> {
     }
 }
 
-/// 一个字带修饰：只对单字节的字生效（多字节的字原样）。Shift ＝ 小写字母变大写；Ctrl ＝ [`ctrl_code`]；Alt ＝ 前缀 ESC。叠加序 Shift → Ctrl → Alt。
+/// 字符加修饰：只对单字节字符生效（多字节字符保持原样）。Shift ＝ 小写字母转大写；Ctrl ＝ [`ctrl_code`]；Alt ＝ 前缀 ESC。叠加顺序 Shift → Ctrl → Alt。
 fn chord_bytes(c: char, m: Mods, out: &mut Vec<u8>) {
     let mut buf = [0u8; 4];
     let raw = c.encode_utf8(&mut buf).as_bytes();
@@ -275,7 +275,7 @@ fn special_bytes(k: Key, m: Mods, out: &mut Vec<u8>) {
     }
 }
 
-/// 几下 ⇒ 送进终端的字节，一下接一下拼起来：字照 UTF-8；带修饰的字照 [`chord_bytes`]；特殊键照表。
+/// 一组按键 ⇒ 发送给终端的字节，依次拼接：文本按 UTF-8；带修饰的字符按 [`chord_bytes`]；特殊键按表。
 pub fn presses_bytes(presses: &[Press]) -> Vec<u8> {
     let mut out = Vec::new();
     for p in presses {
@@ -288,7 +288,7 @@ pub fn presses_bytes(presses: &[Press]) -> Vec<u8> {
     out
 }
 
-/// 控制字节 ⇒ 一下：Tab · 回车（`\n` 与 `\r`）· 退格；别的 ⇒ Ctrl-字（[`ctrl_code`] 的逆，字母取小写）。
+/// 控制字节 ⇒ 按键：Tab · 回车（`\n` 与 `\r`）· 退格；其他 ⇒ Ctrl-字符（[`ctrl_code`] 的逆运算，字母取小写）。
 fn control_press(b: u8) -> Option<Press> {
     let single = KEYS
         .iter()
@@ -310,7 +310,7 @@ fn control_press(b: u8) -> Option<Press> {
     })
 }
 
-/// `ESC [` 之后（`from` 指参数头）的一段 ⇒ 一下与下一个位置；认不出 ⇒ `None`。
+/// `ESC [` 之后（`from` 指向参数起始处）的一段 ⇒ 按键与下一个位置；无法识别 ⇒ `None`。
 fn csi(bytes: &[u8], from: usize) -> Option<(Press, usize)> {
     let end = from
         + bytes[from..]
@@ -355,7 +355,7 @@ fn csi(bytes: &[u8], from: usize) -> Option<(Press, usize)> {
     Some((Press::Special(key, mods), end + 1))
 }
 
-/// ESC 起的一下：CSI · SS3 · Alt-字 · 单独的 Esc。
+/// 以 ESC 开头的按键：CSI · SS3 · Alt-字符 · 单独的 Esc。
 fn esc_press(bytes: &[u8], i: usize) -> Option<(Press, usize)> {
     let n = bytes.get(i + 1).copied();
     let ss3 = (n == Some(b'O'))
@@ -383,8 +383,8 @@ fn esc_press(bytes: &[u8], i: usize) -> Option<(Press, usize)> {
     }
 }
 
-/// 一串送进终端的字节 ⇒ 几下：认得 CSI / SS3 的特殊键（带 xterm 修饰）· `ESC [ Z` · Alt-字 · 单独的 Esc · 控制字节 · 可打印的字（UTF-8，连着的并成一段）。
-/// 别的一概认不出 ⇒ `None`（坏 UTF-8 也是）。
+/// 发送给终端的字节串 ⇒ 一组按键：识别 CSI / SS3 特殊键（带 xterm 修饰）· `ESC [ Z` · Alt-字符 · 单独的 Esc · 控制字节 · 可打印字符（UTF-8，连续的合并为一段）。
+/// 其他一律无法识别 ⇒ `None`（无效 UTF-8 也是）。
 pub fn presses_of(bytes: &[u8]) -> Option<Vec<Press>> {
     let mut out: Vec<Press> = Vec::new();
     let mut i = 0;

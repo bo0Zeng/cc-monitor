@@ -7,15 +7,13 @@ import com.ccmonitor.mobile.core.wire.gen.Tab
 import com.ccmonitor.mobile.core.wire.gen.QuotaRead as QuotaReadReply
 
 /*
- * 设置屏问那台的几条（`IPC-COMMANDS.md` 各节，桌面「这台上的 cc-monitor」读写同一份）：手机只拼入参、解成品。
+ * 设置屏问那台的几条（`src/shared/ccm/machines.md` 各节，桌面「这台上的 cc-monitor」读写同一份）：手机只拼入参、解成品。
  */
 
-/** 那一种会话进不进标签栏（`prefs-set` 里的 `childTab` · `bgTab`）。 */
-enum class TabKind(
-    val wire: String,
-) {
-    CHILD("childTab"),
-    BG("bgTab"),
+/** 那一种会话进不进标签栏（交 `prefs-set` 时落在生成的 [PrefsSet] 哪一格见 [MachinePrefs.tab]）。 */
+enum class TabKind {
+    CHILD,
+    BG,
 }
 
 /** `prefs-read` · `prefs-set`：这台的偏好；改只交点到的那一格，那台写完读回。 */

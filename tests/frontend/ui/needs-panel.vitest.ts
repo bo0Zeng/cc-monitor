@@ -15,23 +15,23 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../../../src/frontend/ui/terminal-front", () => ({ terminalFrontAvailable: vi.fn(() => false) }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { TabStore } from "../../../src/frontend/ui/tab-store";
-import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/tab-bar-view";
-import type { TabBarPrefs } from "../../../src/frontend/ui/tab-bar-prefs";
-import type { Needs } from "../../../src/frontend/ui/session-reads";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { TabStore } from "../../../src/frontend/ui/features/sessions/tab-store";
+import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/features/sessions/tab-bar-view";
+import type { TabBarPrefs } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
+import type { Needs } from "../../../src/frontend/ui/features/sessions/session-reads";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import { LOCAL, type Machine } from "../../../src/frontend/ui/ipc/origin";
 import { liveFace } from "../../test-support/session-faces";
-import type { ManualItem } from "../../../src/frontend/ui/login-reads";
+import type { ManualItem } from "../../../src/frontend/ui/features/accounts/login-reads";
 import { fakeNeedsBook, listOf, manualItem, sessionItem, type NeedsRead } from "../../test-support/needs-fake";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { icon } from "../../../src/frontend/ui/kit/icon";
-import { renderNeedsPanel } from "../../../src/frontend/ui/needs-panel";
-import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
+import { renderNeedsPanel } from "../../../src/frontend/ui/features/sessions/asks/needs-panel";
+import { machineName, noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
 import { KeybindingDispatcher } from "../../../src/frontend/ui/keybindings/registry";
-import type { NeedsAt } from "../../../src/frontend/ui/generated/NeedsAt";
-import type { NeedsColumn } from "../../../src/frontend/ui/generated/NeedsColumn";
-import type { NeedsMerged } from "../../../src/frontend/ui/generated/NeedsMerged";
+import type { NeedsAt } from "../../../src/frontend/ui/generated/sessions/NeedsAt";
+import type { NeedsColumn } from "../../../src/frontend/ui/generated/sessions/NeedsColumn";
+import type { NeedsMerged } from "../../../src/frontend/ui/generated/sessions/NeedsMerged";
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -44,14 +44,13 @@ const CHOICE = { id: "allow", text: "核心·允许", look: "main", note: "none"
 
 /** 在等人：脸 ＋ 需手动那一份。 */
 const waiting = {
-  face: liveFace("needs_you"),
-  needs: { kind: "approve", tool: null, call: null, what: null, text: "核心·需手动", head: "核心·需手动", headCode: null, tone: "need", rank: 1, waitedMs: null, ask: null, manualText: "核心·只能在终端里答", receivedAt: 0 } as Needs,
+  face: { ...liveFace("needs_you"), needs: { kind: "approve", tool: null, call: null, what: null, text: "核心·需手动", head: "核心·需手动", headCode: null, tone: "need", rank: 1, sinceMs: null, ask: null, manualText: "核心·只能在终端里答" } as Needs },
 };
 
 function tab(sid: string, over: Partial<Tab> = {}): Tab {
   return {
     sessionId: sid, title: sid, background: false, bgName: null, label: null, labelProject: null, projectDir: `/w/${sid}`, face: liveFace("working"), pinned: false, group: null,
-    origin: LOCAL, forkedLine: null, whereLine: null, unreadSaid: null, needs: null, backgroundWork: null, pending: [], lastSay: null, ...over,
+    origin: LOCAL, forkedLine: null, whereLine: null, unreadSaid: null, backgroundWork: null, pending: [], lastSay: null, ...over,
   } as unknown as Tab;
 }
 
@@ -63,7 +62,7 @@ const mcpItem = (server: string, fix = true): ManualItem =>
 
 /** 一台的整份：条上在等的那几个（`waits`）＋ 会外几项；`unreadable` ⇒ 会外那一截读不出（那一句）。 */
 const machine = (waits: string[], manual: ManualItem[], unreadable?: string): NeedsRead =>
-  listOf([...waits.map((sid) => sessionItem(sid, waiting.needs)), ...(unreadable === undefined ? manual.map(manualItem) : [])], unreadable);
+  listOf([...waits.map((sid) => sessionItem(sid, waiting.face.needs)), ...(unreadable === undefined ? manual.map(manualItem) : [])], unreadable);
 
 /** 台架：标签页栏 ＋ 一本账（每台答什么由 `answers` 定，改了再 `refresh`）。 */
 function rig(tabs: Tab[], answers: Record<string, NeedsRead>, reply?: Parameters<typeof fakeNeedsBook>[1]) {
@@ -81,7 +80,7 @@ function rig(tabs: Tab[], answers: Record<string, NeedsRead>, reply?: Parameters
   } satisfies TabBarViewHost;
   const el = document.createElement("div");
   document.body.appendChild(el);
-  const view = new TabBarView(store, { collections: [] } as unknown as TabBarPrefs, el, host);
+  const view = new TabBarView(store, { collections: [], rows: () => store.orderedIds.map((sid) => ({ kind: "tab", sid, origin: store.tabs.get(sid)!.origin, gid: null, indent: 0 })) } as unknown as TabBarPrefs, el, host);
   const { book, asked } = fakeNeedsBook(answers, reply);
   const login = vi.fn();
   view.needs = { book, login };
@@ -103,8 +102,8 @@ const col = (items: NeedsAt[], over: Partial<NeedsColumn> = {}): NeedsColumn => 
 const cols = (asks: NeedsColumn, manual: NeedsColumn, over: Partial<NeedsMerged> = {}) => (): NeedsMerged => ({ asks, manual, unreadable: [], down: [], ended: [], windowTitle: "", ...over });
 const atLocal = (item: NeedsAt["item"]): NeedsAt => ({ origin: LOCAL, item });
 /** 界面答得了的那一条（那台交了 ask）· 答不了的那一条（那台写好了 manualText）。 */
-const answerable = { ...waiting.needs, manualText: null, askHead: "核心·需手动", ask: { id: "ask-1", kind: "approve", tool: "Bash", run: null, what: null, detail: "", choices: [CHOICE], questions: [] } } as Needs;
-const inTerminal = { ...waiting.needs, manualText: "核心·在终端里答" } as Needs;
+const answerable = { ...waiting.face.needs, manualText: null, askHead: "核心·需手动", ask: { id: "ask-1", kind: "approve", tool: "Bash", run: null, what: null, detail: "", choices: [CHOICE], questions: [] } } as Needs;
+const inTerminal = { ...waiting.face.needs, manualText: "核心·在终端里答" } as Needs;
 const planAt = (slice: string): NeedsAt => atLocal({ kind: "plan", rank: 9, workspace: "/w", slice });
 
 const panel = () => document.querySelector<HTMLElement>('[role="dialog"] [role="listbox"]');
@@ -231,13 +230,13 @@ describe("入口的数 ＝ 两份清单相加", () => {
 describe("浮层", () => {
   it("★ agent 发的那一条：第二行摆核心挑好的批什么，另起一行照摆谁要批；主会话发的没有那一行", async () => {
     const fromAgent = {
-      ...waiting.needs,
+      ...waiting.face.needs,
       what: "核心·sed -n 1,40p",
       ask: { id: "ask-1", kind: "approve", tool: "Bash", run: { id: "a1", text: "核心·agent「Audit」 · Explore" }, what: "核心·sed -n 1,40p", detail: "", choices: [CHOICE], questions: [] },
       manualText: null,
       askHead: "核心·需手动",
     } as Needs;
-    const r = rig([tab("a", { ...waiting, needs: fromAgent }), tab("b", waiting)], {}, cols(col([atLocal(sessionItem("a", fromAgent)), atLocal(sessionItem("b", answerable))]), col([])));
+    const r = rig([tab("a", { face: { ...liveFace("needs_you"), needs: fromAgent } }), tab("b", waiting)], {}, cols(col([atLocal(sessionItem("a", fromAgent)), atLocal(sessionItem("b", answerable))]), col([])));
     await r.book.again();
     r.asksBtn.click();
     const [a, b] = rows();
@@ -292,6 +291,39 @@ describe("浮层", () => {
     inert.click();
     expect(r.login).not.toHaveBeenCalled();
     expect(rows().filter((e) => e.dataset.inert !== "true").length, "能点的只剩那一行").toBe(1);
+  });
+
+  it("★ 会话外那一项的第二行：后端给了 why 就照摆（不按 kind · fix 判）；没给 ⇒ 只有机器名", () => {
+    const withWhy: ManualItem = { ...(mcpItem("s2") as Extract<ManualItem, { kind: "mcpLogin" }>), why: "核心·后端写好的那一句" };
+    const { root } = renderNeedsPanel(
+      { col: "manual", sure: true, sessions: [], plans: [], manual: [{ origin: LOCAL, item: withWhy }, { origin: LOCAL, item: acctItem("t1") }], offline: [], unreadable: [], stale: [] },
+      { answer: () => {}, plan: () => {}, login: () => {}, toAccount: () => {} },
+      0,
+    );
+    const second = (row: HTMLElement): string => row.querySelector<HTMLElement>(":scope > div > div:nth-child(2)")?.textContent ?? "";
+    const manual = [...root.querySelectorAll<HTMLElement>('[data-row="manual"]')];
+    const here = machineName(LOCAL);
+    expect(manual.map(second)).toEqual([[here, "核心·后端写好的那一句"].join(copyText("kit.text.sep")), here]);
+  });
+
+  it("★ 本机后端这一问没成 ⇒ 浮层照上一份、底部一条骨架那一句「上次的 · 无法读取」、那一问的那一句在悬停里；再问成了那一条就没了", async () => {
+    const r = rig([tab("a", waiting)], { [LOCAL]: machine(["a"], [acctItem("t1")]) });
+    await r.book.again();
+    const stale = () => panel()!.querySelector<HTMLElement>('[data-note="stale"]');
+    r.strip.click();
+    expect(stale(), "问成了 ⇒ 没有那一条").toBeNull();
+    r.strip.click();
+    const merge = vi.spyOn(r.book as unknown as { merge: () => Promise<unknown> }, "merge").mockRejectedValueOnce(new Error("核心·本机后端问不到"));
+    await r.book.again();
+    merge.mockRestore();
+    r.strip.click();
+    expect(rows().map((e) => e.dataset.row), "照上一份").toEqual(["session", "manual"]);
+    expect(stale()?.textContent).toBe(copyText("needs.panel.stale"));
+    expect(stale()?.title).toBe("核心·本机后端问不到");
+    r.strip.click();
+    await r.book.again();
+    r.strip.click();
+    expect(stale()).toBeNull();
   });
 
   it("★ 权限太宽的秘密文件：第一行 said、第二行机器名 ＋ 怎么修（why），警示图标，不画按钮、点不了；计进入口的数", async () => {

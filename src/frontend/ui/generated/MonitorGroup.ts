@@ -3,18 +3,18 @@ import type { Machine } from "./Machine";
 import type { Words } from "./Words";
 
 /**
- * 监控板的一组（一台）。
+ * 监控面板的一组（一台机器）。
  */
 export type MonitorGroup = { machine: Machine, 
 /**
- * 组头那一句（那台的名字 ＋ 几条）。
+ * 组标题（机器名 ＋ 会话数）。
  */
 title: Words, 
 /**
- * 组内的先后（排好了）。
+ * 组内顺序（已排序）。
  */
 sids: Array<string>, 
 /**
- * 这台没答 ⇒ 那台离线那一句（`sids` 照请求先后）。
+ * 该机器无响应 ⇒ 离线说明文本（`sids` 按请求中的顺序）。
  */
 down?: Words, };

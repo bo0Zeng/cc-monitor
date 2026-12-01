@@ -18,8 +18,8 @@ vi.mock("../../../src/comms/inward/chan", async () => (await import("../../test-
 import { bindEvents, type EventHandlers } from "../../../src/frontend/ui/events";
 import { streamFake } from "../../test-support/chan-stream-fake.ts";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
-import { needsOf, stateLine } from "../../../src/frontend/ui/session-face";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { needsOf, stateLine } from "../../../src/frontend/ui/features/sessions/session-face";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 
 /** 脸只取判据看的那一格（`dot`）；其余形状不在这条判据里。 */
 const face = (dot: string): unknown => ({ dot });
@@ -78,7 +78,8 @@ describe("会话的脸按到达先后落（一条路）", () => {
 
 describe("在等人的两颗点（待答请求 · 需手动）都认作在等", () => {
   const needs = { kind: "approve" } as unknown as NonNullable<ReturnType<typeof needsOf>>;
-  const tab = (dot: string): Tab => ({ face: { dot, line: "l" }, needs }) as unknown as Tab;
+  // 脸只在点在等人时带那一份（后端的不变式）。
+  const tab = (dot: string): Tab => ({ face: { dot, line: "l", ...(dot === "asks" || dot === "needs-you" ? { needs } : {}) } }) as unknown as Tab;
 
   it("`asks` 与 `needs-you`：都交出等的那一份、状态一句都是在等那一色", () => {
     for (const dot of ["asks", "needs-you"]) {

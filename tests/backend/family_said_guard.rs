@@ -18,10 +18,10 @@
 //! 那一格装的不是 kind 的，登在 [`tests::NOT_A_KIND`]，逐处写明为什么放过，处数同样逐条对齐（多一处就得重判）：
 //! - 「未知 agent {agent}」回显请求里那个认不出的码（`agents/launch_face.rs` 的 `unknown_agent_said`，ccm 那一行的渲染也经它）：
 //!   注册表里没有它，没有叫法可问，照抄用户敲的原码是唯一说得出的；
-//! - 值是前面已经问过 `family_said_among` 的叫法（`faces/quota_read.rs` 的 `family_tag` · `footprint/chores/mod.rs` 的
+//! - 值是前面已经问过 `family_said_among` 的叫法（`faces/accounts/quota/quota_read.rs` 的 `family_tag` · `footprint/chores/mod.rs` 的
 //!   `Relay.name` 出自 `settings_env_families` · `ccm_invocation.rs` 的 `Refusal::AgentNoAccounts.agent`
 //!   · `observe/search_query.rs` 命中头一行照抄的 `FindHit.who`，由 `who_of_among` 问 `speaker_said_among` 写）；
-//! - `{who}` 同字不同义：终端板那一行头上的号名（`faces/terminals_board_face.rs`），不是家。
+//! - `{who}` 同字不同义：终端板那一行头上的号名（`faces/sessions/terminals/terminals_board_face.rs`），不是家。
 //!
 //! ccm 命令行那几处不放过：解析过的 `o.agent` 是认出来的 kind（不带 `--agent` 时是默认那一家，用户一个字都没敲），
 //! 派活口交进来的 `ask.agent` 是调用方交的码，都问 `family_said_among`（认不出的码也只说名称未声明，不回显那个码）。
@@ -69,13 +69,13 @@ mod tests {
         // 「未知 agent {agent}」：回显请求里认不出的那个码。
         ("agents/launch_face.rs", 1),
         // `AgentNoAccounts.agent`（造它时已问过 `family_said_among`）。
-        ("control/launch_render/ccm_invocation.rs", 1),
+        ("control/sessions/launch/launch_render/ccm_invocation.rs", 1),
         // `family_tag` 给的叫法（它问 `family_said_among`）。
-        ("faces/quota_read.rs", 1),
+        ("faces/accounts/quota/quota_read.rs", 1),
         // `Relay.name` 出自 `settings_env_families`（它问 `family_said_among`）。
         ("footprint/chores/mod.rs", 1),
         // `{who}`：终端板那一行头上是号名（`beTermBoard.meta.line`），不是家。
-        ("faces/terminals_board_face.rs", 1),
+        ("faces/sessions/terminals/terminals_board_face.rs", 1),
         // `{who}`：命中头一行三形照抄 `FindHit.who`，那一格由 `who_of_among` 写（它问 `speaker_said_among`）。
         ("observe/search_query.rs", 3),
     ];

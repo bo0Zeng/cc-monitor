@@ -12,9 +12,9 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { productionTsFiles } from "../../test-support/production-sources";
 import { callTyped } from "../../../src/frontend/ui/ipc/chan-caller";
-import { renderMessage } from "../../../src/frontend/ui/cards";
-import { mountWhole } from "../../../src/frontend/ui/render";
-import type { Doc } from "../../../src/frontend/ui/generated/Doc";
+import { renderMessage } from "../../../src/frontend/ui/features/sessions/record/cards";
+import { mountWhole } from "../../../src/frontend/ui/features/sessions/record/render";
+import type { Doc } from "../../../src/frontend/ui/generated/sessions/Doc";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
 const callMock = callTyped as unknown as ReturnType<typeof vi.fn>;
@@ -147,7 +147,7 @@ describe("D2 · 每个滚动容器一个 IO", () => {
     FakeIO.all = [];
     vi.stubGlobal("IntersectionObserver", FakeIO);
     try {
-      const { observeForEnhance, releaseEnhanceRoot } = await import("../../../src/frontend/ui/render");
+      const { observeForEnhance, releaseEnhanceRoot } = await import("../../../src/frontend/ui/features/sessions/record/render");
       const A = document.createElement("div");
       const B = document.createElement("div");
       const [a1, a2, b1] = [mk(), mk(), mk()];
@@ -176,7 +176,7 @@ describe("D2 · 每个滚动容器一个 IO", () => {
     FakeIO.all = [];
     vi.stubGlobal("IntersectionObserver", FakeIO);
     try {
-      const { observeForEnhance } = await import("../../../src/frontend/ui/render");
+      const { observeForEnhance } = await import("../../../src/frontend/ui/features/sessions/record/render");
       const root = document.createElement("div");
       const plain = mk(false);
       const pic = mk();

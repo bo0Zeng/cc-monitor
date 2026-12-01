@@ -52,13 +52,25 @@ fn write_all(own: &Own, home: &Path) {
         }
     }]}))
     .expect("edits");
-    crate::control::machines::answer_set_in(Some(home), own, &edits).expect("machines");
-    crate::common::machine_prefs::write(own, &Default::default()).expect("prefs");
-    crate::control::launch_account::leave_note(own, 4242, Some("work"), true, None, 1_700_000_000)
-        .expect("note");
-    crate::accounts::quota::setup::shelf::write_file(own, "even", "// rotation\nfn pick() {}\n")
+    crate::control::machines::answer_set_in(
+        Some(home),
+        &crate::wire::spec::EndOwn::for_tests(own.clone()),
+        &edits,
+    )
+    .expect("machines");
+    crate::control::machine_prefs::write(own, &Default::default()).expect("prefs");
+    crate::control::sessions::launch::launch_account::leave_note(
+        own,
+        4242,
+        Some("work"),
+        true,
+        None,
+        1_700_000_000,
+    )
+    .expect("note");
+    crate::accounts::rotation::setup::shelf::write_file(own, "even", "// rotation\nfn pick() {}\n")
         .expect("shelf");
-    let w = crate::dial::known_hosts::writer_at(own);
+    let w = crate::dial::known_hosts::writer_at(&crate::wire::spec::EndOwn::for_tests(own.clone()));
     w.rewrite(&mut |_| Some("box.lan ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA\n".to_string()))
         .expect("known hosts");
     w.terminal_config().expect("ssh config");

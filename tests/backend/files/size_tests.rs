@@ -73,6 +73,55 @@ fn a_directory_on_another_device_is_counted_as_skipped_and_not_entered() {
     std::fs::remove_dir_all(&base).ok();
 }
 
+/// 一项算下来的那一句由这里写（出口只摆）：名字 · 人读的大小 · 字节数 · 文件数 · 目录数，链接 · 没走进的挂载点 ·
+/// 读不进的目录非零才接上。两组数各一句，跨组缺席 —— 写死一组只会在一组上碰巧对。
+#[test]
+fn the_said_line_carries_the_measured_numbers_and_only_the_nonzero_extras() {
+    let line = |name: &str, human: &str, bytes: &str, files: &str, dirs: &str| {
+        copy_core::copy_text(
+            "beFilesSize.outcome.line",
+            &[
+                ("name", name),
+                ("human", human),
+                ("bytes", bytes),
+                ("files", files),
+                ("dirs", dirs),
+            ],
+        )
+    };
+    let bare = Measured {
+        bytes: 2048,
+        files: 3,
+        dirs: 2,
+        ..Measured::default()
+    };
+    assert_eq!(
+        said("报表", &bare),
+        line("报表", &copy_core::size_text(2048), "2048", "3", "2")
+    );
+    let holes = Measured {
+        bytes: 7,
+        files: 1,
+        dirs: 9,
+        links: 4,
+        other: 6,
+        skipped_mounts: 5,
+        unreadable_dirs: 8,
+    };
+    let want = [
+        line("x", &copy_core::size_text(7), "7", "1", "9"),
+        copy_core::copy_text("beFilesSize.outcome.links", &[("n", "4")]),
+        copy_core::copy_text("beFilesSize.outcome.mounts", &[("n", "5")]),
+        copy_core::copy_text("beFilesSize.outcome.unreadable", &[("n", "8")]),
+    ]
+    .concat();
+    assert_eq!(said("x", &holes), want);
+    assert!(!said("报表", &bare).contains(&copy_core::copy_text(
+        "beFilesSize.outcome.links",
+        &[("n", "0")]
+    )));
+}
+
 #[test]
 fn a_file_measures_as_itself() {
     let base = temp_root("file");
@@ -112,6 +161,9 @@ fn the_command_face_answers_exactly_the_declared_fields() {
     )
     .expect("一趟干净的算大小被拒了");
     assert_eq!(v["bytes"], 3 + 5 + 7 + 11);
+    // 回包带写好的那一句，名字是这一项的末段。
+    let m = measure(&t).expect("量不出来");
+    assert_eq!(v["said"], said("t", &m));
     let e = crate::files::test_support::answer_wire(
         "files-size",
         &serde_json::json!({ "path": base.join("没有").to_string_lossy() }),

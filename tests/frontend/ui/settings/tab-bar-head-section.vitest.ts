@@ -9,7 +9,7 @@ vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ failToast: (t: string)
 
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { DEFAULT_HEAD, type HeadId } from "../../../../src/frontend/ui/global-dests";
-import { tabBarHeadSection } from "../../../../src/frontend/ui/settings/tab-bar-head-section";
+import { tabBarHeadSection } from "../../../../src/frontend/ui/features/sessions/settings/tab-bar-head-section";
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await Promise.resolve();

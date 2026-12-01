@@ -852,6 +852,7 @@ fn the_hop_landing_after_the_pidfile_tags_the_session_at_once() {
             tag: untagged,
             account_of: |_, _| None,
             quota_said: |_, _, _, _| {},
+            record_cells: |_, _| Vec::new(),
         },
         own.clone(),
     ));
@@ -937,6 +938,82 @@ fn only_a_hosted_terminals_facts_count_as_moved() {
     assert!(!hit(hosts.join("t-1").join(".facts.json.tmp")));
     assert!(!hit(data.join("facts.json")));
     assert!(!hit(hosts.join("t-1").join("x").join("facts.json")));
+}
+
+/// ★ 屏那一层的耳朵：家来 · 家里的事实写好 · 家里 `hold/` 那份记号改写（持有拿放）· 家没了，各一批都算「名单可能变了」；
+/// 层外的动静不算。真 notify 耳朵。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_screen_home_coming_its_facts_its_hold_mark_and_its_going_are_each_heard() {
+    let data = std::env::temp_dir().join(format!("ccm-screens-ear-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("screens")).unwrap();
+    let own = crate::platform::fs::Own::issue_data_at(&data);
+    let (etx, erx) = std::sync::mpsc::channel::<WatchEvent>();
+    let (mut fs_watch, pending) = fs_ears(etx).expect("文件耳朵起不来");
+    let mut ear = ScreensEar::new(&own).expect("屏那一层说得出在哪");
+    ear.arm(&mut fs_watch);
+    // 做一件事，等到耳朵交来含 `must` 那一格的那一批：回那一批算没算「名单可能变了」。
+    let mut heard = |act: &dyn Fn(), must: &Path| -> Option<bool> {
+        act();
+        let deadline = std::time::Instant::now() + guard_core::wall::CEILING;
+        while std::time::Instant::now() < deadline {
+            if let Ok(WatchEvent::Notify) = erx.recv_timeout(std::time::Duration::from_millis(300))
+            {
+                let evs = pending.take();
+                let hit = ear.touched(&mut fs_watch, evs.iter().map(PathBuf::as_path));
+                if evs.iter().any(|p| p == must) {
+                    return Some(hit);
+                }
+            }
+        }
+        None
+    };
+    let home = data.join("screens").join("s-1");
+    let hold = home.join("hold");
+    let facts = home.join("facts.json");
+    let mark = hold.join("held");
+    assert_eq!(
+        heard(&|| std::fs::create_dir_all(&home).unwrap(), &home),
+        Some(true),
+        "新来一块屏的家没听见"
+    );
+    assert_eq!(
+        heard(&|| std::fs::write(&facts, b"{}").unwrap(), &facts),
+        Some(true),
+        "家里的事实写好没听见"
+    );
+    assert_eq!(
+        heard(&|| std::fs::create_dir_all(&hold).unwrap(), &hold),
+        Some(true),
+        "家里的 hold/ 出现没听见"
+    );
+    assert_eq!(
+        heard(&|| std::fs::write(&mark, b"").unwrap(), &mark),
+        Some(true),
+        "持有拿放改写 hold/ 里的记号没听见"
+    );
+    assert_eq!(
+        heard(&|| std::fs::remove_dir_all(&home).unwrap(), &home),
+        Some(true),
+        "家没了没听见"
+    );
+    std::fs::remove_dir_all(&data).ok();
+}
+
+/// 屏那一层之外的动静不算。
+#[test]
+fn only_what_happens_under_the_screens_dir_counts() {
+    let data = std::env::temp_dir().join(format!("ccm-screens-paths-{}", std::process::id()));
+    let own = crate::platform::fs::Own::issue_data_at(&data);
+    let mut ear = ScreensEar::new(&own).expect("屏那一层说得出在哪");
+    let screens = data.join("screens");
+    let mut w = notify::NullWatcher;
+    let mut hit = |p: PathBuf| ear.touched(&mut w, std::iter::once(p.as_path()));
+    assert!(hit(screens.join("s-1").join("facts.json")));
+    assert!(hit(screens.join("s-1").join("hold").join("held")));
+    assert!(!hit(data.join("hosts").join("t-1").join("facts.json")));
+    assert!(!hit(data.join("facts.json")));
 }
 
 thread_local! {

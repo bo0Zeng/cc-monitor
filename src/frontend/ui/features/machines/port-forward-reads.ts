@@ -1,0 +1,49 @@
+/**
+ * 端口转发（F58，`-L`）那三问**走通道，本机常驻后端记账**：
+ *
+ * | 问什么 | 帧命令 | 成品 |
+ * |---|---|---|
+ * | 起一条 | `forward-start {origin, localPort, remoteHost, remotePort}`（端口是原文） | `{id}` |
+ * | 停一条 | `forward-stop {id}` | `{id}` |
+ * | 列 | `forward-list` | `{forwards:[{id, origin, localPort, remoteHost, remotePort, state, said}]}` |
+ *
+ * 转发账与开链路同一个家（后端 `dial/forwards.rs`）；monitor 零转发账。本机后端不在 ⇒ 通道那一层报（D11，不回落）。
+ * 入参 · 回包都是后端类型生成的（`generated/`）；回包形状由握手时的形状指纹管，这里不逐格判。
+ */
+import { budgetWithin, callTyped } from "../../ipc/chan-caller";
+import { LOCAL } from "../../ipc/origin";
+import type { ForwardRow } from "../../generated/machines/ForwardRow";
+
+/** 一条转发的状态（列表展示）。 */
+export type ForwardStatus = ForwardRow;
+
+/** 起一条转发的规格：两个端口是用户敲进去的原文（是不是 1–65535 由本机后端判、写那一句）。 */
+export interface ForwardSpec {
+  origin: string;
+  localPort: string;
+  remoteHost: string;
+  remotePort: string;
+}
+
+/**
+ * 期限：起 = 查表 ＋ 池里那条 SSH 上开一条链路（没连着就要握手、可能过跳板）⇒ 30 秒；停 / 列 = 本机后端一把锁 ⇒ 10 秒。
+ */
+const FORWARD_START_BUDGET_MS = 30_000;
+const FORWARD_LEDGER_BUDGET_MS = 10_000;
+
+/** 起一条转发，回它的号（只交那台的名字：怎么拨照本机后端的机器表，流起没起来都一样）。口绑不上 / 断开 ⇒ 原样抛通道那个错（那句原话 · 码 · 详情）。 */
+export async function startForward(spec: ForwardSpec): Promise<string> {
+  const { id } = await callTyped(LOCAL, "forward-start", { ...spec }, budgetWithin(FORWARD_START_BUDGET_MS));
+  return id;
+}
+
+/** 停一条转发。 */
+export async function stopForward(id: string): Promise<void> {
+  await callTyped(LOCAL, "forward-stop", { id }, budgetWithin(FORWARD_LEDGER_BUDGET_MS));
+}
+
+/** 列当前所有转发。 */
+export async function listForwards(): Promise<ForwardStatus[]> {
+  const { forwards } = await callTyped(LOCAL, "forward-list", {}, budgetWithin(FORWARD_LEDGER_BUDGET_MS));
+  return forwards;
+}

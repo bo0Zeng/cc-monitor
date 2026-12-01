@@ -1,6 +1,6 @@
 //! **桌面文件窗口那一份菜单成品**（`files-menu`，寻址本机）：选中这几项 ⇒ 右键菜单那几组 ＋ 十四件每件此刻的样子（[`desk_menu`]）。
 //! 种类 · 做不了的为什么 · 此刻做不到的 · 一件事的字照 `pick-core`（手机核心同一份判法）；这里只有桌面那张表（[`DESK`]）、
-//! 菜单项的字与「这一件不适用」那几句。窗口照回包画、照 `acts` 灰命令栏 · 拦键盘，不另判。
+//! 菜单项的字 · 「这一件不适用」那几句，与随菜单交的两框的字（改权限框照入参 `modes` · 「复制为」的缺省名）。窗口照回包画、照 `acts` 灰命令栏 · 拦键盘，不另判。
 
 use copy_core::{copy_text, write_refused};
 use pick_core::{
@@ -8,13 +8,14 @@ use pick_core::{
 };
 
 pub use cmd_wire::files::{
-    ActState, Action, Cut, DeskEntry, DeskMenu, FilesMenuReq, Here, Item, LsEntry,
+    ActState, Action, ChmodAsk, Cut, DeskEntry, DeskMenu, FilesMenuReq, Here, Item, LsEntry,
 };
 
 use Action as A;
 
 /// 🔴 **桌面那张表**：一种选中 ⇒ 几组项，组与组之间一道线，危险的那一组在最后。算大小只给目录与多选 · 解压只给压缩包 ·
-/// 查看给图片 · 编辑给文本。
+/// 查看给图片 · 编辑给文本。下载 · 复制到另一台给文件与目录（目录整棵搬）；指向目录的链接没有这两件（搬运不跟这种链接，
+/// 照 `pick_core::blocked`）。
 const DESK: Table = &[
     (
         Picked::Here,
@@ -23,7 +24,12 @@ const DESK: Table = &[
     (
         Picked::Dir,
         &[
-            &[Item::Act(A::Open), Item::Act(A::Copy)],
+            &[
+                Item::Act(A::Open),
+                Item::Act(A::Download),
+                Item::Act(A::CrossCopy),
+                Item::Act(A::Copy),
+            ],
             &[
                 Item::Act(A::Size),
                 Item::Act(A::Rename),
@@ -216,7 +222,7 @@ pub fn desk_menu(req: &FilesMenuReq) -> DeskMenu {
                 .collect()
         })
         .collect();
-    let acts = Action::ALL
+    let acts: Vec<ActState> = Action::ALL
         .iter()
         .map(|&a| ActState {
             action: a,
@@ -236,7 +242,46 @@ pub fn desk_menu(req: &FilesMenuReq) -> DeskMenu {
             },
         })
         .collect();
-    DeskMenu { groups, acts }
+    // 改权限那一框：带着逐项读回来的权限位问、且这一件做得了 ⇒ 标题 · 底下那一行 · 预填（与手机那一框同一份字）。
+    let free = |a: Action| acts.iter().any(|s| s.action == a && s.why.is_none());
+    let chmod = req
+        .modes
+        .as_deref()
+        .filter(|_| free(A::Chmod))
+        .map(|modes| {
+            let names: Vec<String> = picked.iter().map(|p| p.name.to_string()).collect();
+            let batch_core::ModeLine { line, prefill } = batch_core::mode_line(modes);
+            ChmodAsk {
+                title: batch_core::chmod_title(&names),
+                line,
+                prefill,
+            }
+        });
+    // 「复制为」那一框的缺省名：单选、复制做得了 ⇒ 文件「副本」插在扩展名前，目录（连指向目录的链接）接在整个名字后。
+    let copy_as = match picked.as_slice() {
+        [p] if free(A::Copy) => Some(copy_as_name(p.name, p.opens_as_dir())),
+        _ => None,
+    };
+    DeskMenu {
+        groups,
+        acts,
+        chmod,
+        copy_as,
+    }
+}
+
+/// 「复制为」的缺省名：「副本」插在扩展名前面（`n1 副本.txt`，种类不变；拆法同保留两份那一处 `batch_core::split_ext`）；
+/// 目录没有扩展名一说，接在整个名字后面。扩展名接在那一句之后、不进文案：文案表照规矩在中文与拉丁字母之间补空格，`副本.txt` 会成 `副本 .txt`。
+fn copy_as_name(name: &str, dir: bool) -> String {
+    let (stem, ext) = if dir {
+        (name, "")
+    } else {
+        batch_core::split_ext(name)
+    };
+    format!(
+        "{}{ext}",
+        copy_text("rsFilewinCopy.suggest.name", &[("stem", stem)])
+    )
 }
 
 #[cfg(test)]

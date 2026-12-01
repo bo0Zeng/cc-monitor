@@ -36,16 +36,27 @@ _gc_sock_cleanup() { tmux_shim_cleanup; ccm_shim_cleanup; }
 # ─────────────────────────────────────────────────────────────────────────────
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-# 启动器路径要过 §47 的字符闸（只许 ASCII 那一族）；仓可能住在非 ASCII 的目录里⇒ 拷到 ASCII 的临时目录再当启动器。
-FAKE_DIR="$(mktemp -d /tmp/e2e-resume-fake.XXXXXX)"
-cp "$REPO/tests/e2e/fake-claude" "$FAKE_DIR/fake-claude" && chmod +x "$FAKE_DIR/fake-claude"
+# 这一趟写的东西都在这一个私有目录里（假 claude 只认 /tmp 底下作落点）：两趟同时跑，各收各的 pidfile、各删各的目录。
+BOX="$(mktemp -d /tmp/e2e-resume.XXXXXX)" || { echo "ABORT: 建不出私有临时目录"; exit 2; }
+trap 'rm -rf "$BOX"; _gc_sock_cleanup' EXIT   # 下面挂上 cleanup 之前就 ABORT 的那几处也删掉它
+# 基座(不带 pin / unset CLAUDE_CONFIG_DIR)resume 时 fake-claude 落回它的缺省目录(模拟真 claude 落 ~/.claude)：
+#   缺省目录由下面那层包装指进私有目录。
+BASE_DEFAULT="$BOX/base-claude"
+# 启动器路径要过 §47 的字符闸（只许 ASCII 那一族）；仓可能住在非 ASCII 的目录里⇒ 拷进 ASCII 的私有目录，外面套一层包装当启动器。
+FAKE_DIR="$BOX/fake"
+mkdir -p "$FAKE_DIR" && cp "$REPO/tests/e2e/fake-claude" "$FAKE_DIR/fake-claude.real" && chmod +x "$FAKE_DIR/fake-claude.real" \
+  || { echo "ABORT: 假 claude 放不进私有目录"; exit 2; }
+printf '#!/bin/sh\n: "${CLAUDE_CONFIG_DIR:=%s}"\nexport CLAUDE_CONFIG_DIR\nexec "%s" "$@"\n' "$BASE_DEFAULT" "$FAKE_DIR/fake-claude.real" > "$FAKE_DIR/fake-claude" \
+  && chmod +x "$FAKE_DIR/fake-claude" || { echo "ABORT: 假 claude 的包装写不出"; exit 2; }
 FAKE="$FAKE_DIR/fake-claude"
 GEN="$REPO/tests/e2e/gen-idle-tmux.sh"
 
 # 三个隔离 CLAUDE_CONFIG_DIR:remote/base(初始 live+idle 落这)、账号 A、账号 B(模拟两账号,#75/pin)。
-REMOTE_DIR="${CCM_E2E_REMOTE_DIR:-/tmp/e2e-resume-remote}"
-ACCT_A="${CCM_E2E_ACCT_A:-/tmp/e2e-resume-acctA}"
-ACCT_B="${CCM_E2E_ACCT_B:-/tmp/e2e-resume-acctB}"
+REMOTE_DIR="$BOX/remote"
+ACCT_A="$BOX/acctA"
+ACCT_B="$BOX/acctB"
+# 会话的工作目录：末段 `e2e-remote` 是后端铸名的来处（B6b 照它期望 `e2e-remote-cc`）。
+CWD_DIR="$BOX/e2e-remote"
 
 . "$REPO/tests/e2e/assert.sh"
 SESSIONS=()  # 建过的 tmux 会话名,cleanup 兜底
@@ -54,14 +65,14 @@ cleanup() {
   set +e
   for s in "${SESSIONS[@]:-}"; do [ -n "$s" ] && tmux kill-session -t "=$s:" 2>/dev/null; done
   # 兜底:kill 掉可能残留的 fake-claude(隔离目录里的 pidfile)
-  for d in "$REMOTE_DIR" "$ACCT_A" "$ACCT_B" "/tmp/e2e-remote-claude"; do
+  for d in "$REMOTE_DIR" "$ACCT_A" "$ACCT_B" "$BASE_DEFAULT"; do
     for pf in "$d"/sessions/*.json; do
       [ -f "$pf" ] || continue
       p="$(awk -F'[:,]' '{for(i=1;i<=NF;i++) if($i ~ /"pid"/){print $(i+1); exit}}' "$pf" 2>/dev/null)"
       [ -n "$p" ] && kill "$p" 2>/dev/null
     done
   done
-  rm -rf "$FAKE_DIR"
+  rm -rf "$BOX"
 }
 trap 'cleanup; _gc_sock_cleanup' EXIT
 
@@ -118,10 +129,7 @@ orphan_count() {  # <base>
 }
 session_exists() { tmux has-session -t "=$1:" 2>/dev/null && echo 1 || echo 0; }
 
-# 基座(不带 pin / unset CLAUDE_CONFIG_DIR)resume 时 fake-claude 落回它自身默认目录
-# (模拟真 claude 落 ~/.claude);pin 账号则落 export 指定目录。cwd 目录须真实存在(tmux -c / cd &&)。
-BASE_DEFAULT="/tmp/e2e-remote-claude"
-CWD_DIR="/tmp/e2e-remote"
+# pin 账号落 export 指定目录；基座落 BASE_DEFAULT（上面那层包装）。cwd 目录须真实存在(tmux -c / cd &&)。
 
 echo "== F-E2 resume 命令级整合套件（真源 builder + 真 tmux + fake-claude）=="
 echo "repo=$REPO  remote=$REMOTE_DIR  acctA=$ACCT_A  acctB=$ACCT_B  base=$BASE_DEFAULT"
@@ -206,7 +214,7 @@ if AL="$(wait_argv_resume "$BASE_DEFAULT" "$SID4")"; then ok "B4 基座 resume �
 echo "-- B6a 重复 resume 幂等(create-gate 短路)--"
 SID6="$(cat /proc/sys/kernel/random/uuid)"; S6="cc-${SID6:0:8}"
 rm -f "$ACCT_A/argv.log"
-CMD6="$(drv tmux-new "$SID6" "/tmp/e2e-remote" "$FAKE" "$S6" a)"
+CMD6="$(drv tmux-new "$SID6" "$CWD_DIR" "$FAKE" "$S6" a)"
 SESSIONS+=("$S6")
 fire_resume "$CMD6"; wait_argv_resume "$ACCT_A" "$SID6" >/dev/null || true
 # 第二次:会话已存在 → new-session 2>/dev/null 失败 → && 短路跳过 send-keys。tmux 那几步是同步的 ⇒
@@ -227,13 +235,13 @@ echo "   argv resume 行数=$N6  orphan($S6-N)=$(orphan_count "$S6")  session=$(
 echo "-- B6b tmux 已消失 → 回退新建 --"
 SID7="$(cat /proc/sys/kernel/random/uuid)"
 # 🔴 名字要可读、不带 id：从 **cwd** 派生的 `<项目名>-cc`。
-# 名字由后端铸（`session-open-dir` 与 `ccm` 同一个 `plan::mint_tmux_name`：`/tmp/e2e-remote` ⇒ `e2e-remote-cc`，派生与避让的逐格归
-#    `tests/backend/control/ccm/plan_tests.rs`）；本套件不碰后端 ⇒ 这里用后端会铸的那个名字，改钉「它在建之前确实没被占」——
+# 名字由后端铸（`session-open-dir` 与 `ccm` 同一个 `plan::mint_tmux_name`：`<私有目录>/e2e-remote` ⇒ `e2e-remote-cc`，派生与避让的逐格归
+#    `tests/backend/control/sessions/launch/ccm/plan_tests.rs`）；本套件不碰后端 ⇒ 这里用后端会铸的那个名字，改钉「它在建之前确实没被占」——
 #    否则下面测到的是 create-gate 短路、不是回退新建。
-EXPECT7="e2e-remote-cc"   # basename("/tmp/e2e-remote") + `-cc`；撞名时才追加 `-2/-3`
+EXPECT7="e2e-remote-cc"   # basename("$CWD_DIR") + `-cc`；撞名时才追加 `-2/-3`
 FRESH="$EXPECT7"
 [ "$(session_exists "$FRESH")" = 0 ] && ok "B6b 新名 $FRESH 建之前没被占（走的是回退新建，不是 create-gate 短路）" || bad "B6b $FRESH 建之前已存在"
-CMD7="$(drv tmux-new "$SID7" "/tmp/e2e-remote" "$FAKE" "$FRESH" -)"
+CMD7="$(drv tmux-new "$SID7" "$CWD_DIR" "$FAKE" "$FRESH" -)"
 # 后面两条查的是**真被建出来的那个**（`$FRESH`），不是我们期望的那个 —— 否则命名断言
 # 一旦失败，这里会跟着报一条误导性的「没建会话」，把一个错误放大成两个。
 SESSIONS+=("$FRESH")
@@ -245,7 +253,7 @@ echo "-- B6c 会话仍 live → create-gate 守卫不误动 --"
 SID8="$(cat /proc/sys/kernel/random/uuid)"; S8="cc-${SID8:0:8}"
 rm -f "$ACCT_A/argv.log"
 # 先真起一个 live(fake-claude 常驻,不 kill)——模拟目标会话仍活
-CMD8A="$(drv tmux-new "$SID8" "/tmp/e2e-remote" "$FAKE" "$S8" a)"
+CMD8A="$(drv tmux-new "$SID8" "$CWD_DIR" "$FAKE" "$S8" a)"
 SESSIONS+=("$S8")
 fire_resume "$CMD8A"; wait_argv_resume "$ACCT_A" "$SID8" >/dev/null || true
 N8_1="$(grep -cE "sid=$SID8 .*argv=--resume" "$ACCT_A/argv.log" 2>/dev/null || true)"

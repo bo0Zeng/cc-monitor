@@ -1,10 +1,11 @@
 /**
- * `changed/<topic>` 那一种流在界面这一侧：一批格 ⇒ 变了的那几格 / 要不要整份重问；计划那一主题读出工作区与要你看的数；
+ * `changed/<topic>` 那一种流在界面这一侧：一批格 ⇒ 变了的那几格 / 要不要整份重问；计划那一主题经计划自己那份（`features/plan/plan-moved.ts`）读出工作区与要看的数；
  * 主题名是后端生成的 `Topic`。期望手写。
  */
 import { describe, expect, it } from "vitest";
 
-import { changedItems, changedStream, planMoves, pushedProducts } from "../../../src/frontend/ui/changed-stream.ts";
+import { changedItems, changedStream, pushedProducts } from "../../../src/frontend/ui/changed-stream.ts";
+import { planMoves } from "../../../src/frontend/ui/features/plan/plan-moved.ts";
 
 const f = (seq: number, body: string) => ({ t: "frame" as const, seq, body });
 

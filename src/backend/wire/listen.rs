@@ -5,14 +5,16 @@
 //!
 //! 套接字住这台家里只给本人的目录（`relay_route_core::listen_socket_for`，目录 `0700`），收下的每条连接再核一次对端 uid
 //! （共享 crate `own-chan`）⇒ 连得上的只有本账号自己的进程，门由内核给，不另设钥匙。
-//! 远端经 ssh 跑一次 `ccm -- --resident-attach`（`control/resident.rs` 那个小中继）连它：ssh 已经证明了「是本人」。
-//! 起它的：本机 `src/frontend/shell/src/local_backend_host.rs`，远端 `--resident-ensure`（`control/resident.rs`）—— 同一种交法：只交 [`crate::platform::child_env::RESIDENT`]。
+//! 远端经 ssh 跑一次 `ccm -- --resident-attach`（`control/machines/resident.rs` 那个小中继）连它：ssh 已经证明了「是本人」。
+//! 起它的：本机 `src/frontend/shell/src/local_backend_host.rs`，远端 `--resident-ensure`（`control/machines/resident.rs`）—— 同一种交法：只交 [`crate::platform::child_env::RESIDENT`]。
 //!
-//! # 两档连接，hello 写在分档之前
+//! # 四档连接，hello 写在分档之前
 //!
 //! - 流：attach 行形状对 ⇒ 这条连接接管出 / 入两个方向（[`admit`]），回话里带这台相对客户端那一版的新旧；
 //!   这台一份 watcher，每条连接各一份投影（出方向通道 · 名单 · 丢帧账）/ inbound / writer（`stream/entry.rs::serve_listening`），几个前端可以同时挂着。
+//! - 只问新旧：attach 行带 `probe`（桌面壳探本机口）⇒ 回一行带新旧的回话就关，不当流客户（客户数 · 闲多久退的计时都不动）。
 //! - 不限次的「只读 hello 就走」：连上就有 hello，读完即关。
+//! - 流：流那一行（`cmd_wire::attach::FlowLine`）形状对 ⇒ 这条连接交给 `stream::flow`，回一行开成 / 拒了，开成之后是那条流的原样字节（一条流一条连接）。
 //!
 //! hello 写在分档之前：「有没有长驻后端」靠读一行 hello 答，协议一个字节都不用加。
 //! 多客户是「整台一份 watcher、扇出到每条连接各自那一条通道」（`single_stream_guard.rs` 钉着「源码里恰好一份、按连接实例化」）。
@@ -35,15 +37,16 @@ pub const EXIT_ADDR_IN_USE: i32 = 3;
 /// 常驻配置不成立（开关值不认得 · 沙箱跑却要占真家 · 绑不上）的退出码。**fail closed**：宁可不起。
 pub const EXIT_BAD_LISTEN_CONFIG: i32 = 4;
 
-/// 一行 attach 请求的字节上限。请求形如 `{"attach":true,"tz":…,"mine":…}`（几十字节），8 KiB 给了两个量级余量。
+/// 一行 attach 请求的字节上限。请求带着这条连接的在看名单（`watch`：只是会话 id，几十字节一个、跟着会话数长；主线外清单 · 留着的
+/// 接上之后经 `stream-watch` 报）：取 1 MiB，一台上万个会话的 id 也装得下，仍是有界的一份。
 /// 少了它就是一个无界堆分配：对端可以一直发字节不发换行。
 /// 超限：拒收 + 回错（关连接并出声，不静默截断成一行看起来对的 JSON）。读这一行经 `comms_inward::line::read_capped_line`。
 pub const ATTACH_LINE: Cap = Cap {
-    bytes: 8 * 1024,
+    bytes: 1024 * 1024,
     over: Over::Reject,
 };
 
-/// `--resident-call` 那一行 stdin：问哪条帧命令 ＋ 它的入参。发的一方（`remote_ask::ask_resident`）与收的一方（`control/resident.rs::call`）同一个类型。
+/// `--resident-call` 那一行 stdin：问哪条帧命令 ＋ 它的入参。发的一方（`remote_ask::ask_resident`）与收的一方（`control/machines/resident.rs::call`）同一个类型。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResidentCall {
@@ -88,14 +91,17 @@ pub enum Mode {
 /// 从环境算出形态。纯函数（`get` 是入参）。
 /// - 没有 / 空串 ⇒ [`Mode::Stdio`]（shell 里 `export X=` 是常态）。
 /// - `1` ⇒ [`Mode::Listen`]。
-/// - 别的值 ⇒ `Err`：多半是接线写错了，静默退回 stdio 会让「我明明开了常驻」变成一个查不出来的谜。
-pub fn mode_from(get: &dyn Fn(&str) -> Option<String>) -> Result<Mode, String> {
+/// - 别的值 ⇒ `Err`（码 `bad_listen_config`）：多半是接线写错了，静默退回 stdio 会让「我明明开了常驻」变成一个查不出来的谜。
+///   开关是这台的环境、不是请求 ⇒ 不算契约错；点名开关与那个值的诊断进原话。
+pub fn mode_from(get: &dyn Fn(&str) -> Option<String>) -> Result<Mode, crate::common::said::Said> {
     match get(RESIDENT).as_deref().map(str::trim) {
         None | Some("") => Ok(Mode::Stdio),
         Some("1") => Ok(Mode::Listen),
-        Some(other) => Err(crate::common::contract::malformed(&format!(
-            "{RESIDENT}={other:?} is neither empty nor 1; refusing to guess the carrier"
-        ))),
+        Some(other) => Err(crate::common::said::Said::with_raw(
+            copy_core::copy_text("beResident.mode.unknown", &[]),
+            format!("{RESIDENT}={other:?} is neither empty nor 1; refusing to guess the carrier"),
+        )
+        .coded("bad_listen_config")),
     }
 }
 
@@ -118,16 +124,31 @@ pub enum Admit {
         watch: Option<crate::wire::WatchAsk>,
         /// 要折好的成品（桌面壳，`AttachLine.folded`）：会话帧后紧跟 `session_seats`、活卡交 `live_now`。
         folded: bool,
+        /// 这条连接经小中继进来（别台，`AttachLine.via_attach`）：入方向照它拒只收本端的命令。
+        via_attach: bool,
     },
+    /// 只问新旧（attach 行带 `probe`，桌面壳探本机口）：写回这一行回话就关。不接流 ⇒ 不进客户数、不推闲多久退的计时；
+    /// 收场触发成立（拒新流）时也照答。回话照 `mine` 带新旧，不认 deflate。
+    Probe(AttachReply),
+    /// 第三档：这条连接要开一条「流」（`cmd_wire::attach::FlowLine`），交给 `stream::flow`。
+    Flow(cmd_wire::attach::FlowLine),
     /// 拒绝，并把理由写回去（**出声**，不是静默 FIN —— 照 `relay::serve` 那条 503 的形状）。
     Refuse(&'static str),
 }
 
 /// 判一行 attach 请求、分档。**纯函数**。形状是 `cmd_wire::attach::AttachLine`（认不得的格 · `attach` 不是 `true` · 不是 JSON ⇒ malformed）；
+/// 带 `probe` ⇒ [`Admit::Probe`]（只问新旧，别的格不看）；
 /// 多客户：形状对就交流，不看「有没有人占着」。新旧按 `deploy_contract::build_relation(own, mine)` 判（序键是 `BUILD_ID` 的，哪一版后端算都一样）。
 /// 要了 deflate ⇒ 这台总认（回话带那一格，之后那条流经 [`Down`] 压）。
 pub fn admit(line: &str, own: &str) -> Admit {
     match serde_json::from_str::<AttachLine>(line.trim()) {
+        Ok(l) if l.probe => Admit::Probe(AttachReply::Ok {
+            relation: l
+                .mine
+                .as_deref()
+                .map(|m| deploy_contract::build_relation(own, m)),
+            deflate: false,
+        }),
         Ok(l) => Admit::Stream {
             reply: AttachReply::Ok {
                 relation: l
@@ -137,10 +158,18 @@ pub fn admit(line: &str, own: &str) -> Admit {
                 deflate: l.deflate,
             },
             tz: l.tz,
-            watch: l.watch,
+            // attach 行只带 id：起步那一份只有 `sids`（主线外清单 · 手上留着的由客户端接上之后经 `stream-watch` 报）。
+            watch: l.watch.map(|sids| crate::wire::WatchAsk {
+                sids,
+                ..Default::default()
+            }),
             folded: l.folded,
+            via_attach: l.via_attach,
         },
-        Err(_) => Admit::Refuse(REFUSE_MALFORMED),
+        Err(_) => match serde_json::from_str::<cmd_wire::attach::FlowLine>(line.trim()) {
+            Ok(flow) => Admit::Flow(flow),
+            Err(_) => Admit::Refuse(REFUSE_MALFORMED),
+        },
     }
 }
 
@@ -190,10 +219,11 @@ pub const DEFLATE_LEVEL: u32 = 6;
 const DEFLATE_CHUNK: usize = 64 * 1024;
 
 /// 接成流之后这台写过去的那一半：原样，或客户端要了 deflate（回话认了）⇒ 回话那一行之后整条是一个 raw deflate 流。
-/// 每帧一个上下文：一帧是一行，`poll_write` 一次至多喂到这一行的换行为止；换行一喂进去，下一个字节之前先 full flush，
-/// 清掉压缩器的字典 ⇒ 下一帧一个字节都回指不到前面的帧，同一次排空里写下的几帧也一样。外来内容（抓回来的网页 · 别人写的文件）
-/// 就借密文长度猜不到别的帧里的秘密。解的那一侧照样是一个 raw inflate 流，不用跟着换。
-/// `poll_flush` 收尾那一帧（写到半行也切一刀）再 flush 下面 ⇒ `writer_task` 三路排空才 flush（一直排着时每 64 KB 一次），
+/// 每帧一个上下文：帧在哪儿完由写者说（写完一整帧（一行或一行连体）调 [`Down::end_frame`]），不扫换行；那一刀记下，
+/// 下一个字节之前先 full flush，清掉压缩器的字典 ⇒ 下一帧一个字节都回指不到前面的帧，同一次排空里写下的几帧也一样；
+/// 一帧之内（体里的多行文本）照常互相回指。外来内容（抓回来的网页 · 别人写的文件）就借密文长度猜不到别的帧里的秘密。
+/// 解的那一侧照样是一个 raw inflate 流，不用跟着换。
+/// `poll_flush` 收尾那一帧（写到半帧也切一刀）再 flush 下面 ⇒ `writer_task` 三路排空才 flush（一直排着时每 64 KB 一次），
 /// flush 过的帧到了对端就解得出来；几帧一批仍是一次写系统调用。
 pub struct Down<W> {
     inner: W,
@@ -205,7 +235,7 @@ struct Deflating {
     /// 压出来、还没写下去的字节（`out[at..]`）。
     out: Vec<u8>,
     at: usize,
-    /// 上一刀之后喂过字节、这一帧的换行还没到。
+    /// 上一刀之后喂过字节、写者还没说这一帧完了。
     dirty: bool,
     /// 该切一刀（一帧喂完了，或要 flush 了），full flush 还没做完。
     cut: bool,
@@ -222,6 +252,19 @@ impl<W> Down<W> {
                 dirty: false,
                 cut: false,
             }),
+        }
+    }
+}
+
+impl<W> Down<W> {
+    /// 写者写完一整帧（一行，或一行连它的体）时说一声：记一刀，下一个字节进压缩器之前先 full flush。帧从哪到哪只由写者这样说，
+    /// 不看字节里的换行（体里的换行不切，整份体在一个上下文里压）。不压那一形什么都不做。
+    pub fn end_frame(&mut self) {
+        if let Some(d) = self.z.as_mut() {
+            if d.dirty {
+                d.cut = true;
+                d.dirty = false;
+            }
         }
     }
 }
@@ -275,24 +318,15 @@ impl<W: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Down<W> {
         let Some(d) = this.z.as_mut() else {
             return std::pin::Pin::new(&mut this.inner).poll_write(cx, buf);
         };
-        // 这一次至多喂到这一帧的换行（含）：后面的字节属于下一帧，要等切过一刀再喂。
-        let frame = buf
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(buf, |i| &buf[..=i]);
         loop {
+            // 该切的那一刀先切完（上一帧写完了），这一批字节才进压缩器。
             std::task::ready!(settle(&mut this.inner, d, cx))?;
             let was = d.z.total_in();
-            d.z.compress_vec(frame, &mut d.out, flate2::FlushCompress::None)
+            d.z.compress_vec(buf, &mut d.out, flate2::FlushCompress::None)
                 .map_err(deflate_failed)?;
             let took = (d.z.total_in() - was) as usize;
             if took > 0 {
-                if took == frame.len() && frame.last() == Some(&b'\n') {
-                    d.cut = true;
-                    d.dirty = false;
-                } else {
-                    d.dirty = true;
-                }
+                d.dirty = true;
                 return std::task::Poll::Ready(Ok(took));
             }
             if buf.is_empty() {
@@ -313,7 +347,7 @@ impl<W: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Down<W> {
     ) -> std::task::Poll<std::io::Result<()>> {
         let this = self.get_mut();
         if let Some(d) = this.z.as_mut() {
-            // 写到半行就 flush ⇒ 也切一刀（压过的字节要当场解得出来）。
+            // 写到半帧就 flush ⇒ 也切一刀（压过的字节要当场解得出来）。
             if d.dirty {
                 d.cut = true;
                 d.dirty = false;

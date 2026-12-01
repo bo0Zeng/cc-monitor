@@ -9,6 +9,37 @@ use crate::platform::fs::{Ro, RoFile};
 use copy_core::copy_text;
 use std::path::Path;
 
+/// 围栏不放行（记录树外 · 不是会话文件 · 这台没有记录树）那一句：`beHistoryQuery.path.refused`（问的那条路径），围栏的英文进原话。
+fn refused(jsonl_path: &str) -> impl FnOnce(String) -> Said + '_ {
+    move |why| {
+        Said::with_raw(
+            copy_text("beHistoryQuery.path.refused", &[("path", jsonl_path)]),
+            why,
+        )
+    }
+}
+
+/// 读一份记录读不动的那一句：`reason.fs.readFailed`（哪一份 · 原因词）。
+pub(crate) fn path_read_failed(path: &Path, why: &str) -> String {
+    copy_text(
+        "reason.fs.readFailed",
+        &[("path", &path.display().to_string()), ("why", why)],
+    )
+}
+
+/// 读记录那几步（open · stat · seek · read · scan）读不动：那一句见 [`path_read_failed`]，哪一步与下层的错误文字进原话（不带码，码由交它的那一层定）。
+pub(crate) fn unreadable<'p>(
+    path: &'p Path,
+    step: &'static str,
+) -> impl Fn(std::io::Error) -> Said + 'p {
+    move |e| {
+        Said::with_raw(
+            path_read_failed(path, &copy_core::io_reason(e.kind())),
+            format!("{step} failed: {e}"),
+        )
+    }
+}
+
 /// 一个子运行的记录住哪：父记录 ＋（子运行是哪个 ‖ 派出它的那次工具调用）⇒（那份记录, 子运行）。只问适配层给的那几格：
 /// 子运行的记录在哪几份（`ChildFace::sources`）· 一条记录属于哪个子运行（`run_of`）· 派出链接（`child_link`）。
 ///
@@ -32,10 +63,10 @@ pub fn run_source(
         (_, Some(t)) if !t.is_empty() => run_of_tool(&parent_path, &faces, t)
             .ok_or_else(|| Said::new("not_found", copy_text("rsRun.load.notLinked", &[])))?,
         _ => {
-            return Err(Said::new(
-                "bad_args",
-                crate::common::contract::malformed("history-run needs run or tool"),
-            ))
+            return Err(
+                crate::common::contract::malformed_said("history-run needs run or tool")
+                    .coded("bad_args"),
+            )
         }
     };
     for c in faces.sources(&parent_path) {
@@ -49,9 +80,16 @@ pub fn run_source(
     ))
 }
 
-/// 「这次工具调用派出的是哪个子运行」：子运行记录那一侧落了盘的对上 ‖ 父记录里带了子运行的那一条派出链接。
+/// 「这次工具调用派出的是哪个子运行」：子运行记录那一侧落了盘的对上 ‖ 父记录里带了子运行的那一条派出链接 ——
+/// 进程里留着父记录那张扫描图且没变 ⇒ 照图上说到子运行的那几行（[`super::super::record_scan::ScanMap::runs`]）找，不读记录；
+/// 图上没有 ⇒ 按字节一行行读父记录（只解析含这个 id 的行，解析不出的跳过）。
 fn run_of_tool(parent: &Path, faces: &crate::agents::RunFaces, tool: &str) -> Option<String> {
-    use std::io::BufRead;
+    let of_tool = |links: &[crate::agents::ChildLink]| {
+        links
+            .iter()
+            .find(|l| l.tool.as_deref() == Some(tool) && l.run.is_some())
+            .and_then(|l| l.run.clone())
+    };
     if let Some(r) = faces
         .sources(parent)
         .iter()
@@ -61,48 +99,68 @@ fn run_of_tool(parent: &Path, faces: &crate::agents::RunFaces, tool: &str) -> Op
     {
         return Some(r);
     }
-    let f = Ro::open(parent).ok()?;
-    for line in std::io::BufReader::new(f).lines().map_while(Result::ok) {
-        if !line.contains(tool) {
-            continue;
-        }
-        let Some(v) = super::super::lines::parse(line.as_bytes()) else {
-            continue;
-        };
-        if let Some(r) = faces
-            .child_links(&v)
-            .into_iter()
-            .find(|l| l.tool.as_deref() == Some(tool))
-            .and_then(|l| l.run)
-        {
+    if let Some(map) = super::super::record_scan::global().peek(parent) {
+        if let Some(r) = map.runs().iter().find_map(|s| of_tool(&s.links)) {
             return Some(r);
         }
     }
-    None
+    let needle = tool.as_bytes();
+    let mut found = None;
+    each_line(parent, usize::MAX, |body| {
+        if needle.is_empty() || !body.windows(needle.len()).any(|w| w == needle) {
+            return true;
+        }
+        let Some(v) = super::super::lines::parse(body) else {
+            return true;
+        };
+        found = of_tool(&faces.child_links(&v));
+        found.is_none()
+    });
+    found
 }
 
-/// 一份子运行记录属于哪个子运行：头几条里第一条答得出的（头几条可能是不归任何运行的元数据）。
+/// 一份子运行记录属于哪个子运行：头几条里第一条答得出的（头几条可能是不归任何运行的元数据；解析不出的跳过）。
 fn first_run_of(path: &Path, faces: &crate::agents::RunFaces) -> Option<String> {
-    use std::io::BufRead;
     const HEAD_LINES: usize = 8;
-    let f = Ro::open(path).ok()?;
-    std::io::BufReader::new(f)
-        .lines()
-        .map_while(Result::ok)
-        .take(HEAD_LINES)
-        .filter_map(|l| super::super::lines::parse(l.as_bytes()))
-        .find_map(|v| faces.run_of(&v))
-        .map(|m| m.run)
+    let mut found = None;
+    each_line(path, HEAD_LINES, |body| {
+        found = super::super::lines::parse(body)
+            .and_then(|v| faces.run_of(&v))
+            .map(|m| m.run);
+        found.is_none()
+    });
+    found
+}
+
+/// 按字节一行行读 `path` 的前 `most` 行（读行那一层，[`super::super::lines::Lines`]：不按 UTF-8 校验，一行不是 UTF-8 不挡后面的），
+/// 每行（不含换行）交给 `f`，它回 `false` 就停。打不开 · 读坏了 ⇒ 停（找不到就是找不到）。
+fn each_line(path: &Path, most: usize, mut f: impl FnMut(&[u8]) -> bool) {
+    let Ok(file) = Ro::open(path) else {
+        return;
+    };
+    let mut lines = super::super::lines::Lines::new(std::io::BufReader::new(file), 0);
+    for _ in 0..most {
+        match lines.next() {
+            Ok(Some(row)) => {
+                if !f(row.body()) {
+                    return;
+                }
+            }
+            _ => return,
+        }
+    }
 }
 
 /// 按路径读一份会话之前的围栏：家目录记录树的 `projects/` ∪ 根表上各家合成历史面的那几个根（[`crate::agents::history_roots_among`]）。
+/// 不放行 ⇒ 那一句见 [`refused`]（围栏的英文进原话）。
 pub(crate) fn validate_session_path(
     agent_home: impl crate::agents::IntoHomes,
     jsonl_path: &str,
-) -> Result<std::path::PathBuf, String> {
+) -> Result<std::path::PathBuf, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     validate_session_path_among(crate::agents::REGISTRY, agent_home, jsonl_path)
+        .map_err(refused(jsonl_path))
 }
 
 /// [`validate_session_path`] 的可喂夹具那一半：另外认哪几个根 · 认不认是一份会话记录都照 `registry` 问。
@@ -157,9 +215,10 @@ fn scan_target(
         std::path::PathBuf,
         Option<super::super::record_scan::Family>,
     ),
-    String,
+    Said,
 > {
-    let (kind, target) = admitted_among(crate::agents::REGISTRY, agent_home, jsonl_path)?;
+    let (kind, target) = admitted_among(crate::agents::REGISTRY, agent_home, jsonl_path)
+        .map_err(refused(jsonl_path))?;
     Ok((target, super::super::record_scan::Family::of(kind)))
 }
 
@@ -167,13 +226,13 @@ fn scan_target(
 pub fn cold_scan(
     agent_home: impl crate::agents::IntoHomes,
     jsonl_path: &str,
-) -> Result<std::sync::Arc<super::super::record_scan::ScanMap>, String> {
+) -> Result<std::sync::Arc<super::super::record_scan::ScanMap>, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     let (target, family) = scan_target(agent_home, jsonl_path)?;
     super::super::record_scan::global()
         .get(&target, family)
-        .map_err(|e| format!("open failed: {e}"))
+        .map_err(unreadable(&target, "scan"))
 }
 
 /// 按行号取正文的起点：过围栏的那一份（围栏只在这里校一次，读的一方照它交回的路径开）与第 `want` 个可计行的前一行从哪开始、
@@ -187,15 +246,15 @@ pub fn line_seek(
     let (target, family) = scan_target(&agent_home_v, jsonl_path).map_err(SeekError::Refused)?;
     let at = super::super::record_scan::global()
         .seek_line(&target, family, want)
-        .map_err(|e| SeekError::Failed(format!("open failed: {e}")))?;
+        .map_err(|e| SeekError::Failed(unreadable(&target, "scan")(e)))?;
     Ok((target, at))
 }
 
-/// [`line_seek`] 拒在哪一步：围栏不放行 · 放行了但读不了。
+/// [`line_seek`] 拒在哪一步：围栏不放行 · 放行了但读不了（各带那一句与原话，不带码）。
 #[derive(Debug)]
 pub enum SeekError {
-    Refused(String),
-    Failed(String),
+    Refused(Said),
+    Failed(Said),
 }
 
 /// 会话事实（同一道围栏）：图在 ⇒ 照图；图被挤掉 ⇒ 接着它留下的事实尾巴读；都没有 ⇒ 现扫（见 [`super::super::record_scan::RecordScans::facts`]）。
@@ -204,13 +263,13 @@ pub fn facts(
     jsonl_path: &str,
     limits: &super::super::recognize::facts::ContextLimits,
     relay: Option<bool>,
-) -> Result<super::super::recognize::facts::SessionFacts, String> {
+) -> Result<super::super::recognize::facts::SessionFacts, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     let (target, family) = scan_target(agent_home, jsonl_path)?;
     super::super::record_scan::global()
         .facts(&target, family, limits, relay)
-        .map_err(|e| format!("open failed: {e}"))
+        .map_err(unreadable(&target, "scan"))
 }
 
 /// 会话事实照这台活会话表配的那两样（`facts_in` 与 [`live_line`] 共用这一处）：pidfile 此刻说在等 ⇒ 配上记录里没结果的那一步判种类，
@@ -285,16 +344,32 @@ pub(crate) fn scan_from(
     agent_home: impl crate::agents::IntoHomes,
     jsonl_path: &str,
     from: u64,
-) -> Result<std::sync::Arc<super::super::record_scan::ScanMap>, String> {
+) -> Result<std::sync::Arc<super::super::record_scan::ScanMap>, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     let (target, family) = within(agent_home, jsonl_path, from)?;
     super::super::record_scan::global()
         .get(&target, family)
-        .map_err(|e| format!("open failed: {e}"))
+        .map_err(unreadable(&target, "scan"))
 }
 
-/// 续取的那两条（[`scan_from`] · [`index_rows`]）共用：过围栏、`from` 不越过文件尾。
+/// 续取轮次（`history-turns`，同一道围栏 · 同 [`scan_from`] 的 `from` 检查）：照 [`super::super::record_scan::RecordScans::turns`] 取
+/// （超字节上限那一份照尾巴带的轮次那一格接着读，不为一问整份解析）。
+pub(crate) fn turns_from(
+    agent_home: impl crate::agents::IntoHomes,
+    jsonl_path: &str,
+    from: u64,
+) -> Result<super::super::record_scan::TurnsOf, Said> {
+    let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
+    let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
+    let (target, family) = within(agent_home, jsonl_path, from)?;
+    super::super::record_scan::global()
+        .turns(&target, family)
+        .map_err(unreadable(&target, "scan"))
+}
+
+/// 续取的那几条（[`scan_from`] · [`turns_from`] · [`index_rows`]）共用：过围栏、`from` 不越过文件尾
+/// （越过 ⇒ `beHistoryQuery.from.pastEnd`（起点 · 长度），英文那一句进原话）。
 fn within(
     agent_home: &[AgentHome],
     jsonl_path: &str,
@@ -304,15 +379,19 @@ fn within(
         std::path::PathBuf,
         Option<super::super::record_scan::Family>,
     ),
-    String,
+    Said,
 > {
     let (target, family) = scan_target(agent_home, jsonl_path)?;
     let len = Ro::metadata(&target)
-        .map_err(|e| format!("stat failed: {e}"))?
+        .map_err(unreadable(&target, "stat"))?
         .len();
     if from > len {
-        return Err(format!(
-            "`from` {from} is past EOF ({len} bytes): file was truncated or rewritten"
+        return Err(Said::with_raw(
+            copy_text(
+                "beHistoryQuery.from.pastEnd",
+                &[("from", &from.to_string()), ("len", &len.to_string())],
+            ),
+            format!("`from` {from} is past EOF ({len} bytes): file was truncated or rewritten"),
         ));
     }
     Ok((target, family))
@@ -325,13 +404,13 @@ pub(crate) fn index_rows(
     jsonl_path: &str,
     from: u64,
     take: impl FnMut(&super::super::recognize::index_row::IndexRow) -> bool,
-) -> Result<u64, String> {
+) -> Result<u64, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     let (target, family) = within(agent_home, jsonl_path, from)?;
     super::super::record_scan::global()
         .index_rows(&target, family, from, take)
-        .map_err(|e| format!("open failed: {e}"))
+        .map_err(unreadable(&target, "scan"))
 }
 
 /// `history-facts` 的项目目录那一格：过读会话那同一道围栏，再问记录归属的那一家（只读开头）。
@@ -370,7 +449,7 @@ pub fn facts_holders(
 pub fn session_path_at(
     agent_home: impl crate::agents::IntoHomes,
     jsonl_path: &str,
-) -> Result<std::path::PathBuf, String> {
+) -> Result<std::path::PathBuf, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     validate_session_path(agent_home, jsonl_path)
@@ -382,14 +461,14 @@ pub fn open_session_at(
     agent_home: impl crate::agents::IntoHomes,
     jsonl_path: &str,
     offset: u64,
-) -> Result<std::io::BufReader<RoFile>, String> {
+) -> Result<std::io::BufReader<RoFile>, Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     use std::io::{Seek, SeekFrom};
     let target = validate_session_path(agent_home, jsonl_path)?;
-    let mut f = Ro::open(&target).map_err(|e| format!("open failed: {e}"))?;
+    let mut f = Ro::open(&target).map_err(unreadable(&target, "open"))?;
     f.seek(SeekFrom::Start(offset))
-        .map_err(|e| format!("seek failed: {e}"))?;
+        .map_err(unreadable(&target, "seek"))?;
     Ok(std::io::BufReader::new(f))
 }
 
@@ -409,11 +488,11 @@ pub fn open_session_at(
 pub(crate) fn record_in(
     agent_home: impl crate::agents::IntoHomes,
     sid: &str,
-) -> Result<RecordProbe, String> {
+) -> Result<RecordProbe, crate::common::said::Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     if !shell_quote_core::session_id_ok(sid) {
-        return Err(crate::common::contract::malformed(&format!(
+        return Err(crate::common::contract::malformed_said(&format!(
             "bad session id shape (letters, digits, hyphen; 1..=64): {sid:?}"
         )));
     }
@@ -426,7 +505,10 @@ pub(crate) fn record_in(
                 .map(|r| r.to_string_lossy().into_owned())
                 .collect();
             if roots.is_empty() {
-                return Err(NO_TREE.to_string());
+                return Err(Said::with_raw(
+                    copy_text("beHistoryQuery.tree.none", &[]),
+                    NO_TREE,
+                ));
             }
             (false, roots.join(", "))
         }
@@ -467,7 +549,7 @@ pub fn record_for(
     agent_home: impl crate::agents::IntoHomes,
     config_dir: Option<&str>,
     sid: &str,
-) -> Result<RecordProbe, String> {
+) -> Result<RecordProbe, crate::common::said::Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     let tree: Vec<AgentHome> = match config_dir {
@@ -482,7 +564,7 @@ pub fn record_for(
             })
             .collect(),
         Some(d) => {
-            return Err(crate::common::contract::malformed(&format!(
+            return Err(crate::common::contract::malformed_said(&format!(
                 "configDir is not a queryable account config dir \
                  (absolute path, no `..`, no shell metacharacters): {d:?}"
             )))
@@ -496,7 +578,7 @@ pub fn record_for(
 /// [`record_in`] 的答案。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct RecordProbe {
     /// 那条会话的记录在这台找得到（哪一家的都算）。
     pub present: bool,

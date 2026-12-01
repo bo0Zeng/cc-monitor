@@ -79,10 +79,15 @@ fn only_the_right_of_the_last_end_is_ccm_and_nothing_is_intercepted_without_it()
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let route =
-        |l: &[String]| crate::control::ccm::route("ccm", l, crate::stream::entry::is_backend_word);
+    let route = |l: &[String]| {
+        crate::control::sessions::launch::ccm::route(
+            "ccm",
+            l,
+            crate::stream::entry::is_backend_word,
+        )
+    };
     let passes = |line: &[String]| {
-        route(line) == crate::control::ccm::Entry::Ccm(line.to_vec())
+        route(line) == crate::control::sessions::launch::ccm::Entry::Ccm(line.to_vec())
             && matches!(parse(line), Ok(Parsed::Opts(o)) if o.passthru == line)
     };
     // ①
@@ -123,13 +128,13 @@ fn only_the_right_of_the_last_end_is_ccm_and_nothing_is_intercepted_without_it()
         assert!(!is_ccm_word(b), "后端词 {b} 也是 ccm 的词");
         assert_eq!(
             route(&[end(), b.clone(), "x".into()]),
-            crate::control::ccm::Entry::Backend(vec![b.clone(), "x".into()]),
+            crate::control::sessions::launch::ccm::Entry::Backend(vec![b.clone(), "x".into()]),
             "`ccm -- {b}` 没进后端"
         );
         let mixed = vec!["-p".to_string(), end(), b.clone()];
         assert_eq!(
             route(&mixed),
-            crate::control::ccm::Entry::Ccm(mixed.clone())
+            crate::control::sessions::launch::ccm::Entry::Ccm(mixed.clone())
         );
         assert!(parse(&mixed).is_err(), "`ccm -p -- {b}` 没报错");
     }
@@ -138,7 +143,7 @@ fn only_the_right_of_the_last_end_is_ccm_and_nothing_is_intercepted_without_it()
 /// 「`ccm -- <词>` 交不交后端」只听入口交下来的那一问：同一行，判定说不认 ⇒ ccm 这一趟；说认 ⇒ 后端、`--` 之后那一串原样交过去。
 #[test]
 fn route_asks_the_entry_whether_a_word_belongs_to_the_backend() {
-    use crate::control::ccm::{route, Entry};
+    use crate::control::sessions::launch::ccm::{route, Entry};
     let line: Vec<String> = ["--", "--commands"].iter().map(|s| s.to_string()).collect();
     assert_eq!(route("ccm", &line, |_| false), Entry::Ccm(line.clone()));
     assert_eq!(
@@ -157,16 +162,23 @@ fn the_host_run_word_routes_to_the_hosted_terminal_not_the_query_face() {
         .collect();
     // 不进后端的一次性查询面（那一面只认子命令闸门 `stream::cli::is_subcommand`），落在 ccm 那一侧。
     assert_eq!(
-        crate::control::ccm::route("ccm", &a, crate::stream::entry::is_backend_word),
-        crate::control::ccm::Entry::Ccm(a.clone())
+        crate::control::sessions::launch::ccm::route(
+            "ccm",
+            &a,
+            crate::stream::entry::is_backend_word
+        ),
+        crate::control::sessions::launch::ccm::Entry::Ccm(a.clone())
     );
-    assert_eq!(crate::control::ccm::host_run_args(&a), Some(&a[2..]));
+    assert_eq!(
+        crate::control::sessions::launch::ccm::host_run_args(&a),
+        Some(&a[2..])
+    );
     let not: Vec<String> = ["--host-run", "h1", "--", "sh"]
         .iter()
         .map(|s| s.to_string())
         .collect();
     assert_eq!(
-        crate::control::ccm::host_run_args(&not),
+        crate::control::sessions::launch::ccm::host_run_args(&not),
         None,
         "不紧跟打头的 `--` 不算"
     );

@@ -63,6 +63,7 @@ import com.ccmonitor.mobile.core.claude.link.FilesHome
 import com.ccmonitor.mobile.core.claude.link.FilesLs
 import com.ccmonitor.mobile.core.claude.link.RemotePath
 import com.ccmonitor.mobile.core.copy.copyText
+import com.ccmonitor.mobile.core.ui.Glyphs
 import com.ccmonitor.mobile.core.ui.button.SecondaryButton
 import com.ccmonitor.mobile.core.ui.dialog.DangerConfirmDialog
 import com.ccmonitor.mobile.core.ui.feedback.ErrorLine
@@ -80,8 +81,6 @@ import com.ccmonitor.mobile.core.wire.gen.ChmodAsk
 import com.ccmonitor.mobile.core.wire.gen.MenuEntry
 import com.ccmonitor.mobile.core.wire.gen.Tone
 import com.ccmonitor.mobile.link.HostBackends
-import com.ccmonitor.mobile.ui.chat.newsession.DirBrowseScreen
-import com.ccmonitor.mobile.ui.chat.newsession.DirBrowser
 import com.ccmonitor.mobile.ui.claude.highlighted
 import com.ccmonitor.mobile.ui.claude.rememberMdStyle
 import com.ccmonitor.mobile.ui.common.BarLook
@@ -90,6 +89,9 @@ import com.ccmonitor.mobile.ui.common.EditHostButton
 import com.ccmonitor.mobile.ui.common.MachineBar
 import com.ccmonitor.mobile.ui.common.MachineBarView
 import com.ccmonitor.mobile.ui.common.barOf
+import com.ccmonitor.mobile.ui.nav.FeatureApi
+import com.ccmonitor.mobile.ui.sessions.launch.DirBrowseScreen
+import com.ccmonitor.mobile.ui.sessions.launch.DirBrowser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -149,6 +151,7 @@ private sealed interface FilesDialog {
  * 文件屏：浏览 · 上传下载 · 书签 · 在此打开终端 · 新建 · 选择模式（长按进；顶栏与 ⋯ 照核心那一份：下载 · 删除 · 改名 · 改权限 · 预览 · 编辑 …）·
  * 面包屑 · 排序。读写都问那台后端（[FilesViewModel] → [FileOps]）；这里只渲染与 Android 那一侧（选文件 · 存到本机 · 对话框）。
  */
+@FeatureApi
 @Composable
 fun FilesScreen(
     hostId: String,
@@ -524,7 +527,7 @@ private fun PathHeader(
         )
         // 当前目录总在眼前：只排末尾几段，前面的收成「…」（点它到它那一级；再往上用 ⬆）。
         val all = listing.crumbs
-        val shown = if (all.size > CRUMBS_SHOWN) listOf("…" to all[all.size - CRUMBS_SHOWN].second) + all.takeLast(CRUMBS_SHOWN - 1) else all
+        val shown = if (all.size > CRUMBS_SHOWN) listOf(Glyphs.ELLIPSIS to all[all.size - CRUMBS_SHOWN].second) + all.takeLast(CRUMBS_SHOWN - 1) else all
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             shown.forEachIndexed { i, (label, upTo) ->
                 if (i > 0 && shown[i - 1].first != "/") Text("/", style = monoSmall, color = tokens.textFaint)

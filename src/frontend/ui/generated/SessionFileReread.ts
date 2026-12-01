@@ -3,9 +3,9 @@ import type { RereadWhy } from "./RereadWhy";
 import type { Words } from "./Words";
 
 /**
- * **活会话的记录文件被改过了，已从头重读**（截短 · 或游标之前被原地改写）。
+ * **运行中会话的记录文件已被修改，已从头重新读取**（被截短 · 或游标之前的内容被原地改写）。
  *
- * 重读那一趟照读照数、不逐行上流；行号从 0 重数 ⇒ 下游据这一帧把这个会话旧的一代整份作废，照宣告那样从尾段取到第 `lines` 行。
+ * 重新读取时照常读取与计数，但不逐行上报；行号从 0 重新计数 ⇒ 下游据该帧将该会话的旧数据全部作废，按 `session_added` 时的方式从尾部读取到第 `lines` 行。
  */
 export type SessionFileReread = { 
 /**
@@ -13,18 +13,18 @@ export type SessionFileReread = {
  */
 session_id: string, 
 /**
- * 被改过、已从头重读的那份记录文件。
+ * 被修改、已从头重新读取的记录文件。
  */
 path: string, 
 /**
- * 为什么从头重读。
+ * 从头重新读取的原因。
  */
 why: RereadWhy, 
 /**
- * 重读完那份记录的完整行数 L（之后的第一帧 `line` 的 `seq` 就是它）。
+ * 重新读取后该记录的完整行数 L（之后第一帧 `line` 的 `seq` 即为它）。
  */
 lines: number, 
 /**
- * 给人看的那一句（照 `why` 写好，两端照摆）。
+ * 显示文案（按 `why` 生成，两端原样显示）。
  */
 said: Words, };

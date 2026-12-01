@@ -174,3 +174,71 @@ fn the_exit_itself_still_contains_every_verb_it_forbids_elsewhere() {
         );
     }
 }
+
+/// `Captured`：子进程写的 stderr 由调用方读得回；`Null`：没有那根管子、照样等得完。
+#[cfg(unix)]
+#[test]
+fn captured_stderr_reads_back_and_null_has_none() {
+    use std::io::Read;
+    let run = |sink: StderrSink| {
+        spawn_managed_with(
+            "sh",
+            ConsolePolicy::Hidden,
+            Lifetime::JobKillOnClose,
+            sink,
+            |c| {
+                c.args(["-c", "printf boom >&2"]);
+            },
+        )
+        .expect("起得来")
+    };
+    let mut captured = run(StderrSink::Captured);
+    let mut said = String::new();
+    captured
+        .stderr
+        .take()
+        .expect("Captured 交出 stderr 那根管子")
+        .read_to_string(&mut said)
+        .expect("读 stderr");
+    assert!(captured.wait().expect("收尸").success());
+    assert_eq!(said, "boom");
+    let mut null = run(StderrSink::Null);
+    assert!(null.stderr.is_none(), "Null 不该留一根管子");
+    assert!(null.wait().expect("收尸").success());
+}
+
+/// POSIX 上 `Detached` 的子进程自成进程组（pgid ＝ 它自己的 pid），`JobKillOnClose` 跟着 monitor 的进程组。
+/// 读 `/proc/<pid>/stat` 第 5 格；子进程等在 stdin 上，读完关 stdin 让它退。
+#[cfg(target_os = "linux")]
+#[test]
+fn detached_children_lead_their_own_process_group() {
+    let pgid_of = |lifetime: Lifetime| {
+        let mut child = spawn_managed_with(
+            "sh",
+            ConsolePolicy::Hidden,
+            lifetime,
+            StderrSink::Null,
+            |c| {
+                c.args(["-c", "read _"]).stdin(std::process::Stdio::piped());
+            },
+        )
+        .expect("起得来");
+        let pid = child.id();
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("读 stat");
+        drop(child.stdin.take());
+        assert!(child.wait().is_ok());
+        // `pid (comm) state ppid pgrp …`：comm 可带空格，从最后一个 `)` 之后数。
+        let after = &stat[stat.rfind(')').expect("comm 收尾") + 1..];
+        let pgrp: u32 = after
+            .split_whitespace()
+            .nth(2)
+            .expect("pgrp 那一格")
+            .parse()
+            .expect("pgrp 是数");
+        (pid, pgrp)
+    };
+    let (pid, pgrp) = pgid_of(Lifetime::Detached);
+    assert_eq!(pgrp, pid, "Detached 没有自成进程组");
+    let (pid, pgrp) = pgid_of(Lifetime::JobKillOnClose);
+    assert_ne!(pgrp, pid, "JobKillOnClose 不该另起进程组");
+}

@@ -8,9 +8,9 @@
 import { Dock } from "./kit/dock";
 import { LS_KEYS, parseStored, safeGet, safeSet } from "./local-storage";
 import { copyText } from "./copy-table";
-import type { TasksPanel } from "./tasks-panel";
-import type { AgentsPanel } from "./agents-panel";
-import type { TerminalPage } from "./terminal-page";
+import type { TasksPanel } from "./features/sessions/record/tasks-panel";
+import type { AgentsPanel } from "./features/sessions/agents-panel";
+import type { TerminalPage } from "./features/sessions/terminals/terminal-page";
 
 export type DrawerPage = "tasks" | "agents" | "terminal";
 
@@ -70,7 +70,6 @@ export class MainDrawer {
         this.saved.height = h;
         this.save();
       },
-      escInside: () => terminal.escFromInput(),
     });
     tasks.onChip = () => this.toggle("tasks");
     agents.onChip = () => this.toggle("agents");

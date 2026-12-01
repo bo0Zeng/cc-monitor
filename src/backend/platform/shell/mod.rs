@@ -240,7 +240,7 @@ pub enum Reach {
 }
 
 /// `PATH` 上敲 `ccm` 会起来的那个文件（找法只住 [`find_session_command`]）与落点那一份比：解过链接是同一个文件 ⇒ 是它。
-/// 帧 `ccm-probe` 的 `onPath`（`control::ccm::on_path`）与待办「终端里的 ccm 是旧的一份」（足迹）都只经这里判。
+/// 帧 `ccm-probe` 的 `onPath`（`control::sessions::launch::ccm::on_path`）与待办「终端里的 ccm 是旧的一份」（足迹）都只经这里判。
 pub fn reach(
     path_env: Option<&str>,
     landing: &std::path::Path,
@@ -476,14 +476,14 @@ pub(crate) fn enter_dir_line_in(shell: dialect::Shell, dir: &str) -> String {
     }
 }
 
-/// 这台后端**说不说 PowerShell** —— 别名方言那一道闸（`assets/aliases::dialect_here`）只问它。
+/// 这台后端**说不说 PowerShell** —— 别名方言那一道闸（`control/sessions/launch/aliases::dialect_here`）只问它。
 /// 「本机」与「远端」对后端没有区别（本机＝不走 ssh 的远端）：PowerShell ⇔ 这台是 Windows。
 pub fn speaks_powershell() -> bool {
     cfg!(windows)
 }
 
 /// 这台机器上「开一个终端窗口跑一串命令」那一串是哪种语言：Windows 是 PowerShell，别处是 POSIX shell
-/// （本机起会话的渲染按它挑写法，`control/launch_render/mod.rs` 的 `Host`）。
+/// （本机起会话的渲染按它挑写法，`control/sessions/launch/launch_render/mod.rs` 的 `Host`）。
 pub const LOCAL_TERMINAL_IS_POWERSHELL: bool = cfg!(windows);
 
 /// 空终端（托管终端里不起 agent 那一形）里跑的那一串 argv：这台用户的登录 shell。POSIX 是「在此打开终端」那一句的登录 shell 半段

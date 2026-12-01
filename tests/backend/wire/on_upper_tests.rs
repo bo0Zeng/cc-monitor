@@ -57,6 +57,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 host_env: [(s("CCM_RELAY_PORT"), s("47001"))].into_iter().collect(),
                 shapes: [(s("ping"), s("0000abcd"))].into_iter().collect(),
                 frames: [(s("line"), s("0000abcd"))].into_iter().collect(),
+                features: vec![],
             }),
             WireFrame::Hello(crate::wire::Hello {
                 build_id: s("b1"),
@@ -67,6 +68,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 host_env: Default::default(),
                 shapes: Default::default(),
                 frames: Default::default(),
+                features: vec![],
             }),
         ],
         [
@@ -83,6 +85,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 cwd: Some(s("/w")),
                 byte_offset: 120,
                 rid: Some(s("r1")),
+                cells: Vec::new(),
             }),
             WireFrame::Line(cmd_wire::frame::Line {
                 session_id: s("s1"),
@@ -92,6 +95,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 cwd: None,
                 byte_offset: 120,
                 rid: None,
+                cells: Vec::new(),
             }),
         ],
         [
@@ -117,8 +121,8 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                     &crate::history::session_hidden::Facts {
                         bg: true,
                         rules: crate::history::session_hidden::Rules {
-                            child_tab: cmd_wire::session::Tab::Hide,
-                            bg_tab: cmd_wire::session::Tab::Hide,
+                            child_tab: cmd_wire::sessions::session::Tab::Hide,
+                            bg_tab: cmd_wire::sessions::session::Tab::Hide,
                         },
                         ..Default::default()
                     },
@@ -166,7 +170,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                         text: cmd_wire::cells::Words(s("l")),
                         clock: Some(cmd_wire::frame::Clock { text: cmd_wire::cells::Words(s("l {dur}")), from: 1 }),
                         peek: Some(cmd_wire::cells::Words(s("p"))),
-                        asks: false,
+                        needs: None,
                     })),
                 name_face: crate::history::search_rules::name_face(
                     &crate::history::search_rules::LabelFacts {
@@ -198,6 +202,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 said: Some(s("m")),
                 detail: Some(s("码：bad_args")),
                 data: Some(serde_json::json!({"k": 1})),
+                body: None,
             }),
             WireFrame::Reply(crate::wire::Reply {
                 id: s("q1"),
@@ -206,6 +211,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 said: None,
                 detail: None,
                 data: None,
+                body: None,
             }),
         ],
         both(WireFrame::Cancelled(crate::wire::Cancelled { id: s("q1") })),
@@ -243,6 +249,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 bytes_done: Some(512),
                 bytes_total: Some(2048),
                 left_text: None,
+                dress: None,
             }),
             WireFrame::FilesBatch(crate::wire::FilesBatch {
                 ticket: s("b1"),
@@ -252,6 +259,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 bytes_done: None,
                 bytes_total: None,
                 left_text: None,
+                dress: None,
             }),
         ],
         [
@@ -267,8 +275,8 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                     blocks: vec![
                         LiveBlock {
                             kind: BlockKind::Text,
-                            md: Some(vec![cmd_wire::md::MdBlock::P {
-                                k: vec![cmd_wire::md::Inl::S(s("hi"))],
+                            md: Some(vec![cmd_wire::sessions::record::md::MdBlock::P {
+                                k: vec![cmd_wire::sessions::record::md::Inl::S(s("hi"))],
                             }]),
                             tool: None,
                         },
@@ -362,6 +370,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                     ..Default::default()
                 },
                 summary: Some(w("核心·agent 1")),
+                sent_at: None,
             }),
             WireFrame::SessionRuns(crate::wire::SessionRuns {
                 sid: s("s1"),
@@ -372,6 +381,7 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 ended: vec![],
                 groups: cmd_wire::frame::RunGroups::default(),
                 summary: None,
+                sent_at: None,
             }),
         ],
         [
@@ -397,13 +407,13 @@ fn golden_pairs() -> Vec<[WireFrame; 2]> {
                 ticket: s("t1"),
                 seq: 2,
                 view: serde_json::from_value(serde_json::json!({"screen": "00000000000000a1", "cols": 80, "rows": 1, "cursor": {"x": 0, "y": 0, "visible": true}, "lines": [{"text": "ok", "spans": [{"from": 0, "to": 2, "fg": "green"}]}], "scrollback_lines": 0, "capped": false, "captured_at": 1, "captured_at_text": "00:00:01"})).unwrap(),
-                input: cmd_wire::session::TermInput::Shared,
+                input: cmd_wire::sessions::session::TermInput::Shared,
             }),
             WireFrame::TerminalScreen(crate::wire::TerminalScreen {
                 ticket: s("t1"),
                 seq: 1,
                 view: serde_json::from_value(serde_json::json!({"screen": "0000000000000000", "cols": 1, "rows": 0, "cursor": {"x": 0, "y": 0, "visible": false}, "lines": [], "scrollback_lines": 0, "capped": false, "captured_at": 0, "captured_at_text": "00:00:00"})).unwrap(),
-                input: cmd_wire::session::TermInput::Shared,
+                input: cmd_wire::sessions::session::TermInput::Shared,
             }),
         ],
         [
@@ -640,7 +650,26 @@ fn loc1b_session_added_carries_the_pid() {
 // 手机只调这两条（其余都走常驻流上的帧命令）：起 / 找常驻后端 · 接常驻后端的小中继（那台是哪一版在 attach 之后的 hello 里）。
 
 /// 第二个前端调的一次性子命令（都不带位置参数；`--resident-ensure` 认一个 `--replace`）。叫法一改它那一侧就叫不通了。
-const SECOND_FRONTEND_SUBCOMMANDS: &[&str] = &["--resident-ensure", "--resident-attach"];
+const SECOND_FRONTEND_SUBCOMMANDS: &[&str] = &["--resident-ensure"];
+
+/// 第二个前端接常驻后端的小中继：`<落点> -- --resident-attach` 落到 machines 那一功能的托管进程那一形（不是一次性子命令了）。
+#[test]
+fn the_relay_the_second_frontend_calls_stays_put() {
+    let a = vec![
+        "--".to_string(),
+        relay_route_core::RESIDENT_ATTACH.to_string(),
+    ];
+    assert!(
+        matches!(
+            crate::wire::spec::form_of(crate::stream::inbound::registry::FEATURES, &a),
+            crate::wire::spec::Form::Hosted {
+                feature: "machines",
+                ..
+            }
+        ),
+        "`-- --resident-attach` 不落到 machines 的托管进程那一形了"
+    );
+}
 
 /// 每一条都还在子命令表里、还进一次性模式。
 #[test]
@@ -754,11 +783,12 @@ fn session_frames_carry_the_state_written_and_toned() {
 #[test]
 fn a_waiting_face_says_asks_only_when_the_ask_can_be_answered_here() {
     let s = |k: &str| copy_core::copy_text(k, &[]);
+    // 答得了 ⇒ 配好的那一份带 `ask`；答不了 ⇒ 同一份只有需手动那一句。
     let line = |asks: bool| StateLine {
         text: cmd_wire::cells::Words(s("beSession.needs.approve")),
         clock: None,
         peek: None,
-        asks,
+        needs: Some(crate::wire::test_support::waiting_needs(asks)),
     };
     let waiting = || {
         SessionFace::of(Life::Live {
@@ -804,6 +834,144 @@ fn a_waiting_face_says_asks_only_when_the_ask_can_be_answered_here() {
     })
     .saying(Some(line(true)));
     assert_eq!(working.dot, SessionDot::Running, "不在等人不换点");
+}
+
+/// ★ 在等的那一份跟脸走（`needs`）：只经状态一句那一口填 —— 在等人那一句 ⇒ 脸带配上的那一份（答得了 · 答不了都带）；
+/// 别的态那一句不带（`line_of` 不给，硬塞进来的 `saying` 也不留：脸带它 ⇒ 点在等人）；
+/// 不经状态一句的脸（清单行 · 终端板走的 `asking` · 那台看不见那一张）不带。线上缺 ⇒ 不出这一格。
+#[test]
+fn the_face_carries_the_needs_it_waits_on_only_through_the_state_line() {
+    use crate::agents::SessionActivity as A;
+    use cmd_wire::sessions::asks::needs::{Needs, NeedsBase, NeedsKind};
+    let w = |t: &str| cmd_wire::cells::Words(t.to_string());
+    // `waited` ＝ 读到那一刻已等多久（每读一次都不同）；脸上那一份是定格的：不带它，先答序照「不知道等了多久」那一档。
+    let at = |answered: bool, waited: Option<u64>| {
+        let mut n = Needs::new(
+            NeedsBase {
+                kind: NeedsKind::Approve,
+                tool: Some("Bash".into()),
+                call: Some("c".into()),
+                what: Some("ls".into()),
+                text: w("t"),
+                head: w("h"),
+                head_code: None,
+                rank: crate::observe::recognize::facts::needs_rank(NeedsKind::Approve, waited),
+                waited_ms: waited,
+                since_ms: Some(7),
+            },
+            w("m"),
+        );
+        if answered {
+            n.answer_with(crate::agents::asks::specimen(), w("h"), None);
+        }
+        n
+    };
+    let one = |answered: bool| at(answered, None);
+    let face = |a: A| {
+        SessionFace::of(Life::Live {
+            activity: Some(a),
+            host: None,
+        })
+    };
+    let facts = crate::observe::recognize::facts::SessionFacts::default();
+    let said =
+        |a: A, n: &Needs| crate::observe::recognize::facts::line_of(Some(a), &facts, Some(n));
+
+    for answered in [true, false] {
+        let n = one(answered);
+        let line = said(A::NeedsYou, &at(answered, Some(5))).expect("在等人有那一句");
+        assert_eq!(
+            line.needs.as_ref(),
+            Some(&n),
+            "在等人那一句带配上的那一份（定格：不带已等多久）"
+        );
+        assert_eq!(
+            Some(line.clone()),
+            said(A::NeedsYou, &at(answered, Some(9))),
+            "钟走了那一句不变（推出去的帧不因钟走而变）"
+        );
+        let f = face(A::NeedsYou).saying(Some(line));
+        assert!(f.dot.waits_for_human());
+        assert_eq!(
+            f.needs.as_ref(),
+            Some(&n),
+            "脸带配上的那一份（answered={answered}）"
+        );
+        assert_eq!(
+            serde_json::to_value(&f).unwrap()["needs"],
+            serde_json::to_value(&n).unwrap(),
+            "线上那一格同会话事实那一形"
+        );
+    }
+
+    let n = one(true);
+    for a in [A::Working, A::Idle, A::BackgroundWork] {
+        let line = said(a, &n).expect("活着有那一句");
+        assert_eq!(line.needs, None, "{a:?} 那一句不带");
+        let mut forced = line.clone();
+        forced.needs = Some(n.clone());
+        let f = face(a).saying(Some(forced));
+        assert_eq!(f.needs, None, "{a:?}：点不在等人 ⇒ 脸不带");
+        assert!(
+            serde_json::to_value(&f).unwrap().get("needs").is_none(),
+            "缺 ⇒ 不出这一格"
+        );
+    }
+
+    // 不经状态一句的那几张脸。
+    assert_eq!(
+        face(A::NeedsYou).asking(true).needs,
+        None,
+        "清单行 · 终端板"
+    );
+    assert_eq!(
+        face_core::book::unseen(w("off")).needs,
+        None,
+        "那台看不见那一张"
+    );
+}
+
+/// ★ 收场那一格跟脸走（`askEnd`）：只经 `ended` 那一口填，线上同会话事实 `askEnd` 那一形（带收的是哪一条 `id`）；
+/// 给 `None`（还没收过场 · 又挂上了请求）· 不经活会话造的脸（清单行 · 那台看不见那一张）⇒ 不出这一格。
+#[test]
+fn the_face_carries_how_the_last_ask_ended_only_through_ended() {
+    use cmd_wire::sessions::asks::needs::AskEnd;
+    let end = AskEnd {
+        id: "ask-7".into(),
+        said: cmd_wire::cells::Words("已有人答过".into()),
+        stays: false,
+    };
+    let face = || {
+        SessionFace::of(Life::Live {
+            activity: Some(crate::agents::SessionActivity::Idle),
+            host: None,
+        })
+    };
+    let f = face().ended(Some(end.clone()));
+    assert_eq!(f.ask_end.as_ref(), Some(&end), "脸带那一格");
+    let v = serde_json::to_value(&f).unwrap();
+    assert_eq!(
+        v["askEnd"],
+        serde_json::to_value(&end).unwrap(),
+        "线上那一格叫 askEnd、同会话事实那一形"
+    );
+    let back: SessionFace = serde_json::from_value(v).unwrap();
+    assert_eq!(back.ask_end, Some(end), "收下那一端读得回");
+
+    for (what, f) in [
+        ("给 None", face().ended(None)),
+        ("清单行", face()),
+        (
+            "那台看不见那一张",
+            face_core::book::unseen(cmd_wire::cells::Words("off".into())),
+        ),
+    ] {
+        assert_eq!(f.ask_end, None, "{what}");
+        assert!(
+            serde_json::to_value(&f).unwrap().get("askEnd").is_none(),
+            "{what}：缺 ⇒ 不出这一格"
+        );
+    }
 }
 /// ★ 不经状态一句造脸的那几处判「挂着的那一条答不答得了」只读 `Asked::manual` 那一判：有选项 ⇒ 是；挡着终端的 · 没挂 ⇒ 否。
 #[test]

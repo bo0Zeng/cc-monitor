@@ -1,6 +1,6 @@
 // 启动管线读数的两处出声（`startup-perf.ts`）：首批行到前端那一句 · 整条 timeline 经后端落盘（`fe_perf`）。
 // 冷起首个标签页的正文今天走「按行号补读」那一趟（壳冷起不整份重放、流里没有那一段批），这一句与 timeline 要在那一趟上打得出来；
-// 接线（`TabStreamView.catchUpTo` 冷起那一形调到这几处）在 `tabs.vitest.ts`「〔stream-watch〕」那一组。
+// 接线（`TabStreamView.catchUpTo` 冷起那一形调到这几处）在 `tabs-stream-watch.vitest.ts`「〔stream-watch〕」那一组。
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -32,7 +32,7 @@ describe("启动管线读数：冷起补读那一趟", () => {
   });
 
   it("取回的行喂进 tab ⇒ 首批那一句只打一次；落地 ⇒ timeline 落一次盘，建卡数照读、drained 是喂进去的行数", async () => {
-    const perf = await import("../../../src/frontend/ui/startup-perf");
+    const perf = await import("../../../src/frontend/ui/features/sessions/startup-perf");
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     perf.noteHistoryArrived();
     window.__ccmPerf.recordsRendered = 7;
@@ -51,7 +51,7 @@ describe("启动管线读数：冷起补读那一趟", () => {
   });
 
   it("重放批先到（会话流里的 `batch` 边界）⇒ 补读那一趟不再打第二句", async () => {
-    const perf = await import("../../../src/frontend/ui/startup-perf");
+    const perf = await import("../../../src/frontend/ui/features/sessions/startup-perf");
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     perf.noteFirstBatch();
     perf.noteHistoryArrived();
@@ -102,7 +102,7 @@ describe("启动管线读数：drained 照启动那一批", () => {
   const drainedLine = (t: string): string => t.split("\n").find((l) => l.includes("batch payloads drained")) ?? "";
 
   it("冷起补读在 T+1100 喂完；53 小时后实时突发收尾 ⇒ 每一份 timeline 的 drained 都读 T+1100", async () => {
-    const perf = await import("../../../src/frontend/ui/startup-perf");
+    const perf = await import("../../../src/frontend/ui/features/sessions/startup-perf");
     const stream = await bind();
     clock = 1000;
     perf.noteHistoryArrived();

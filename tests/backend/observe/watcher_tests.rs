@@ -106,6 +106,57 @@ fn file_events_wake_the_reader_once_until_it_takes_the_pending_paths() {
     assert_eq!(pending.take(), vec![PathBuf::from("/r/a.jsonl")]);
 }
 
+/// 耳朵溢出（notify 交一条带 Rescan 标、paths 为空的事件）或 notify 报错：这一阵漏了哪些说不清 ⇒ 各投一份整机的 `Resync`
+/// （走「重新对齐」那一臂：耳朵重挂 · 对表 · 补读），不靠人去点。
+#[test]
+fn an_overflowed_or_failed_ear_asks_for_a_whole_resync() {
+    use notify::EventHandler as _;
+    let (tx, rx) = std::sync::mpsc::channel::<WatchEvent>();
+    let pending = std::sync::Arc::new(FsPending::default());
+    let mut sink = FsSink {
+        pending: pending.clone(),
+        tx,
+    };
+    let resyncs = |rx: &std::sync::mpsc::Receiver<WatchEvent>| {
+        rx.try_iter()
+            .filter(|e| matches!(e, WatchEvent::Resync { only: None, .. }))
+            .count()
+    };
+    sink.handle_event(Ok(
+        notify::Event::new(notify::EventKind::Other).set_flag(notify::event::Flag::Rescan)
+    ));
+    assert_eq!(resyncs(&rx), 1, "溢出那一下没投整机对齐");
+    pending.realign_begun();
+    sink.handle_event(Err(notify::Error::generic("队列读坏了")));
+    assert_eq!(resyncs(&rx), 1, "notify 报错没投整机对齐");
+}
+
+/// 一份整机对齐还没被 reader 接手之前再溢出 · 再报错不另投（对齐本身读盘引来的事件可能再溢出，不排成一串）；接手之后再来的另投一份。
+#[test]
+fn overflows_before_the_reader_takes_the_resync_ask_only_once() {
+    use notify::EventHandler as _;
+    let (tx, rx) = std::sync::mpsc::channel::<WatchEvent>();
+    let pending = std::sync::Arc::new(FsPending::default());
+    let mut sink = FsSink {
+        pending: pending.clone(),
+        tx,
+    };
+    let rescan =
+        || Ok(notify::Event::new(notify::EventKind::Other).set_flag(notify::event::Flag::Rescan));
+    let resyncs = |rx: &std::sync::mpsc::Receiver<WatchEvent>| {
+        rx.try_iter()
+            .filter(|e| matches!(e, WatchEvent::Resync { only: None, .. }))
+            .count()
+    };
+    sink.handle_event(rescan());
+    sink.handle_event(rescan());
+    sink.handle_event(Err(notify::Error::generic("队列读坏了")));
+    assert_eq!(resyncs(&rx), 1, "reader 接手之前又投了整机对齐");
+    pending.realign_begun();
+    sink.handle_event(rescan());
+    assert_eq!(resyncs(&rx), 1, "reader 接手之后再溢出，没另投");
+}
+
 impl FrameSink {
     /// 同夹具那一份发帧口（`FrameSink::new`），那条连接还要了这几个会话的主线外清单（`stream-watch.branch`）。
     pub(in crate::observe::watcher) fn wanting_branches(tx: FrameTx, sids: &[&str]) -> Self {
@@ -140,6 +191,7 @@ fn frames_that_move_a_row_ring_the_list_node_once_per_session() {
             cwd: None,
             byte_offset: 0,
             rid: None,
+            cells: Vec::new(),
         })
     };
     sink.send(line(1));
@@ -315,6 +367,7 @@ fn the_groups_half_moving_pushes_changed_groups_once() {
         GroupRec {
             name: "开发".into(),
             made: 1,
+            ..Default::default()
         },
     );
     state.reload_annotations((one(&["g1"], true), book.clone()), &mut sink);
@@ -333,13 +386,11 @@ fn cancelling_the_first_pushes_a_list_one_shorter_with_the_second_now_first() {
     std::fs::create_dir_all(&home).unwrap();
     let own = crate::platform::fs::Own::issue_at(&home);
     let put = |id: &str| {
-        let req = cmd_wire::queue::SessionQueuePutReq {
+        let req = cmd_wire::sessions::record::queue::SessionQueuePutReq {
             machine: cmd_wire::Machine::local(),
             sid: "s1".parse().unwrap(),
             id: id.to_string(),
             end: "monitor".to_string(),
-            n: None,
-            at_ms: 1,
             text: format!("text of {id}"),
             attachments: Vec::new(),
             rewind: None,
@@ -613,7 +664,7 @@ fn arm_pid_watcher_is_a_noop_without_sender() {
 ///
 /// 另一半也一起修：注释若被重排/改写，原实现会红在一个**与语义无关**的位置上
 /// （把注入挪到注释之后、真扫描之前，语义完全正确却会红）。
-/// 现在锚在 `WalkDir::new(&sessions)`（生产段唯一一处，扫描真正开始的地方）。
+/// 那时锚在 `WalkDir::new(&sessions)`（今天是 `fs::walk(sessions)`，生产段唯一一处，扫描真正开始的地方）。
 /// 扫描抽成 `initial_session_scan` 之后，锚点换成 `watch_loop` 里它的调用点；10-07 起再经 `arm_then_scan`（见函数体）。
 #[test]
 fn events_channel_is_created_before_the_initial_scan() {
@@ -1271,7 +1322,7 @@ fn the_rewatch_path_still_exists_with_its_rescan() {
     let body_start = prod.find("fn rewatch_sessions(").expect("上面已确认存在");
     let body = &prod[body_start..(body_start + 2000).min(prod.len())];
     assert!(
-        body.contains("WalkDir::new(sessions)"),
+        body.contains("fs::walk(sessions)"),
         "重挂之后没有重扫 —— 「重建 → 挂上」之间那段窗口期里写进去的 pidfile 会永远丢。"
     );
     // 父目录的耳朵在（听不见子目录出现/消失，重挂就永远不会被触发）。
@@ -2969,10 +3020,10 @@ fn a_new_process_taking_a_live_sid_counts_as_its_arrival() {
     let mut state = ReaderState::new(dir.join("projects"));
     let old = pidfile_of(&sessions, kids[0].id(), "again-sid");
     process_session_added(&old, &mut state, &mut sink);
-    let since = crate::common::arrival_seq::mark();
+    let since = crate::observe::arrivals::mark();
     let (tell, mut heard) = tokio::sync::oneshot::channel::<String>();
     sink.arrivals.expect(
-        cmd_wire::session::ArriveBy::Sid {
+        cmd_wire::sessions::session::ArriveBy::Sid {
             sid: "again-sid".parse().unwrap(),
         },
         since,
@@ -4465,12 +4516,29 @@ fn the_announcement_carries_the_hidden_cell_and_a_change_is_pushed() {
         format!(r#"{{"pid":{pid},"sessionId":"sid-h","cwd":"/x","kind":"interactive","procStart":"{ticks}"}}"#),
     )
     .unwrap();
+    // 组那一半先记下一次（注解读进来那一下），之后隐藏组多一位才推得出 `changed {groups}`。
+    state.regroup(&mut sink);
     process_session_added(&path, &mut state, &mut sink);
     let Ok(Frame::SessionAdded(crate::wire::SessionAdded { hidden, .. })) = rx.try_recv() else {
         panic!("该先宣告")
     };
-    assert_eq!(hidden.map(|h| h.by), Some(cmd_wire::session::HiddenBy::Own));
-    while rx.try_recv().is_ok() {}
+    assert_eq!(
+        hidden.map(|h| h.by),
+        Some(cmd_wire::sessions::session::HiddenBy::Own)
+    );
+    let mut groups = 0;
+    while let Ok(f) = rx.try_recv() {
+        groups += usize::from(matches!(f, Frame::Changed(crate::wire::Changed::Groups {})));
+    }
+    assert_eq!(
+        groups, 1,
+        "隐藏的会话起来 ⇒ 隐藏组多一位，推一帧 changed {{groups}}"
+    );
+    // ★ 推出去那一刻，groups-here 读的那一份里已经有它（同一份集合、不靠活会话表何时发布）。
+    assert!(
+        crate::history::groups::hidden_members(&state.homes).contains("sid-h"),
+        "推了 changed {{groups}}，groups-here 读到的隐藏组员里却还没有它"
+    );
     // 同一张表再读一遍 ⇒ 没变，不推。
     state.reload_annotations((pin(true), Default::default()), &mut sink);
     let mut pushed = Vec::new();
@@ -4489,16 +4557,142 @@ fn the_announcement_carries_the_hidden_cell_and_a_change_is_pushed() {
     }
     assert_eq!(
         pushed,
-        vec![crate::wire::Changed::SessionHidden {
-            key: "sid-h".to_string(),
-            body: Some(cmd_wire::frame::HiddenNow { hidden: None }),
-        }]
+        vec![
+            crate::wire::Changed::SessionHidden {
+                key: "sid-h".to_string(),
+                body: Some(cmd_wire::frame::HiddenNow { hidden: None }),
+            },
+            // 出了隐藏组 ⇒ 组那一半也变了。
+            crate::wire::Changed::Groups {},
+        ]
+    );
+    assert!(
+        !crate::history::groups::hidden_members(&state.homes).contains("sid-h"),
+        "出了隐藏组，groups-here 读的那一份里还留着它"
     );
     assert!(state
         .added
         .get("sid-h")
         .is_some_and(|a| a.wire.hidden.is_none()));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 一次性会话（`claude -p` · SDK：进程状态文件写 SDK 入口）不是会话列表里的一条：不出 `session_added`、不进账、不进活会话 sid，
+/// 退了也就没有离开「活」那一帧可发（审图那种一晚上几百个的不堆成一片已关闭）；那份 pidfile 照样标脏、进活会话表。
+/// 同一套夹具只把入口换成 `cli` ⇒ 照常宣告（判的是入口，不是夹具别的哪一格）。
+#[test]
+fn a_one_off_session_is_not_announced_but_still_reaches_the_live_table() {
+    let dir = std::env::temp_dir().join(format!("ccm-once-skip-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pid = std::process::id();
+    let ticks = proc_starttime(pid).expect("own starttime");
+    let path = dir.join(format!("{pid}.json"));
+    let run = |entrypoint: &str| {
+        let (tx, mut rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+        let mut sink = FrameSink::new(tx);
+        let mut state = ReaderState::new(dir.join("projects"));
+        std::fs::write(
+            &path,
+            format!(r#"{{"pid":{pid},"sessionId":"sid-p","cwd":"/x","kind":"interactive","entrypoint":"{entrypoint}","procStart":"{ticks}"}}"#),
+        )
+        .unwrap();
+        process_session_added(&path, &mut state, &mut sink);
+        let mut added = Vec::new();
+        while let Ok(f) = rx.try_recv() {
+            if let Frame::SessionAdded(a) = f {
+                added.push(a.sid);
+            }
+        }
+        (added, state)
+    };
+    let (added, state) = run("sdk-cli");
+    assert!(added.is_empty(), "一次性会话不该宣告：{added:?}");
+    assert!(state.sessions.is_empty(), "一次性会话不该进账");
+    assert!(
+        !state.active_sids.contains("sid-p"),
+        "一次性会话不该进活会话 sid"
+    );
+    assert!(state.table_dirty, "pidfile 读过就该标脏、进活会话表");
+    let (added, state) = run("cli");
+    assert_eq!(added, vec!["sid-p".to_string()], "交互入口照常宣告");
+    assert!(state.active_sids.contains("sid-p"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ★ 先 `claude -p` 跑、后来 `claude --resume` 交互续上：记录开头一行仍说一次性（SDK 入口），pidfile 说交互入口
+/// ⇒ pidfile 那一路只信此刻这个进程（`ProcFact.once`），照常宣告；记录头只给没有进程事实的开着写那一路问。
+#[test]
+fn a_session_resumed_interactively_after_a_one_off_run_is_announced() {
+    let dir = test_home::scratch("once-then-resume");
+    let sid = "00000000-0000-4000-8000-0000000000e1";
+    let proj = dir.join("projects/-x");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(
+        proj.join(format!("{sid}.jsonl")),
+        format!(
+            "{{\"type\":\"user\",\"sessionId\":\"{sid}\",\"entrypoint\":\"sdk-cli\",\"uuid\":\"u1\",\"message\":{{\"role\":\"user\",\"content\":\"hi\"}}}}\n"
+        ),
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let ticks = proc_starttime(pid).expect("own starttime");
+    let path = dir.join(format!("{pid}.json"));
+    std::fs::write(
+        &path,
+        format!(r#"{{"pid":{pid},"sessionId":"{sid}","cwd":"/x","kind":"interactive","entrypoint":"cli","procStart":"{ticks}"}}"#),
+    )
+    .unwrap();
+    let (tx, mut rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink = FrameSink::new(tx);
+    let mut state = ReaderState::new(dir.join("projects"));
+    process_session_added(&path, &mut state, &mut sink);
+    let mut added = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        if let Frame::SessionAdded(a) = f {
+            added.push(a.sid);
+        }
+    }
+    assert_eq!(added, vec![sid.to_string()], "交互续上的会话该宣告");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn added_here(sid: &str) -> crate::wire::Frame {
+    use crate::wire::SessionFaceExt as _;
+    let face = crate::wire::SessionFace::of(crate::wire::Life::Live {
+        activity: None,
+        host: None,
+    });
+    cmd_wire::frame::decode(
+        &serde_json::json!({
+            "kind": "session_added", "sid": sid, "agent_kind": "claude",
+            "face": face, "label": sid, "title": sid, "pid": 1,
+        })
+        .to_string(),
+    )
+    .expect("一帧")
+}
+
+/// ★ 在管的会话数（`sessions_here`）照事件推：宣告一条 ⇒ 推 1；数不变的帧（同一条再宣告一回）不推；那条会话离开 ⇒ 推 0。
+#[test]
+fn sessions_here_is_pushed_on_change_only() {
+    let mut f = crate::observe::watcher::Faces::default();
+    let mut rx = f.here();
+    assert_eq!(*rx.borrow_and_update(), 0);
+    f.take(&added_here("here-a"));
+    assert!(rx.has_changed().unwrap(), "宣告了一条，没推");
+    assert_eq!(*rx.borrow_and_update(), 1);
+    f.take(&added_here("here-a"));
+    assert!(!rx.has_changed().unwrap(), "数没变也推了");
+    use crate::wire::FrameMake as _;
+    f.take(&crate::wire::Frame::session_left(
+        "here-a".into(),
+        crate::wire::Life::Ended,
+        None,
+        None,
+    ));
+    assert!(rx.has_changed().unwrap(), "离开了一条，没推");
+    assert_eq!(*rx.borrow_and_update(), 0);
 }
 
 /// 出方向通道按**字节**封顶：写出那一头不读、喂一千条 100 KB 的行（约 100 MB），
@@ -4518,6 +4712,7 @@ fn the_outbound_channel_holds_at_most_its_byte_cap() {
             cwd: Some(fat.clone()),
             byte_offset: seq,
             rid: None,
+            cells: Vec::new(),
         }));
     }
     let mut held = 0usize;
@@ -4777,6 +4972,76 @@ fn an_ask_coming_and_going_flips_the_announced_dot() {
         Some(crate::wire::SessionDot::Running),
         "撤掉 ⇒ 回到在跑"
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 这一份判据交给需手动的铃的收场读法读的那一本（登记表在控制面，观测层够不到；这个测试二进制里没有别人交读法）。
+static ENDED_HERE: std::sync::Mutex<
+    std::collections::BTreeMap<String, cmd_wire::sessions::asks::needs::AskEnd>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// ★ 收场那一格跟脸走：请求收了场、铃响那一下推出去的脸带 `askEnd`（读的是登记表经铃交来的 `ended_of`）；
+/// 这条会话又挂上请求那一下推出去的脸不带。
+#[cfg(target_os = "linux")]
+#[test]
+fn the_face_pushed_after_an_ask_ends_carries_how_it_ended() {
+    use cmd_wire::sessions::asks::needs::AskEnd;
+    crate::history::needs_changed::answer_asked(
+        Vec::new,
+        |_| Vec::new(),
+        |sid| ENDED_HERE.lock().unwrap().get(sid).cloned(),
+    );
+    let sid = "hb-ask-end";
+    let second = std::time::Duration::from_secs(1);
+    let (dir, pidfile, mut state) = frozen_fixture("ask-end", sid, "busy", second);
+    let (tx, mut rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink = FrameSink::new(tx);
+    process_session_added(&pidfile, &mut state, &mut sink);
+    while rx.try_recv().is_ok() {}
+    let ended = |rx: &mut FrameRx| {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|f| face_of(&f).map(|f| f.ask_end.clone()))
+            .last()
+    };
+    let hung = || [sid.to_string()].into_iter().collect();
+    needs_rang(
+        hung(),
+        Some(sid.into()),
+        &mut state,
+        &mut sink,
+        &|_: &str| Vec::new(),
+    );
+    assert_eq!(ended(&mut rx), Some(None), "挂着、还没收过场 ⇒ 不带");
+
+    let end = AskEnd {
+        id: "ask-1".into(),
+        said: cmd_wire::cells::Words("已有人答过".into()),
+        stays: false,
+    };
+    ENDED_HERE.lock().unwrap().insert(sid.into(), end.clone());
+    needs_rang(
+        Default::default(),
+        Some(sid.into()),
+        &mut state,
+        &mut sink,
+        &|_: &str| Vec::new(),
+    );
+    assert_eq!(
+        ended(&mut rx),
+        Some(Some(end)),
+        "收了场 ⇒ 推出去的脸带那一格"
+    );
+
+    // 又挂上：登记表摘掉那一格（`Book::hang`）。
+    ENDED_HERE.lock().unwrap().remove(sid);
+    needs_rang(
+        hung(),
+        Some(sid.into()),
+        &mut state,
+        &mut sink,
+        &|_: &str| Vec::new(),
+    );
+    assert_eq!(ended(&mut rx), Some(None), "又挂上请求 ⇒ 不带");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -5085,6 +5350,123 @@ fn the_pushed_face_carries_the_state_line_and_repushes_only_when_it_changes() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// ★ 接上来晚的那条连接（预读已交回、状态一句已推给之前那几条连接之后才接上：界面打开时优先读的那一条常这样）：
+/// 给它的那一份里那条会话的脸带状态一句（同推出去的那一张，[`ReaderState::live_face`]），不只是那一态的名字 ——
+/// 之后记录不长、状态一句不变就不再补推，缺的这一句就一直缺着。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_connection_that_joins_after_the_prime_gets_the_state_line_in_its_report() {
+    let dir = test_home::scratch("face-late");
+    let proj = dir.join("projects").join("-w-proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let sid = "0b1c2d3e-aaaa-4bbb-8ccc-0000000000f3";
+    let jsonl = proj.join(format!("{sid}.jsonl"));
+    let call = r#"{"type":"assistant","uuid":"a-1","parentUuid":"u-1","timestamp":"2026-10-05T12:00:01Z","message":{"model":"m-x","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"x"}}]}}"#;
+    std::fs::write(
+        &jsonl,
+        format!("{}\n{call}\n", r#"{"type":"user","uuid":"u-1","timestamp":"2026-10-05T12:00:00Z","cwd":"/w/proj","message":{"content":"q"}}"#),
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let ticks = proc_starttime(pid).expect("own starttime");
+    let (tx, _rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink = FrameSink::new(tx);
+    let mut state = ReaderState::new(dir.join("projects"));
+    let pidfile = dir.join(format!("{pid}.json"));
+    std::fs::write(
+        &pidfile,
+        format!(r#"{{"pid":{pid},"sessionId":"{sid}","cwd":"/w/proj","procStart":"{ticks}","status":"busy"}}"#),
+    )
+    .unwrap();
+    process_session_added(&pidfile, &mut state, &mut sink);
+    let (late, mut late_rx) = watching_sub(7, &[sid]);
+    sink.subs.push(late);
+    report_to(7, &mut state, &mut sink);
+    let mut faces = Vec::new();
+    while let Ok(f) = late_rx.try_recv() {
+        if let Frame::SessionAdded(a) = f {
+            faces.push(a.face);
+        }
+    }
+    let at = crate::common::time::parse_iso8601_ms("2026-10-05T12:00:01Z")
+        .and_then(|ms| u64::try_from(ms).ok())
+        .unwrap();
+    match faces.as_slice() {
+        [f] => {
+            assert_eq!(
+                f.line.0,
+                copy_core::copy_text("sessionFace.state.running", &[("tool", "Bash")]),
+                "晚接上的那一份只写了那一态：{f:?}"
+            );
+            assert_eq!(
+                f.clock.as_ref().map(|c| c.from),
+                Some(at),
+                "晚接上的那一份没带会走的那一截"
+            );
+            assert_eq!(
+                *f,
+                state.live_face(sid),
+                "那一份的脸与推出去的那一张不是同一处造的"
+            );
+        }
+        other => panic!("那一份里该恰好一帧这条会话的 session_added：{other:?}"),
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// ★ 记录刚长、watcher 还没读那几行时有连接接上（或拥塞之后就地重报）：那一份照扫描图已带上新的那一句，
+/// 之后 watcher 读到那几行、状态一句变了 ⇒ 照样推给所有连接一帧（造那一份不算推过）。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_report_in_between_does_not_swallow_the_next_push_of_the_state_line() {
+    let dir = test_home::scratch("face-between");
+    let proj = dir.join("projects").join("-w-proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let sid = "0b1c2d3e-aaaa-4bbb-8ccc-0000000000f4";
+    let jsonl = proj.join(format!("{sid}.jsonl"));
+    let call = r#"{"type":"assistant","uuid":"a-1","parentUuid":"u-1","timestamp":"2026-10-05T12:00:01Z","message":{"model":"m-x","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"x"}}]}}"#;
+    std::fs::write(
+        &jsonl,
+        format!("{}\n{call}\n", r#"{"type":"user","uuid":"u-1","timestamp":"2026-10-05T12:00:00Z","cwd":"/w/proj","message":{"content":"q"}}"#),
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let ticks = proc_starttime(pid).expect("own starttime");
+    let (tx, mut rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink = FrameSink::new(tx);
+    let mut state = ReaderState::new(dir.join("projects"));
+    let pidfile = dir.join(format!("{pid}.json"));
+    std::fs::write(
+        &pidfile,
+        format!(r#"{{"pid":{pid},"sessionId":"{sid}","cwd":"/w/proj","procStart":"{ticks}","status":"busy"}}"#),
+    )
+    .unwrap();
+    process_session_added(&pidfile, &mut state, &mut sink);
+    while rx.try_recv().is_ok() {}
+    let result = r#"{"type":"user","uuid":"u-2","parentUuid":"a-1","timestamp":"2026-10-05T12:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}"#;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&jsonl)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{result}\n").as_bytes()))
+        .unwrap();
+    let (late, _late_rx) = watching_sub(7, &[sid]);
+    sink.subs.push(late);
+    report_to(7, &mut state, &mut sink);
+    process_jsonl(&jsonl, &mut state, &mut sink);
+    let mut lines = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        if let Frame::SessionStatus(s) = f {
+            lines.push(s.face.line.0);
+        }
+    }
+    assert_eq!(
+        lines,
+        vec![copy_core::copy_text("backend.status.connected", &[])],
+        "状态一句变了，原有的那条连接没收到推的那一帧"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// pidfile 刚说在等的那一下，造脸用的活会话表还是之前那张（读不到在等什么 · 等了多久）：表重造发布那一下照新表重算、补推一帧，
 /// 脸上是等批准那一句、带会走的那一截。
 #[cfg(target_os = "linux")]
@@ -5175,13 +5557,13 @@ fn a_folded_connection_gets_the_seat_right_after_each_session_frame() {
 }
 
 /// 那个会话的一行记录（画成 `draw` 那一形）。
-fn drawn_line(sid: &str, seq: u64, draw: cmd_wire::record::Draw) -> Frame {
+fn drawn_line(sid: &str, seq: u64, draw: cmd_wire::sessions::record::Draw) -> Frame {
     Frame::Line(crate::wire::Line {
         session_id: sid.into(),
         path: format!("/w/{sid}.jsonl"),
         seq,
         record: Some(
-            cmd_wire::record::Record {
+            cmd_wire::sessions::record::Record {
                 agent: cmd_wire::AgentKind::new("claude"),
                 id: format!("r{seq}"),
                 at: None,
@@ -5189,9 +5571,9 @@ fn drawn_line(sid: &str, seq: u64, draw: cmd_wire::record::Draw) -> Frame {
                 at_ms: None,
                 draw,
                 human: false,
-                body: cmd_wire::record::Body::Title {
+                body: cmd_wire::sessions::record::Body::Title {
                     text: String::new(),
-                    by: cmd_wire::record::TitleBy::Agent,
+                    by: cmd_wire::sessions::record::TitleBy::Agent,
                 },
             }
             .into(),
@@ -5199,6 +5581,7 @@ fn drawn_line(sid: &str, seq: u64, draw: cmd_wire::record::Draw) -> Frame {
         cwd: None,
         byte_offset: seq,
         rid: None,
+        cells: Vec::new(),
     })
 }
 
@@ -5225,7 +5608,7 @@ fn watching_sub(id: u64, watch: &[&str]) -> (Sub, FrameRx) {
 /// 一批末了只给它一帧写好的字，没变不再给；超 99 写「99+」，封顶之后字不变不再给。没报过名单（全看）的那条连接一帧未读都没有。
 #[test]
 fn a_background_sessions_card_lines_are_counted_per_connection() {
-    use cmd_wire::record::Draw;
+    use cmd_wire::sessions::record::Draw;
     let (tx0, mut rx0) = frame_channel(CHANNEL_MAX_BYTES.as_len());
     let mut sink = FrameSink::new(tx0);
     let (sub, mut rx1) = watching_sub(1, &["a"]);
@@ -5268,7 +5651,7 @@ fn a_background_sessions_card_lines_are_counted_per_connection() {
 /// ★ 进名单清零（给一帧不带字的）、在看时来的行不算；出名单从 0 起数（「离开那一刻」就是从那一刻起数）。
 #[test]
 fn watching_a_session_clears_its_unread_and_leaving_counts_from_zero() {
-    use cmd_wire::record::Draw;
+    use cmd_wire::sessions::record::Draw;
     let (tx0, _rx0) = frame_channel(CHANNEL_MAX_BYTES.as_len());
     let mut sink = FrameSink::new(tx0);
     let (sub, mut rx) = watching_sub(1, &["a"]);
@@ -5306,7 +5689,7 @@ fn watching_a_session_clears_its_unread_and_leaving_counts_from_zero() {
 /// ★ 就地重报那一份（挤丢过帧之后）带上这条连接此刻的未读：丢过的那一帧未读补得回来。
 #[test]
 fn a_report_carries_the_connections_unread_now() {
-    use cmd_wire::record::Draw;
+    use cmd_wire::sessions::record::Draw;
     let (tx0, _rx0) = frame_channel(CHANNEL_MAX_BYTES.as_len());
     let mut sink = FrameSink::new(tx0);
     let (sub, mut rx) = watching_sub(1, &[]);
@@ -5325,7 +5708,7 @@ fn a_report_carries_the_connections_unread_now() {
 /// ★ 要成品的连接（桌面壳）：未读那一帧之后紧跟那一条此刻整条，整条里带写好的字。
 #[test]
 fn a_folded_connections_seat_carries_its_unread() {
-    use cmd_wire::record::Draw;
+    use cmd_wire::sessions::record::Draw;
     let (tx0, _rx0) = frame_channel(CHANNEL_MAX_BYTES.as_len());
     let mut sink = FrameSink::new(tx0);
     let (sub, mut rx) = watching_sub(1, &["a"]);
@@ -5641,6 +6024,54 @@ fn a_session_under_an_account_reached_through_a_link_is_announced() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// ★ 开着写那一路：记录开头一行那一家说一次性（`SessionLine.once`）⇒ 不宣告；同一套换成交互入口照常宣告。
+/// 那一家照真注册表里有文本面的 claudecode 认词（`entrypoint`），只把判活换成「开着即活」走写者那一路。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_one_off_record_held_open_is_not_announced() {
+    use crate::agents::claudecode;
+    let kind = claudecode::AGENT_KIND;
+    let reg = [crate::agents::Adapter {
+        live: crate::agents::LiveBy::HeldOpen,
+        ..claudecode::ADAPTER
+    }];
+    let root = test_home::scratch("oneoff-held");
+    let home = root.join("home");
+    let proj = crate::agents::records_root_among(&reg, kind, &home)
+        .unwrap()
+        .join("p");
+    std::fs::create_dir_all(&proj).unwrap();
+    let open = |sid: &str, entry: &str| {
+        let mut f = std::fs::File::create(proj.join(format!("{sid}.jsonl"))).unwrap();
+        let head = format!(
+            "{{\"type\":\"user\",\"sessionId\":\"{sid}\",\"entrypoint\":\"{entry}\",\"uuid\":\"u-{sid}\",\"message\":{{\"role\":\"user\",\"content\":\"hi\"}}}}\n"
+        );
+        std::io::Write::write_all(&mut f, head.as_bytes()).unwrap();
+        f
+    };
+    let once = "00000000-0000-4000-8000-0000000000d1";
+    let talk = "00000000-0000-4000-8000-0000000000d2";
+    let held = [open(once, "sdk-cli"), open(talk, "cli")];
+    let (tx, mut rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink = FrameSink::new(tx);
+    let mut state = ReaderState::new(root.join("projects"));
+    state.follow_accounts(&reg, &homes_by(vec![(kind, home)]));
+    settle_all_writers(&mut state, &mut sink, None);
+    let mut announced = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        if let Frame::SessionAdded(s) = f {
+            announced.push(s.sid.clone());
+        }
+    }
+    assert_eq!(
+        announced,
+        vec![talk.to_string()],
+        "记录开头说一次性的那份不宣告，交互入口的那份照常宣告"
+    );
+    drop(held);
+    std::fs::remove_dir_all(&root).ok();
+}
+
 // ── 记录里自报的额度（替身家那一种行）──
 
 /// 交上层那一手收到的（那一家 · 记录 · 几窗）。
@@ -5687,6 +6118,7 @@ fn a_line_that_reports_quota_is_handed_up_with_its_record() {
             tag: no_tag,
             account_of: |_, _| None,
             quota_said: heard_quota,
+            record_cells: |_, _| Vec::new(),
         },
         crate::platform::fs::Own::issue_data_at(&scratch),
     ));
@@ -6299,4 +6731,60 @@ fn the_profiles_file_is_not_a_relative_path_when_home_is_unknown() {
         ))
     );
     std::fs::remove_dir_all(&home).ok();
+}
+
+/// ★ 记录里人说的一句（人打的字 · 斜杠命令）连它的时刻交给会话输入队去认已送进的那一条；不是人说的 · 解不出时刻 ⇒ 不交。
+#[test]
+fn a_human_line_with_a_time_is_handed_to_the_queue_to_recognize() {
+    use crate::agents::record::{Body, Draw, Record};
+    let rec = |speaker: crate::agents::Speaker, text: &str, at: Option<&str>| Record {
+        agent: "claude".into(),
+        id: "u1".into(),
+        at: at.map(str::to_string),
+        time_text: None,
+        at_ms: None,
+        draw: Draw::Card,
+        human: matches!(
+            speaker,
+            crate::agents::Speaker::Human | crate::agents::Speaker::SlashCommand { .. }
+        ),
+        body: Body::Said {
+            who: crate::agents::UserText {
+                speaker,
+                text: text.into(),
+                parts: Vec::new(),
+            },
+            blocks: vec![],
+            results: Default::default(),
+            cwd: None,
+            attachments: Vec::new(),
+        },
+    };
+    let at = "2026-11-25T08:00:00.123Z";
+    let ms = crate::common::time::parse_iso8601_ms(at).unwrap();
+    assert_eq!(
+        human_said(&rec(crate::agents::Speaker::Human, "  修一下 ", Some(at))),
+        Some(("  修一下 ".to_string(), ms))
+    );
+    assert_eq!(
+        human_said(&rec(
+            crate::agents::Speaker::SlashCommand {
+                name: "/compact".into(),
+                args: "留要点".into()
+            },
+            "",
+            Some(at)
+        )),
+        Some(("/compact 留要点".to_string(), ms))
+    );
+    assert_eq!(
+        human_said(&rec(crate::agents::Speaker::Human, "x", None)),
+        None,
+        "没有时刻不交"
+    );
+    assert_eq!(
+        human_said(&rec(crate::agents::Speaker::ToolResult, "x", Some(at))),
+        None,
+        "不是人说的不交"
+    );
 }

@@ -241,14 +241,14 @@ async fn the_hub_refuses_to_write_when_the_source_moved_since_the_preview() {
 
 /// 反向：可达表里没有那一台 ⇒ `unreachable`、说出是哪台，一次都不拨。
 #[tokio::test]
-async fn an_unregistered_machine_is_unreachable_and_never_dialed() {
+async fn an_unregistered_machine_is_unknown_and_never_dialed() {
     let (_h, dyn_h) = here(&[]);
     let t = crate::dial::remote_ask::test_peers::empty();
     let r = remote(&[]);
     let e = pv(&dyn_h, &mcp_args(json!("ghost"), Value::Null), &t, &r)
         .await
         .expect_err("没登记的那台也答了");
-    assert_eq!(e.code.as_deref(), Some("unreachable"));
+    assert_eq!(e.code.as_deref(), Some("unknown_machine"));
     assert!(e.said.contains("ghost"), "{}", e.said);
     assert!(r.calls.lock().unwrap().is_empty());
 }
@@ -657,12 +657,10 @@ async fn a_reply_that_does_not_parse_says_that_backend_differs() {
         .await
         .expect_err("半截回包也拼了卡");
     assert_eq!(e.code.as_deref(), Some("backend_differs"), "{}", e.said);
-    assert!(
-        e.said.starts_with(&copy_core::backend_differs("devbox")),
-        "{}",
-        e.said
-    );
-    assert!(e.said.contains("token"), "解码器那一句没进原话：{}", e.said);
+    assert_eq!(e.said, copy_core::backend_differs("devbox"), "{e:?}");
+    let raw = e.raw.as_deref().expect("解码器那一句没进原话");
+    assert!(raw.contains("token"), "解码器那一句没进原话：{raw}");
+    assert!(!e.said.contains("token"), "原话进了那一句：{}", e.said);
     // 本机那一跳（被写那台）：`state` 换了型。
     let (_h, dyn_h) = here(&[
         (
@@ -683,15 +681,67 @@ async fn a_reply_that_does_not_parse_says_that_backend_differs() {
     .await
     .expect_err("本机回的半截包也拼了卡");
     assert_eq!(e.code.as_deref(), Some("backend_differs"), "{}", e.said);
-    assert!(
-        e.said
-            .starts_with(&copy_core::backend_differs(&copy_core::copy_text(
-                "detail.label.local",
-                &[]
-            ))),
-        "{}",
-        e.said
+    assert_eq!(
+        e.said,
+        copy_core::backend_differs(&copy_core::copy_text("detail.label.local", &[])),
+        "{e:?}"
     );
+    assert!(
+        e.raw
+            .as_deref()
+            .is_some_and(|r| r.starts_with("mcp-sync-preview: ")),
+        "解码器那一句没进原话：{e:?}"
+    );
+}
+
+/// ★ 一台没成那一行（`error` · `detail`）：那一句只进 `error`；那台写好的详情在 ⇒ `detail` 照它、原话那一项它没有才补进去；
+/// 不在 ⇒ `detail` 就是原话（契约诊断排在原话前面）。
+#[test]
+fn a_failed_machines_row_keeps_the_raw_off_the_sentence_and_the_written_detail_whole() {
+    use copy_core::detail::{Detail, Label};
+    let written = Detail::new().item(Label::Code, "stale").render();
+    let (error, detail) = said_of(
+        crate::common::said::Said::new("stale", "that-said".to_string())
+            .and_raw(Some("that-raw"))
+            .with_written(written.clone()),
+    );
+    assert_eq!(error, "that-said");
+    let detail = detail.expect("写好的详情丢了");
+    assert_eq!(
+        detail,
+        Detail::parse(&written)
+            .item(Label::Raw, "that-raw")
+            .render(),
+        "照那台写好的那一份、原话补进「原话」那一项"
+    );
+    // 写好的那份已有原话 ⇒ 照它，不再补一行。
+    let had = Detail::new().item(Label::Raw, "theirs").render();
+    let (_, detail) = said_of(
+        crate::common::said::Said::new("stale", "that-said".to_string())
+            .and_raw(Some("mine"))
+            .with_written(had.clone()),
+    );
+    assert_eq!(detail.as_deref(), Some(had.as_str()));
+    // 没有写好的 ⇒ 原话；契约诊断在原话里排在前面，那一句不带它。
+    let (error, detail) = said_of(
+        crate::common::contract::malformed_said("diag")
+            .coded("bad_args")
+            .and_raw(Some("r")),
+    );
+    assert_eq!(error, copy_core::copy_text("beContract.malformed.say", &[]));
+    assert_eq!(detail.as_deref(), Some("diag\nr"));
+}
+
+/// 枢纽自己拒的入参（契约错）交整份：那一句只有「请求格式不对」，诊断进原话。
+#[test]
+fn the_hubs_own_contract_refusal_keeps_its_diagnostic_as_raw() {
+    let e = bad("some-diag");
+    assert_eq!(e.code.as_deref(), Some("bad_args"));
+    assert_eq!(
+        e.said,
+        copy_core::copy_text("beContract.malformed.say", &[])
+    );
+    assert_eq!(e.raw.as_deref(), Some("some-diag"));
 }
 
 /// 回包多出来的键照收（对面可能更新）。
@@ -1082,7 +1132,7 @@ async fn builtin_and_release_are_judged_on_the_familys_row() {
     pv_in(
         fams(),
         &dyn_h,
-        &skill_args(crate::assets::cc_bus_install::NAME, Some("fake2")),
+        &skill_args(crate::wire::spec::RESIDENT_SKILL, Some("fake2")),
         &t,
         &r,
     )
@@ -1239,6 +1289,7 @@ async fn the_hub_installs_the_plugin_of_the_rows_source_when_a_name_has_two() {
         project_dirs: Vec::new(),
         notes: Default::default(),
         shared_mcp: false,
+        ccm: None,
         assets,
     };
     let mut cat = crate::assets::asset_catalog::fresh("me".into());
@@ -1302,4 +1353,128 @@ async fn the_hub_installs_the_plugin_of_the_rows_source_when_a_name_has_two() {
         "装的不是那一行的那一条"
     );
     assert!(r.calls.lock().unwrap().is_empty(), "问了来源那台");
+}
+
+/// 远端那一跳失败、读不出码（对面交回的只有一句话）⇒ 码照缺着交，不替它补成 `unreachable`（够不着只由问远端那一跳自己判）。
+#[tokio::test]
+async fn an_uncoded_remote_failure_is_not_made_unreachable() {
+    struct Bare;
+    impl Remote for Bare {
+        fn run<'a>(
+            &'a self,
+            _dial: &'a Value,
+            _command: String,
+            _stdin: Option<String>,
+        ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+            Box::pin(async { Err("exit 1".to_string()) })
+        }
+    }
+    let (_h, dyn_h) = here(&[(
+        "mcp-sync-source",
+        json!({ "path": "/a/.mcp.json", "def": {}, "slots": [], "token": "S" }),
+    )]);
+    let t = table_with("devbox");
+    let e = pv(&dyn_h, &mcp_args(Value::Null, json!("devbox")), &t, &Bare)
+        .await
+        .expect_err("被写那台没答成");
+    assert_ne!(e.code.as_deref(), Some("unreachable"), "{e:?}");
+}
+
+/// 被写那台（devbox）：判那一问照答一张卡；写那一问写出去之后链路中途断（`cut_all` ⇒ 每一问都断）。
+struct CutOnWrite {
+    cut_all: bool,
+}
+
+impl Remote for CutOnWrite {
+    fn run<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        unreachable!("问那台走 run_coded")
+    }
+    fn run_coded<'a>(
+        &'a self,
+        _dial: &'a Value,
+        command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, crate::common::said::Said>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.cut_all || command.contains("'--mcp-sync-apply'") {
+                return Err(crate::common::said::Said::new(
+                    crate::dial::remote_ask::UNSURE,
+                    "half".to_string(),
+                ));
+            }
+            Ok(format!(
+                "{}\n",
+                json!({ "path": "/l/.mcp.json", "state": "new", "def": { "command": "c" }, "slots": [],
+                        "suspects": [], "target": "t-dst" })
+            ))
+        })
+    }
+}
+
+fn source_here() -> (Arc<FakeHere>, Arc<dyn Here>) {
+    here(&[(
+        "mcp-sync-source",
+        json!({ "path": "/a/.mcp.json", "def": { "command": "c" }, "slots": [], "token": "S" }),
+    )])
+}
+
+/// ★ 读的那几问（取来源 · 判被写那台）链路中途断 ⇒ `unreachable`、那一句只说链路中途中断（没读回来，不说结果未知）。
+#[tokio::test]
+async fn a_read_hop_cut_midway_is_unreachable_not_unsure() {
+    let (_h, dyn_h) = source_here();
+    let t = table_with("devbox");
+    let e = pv(
+        &dyn_h,
+        &mcp_args(Value::Null, json!("devbox")),
+        &t,
+        &CutOnWrite { cut_all: true },
+    )
+    .await
+    .expect_err("判那一问断了");
+    assert_eq!(
+        (e.code.as_deref(), e.said.as_str()),
+        (
+            Some("unreachable"),
+            copy_core::copy_text("beRemoteAsk.run.hopDropped", &[]).as_str()
+        )
+    );
+}
+
+/// ★ 写那一问写出去之后断 ⇒ 码 `unsure` 原样交回；那一行 `unsure` 为真。那台说了别的码（`stale`）⇒ 为假。
+#[tokio::test]
+async fn a_write_hop_cut_midway_is_unsure_and_its_row_says_so() {
+    let (_h, dyn_h) = source_here();
+    let t = table_with("devbox");
+    let mut args = mcp_args(Value::Null, json!("devbox"));
+    args["tokens"] = json!({ "source": "S", "target": "t-dst" });
+    let e = ap(&dyn_h, &args, &t, &CutOnWrite { cut_all: false })
+        .await
+        .expect_err("写那一问断了");
+    assert_eq!(
+        e.code.as_deref(),
+        Some(crate::dial::remote_ask::UNSURE),
+        "{e:?}"
+    );
+    let said = e.said.clone();
+    let row = done_row(Some("devbox".into()), "devbox".into(), Err(e));
+    assert!(row.unsure, "{row:?}");
+    assert!(row.done.is_none());
+    assert_eq!(
+        row.error.as_deref(),
+        Some(
+            copy_core::copy_text(
+                "beExt.many.unsure",
+                &[("machine", "devbox"), ("said", &said)]
+            )
+            .as_str()
+        ),
+        "整句后端写好（界面照摆、不套「安装失败」）"
+    );
+    let stale = crate::common::said::Said::new("stale", "x".to_string());
+    assert!(!done_row(Some("devbox".into()), "devbox".into(), Err(stale)).unsure);
 }

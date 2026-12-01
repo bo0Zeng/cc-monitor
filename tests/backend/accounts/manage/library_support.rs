@@ -109,6 +109,9 @@ pub fn row_with(name: &str, f: impl FnOnce(&mut ScannedAccount)) -> AccountRow {
         scanned: a,
         key_masked: None,
         endpoint_host: None,
+        auth_style: None,
+        models: None,
+        model_slots: Vec::new(),
         badge: Badge {
             text: Words::default(),
             warn: false,
@@ -121,6 +124,8 @@ pub fn row_with(name: &str, f: impl FnOnce(&mut ScannedAccount)) -> AccountRow {
         sign_out: false,
         status: false,
         new_session,
+        commands: Vec::new(),
+        remove_ask: Default::default(),
     }
 }
 
@@ -154,5 +159,9 @@ fn meta(enabled: bool, effective_default: Option<String>, error: Option<String>)
         unsupported: None,
         next_default: None,
         effective_default,
+        new_slots: Vec::new(),
+        face: super::AccountsFace::NotEnabled,
+        colors_active: false,
+        summary: String::new(),
     }
 }

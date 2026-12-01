@@ -8,7 +8,7 @@
 //! - 那份文件不在 / 读不出来的号这一趟不参与。说出去的每一句只有号名与原因，不带令牌，也不带版本。
 
 use super::mcp_logins::{self, Cells, Entries, LoginBase, LoginWrite, SeenLogins};
-use super::mcp_share_exec::{accounts_of, load_store, lock, manifest_in, put_private, slots};
+use super::mcp_share_exec::{accounts_of, load_store, lock, manifest_in_among, put_private, slots};
 use crate::accounts::oauth::store::{self, Locked};
 use crate::agents::McpLogins;
 use crate::common::door::Door;
@@ -99,9 +99,9 @@ pub(crate) fn login_families(
 /// [`login_families`] 里清单中有号的每一家各一份、只在同一家的号之间；
 /// 那一家不同步 MCP 登录（[`logins_shared`]）⇒ 不在里面：不动它的号、一句不说。
 pub fn sync_among(d: &dyn Door, own: &Own, reg: &[crate::agents::Adapter]) -> Result<Synced, Said> {
-    let home = super::scan::home(d).map_err(|e| Said::new("io_failed", e))?;
+    let home = super::scan::home(d).map_err(|e| e.recoded("io_failed"))?;
     let _held = lock(&home)?;
-    let Some(m) = manifest_in(&home)? else {
+    let Some(m) = manifest_in_among(reg, &home)? else {
         return Ok(Synced::default());
     };
     let (whole, store_raw) = load_store(&home, reg)?;

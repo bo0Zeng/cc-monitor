@@ -133,7 +133,7 @@
         "unseen": [],
         "verdict": {
           "sub": "personal",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -304,7 +304,7 @@
         "unseen": [],
         "verdict": {
           "sub": "personal",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -443,7 +443,7 @@
         "unseen": [],
         "verdict": {
           "sub": "personal",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -588,7 +588,7 @@
         "unseen": [],
         "verdict": {
           "sub": "最早 work ↻19:00 (+2h20m)",
-          "text": "均不可发",
+          "text": "均不可用",
           "tone": "fail"
         }
       },
@@ -732,7 +732,7 @@
         "unseen": [],
         "verdict": {
           "sub": "最早 work ↻19:00 (+2h20m)",
-          "text": "均不可发",
+          "text": "均不可用",
           "tone": "fail"
         }
       },
@@ -881,7 +881,7 @@
         "unseen": [],
         "verdict": {
           "sub": "最早 work ↻19:00 (+2h20m)",
-          "text": "均不可发",
+          "text": "均不可用",
           "tone": "fail"
         }
       },
@@ -1008,7 +1008,7 @@
         "unseen": [],
         "verdict": {
           "sub": "team",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -1046,9 +1046,9 @@
             "usage": {
               "reset": "↻17:25",
               "slot": "5h",
-              "text": "5h 被拒 ↻17:25",
+              "text": "5h 被拒绝 ↻17:25",
               "tone": "fail",
-              "value": "被拒",
+              "value": "被拒绝",
               "window": "5h"
             },
             "warm": {
@@ -1081,7 +1081,7 @@
         "unseen": [],
         "verdict": {
           "sub": "最早 work ↻17:25 (+45m)",
-          "text": "均不可发",
+          "text": "均不可用",
           "tone": "fail"
         }
       },
@@ -1143,27 +1143,23 @@
             "sampled": "采样于 16:38",
             "slots": [
               {
-                "pct": 30,
-                "resetsAt": 1791201600,
                 "slot": "5h",
-                "text": "30%",
-                "tone": "plain"
+                "text": "需登录",
+                "tone": "warn"
               },
               {
-                "full": true,
-                "pct": 103,
                 "slot": "7d",
-                "text": "✕",
-                "tone": "fail"
+                "text": "需登录",
+                "tone": "warn"
               }
             ],
             "stale": false,
             "state": "ok",
             "usage": {
               "slot": "5h",
-              "text": "5h 30%",
+              "text": "5h 需登录",
               "tone": "plain",
-              "value": "30%",
+              "value": "需登录",
               "window": "5h"
             },
             "warm": {
@@ -1215,7 +1211,7 @@
         "unseen": [],
         "verdict": {
           "sub": null,
-          "text": "均不可发",
+          "text": "均不可用",
           "tone": "fail"
         }
       },
@@ -1348,7 +1344,7 @@
         "unseen": [],
         "verdict": {
           "sub": "未指定账号",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -1370,7 +1366,7 @@
                   "tone": "plain"
                 },
                 {
-                  "text": "按量",
+                  "text": "按量计费",
                   "tone": "plain"
                 }
               ]
@@ -1380,9 +1376,9 @@
             "stale": false,
             "state": "ok",
             "usage": {
-              "text": "按量",
+              "text": "按量计费",
               "tone": "plain",
-              "value": "按量"
+              "value": "按量计费"
             },
             "warm": {
               "act": "wait",
@@ -1403,7 +1399,7 @@
                   "tone": "plain"
                 },
                 {
-                  "text": "按量",
+                  "text": "按量计费",
                   "tone": "plain"
                 },
                 {
@@ -1418,15 +1414,15 @@
             "state": "refused",
             "usage": {
               "reset": "↻16:52",
-              "text": "被拒 ↻16:52",
+              "text": "被拒绝 ↻16:52",
               "tone": "fail",
-              "value": "被拒"
+              "value": "被拒绝"
             },
             "warm": {
               "act": "wait",
               "at": 1791190380,
               "atText": "16:53",
-              "text": "被拒"
+              "text": "被拒绝"
             }
           },
           {
@@ -1441,7 +1437,7 @@
                   "tone": "plain"
                 },
                 {
-                  "text": "按量",
+                  "text": "按量计费",
                   "tone": "plain"
                 },
                 {
@@ -1455,9 +1451,9 @@
             "stale": false,
             "state": "ok",
             "usage": {
-              "text": "按量",
+              "text": "按量计费",
               "tone": "plain",
-              "value": "按量"
+              "value": "按量计费"
             },
             "warm": {
               "act": "wait",
@@ -1499,7 +1495,7 @@
         "unseen": [],
         "verdict": {
           "sub": "api",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -1693,7 +1689,7 @@
                   "tone": "plain"
                 },
                 {
-                  "text": "按量",
+                  "text": "按量计费",
                   "tone": "plain"
                 },
                 {
@@ -1703,9 +1699,9 @@
               ]
             ],
             "usage": {
-              "text": "按量",
+              "text": "按量计费",
               "tone": "plain",
-              "value": "按量"
+              "value": "按量计费"
             },
             "warm": {
               "act": "wait",
@@ -1717,7 +1713,7 @@
         ],
         "verdict": {
           "sub": "personal",
-          "text": "可发的号 1",
+          "text": "可用账号 1",
           "tone": "plain"
         }
       },
@@ -1933,7 +1929,7 @@
         "unseen": [],
         "verdict": {
           "sub": "team · cold",
-          "text": "可发的号 2",
+          "text": "可用账号 2",
           "tone": "plain"
         }
       },

@@ -7,7 +7,7 @@ import { owned } from "../../test-support/owned-tab-manager.ts";
 import { announced, goldenFace } from "../../test-support/session-faces";
 
 /** 替身那台：每一问压住，`release` 才回。 */
-const there = vi.hoisted(() => ({ asked: [] as string[], held: [] as Array<() => void> }));
+const there = vi.hoisted(() => ({ asked: [] as string[], held: [] as Array<() => void>, reply: { tasks: [] } as unknown }));
 
 vi.mock("@tauri-apps/api/core", async () => {
   const rig = await import("../../test-support/session-viewer-rig");
@@ -21,11 +21,11 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../src/frontend/ui/tasks-panel", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({
   fetchSessionTasks: vi.fn(async (sid: string, origin: string) => {
     there.asked.push(`${origin} ${sid}`);
     await new Promise<void>((r) => there.held.push(r));
-    return { tasks: [] };
+    return there.reply;
   }),
 }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({
@@ -33,7 +33,7 @@ vi.mock("../../../src/frontend/ui/behavior", () => ({
 }));
 vi.mock("../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().mockResolvedValue(undefined) }));
 
-import { TabManager } from "../../../src/frontend/ui/tabs";
+import { TabManager } from "../../../src/frontend/ui/features/sessions/tabs";
 import { installViewerRig } from "../../test-support/session-viewer-rig";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -43,13 +43,65 @@ async function release(): Promise<void> {
   await flush();
 }
 
-function rig(): TabManager {
+/** 任务面板的替身：记下交进来的每一份；`ask` 由 TabManager 构造时接上。 */
+function fakePanel() {
+  return { setSession: vi.fn(), ask: undefined as ((sid: string) => void) | undefined };
+}
+
+function rig(panel?: ReturnType<typeof fakePanel>): TabManager {
   installViewerRig();
   const barEl = document.createElement("div");
   const streamRootEl = document.createElement("div");
   document.body.replaceChildren(barEl, streamRootEl);
-  return owned(announced(new TabManager(barEl, streamRootEl)));
+  return owned(announced(new TabManager(barEl, streamRootEl, undefined, panel as never)));
 }
+
+describe("任务面板现问也走这一口，问失败不落账", () => {
+  it("★ 面板叫 `ask` ⇒ 经同一个一次一问的口子问那台，回来先落账再交面板；问失败 ⇒ 账上与面板上照旧（不盖成空列表）", async () => {
+    there.asked.length = 0;
+    there.held.length = 0;
+    const panel = fakePanel();
+    const tm = rig(panel);
+    expect(panel.ask, "TabManager 没给面板接上问的那一口").toBeTypeOf("function");
+    const got = { tasks: [{ id: "1" }], chip: "c", hint: "h" };
+    there.reply = got;
+    tm.ensureTab("p1", "/p", "/p/p1.jsonl", "box-p");
+    await flush();
+    await release();
+    const store = (tm as unknown as { store: { tasksBySid: Map<string, unknown> } }).store;
+    expect(store.tasksBySid.get("p1")).toBe(got);
+    expect(panel.setSession).toHaveBeenLastCalledWith("p1", got);
+    there.asked.length = 0;
+    panel.ask!("p1");
+    expect(there.asked).toEqual(["box-p p1"]);
+    panel.setSession.mockClear();
+    there.reply = null;
+    await release();
+    expect(store.tasksBySid.get("p1"), "问失败把账上那一份盖掉了").toBe(got);
+    expect(panel.setSession, "问失败也交了面板一份").not.toHaveBeenCalled();
+    there.reply = { tasks: [] };
+    there.asked.length = 0;
+  });
+
+  it("★ 一问在飞时帧里带来了新的一份 ⇒ 那一问回来的旧的不盖它（账上与面板上都留新的）", async () => {
+    there.asked.length = 0;
+    there.held.length = 0;
+    const panel = fakePanel();
+    const tm = rig(panel);
+    there.reply = { tasks: [{ id: "old" }], chip: "", hint: "" };
+    tm.ensureTab("q1", "/p", "/p/q1.jsonl", "box-q");
+    await flush();
+    const fresh = { tasks: [{ id: "new" }], chip: "", hint: "" };
+    tm.updateTasks("q1", fresh as never);
+    panel.setSession.mockClear();
+    await release();
+    const store = (tm as unknown as { store: { tasksBySid: Map<string, unknown> } }).store;
+    expect(store.tasksBySid.get("q1"), "在飞那一问回来盖掉了新推来的一份").toBe(fresh);
+    expect(panel.setSession).not.toHaveBeenCalledWith("q1", there.reply);
+    there.reply = { tasks: [] };
+    there.asked.length = 0;
+  });
+});
 
 describe("任务清单推得密时同一会话不堆", () => {
   it("★ 回包压住、refreshTasks(all) 连叫 5 次 ⇒ 每会话 1 问在飞（建 tab 那一问算在内）；放回 ⇒ 恰补 1 问；补之前关掉 tab 的不补", async () => {

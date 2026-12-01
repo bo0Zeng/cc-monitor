@@ -93,3 +93,37 @@ fn meta_gives_the_cwd_events_say_nothing_and_ids_are_not_made_up() {
     assert_eq!(bare.role, Some(LineRole::Said));
     assert_eq!(bare.id, None);
 }
+
+/// 一次性会话：记录开头那条 `session_meta` 的 `source` 是 `exec`（`codex exec` 起的）⇒ 答一次性（watcher 两条宣告路照它不宣告）；
+/// 交互起的（`cli`）· 没写 `source` 的 · 别的行（哪怕带着 `exec` 字样）⇒ 不是。夹具照真格式造的最小一行，不是真记录。
+#[test]
+fn a_meta_line_from_exec_says_the_session_is_once() {
+    let meta = |source: &str| {
+        serde_json::from_str::<Value>(&format!(
+            r#"{{"timestamp":"2026-10-20T00:00:00.000Z","type":"session_meta","payload":{{"id":"0000beef-0000-4000-8000-0000000000e1","timestamp":"2026-10-20T00:00:00.000Z","cwd":"/work/demo","originator":"o","cli_version":"0.0.0"{source}}}}}"#
+        ))
+        .unwrap()
+    };
+    assert!(
+        line_of_value(&meta(r#","source":"exec""#)).once,
+        "exec 起的是一次性"
+    );
+    assert!(
+        line_of(&meta(r#","source":"exec""#).to_string()).is_some_and(|l| l.once),
+        "原文那一口同一个判"
+    );
+    assert!(
+        !line_of_value(&meta(r#","source":"cli""#)).once,
+        "交互起的不是"
+    );
+    assert!(!line_of_value(&meta("")).once, "没写 source 的不当一次性");
+    let said = serde_json::json!({"timestamp": "2026-10-20T00:00:01.000Z", "type": "response_item",
+        "payload": {"type": "message", "role": "user", "source": "exec", "content": [{"type": "input_text", "text": "exec"}]}});
+    assert!(!line_of_value(&said).once, "只认开头那条 session_meta");
+    for raw in TURNS.lines().chain(SAMPLE.lines()) {
+        assert!(
+            !line_of(raw).is_some_and(|l| l.once),
+            "夹具都是交互起的：{raw}"
+        );
+    }
+}

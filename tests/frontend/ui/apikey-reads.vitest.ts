@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { writeApikeyKey } from "../../../src/frontend/ui/apikey-reads";
+import { writeApikeyKey } from "../../../src/frontend/ui/features/accounts/apikey-reads";
 import {
   chanArgsJson,
   chanReply,

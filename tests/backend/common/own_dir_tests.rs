@@ -95,7 +95,7 @@ const DIR_CREATORS: &[(&str, &str, &str)] = &[
     ),
     // 传输落点是本机（`transfer-copy` 的本机那一端）+1：用户的目录，经 `Face::make_dir`。
     (
-        "control/transfer_copy.rs",
+        "control/files/transfer_copy.rs",
         "mkdir",
         "用户的目录（`transfer-copy` 落点是本机时逐层建）",
     ),
@@ -112,7 +112,7 @@ const DIR_CREATORS: &[(&str, &str, &str)] = &[
     ),
     // `history/history_annotations.rs::lock_for_write` 那一行（数据目录那一层）也摘了 −1：
     //   数据目录默认就是 `~/.cc-monitor` ⇒ 改走 `Own::ensure_dir`（进 O3 的调用方表）。
-    // `accounts/upstream_select/file_face.rs::write_at` 那一行（凭据文件那一层）摘了 −1：
+    // `accounts/relay/file_face.rs::write_at` 那一行（凭据文件那一层）摘了 −1：
     //   凭据文件住数据目录根上 ＝ `~/.cc-monitor` 本身 ⇒ 改走 `Own::ensure_dir`（进 O3 的调用方表）。
 ];
 
@@ -160,11 +160,11 @@ fn o2_every_dir_creation_is_registered_and_only_the_helper_builds_our_home() {
 /// 搬上 `Own` 的那几份（第二刀逐份搬，搬一份挪一行）。
 const MOVED_TO_OWN: &[&str] = &[
     "assets/asset_catalog.rs",
-    "assets/skill_ledger.rs",
+    "control/machines/skill_ledger.rs",
     "history/history_annotations.rs",
-    "control/exit_policy.rs",
+    "control/sessions/launch/exit_policy.rs",
     "relay/key.rs",
-    "accounts/upstream_select/file_face.rs",
+    "accounts/relay/file_face.rs",
 ];
 
 #[test]

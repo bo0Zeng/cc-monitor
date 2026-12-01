@@ -22,7 +22,7 @@ import { resolve } from "node:path";
 import { REPO_ROOT } from "../../../test-support/repo-root";
 import { stripComments } from "../../../test-support/strip-comments";
 
-const FILES = ["src/frontend/ui/settings/machine-aliases.ts", "src/frontend/ui/alias-reads.ts", "src/frontend/ui/settings/profiles-list.ts", "src/frontend/ui/profiles-reads.ts"];
+const FILES = ["src/frontend/ui/features/machines/settings/machine-aliases.ts", "src/frontend/ui/features/sessions/launch/alias-reads.ts", "src/frontend/ui/features/sessions/launch/settings/profiles-list.ts", "src/frontend/ui/features/sessions/launch/profiles-reads.ts"];
 
 /** 后端 ccm 那一行的解析口（帧面零件那个包里）与它的旗标表那一段的开头。 */
 const ARGV_RS = "src/backend/wire/ccm_line/argv.rs";

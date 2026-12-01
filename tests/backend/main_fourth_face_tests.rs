@@ -92,15 +92,15 @@ fn the_answer_is_a_function_of_the_machine_not_of_the_build() {
     );
     let missing = unavailable_from(Some(false));
     let names: Vec<&str> = missing.iter().map(|u| u.command.as_str()).collect();
-    // 🔴 期望值 = `REGISTRY` 里登记了 `no_tmux`、又没有托管那一臂的那几条（**这张表是从 `codes` 派生的**）：
+    // 🔴 期望值 = `commands_in(FEATURES)` 里登记了 `no_tmux`、又没有托管那一臂的那几条（**这张表是从 `codes` 派生的**）：
     //    起一组那两条（`set-plan` · `set-launch`，一组只起在 tmux 里）· 问图 `plan-ask`（开口那句只跟 tmux）。
     //    预览 · 送字 · 中断 · 换模型 · 权限档 · 实时预览有托管那一臂（`HOSTED_ARM`）：没 tmux 时托管终端照做，不整机拒。
     //    新加一条会回 `no_tmux` 的命令 ⇒ 它自动进表，本条红「未必是错」，把这里的期望值补上。
-    //    ⚠ 顺序按 `REGISTRY` 的排列，不是字典序。
+    //    ⚠ 顺序按 `commands_in(FEATURES)` 的排列，不是字典序。
     assert_eq!(
         names,
         vec!["set-plan", "set-launch", "plan-ask"],
-        "没有 tmux 的那台机器上，做不到的恰好是 `REGISTRY` 里登记了 `{NO_TMUX}` 的那几条。\n\
+        "没有 tmux 的那台机器上，做不到的恰好是 `commands_in(FEATURES)` 里登记了 `{NO_TMUX}` 的那几条。\n\
              ⚠ 本条红**未必是错**：你要是新加了一条会回 `{NO_TMUX}` 的命令，它已经自动进表了\n\
              （这张表是从 `codes` 派生的，不是手写的）—— 那就把这里的期望值补上。\n\
              实得：{names:?}"
@@ -224,7 +224,7 @@ fn the_windows_answer_is_confirmed_absent_not_unknown() {
     .iter()
     .map(|u| u.command.clone())
     .collect();
-    // 🔴 期望值同上一条：`REGISTRY` 里登记了 `no_tmux`、又没有托管那一臂的那几条（从 `codes` 派生）。
+    // 🔴 期望值同上一条：`commands_in(FEATURES)` 里登记了 `no_tmux`、又没有托管那一臂的那几条（从 `codes` 派生）。
     assert_eq!(
         names,
         vec![
@@ -391,28 +391,34 @@ fn the_windows_arm_is_wired_into_the_source() {
 ///
 /// # 它真正逮的是什么（不是同义反复）
 ///
-/// 这张表从 `REGISTRY.codes` 派生，但**常量 `NO_TMUX` 那个字面量是第二份拷贝**。
-/// 有人把 `REGISTRY` 里的 `no_tmux` 改名（比如收窄成 `tmux_missing`），
+/// 这张表从 登记行的 `codes` 派生，但**常量 `NO_TMUX` 那个字面量是第二份拷贝**。
+/// 有人把 `commands_in(FEATURES)` 里的 `no_tmux` 改名（比如收窄成 `tmux_missing`），
 /// 派生出来的表会**静默变空** —— 所有测试照绿，而第四条面从此永远不说话。
 /// 本条把那次改名变成一次红。
 #[test]
 fn the_declared_code_is_one_the_registry_already_declares() {
-    let owners: Vec<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .filter(|s| s.codes.contains(&NO_TMUX))
-        .map(|s| s.name)
-        .collect();
+    let owners: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.codes.contains(&NO_TMUX))
+            .map(|s| s.name)
+            .collect();
     assert!(
         !owners.is_empty(),
-        "`REGISTRY` 里没有任何一条命令登记 `{NO_TMUX}` —— 要么那个 code 被改名了、\n\
+        "`commands_in(FEATURES)` 里没有任何一条命令登记 `{NO_TMUX}` —— 要么那个 code 被改名了、\n\
              要么依赖 tmux 的命令都没了。无论哪种，握手帧第四条面此刻**永远为空**，\n\
-             而它自己不会喊疼。（本常量只是拿去查表，`REGISTRY` 才是源头。）"
+             而它自己不会喊疼。（本常量只是拿去查表，`commands_in(FEATURES)` 才是源头。）"
     );
     for u in unavailable_from(Some(false)) {
-        let spec = crate::stream::inbound::REGISTRY
-            .iter()
-            .find(|s| s.name == u.command)
-            .unwrap_or_else(|| panic!("声明了一条 `REGISTRY` 里没有的命令：{}", u.command));
+        let spec = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|s| s.name == u.command)
+        .unwrap_or_else(|| {
+            panic!(
+                "声明了一条 `commands_in(FEATURES)` 里没有的命令：{}",
+                u.command
+            )
+        });
         assert!(
             spec.codes.contains(&u.code.as_str()),
             "给 `{}` 声明的原因 `{}` 不在它自己登记的 codes {:?} 里 ——\n\

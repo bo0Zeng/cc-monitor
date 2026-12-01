@@ -821,7 +821,7 @@
           "rows": [
             [
               "api",
-              "按量"
+              "按量计费"
             ]
           ],
           "warm": {
@@ -836,7 +836,7 @@
           "rows": [
             [
               "api2",
-              "按量",
+              "按量计费",
               "被拒至 16:52"
             ]
           ],
@@ -844,7 +844,7 @@
             "act": "wait",
             "at": 1791190380,
             "atText": "16:53",
-            "text": "被拒"
+            "text": "被拒绝"
           }
         },
         {
@@ -852,7 +852,7 @@
           "rows": [
             [
               "api4",
-              "按量",
+              "按量计费",
               "需 key"
             ]
           ],
@@ -930,7 +930,7 @@
           "api"
         ]
       },
-      "text": "api  按量\n\napi2  按量  被拒至 16:52\n\napi4  按量  需 key",
+      "text": "api  按量计费\n\napi2  按量计费  被拒至 16:52\n\napi4  按量计费  需 key",
       "tz": "Asia/Shanghai"
     },
     {
@@ -983,7 +983,7 @@
           "rows": [
             [
               "api",
-              "按量",
+              "按量计费",
               "无采样"
             ]
           ],
@@ -1053,7 +1053,7 @@
           "personal"
         ]
       },
-      "text": "personal  订阅\n  5h  4%   ↻18:10        +1h30m\n  7d  12%  ↻10-10 09:00  +4d\n\nteam  订阅  需登录\n\napi  按量  无采样",
+      "text": "personal  订阅\n  5h  4%   ↻18:10        +1h30m\n  7d  12%  ↻10-10 09:00  +4d\n\nteam  订阅  需登录\n\napi  按量计费  无采样",
       "tz": "Asia/Shanghai"
     },
     {
@@ -1218,8 +1218,8 @@
     }
   ],
   "说明": [
-    "额度每号几行的金样：quota-read 一份回包（原数与显示态；语义位那一格的字由 show.rs::slot_words 写，时刻的字 …Text 与距今 …RelText 由出口 with_texts 按每格的 tz（看的那一台的 IANA 时区名）写）⇒ 每号一段 blocks（rows：首行抬头 名 · 类型 · 号的状态（几点采的不成行，是每号那一条的 sampled），其余每个收到的用量窗口一行 名 · 用量 · ↻ · 距今；重置已过 ⇒ 名 · 读取中 / 已重置；超额开着才一行；warm：开窗那一判）＋ --text 拼出来的整段字 text。",
-    "唯一的消费方判据：tests/backend/faces/quota_rows_tests.rs（行模型住 src/backend/faces/quota_rows.rs，拼字住 wire/ship_text.rs）。界面 · 手机 · skill 照抄 rows / warm，不另排。",
+    "额度每号几行的金样：quota-read 一份回包（原数与显示态；语义位那一格的字由 show.rs::slot_words 写，时刻的字 …Text 与距今 …RelText 由出口 with_texts 按每格的 tz（看的那一台的 IANA 时区名）写）⇒ 每号一段 blocks（rows：首行抬头 名 · 类型 · 号的状态（几点采的不成行，是每号那一条的 sampled），其余每个收到的用量窗口一行 名 · 用量 · ↻ · 距今；重置已过 ⇒ 名 · 读取中 / 未读到；超额开着才一行；warm：开窗那一判）＋ --text 拼出来的整段字 text。",
+    "唯一的消费方判据：tests/backend/faces/accounts/quota/quota_rows_tests.rs（行模型住 src/backend/faces/accounts/quota/quota_rows.rs，拼字住 wire/ship_text.rs）。界面 · 手机 · skill 照抄 rows / warm，不另排。",
     "几点采的不成行，是每号那一条的 sampled、出口放进悬停提示：哪台采的是出口自己的事（悬停卡在那一句后面接那台名）。回包只采结构，号名是编的。",
     "text 的排法：顶上那一句先出；每号一段、段间空一行；首行各格隔两个空格；其余行缩进两格，非末格按本段同列最宽补齐（汉字记 2 宽），格间两个空格。"
   ]

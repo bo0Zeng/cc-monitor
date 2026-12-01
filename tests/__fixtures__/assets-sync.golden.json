@@ -5,7 +5,7 @@
   ],
   "reply": {
     "self": "<SELF>",
-    "synced": [{ "origin": "o", "peer": null, "changed": false, "pushed": 0, "error": "<ERR>" }],
+    "synced": [{ "origin": "o", "peer": null, "changed": false, "pushed": 0, "error": "<ERR>", "unsure": false }],
     "reach": [{ "origin": "o", "machine": null }]
   }
 }

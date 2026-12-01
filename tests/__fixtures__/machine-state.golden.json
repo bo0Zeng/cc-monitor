@@ -2,42 +2,44 @@
   "cases": [
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "up",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": true,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "",
         "seenHostKey": null,
         "stage": null,
         "state": "up",
         "version": "<ver>",
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": ""
       },
       "name": "连着"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "pending",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "连接 gpu-01 · 启动 cc-monitor",
         "seenHostKey": null,
         "stage": "attach",
@@ -47,25 +49,26 @@
           "tone": "busy"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "连接中"
       },
       "name": "正在连"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "pending",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "安装 cc-monitor → gpu-01",
         "seenHostKey": null,
         "stage": null,
@@ -75,25 +78,26 @@
           "tone": "busy"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "安装中"
       },
       "name": "正在装"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "pending",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "更新 gpu-01 · cc-monitor",
         "seenHostKey": null,
         "stage": null,
@@ -103,13 +107,14 @@
           "tone": "busy"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "更新中"
       },
       "name": "正在更新"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": "命令：dial\n对象：gpu-01\n断在：拨号没成\n码：auth\n原话：raw words",
         "dot": "failed",
         "expectedHostKey": null,
@@ -123,15 +128,15 @@
             "label": "连接设置"
           }
         ],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": true,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": "auth",
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
-        "said": "连接失败 · 密钥被拒",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
+        "said": "连接失败 · 密钥被拒绝",
         "seenHostKey": null,
         "stage": null,
         "state": "down",
@@ -140,13 +145,14 @@
           "tone": "offline"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "离线"
       },
       "name": "密钥被拒"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": "命令：dial\n对象：gpu-01\n断在：拨号没成\n码：timeout\n原话：raw words",
         "dot": "failed",
         "expectedHostKey": null,
@@ -160,15 +166,15 @@
             "label": "连接设置"
           }
         ],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": true,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": "timeout",
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
-        "said": "连接失败 · 无应答",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
+        "said": "连接失败 · 无响应",
         "seenHostKey": null,
         "stage": null,
         "state": "down",
@@ -177,13 +183,14 @@
           "tone": "offline"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "离线"
       },
       "name": "无应答"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": "命令：dial\n对象：gpu-01\n断在：拨号没成\n码：host_key\n原话：raw words",
         "dot": "failed",
         "expectedHostKey": "SHA256:old",
@@ -193,14 +200,14 @@
             "label": "比对指纹…"
           }
         ],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": true,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": "host_key",
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "主机指纹变更 · 未连接",
         "seenHostKey": "SHA256:new",
         "stage": null,
@@ -210,13 +217,14 @@
           "tone": "fail"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "指纹变更"
       },
       "name": "指纹变了"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "warn",
         "expectedHostKey": null,
@@ -226,15 +234,15 @@
             "label": "更新"
           }
         ],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": true,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
-        "said": "gpu-01 要更新",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
+        "said": "gpu-01 需要更新",
         "seenHostKey": null,
         "stage": null,
         "state": "needs_update",
@@ -243,73 +251,76 @@
           "tone": "warn"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
-        "word": "要更新"
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
+        "word": "需要更新"
       },
       "name": "要更新"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "up",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": true,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "gpu-01 版本较新 · 部分功能不可用",
         "seenHostKey": null,
         "stage": null,
         "state": "newer",
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "版本较新"
       },
       "name": "较新"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": null,
         "dot": "up",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": true,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "",
         "seenHostKey": null,
         "stage": null,
         "state": "up",
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "开发版"
       },
       "name": "版本不可比"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": "命令：dial\n对象：gpu-01\n断在：拨号没成\n码：not_unix\n原话：raw words",
         "dot": "failed",
         "expectedHostKey": null,
         "fixes": [],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": true,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "gpu-01 · 仅支持 Unix",
         "seenHostKey": null,
         "stage": null,
@@ -319,13 +330,14 @@
           "tone": "fail"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "不支持"
       },
       "name": "不是 Unix"
     },
     {
       "machine": {
+        "askSummary": true,
         "detail": "命令：dial\n对象：gpu-01\n断在：拨号没成\n码：password\n原话：raw words",
         "dot": "failed",
         "expectedHostKey": null,
@@ -335,14 +347,14 @@
             "label": "换成密钥"
           }
         ],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": true,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": "password",
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "连接失败 · 不支持仅密码登录 · cc-monitor 只用密钥",
         "seenHostKey": null,
         "stage": null,
@@ -352,13 +364,14 @@
           "tone": "offline"
         },
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "离线"
       },
       "name": "要密码"
     },
     {
       "machine": {
+        "askSummary": false,
         "detail": null,
         "dot": "off",
         "expectedHostKey": null,
@@ -368,20 +381,20 @@
             "label": "连接"
           }
         ],
-        "heldSaid": "gpu-01 离线 · 连上后补交",
+        "heldSaid": "gpu-01 离线 · 连上后补发",
         "linked": false,
         "name": "gpu-01",
         "offline": false,
         "offlineSaid": "gpu-01 离线",
         "os": null,
         "reason": null,
-        "rewindHeld": "上一版正在撤回 · 等 gpu-01 答复",
+        "rewindHeld": "上一版正在撤回 · 等待 gpu-01 响应",
         "said": "连接已停用",
         "seenHostKey": null,
         "stage": null,
         "state": "disabled",
         "version": null,
-        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后接着问",
+        "withdrawHeld": "撤回中 · gpu-01 离线 · 连上后继续查询",
         "word": "已停用"
       },
       "name": "停用"

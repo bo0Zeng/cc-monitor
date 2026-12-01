@@ -10,7 +10,7 @@ import {
   FRONT_PENDING_AFTER_MS,
   FRONT_PENDING_MIN_MS,
   frontOnce,
-} from "../../../src/frontend/ui/tab-session-actions";
+} from "../../../src/frontend/ui/features/sessions/tab-session-actions";
 
 describe("↗ 在飞：不重发 · 慢了才进「进行中」 · 进了至少停够", () => {
   beforeEach(() => vi.useFakeTimers());

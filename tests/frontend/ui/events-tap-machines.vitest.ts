@@ -14,6 +14,8 @@ describe("〔HOST〕主界面的活卡订阅覆盖每台机器", () => {
     expect(plan, "main.ts 里找不到每台的订法 `plan: (origin) => ({ … })`").not.toBeNull();
     const [, who, body] = plan!;
     expect(/^\s*liveCards:\s*\[(\w+)\],/m.exec(body!)?.[1]).toBe(who);
-    expect(/^\s*streams:\s*\[\{\s*origin:\s*(\w+),\s*kind:\s*"session-lines"\s*\}\],/m.exec(body!)?.[1] ?? /^\s*streams:\s*\[\{\s*(\w+),\s*kind:\s*"session-lines"\s*\}\],/m.exec(body!)?.[1]).toBe(who);
+    // 流名只一个家：取生成物里的常量（`generated/shell-names`），不在界面再拼一遍字面。
+    expect(/^import \{[^}]*\bSESSION_LINES_KIND\b[^}]*\} from "\.\/generated\/shell-names";$/m.test(src), "main.ts 的流名不是从 generated/shell-names 引的").toBe(true);
+    expect(/^\s*streams:\s*\[\{\s*(?:origin:\s*)?(\w+),\s*kind:\s*SESSION_LINES_KIND\s*\}\],/m.exec(body!)?.[1]).toBe(who);
   });
 });

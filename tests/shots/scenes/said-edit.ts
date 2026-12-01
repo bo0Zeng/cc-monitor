@@ -1,13 +1,14 @@
 /**
  * 编辑已发的一句（桌面）：悬停出「编辑」· 开框（读中）· 退法就地摆（在干活 · 一项灰着 / 空着）· 不支持 · 拒 · 发送中 · 没回执收框。
- * `session-rewind-options` 与 `session-queue-put` 由这里合成：台架上的会话不活着，真后端答不出退法；字取那台会写的那几个键。
+ * `session-rewind-options` 与 `outbox-say` 由这里合成：台架上的会话不活着，真后端答不出退法、本机后端交不进那条会话；字取后端会写的那几个键。
  */
 import type { Scene } from "./index";
-import { Refuse, type World } from "../fake/types";
+import type { World } from "../fake/types";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { defaultWorld, LOCAL, richConvo, session } from "../fake/world";
 import { click, mainReady, openTab, sleep, waitFor } from "./helpers";
-import type { RewindOptions } from "../../../src/frontend/ui/generated/RewindOptions";
+import type { OutboxEnd } from "../../../src/frontend/ui/generated/sessions/OutboxEnd";
+import type { RewindOptions } from "../../../src/frontend/ui/generated/sessions/RewindOptions";
 
 const W = 1280;
 const H = 800;
@@ -30,15 +31,15 @@ const NONE: RewindOptions = { how: [], when: [], said: copyText("beRewind.no.uns
 
 const never = (): Promise<never> => new Promise(() => {});
 
-/** 一条会话（订单服务那一段）；退法 · 交出去那两口照 `options` / `put` 答。 */
-function world(options: () => unknown = () => IDLE, put: () => unknown = never, activity: "working" | "idle" = "working"): () => World {
+/** 一条会话（订单服务那一段）；退法 · 交给待发那两口照 `options` / `say` 答（`say` 回 `OutboxEnd`）。 */
+function world(options: () => unknown = () => IDLE, say: () => unknown = never, activity: "working" | "idle" = "working"): () => World {
   return () => {
     const w = defaultWorld();
     const sid = "5ed17000-0000-4000-8000-000000000001";
     const { convo } = richConvo(sid, "/home/user/work/orders");
     w.sessions = [session(1, LOCAL, "/home/user/work/orders", convo, { sid, activity })];
     w.ops["session-rewind-options"] = options;
-    w.ops["session-queue-put"] = put;
+    w.ops["outbox-say"] = say;
     return w;
   };
 }
@@ -86,9 +87,7 @@ export const SAID_EDIT_SCENES: Scene[] = [
     confirm,
     world(
       () => IDLE,
-      () => {
-        throw new Refuse("queue_full", copyText("reason.code.overLimit"));
-      },
+      (): OutboxEnd => ({ at: "refused", said: copyText("reason.code.overLimit") }),
     ),
   ),
   scene("edit-07-sending", "交了、等回执", "主按钮「发送中」灰着，选项锁住", confirm, world(() => IDLE, never)),
@@ -99,9 +98,7 @@ export const SAID_EDIT_SCENES: Scene[] = [
     confirm,
     world(
       () => IDLE,
-      () => {
-        throw new Refuse("offline", copyText("link.machine.offline", { machine: "gpu-01" }));
-      },
+      (): OutboxEnd => ({ at: "none", said: copyText("beQueue.said.noAnswer") }),
     ),
   ),
 ];

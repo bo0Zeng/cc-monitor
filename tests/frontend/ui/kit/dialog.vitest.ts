@@ -154,14 +154,14 @@ function askCalls(file: string, text: string): { all: Hit[]; unawaited: Hit[] } 
 
 /** 今天调用对话框的文件（期望手写，不从扫描结果派生）。 */
 const ASK_CALLERS = [
-  "src/frontend/ui/backend-deploy.ts", // 换上这一版之前「会打断什么」那一问（机器卡与 ↗ 浮层共用）
+  "src/frontend/ui/features/machines/backend-deploy.ts", // 换上这一版之前「会打断什么」那一问（机器卡与 ↗ 浮层共用）
   "src/frontend/ui/keybindings/editor.ts",
-  "src/frontend/ui/rot-mount.ts", // 轮换：删一份策略 · 换策略丢掉没存的改动（确认）· 复制 / 改名 / 从文件添加（问名字）
+  "src/frontend/ui/features/accounts/rotation/rot-mount.ts", // 轮换：删一份策略 · 换策略丢掉没存的改动（确认）· 复制 / 改名 / 从文件添加（问名字）
   "src/frontend/ui/settings/config-page.ts",
-  "src/frontend/ui/settings/machine-card.ts",
+  "src/frontend/ui/features/machines/settings/machine-card.ts",
   "src/frontend/ui/settings/panel.ts",
-  "src/frontend/ui/views/history.ts",
-  "src/frontend/ui/views/plan.ts",
+  "src/frontend/ui/features/sessions/history/views/history.ts",
+  "src/frontend/ui/features/plan/views/plan.ts",
 ];
 
 describe("D1b · 对话框的答案一律 await", () => {

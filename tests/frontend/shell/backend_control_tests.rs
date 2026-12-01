@@ -88,10 +88,11 @@ fn starting_reports_failure_as_failure() {
         )
     });
     assert!(
-        // 那句失败的话进了文案表：`Err(format!(…))` 换成了 `Err(copy_text(…))`，句子带详情时是 `Err(Said::…)`，都算「回 Err」。
+        // 那句失败的话进了文案表：`Err(format!(…))` 换成了 `Err(copy_text(…))`，句子带详情时是 `Err(Said::…)` · `Err(not_found(…))`，都算「回 Err」。
         body.contains("Err(format!")
             || body.contains("Err(copy_text(")
-            || body.contains("Err(Said::"),
+            || body.contains("Err(Said::")
+            || body.contains("Err(not_found("),
         "本机「起」的失败那一格不回 `Err` —— 那就是把失败说成了成功。"
     );
 }
@@ -131,4 +132,24 @@ fn the_status_port_does_not_answer_whether_a_remote_is_up() {
         serde_json::Value::Null,
         "远端那一格壳又在答在不在"
     );
+}
+
+/// 起本机后端没成（没带后端 · 释放失败）：那一句里「找过哪几处」照显示形逐处列（不是 `{:?}` 的样子），整份清单另进原话（复制详情）。
+#[test]
+fn a_start_that_found_nothing_lists_the_places_plainly_and_keeps_them_raw() {
+    let looked = vec![
+        std::path::PathBuf::from("/opt/a b/cc-monitor-backend"),
+        std::path::PathBuf::from(r"C:\Users\u\cc-monitor-backend.exe"),
+    ];
+    let reason = Said::from("没带本机后端".to_string());
+    let s = super::not_found(reason, &looked);
+    assert!(s.said.starts_with("没带本机后端"), "{}", s.said);
+    for bad in ["[\"", "\"]", r"\\"] {
+        assert!(!s.said.contains(bad), "句子里是 Debug 的样子：{}", s.said);
+    }
+    assert!(s.said.contains("/opt/a b/cc-monitor-backend"), "{}", s.said);
+    let raw = s.raw.expect("找过的那几处没进原话");
+    for p in &looked {
+        assert!(raw.contains(&p.display().to_string()), "{raw}");
+    }
 }

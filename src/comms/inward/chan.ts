@@ -35,14 +35,22 @@
  *   丢是句柄那一侧的事，丢了它原位给 `gap`（`§3.3.4`「丢必须说」）。
  * - 解不出的一格 ⇒ 交一格 `closed{ours: Broken}` 并撤掉这条订阅（对端说的话解不出来 = 不变量破了），**不猜**。
  *
+ * # `stream(origin, op, payload, budget, onPiece)`
+ *
+ * 一条流一条 `Channel`（`chan/webview.rs::chan_stream` 的 `on`）：往这边来的字节原样（`ArrayBuffer`，不过 JSON）· 额度 `{credit}` ·
+ * 结束 `{end: null | 失败}` 都在这一条里按序到（消息格式只住 `chan/webview.rs`）；往那边说的三样各一条命令。
+ * 收到的字节交给调用方之后当场还同样多的额度；写按那边给的额度发、用完就等。订阅照旧走事件（Channel 的大消息会被之后的事件超车）。
+ *
  * # 买不到
  *
  * - **不买撤单**（一问发出去就等到结局或期限）· **不买重连**（这一跳是进程内 IPC，没有「连接」可断）。
  * - **`subscribe` 没有续传**：webview 页面一重载 JS 状态全没，游标无处可存 ⇒ 句柄对 `from` 原位说用法错。
  */
+import { Channel } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { commands } from "../../frontend/ui/ipc/commands";
 import type { Machine } from "../../frontend/ui/ipc/origin";
+import { CHAN_ITEMS } from "../../frontend/ui/generated/shell-names";
 
 /**
  * 一次调用的期限。`until` 是绝对时刻（`performance.now()` 钟面），**调用者给，本文件不造**
@@ -287,6 +295,33 @@ function dispatchDelivery(raw: unknown): void {
   if (out.length > 0) sink(out);
 }
 
+/** 流里收到的一格：原样字节，或恰好一次的结束（`error === null` ＝ 好好关了；否则三层，带 monitor 写好的那一句与复制详情）。 */
+export type Piece =
+  | { t: "bytes"; bytes: Uint8Array }
+  | { t: "end"; error: CallError | null; said: string; detail: string };
+
+/** 一条开着的流往那边说的两个动作。 */
+export interface Stream {
+  /** 写一段原样字节：按那边给的额度发，额度用完就等；流关了 ⇒ 抛 [`ChanError`]（`ours/Cancelled`）。 */
+  send(bytes: Uint8Array): Promise<void>;
+  /** 本端关（好好关）。之后 `onPiece` 不再收到什么。 */
+  close(): void;
+}
+
+/** 一条流一开始给那边的额度（字节）：收到的字节交给调用方之后当场还，所以它只是「路上最多压着多少」。 */
+const STREAM_CREDIT = 256 * 1024;
+let nextStreamId = 1;
+
+const ENDED_HERE: CallError = { layer: "ours", why: "Cancelled" };
+
+/** Channel 上来的一条 ⇒ 原样字节（`ArrayBuffer` / `Uint8Array` / 字节数组）；不是字节 ⇒ `null`。 */
+function bytesOf(raw: unknown): Uint8Array | null {
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (raw instanceof Uint8Array) return raw;
+  if (Array.isArray(raw) && raw.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) return Uint8Array.from(raw as number[]);
+  return null;
+}
+
 /** 前端对通信层的说法（`§3.1`：前端只有两个动作）。 */
 export const chan = {
   /** 那台的能力事实：先问一次（`null` = 没有控制通道）。 */
@@ -328,7 +363,7 @@ export const chan = {
     want: number,
     sink: (items: Item[]) => void,
   ): Promise<Sub> {
-    listening ??= getCurrentWebviewWindow().listen<unknown>("chan-items", (e) => {
+    listening ??= getCurrentWebviewWindow().listen<unknown>(CHAN_ITEMS, (e) => {
       dispatchDelivery(e.payload);
     });
     const id = nextSubId++;
@@ -363,5 +398,94 @@ export const chan = {
       if (sinks.delete(id)) sink([BROKEN_ITEM]);
     }
     return sub;
+  },
+
+  /**
+   * 开一条「流」（`chan/webview.rs::chan_stream`，一条流一条 Channel）：往这边来的字节 · 额度 · 结束都在那条 Channel 里按序到 ——
+   * 字节原样交 `onPiece`、当场还同样多的额度；结束恰好一次。开不成 ⇒ 抛 [`ChanError`]（同 `call`）。
+   * `payload` 原样（本文件不解释它）；期限只管开那一下。
+   */
+  async stream(
+    origin: Machine,
+    op: string,
+    payload: Uint8Array,
+    budget: Budget,
+    onPiece: (p: Piece) => void,
+  ): Promise<Stream> {
+    const id = nextStreamId++;
+    let credit = 0;
+    let ended = false;
+    // 等额度的（几次 `send` 同时等也都叫得醒）；额度到了 · 结束都一起叫醒。
+    const waiters: Array<() => void> = [];
+    const wakeAll = (): void => {
+      for (const w of waiters.splice(0)) w();
+    };
+    // 几次 `send` 排成一条：上一段写完才写下一段，字节不交错。
+    let tail: Promise<void> = Promise.resolve();
+    const finish = (p: Piece): void => {
+      if (ended) return;
+      ended = true;
+      wakeAll();
+      onPiece(p);
+    };
+    const broken = (): void => {
+      if (ended) return;
+      void commands.chan_stream_shut({ id, ok: false }).catch(() => {});
+      finish({ t: "end", error: BROKEN, said: "", detail: "" });
+    };
+    const on = new Channel<ArrayBuffer>();
+    on.onmessage = (raw: unknown) => {
+      if (ended) return;
+      const bytes = bytesOf(raw);
+      if (bytes !== null) {
+        onPiece({ t: "bytes", bytes });
+        if (bytes.length > 0) void commands.chan_stream_credit({ id, more: bytes.length }).catch(() => broken());
+        return;
+      }
+      if (raw === null || typeof raw !== "object") return broken();
+      const o = raw as Record<string, unknown>;
+      if (isNat(o.credit)) {
+        credit += o.credit;
+        wakeAll();
+        return;
+      }
+      if ("end" in o) {
+        if (o.end === null) return finish({ t: "end", error: null, said: "", detail: "" });
+        return finish({ t: "end", error: decodeFail(o.end), said: saidOfFail(o.end), detail: detailOfFail(o.end) });
+      }
+      broken();
+    };
+    await commands
+      .chan_stream({ origin, op, payload: Array.from(payload), leftMs: remaining(budget), credit: STREAM_CREDIT, id, on })
+      .catch((raw: unknown) => {
+        ended = true;
+        const e = decodeFail(raw);
+        if (e.layer === "hop") offers.delete(origin);
+        throw new ChanError(e, saidOfFail(raw), detailOfFail(raw));
+      });
+    return {
+      send(bytes: Uint8Array): Promise<void> {
+        const run = async (): Promise<void> => {
+          let at = 0;
+          while (at < bytes.length) {
+            while (credit === 0 && !ended) await new Promise<void>((r) => waiters.push(r));
+            if (ended) throw new ChanError(ENDED_HERE);
+            const n = Math.min(credit, bytes.length - at);
+            credit -= n;
+            await commands.chan_stream_bytes({ id, body: Array.from(bytes.subarray(at, at + n)) });
+            at += n;
+          }
+        };
+        const mine = tail.then(run);
+        tail = mine.catch(() => {});
+        return mine;
+      },
+      close(): void {
+        if (ended) return;
+        ended = true;
+        wakeAll();
+        void commands.chan_stream_shut({ id, ok: true }).catch(() => {});
+      },
+    };
   },
 };

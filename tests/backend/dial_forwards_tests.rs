@@ -16,7 +16,38 @@ where
     Fut: Future<Output = ()> + Send + 'static,
 {
     let req: ForwardStartReq = crate::wire::typed::take(args)?;
-    super::start_with(&req, reach, ledger, serve)
+    super::start_with(
+        &req,
+        reach,
+        ledger,
+        tokio::net::TcpListener::bind::<std::net::SocketAddr>,
+        serve,
+    )
+    .await
+    .map(|r| serde_json::to_value(r).unwrap())
+}
+
+/// 同 [`start_with`]，绑口那一下交判据攥着的那一个口（[`held_port`]）：产品要绑的地址照问的那一下核对（回环 · 界面交的号），
+/// 交回去的就是攥着的那一个 —— 从找口到产品手里一刻都没放过，同机别的进程占不到。
+async fn start_held<F, Fut>(
+    args: &Value,
+    reach: &remote_ask::Table,
+    ledger: &Ledger,
+    held: std::net::TcpListener,
+    serve: F,
+) -> Result<Value, crate::common::said::Said>
+where
+    F: FnOnce(DialRequest, tokio::net::TcpListener, DuplexStream, DuplexStream) -> Fut,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let req: ForwardStartReq = crate::wire::typed::take(args)?;
+    let at = held.local_addr().unwrap();
+    let bind = move |asked: std::net::SocketAddr| async move {
+        assert_eq!(asked, at, "产品要绑的不是回环上界面交的那个号");
+        held.set_nonblocking(true)?;
+        tokio::net::TcpListener::from_std(held)
+    };
+    super::start_with(&req, reach, ledger, bind, serve)
         .await
         .map(|r| serde_json::to_value(r).unwrap())
 }
@@ -42,10 +73,18 @@ fn table_with(origin: &str) -> remote_ask::Table {
     .unwrap()])
 }
 
-/// 此刻空着的一个回环口（现绑现放：起转发那一下要真绑它）。
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    l.local_addr().unwrap().port()
+/// 判据攥着的一个回环口（绑 0 取一个，一直攥着、交给 [`start_held`]）。
+///
+/// 不「现绑现放、再让产品照号绑」：放掉之后、产品绑上之前，同机别的进程随时占得到那个口（机器一忙就撞上，
+/// 产品回「绑定本地端口失败 · 被占用」）。攥着的口别人绑不上（这里就核一次）。
+fn held_port() -> (std::net::TcpListener, u16) {
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = held.local_addr().unwrap().port();
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+        "攥着的口别人还绑得上"
+    );
+    (held, port)
 }
 
 /// 两个端口照界面交的那一形：用户敲进去的原文（数字也写成字）。
@@ -118,7 +157,7 @@ async fn the_spec_fence_stands_before_any_lookup_or_dial() {
     );
 }
 
-/// 可达表里没有那台 ⇒ `unreachable`、一次都不拨、不进账；有 ⇒ 交给链路那一侧的请求是「那份拨号请求 ＋ `use: forward` ＋ 这条规格」。
+/// 机器名认不得 ⇒ `unknown_machine`、一次都不拨、不进账；有 ⇒ 交给链路那一侧的请求是「那份拨号请求 ＋ `use: forward` ＋ 这条规格」。
 #[tokio::test]
 async fn an_unknown_machine_is_not_dialled_and_a_known_one_gets_a_forward_request() {
     let ledger = Ledger::new();
@@ -135,7 +174,11 @@ async fn an_unknown_machine_is_not_dialled_and_a_known_one_gets_a_forward_reques
     )
     .await
     .unwrap_err();
-    assert_eq!(err.code.as_deref(), Some("unreachable"));
+    assert_eq!(
+        err.code.as_deref(),
+        Some(crate::dial::remote_ask::UNKNOWN_MACHINE),
+        "认不得的名字照问远端那一跳那一码交，不落成 bad_args"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(list_with(&ledger)["forwards"], json!([]));
 
@@ -163,10 +206,12 @@ async fn a_failed_ack_never_enters_the_ledger_and_stop_drops_the_link() {
     let reach = table_with("dev");
     let ledger = Ledger::new();
 
-    let err = start_with(
-        &args("dev", free_port(), "localhost", 5432),
+    let (held, port) = held_port();
+    let err = start_held(
+        &args("dev", port, "localhost", 5432),
         &reach,
         &ledger,
+        held,
         |_r, _port, _u, mut down| async move {
             // 照拨号核心写的那一形回：`ssh_dial::failed_ack` 序列化成一行。
             let ack = ssh_dial::failed_ack(ssh_dial::DialFail {
@@ -176,6 +221,7 @@ async fn a_failed_ack_never_enters_the_ledger_and_stop_drops_the_link() {
                 reason: None,
                 key_type: None,
                 expected_fingerprint: None,
+                maybe_sent: false,
             });
             let mut row = serde_json::to_vec(&ack).unwrap();
             row.push(b'\n');
@@ -195,11 +241,12 @@ async fn a_failed_ack_never_enters_the_ledger_and_stop_drops_the_link() {
     let dropped = Arc::new(AtomicUsize::new(0));
     let mark = DropMark(Arc::clone(&dropped));
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    let local = free_port();
-    let got = start_with(
+    let (held, local) = held_port();
+    let got = start_held(
         &args("dev", local, "localhost", 5432),
         &reach,
         &ledger,
+        held,
         move |_r, port, _up, mut down| async move {
             let _mark = mark;
             let _port = port;
@@ -227,7 +274,7 @@ async fn a_failed_ack_never_enters_the_ledger_and_stop_drops_the_link() {
         }
         tokio::task::yield_now().await;
     }
-    // 跨语言金样：界面那一侧（`src/frontend/ui/port-forward-reads.ts::decodeForwards`）严格收的就是这一份。
+    // 跨语言金样：界面那一侧（`src/frontend/ui/features/machines/port-forward-reads.ts::decodeForwards`）严格收的就是这一份。
     let mut golden: Value =
         serde_json::from_str(include_str!("../__fixtures__/forward-list.golden.json")).unwrap();
     // 本机口是这一趟现找的空口（真绑）：金样里那一格换成它，别的照比。
@@ -349,10 +396,12 @@ async fn the_dial_core_takes_the_port_only_from_the_host_and_only_for_forward() 
 async fn a_link_that_ends_on_its_own_reads_as_error() {
     let reach = table_with("dev");
     let ledger = Ledger::new();
-    start_with(
-        &args("dev", free_port(), "localhost", 22),
+    let (held, port) = held_port();
+    start_held(
+        &args("dev", port, "localhost", 22),
         &reach,
         &ledger,
+        held,
         |_r, _port, _up, mut down| async move {
             let _ = down
                 .write_all(b"{\"v\":2,\"ok\":true,\"uses\":[\"forward\"]}\n")
@@ -370,18 +419,41 @@ async fn a_link_that_ends_on_its_own_reads_as_error() {
     assert_eq!(list_with(&ledger)["forwards"][0]["state"], json!("error"));
 }
 
+/// 认不得的名字投到线上（经 `start_err`，同处理器）仍是 `unknown_machine`：码表里有这一码，不落兜底的 `failed`。
+#[tokio::test]
+async fn an_unknown_machine_reaches_the_wire_as_unknown_machine() {
+    use crate::wire::typed::Codes as _;
+    let e = start_with(
+        &args("nope", 15432, "localhost", 5432),
+        &table_with("dev"),
+        &Ledger::new(),
+        |_r, _port, _u, _d| async {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        super::start_err(e).into_said().code.as_deref(),
+        Some(crate::dial::remote_ask::UNKNOWN_MACHINE),
+        "认不得的名字在线上落成了别的码"
+    );
+}
+
 /// 〔流没起的远端不许拒〕只交名字：怎么拨照这一端的机器表组（`ssh-dial/machine.rs`），流起没起来都一样；
-/// 交给链路那一侧的是 `use: forward` ＋ 这条规格 ＋ 表里的那台；表里没有 ⇒ 才是 `unreachable`。
+/// 交给链路那一侧的是 `use: forward` ＋ 这条规格 ＋ 表里的那台；表里没有 ⇒ 才是 `unknown_machine`。
 #[tokio::test]
 async fn a_machine_that_never_streamed_is_dialled_from_the_table() {
     let empty = crate::dial::remote_ask::test_peers::empty();
     let ledger = Ledger::new();
-    let local = free_port();
+    let (held, local) = held_port();
     let a = args("dev", local, "localhost", 5432);
+    // 表里没有那台 ⇒ 在绑口之前就回（要是先去绑了，攥着的口绑不上，回的就不是 `unknown_machine`）。
     let e = start_with(&a, &empty, &ledger, |_req, _port, _up, _down| async {})
         .await
         .expect_err("表里没有那台也拨了");
-    assert_eq!(e.code.as_deref(), Some("unreachable"));
+    assert_eq!(
+        e.code.as_deref(),
+        Some(crate::dial::remote_ask::UNKNOWN_MACHINE)
+    );
     let table = remote_ask::Table::of(vec![
         <crate::dial::Host as serde::Deserialize>::deserialize(
             &json!({"host": "198.51.100.9", "label": "dev", "port": 2201, "user": "u"}),
@@ -392,17 +464,23 @@ async fn a_machine_that_never_streamed_is_dialled_from_the_table() {
     let bound = Arc::new(Mutex::new(None::<std::net::SocketAddr>));
     let s = Arc::clone(&seen);
     let b = Arc::clone(&bound);
-    start_with(&a, &table, &ledger, move |req, port, _up, mut down| {
-        *s.lock().unwrap() = Some((req.host.clone(), req.port, req.use_));
-        *b.lock().unwrap() = port.local_addr().ok();
-        async move {
-            let _port = port;
-            let _ = down
-                .write_all(b"{\"v\":2,\"ok\":true,\"uses\":[\"forward\"]}\n")
-                .await;
-            std::future::pending::<()>().await;
-        }
-    })
+    start_held(
+        &a,
+        &table,
+        &ledger,
+        held,
+        move |req, port, _up, mut down| {
+            *s.lock().unwrap() = Some((req.host.clone(), req.port, req.use_));
+            *b.lock().unwrap() = port.local_addr().ok();
+            async move {
+                let _port = port;
+                let _ = down
+                    .write_all(b"{\"v\":2,\"ok\":true,\"uses\":[\"forward\"]}\n")
+                    .await;
+                std::future::pending::<()>().await;
+            }
+        },
+    )
     .await
     .expect("流没起的那台照样开得起转发");
     assert_eq!(

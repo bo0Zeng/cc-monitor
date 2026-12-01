@@ -537,8 +537,8 @@ fn perform_refuses_what_the_table_refuses_and_says_so() {
     let lossy = "\u{FFFD}x";
     // (行, 选中谁, 表里没有的那几件)
     let cases: Vec<(Vec<Row>, Vec<&str>, Vec<Action>)> = vec![
-        // 目录能复制了⇒ 「复制」不在拒绝表里。
-        (vec![dir("sub")], vec!["sub"], vec![Edit, Download]),
+        // 目录能复制 · 下载了（整棵）⇒ 「复制」「下载」不在拒绝表里。
+        (vec![dir("sub")], vec!["sub"], vec![Edit, Extract]),
         // 有损名带着字节 ⇒ 照它那一种（文本）：表里没有的只这几件。
         (
             vec![row(lossy, false, 3, true)],
@@ -784,6 +784,9 @@ fn the_menu_lists_exactly_what_the_selection_allows() {
     let a_dir = vec![
         c!("mobTerms.row.attach"),
         "Enter",
+        c!("rsFilewinDownload.label.download"),
+        "Ctrl+D",
+        c!("rsFilewinCrossCopy.label.cross"),
         c!("rsFilewinCopy.label.copy"),
         c!("rsFilewinSize.label.size"),
         c!("rsFilewinWriteops.label.rename"),
@@ -1416,8 +1419,19 @@ async fn batch_chmod_and_a_recursive_delete_reach_the_wire_with_the_right_shapes
         crate::find::testing::perform_now_async(&mut w, Action::Chmod).await,
         "批量改权限没摆出框"
     );
+    // 那一框的标题随本机后端那一份回包落进来（三项 ⇒ 按件数，字在后端写）。
+    let mut got = None;
+    for _ in guard_core::wall::rounds() {
+        got = w.mode_probe.readout();
+        if got.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     {
+        let r = got.expect("到兜底上限那一框的字还没到");
         let p = w.write_prompt.as_mut().expect("框没摆出来");
+        crate::writeops::apply_prefill(p, &r);
         assert_eq!(
             p.heading(),
             copy_core::copy_text("rsFilewinSelect.label.chmodMany", &[("n", "3")])
@@ -1578,6 +1592,81 @@ fn enter_on_a_file_the_product_will_not_edit_says_its_reason() {
         "成品说编辑不了，却起了读那一份那一趟"
     );
     assert_eq!(w.key_notice(), Some("Y"));
+}
+
+/// 假选择框：答一个定好的本机目录，记下被问了什么。
+struct FolderPicker {
+    answer: std::path::PathBuf,
+    asked: std::sync::Arc<std::sync::Mutex<Vec<crate::picker::PickKind>>>,
+}
+
+impl crate::picker::Picker for FolderPicker {
+    fn pick(&self, kind: crate::picker::PickKind) -> crate::picker::PickFuture {
+        self.asked.lock().unwrap().push(kind);
+        let a = Some(vec![self.answer.clone()]);
+        Box::pin(async move { a })
+    }
+}
+
+/// 🔴 **选中一个目录按下载**：问的是选目录的框（不是存一份文件的存盘框），选好了起一组寻址本机的 `transfer-copy`，
+/// 那一项就是这个目录（落名照源那一段 ⇒ 本机后端整棵落进选的目录）。
+#[test]
+fn downloading_a_dir_asks_for_a_folder_and_sends_the_whole_dir() {
+    let mut w = window(vec![file("a.bin"), dir("sub")]);
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    w.picker = std::sync::Arc::new(FolderPicker {
+        answer: "/home/u/dl".into(),
+        asked: asked.clone(),
+    });
+    let mut d = Drive::new();
+    d.pick(&mut w, "sub", NONE);
+    assert!(
+        crate::find::testing::perform_now(&mut w, Action::Download),
+        "目录按下载没起：{:?}",
+        w.key_notice()
+    );
+    assert!(w.pull_want().is_none(), "目录走了存一份文件的那一条");
+    let mut settled = false;
+    for _ in guard_core::wall::rounds() {
+        if w.settle_pick_with(None) {
+            settled = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(settled, "选目录框的结局一直没落下");
+    assert_eq!(
+        asked.lock().unwrap().clone(),
+        vec![crate::picker::PickKind::Folder]
+    );
+    let jobs: Vec<cmd_wire::files::batch::BatchJob> = w
+        .progress
+        .jobs()
+        .iter()
+        .filter_map(|j| match &j.trip {
+            crate::progress::Trip::Batch { board, .. }
+                if board.kind() == crate::batch::Kind::Download =>
+            {
+                Some(board.job())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(jobs.len(), 1, "该起一组下载");
+    let cmd_wire::files::batch::BatchOrder::TransferCopy(req) = jobs[0].order.clone() else {
+        panic!("下载那一组不是两台之间搬：{:?}", jobs[0]);
+    };
+    assert_eq!(
+        req.items,
+        vec![cmd_wire::files::transfer::CopyFrom {
+            path: cmd_wire::files::WirePath(b"/srv/data/sub".to_vec()),
+            name: None,
+        }]
+    );
+    assert_eq!(
+        req.to_dir,
+        cmd_wire::files::WirePath(b"/home/u/dl".to_vec())
+    );
 }
 
 /// 一帧一帧跑到此刻选中的那一份成品到了（[`product_in`]），再跑一帧：记着的那一键在这一帧判。交回最后那一帧画的。

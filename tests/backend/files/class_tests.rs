@@ -205,6 +205,7 @@ fn ls_rows_carry_class_type_text_and_gates_and_sort_by_type() {
                 sort,
                 held: None,
                 range: None,
+                after: None,
             },
             &Default::default(),
         )

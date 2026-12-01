@@ -797,8 +797,20 @@ private fun AssistantMarkdownCard(
     onCopyCode: (String) -> Unit,
 ) {
     val codeBlocks = remember(unit.doc) { unit.doc.codeBlocks() }
+    // 正文格口：这一块在哪条会话 · 哪条记录 · 第几块（单元的键是「记录 id#块号」），插件照它换树、加块尾；没接口 ⇒ 原树。
+    val at =
+        LocalChatHead.current?.let { h ->
+            unit.sourceUuid?.let { id ->
+                unit.key
+                    .substringAfterLast('#')
+                    .toIntOrNull()
+                    ?.let { ProseAt(h, id, it) }
+            }
+        }
+    val show = at?.let { a -> proseShow(LocalProsePorts.current.map { it(a, unit.doc) }, unit.doc) } ?: ProseShow(unit.doc)
     Column(Modifier.fillMaxWidth().matchHighlight(matched)) {
-        MarkdownText(unit.doc, unit.more, modifier = Modifier.fillMaxWidth())
+        MarkdownText(show.doc, unit.more, modifier = Modifier.fillMaxWidth())
+        show.tail?.invoke()
         if (codeBlocks.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 SecondaryButton(onClick = { onCopyCode(codeBlocks.joinToString("\n\n")) }) {

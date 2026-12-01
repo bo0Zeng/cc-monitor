@@ -1,7 +1,7 @@
 {
   "说明": [
     "终端管理 L1 三条帧命令（terminals-list · terminal-preview · terminal-input）：请求样例 · 原料 · 成品 · 码集合。两个前端共用。",
-    "后端侧（tests/backend/control/terminals_tests.rs）：请求过各自的解析 · 原料喂纯构造器 == 成品 · 码集合 == inbound::REGISTRY 那一块的 codes。",
+    "后端侧（tests/backend/control/sessions/terminals/terminals_tests.rs）：请求过各自的解析 · 原料喂纯构造器 == 成品 · 码集合 == commands_in(FEATURES) 那一块的 codes。",
     "内容是结构占位（会话名 demo-cc / pipe-x，屏幕两行中性字），不含真会话正文。"
   ],
   "terminals-list": {
@@ -184,7 +184,7 @@
       },
       {
         "result": "unsure",
-        "note": "送达未知 · 无应答 · 未重发 · 先看画面",
+        "note": "送达未知 · 无响应\n未重发 · 先查看画面",
         "acts": ["recapture"]
       }
     ],

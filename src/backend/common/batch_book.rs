@@ -1,7 +1,9 @@
 //! **一组一条**那几条命令（同一台上的复制 · 删除 · 改权限，两台之间的复制）共用的：票 · 进度 · 撤 · 同名怎么答 · 结局那一行。
 //!
 //! - **票**：带了票 ⇒ 这台按票记这一组。连接断了照常做完；带同一张票再问 ⇒ 正在做就等它做完，做完了回那一份结局，不重做。
-//!   记最多 [`KEEP`] 张，满了丢最早做完的。还没开做就回了的（同名要问 · 入参不对）不记。
+//!   记最多 [`KEEP`] 张，满了丢最早做完的（全在做 ⇒ 不丢）。还没开做就回了的（同名要问 · 入参不对）不记。
+//!   做的那一趟没交回就落地（panic）⇒ 那张票记「断在半路」（`beOutcome.said.cut`、逐项结局空），同票再问拿到它、不永远等。
+//!   这一份账是内存的，迁进结局簿那一趟删。
 //! - **进度**：按票有人听（[`listen`]，帧面那一层每条连接挂一个）就把 `{done, total, current, bytes}` 交过去；交法由听的那一侧定。
 //!   `bytes` 只有搬字节的那一种（两台之间的复制）报：整组按字节走到哪了，一份大文件传到一半也动。
 //! - **撤**：[`stop`] 立旗；做的那一侧做完手上那一项就停，剩下的回 `cancelled`。
@@ -13,11 +15,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use cmd_wire::batch::{BatchOutcome, BatchReply, Decide, ItemState};
 use cmd_wire::files as wire;
+use cmd_wire::files::batch::{BatchOutcome, BatchReply, Decide, ItemState};
 
 /// 最多记几张票。
-pub(crate) const KEEP: usize = 64;
+pub const KEEP: usize = 64;
 /// 票的上限长度（界面给的是一个 UUID）。
 const TICKET_MAX: usize = 64;
 
@@ -33,6 +35,8 @@ pub struct Progress {
     pub bytes: Option<(u64, u64)>,
     /// 还要多久的成品字（[`left_text`]，照这一组开做到此刻的平均速度）；说不出 ⇒ 缺。
     pub left_text: Option<String>,
+    /// 本机后端代窗口跑的那一组写好的字（标题 · 断开那一行 · 同名那一问，`control/files/batch_run.rs`）；别的缺。
+    pub dress: Option<cmd_wire::files::batch::BatchDress>,
 }
 
 /// 进度那一格上线的那一帧（`files_batch`）：听的那一侧（帧面每条连接）照它推。
@@ -46,6 +50,7 @@ impl From<&Progress> for cmd_wire::frame::FilesBatch {
             bytes_done: p.bytes.map(|b| b.0),
             bytes_total: p.bytes.map(|b| b.1),
             left_text: p.left_text.clone(),
+            dress: p.dress.clone(),
         }
     }
 }
@@ -77,6 +82,10 @@ struct Job {
     progress: Mutex<Progress>,
     end: Mutex<Option<BatchReply>>,
     ended: Condvar,
+    /// 撤时转一手（本机后端代跑的那一组：转给做的那一台）。
+    on_stop: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// 开做之前那几问没过、这张票没记下（在 `end` 那把锁里置、叫醒等它的：它们照新的一趟重来）。
+    gone: AtomicBool,
 }
 
 struct Book {
@@ -102,7 +111,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// 票合不合格：非空、有界、只许字母数字与 `-`（它会进日志与进度帧）。
-fn ticket_ok(t: &str) -> bool {
+pub fn ticket_ok(t: &str) -> bool {
     !t.is_empty()
         && t.len() <= TICKET_MAX
         && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -145,10 +154,83 @@ pub fn stop(ticket: &str) -> bool {
     match find(ticket) {
         Some(job) if lock(&job.end).is_none() => {
             job.stop.store(true, Ordering::SeqCst);
+            // 先抄出来再放锁：那一手里再碰这一组（撤 · 收场）不卡。
+            let hook = lock(&job.on_stop).clone();
+            if let Some(f) = hook {
+                f();
+            }
             true
         }
         _ => false,
     }
+}
+
+/// 记一组、不在这里做（本机后端代窗口跑的那一组：做在别处，这里只记票 · 推帧 · 立撤的旗）。
+/// 票的形状不对 · 这张票已经记着 ⇒ `None`。收场经 [`Run::finish`]。
+pub fn enroll(ticket: &str, total: usize) -> Option<Run> {
+    if !ticket_ok(ticket) {
+        return None;
+    }
+    let job = {
+        let mut q = lock(&BOOK.jobs);
+        if q.iter().any(|(k, _)| k == ticket) {
+            return None;
+        }
+        make_room(&mut q);
+        let j = new_job(ticket, total);
+        q.push_back((ticket.to_string(), j.clone()));
+        j
+    };
+    Some(Run::new(Some(job), ticket, total))
+}
+
+/// 满了 ⇒ 丢最早做完的那一张；都还在做 ⇒ 一张不丢（表暂时比 [`KEEP`] 长，在做的同票再问都等得到自己的结局）。
+fn make_room(q: &mut VecDeque<(String, Arc<Job>)>) {
+    while q.len() >= KEEP {
+        match q.iter().position(|(_, j)| lock(&j.end).is_some()) {
+            Some(at) => {
+                q.remove(at);
+            }
+            None => break,
+        }
+    }
+}
+
+/// `work` 那一趟的落地守卫：没交回结局就落地（panic）⇒ 记下「断在半路」那一份、叫醒同票等着的那几问。
+struct Landing(Arc<Job>);
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        let mut end = lock(&self.0.end);
+        if end.is_none() && !self.0.gone.load(Ordering::SeqCst) {
+            *end = Some(BatchReply {
+                outcomes: Vec::new(),
+                said: copy_core::copy_text("beOutcome.said.cut", &[]),
+            });
+            self.0.ended.notify_all();
+            drop(end);
+            *lock(&self.0.on_stop) = None;
+        }
+    }
+}
+
+fn new_job(ticket: &str, total: usize) -> Arc<Job> {
+    Arc::new(Job {
+        stop: AtomicBool::new(false),
+        progress: Mutex::new(Progress {
+            ticket: ticket.to_string(),
+            done: 0,
+            total: total as u64,
+            current: None,
+            bytes: None,
+            left_text: None,
+            dress: None,
+        }),
+        end: Mutex::new(None),
+        ended: Condvar::new(),
+        on_stop: Mutex::new(None),
+        gone: AtomicBool::new(false),
+    })
 }
 
 /// 一组做的时候手里那一份：看旗 · 报进度。
@@ -195,7 +277,24 @@ impl Run {
         });
     }
 
-    fn tell(&self, change: impl FnOnce(&mut Progress)) {
+    /// 撤时转一手（[`stop`] 立旗之后调；只有记着的那一组装得上）。
+    pub fn on_stop(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        if let Some(job) = &self.job {
+            *lock(&job.on_stop) = Some(f);
+        }
+    }
+
+    /// 收场（[`enroll`] 记的那一组）：记下结局，此后撤不动、同一张票再问回这一份。
+    pub fn finish(&self, reply: BatchReply) {
+        if let Some(job) = &self.job {
+            *lock(&job.on_stop) = None;
+            *lock(&job.end) = Some(reply);
+            job.ended.notify_all();
+        }
+    }
+
+    /// 改这一组此刻的样子，推给听这张票的每一位。
+    pub fn tell(&self, change: impl FnOnce(&mut Progress)) {
         let Some(job) = &self.job else { return };
         let p = {
             let mut g = lock(&job.progress);
@@ -210,11 +309,11 @@ impl Run {
 }
 
 /// 带票做一组：`probe` 是开做之前那几问（入参 · 同名；不成 ⇒ 不记票、原样回）；`work` 逐项做、交回结局。
-/// 见过这张票 ⇒ 正在做就等它做完；做完了 ⇒ 回那一份（两样都不跑）。
+/// 见过这张票 ⇒ 正在做就等它做完；做完了 ⇒ 回那一份（两样都不跑）。票的形状不对 ⇒ 契约错那一份（码 `bad_args`）交给 `bad_ticket` 装进调用方的错。
 pub fn ticketed<P, E>(
     ticket: Option<&str>,
     total: usize,
-    bad_ticket: impl FnOnce(String) -> E,
+    bad_ticket: impl FnOnce(crate::common::said::Said) -> E,
     probe: impl FnOnce() -> Result<P, E>,
     work: impl FnOnce(P, &Run) -> BatchReply,
 ) -> Result<BatchReply, E> {
@@ -224,45 +323,36 @@ pub fn ticketed<P, E>(
         return Ok(work(p, &run));
     };
     if !ticket_ok(t) {
-        return Err(bad_ticket(crate::common::contract::malformed(
-            "`ticket` must be 1-64 of [A-Za-z0-9-]",
-        )));
+        return Err(bad_ticket(
+            crate::common::contract::malformed_said("`ticket` must be 1-64 of [A-Za-z0-9-]")
+                .coded("bad_args"),
+        ));
     }
-    let job = {
+    let job = loop {
         let mut q = lock(&BOOK.jobs);
         if let Some((_, j)) = q.iter().find(|(k, _)| k == t) {
             let j = j.clone();
             drop(q);
-            return Ok(wait(&j));
+            match wait(&j) {
+                Some(r) => return Ok(r),
+                // 那一趟开做之前没过、票没记下：照新的一趟重来。
+                None => continue,
+            }
         }
-        if q.len() >= KEEP {
-            // 丢最早做完的那一张；都还在做 ⇒ 丢最早的（它还在做，只是再问不到了）。
-            let at = q
-                .iter()
-                .position(|(_, j)| lock(&j.end).is_some())
-                .unwrap_or(0);
-            q.remove(at);
-        }
-        let j = Arc::new(Job {
-            stop: AtomicBool::new(false),
-            progress: Mutex::new(Progress {
-                ticket: t.to_string(),
-                done: 0,
-                total: total as u64,
-                current: None,
-                bytes: None,
-                left_text: None,
-            }),
-            end: Mutex::new(None),
-            ended: Condvar::new(),
-        });
+        make_room(&mut q);
+        let j = new_job(t, total);
         q.push_back((t.to_string(), j.clone()));
-        j
+        break j;
     };
+    // 守卫从记下票那一刻起攥着：探的那几问 · 做的那一趟哪一下崩了，同票再问都等得到一份结局。
+    let landing = Landing(job.clone());
     let p = match probe() {
         Ok(p) => p,
         Err(f) => {
             lock(&BOOK.jobs).retain(|(_, j)| !Arc::ptr_eq(j, &job));
+            let _end = lock(&job.end);
+            job.gone.store(true, Ordering::SeqCst);
+            job.ended.notify_all();
             return Err(f);
         }
     };
@@ -271,14 +361,19 @@ pub fn ticketed<P, E>(
     let reply = work(p, &run);
     *lock(&job.end) = Some(reply.clone());
     job.ended.notify_all();
+    drop(landing);
     Ok(reply)
 }
 
-fn wait(job: &Job) -> BatchReply {
+/// 等那一组的结局；它开做之前那几问没过、票没记下 ⇒ `None`（调用方照新的一趟重来）。
+fn wait(job: &Job) -> Option<BatchReply> {
     let mut end = lock(&job.end);
     loop {
         if let Some(r) = end.as_ref() {
-            return r.clone();
+            return Some(r.clone());
+        }
+        if job.gone.load(Ordering::SeqCst) {
+            return None;
         }
         end = job.ended.wait(end).unwrap_or_else(|p| p.into_inner());
     }
@@ -287,17 +382,17 @@ fn wait(job: &Job) -> BatchReply {
 /// 一组里的一项，`decide` 给了它的那个答 ⇒ 照答；没给 ⇒ 照 `on_exists`（`ask` 而没答 ⇒ `None`：要先问）。
 pub fn choice_of(
     key: &str,
-    on_exists: cmd_wire::batch::OnExists,
+    on_exists: cmd_wire::files::batch::OnExists,
     decide: Option<&std::collections::BTreeMap<String, Decide>>,
 ) -> Option<Decide> {
     if let Some(d) = decide.and_then(|m| m.get(key)) {
         return Some(*d);
     }
     match on_exists {
-        cmd_wire::batch::OnExists::Ask => None,
-        cmd_wire::batch::OnExists::Overwrite => Some(Decide::Overwrite),
-        cmd_wire::batch::OnExists::Skip => Some(Decide::Skip),
-        cmd_wire::batch::OnExists::KeepBoth => Some(Decide::KeepBoth),
+        cmd_wire::files::batch::OnExists::Ask => None,
+        cmd_wire::files::batch::OnExists::Overwrite => Some(Decide::Overwrite),
+        cmd_wire::files::batch::OnExists::Skip => Some(Decide::Skip),
+        cmd_wire::files::batch::OnExists::KeepBoth => Some(Decide::KeepBoth),
     }
 }
 
@@ -323,3 +418,7 @@ pub fn key_of(i: usize) -> String {
 pub fn cancel_rest(out: &mut Vec<BatchOutcome>, from: usize, total: usize) {
     out.extend((from..total).map(|i| BatchOutcome::bare(key_of(i), ItemState::Cancelled)));
 }
+
+#[cfg(test)]
+#[path = "../../../tests/backend/common/batch_book_tests.rs"]
+mod tests;

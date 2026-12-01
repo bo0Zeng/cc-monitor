@@ -3,7 +3,7 @@
 //! 字段名 · 状态那几个值只住这里；通用层（`observe/tasks_query.rs`）只走目录、照码写状态字与计数。
 //! 状态是闭集：认得的四种各一码，别的值 ⇒ `Other`（原串不过边界）。`activeForm` 只在进行中给。
 
-use cmd_wire::tasks::{Task, TaskStatus};
+use cmd_wire::sessions::record::tasks::{Task, TaskStatus};
 use serde_json::Value;
 
 /// 注册表 `LocalFace.tasks` 那一格。

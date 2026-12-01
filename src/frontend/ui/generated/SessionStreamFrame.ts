@@ -10,7 +10,7 @@ import type { SessionRuns } from "./SessionRuns";
 import type { SessionStatus } from "./SessionStatus";
 import type { SessionUnread } from "./SessionUnread";
 import type { SnapshotInflightPayload } from "./SnapshotInflightPayload";
-import type { WatchFrom } from "./WatchFrom";
+import type { WatchFrom } from "./sessions/WatchFrom";
 
 /**
  * 会话内容流（`subscribe(origin, "session-lines"[/<sid>])`）里**一格的体**。

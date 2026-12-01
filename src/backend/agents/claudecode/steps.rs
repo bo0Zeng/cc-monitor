@@ -162,10 +162,9 @@ fn changes_of(changes: &[(String, String)]) -> LineDiff {
         used += cost;
         notice = notice.or(coarse);
         if multi {
-            let n = (i + 1).to_string();
             rows.push(diff_row(
                 LineDiffKind::Head,
-                copy_core::copy_text("cards.diff.segment", &[("n", &n)]),
+                crate::agents::diff_segment_text(i + 1),
                 None,
                 None,
             ));
@@ -228,8 +227,7 @@ const ARG_MAX: usize = 200;
 /// 一次工具调用 ⇒ 它的一行人话（工具名 · 主参数 · 说明 · 认不认得）与展开要画的东西（[`body_of`]）。
 pub(crate) fn step_of(name: &str, input: &Value) -> ToolStep {
     let mut s = named(name, input);
-    s.text = (!s.known)
-        .then(|| crate::common::cells::Words(copy_core::copy_text("stream.step.unknown", &[])));
+    s.text = (!s.known).then(crate::agents::unknown_step_text);
     s.body = body_of(name, input);
     s
 }
@@ -500,8 +498,9 @@ fn answered_pairs(s: &str) -> Vec<String> {
 
 /// 一条报错 / 重试（状态码 · `error` 那一格 · 报错正文）⇒ 原因种类。认不出 ⇒ `Unknown`，不猜。
 ///
-/// 次序：额度满（429 · rate_limit · usage limit）→ 登录（401 / 403 · authentication · OAuth）→ 上下文超长（prompt is too long）
-/// → 服务器过载（529 · overloaded · 5xx）→ 网络（有连接错误 / 没有状态码的连接类原文）→ 原因不明。
+/// 次序：中转自己回的传输失败（正文带 [`comms_outward::FAILED_MARK`]）⇒ 网络 → 余额（402 · billing_error · credit balance）
+/// → 额度满（429 · rate_limit · usage limit）→ 登录（401 / 403 · authentication · OAuth）→ 上下文超长（prompt is too long）
+/// → 网络（有连接错误 / 连接类原文）→ 服务器过载（529 · overloaded · 5xx）→ 原因不明。网络类排在 5xx 前：连接失败不说成过载。
 pub(crate) fn api_reason(status: Option<u32>, error: Option<&Value>, text: &str) -> ApiReason {
     let mut hay = text.to_ascii_lowercase();
     let mut status = status;
@@ -517,6 +516,12 @@ pub(crate) fn api_reason(status: Option<u32>, error: Option<&Value>, text: &str)
         connection = e.get("connection").is_some_and(|c| !c.is_null());
     }
     let has = |ks: &[&str]| ks.iter().any(|k| hay.contains(k));
+    if has(&[&comms_outward::FAILED_MARK.to_ascii_lowercase()]) {
+        return ApiReason::Network;
+    }
+    if status == Some(402) || has(&["billing_error", "credit balance"]) {
+        return ApiReason::Billing;
+    }
     if status == Some(429) || has(&["rate_limit", "usage limit", "rate limit"]) {
         return ApiReason::Quota;
     }
@@ -538,9 +543,6 @@ pub(crate) fn api_reason(status: Option<u32>, error: Option<&Value>, text: &str)
     ]) {
         return ApiReason::Context;
     }
-    if status.is_some_and(|s| (500..600).contains(&s)) || has(&["overloaded"]) {
-        return ApiReason::Overloaded;
-    }
     if connection
         || has(&[
             "econnreset",
@@ -554,6 +556,9 @@ pub(crate) fn api_reason(status: Option<u32>, error: Option<&Value>, text: &str)
         ])
     {
         return ApiReason::Network;
+    }
+    if status.is_some_and(|s| (500..600).contains(&s)) || has(&["overloaded"]) {
+        return ApiReason::Overloaded;
     }
     ApiReason::Unknown
 }

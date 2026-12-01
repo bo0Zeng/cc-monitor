@@ -7,7 +7,8 @@ import androidx.room.Upsert
 
 /**
  * 删了一台、撤销时放得回去的那几样：机器那一行 ＋ 这一端为它留的（草稿 · 待发 · 在做的一组）。
- * 那台的缓存（会话列表 · 记号 · 记录页 · 续点）住缓存库、不在里面：删一台时另清一次（[CacheDao.forgetHost]），撤回了，下次连上照那台重取。
+ * 不在里面的：那台的缓存（点开过的记号 · 记录页 · 续点）住缓存库，删一台时另清一次（[CacheDao.forgetHost]）；会话列表副本住嵌的核心，
+ * 删一台时另丢一次（`Core.listingForget`）。撤回了，这几样下次连上照那台重取。
  */
 data class HostRows(
     val host: Host,

@@ -60,12 +60,12 @@ function singleDoors() {
   door("TS 起会话兜底那一族已删：命令串只住后端。", {},
     "Identifier[name=/^(?:renderFallback|SESSION_BACKEND|TMUX_BACKEND|buildResumeDirectCmd|buildResumeTmuxCmd|buildResumeIntoExistingTmuxCmd|buildLauncherCmd|buildAttachCmd|buildOpenTerminalCmd|buildEnvPrefix|posixQuote)$/]");
   // 起会话的几件事各一个家：发请求 · 按码挑按钮 · 开那一行 · 交等报到住 `session-open.ts`；在哪个 tmux 会话里只问那台、一个问口。
-  door("起会话 · 恢复 · 接回只经 session-open.ts 发 session-open。", { homes: [`${UI}/session-open.ts`] },
+  door("起会话 · 恢复 · 接回只经 session-open.ts 发 session-open。", { homes: [`${UI}/features/sessions/launch/session-open.ts`] },
     "CallExpression[callee.name='callTyped'][arguments.1.value='session-open']");
-  door("「在哪个 tmux 会话里」只经 sessions-where.ts 问那台。", { homes: [`${UI}/sessions-where.ts`] }, ...strings("^sessions-where$"));
+  door("「在哪个 tmux 会话里」只经 sessions-where.ts 问那台。", { homes: [`${UI}/features/sessions/sessions-where.ts`] }, ...strings("^sessions-where$"));
   door("界面不拿 tmux 名单自己判、不判起会话挑哪个号：判定在那台后端（sessions-where · session-open）。", {},
     "Identifier[name=/^(?:listTmux|list_local_tmux|list_remote_tmux|withAccount|resolveLaunchAccount|localFollowPlan|followRecordName)$/]");
-  door("线上 `kind: \"named\"`（点名的号）只从 launch-account.ts 出。", { homes: [`${UI}/launch-account.ts`] },
+  door("线上 `kind: \"named\"`（点名的号）只从 launch-account.ts 出。", { homes: [`${UI}/features/sessions/launch/launch-account.ts`] },
     "Property[key.name='kind'][value.value='named']");
 
   // 「是不是本机」只在 `ipc/origin.ts` 判（`isLocalOrigin` / `isRemoteOrigin`）：同一条规则两份实现会漂，漂开是静默的错。
@@ -84,7 +84,7 @@ function singleDoors() {
     ...words("nextState|applyState|StateEvent|liveness|recoverability"));
   // 「在跑」只读一格：会话在不在跑只看后端写好的会话脸那一格 `life`，读它的只有 `face-can.ts` 那三个短名。
   door("「在跑」只读一格：会话一生（life）只在 face-can.ts 读，别处调 isLive · isUnclear · activityOf。",
-    { homes: [`${UI}/face-can.ts`] },
+    { homes: [`${UI}/features/sessions/face-can.ts`] },
     "MemberExpression[property.name='is'][object.name='life']", "MemberExpression[property.name='is'][object.property.name='life']",
     "MemberExpression[property.value='is'][object.property.name='life']");
   door("「在跑」只读一格：不拿状态点（dot === \"unknown\"）推在不在跑 / 说不清，调 face-can.ts 的 isUnclear。", {},
@@ -101,12 +101,15 @@ function singleDoors() {
     "CallExpression[callee.property.name='addEventListener'][callee.object.name=/^(?:document|window)$/][arguments.0.value='pointerdown']");
   // 设置页那套按钮类拼出来写：免得本文件自己成了全仓 grep 的一处命中。
   door("按钮只经 kit/button.ts：设置页那套按钮类已删。", { homes: kit }, ...strings(["settings", "btn"].join("-")));
+  // 下拉只经 kit/select.ts：系统原生的 <select> 不跟主题（WebView2 / WebKitGTK 各画各的）。
+  door("下拉只经 kit/select.ts：系统原生的 <select> 不跟主题。", { homes: kit }, "CallExpression[callee.property.name='createElement'][arguments.0.value='select']",
+    "CallExpression[callee.name='el'][arguments.0.value='select']");
   door("建元素只经 kit/el.ts 的 el()：kit 外不另写本地 el。", { homes: kit },
     "FunctionDeclaration[id.name='el']", "VariableDeclarator[id.name='el'][init.type=/^(?:Arrow)?FunctionExpression$/]");
 
   // 账号可用性只读那台后端写好的 `selectable`（规则住 `acct_core::account_selectable`）：鉴权那几格只在 `accounts.ts` 出现。
   door("账号可用性只读那台写好的 selectable（规则住 acct_core::account_selectable）：loggedIn · authReady · authKind 只在 accounts.ts 出现。",
-    { homes: [`${UI}/accounts.ts`] }, ...words("loggedIn|authReady|authKind"));
+    { homes: [`${UI}/features/accounts/accounts.ts`] }, ...words("loggedIn|authReady|authKind"));
   // INVARIANTS §12：关键失败要有 toast / banner。`confirm` · `prompt` 问的是要不要干，不在这一条里。
   door("错误反馈不用 alert（可能没看清就关掉）：用 toast / banner（INVARIANTS §12）。", {},
     "CallExpression[callee.name='alert']", "CallExpression[callee.object.name='window'][callee.property.name='alert']");
@@ -150,6 +153,8 @@ export default tseslint.config(
       // 施工纪律第 21 条把各路编译产物放 `<工作树>/.scratch/` ⇒ 同一个洞第二次复发：
       //   cargo 在那里生成的一份 js 被 `eslint .` 扫进来，`eslint-baseline` 假红（多数一条）。
       ".scratch/**",
+      // 本机算好的树况（tests/scripts/tree-facts.sh）：不是源码
+      ".ccm-tree/**",
       "node_modules/**",
       "src/frontend/shell/**",
       "src/backend/**",

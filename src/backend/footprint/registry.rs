@@ -92,10 +92,10 @@ use crate::agents::footprint_decl::{
 };
 use copy_core::copy_text;
 
-/// 五套既有机制 + cc-bus 的声明。**这里只声明，不改它们任何行为**
+/// 五套既有机制 + 整套 ccm skill（含 cc-bus）的声明。**这里只声明，不改它们任何行为**
 /// （第 3 点：先用已知行为的工具验证抽象，再拿它吃新工具）。
 pub(crate) const TOOLS: &[ToolSpec] = &[
-    // 落在 Claude 布局里的那几条（`cc-bus` · `accounts` · `skill-install` · `claude-code`）住适配层
+    // 落在 Claude 布局里的那几条（`ccm-skill` · `accounts` · `skill-install` · `claude-code`）住适配层
     //   `agents/claudecode/footprint.rs::TOOLS`，经注册表（`agents::Adapter::footprint`）汇进 [`tools_among`]。
     ToolSpec {
         id: "ccm",
@@ -249,7 +249,7 @@ pub(crate) const TOOLS: &[ToolSpec] = &[
         }],
     },
     // 用户级 `PATH`（Windows 那一台注册表里的那一份）：机器设置「配置」栏那个开关经 `ccm-user-path` 把 `ccm` 所在目录加进去 · 撤出来
-    //   （`control/ccm/user_path.rs`）；cmd · Git Bash 也敲得到 `ccm` 靠它。改的是用户的东西 ⇒ 进「改过的用户文件」，撤回指到那个开关。
+    //   （`control/sessions/launch/ccm/user_path.rs`）；cmd · Git Bash 也敲得到 `ccm` 靠它。改的是用户的东西 ⇒ 进「改过的用户文件」，撤回指到那个开关。
     //   别的平台那台问不出（不说 PowerShell）⇒ 这一行恒「未确定」，不进「改过的用户文件」。
     //   `Either`：问的就是答这张表的那台后端自己的用户级 `PATH`（本机远端同一条命令）。
     ToolSpec {
@@ -292,7 +292,7 @@ pub(crate) const TOOLS: &[ToolSpec] = &[
 /// 没有成员的档不留。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub enum EnvTier {
     /// **app 装的** —— 该我们装，而且今天真有装口。
     AppInstalls,
@@ -346,7 +346,7 @@ pub(crate) const UNMANAGED_ENV: &[(OnPlatform, UnmanagedEnv)] = &[
             probe: EnvProbe::OnPath,
             named: "tmux",
             host: HostScope::Either,
-            site: "backend/control/launch_render/ccm_invocation.rs::Refusal",
+            site: "backend/control/sessions/launch/launch_render/ccm_invocation.rs::Refusal",
         },
     ),
     // Windows 那一台开终端走系统自带的那一口，没有 `xdg-terminal-exec`。
@@ -377,7 +377,7 @@ pub(crate) const UNMANAGED_ENV: &[(OnPlatform, UnmanagedEnv)] = &[
             probe: EnvProbe::OnPath,
             named: "git",
             host: HostScope::Client,
-            site: "scanning_guard_registry_tests.rs::git_read",
+            site: "addr.rs::tracked_under",
         },
     ),
     (

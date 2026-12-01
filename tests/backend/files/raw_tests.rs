@@ -172,11 +172,11 @@ fn a_fixed_set_of_paths_keeps_its_wire_bytes() {
 }
 
 /// 路径字节的线上形（`{"b16": …}` 的键 · 十六进制编解码 · 「UTF-8 ⇒ 字符串，否则 ⇒ `{"b16"}`」）全仓 Rust 源只住
-/// `cmd-wire/src/files.rs` 一处：键名的声明一处、十六进制表一处，别处手拼 `{HEX_KEY: …}` 为零（拼的那一形就是 `WirePath` · `HexBytes`）。
+/// `cmd-wire/src/files/mod.rs` 一处：键名的声明一处、十六进制表一处，别处手拼 `{HEX_KEY: …}` 为零（拼的那一形就是 `WirePath`）。
 /// 扫的是 `src/` 整棵（后端 · 契约 crate · 文件窗口 · 手机嵌的核心），剥掉注释与测试段。
 #[test]
 fn the_path_byte_wire_form_lives_only_in_cmd_wire() {
-    const HOME: &str = "common/cmd-wire/src/files.rs";
+    const HOME: &str = "common/cmd-wire/src/files/mod.rs";
     let root = guard_core::addr::repo_src_root();
     let rel = |p: &std::path::Path| {
         p.strip_prefix(&root)
@@ -210,6 +210,6 @@ fn the_path_byte_wire_form_lives_only_in_cmd_wire() {
     assert_eq!(table, vec![HOME.to_string()], "十六进制编码表不止一处");
     assert!(
         spelled.is_empty(),
-        "手拼 `{{HEX_KEY: …}}` 那一形（该走 `WirePath` · `HexBytes`）：{spelled:?}"
+        "手拼 `{{HEX_KEY: …}}` 那一形（该走 `WirePath`）：{spelled:?}"
     );
 }

@@ -21,7 +21,7 @@ vi.mock("../../../src/comms/inward/chan", () => ({
   },
 }));
 
-import { accountsAgentProfile, fetchAccounts, fetchAccountsOf, launchAgentId } from "../../../src/frontend/ui/account-reads";
+import { accountsAgentProfile, fetchAccounts, fetchAccountsOf, launchAgentId } from "../../../src/frontend/ui/features/accounts/account-reads";
 import { appStore } from "../../../src/frontend/ui/app-store";
 
 beforeEach(() => {
@@ -42,7 +42,7 @@ describe("默认那一家不在画像表里", () => {
     vi.resetModules();
     vi.doMock("../../../src/frontend/ui/agent-profile", async (orig) => ({ ...(await orig<object>()), DEFAULT_AGENT: "no-such-agent" }));
     try {
-      const m = await import("../../../src/frontend/ui/account-reads");
+      const m = await import("../../../src/frontend/ui/features/accounts/account-reads");
       expect(() => m.launchAgentId()).toThrow(/no-such-agent/);
       expect(() => m.accountsAgentProfile()).toThrow(/no-such-agent/);
     } finally {

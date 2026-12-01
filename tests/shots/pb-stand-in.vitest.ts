@@ -1,8 +1,10 @@
 /**
  * 截图台架边界上的 pb 替身（`disk/plan.ts`）：真后端照常找 pb 插件、起 `python3 <入口> <动词>`，碰到的是它。
- * 它只把工作区里那一份 dump（pb 0.7.2 · 形状 8）原样吐出来、照几条命令改那一份，演 pb 的几种退出码；成品（数 · 排 · 短词）全由真后端算。
+ * 它只把工作区里那一份 dump（pb 0.8.1 · 形状 9）原样吐出来、照几条命令改那一份，演 pb 的几种退出码；成品（数 · 排 · 短词）全由真后端算。
+ * 计划世界那一份 dump（`fake/plan.ts`）的块照形状 9 写：块的 id 是划出它的排期节点、带 `title` · `items`
+ * （键照 `tests/backend/plan/fixture.rs` 那一份）。
  *
- * 买不到：真 pb 读 `图.md` 那一段不在这里；dump 的形状对不对由真后端读它（截图台架）判。
+ * 买不到：真 pb 读 `图.md` 那一段不在这里；dump 的其余格对不对由真后端读它（截图台架）判。
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +13,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { blankDisk } from "./disk";
 import { dumpNodes, PB_ENTRY, putPb, putWorkspace, type PbStandIn } from "./disk/plan";
+import { ledgerDump } from "./fake/plan";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -18,8 +21,8 @@ afterEach(() => {
 });
 
 const DOC = {
-  pb: "0.7.2",
-  shape: 8,
+  pb: "0.8.1",
+  shape: 9,
   workspace: "/w",
   current_repo: "alpha",
   auto_continue: false,
@@ -106,11 +109,11 @@ describe.skipIf(process.platform === "win32")("pb 替身", () => {
     const plugin = [{ name: "软件", source: "plugin" }];
     const { root, ws } = home({ domains: plugin });
     const inWs = JSON.parse(pb(root, root, "dump", "--domains", path.join(ws, "sub", "deeper")).out) as Record<string, unknown>;
-    expect([inWs.shape, inWs.workspace, inWs.domains]).toEqual([8, DOC.workspace, DOC.domains]);
+    expect([inWs.shape, inWs.workspace, inWs.domains]).toEqual([9, DOC.workspace, DOC.domains]);
     const off = pb(root, root, "dump", "--domains", path.join(root, "nowhere", "new"));
     expect(off.rc).toBe(0);
     const offDoc = JSON.parse(off.out) as Record<string, unknown>;
-    expect([offDoc.shape, offDoc.workspace, offDoc.domains]).toEqual([8, null, plugin]);
+    expect([offDoc.shape, offDoc.workspace, offDoc.domains]).toEqual([9, null, plugin]);
   });
 
   it("render 说写了哪一页", () => {
@@ -139,7 +142,29 @@ describe.skipIf(process.platform === "win32")("pb 替身", () => {
   });
 });
 
-// pb 0.7：整份 dump 不带 agent 视角，点到一个节点再 `dump --node <仓库> <编号>` 取。
+// 计划世界那一份 dump 的块照形状 9：块 id 是划出它的排期节点（covers 它的根节点）、带标题与 items（世界里没有待划出的块）。
+describe("计划世界的块（形状 9）", () => {
+  it("★ 每一块（project 除外）的 id 是那个仓里 covers 它根节点的排期节点 · 带 title 与 items", () => {
+    const doc = ledgerDump({ fresh: true, moreRepos: 2 }) as { pb: string; shape: number; repos: Record<string, unknown>[] };
+    expect([doc.pb, doc.shape]).toEqual(["0.8.1", 9]);
+    let carved = 0;
+    for (const r of doc.repos) {
+      const nodes = r.nodes as { id: string; kind: string; edges: { covers: string[] } }[];
+      for (const b of r.scopes as { id: string; root_nodes: string[]; title?: unknown; items?: unknown }[]) {
+        if (b.id === "project") continue;
+        carved += 1;
+        const p = nodes.find((n) => n.id === b.id);
+        expect(p?.kind, `${r.name} ${b.id}`).toBe("排期");
+        expect(p?.edges.covers, `${r.name} ${b.id}`).toEqual(b.root_nodes);
+        expect(typeof b.title, `${r.name} ${b.id}`).toBe("string");
+        expect(Array.isArray(b.items), `${r.name} ${b.id}`).toBe(true);
+      }
+    }
+    expect(carved).toBeGreaterThan(0);
+  });
+});
+
+// pb 0.7 起：整份 dump 不带 agent 视角，点到一个节点再 `dump --node <仓库> <编号>` 取。
 describe.skipIf(process.platform === "win32")("pb 替身 · dump --node", () => {
   const nodes = dumpNodes([{ id: "A1", title: "甲", kind: "能力", view: "── A1 甲" }], "架构", "lead", ".planned-build/alpha");
   const VIEWED = { ...DOC, repos: [{ ...DOC.repos[0], nodes }, DOC.repos[1]] };
@@ -150,13 +175,13 @@ describe.skipIf(process.platform === "win32")("pb 替身 · dump --node", () => 
     expect(all.repos[0].nodes?.[0].agent_view).toBeUndefined();
     expect(all.repos[0].nodes?.[0].id).toBe("A1");
     const one = JSON.parse(pb(root, ws, "dump", "--node", "alpha", "A1", ws).out) as Record<string, unknown>;
-    expect([one.shape, one.repo, one.id, one.agent_view]).toEqual([8, "alpha", "A1", "── A1 甲"]);
+    expect([one.shape, one.repo, one.id, one.agent_view]).toEqual([9, "alpha", "A1", "── A1 甲"]);
     const gone = JSON.parse(pb(root, ws, "dump", "--node", "alpha", "Z9", ws).out) as Record<string, unknown>;
     expect(gone.agent_view).toBeUndefined();
     expect(gone.error).toBeTruthy();
   });
 
-  it("dumpNodes 照 8 的键写一个节点：状态一值一项带笔数 · 文件带 file_check · 归谁三样 · 元数据写在哪一份", () => {
+  it("dumpNodes 照 9 的键写一个节点：状态一值一项带笔数 · 文件带 file_check · 归谁三样 · 元数据写在哪一份", () => {
     const [n, kid, plan] = dumpNodes(
       [
         { id: "A1", title: "甲", kind: "模块", state: [["已签收", 2]], files: [{ path: "a.txt", check: "empty", note: "0 字" }], sets: [{ target: "A2", value: "已签收" }], children: ["A1.1"], childrenIn: "A1" },

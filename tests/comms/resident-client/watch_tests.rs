@@ -248,9 +248,10 @@ async fn the_from_rows_go_to_the_host() {
     );
 }
 
-/// 读清单的宿主：attach 行与报的那一问都带上名单里各条手上那份（读在那一刻）；不读的交空的。
+/// attach 行只带在看的 id：读清单的宿主手上有清单 ⇒ 接上之后（attach 行带过同一份名单）当场经 `stream-watch` 整份报一次，
+/// 带上各条手上那份（读在那一刻）；不读的宿主、名单跟 attach 行带的一样 ⇒ 不报。
 #[tokio::test(start_paused = true)]
-async fn the_branch_lists_held_ride_along_on_both_paths() {
+async fn the_attach_line_carries_only_ids_and_held_lists_follow_on_the_link() {
     let peer = Arc::new(Peer::default());
     let desk = Desk::new(
         |sids| {
@@ -266,23 +267,29 @@ async fn the_branch_lists_held_ride_along_on_both_paths() {
         |_| {},
     );
     desk.set(set(&["a"]), set(&[]));
-    assert_eq!(
-        serde_json::to_value(desk.ask_for_attach()).unwrap(),
-        serde_json::json!({ "sids": ["a"], "branch": [
-            { "sid": "a", "path": "/p/a.jsonl", "at": 12, "sum": "00ff" },
-        ]})
+    let carried = desk.ask_for_attach();
+    assert_eq!(carried.sids, vec!["a".to_string()]);
+    assert!(
+        carried.branch.is_empty() && carried.kept.is_empty(),
+        "{carried:?}"
     );
-    desk.up(&link(&peer), None);
+    desk.up(&link(&peer), Some(&carried));
     settle().await;
+    let asks = peer.asks.lock().unwrap().clone();
+    assert_eq!(asks.len(), 1, "手上有清单 ⇒ 接上就报：{asks:?}");
     assert_eq!(
-        peer.asks.lock().unwrap()[0]["branch"],
+        asks[0]["branch"],
         serde_json::json!([{ "sid": "a", "path": "/p/a.jsonl", "at": 12, "sum": "00ff" }])
     );
+    let bare_peer = Arc::new(Peer::default());
     let bare = Desk::new(|_| vec![], |_| {});
     bare.set(set(&["a"]), set(&[]));
-    assert_eq!(
-        serde_json::to_value(bare.ask_for_attach()).unwrap(),
-        serde_json::json!({ "sids": ["a"], "branch": [] })
+    let carried = bare.ask_for_attach();
+    bare.up(&link(&bare_peer), Some(&carried));
+    settle().await;
+    assert!(
+        bare_peer.asks.lock().unwrap().is_empty(),
+        "只有名单、跟 attach 行带的一样 ⇒ 不报"
     );
     assert_eq!(
         serde_json::to_value(BranchHeld {
@@ -294,17 +301,15 @@ async fn the_branch_lists_held_ride_along_on_both_paths() {
     );
 }
 
-/// 手上留着的随名单一起交（attach 行与报的那一问都带）；只它变了也重报一次。
+/// 手上留着的不在 attach 行里：接上之后经 `stream-watch` 报（名单跟 attach 行带的一样也报）；只它变了也重报一次。
 #[tokio::test(start_paused = true)]
-async fn what_is_kept_rides_along_and_a_change_in_it_alone_reports_again() {
+async fn what_is_kept_follows_on_the_link_and_a_change_in_it_alone_reports_again() {
     let peer = Arc::new(Peer::default());
     let desk = Desk::new(|_| vec![], |_| {});
     desk.set(set(&["a"]), set(&["x"]));
-    assert_eq!(
-        serde_json::to_value(desk.ask_for_attach()).unwrap()["kept"],
-        serde_json::json!(["x"])
-    );
-    desk.up(&link(&peer), None);
+    let carried = desk.ask_for_attach();
+    assert!(carried.kept.is_empty(), "{carried:?}");
+    desk.up(&link(&peer), Some(&carried));
     settle().await;
     desk.set(set(&["a"]), set(&["x"]));
     settle().await;
@@ -314,7 +319,100 @@ async fn what_is_kept_rides_along_and_a_change_in_it_alone_reports_again() {
     assert_eq!(
         asks.iter().map(|a| a["kept"].clone()).collect::<Vec<_>>(),
         vec![serde_json::json!(["x"]), serde_json::json!(["x", "y"])],
-        "没变不报；只多了一条留着的也报"
+        "接上就报留着的；没变不报；只多了一条留着的也报"
+    );
+}
+
+/// 手上的清单读到哪儿变了、名单没变（手机冷读完那一下）⇒ `held_moved` 叫一声就整份重报一次，带的是此刻读到的；
+/// 不叫 ⇒ 名单没变不报。
+#[tokio::test(start_paused = true)]
+async fn a_moved_held_list_is_told_again_though_the_watch_list_stayed() {
+    let peer = Arc::new(Peer::default());
+    let at = Arc::new(Mutex::new(None::<u64>));
+    let read = Arc::clone(&at);
+    let desk = Desk::new(
+        move |sids| {
+            read.lock()
+                .unwrap()
+                .map(|n| {
+                    sids.iter()
+                        .map(|sid| BranchHeld {
+                            sid: sid.clone(),
+                            path: Some("/p.jsonl".into()),
+                            at: n,
+                            sum: Some("s".into()),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        },
+        |_| {},
+    );
+    desk.set(set(&["a"]), set(&[]));
+    desk.up(&link(&peer), None);
+    settle().await;
+    *at.lock().unwrap() = Some(7);
+    desk.set(set(&["a"]), set(&[]));
+    settle().await;
+    assert_eq!(peer.asks.lock().unwrap().len(), 1, "没叫、名单没变 ⇒ 不报");
+    desk.held_moved();
+    settle().await;
+    let asks = peer.asks.lock().unwrap().clone();
+    assert_eq!(
+        asks.iter().map(|a| a["branch"].clone()).collect::<Vec<_>>(),
+        vec![
+            serde_json::json!([]),
+            serde_json::json!([{"sid": "a", "path": "/p.jsonl", "at": 7, "sum": "s"}])
+        ],
+        "叫了 ⇒ 照此刻读到的整份重报"
+    );
+}
+
+/// 读到哪儿变了、在旧连接上报的途中换了新连接（新连接的 attach 行带的是变之前那份）⇒ 旧那一问报成了也不算新连接知道了，在新连接上再报一次。
+#[tokio::test(start_paused = true)]
+async fn a_moved_held_list_reported_on_a_link_that_left_is_told_again_on_the_new_one() {
+    let gate = Arc::new(Notify::new());
+    let old = Arc::new(Peer {
+        hold: Some(Arc::clone(&gate)),
+        ..Peer::default()
+    });
+    let new = Arc::new(Peer::default());
+    let at = Arc::new(Mutex::new(None::<u64>));
+    let read = Arc::clone(&at);
+    let desk = Desk::new(
+        move |sids| {
+            read.lock()
+                .unwrap()
+                .map(|n| {
+                    sids.iter()
+                        .map(|sid| BranchHeld {
+                            sid: sid.clone(),
+                            path: Some("/p.jsonl".into()),
+                            at: n,
+                            sum: Some("s".into()),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        },
+        |_| {},
+    );
+    desk.set(set(&["a"]), set(&[]));
+    let before = desk.ask_for_attach();
+    desk.up(&link(&old), Some(&before));
+    settle().await;
+    *at.lock().unwrap() = Some(7);
+    desk.held_moved();
+    settle().await;
+    assert_eq!(old.asks.lock().unwrap().len(), 1, "旧连接上那一问挂着");
+    desk.up(&link(&new), Some(&before));
+    gate.notify_one();
+    settle().await;
+    let asks = new.asks.lock().unwrap().clone();
+    assert_eq!(
+        asks.iter().map(|a| a["branch"].clone()).collect::<Vec<_>>(),
+        vec![serde_json::json!([{"sid": "a", "path": "/p.jsonl", "at": 7, "sum": "s"}])],
+        "新连接上照此刻读到的报一次"
     );
 }
 

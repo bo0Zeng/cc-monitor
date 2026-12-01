@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// 记哪一样。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum SeenKind {
     /// `accounts-list` 的应答。
@@ -54,7 +54,7 @@ impl SeenKind {
 /// `last-seen-read` 的入参。
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct LastSeenReadReq {
     /// 哪台（机器名）。
@@ -64,7 +64,7 @@ pub struct LastSeenReadReq {
 /// `last-seen-write` 的入参：记一份 `{origin, kind, value}`，或清掉那台 `{origin, forget: true}`（不带 `kind` / `value`）。
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct LastSeenWriteReq {
     pub(crate) origin: cmd_wire::Machine,
@@ -88,7 +88,7 @@ pub struct LastSeenWriteReq {
 /// 存档不是此刻这一版（形状指纹不同 · 旧版存的没带指纹 · 解不回回包类型）⇒ 照实说读不懂，原样不交出去。两样都带上次读数那一格。
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub(crate) enum Seen<T> {
     Kept { seen: SeenAt, value: T },
@@ -98,7 +98,7 @@ pub(crate) enum Seen<T> {
 /// `last-seen-read` 的回包：没记过的那一样 ⇒ `null`。
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub struct LastSeen {
     pub(crate) accounts: Option<Seen<cmd_wire::accounts::AccountsList>>,
     pub(crate) data: Option<Seen<crate::footprint::data::DataReport>>,
@@ -107,7 +107,7 @@ pub struct LastSeen {
 /// `last-seen-write` 的回包。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub struct LastSeenWritten {
     /// 记下的时刻（毫秒）。
@@ -121,7 +121,7 @@ const MAX_ORIGIN_BYTES: usize = 256;
 type Answer<T> = Result<T, Said>;
 
 fn bad(d: &str) -> Said {
-    crate::wire::spec::fail("bad_args", crate::common::contract::malformed(d))
+    crate::common::said::Said::new("bad_args", crate::common::contract::malformed_said(d))
 }
 
 /// 这台机器上那份文件的路径；家目录解析不出来 ⇒ `None`。
@@ -206,7 +206,7 @@ pub(crate) fn write_at(own: &Own, req: &LastSeenWriteReq, now_ms: u64) -> Answer
     );
     let size = value.to_string().len();
     if size > MAX_VALUE_BYTES.as_len() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "too_large",
             copy_text(
                 "beLastSeen.value.tooLarge",
@@ -233,7 +233,7 @@ pub(crate) fn write_at(own: &Own, req: &LastSeenWriteReq, now_ms: u64) -> Answer
 
 /// 存储那一层的失败照 `io_failed` 交出去。
 fn io(e: Said) -> Said {
-    crate::wire::spec::fail("io_failed", e)
+    crate::common::said::Said::new("io_failed", e)
 }
 
 /// 清掉一台的上次值（每一样都清）。只认 `{origin, forget: true}`：带着 `kind` / `value` 不收。那台没记过 ⇒ 照样回成、盘上不动。

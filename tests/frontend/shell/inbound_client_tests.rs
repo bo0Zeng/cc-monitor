@@ -322,7 +322,7 @@ fn the_e2e_ping_line_is_exactly_what_the_encoder_produces() {
     }
 }
 
-/// ★ e2e 脚本里硬编码的那几个命令名，必须等于后端命令表里的单词命令名（命令表各族的 `name`）。
+/// ★ e2e 脚本里硬编码的那几个命令名，必须等于后端命令表里的单词命令名（形状指纹表里的命令名）。
 ///
 /// 那是命令面的**第五处**副本（前四处已由后端侧两条护栏钉住）。没有这条的话，
 /// 加一条新命令时 e2e 不会红 —— 只是**悄悄漏测**，而 e2e 恰恰是唯一跑真进程的那一层。
@@ -330,17 +330,10 @@ fn the_e2e_ping_line_is_exactly_what_the_encoder_produces() {
 fn the_e2e_command_list_matches_the_backend_command_table() {
     const SUITE: &str = include_str!("../../e2e/inbound-backend-frames.sh");
 
-    // backend 侧：命令表各族里每一条的 `name: "…"`（`hello.commands` 就从这里派生）＋ typed 那几条（名字随形状指纹表编进来）。
-    let mut backend: Vec<String> = guard_core::addr::backend_registry_sources()
+    // backend 侧：登记处的命令全是 typed 那一档，名字随形状指纹表编进来（`hello.commands` 与它同一套名字）。
+    let mut backend: Vec<String> = cmd_wire::shapes::SHAPES
         .iter()
-        .flat_map(|(_, prod)| {
-            prod.split("name: \"")
-                .skip(1)
-                .filter_map(|t| t.split('"').next())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .chain(cmd_wire::shapes::SHAPES.iter().map(|(c, _)| c.to_string()))
+        .map(|(c, _)| c.to_string())
         .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
         .collect();
     backend.sort();

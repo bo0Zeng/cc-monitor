@@ -47,7 +47,7 @@
 //! # ⚠ 它只认这一份产物内嵌的那份，**绝不扫仓库 dev 产物、也不找 exe 旁边** —— 这是刻意的
 //!
 //! 摸底量到一件安全相关的事：backend 一启动就**无条件**往它能连到的 tmux server 上装三条
-//! 全局 hook（watcher 看见 server 起来了 ⇒ `control/tmux_hook.rs::install_for_this_process` → `set-hook -g`），
+//! 全局 hook（watcher 看见 server 起来了 ⇒ `control/sessions/terminals/tmux_hook.rs::install_for_this_process` → `set-hook -g`），
 //! **而且没有关掉它的开关**。所以「顺手在 dev 环境里扫到 `target/debug/cc-monitor-backend`
 //! 就起它」会去改用户真实 tmux server 的状态。
 //!
@@ -350,8 +350,8 @@ pub(crate) fn next_stderr_line<R: std::io::BufRead>(rd: &mut R) -> Option<String
                 }
                 return Some(line);
             }
-            // 「截断＋说清」那一档不整行丢；真来了也照旧读下去（读的一侧不许停，见下）。
-            Ok(SyncLine::Dropped) => continue,
+            // 「截断＋说清」那一档不整行丢；真来了也照旧读下去（读的一侧不许停，见下）。读一行交不出体超限那一格（只有读一帧交）。
+            Ok(SyncLine::Dropped | SyncLine::BodyOver { .. }) => continue,
             Ok(SyncLine::Eof) | Err(_) => return None,
         }
     }
@@ -371,14 +371,14 @@ pub(crate) fn next_stderr_line<R: std::io::BufRead>(rd: &mut R) -> Option<String
 ///    而滚动日志是按天滚的；没有上界的话一次崩溃循环能把当天那份撑爆，
 ///    于是**下一次故障的线索反而被这一次的噪音淹掉**。
 ///
-/// 3. **级别按行首映射，但封顶 `warn`、绝不 `error`。** `logging.rs` 的 `ErrorEmitterLayer` 只拦
-///    `Level::ERROR`，拦到就 emit `monitor-error` → 前端弹红色 toast。而这里搬的是
-///    **子进程说的话**，它自己的级别在文本里（后端那侧 `tracing_subscriber` 的 fmt 前缀）。
+/// 3. **级别按行首映射，但封顶 `warn`、绝不 `error`。** monitor 日志里的 `ERROR` 是 monitor 自己的错；
+///    而这里搬的是**子进程说的话**，它自己的级别在文本里（后端那侧 `tracing_subscriber` 的 fmt 前缀）。
+///    日志行不上屏（要让用户知道的出错只经 `ui_error::tell`），这一格只管日志里怎么记。
 /// 后端 stderr 进 monitor 日志按级别映射，不一律 WARN ⇒
 ///    [`backend_stderr_level`] 认行首那个级别字：`INFO` / `DEBUG` / `TRACE` 照原级记，`WARN` 与 `ERROR` 记 `warn`，
 ///    认不出（panic 信息、继承 stderr 的子进程的裸输出）记 `warn`（它们本来就是异常路径）。
-///    ⚠ `ERROR` 封顶在 `warn` 是**刻意的**（本条原话的理由不变）：拿不准就别替用户决定「这值得弹一个红框」
-///    —— 进日志文件，不进 toast。行里原样带着后端自己的 `ERROR` 字样，读日志的人看得见。
+///    ⚠ `ERROR` 封顶在 `warn` 是**刻意的**：拿不准就别把子进程的话记成 monitor 自己的错。
+///    行里原样带着后端自己的 `ERROR` 字样，读日志的人看得见。
 ///    〔旧话「级别一律 `warn`」—— HX1 起只剩 `WARN` / `ERROR` / 认不出那三格是 `warn`。〕
 ///    ⚠ 这一格是**刻意的诚实边界**：用户看得到的是日志文件，不是弹窗。真要某一类后端错误
 ///    弹到脸上，那是**按内容分类**的活（谁分类、分哪几类 = 一次产品裁定），不是这里加个 `if`。
@@ -630,7 +630,7 @@ pub fn supervise_with_stdio(
             }
             let t = now_ms();
             let decision = {
-                let mut g = crashes.lock().expect("crash 账被 poison");
+                let mut g = crashes.lock().unwrap_or_else(|e| e.into_inner());
                 g.push(t);
                 let d = decide(&g, t, limits);
                 // ⚠ **F16 顺手修**：原来只 push 不修剪 ⇒ 崩溃间隔大于窗口时向量单调增长，
@@ -669,7 +669,7 @@ pub fn supervise_with_stdio(
 /// 而开窗这一步本来就在 backend 手里（`platform/terminal.rs::launch_local_posix` /
 /// `launch_powershell_window`）⇒ **backend 直接把环境交给它开的窗口**，是这条原则最直接的形态。
 ///
-/// 另外三条候选都要**把一个后端事实塞进前端**（`payload.rs` 编译的 `EnvOp` 由 TS 经 wire 送来）
+/// 另外三条候选都要**把一个后端事实塞进前端**（由界面经线上把一份环境改动送来）
 /// —— 那正对着 **C2**（backend 是 monitor 自己的一半，不是外部依赖）。⇒ 裁 ⑤。
 ///
 /// # 返回 `None` 的含义
@@ -693,7 +693,7 @@ pub(crate) fn backend_bin_env_for_window(
 /// **本机后端的落点：`dir/ccm(.exe)` —— 它就是后端本身**（文件名 = [`local_ccm_entry_name`]）。
 ///
 /// 只有这一个文件，不另拷第二份：本机常驻后端跑的就是它，终端里敲的 `ccm` 也是它。名字不带 build_id，「两个版本的 monitor 互相换掉对方」那一形
-/// 由换版规则挡：照 HX2 D-b「盘上的比我旧才换」（判在后端 `control/deploy_plan.rs::place_verdict`，与远端部署同一条 `identity_decision`；手上那份字节自己答），见 [`extract_embedded_to`]。
+/// 由换版规则挡：照 HX2 D-b「盘上的比我旧才换」（判在后端 `control/machines/deploy_plan.rs::place_verdict`，与远端部署同一条 `identity_decision`；手上那份字节自己答），见 [`extract_embedded_to`]。
 /// 名字的后缀由 `build.rs` 从 `TARGET` 算好（`CCM_TARGET_EXE_SUFFIX`），本层不现算平台原语。
 
 /// 陈旧 `.partial` 的年龄阈值。
@@ -789,7 +789,7 @@ fn unasked(e: crate::backend_once::OnceErr) -> Said {
         OnceErr::Spawn(e) => Said::with_raw(copy_text("rsLocalBackend.place.askSpawn", &[]), &e),
         OnceErr::TimedOut => Said::of("rsLocalBackend.place.askTimeout", &[]),
         OnceErr::Unreadable(said) => {
-            Said::of("rsLocalBackend.place.askUnreadable", &[("said", &said)])
+            Said::with_raw(copy_text("rsLocalBackend.place.askUnreadable", &[]), &said)
         }
     };
     Said::restate(
@@ -823,7 +823,7 @@ pub(crate) fn decode_place(v: &serde_json::Value) -> Result<bool, Said> {
 /// 挪开的下一次放置时由 [`sweep_moved_aside`] 收）。
 ///
 /// 放不放**问手上这份字节自己**（`ask` ⇒ `<暂存件> -- --place-verdict`：表 B 本机那一行 · 盘上那份 vs 它自己的 `BUILD_ID`，
-/// 只升不降 —— 判定住后端 `control/deploy_plan.rs::place_verdict`，本层只照答办）：盘上与手上逐字节相同 ⇒ 直接用、不问（事实）；
+/// 只升不降 —— 判定住后端 `control/machines/deploy_plan.rs::place_verdict`，本层只照答办）：盘上与手上逐字节相同 ⇒ 直接用、不问（事实）；
 /// 否则写暂存件 `.<名>.<pid>.partial` → 置可执行位 → 问 → `place` ⇒ `rename` 上位（Windows 上旧的正在跑 ⇒ 先把旧的改名挪开再上位）·
 /// `keep` ⇒ 用盘上那份 · 说「不」/ 没问成 ⇒ 不放、盘上那份不动（[`Unplaced::Said`]）。暂存件任何结局下都清。
 /// `build_id` = 这份字节自报的身份（只进日志；判定用的是它自己编进去的那一份）。
@@ -863,7 +863,7 @@ pub fn extract_embedded_to(
     })?;
     let args = serde_json::json!({
         "dest": dest.to_string_lossy(),
-        "machine": copy_text("detail.label.local", &[]),
+        "machine": copy_core::local_machine(),
     });
     match ask(&tmp, &args)
         .map_err(unasked)
@@ -940,7 +940,7 @@ fn same_on_disk(dest: &Path, bytes: &[u8]) -> bool {
 // ── **本机的 `ccm` 入口** ──────────────────────────────
 //
 // 🔴 **它不是第二个 `ccm`**。`K33` 逐字「不要有什么单独的 ccm，所有命令只许有一处」。本机这条落点是**后端二进制自己**，
-//    只是换了个名字：`control::ccm::intercept` 的入口①逐字写着「`argv[0]` 的 basename
+//    只是换了个名字：`control::sessions::launch::ccm::intercept` 的入口①逐字写着「`argv[0]` 的 basename
 //    是 `ccm`（别名 / 软链 / **改名拷贝**指过来）」。⇒ 零新增实现、零新增 argv 解析。
 
 /// 🔴 `ccm` 这个词的**唯一住址**〔闭集只许有一个住址〕。
@@ -1091,6 +1091,47 @@ fn read_capped_line_sync<R: std::io::BufRead>(rd: &mut R, cap: Cap) -> std::io::
     }
 }
 
+/// 读一帧（行协议的同步那一形：头 · 读头 · 读体住 `resident_client::line`，这里只把它们与 [`read_capped_line_sync`] 接起来）：
+/// 带体 ⇒ 体在第二格；那一行超长 ⇒ 它的体也读完丢掉、交 [`SyncLine::Dropped`]；那一行完好、体过 `BODY_CAP` ⇒ 体读完丢掉、交 [`SyncLine::BodyOver`]（那一行留着）；
+/// 体没读满对端就关了 ⇒ [`SyncLine::Eof`]（半帧不交）。
+fn read_frame_sync<R: std::io::BufRead>(
+    rd: &mut R,
+    cap: Cap,
+) -> std::io::Result<(SyncLine, Option<Vec<u8>>)> {
+    use resident_client::line::{read_body_sync, read_head_sync, BodyRead};
+    let (head, stray) = read_head_sync(rd)?;
+    let got = read_capped_line_sync(rd, cap)?;
+    let Some(n) = head else {
+        // 不是头：打头那几位数字还给那一行。
+        return Ok((
+            match got {
+                SyncLine::Line { text, lossy, cut } => SyncLine::Line {
+                    text: format!("{}{text}", String::from_utf8_lossy(&stray)),
+                    lossy,
+                    cut,
+                },
+                SyncLine::Eof if !stray.is_empty() => SyncLine::of(stray, false),
+                other => other,
+            },
+            None,
+        ));
+    };
+    if matches!(got, SyncLine::Eof) {
+        return Ok((SyncLine::Eof, None));
+    }
+    let body = read_body_sync(rd, n)?;
+    Ok(match (got, body) {
+        (_, BodyRead::Cut) => (SyncLine::Eof, None),
+        (SyncLine::Line { text, lossy, cut }, BodyRead::Got(b)) => {
+            (SyncLine::Line { text, lossy, cut }, Some(b))
+        }
+        (SyncLine::Line { text, .. }, BodyRead::Over(bytes)) => {
+            (SyncLine::BodyOver { text, bytes }, None)
+        }
+        _ => (SyncLine::Dropped, None),
+    })
+}
+
 /// [`read_capped_line_sync`] 读一行的结局。
 #[derive(Debug, PartialEq, Eq)]
 enum SyncLine {
@@ -1102,6 +1143,8 @@ enum SyncLine {
     },
     /// 超过上限、整行丢了（「截断＋说清」以外的档）。
     Dropped,
+    /// 读一帧（[`read_frame_sync`]）时那一行完好、它的体过 `BODY_CAP`：体读完丢了，那一行留着（找等它的那一问）；`bytes` 是体长。
+    BodyOver { text: String, bytes: u64 },
     /// 读端到头了，没有残行。
     Eof,
 }
@@ -1151,7 +1194,7 @@ impl StdioRoute {
     pub(crate) fn local() -> Self {
         StdioRoute {
             origin: crate::origin::Origin::local(),
-            place: copy_text("detail.label.local", &[]),
+            place: copy_core::local_machine(),
             out: crate::local_lines::StdioOut::Local,
         }
     }
@@ -1247,21 +1290,33 @@ pub(crate) fn local_stdio_consumer(
         crate::stream_source::UnreadNotes::new(route.origin.to_string(), route.place.clone());
     let frame_cap = crate::stream_source::BACKEND_FRAME_LINE_CAP;
     loop {
-        let line = match read_capped_line_sync(&mut rd, frame_cap) {
-            Ok(SyncLine::Dropped) => {
+        // 一帧连它的体一起读（行协议 `resident_client::line`：带体的应答，体装进应答帧再交分派）。
+        let (line, body) = match read_frame_sync(&mut rd, frame_cap) {
+            Ok((SyncLine::Dropped, _)) => {
                 // 超长整行丢了 ⇒ 原位说出来（与远端 / 常驻载体同形：订阅收一格 `Gap`）。
                 route.out.line_lost();
                 continue;
             }
-            Ok(SyncLine::Line { text, lossy, .. }) => {
+            Ok((SyncLine::BodyOver { text, bytes }, _)) => {
+                tracing::warn!("本机后端（stdio）发来一份体 {bytes} 字节，超过上限；丢了这一份体");
+                // 是应答、有人在等 ⇒ 那一问当场失败；归不到谁 ⇒ 同超长那一帧，记一格丢失。
+                if !registered
+                    .as_deref()
+                    .is_some_and(|c| c.body_over(&text, bytes))
+                {
+                    route.out.line_lost();
+                }
+                continue;
+            }
+            Ok((SyncLine::Line { text, lossy, .. }, body)) => {
                 if lossy {
                     if let Some(n) = tally.note_bad_utf8(text.as_bytes()) {
                         tracing::warn!("{n}");
                     }
                 }
-                text
+                (text, body)
             }
-            Ok(SyncLine::Eof) => break, // EOF = 流结束 = 判死
+            Ok((SyncLine::Eof, _)) => break, // EOF = 流结束 = 判死
             Err(e) => {
                 // 真读错误（不是坏字节 —— 那条已被 `from_utf8_lossy` 吸收）。
                 // ⚠ **子进程可能还活着** ⇒ 报 `Early`，让 `supervise` 补一刀（B4）。
@@ -1279,6 +1334,7 @@ pub(crate) fn local_stdio_consumer(
         let Some(frame) = unread.take(&line, registered.as_deref(), &mut tally) else {
             continue;
         };
+        let frame = frame.with_body(body);
         // 还没登记时先看它是不是 hello；别的（或已经登记过了）⇒ 分派第一层，有序的那几种送进本机内容通道（裸线程 ⇒ `_blocking` 那一形）。
         let witness = if parked.is_some() {
             local_witness(&frame)

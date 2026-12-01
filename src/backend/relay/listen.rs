@@ -14,11 +14,28 @@ use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 
-/// 同时在途的下游连接数上限。住宿主不住中转：上界与绑口同是策略值。
+/// 同时在途的下游连接数上限的顶（线程额度读不到时就取它）。住宿主不住中转：上界与绑口同是策略值。
 /// 是条数不是体量（字节上限才是 `Cap`）。超了回 `503` 并关连接，不是静默 FIN。
 /// 1024：每条在途约占 3 个 fd（下游 · 下游的 dup · 上游）、1 条线程 ⇒ 约 3000 个 fd、1000 条线程，常驻后端起来时软上限已抬到硬上限
 /// （`platform::raise_open_files_limit`）。要够 100 多个 agent 各开两三条流：顶满时每秒完成的条数就卡在「上界 ÷ 每条时长」。
+/// 线程额度比它小的台上照额度收（[`inflight_cap`]）。
 pub const INFLIGHT_CONNECTIONS: usize = 1024;
+
+/// 中转在途连接只用线程额度的这么一份（每条在途连接一条线程；余下的给后端运行时 · 看守的子进程 · 它起的会话）。
+pub const RELAY_SHARE: u64 = 4;
+/// 额度再小也留这么多条在途（少于它中转等于没起）。
+pub const INFLIGHT_FLOOR: usize = 4;
+
+/// 在途上界：线程额度（`RLIMIT_NPROC` 与 cgroup `pids.max` 小的那个，宿主读好交进来）的一份（[`RELAY_SHARE`]），
+/// 夹在 [`INFLIGHT_FLOOR`] 与 [`INFLIGHT_CONNECTIONS`] 之间；读不到额度 ⇒ [`INFLIGHT_CONNECTIONS`]。
+pub fn inflight_cap(quota: Option<u64>) -> usize {
+    match quota {
+        None => INFLIGHT_CONNECTIONS,
+        Some(q) => usize::try_from(q / RELAY_SHARE)
+            .unwrap_or(INFLIGHT_CONNECTIONS)
+            .clamp(INFLIGHT_FLOOR, INFLIGHT_CONNECTIONS),
+    }
+}
 
 /// 同时在途的下游请求体字节合计上限（与条数上限同住这里，经 `Relay::new` 交给中转记账）。
 /// 读体之前按 `Content-Length` 记账，记不下回 `503`（原因头 `body-budget`，条数满了是 `busy`），一个体字节都不读；这一发收场退账。
@@ -76,22 +93,24 @@ pub fn listen(port: u16) -> std::io::Result<TcpListener> {
 
 /// 接受循环。阻塞在 `accept()` 上 —— 那是内核事件，不是定时器。
 ///
-/// 在途连接数有上界，且拒绝是出声的：超过 `INFLIGHT_CONNECTIONS` 回 503 并关连接；spawn 失败同样回 503 并出声
+/// 在途连接数有上界，且拒绝是出声的：超过交进来的上界 `cap`（[`inflight_cap`]）回 503 并关连接；spawn 失败同样回 503 并出声
 /// （不然下游拿到一个没有任何 HTTP 响应的 FIN）。顶住的那些会自己散：`apply_downstream_deadline` 在两处装 `DOWNSTREAM_DEADLINE`
 /// —— 这里 `accept` 出来那一刻（覆盖 503 那条支）· `handle()` 开头；上游那条 socket 由 `upstream::connect` 装 [`UPSTREAM_DEADLINE`]。
 ///
-/// `inflight` 是在途计数（本函数进出各动一次），由调用方交进来 —— 与上界同住宿主这一侧。
+/// `inflight` 是在途计数（本函数进出各动一次）、`cap` 是在途上界，都由调用方交进来 —— 与上界同住宿主这一侧。
 ///
 /// fd 用尽（`EMFILE` / `ENFILE`）时来的连接也要拿到 503，接受线程不许空转：手里攥一个备用 fd（起来时 `dup` 一份监听口）。
 /// `accept` 当场报用尽 ⇒ 放掉备用的那一个、再阻塞着接；接上的每一条都先 `dup` 一下量 fd 还有没有（量完就放）：没有 ⇒ 这条回 503、
 /// 关写半边、留下当新的备用（它的号不放回 ⇒ 别的线程抢不走）。这一阵只说一次，缓过来（接上的那条量得出 fd）再说一次。
 /// 放掉备用之后仍接不上（别的线程抢先占了那个号）⇒ 每一圈重 `dup` 一份当备用，拿到之前这一段会空转 ——
 /// 只在中转之外的代码把 fd 用光、又恰好抢在这两步之间时出现。
-pub fn serve(listener: TcpListener, relay: Arc<Relay>, inflight: Arc<AtomicUsize>) {
+pub fn serve(listener: TcpListener, relay: Arc<Relay>, inflight: Arc<AtomicUsize>, cap: usize) {
     let mut spare = dup_listener(&listener);
     let mut short = false;
     // 在途顶满的这一阵（只说一次 · 退到上界四分之三以下再说一次）。
     let mut full = false;
+    // 收连接出错（不是 fd 用尽）的这一阵（只说一次 · 接上一条算过去）。
+    let mut failing = false;
     let say_short = |short: &mut bool, e: &std::io::Error| {
         if !std::mem::replace(short, true) {
             eprintln!("[relay] out of file descriptors: answering 503 until one frees up ({e})");
@@ -114,8 +133,16 @@ pub fn serve(listener: TcpListener, relay: Arc<Relay>, inflight: Arc<AtomicUsize
                     }
                 }
             }
-            Err(_) => continue,
+            // 别的收连接错：这一阵只说一次（带错的种类），接上一条算过去。
+            Err(e) => {
+                if !std::mem::replace(&mut failing, true) {
+                    // 调试形带错的种类（`kind`）与系统原话。
+                    eprintln!("[relay] accept failed (once per streak): {e:?}");
+                }
+                continue;
+            }
         };
+        failing = false;
         // 这条接上了：再 `dup` 一份当备用 / 量 fd 还有没有。没有 ⇒ 这条回 503、留下当备用（它的号不放回）。
         let mut stream = match accepted.try_clone() {
             Ok(probe) => {
@@ -143,18 +170,18 @@ pub fn serve(listener: TcpListener, relay: Arc<Relay>, inflight: Arc<AtomicUsize
             continue;
         }
         let now = inflight.load(SeqCst);
-        if now >= INFLIGHT_CONNECTIONS {
+        if now >= cap {
             // 只印上限，永不印请求头（这一支连一个字节都还没读）。这一阵只说一次：顶满时来得最密，一条一行会把日志文件灌满。
             if !std::mem::replace(&mut full, true) {
-                eprintln!("[relay] refusing: {INFLIGHT_CONNECTIONS} connections already in flight (answering 503 until one ends)");
+                eprintln!("[relay] refusing: {cap} connections already in flight (answering 503 until one ends)");
             }
             comms_outward::refuse_busy(&mut stream).discard(Why::DeadLink); // 回一句「忙」给被拒的那条连接
             continue;
         }
         // 顶满那一阵退到上界四分之三以下才算过去：贴着上界时一放一满，按「放进一条」算会一阵一阵地说个不停。
-        if full && now < INFLIGHT_CONNECTIONS / 4 * 3 {
+        if full && now < cap / 4 * 3 {
             full = false;
-            eprintln!("[relay] in flight back under {INFLIGHT_CONNECTIONS}");
+            eprintln!("[relay] in flight back under {cap}");
         }
         // 先留一份 fd 副本：`spawn` 失败时 `stream` 已经被 move 进闭包，没有副本就只能看着它 drop 成一个没有任何 HTTP 响应的 FIN。
         // `try_clone` 是一次 `dup`，成功那条路上它立刻 drop（关 dup 出来的 fd 不关 socket）。
@@ -197,15 +224,10 @@ fn dup_listener(listener: &TcpListener) -> Option<Spare> {
         .map(|l| Spare::Listener { _held: l })
 }
 
-/// fd 用尽时接上的那条：回 503、关写半边，留下当新的备用（它的号不放回 ⇒ 别的线程抢不走）。
+/// fd 用尽时接上的那条：回 503（`refuse_busy` 回完先关写半边，下游读到收尾），留下当新的备用（它的号不放回 ⇒ 别的线程抢不走）。
 fn refuse_and_keep(mut s: std::net::TcpStream) -> Spare {
     // 不装期限：刚接上的 socket 往空的发送缓冲里写 ~90 字节，阻塞不了。
     comms_outward::refuse_busy(&mut s).discard(Why::DeadLink); // 回一句「忙」给被拒的那条连接
-
-    // 只关写半边（发 FIN）：读半边一关，晚到的请求字节会招来 RST，下游那头已经收着的 503 跟着被丢掉。
-    if let Err(e) = s.shutdown(std::net::Shutdown::Write) {
-        eprintln!("[relay] cannot finish a refused connection: {e}");
-    }
     Spare::Answered { _held: s }
 }
 
@@ -254,10 +276,7 @@ fn prepare(
         .and_then(|_| key::ensure_key(own))
         .map(|(full, verdict)| {
             announce_key_perm(&verdict, &mut std::io::stderr());
-            comms_outward::Keys {
-                pass: key::door_check(key::pass_of(&full)),
-                full: key::door_check(full),
-            }
+            key::door_keys(full)
         }) {
         Ok(k) => k,
         Err(e) => {
@@ -378,13 +397,16 @@ pub fn our_relay_listening(port: u16) -> bool {
 /// ③ 起不来不退出（见 [`Hosted`]）。
 /// `own`：写自家状态的句柄（启动时造的那一份）；钥匙经它读回或铸。
 /// `egress_of`：来处 ⇒ 那条会话的出网描述（宿主递进来；中转开上游那一口先问它，没有 ⇒ 这台的出网描述）。
+/// `quota`：这台的线程额度（宿主读好递进来，读不到 ⇒ `None`）；在途上界照它取（[`inflight_cap`]）。
 pub fn host(
     get: &dyn Fn(&str) -> Option<String>,
     startup: &dyn Startup,
     tap: std::sync::Arc<dyn comms_outward::TapPort>,
     own: &crate::platform::fs::Own,
     egress_of: super::EgressOf,
+    quota: Option<u64>,
 ) -> Hosted {
+    let cap = inflight_cap(quota);
     let Some(raw) = get(RELAY_PORT).filter(|s| !s.trim().is_empty()) else {
         return Hosted::NotAsked;
     };
@@ -409,7 +431,7 @@ pub fn host(
     // 常驻后端按「退出行为」退的那一刻，中转一起走。
     match std::thread::Builder::new()
         .name("ccm-relay-accept".to_string())
-        .spawn(move || serve(listener, relay, Arc::default()))
+        .spawn(move || serve(listener, relay, Arc::default(), cap))
     {
         Ok(_) => {
             note_listening(addr.port());

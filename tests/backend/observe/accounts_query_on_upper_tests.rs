@@ -11,20 +11,20 @@ use std::path::Path;
 /// 期望取自跨三处金样（`tests/__fixtures__/account-default.golden.json`）那一格的 `selectable` · `effectiveDefault`。
 #[test]
 fn following_with_no_last_account_lands_on_the_default_when_it_is_selectable() {
-    use crate::control::launch_account::{pick, AccountAsk, Settled};
+    use crate::control::sessions::launch::launch_account::{pick, AccountAsk, Settled};
     let golden = account_default_golden();
     let cases = golden["cases"].as_array().unwrap();
     assert!(cases.len() >= 6, "金样被删薄了");
     for (i, case) in cases.iter().enumerate() {
         let what = case["what"].as_str().unwrap();
         let (root, accts) = golden_library(&format!("pick{i}"), case);
-        let typed = crate::accounts::manage::library::list_product_with(
+        let typed = crate::accounts::manage::library::list_product_among(
+            crate::agents::REGISTRY,
             &accts,
             None,
             &[],
             &|_| None,
-            "claude-code",
-            "claude-code",
+            Some("claude-code"),
             false,
         );
         let selectable: Vec<&str> = case["selectable"]
@@ -77,7 +77,7 @@ fn whether_the_settings_are_shared_is_judged_for_the_session_s_own_account() {
         ),
     );
     let said = |home: &Path, accts: &Path| {
-        crate::faces::session_model_face::settled(
+        crate::faces::sessions::session_model_face::settled(
             Some(crate::agents::ModelSaid {
                 name: "Sonnet 5.5".into(),
                 kept: false,

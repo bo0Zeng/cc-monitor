@@ -174,8 +174,8 @@ impl LineIntake {
         self.replay
             .on_session_notice(crate::ui_contract::SessionFileNoticePayload {
                 session_id: sid.to_string(),
-                origin: self.origin_label.clone(),
-                change: change.as_wire().to_string(),
+                origin: crate::origin::Origin::named(self.origin_label.clone()),
+                change,
                 said: said.to_string(),
             })
             .await;

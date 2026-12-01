@@ -3,13 +3,14 @@ name = "shell-quote-core"
 version = "0.1.0"
 edition = "2021"
 workspace = "../../frontend/shell"
-description = "POSIX 单引号 quote 的唯一 Rust 实现。monitor 5 处 + backend 1 处都调它（收口前是五份逐字节相同的副本，靠巧合保持一致）。P4c 起名副其实（P4b 之前叫 launch-core，那时它还持有决策内核）。"
+description = "POSIX 单引号 quote 的唯一 Rust 实现，连同拼进 shell 之前的放行判据（自由文本 · 赋值词 · 标识符 · 启动命令白名单）。"
 
-# **零依赖、无 IO、无平台依赖**（本 crate 只有 `posix_quote`）：
-# backend 是 Linux-only 的静态 musl 二进制、且刻意不在 monitor 的 workspace 里；
-# 一旦引入平台相关的东西，共享就破了。
+# **零依赖、无 IO、无平台依赖**：静态 musl 目标也要链得上它，平台相关的东西不进来。
+# 谁链它只登在共用包的登记表（`contract_crate_guard_tests.rs` 的 `CRATES`）。
 [dependencies]
 
 [dev-dependencies]
 # 测试档的家一开始就是沙箱（判据碰不到这台用户的真家）。
 test-home = { path = "../test-home" }
+# 读标识符金样 `tests/__fixtures__/identifier-rules.golden.json`（只在判据里）。
+serde_json = "1"

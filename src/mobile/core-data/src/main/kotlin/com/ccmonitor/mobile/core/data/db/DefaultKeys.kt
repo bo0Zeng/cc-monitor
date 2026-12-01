@@ -4,14 +4,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /*
  * 默认三组：常用 · shell · vim。每组最左一颗 ⇌（单击切到下一组、长按编辑按键）。
- * 「常用」照答 Claude 卡住的菜单来排（Esc · Ctrl-C · ↑↓ · 回车 · Shift-Tab）；Ctrl-B 是托管终端与 tmux 共用的前缀（缺省 Ctrl+b）。
+ * 「常用」照答 Claude 卡住的菜单来排（Esc · ↑↓ · Tab · Shift-Tab），末一颗粘贴；Ctrl-B 是托管终端与 tmux 共用的前缀（缺省 Ctrl+b）。
+ * Ctrl-C 与回车在手机上用不上，不种。
  *
  * 新装走 AppDatabase 的 onCreate、「恢复默认」走 [KeyDao.replaceAll]，读的是同一份 [defaultKeyGroups] / [defaultKeys]。
  * 默认那几颗 id 固定、[TermKey.defaultId] 等于自己的 id；「还原一颗」照 defaultId 找回原样。
  * 「常用」那个组名是上屏的字，取字在 app（文案表）：这里只收成品（`common`；新装那一下经注入的 [CommonGroupName]）。
  */
 
-/** 「常用」那一组的名字（上屏的字，app 照文案表给）：新装种默认那一下 DataModule 经注入拿它，app 的 AppModule 绑文案表那一份。 */
+/** 「常用」那一组的名字（上屏的字，app 照文案表给）：新装种默认那一下 DataModule 经注入拿它，app 的 `SessionsModule` 绑文案表那一份。 */
 fun interface CommonGroupName {
     fun name(): String
 }
@@ -52,11 +53,9 @@ private val SEEDS: List<Pair<String, List<Seed>>> =
             listOf(
                 switchKey("common"),
                 Seed("dk-common-esc", special(SpecialKey.ESC)),
-                Seed("dk-common-ctrlc", chord("c", KeyMod.CTRL)),
                 Seed("dk-common-prefix", chord("b", KeyMod.CTRL)),
                 Seed("dk-common-up", special(SpecialKey.UP)),
                 Seed("dk-common-down", special(SpecialKey.DOWN)),
-                Seed("dk-common-enter", special(SpecialKey.ENTER)),
                 Seed("dk-common-tab", special(SpecialKey.TAB)),
                 Seed("dk-common-backtab", special(SpecialKey.TAB, KeyMod.SHIFT)),
                 Seed("dk-common-paste", app(AppAction.PASTE)),

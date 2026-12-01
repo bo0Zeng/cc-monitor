@@ -322,7 +322,8 @@ fn the_tier_for_owed_installers_is_countable_and_not_empty() {
 fn everything_the_charter_named_as_ours_is_in_the_shipped_population() {
     /// `(闭集里的 id, 谁在什么时候点的名)`。**只收逐字点过名的**，不收推断出来的。
     const NAMED_AS_OURS: &[(&str, &str)] = &[
-        ("cc-bus", "用户逐字：「cc-bus」"),
+        // 点的是 cc-bus：它随整套 ccm skill 装（足迹里是整套那一条）。
+        ("ccm-skill", "用户逐字：「cc-bus」"),
         (
             "accounts",
             "用户逐字：「account」—— 账号库由后端自己建（本机远端同一条路）",

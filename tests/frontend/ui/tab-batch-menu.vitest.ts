@@ -9,15 +9,15 @@ vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), failToast
 vi.mock("../../../src/frontend/ui/status-messages", () => ({ showMessage: vi.fn() }));
 vi.mock("../../../src/frontend/ui/kit/dialog", () => ({ confirmDialog: vi.fn(), askText: vi.fn() }));
 
-import { openBatchMenu, type TabBatchHost, type TabBatchRun } from "../../../src/frontend/ui/tab-batch-menu";
+import { openBatchMenu, type TabBatchHost, type TabBatchRun } from "../../../src/frontend/ui/features/sessions/launch/tab-batch-menu";
 import { failToast, toast as showActionFailureToast } from "../../../src/frontend/ui/kit/toast";
 import { askText } from "../../../src/frontend/ui/kit/dialog";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { endConfirm } from "../../../src/frontend/ui/end-confirm";
+import { endConfirm } from "../../../src/frontend/ui/features/sessions/end-confirm";
 import { showMessage } from "../../../src/frontend/ui/status-messages";
 import { goldenFace, liveFace } from "../../test-support/session-faces";
 import { LOCAL, type Machine } from "../../../src/frontend/ui/ipc/origin";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 
 /** 活着、在 tmux 里干活的那一张（结束得了，同 `SessionFace::of` 对住在 tmux 里的那一判）。 */
 const inTmux = () => {
@@ -162,7 +162,8 @@ describe("批量菜单", () => {
   it("远端那几行机器只出一次：确认框里标题不带 `[机器]` 前缀，机器写在括号里", async () => {
     const devbox: Machine = "devbox";
     tabs = [
-      tab("r", true, { origin: devbox, title: "billing 账单导出改成流式", projectDir: "/w/billing", label: "账单导出改成流式" }),
+      // 别台的会话：脸上带那台的名字（后端收下那一下盖的那一枚），那一行照它称呼。
+      tab("r", true, { origin: devbox, title: "billing 账单导出改成流式", projectDir: "/w/billing", label: "账单导出改成流式", face: { ...inTmux(), machine: devbox } }),
       tab("l", true, { title: "web 首页", projectDir: "/w/web", label: "首页" }),
     ];
     run.stop.mockResolvedValue(reply());

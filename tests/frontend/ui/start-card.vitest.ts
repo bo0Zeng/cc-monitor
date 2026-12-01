@@ -17,7 +17,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { MainEmpty } from "../../../src/frontend/ui/main-empty";
 import type { FleetLines } from "../../../src/frontend/ui/generated/FleetLines";
-import type { Readiness } from "../../../src/frontend/ui/settings/readiness-reads";
+import type { Readiness } from "../../../src/frontend/ui/features/machines/footprint/settings/readiness-reads";
 
 vi.mock("../../../src/frontend/ui/copy-table", () => ({ copyText: (k: string) => k }));
 

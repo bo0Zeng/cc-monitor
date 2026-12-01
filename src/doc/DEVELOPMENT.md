@@ -59,7 +59,7 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
-两处要分别跑：在 `src/frontend/shell` 里跑的任何 cargo 命令都覆不到后端（理由见 [ARCHITECTURE.md § 2.7](ARCHITECTURE.md#27-共享-crate-与-workspace)）。每条 cargo 命令前带 `CARGO_BUILD_JOBS=4` 可以压住并行编译的内存。手工跑测试（cargo test · vitest · e2e 套件）一律前缀 `bash tests/scripts/session-scrub.sh`：它摘掉会话继承来的环境变量（Claude Code 的配置目录 · tmux · 真端口 · 上游，名单只在 `tests/scripts/session-vars`），不摘的话判据会读写真账号的记录树、碰用户的 tmux。测试起的 tmux 与后端一律隔离，不碰用户那一个。
+两处要分别跑：在 `src/frontend/shell` 里跑的任何 cargo 命令都覆不到后端（理由见 [ARCHITECTURE.md § 2.7](ARCHITECTURE.md#27-共享-crate-与-workspace)）。每条 cargo 命令前带 `CARGO_BUILD_JOBS=4` 可以压住并行编译的内存。手工跑测试（cargo test · vitest · e2e 套件）一律前缀 `bash tests/scripts/session-scrub.sh`：它摘掉会话继承来的环境变量（Claude Code 的配置目录 · tmux · 真端口 · 上游，名单只在 `tests/scripts/session-vars`），不摘的话判据会读写真账号的记录树、碰用户的 tmux。测试起的 tmux 与后端一律隔离，不碰用户那一个。经开发调度跑（`devsched <命令…>`，申请怎么写见 `src/devsched/sched/CONFIG.md`「申请」）时，默认申请按命令打头几个词分、不看目录，壳那棵的 cargo 编得要 webkit2gtk ⇒ 在 `src/frontend/shell` 里手敲的 cargo 自己写 `devsched --req need=cargo,gui,tmuxnew cargo …`（同快检 shell 段的申请），后端那棵不用。
 
 ### 前端
 
@@ -74,7 +74,7 @@ cargo clippy --all-targets
 ### e2e
 
 - 真机 e2e 每一套在门禁 `tests/scripts/gate.sh` 里一行 `run_e2e <套件>`（CI 的 e2e job 调门禁 `GATE_ONLY=e2e`，名单不另抄）；判法是 `tests/e2e/assert-pass-floor.sh <套件>`：退出码 0、收尾 `合计 PASS=<n> FAIL=0`、`n > 0`，断言几条只住在套件自己的输出里。单跑（例：`npm run test:ccm-cli`，要先在 `src/backend` 里 `cargo build --bin cc-monitor-backend`）。
-- 要 GUI 的两套：`npm run test:f40`（滚动 / 渲染管线）与 `npm run test:graylight`，前置是 Xvfb 上跑着一个 `npx tauri dev`，见 [`tests/e2e/README.md`](../../tests/e2e/README.md)。⚠ `test:f40` 会往真的 `~/.claude/` 写 fixture，有真会话的机器上别跑。
+- 要 GUI 的两套：`f40-suite`（滚动 / 渲染管线）与 `graylight-suite`（会话生命周期），前置是 Xvfb 上跑着一个 `npx tauri dev`，台架一律用 `bash tests/e2e/tier2-rig.sh setup | dev | run | teardown` 搭（两头的家都在 `.build/tier2/` 底下），见 [`tests/e2e/README.md`](../../tests/e2e/README.md)「全链套件的台架」。`f40-suite` 往 `$HOME/.claude/` 落 fixture，开头判 `HOME` 是这个账号的真家就退 2，所以直接敲 `npm run test:f40` 跑不起来。
 - WebView2（生产）的滚动行为没有自动化覆盖：动过滚动锚定的改动，发版前在 Windows 真机按 `tests/e2e/README.md` 的「人工场景」复核。
 
 ### 门禁
@@ -83,8 +83,7 @@ cargo clippy --all-targets
   末尾另印一行墙钟（整趟合计与最慢的几格）。`GATE_ONLY="<格> …"` 只跑点名的几格（e2e 可写组名 `e2e`），裁决行是 `GATE: PARTIAL`；CI 的 Linux job 就是这么调它的。
 - 平时不直接敲 `npm run gate`，也不拿它当调试回路；写的时候只跑改到的那几块测试，之后走这几个入口（都在 `tests/scripts/`，跑法见各自头注与 [`tests/scripts/README.md`](../../tests/scripts/README.md)）：
   - 交门禁之前：`bash tests/scripts/quick-check.sh`（不拿门禁锁；跑哪几段、按什么挑见上面那份 README）。
-  - 推送：不推合并用的工作树本身，另开发版分支把它的头压成一个提交（父是 `origin/main`），在发版树里 `bash tests/scripts/gate-affected.sh --trust-ci`（或 `--full`；按改动挑格，`--dry-run` 只印计划），绿了 `bash tests/scripts/push-candidate.sh <发版名>`（先推候选分支 `next`，CI 全绿才快进 `main`）。为什么压成一个、红了怎么重压见 [RELEASING.md](RELEASING.md) §2。
-  - 发版：照 [RELEASING.md](RELEASING.md) 走，步骤只写在那里。
+  - 推送 · 打标签 · 发版：步骤只写在 [RELEASING.md](RELEASING.md) §2（压成一个提交的发版分支 · 在发版树里跑哪一档 `gate-affected.sh` · 哪种门禁记录够推、哪种够打标签），这里不抄。
   - 重活（编译 · 测试 · 门禁）经 `bash tests/scripts/heavy.sh <命令…>`：单独一个封顶内存的 systemd scope ＋ 槽位排队；没有 `systemd-run --user` 的机器上直接跑。
   - 门禁锁 · 槽位 · 推送日志在 `GATE_STATE_DIR`（默认 `${XDG_RUNTIME_DIR:-/tmp}/cc-monitor-gate/`）；私人扫描的脚本与词表不在仓里，只认 PATH 上的 `private-scan.sh`，找不到时门禁不说绿、推送拒推。
 

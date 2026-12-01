@@ -1,5 +1,5 @@
 //! 假 agent 的回退菜单（[`FACE`]）与它的一个终端（[`FakeTerm`]）：屏字 · 键 · 确认页那几项都与 Claude 不同形，
-//! 通用层的回退那一串（`control/rewind.rs`）拿它跑 —— 跑得通才算那一串没认 Claude 的字。
+//! 通用层的回退那一串（`control/sessions/launch/rewind.rs`）拿它跑 —— 跑得通才算那一串没认 Claude 的字。
 //!
 //! | 样子 | Claude | 本假 agent |
 //! |---|---|---|
@@ -11,16 +11,19 @@
 //!
 //! 终端按收到的键改自己的状态，像那一家那样：两下 Esc 被并成一下时列表不出来、输入行上按 ↑ 调出输入历史、
 //! 有字时按 Enter 就把它说出去 —— 通用层哪一步没核对就按，判据当场看得见。
-//! 终端接上控制面那个口子（`RewindIo`）的那一半住 `rewind_io.rs`，挂在 `control/rewind.rs` 底下。
+//! 终端接上控制面那个口子（`RewindIo`）的那一半住 `rewind_io.rs`，挂在 `control/sessions/launch/rewind.rs` 底下。
 
 use crate::agents::{RewindChoice, RewindFace, RewindItem, RewindRow, RewindScreen};
-use cmd_wire::rewind::RewindHow;
+use cmd_wire::sessions::launch::rewind::RewindHow;
+use cmd_wire::sessions::session::{ScreenLine, Span};
 
 const PROMPT: &str = "fake> ";
 const BUSY: &str = "~ working (ctrl-c stops)";
 const LIST_TITLE: &str = "<< go back to >>";
 const CONFIRM_TITLE: &str = "<< then what >>";
 const NOW_ROW: &str = "<now>";
+/// 确认页上引着那一句的那一行的头。
+const QUOTE: &str = "> ";
 /// 确认页那几项（「连文件一起」只在那一句之后改过文件时有）。
 const TALK: &str = "talk only";
 const FILES: &str = "talk + files";
@@ -57,8 +60,25 @@ const CHOICES: &[RewindChoice] = &[
     },
 ];
 
+/// 一行里不暗的那几个字（这一家的灰字建议画成暗字，不是人打的）。
+fn undimmed(l: &ScreenLine) -> String {
+    let dim = |i: usize| {
+        l.spans
+            .iter()
+            .flatten()
+            .any(|s| s.dim && s.from <= i && i < s.to)
+    };
+    l.text
+        .chars()
+        .enumerate()
+        .filter(|(i, _)| !dim(*i))
+        .map(|(_, c)| c)
+        .collect()
+}
+
 /// 认屏（这一家自己的样子）。
-pub(crate) fn read(lines: &[String]) -> RewindScreen {
+pub(crate) fn read(lines: &[ScreenLine]) -> RewindScreen {
+    let lines: Vec<String> = lines.iter().map(undimmed).collect();
     let at = |title: &str| lines.iter().position(|l| l.trim() == title);
     if let Some(t) = at(LIST_TITLE) {
         let rows = lines[t + 1..]
@@ -78,12 +98,16 @@ pub(crate) fn read(lines: &[String]) -> RewindScreen {
             })
             .collect::<Vec<_>>();
         return if rows.is_empty() {
-            RewindScreen::Unknown
+            RewindScreen::Menu
         } else {
             RewindScreen::List { rows }
         };
     }
     if let Some(t) = at(CONFIRM_TITLE) {
+        let quote = lines[t + 1..]
+            .iter()
+            .find_map(|l| l.trim().strip_prefix(QUOTE))
+            .map(str::to_string);
         let items = lines[t + 1..]
             .iter()
             .filter_map(|l| {
@@ -100,22 +124,23 @@ pub(crate) fn read(lines: &[String]) -> RewindScreen {
             })
             .collect::<Vec<_>>();
         return if items.is_empty() {
-            RewindScreen::Unknown
+            RewindScreen::Menu
         } else {
-            RewindScreen::Confirm { items }
+            RewindScreen::Confirm { items, quote }
         };
     }
-    if lines.iter().any(|l| l.trim() == BUSY) {
-        return RewindScreen::Busy;
-    }
-    match lines
+    let typed = lines
         .iter()
         .rev()
         .find_map(|l| l.strip_prefix(PROMPT.trim_end()))
-    {
-        Some(rest) => RewindScreen::Prompt {
-            typed: rest.trim().to_string(),
-        },
+        .map(|rest| rest.trim().to_string());
+    if lines.iter().any(|l| l.trim() == BUSY) {
+        return RewindScreen::Busy {
+            typed: typed.unwrap_or_default(),
+        };
+    }
+    match typed {
+        Some(typed) => RewindScreen::Prompt { typed },
         None => RewindScreen::Unknown,
     }
 }
@@ -152,6 +177,22 @@ pub struct FakeTerm {
     pub merge_open: bool,
     /// 退完之后把原句填回输入行。
     pub refill: bool,
+    /// 输入行空着时画的灰字建议（暗字；人没打）。
+    pub ghost: Option<String>,
+    /// 输入行只露出末尾这么多个字（框窄、长句滚出去了）。
+    pub tail: Option<usize>,
+    /// 删字键不起作用。
+    pub deaf_erase: bool,
+    /// 只在列表上有、记录里没有的行：`(i, 字)` ＝ 画在主线第 i 句之前（如 `/resume …`）。
+    pub list_only: Vec<(usize, String)>,
+    /// 记录里有、列表不画的那几句（主线下标）。
+    pub unlisted: Vec<usize>,
+    /// 确认页引着的不是选中那一句（核对那一道该拦下）。
+    pub wrong_quote: bool,
+    /// 打断之后被打断的那一句晚一帧才放回（先画一帧空输入行）。
+    pub late_putback: bool,
+    /// 等下一次重画才放回的那一句。
+    pending_putback: Option<String>,
     /// 收到的每一个键（照先后）。
     pub keys: Vec<String>,
     /// 送进来的每一句。
@@ -183,6 +224,14 @@ impl FakeTerm {
             new_look: false,
             merge_open: false,
             refill: false,
+            ghost: None,
+            tail: None,
+            deaf_erase: false,
+            list_only: Vec::new(),
+            unlisted: Vec::new(),
+            wrong_quote: false,
+            late_putback: false,
+            pending_putback: None,
             keys: Vec::new(),
             typed_in: Vec::new(),
             restored: Vec::new(),
@@ -197,6 +246,50 @@ impl FakeTerm {
             format!("{}…", text.chars().take(ROW_CHARS).collect::<String>())
         } else {
             text.to_string()
+        }
+    }
+
+    /// 列表上画的那几行（先说的在上，末行「此刻」）：每行 ＝（字, 是主线第几句；只在列表上有的 · 此刻 ⇒ `None`）。
+    fn rows(&self) -> Vec<(String, Option<usize>)> {
+        let mut out = Vec::new();
+        for (i, l) in self.said.iter().enumerate() {
+            for (at, t) in &self.list_only {
+                if *at == i {
+                    out.push((t.clone(), None));
+                }
+            }
+            if !self.unlisted.contains(&i) {
+                out.push((Self::row(&l.text), Some(i)));
+            }
+        }
+        out.push((NOW_ROW.to_string(), None));
+        out
+    }
+
+    /// 刚弹出来选中的那一行（此刻）。
+    fn last_row(&self) -> usize {
+        self.rows().len() - 1
+    }
+
+    /// 打断那一下（被打断的那一句接在人写着的字后面放回；晚一帧的等下一次重画）。
+    fn interrupt(&mut self) {
+        self.busy = false;
+        let back = self.interrupted.take().unwrap_or_default();
+        if self.late_putback {
+            self.pending_putback = Some(back);
+        } else {
+            self.typed.push_str(&back);
+        }
+    }
+
+    /// 等一次重画：有晚一帧放回的那一句 ⇒ 放回、算重画了。
+    pub fn redraw(&mut self) -> bool {
+        match self.pending_putback.take() {
+            Some(back) => {
+                self.typed.push_str(&back);
+                true
+            }
+            None => false,
         }
     }
 
@@ -229,36 +322,63 @@ impl FakeTerm {
         }
     }
 
-    /// 此刻那一屏。
-    pub fn drawn(&self) -> Vec<String> {
+    /// 此刻那一屏（灰字建议那一截带暗属性，别的不带属性）。
+    pub fn drawn(&self) -> Vec<ScreenLine> {
+        let plain = |text: String| ScreenLine { text, spans: None };
+        let mut out: Vec<ScreenLine> = self.text_lines().into_iter().map(plain).collect();
+        if let (Mode::Prompt, false, true, Some(g)) =
+            (self.mode, self.busy, self.typed.is_empty(), &self.ghost)
+        {
+            let from = PROMPT.chars().count();
+            let last = out.last_mut().expect("输入行在最后");
+            last.text.push_str(g);
+            last.spans = Some(vec![Span {
+                from,
+                to: from + g.chars().count(),
+                dim: true,
+                ..Span::default()
+            }]);
+        }
+        out
+    }
+
+    fn text_lines(&self) -> Vec<String> {
         let mut out = vec!["fake agent v0".to_string()];
         match self.mode {
             Mode::Prompt => {
                 if self.busy {
                     out.push(BUSY.to_string());
                 }
-                out.push(format!("{PROMPT}{}", self.typed));
+                let n = self.typed.chars().count();
+                let shown: String = self
+                    .typed
+                    .chars()
+                    .skip(n.saturating_sub(self.tail.unwrap_or(n)))
+                    .collect();
+                out.push(format!("{PROMPT}{shown}"));
             }
             Mode::List { sel } => {
-                out.push(
-                    if self.new_look {
-                        "<< rewind v2 >>"
-                    } else {
-                        LIST_TITLE
-                    }
-                    .to_string(),
-                );
-                let rows = self
-                    .said
-                    .iter()
-                    .map(|l| Self::row(&l.text))
-                    .chain([NOW_ROW.to_string()]);
-                for (i, r) in rows.enumerate() {
-                    out.push(format!(" {} {r}", if i == sel { "[x]" } else { "[ ]" }));
+                out.push(LIST_TITLE.to_string());
+                // 换了样子（那一家升级了）：标题照旧，选中标换了 ⇒ 认得出是菜单、认不出是哪一页。
+                let (on, off) = if self.new_look {
+                    ("<x>", "< >")
+                } else {
+                    ("[x]", "[ ]")
+                };
+                for (i, (r, _)) in self.rows().into_iter().enumerate() {
+                    out.push(format!(" {} {r}", if i == sel { on } else { off }));
                 }
             }
             Mode::Confirm { line, sel } => {
                 out.push(CONFIRM_TITLE.to_string());
+                let quoted = if self.wrong_quote {
+                    (line + 1) % self.said.len().max(1)
+                } else {
+                    line
+                };
+                if let Some(l) = self.said.get(quoted) {
+                    out.push(format!(" {QUOTE}{}", l.text));
+                }
                 for (i, it) in self.items(line).into_iter().enumerate() {
                     out.push(format!(" {} {it}", if i == sel { "(*)" } else { "( )" }));
                 }
@@ -269,11 +389,12 @@ impl FakeTerm {
 
     pub fn key(&mut self, key: &str) {
         self.keys.push(key.to_string());
+        // 晚一帧的那一句不等人：下一个键到之前它已经放回了。
+        self.redraw();
         match self.mode {
             Mode::Prompt if self.busy => {
                 if key == "ctrl-c" {
-                    self.busy = false;
-                    self.typed = self.interrupted.take().unwrap_or_default();
+                    self.interrupt();
                 }
             }
             Mode::Prompt => match key {
@@ -284,14 +405,14 @@ impl FakeTerm {
                             self.merge_open = false;
                         } else {
                             self.mode = Mode::List {
-                                sel: self.said.len(),
+                                sel: self.last_row(),
                             };
                         }
                     } else {
                         self.esc_once = true;
                     }
                 }
-                "backspace" => {
+                "backspace" if !self.deaf_erase => {
                     self.typed.pop();
                 }
                 // 输入历史：调出上一句。
@@ -310,11 +431,14 @@ impl FakeTerm {
                 }
                 "down" => {
                     self.mode = Mode::List {
-                        sel: (sel + 1).min(self.said.len()),
+                        sel: (sel + 1).min(self.last_row()),
                     }
                 }
-                "enter" if sel < self.said.len() => self.mode = Mode::Confirm { line: sel, sel: 0 },
-                "enter" | "left" => self.mode = Mode::Prompt,
+                "enter" => match self.rows().get(sel).and_then(|r| r.1) {
+                    Some(line) => self.mode = Mode::Confirm { line, sel: 0 },
+                    None => self.mode = Mode::Prompt,
+                },
+                "left" => self.mode = Mode::Prompt,
                 _ => {}
             },
             Mode::Confirm { line, sel } => {
@@ -332,7 +456,14 @@ impl FakeTerm {
                             sel: (sel + 1).min(items.len() - 1),
                         }
                     }
-                    "left" => self.mode = Mode::List { sel: line },
+                    "left" => {
+                        let sel = self
+                            .rows()
+                            .iter()
+                            .position(|r| r.1 == Some(line))
+                            .unwrap_or(0);
+                        self.mode = Mode::List { sel };
+                    }
                     "enter" => {
                         let it = items[sel];
                         self.mode = Mode::Prompt;
@@ -365,8 +496,24 @@ fn the_fake_reads_back_every_screen_it_draws() {
             typed: String::new()
         }
     );
+    t.ghost = Some("下一句".to_string());
+    assert_eq!(
+        read(&t.drawn()),
+        RewindScreen::Prompt {
+            typed: String::new()
+        },
+        "灰字建议不是人打的字"
+    );
     t.busy = true;
-    assert_eq!(read(&t.drawn()), RewindScreen::Busy);
+    t.typed = "草稿".to_string();
+    assert_eq!(
+        read(&t.drawn()),
+        RewindScreen::Busy {
+            typed: "草稿".to_string()
+        },
+        "在跑时框里人写着的字照读"
+    );
+    t.typed.clear();
     t.busy = false;
     t.key("esc");
     t.key("esc");
@@ -376,13 +523,13 @@ fn the_fake_reads_back_every_screen_it_draws() {
     t.key("up");
     t.key("enter");
     assert!(
-        matches!(read(&t.drawn()), RewindScreen::Confirm { items } if items[0].label == TALK && items[0].selected)
+        matches!(read(&t.drawn()), RewindScreen::Confirm { items, quote } if items[0].label == TALK && items[0].selected && quote.as_deref() == Some("二"))
     );
     t.new_look = true;
     t.key("left");
     assert_eq!(
         read(&t.drawn()),
-        RewindScreen::Unknown,
-        "换了样子的列表认不出"
+        RewindScreen::Menu,
+        "换了样子的列表：认得出是菜单、认不出是哪一页"
     );
 }

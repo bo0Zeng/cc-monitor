@@ -5,7 +5,7 @@ import type { RunInfo } from "./RunInfo";
 import type { Words } from "./Words";
 
 /**
- * 一个会话的运行表（主运行之外的那几个子运行）。表变了就整份发一次；`ended`：被挤出运行表的已收场子运行。
+ * 会话的运行表（主运行之外的子 agent 运行）。表变化时全量发送一次；`ended`：被移出运行表的已结束子 agent 运行。
  */
 export type SessionRuns = { 
 /**
@@ -13,18 +13,23 @@ export type SessionRuns = {
  */
 sid: string, 
 /**
- * 在表里的子运行（整份）。
+ * 表中的子 agent 运行（全量）。
  */
 runs: Array<RunInfo>, 
 /**
- * 被挤出表的已收场子运行。
+ * 被移出表的已结束子 agent 运行。
  */
 ended: Array<RunEnded>, 
 /**
- * 列表的三组（各是 `runs` 里的运行 id，最近动过的在前）：出口照这三组排，不按 `state` 分。
+ * 列表的三组（各为 `runs` 中的运行 id，最近有活动的在前）：出口按这三组排列，不按 `state` 分组。
  */
 groups: RunGroups, 
 /**
- * 这条会话的 agent 那一枚写好的字（「agent n · m 在跑」·「agent n」）；表是空的 ⇒ 不上线。
+ * 该会话 agent 标签的已生成文本（「agent n · m 在跑」·「agent n」）；表为空 ⇒ 不上线。
  */
-summary?: Words, };
+summary?: Words, 
+/**
+ * 目标机器写出该帧的时刻（目标机器时钟，毫秒），同会话视图数据的 `sentAt`：写出时标记（后端 `wire::FrameExit::stamp_at`）；
+ * 接收端换算为本机时间基准后去掉它（[`Frame::received_at`]）。后端内部传递时 ⇒ 不上线。
+ */
+sentAt?: number, };

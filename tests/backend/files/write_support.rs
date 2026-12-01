@@ -30,3 +30,24 @@ pub fn keep_mode(
 ) -> Result<(), WriteRefusal> {
     super::keep_mode(bak, perms, chmod, remove)
 }
+
+/// 覆盖写一份**已经在**的普通文件，不带 CAS（跟链接：改真文件）。不在 ⇒ `Stale`；不是普通文件 ⇒ `Refused`。
+/// 生产只走带 CAS 的 [`super::overwrite_text_expecting`]；这一形给判据当孪生对照与原子性判据。怎么换住 [`super::land`]。
+pub fn overwrite_text(
+    face: &Face,
+    root: &Path,
+    rel: impl AsRef<Path>,
+    bytes: &[u8],
+) -> Result<PathBuf, WriteRefusal> {
+    super::land(
+        face,
+        root,
+        rel.as_ref(),
+        super::Content::Bytes(bytes),
+        None,
+        super::Was::Old,
+        &mut || {},
+    )
+    .map(|(p, _)| p)
+    .map_err(WriteRefusal::from)
+}

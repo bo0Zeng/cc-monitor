@@ -43,8 +43,11 @@ pub mod detail; // 失败应答的「复制详情」那一格（时刻 · 机器
 pub mod drain; // 流模式收场：退出之前先排空开跑之后停不下来的那一档（闸 · 票 · 期限）
 pub mod listen; // 常驻监听口的纯判定（判 attach · 拒绝那一行 · 分档 · 模式 · 常量；接受循环住 `stream/entry.rs`）
 pub mod needs; // 需手动那一族在后端里传的格（不上线：计划算好、观测面拼整份时收）
+pub mod outcome; // 结局簿：带键的写命令按（命令名，编号）记结局 · `outcome` 按编号问结局
+pub mod pushed; // 插件推的 `changed`：一条通用的可丢通道，tap 只订这一条、不认插件
+pub mod relay_tap; // 各台常驻流上挂的那几只：每一格 `relayed` 转出去之前先交它们看（`control/feeds.rs` 经它调；插件起来时挂）
 pub mod ship_text; // CLI `--text`：回包里写好的格（顶上 `text` · 每一处 `rows`）拼成字，所有命令通用
-pub mod spec; // 一条入方向命令的登记形状（各族命令表只 use 这一份）· 按档装处理器 `prepare`
+pub mod spec; // 一条入方向命令的登记形状 · 登记处的一行 `Feature`（各功能的登记处文件只 use 这一份）· 按档装处理器 `prepare`
 pub mod stamp; // 出口那一下写记录的钟面那几格（`timeText` · `atMs` · 重试那一行 · 收场通知那一行）
 pub mod topic; // 「X 变了 ⇒ 重读」那一种推送（`changed`）的主题表（只此一处：名字 · 可丢性 · 小成品上限）
 pub mod topic_hook; // 帧里的小成品怎么现算：进程里装的那一个函数（发端经它调；进程入口 `stream/entry.rs` 装 `stream::topic_body`）
@@ -53,6 +56,7 @@ pub mod typed; // typed 命令：入参 · 回包 · 错误码各是一个 Rust 
 use crate::common::cells::{Tone, Words};
 use crate::platform::child_env;
 use crate::stamp::RecordExt as _;
+use cmd_wire::sessions::asks::needs::AskEnd;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -163,13 +167,16 @@ pub trait SessionFaceExt: Sized {
     fn attachable(self, attachable: Option<bool>) -> Self;
     /// 带上它住的那个终端的句柄（容器那一格，宣告时判的）：「看它的终端」接的就是它；容器不带句柄 ⇒ 缺。
     fn housed_in(self, c: Option<&SessionContainer>) -> Self;
-    /// 带上那台照记录写好的状态一句（填 `line` · `clock` · `peek` 三格，只经这一口）；`None` ⇒ 照原样（那一态的那一句）。
+    /// 带上那台照记录写好的状态一句（填 `line` · `clock` · `peek` · `needs` 四格，只经这一口）；`None` ⇒ 照原样（那一态的那一句）。
+    /// `needs` 只在换完点后点在等人时留（脸带它 ⇒ 点在等人）。
     /// 那一句说在等的界面答得了（`asks`）⇒ 照 [`SessionFaceExt::asking`] 换点。
     fn saying(self, said: Option<StateLine>) -> Self;
     /// **换上待答请求那一颗点的唯一一口**：在等人、`answerable`（那一份界面答得了，判好的结果：配好的 `needs.ask` 在，
     /// 或 [`answerable`]）⇒ 点 [`SessionDot::Asks`]、名字「待答请求」，拿名字当字的那几格（悬停 · 那一句 · 停一轮的理由）跟着换；否则照原样。
     /// 不经状态一句造脸的那几处（历史行 · 终端板）也只经这里。
     fn asking(self, answerable: bool) -> Self;
+    /// 带上这条会话上一条请求怎么收的场（`ask_end` 那一格只经这一口；观测层照控制面登记表交来的读法 `needs_changed::ended_of` 取）；`None` ⇒ 不上线。
+    fn ended(self, end: Option<AskEnd>) -> Self;
 }
 
 /// 挂着的那一条（这条会话最早挂上的）界面答不答得了：只读 [`crate::agents::asks::Asked::manual`] 那一判的结果，不另判。没挂 ⇒ 否。
@@ -177,15 +184,22 @@ pub fn answerable(hung: Option<&crate::agents::asks::Asked>) -> bool {
     hung.is_some_and(|a| a.manual().is_none())
 }
 
-/// 一条活会话此刻的状态一句（那台照记录写好的、经 [`SessionFaceExt::saying`] 填进脸上 `line` · `clock` · `peek` 那三格）：
+/// 一条活会话此刻的状态一句（那台照记录写好的、经 [`SessionFaceExt::saying`] 填进脸上 `line` · `clock` · `peek` · `needs` 那四格）：
 /// 定格的字（不带时长）· 会走的那一截 · 悬停句。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateLine {
     pub text: Words,
     pub clock: Option<cmd_wire::frame::Clock>,
     pub peek: Option<Words>,
-    /// 在等的那一份界面答得了（配好的 `needs.ask` 在，[`crate::observe::recognize::facts::line_of`] 一处定）⇒ 脸上的点是待答请求；否则不动点。
-    pub asks: bool,
+    /// 在等人时配上的那一份（[`crate::observe::recognize::facts::line_of`] 一处给：在等人 ⇒ 配上的那一份，别的态 ⇒ 无）；经 [`SessionFaceExt::saying`] 抄进脸上 `needs`。
+    pub needs: Option<cmd_wire::sessions::asks::needs::Needs>,
+}
+
+impl StateLine {
+    /// 在等的那一份界面答得了（配好的 `needs.ask` 在）⇒ 脸上的点是待答请求；否则不动点。只从 `needs` 推，不另存一格。
+    pub fn asks(&self) -> bool {
+        self.needs.as_ref().is_some_and(|n| n.ask().is_some())
+    }
 }
 
 fn no(why: Words) -> Allow {
@@ -234,11 +248,21 @@ fn say_yes(hint: String) -> CanSay {
 impl SessionFaceExt for SessionFace {
     fn saying(mut self, said: Option<StateLine>) -> Self {
         if let Some(s) = said {
+            let answerable = s.asks();
             self.line = s.text;
             self.clock = s.clock;
             self.peek = s.peek;
-            return self.asking(s.asks);
+            let mut face = self.asking(answerable);
+            // 不变式：脸带在等的那一份 ⇒ 点在等人。
+            let waiting = face.dot.waits_for_human();
+            face.needs = s.needs.filter(|_| waiting);
+            return face;
         }
+        self
+    }
+
+    fn ended(mut self, end: Option<AskEnd>) -> Self {
+        self.ask_end = end;
         self
     }
 
@@ -342,6 +366,10 @@ fn of(life: Life) -> SessionFace {
                 tone: Tone::Plain,
                 order: 4,
                 account: None,
+                needs: None,
+                ask_end: None,
+                sent_at: None,
+                machine: None,
                 clock: None,
                 peek: None,
                 can: SessionCan {
@@ -389,6 +417,10 @@ fn of(life: Life) -> SessionFace {
                 settled: true,
                 line: tip.clone(),
                 account: None,
+                needs: None,
+                ask_end: None,
+                sent_at: None,
+                machine: None,
                 clock: None,
                 peek: None,
                 can: SessionCan {
@@ -428,6 +460,10 @@ fn of(life: Life) -> SessionFace {
                 tone: Tone::Plain,
                 order: 3,
                 account: None,
+                needs: None,
+                ask_end: None,
+                sent_at: None,
+                machine: None,
                 clock: None,
                 peek: None,
                 can: SessionCan {
@@ -559,6 +595,10 @@ fn live_face(
         tone,
         order,
         account: None,
+        needs: None,
+        ask_end: None,
+        sent_at: None,
+        machine: None,
         clock: None,
         peek: None,
         can: SessionCan {
@@ -673,11 +713,11 @@ pub trait FrameMake {
     /// 失败应答：那一份失败（[`crate::wire::detail::Failed`]，CLI 面的信封出自同一份）装进 `reply`。
     fn failed(id: String, f: crate::wire::detail::Failed) -> Self;
 
-    /// 硬臂那几条命令（帧面硬臂 `How::Frame`：终端订阅）就地被拒：详情里带命令名（同处理器回的失败）。
-    fn refused(id: &str, cmd: &str, code: &str, said: &str) -> Self;
+    /// 硬臂那几条命令（帧面硬臂 `How::Frame`：终端订阅）就地被拒：整份那一份（码 · 那一句 · 原话），详情里带命令名（同处理器回的失败）。
+    fn refused(id: &str, cmd: &str, f: crate::common::said::Said) -> Self;
 
-    /// 协议级失败（还没落到哪条命令上：认不出 · 读不懂 · 收场中）：详情里没有命令那一项。
-    fn err(id: &str, code: &str, said: &str) -> Self;
+    /// 协议级失败（还没落到哪条命令上：认不出 · 读不懂 · 收场中）：整份那一份，详情里没有命令那一项。
+    fn err(id: &str, f: crate::common::said::Said) -> Self;
 }
 
 impl<R> FrameMake for cmd_wire::frame::Frame<R> {
@@ -689,6 +729,7 @@ impl<R> FrameMake for cmd_wire::frame::Frame<R> {
             said: None,
             detail: None,
             data: None,
+            body: None,
         })
     }
 
@@ -721,14 +762,20 @@ impl<R> FrameMake for cmd_wire::frame::Frame<R> {
         Self::Reply(Reply::refused(id, f))
     }
 
-    fn refused(id: &str, cmd: &str, code: &str, said: &str) -> Self {
-        let f = crate::wire::detail::failed(Some(cmd), code, said.to_string(), None, None);
-        Self::failed(id.to_string(), f)
+    fn refused(id: &str, cmd: &str, f: crate::common::said::Said) -> Self {
+        let code = cmd_wire::failed::Failed::code_or_fallback(f.code.clone());
+        Self::failed(
+            id.to_string(),
+            crate::wire::detail::failed_said(Some(cmd), &code, f),
+        )
     }
 
-    fn err(id: &str, code: &str, said: &str) -> Self {
-        let f = crate::wire::detail::failed(None, code, said.to_string(), None, None);
-        Self::failed(id.to_string(), f)
+    fn err(id: &str, f: crate::common::said::Said) -> Self {
+        let code = cmd_wire::failed::Failed::code_or_fallback(f.code.clone());
+        Self::failed(
+            id.to_string(),
+            crate::wire::detail::failed_said(None, &code, f),
+        )
     }
 }
 
@@ -776,6 +823,15 @@ pub fn bare_changed(topic: Topic, key: Option<String>) -> Option<Changed> {
             key: key?,
             body: None,
         },
+        Topic::Outbox => Changed::Outbox {
+            key: key?,
+            body: None,
+        },
+        Topic::Screens => Changed::Screens {},
+        Topic::Translate => Changed::Translate {
+            key: key?,
+            body: None,
+        },
     })
 }
 
@@ -799,6 +855,8 @@ fn cap_body(c: &mut Changed, cap: usize) {
         Changed::SessionHidden { body, .. } => cap_one(body, cap),
         Changed::SessionQueue { body, .. } => cap_one(body, cap),
         Changed::Attach { body, .. } => cap_one(body, cap),
+        Changed::Outbox { body, .. } => cap_one(body, cap),
+        Changed::Translate { body, .. } => cap_one(body, cap),
         _ => {}
     }
 }
@@ -834,8 +892,16 @@ pub trait FrameExit {
     /// **推出去那一下**按这条流看的那一台的时区写钟面，交出线上那一形（`stream/writer.rs::writer_task` 对每一帧调它；
     /// 应答在答的那一下已按请求的 `tz` 写好，它里面没有带钟面的那几种帧）：
     /// `line.record` 照 [`crate::stamp::RecordExt::stamp`] 写（钟面 · 重试那一行），只给后端看的那几格就此丢掉；
-    /// `session_runs.runs[].startedText`；别的帧原样搬过去。产这些帧的那几层不写钟面（同一份状态可能推给几个时区不同的看的人）。
-    fn stamp(self, tz: &crate::common::time::Tz) -> WireFrame;
+    /// `session_runs.runs[].startedText`；会话三帧（`session_added` · `session_status` · `session_left`）的脸盖上此刻（`sentAt`，[`FrameExit::stamp_at`]）；
+    /// 别的帧原样搬过去。产这些帧的那几层不写钟面（同一份状态可能推给几个时区不同的看的人）。
+    fn stamp(self, tz: &crate::common::time::Tz) -> WireFrame
+    where
+        Self: Sized,
+    {
+        self.stamp_at(tz, crate::common::time::now_ms())
+    }
+    /// 同 [`FrameExit::stamp`]，写出那一刻由调用方给（判据造钟）。
+    fn stamp_at(self, tz: &crate::common::time::Tz, sent_at: u64) -> WireFrame;
 }
 
 impl<R: serde::Serialize> FrameRules for cmd_wire::frame::Frame<R> {
@@ -979,7 +1045,7 @@ impl<R: serde::Serialize> FrameRules for cmd_wire::frame::Frame<R> {
 }
 
 impl FrameExit for Frame {
-    fn stamp(self, tz: &crate::common::time::Tz) -> WireFrame {
+    fn stamp_at(self, tz: &crate::common::time::Tz, sent_at: u64) -> WireFrame {
         use cmd_wire::frame::Frame as F;
         // 穷尽 `match`：新增帧种时编译期就得表态（带不带钟面 · 记录那一格怎么换）。
         match self {
@@ -991,6 +1057,7 @@ impl FrameExit for Frame {
                 cwd: l.cwd,
                 byte_offset: l.byte_offset,
                 rid: l.rid,
+                cells: l.cells,
             }),
             F::SessionRuns(mut s) => {
                 for r in &mut s.runs {
@@ -1000,13 +1067,23 @@ impl FrameExit for Frame {
                         copy_core::copy_text("agentWindow.facts.started", &[("time", &hm)])
                     });
                 }
+                s.sent_at = Some(sent_at);
                 F::SessionRuns(s)
             }
             F::Hello(x) => F::Hello(x),
-            F::SessionAdded(x) => F::SessionAdded(x),
+            F::SessionAdded(mut x) => {
+                x.face.sent_at = Some(sent_at);
+                F::SessionAdded(x)
+            }
             F::SessionPrimed(x) => F::SessionPrimed(x),
-            F::SessionStatus(x) => F::SessionStatus(x),
-            F::SessionLeft(x) => F::SessionLeft(x),
+            F::SessionStatus(mut x) => {
+                x.face.sent_at = Some(sent_at);
+                F::SessionStatus(x)
+            }
+            F::SessionLeft(mut x) => {
+                x.face.sent_at = Some(sent_at);
+                F::SessionLeft(x)
+            }
             F::Overflow(x) => F::Overflow(x),
             F::Reply(x) => F::Reply(x),
             F::Cancelled(x) => F::Cancelled(x),
@@ -1100,7 +1177,7 @@ pub mod b64;
 pub use b64::{b64_decode, b64_encode};
 
 /// 「这条流在看哪几个会话」那一问（`stream-watch`，attach 行的 `watch` 同形）的入参与应答：住 `cmd-wire`（客户端同一份）。
-pub use cmd_wire::watch::{BranchHeld, WatchAsk, WatchFrom, WatchReply};
+pub use cmd_wire::sessions::record::watch::{BranchHeld, WatchAsk, WatchFrom, WatchReply};
 
 /// **入方向**请求信封。只 `Deserialize` —— backend 是读的那一方。
 ///
@@ -1140,6 +1217,9 @@ pub struct Request {
     /// 分派那一层由 `within_ms` 减余量换成的截止时刻（不上线）。
     #[serde(skip)]
     pub until: Option<crate::platform::child::Until>,
+    /// 跟在请求那一行后面的原样体（`files-stage-chunk` 那一块；行协议 `resident_client::line`）：不进 JSON，读循环读完那一行连体装进来。
+    #[serde(skip)]
+    pub body: Option<Vec<u8>>,
 }
 
 /// `called` · `machine` 的宽读：只认非空白的串，别的一律当没带。
@@ -1293,7 +1373,7 @@ pub fn hello_summary(h: &serde_json::Value) -> String {
 /// 命令级 code —— **「这台机器上没有 tmux」**。
 ///
 /// ⚠ 这是这个字面量在仓里的第 N 份，但它**不是第 N 个源头**：真相是
-/// 主 crate 命令表 `stream::inbound::REGISTRY` 里各条命令自己登记的 `codes`，本常量只拿它去**查那张表**
+/// 主 crate 命令表 `commands_in(FEATURES)` 里各条命令自己登记的 `codes`，本常量只拿它去**查那张表**
 /// （`stream::inbound::unavailable_from`）。查不到就红（`the_declared_code_is_one_the_registry_already_declares`）⇒
 /// 谁把那边的拼写改了，这边不会静默跟丢。
 pub const NO_TMUX: &str = "no_tmux";

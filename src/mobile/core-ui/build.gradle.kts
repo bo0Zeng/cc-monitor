@@ -157,6 +157,8 @@ kotlin {
 dependencies {
     // 文案取文口住 core-rs（经 `Core` 调手机那份核心）：上屏有字的模块经本模块拿到它；core-ui 自己的默认文案（如「撤销」）也从那里取。
     api(project(":core-rs"))
+    // 语气配色（`ToneInk.kt`）照线上的 `Tone` 分档：只为这一型引线上契约那一头；`Tone` 在本模块的公开面上，用的那一侧也看得见。
+    api(project(":core-wire"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)

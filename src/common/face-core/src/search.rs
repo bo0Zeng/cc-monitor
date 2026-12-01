@@ -1,5 +1,5 @@
-//! **几台的全文搜索结果合成一份**（[`merge`]）：两侧调同一份 —— 本机后端扇出问完各台（`faces/search_face.rs`）·
-//! 手机嵌的 Rust 核心逐台直连问完（`mobcore::resident::search_all`）。线上形住 `cmd_wire::search`。
+//! **几台的全文搜索结果合成一份**（[`merge`]）：两侧调同一份 —— 本机后端扇出问完各台（`faces/sessions/history/search_face.rs`）·
+//! 手机嵌的 Rust 核心逐台直连问完（`mobcore::resident::search_all`）。线上形住 `cmd_wire::sessions::history::search`。
 //!
 //! 只并不判：每台的行由那台排好（最近优先）、写好时刻字（按问的那一方的时区）；这里只把几列按 `updatedAt` 并成一列（同一刻照台的先后）、
 //! 命中数 · 读不动的份数相加、不覆盖的那几家去重、远端的行添上那台的名字；结果头那一句（搜的词 · 命中几处 · 几个会话 · 截没截）
@@ -7,7 +7,7 @@
 //! 一行都没有时空态那一句也在这里写（一台都没答上 ⇒ 搜不了；答了没中 ⇒ 没有匹配），两端只照它摆。
 
 use cmd_wire::cells::Words;
-use cmd_wire::search::{HistorySearchReply, Merged, MergedRow, SearchDown};
+use cmd_wire::sessions::history::search::{HistorySearchReply, Merged, MergedRow, SearchDown};
 use cmd_wire::Machine;
 use copy_core::copy_text;
 

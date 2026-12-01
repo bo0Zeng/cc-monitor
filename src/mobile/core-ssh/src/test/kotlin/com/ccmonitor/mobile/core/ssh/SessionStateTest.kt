@@ -4,22 +4,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 会话计数谓词：保活计数靠它。 */
+/** 名义状态算不算活跃（`activeCount` 数「还在等它回来的台数」时先看它）。 */
 class SessionStateTest {
     private fun state(status: SessionStatus) = SessionState(id = "h#x", hostId = "h", label = "L", status = status)
 
-    // countsAsActive：只有 CONNECTED
-
+    /** 在连 · 连着 · 断了在重连都算：重连那一段算成没活，保活服务就在断网时自停。 */
     @Test
-    fun connectedCountsAsActive() {
-        assertTrue(state(SessionStatus.CONNECTED).countsAsActive())
+    fun connectingConnectedAndReconnectingCountAsActive() {
+        for (s in listOf(SessionStatus.CONNECTING, SessionStatus.CONNECTED, SessionStatus.RECONNECTING)) {
+            assertTrue("$s 应算活跃", state(s).countsAsActive())
+        }
     }
 
     @Test
-    fun nonConnectedNeverCounts() {
-        // 覆盖其余全部非 CONNECTED 状态。
-        for (s in listOf(SessionStatus.CONNECTING, SessionStatus.RECONNECTING, SessionStatus.ERROR)) {
-            assertFalse("$s 不应计入活跃", state(s).countsAsActive())
-        }
+    fun errorAloneDoesNotCount() {
+        assertFalse(state(SessionStatus.ERROR).countsAsActive())
     }
 }

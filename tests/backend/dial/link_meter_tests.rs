@@ -4,7 +4,7 @@
 //! 拿它当对拍的另一边 —— 连接自己报的进 · 出字节必须与对端量到的线上字节逐一相等。
 
 use crate::connect::{establish, Linked};
-use crate::guard_support::{register, test_host, TestCred};
+use crate::guard_support::{forget_port, register, seed_library, test_host, TestCred};
 use crate::pool::{Lane, Pool};
 use crate::{DialRequest, StageSink};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -148,6 +148,18 @@ struct Tally {
     sent: Arc<AtomicU64>,
 }
 
+/// 假对端那一把 host key（每台都用它）。
+fn peer_key() -> russh::keys::PrivateKey {
+    russh::keys::PrivateKey::from(russh::keys::ssh_key::private::Ed25519Keypair::from_seed(
+        &[77u8; 32],
+    ))
+}
+
+/// 经代理拨的那一台用的是代理那一头的名字（库里没有）：人确认过那一把，首见照接。
+fn peer_confirmed() -> serde_json::Value {
+    crate::known_hosts::fingerprint(peer_key().public_key()).into()
+}
+
 /// 在回环口上起一台假对端；回口与它的记账。
 async fn peer() -> (u16, Tally) {
     test_host();
@@ -156,10 +168,18 @@ async fn peer() -> (u16, Tally) {
         .await
         .expect("绑回环口");
     let port = listener.local_addr().expect("口").port();
+    let host = peer_key();
+    // 这台记过（判的是读数，不是首见）：库里先写它那一行。
+    forget_port(port);
+    let line = host.public_key().to_openssh().expect("公钥写成 OpenSSH 形");
+    let body: Vec<&str> = line.split_whitespace().take(2).collect();
+    seed_library(&format!(
+        "{} {}",
+        crate::known_hosts::host_pattern("127.0.0.1", port),
+        body.join(" ")
+    ));
     let cfg = Arc::new(russh::server::Config {
-        keys: vec![russh::keys::PrivateKey::from(
-            russh::keys::ssh_key::private::Ed25519Keypair::from_seed(&[77u8; 32]),
-        )],
+        keys: vec![host],
         auth_rejection_time: std::time::Duration::ZERO,
         auth_rejection_time_initial: Some(std::time::Duration::ZERO),
         inactivity_timeout: None,
@@ -393,6 +413,7 @@ async fn a_link_dialed_through_a_proxy_says_so() {
     let mut v = serde_json::to_value(request(port)).expect("请求写不出");
     v["host"] = "devbox.test".into();
     v["port"] = 22.into();
+    v["confirmed_host_key"] = peer_confirmed();
     let req: DialRequest = serde_json::from_value(v).expect("拨号请求读不动");
     let l = crate::connect::establish_via(&req, &StageSink::new(false), &via(proxy))
         .await
@@ -417,6 +438,7 @@ async fn through_a_proxy_the_outer_jump_says_so_and_the_target_does_not() {
         "user": "u",
         "key_path": KEY_ID,
     });
+    v["confirmed_host_key"] = peer_confirmed();
     let req: DialRequest = serde_json::from_value(v).expect("拨号请求读不动");
     let l = crate::connect::establish_via(&req, &StageSink::new(false), &via(proxy))
         .await
@@ -427,4 +449,45 @@ async fn through_a_proxy_the_outer_jump_says_so_and_the_target_does_not() {
     assert_eq!(f.jumps.len(), 1, "一台跳板一项");
     assert!(f.jumps[0].via_proxy, "最外那台跳板经代理开，没报");
     assert!(!f.link.via_proxy, "目标那条在跳板里头开，不该报经代理");
+}
+
+/// ★ 画面那一类：同一条连接上对拷两次画面（`uses::carry_picture`，那台 exec 回一大段就关），读数里画面只有一格、收 ＝ 两次之和；
+/// sftp 那一类没有；连接那一格的收不少于画面那一格。上行那一半怎么记由 `Metered` 的判据钉（`dial_pool_tests`）。
+#[tokio::test(flavor = "multi_thread")]
+async fn picture_bytes_add_up_per_link_under_one_kind() {
+    use crate::meter::Chan;
+    let (port, _tally) = peer().await;
+    let l = link(port).await;
+    for _ in 0..2 {
+        let ch = l.session.channel_open_session().await.expect("开通道");
+        ch.exec(true, "x").await.expect("exec");
+        let (rd, wr) = ch.split();
+        // 查看器那头开着、不说话：画面那一形只等远端那头走。
+        let (_viewer, input) = tokio::io::duplex(64);
+        let mut out = Vec::new();
+        crate::uses::carry_picture(
+            rd,
+            crate::uses::CloseOnDrop::new(wr),
+            Vec::new(),
+            input,
+            &mut out,
+            &l.heard,
+        )
+        .await;
+        assert_eq!(out.len(), REPLY_LEN, "画面那一段没收全");
+    }
+    let facts = l.facts();
+    let pics: Vec<_> = facts
+        .chans
+        .iter()
+        .filter(|(c, _)| *c == Chan::Picture)
+        .collect();
+    assert_eq!(pics.len(), 1, "同一类只该有一格：{:?}", facts.chans);
+    assert_eq!(pics[0].1.bytes_in, 2 * REPLY_LEN as u64);
+    assert!(
+        facts.chans.iter().all(|(c, _)| *c != Chan::Sftp),
+        "没走过 sftp：{:?}",
+        facts.chans
+    );
+    assert!(facts.link.bytes_in >= pics[0].1.bytes_in);
 }

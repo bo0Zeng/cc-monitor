@@ -16,11 +16,13 @@
 /// # 人群与豁免
 ///
 /// 人群 = **流式那条路**（`stream/entry.rs` / `stream/writer.rs` / `stream/inbound/` 整个目录 / `wire/mod.rs`（帧）/ `wire/listen.rs`）生产段里所有
-/// `write_all(`。今天恰好三处，各自登记：
+/// `write_all(`。今天恰好四处，各自登记：
 /// · `wire::write_and_flush_hello`（`wire/mod.rs`）—— 握手前那一帧，写完才产出 `HelloFlushed`；
 ///   它按定义发生在 writer_task 起来**之前**，不存在并发。
 /// · `stream/writer.rs::write_frame` —— writer_task 的出口本体。
 /// · `listen.rs::write_line` —— attach 握手的应答行（常驻那条路的那一员，见下）。
+/// · `stream/entry.rs` 的 stdin 线程 —— 把阻塞读到的入方向字节写进进程内管道（`tokio::io::duplex`）交给 inbound，
+///   写的不是 stdout、不是出方向帧；登在这里是让入口那份文件多长出第二处时照样红。
 ///
 /// ⚠ `observe/*_query.rs` 那些 `stdout()` **不在人群里**：它们是一次性 CLI 子命令
 /// （打完就退，没有 writer_task），与流式路不共享那个 stdout 的生命周期。
@@ -37,6 +39,10 @@ fn the_outbound_stream_has_exactly_one_writer() {
             "write_and_flush_hello：握手帧，发生在 writer_task 起来之前",
         ),
         ("stream/writer.rs", "write_frame：writer_task 的出口本体"),
+        (
+            "stream/entry.rs",
+            "stdin 线程：阻塞读进来的入方向字节写进进程内管道（duplex）交给 inbound，不写 stdout、不是出方向帧",
+        ),
         (
             "listen.rs",
             "write_line：attach 握手的应答行（ok / refused）。\
@@ -99,7 +105,7 @@ fn the_outbound_stream_has_exactly_one_writer() {
         let known = STREAMING.iter().find(|(f, _)| f == name);
         let (_, why) = known.unwrap_or_else(|| {
             panic!(
-                "`{name}` 在流式路上写出方向帧，却不是登记的那两个写者之一。\n\
+                "`{name}` 在流式路上写出方向帧，却不是登记的那几处之一。\n\
                      ⚠ 两个写者并发写同一个 stdout ⇒ 帧互相撕开（半行 + 半行），\n\
                      而这条流**手机端正在消费**（D6：暴露给第三方 = 契约冻结成本）。\n\
                      真要发帧，走 `writer_task` 那个出口。"
@@ -111,7 +117,7 @@ fn the_outbound_stream_has_exactly_one_writer() {
                  多出来的那处就是第二个出口 —— 同一个文件里也一样会撕帧。"
         );
     }
-    // 反向锚点：登记的两个写者必须都还在（少一个 = 流式路被改形了，得重判）。
+    // 反向锚点：登记的每一处都必须还在（少一个 = 流式路被改形了，得重判）。
     for (f, why) in STREAMING {
         assert!(
             found.iter().any(|(n, _)| n == f),
@@ -275,7 +281,7 @@ fn live_frames_have_exactly_these_bytes() {
                     clipped: false,
                     blocks: vec![
                         LiveBlock { kind: BlockKind::Thinking, md: None, tool: None },
-                        LiveBlock { kind: BlockKind::Text, md: Some(vec![cmd_wire::md::MdBlock::P { k: vec![cmd_wire::md::Inl::S("你好".into())] }]), tool: None },
+                        LiveBlock { kind: BlockKind::Text, md: Some(vec![cmd_wire::sessions::record::md::MdBlock::P { k: vec![cmd_wire::sessions::record::md::Inl::S("你好".into())] }]), tool: None },
                     ],
                 },
             ),
@@ -286,7 +292,7 @@ fn live_frames_have_exactly_these_bytes() {
             "{\"kind\":\"live_card\",\"sid\":\"0b6c1f7e-sid\",\"run\":\"a1\",\"card\":12,\"n\":1,\"op\":\"block\",\"i\":2,\"block\":\"tool\",\"tool\":\"Bash\"}\n",
         ),
         (
-            live(None, 2, LiveOp::Text { i: 1, keep: 3, tail: vec![cmd_wire::md::MdBlock::Rule] }),
+            live(None, 2, LiveOp::Text { i: 1, keep: 3, tail: vec![cmd_wire::sessions::record::md::MdBlock::Rule] }),
             "{\"kind\":\"live_card\",\"sid\":\"0b6c1f7e-sid\",\"card\":12,\"n\":2,\"op\":\"text\",\"i\":1,\"keep\":3,\"tail\":[{\"t\":\"rule\"}]}\n",
         ),
         (
@@ -380,6 +386,7 @@ fn session_runs_frames_have_exactly_these_bytes() {
             ..Default::default()
         },
         summary: Some(crate::common::cells::Words("核心·agent 3".into())),
+        sent_at: None,
     });
     assert_eq!(
         to_line(&f).unwrap(),
@@ -425,6 +432,40 @@ fn b64_matches_the_rfc_4648_test_vectors() {
         let ok = b64_decode(&quad).is_ok();
         assert_eq!(ok, alphabet.contains(&c) || c == b'=', "字节 {c:#04x}");
     }
+}
+
+/// 协议级 · 命令级失败帧收整份 `Said`：码照它带的，那一句上 `said`，原话进 `detail`（复制详情）不上句子；命令级的详情带命令名。
+#[test]
+fn failure_frames_take_a_whole_said() {
+    let line = |f: WireFrame| -> Value {
+        let line = to_line(&f).expect("serialize");
+        serde_json::from_str(line.strip_suffix('\n').unwrap()).expect("valid json")
+    };
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let err = line(WireFrame::err(
+        "7",
+        crate::common::contract::malformed_said("diag-for-err").coded("bad_request"),
+    ));
+    assert_eq!(err["code"], "bad_request");
+    assert_eq!(err["said"], say);
+    assert!(
+        guard_core::find_pinned(err["detail"].as_str().unwrap_or_default(), "diag-for-err").is_ok(),
+        "{err}"
+    );
+    let refused = line(WireFrame::refused(
+        "8",
+        "terminal-follow",
+        crate::common::said::Said::with_raw("那一句".to_string(), "raw-for-refused")
+            .coded("unknown_command"),
+    ));
+    assert_eq!(refused["code"], "unknown_command");
+    assert_eq!(refused["said"], "那一句");
+    let detail = refused["detail"].as_str().unwrap_or_default();
+    assert!(
+        guard_core::find_pinned(detail, "raw-for-refused").is_ok()
+            && guard_core::find_pinned(detail, "terminal-follow").is_ok(),
+        "{refused}"
+    );
 }
 
 /// `overflow` 只有那一句：只丢了行 · 已重新对齐 · 两样都有，三种各一句（数在句子里）。
@@ -481,6 +522,7 @@ fn line_with_quotes_backslashes_and_newline_roundtrips() {
         cwd: None,
         byte_offset: 99,
         rid: None,
+        cells: Vec::new(),
     });
 
     let line = to_line(&frame).expect("serialize");
@@ -598,6 +640,7 @@ fn hx2_production_hello_bytes_do_not_change_when_nothing_was_handed() {
             host_env,
             shapes: Default::default(),
             frames: Default::default(),
+            features: vec![],
         }))
         .unwrap()
     };
@@ -643,6 +686,7 @@ fn every_frame_the_second_frontend_reads() -> Vec<Value> {
             host_env: Default::default(),
             shapes: Default::default(),
             frames: Default::default(),
+            features: vec![],
         }),
         WireFrame::Line(cmd_wire::frame::Line {
             session_id: "s".into(),
@@ -652,6 +696,7 @@ fn every_frame_the_second_frontend_reads() -> Vec<Value> {
             cwd: None,
             byte_offset: 9,
             rid: None,
+            cells: Vec::new(),
         }),
         WireFrame::overflow(2, true),
         WireFrame::LiveCard(crate::wire::LiveCard {
@@ -665,8 +710,8 @@ fn every_frame_the_second_frontend_reads() -> Vec<Value> {
                 clipped: false,
                 blocks: vec![crate::wire::LiveBlock {
                     kind: crate::agents::BlockKind::Text,
-                    md: Some(vec![cmd_wire::md::MdBlock::P {
-                        k: vec![cmd_wire::md::Inl::S("hi".into())],
+                    md: Some(vec![cmd_wire::sessions::record::md::MdBlock::P {
+                        k: vec![cmd_wire::sessions::record::md::Inl::S("hi".into())],
                     }]),
                     tool: None,
                 }],
@@ -679,6 +724,7 @@ fn every_frame_the_second_frontend_reads() -> Vec<Value> {
             said: s.clone(),
             detail: s.clone(),
             data: Some(serde_json::json!({})),
+            body: None,
         }),
         WireFrame::Cancelled(crate::wire::Cancelled { id: "1".into() }),
     ];
@@ -768,6 +814,7 @@ fn the_envelope_carries_the_viewer_zone_and_pushed_lines_are_stamped_by_it() {
         cwd: None,
         byte_offset: 0,
         rid: None,
+        cells: Vec::new(),
     });
     let Frame::Line(crate::wire::Line {
         record: Some(made), ..
@@ -784,6 +831,64 @@ fn the_envelope_carries_the_viewer_zone_and_pushed_lines_are_stamped_by_it() {
     );
 }
 
+/// 会话三帧写出时脸上盖那台发它那一刻（`sentAt`，交进 `stamp_at` 的那一刻）：同一张脸隔一会儿再写带后一刻；
+/// 后端里传的脸不带它（判重比的那一份）；不带脸的帧没有这一格。
+#[test]
+fn the_face_frames_carry_the_moment_they_were_sent() {
+    use crate::wire::{Life, SessionFace};
+    let sh = crate::common::time::Tz::named("Asia/Shanghai").unwrap();
+    let face = SessionFace::of(Life::Live {
+        activity: None,
+        host: None,
+    });
+    assert_eq!(
+        serde_json::to_value(&face).unwrap().get("sentAt"),
+        None,
+        "后端里传的脸不带"
+    );
+    let status = |face: SessionFace| {
+        Frame::SessionStatus(crate::wire::SessionStatus {
+            sid: "s".into(),
+            face,
+            name_face: crate::wire::NameFace::of_parts("l".into(), "t".into()),
+            path: None,
+        })
+    };
+    let sent = |f: Frame, at: u64| serde_json::to_value(f.stamp_at(&sh, at)).unwrap();
+    assert_eq!(sent(status(face.clone()), 1_000)["face"]["sentAt"], 1_000);
+    assert_eq!(
+        sent(status(face.clone()), 61_000)["face"]["sentAt"],
+        61_000,
+        "同一张脸再写带后一刻"
+    );
+    let left = Frame::SessionLeft(crate::wire::SessionLeft {
+        sid: "s".into(),
+        face: face.clone(),
+    });
+    assert_eq!(sent(left, 7)["face"]["sentAt"], 7);
+    let primed = Frame::SessionPrimed(crate::wire::SessionPrimed {
+        sid: "s".into(),
+        path: None,
+        lines: None,
+    });
+    assert_eq!(sent(primed, 7).get("sentAt"), None, "不带脸的帧没有这一格");
+    // 运行表（agent 行的起点也是那台的钟）同样盖；后端里传的不带。
+    let runs = crate::wire::SessionRuns {
+        sid: "s".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_value(&runs).unwrap().get("sentAt"),
+        None,
+        "后端里传的运行表不带"
+    );
+    assert_eq!(
+        sent(Frame::SessionRuns(runs), 9)["sentAt"],
+        9,
+        "运行表写出时盖"
+    );
+}
+
 /// `changed` 的小成品超了主题表那一格的上限 ⇒ 不带（客户端重问）；没超 ⇒ 照带。
 #[test]
 fn a_changed_body_over_its_cap_is_left_off() {
@@ -791,8 +896,8 @@ fn a_changed_body_over_its_cap_is_left_off() {
     let hidden = |said: String| crate::wire::Changed::SessionHidden {
         key: "s1".into(),
         body: Some(cmd_wire::frame::HiddenNow {
-            hidden: Some(cmd_wire::session::Hidden {
-                by: cmd_wire::session::HiddenBy::Own,
+            hidden: Some(cmd_wire::sessions::session::Hidden {
+                by: cmd_wire::sessions::session::HiddenBy::Own,
                 said,
             }),
         }),
@@ -1057,65 +1162,54 @@ fn session_frames_say_whether_the_session_can_be_ended() {
 const SESSION_FACE_GOLDEN: &str = "tests/__fixtures__/session-face.golden.json";
 
 /// 每一段一份整脸（点 · 字 · 序 · 能做什么）＝ 金样。形状或字是有意改的 ⇒ `REGOLD_SESSION_FACE=1` 重打，连两端一起对。
+/// 活着的那几张写全「在干什么 × 宿主」那一格：键 `live-<在干什么>[-tmux|-managed|-plain]`（宿主不明不带尾巴），
+/// 两端的判据只按键取整张脸，不拿两张拼一张。
 #[test]
 fn every_life_has_one_whole_face_and_it_matches_the_golden() {
     use crate::agents::SessionActivity as A;
-    use crate::wire::{Life, SessionFace};
-    let lives: Vec<(&str, Life)> = vec![
-        (
-            "live-needs-you-tmux",
-            Life::Live {
-                activity: Some(A::NeedsYou),
-                host: Some(crate::wire::Housed::In(crate::wire::TerminalHost::Tmux)),
-            },
-        ),
-        (
-            "live-working-plain",
-            Life::Live {
-                activity: Some(A::Working),
-                host: Some(crate::wire::Housed::Bare),
-            },
-        ),
-        (
-            "live-background",
-            Life::Live {
-                activity: Some(A::BackgroundWork),
-                host: None,
-            },
-        ),
-        (
-            "live-idle",
-            Life::Live {
-                activity: Some(A::Idle),
-                host: None,
-            },
-        ),
-        (
-            "live-unclear",
-            Life::Live {
-                activity: None,
-                host: None,
-            },
-        ),
-        (
-            "reading",
-            Life::Reading {
-                host: Some(crate::wire::Housed::In(crate::wire::TerminalHost::Tmux)),
-            },
-        ),
-        ("reconnectable", Life::Reconnectable),
-        ("ended", Life::Ended),
-        ("gone", Life::Gone),
-        ("unclear", Life::Unclear),
+    use crate::wire::{Housed, Life, SessionFace, TerminalHost};
+    let activities = [
+        ("working", Some(A::Working)),
+        ("needs-you", Some(A::NeedsYou)),
+        ("idle", Some(A::Idle)),
+        ("background", Some(A::BackgroundWork)),
+        ("unclear", None),
     ];
+    let hosts = [
+        ("-tmux", Some(Housed::In(TerminalHost::Tmux))),
+        ("-managed", Some(Housed::In(TerminalHost::Managed))),
+        ("-plain", Some(Housed::Bare)),
+        ("", None),
+    ];
+    let mut lives: Vec<(String, Life)> = activities
+        .iter()
+        .flat_map(|(a, activity)| {
+            hosts.iter().map(move |(h, host)| {
+                (
+                    format!("live-{a}{h}"),
+                    Life::Live {
+                        activity: *activity,
+                        host: *host,
+                    },
+                )
+            })
+        })
+        .collect();
+    lives.extend([
+        (
+            "reading".to_string(),
+            Life::Reading {
+                host: Some(Housed::In(TerminalHost::Tmux)),
+            },
+        ),
+        ("reconnectable".to_string(), Life::Reconnectable),
+        ("ended".to_string(), Life::Ended),
+        ("gone".to_string(), Life::Gone),
+        ("unclear".to_string(), Life::Unclear),
+    ]);
     let mut produced: serde_json::Map<String, Value> = lives
         .into_iter()
-        .map(|(k, l)| {
-            (
-                k.to_string(),
-                serde_json::to_value(SessionFace::of(l)).unwrap(),
-            )
-        })
+        .map(|(k, l)| (k, serde_json::to_value(SessionFace::of(l)).unwrap()))
         .collect();
     // 待答请求那一颗只经状态一句换上（那一句说在等的界面答得了），光凭一生造不出来 ⇒ 照造脸那一口现造一形。
     produced.insert(
@@ -1132,7 +1226,7 @@ fn every_life_has_one_whole_face_and_it_matches_the_golden() {
                 )),
                 clock: None,
                 peek: None,
-                asks: true,
+                needs: Some(super::test_support::waiting_needs(true)),
             })),
         )
         .unwrap(),

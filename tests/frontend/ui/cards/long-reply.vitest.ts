@@ -9,10 +9,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REPO_ROOT } from "../../../test-support/repo-root.ts";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
-import type { Doc } from "../../../../src/frontend/ui/generated/Doc";
-import type { MdBlock } from "../../../../src/frontend/ui/generated/MdBlock";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
+import type { Doc } from "../../../../src/frontend/ui/generated/sessions/Doc";
+import type { MdBlock } from "../../../../src/frontend/ui/generated/sessions/MdBlock";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 
 interface Case {
   name: string;

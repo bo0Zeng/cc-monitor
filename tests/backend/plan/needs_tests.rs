@@ -117,19 +117,19 @@ fn a_top_level_not_fully_signed_is_no_need_whatever_the_phase() {
 #[test]
 fn every_failure_is_one_need_keyed_by_rule_and_scope_at_the_scopes_root_cell() {
     let mut d0 = dump("/w");
-    d0["repos"][0]["check"]["failures"][0]["scope"] = json!("A2");
+    d0["repos"][0]["check"]["failures"][0]["scope"] = json!("P3");
     let sl = slice_with(&d0, &all_working);
     let n = ofs(&sl, None);
     let red: Vec<_> = n.iter().filter(|x| x["kind"] == "red").collect();
     assert_eq!(red.len(), 1);
-    assert_eq!(red[0]["key"], "red:边指着图上的节点@A2");
-    assert_eq!(red[0]["block"], "A2");
+    assert_eq!(red[0]["key"], "red:边指着图上的节点@P3");
+    assert_eq!(red[0]["block"], "P3");
     assert_eq!(red[0]["cell"], "A2");
     assert_eq!(red[0]["red"], 0, "指回 check.red 的第几条");
     // 两条：各出一条；`message` 变了键不变（认可仍作数），规则或权力范围换了键就换。
     let mut d = dump("/w");
     d["repos"][0]["check"]["failures"] = json!([
-        {"rule": "悬空", "message": "A1-2 指着 A8", "scope": "A2", "fix": "x", "refs": []},
+        {"rule": "悬空", "message": "A1-2 指着 A8", "scope": "P3", "fix": "x", "refs": []},
         {"rule": "无主", "message": "src/x 没人管", "scope": null, "fix": "y", "refs": []}
     ]);
     let n = ofs(&slice_with(&d, &all_working), None);
@@ -137,7 +137,7 @@ fn every_failure_is_one_need_keyed_by_rule_and_scope_at_the_scopes_root_cell() {
     assert_eq!(
         keys,
         vec![
-            ("red".into(), "red:悬空@A2".into()),
+            ("red".into(), "red:悬空@P3".into()),
             ("red".into(), "red:无主@".into())
         ]
     );
@@ -153,8 +153,8 @@ fn an_ended_owner_of_an_unsigned_scope_is_a_need_and_a_subagent_counts_by_its_pa
     let ended: Vec<_> = n.iter().filter(|x| x["kind"] == "ended").collect();
     // project（主会话停了、顶层没全签收）· A2（agent 负责，主会话也已结束）。
     assert_eq!(ended.len(), 2, "{n:?}");
-    let b = ended.iter().find(|x| x["block"] == "A2").unwrap();
-    assert_eq!(b["key"], format!("ended:A2@{SUB}"));
+    let b = ended.iter().find(|x| x["block"] == "P3").unwrap();
+    assert_eq!(b["key"], format!("ended:P3@{SUB}"));
     assert_eq!(b["cell"], "A2");
     assert_eq!(b["sid"], MAIN, "恢复的是父会话");
     // 父会话还活着 ⇒ 子 agent 停了不算（父会话会收它）。
@@ -183,10 +183,10 @@ fn an_owner_waiting_for_you_is_an_ask_need_at_the_cell_the_block_stands_on() {
         .collect();
     let ask: Vec<_> = n.iter().filter(|x| x["kind"] == "ask").collect();
     assert_eq!(ask.len(), 2);
-    let b = ask.iter().find(|x| x["block"] == "A2").unwrap();
+    let b = ask.iter().find(|x| x["block"] == "P3").unwrap();
     assert_eq!(b["cell"], "A2-1", "A2 站在 A2-1");
     assert_eq!(b["sid"], MAIN);
-    assert_eq!(b["key"], format!("ask:A2@{SUB}"));
+    assert_eq!(b["key"], format!("ask:P3@{SUB}"));
     let p = ask.iter().find(|x| x["block"] == "project").unwrap();
     assert_eq!(p["cell"], "A1-2", "project 站在 A1-2");
     // 表说谁都不在等 ⇒ 不问人（脸上说在等也一样）。
@@ -313,11 +313,11 @@ fn every_red_check_is_exactly_one_red_need() {
 fn each_need_still_open_lands_on_its_cell_labelled_by_the_backend() {
     let mut d = dump("/w");
     d["repos"][0]["check"]["failures"] = json!([
-        {"rule": "悬空", "message": "x", "scope": "A2", "fix": "x", "refs": []},
+        {"rule": "悬空", "message": "x", "scope": "P3", "fix": "x", "refs": []},
         {"rule": "无主", "message": "y", "scope": null, "fix": "y", "refs": []},
-        {"rule": "又一条", "message": "z", "scope": "A2", "fix": "z", "refs": []}
+        {"rule": "又一条", "message": "z", "scope": "P3", "fix": "z", "refs": []}
     ]);
-    let a2 = Some(cmd_wire::needs::NeedsCell {
+    let a2 = Some(cmd_wire::sessions::asks::needs::NeedsCell {
         id: "A2".into(),
         label: "A2 乙功能".into(),
     });
@@ -325,7 +325,7 @@ fn each_need_still_open_lands_on_its_cell_labelled_by_the_backend() {
     let mut sl = slice_with(&d, &all_ended);
     sl.needs = of_slice(&sl, None, &nobody_waits);
     // 认可过的那一条已由 `mark_acked` 摘掉（同成品那一份）。
-    sl.needs.retain(|x| x.key != "red:又一条@A2");
+    sl.needs.retain(|x| x.key != "red:又一条@P3");
     let got = open_cells(&sl);
     assert_eq!(
         got,
@@ -345,7 +345,7 @@ fn each_need_still_open_lands_on_its_cell_labelled_by_the_backend() {
 #[test]
 fn need_items_spread_every_open_need_with_its_workspace_slice_and_cell() {
     let mut d = dump("/w");
-    d["repos"][0]["check"]["failures"][0]["scope"] = json!("A2");
+    d["repos"][0]["check"]["failures"][0]["scope"] = json!("P3");
     let mut doc = made_with(&d, &all_working);
     for sl in &mut doc.slices {
         sl.needs = of_slice(sl, None, &nobody_waits);
@@ -432,7 +432,7 @@ fn each_need_carries_its_written_title_lines_and_position() {
     let ended = of_slice(&sl, None, &nobody_waits);
     let sub = ended
         .iter()
-        .find(|x| x.block.as_deref() == Some("A2"))
+        .find(|x| x.block.as_deref() == Some("P3"))
         .unwrap();
     assert_eq!(sub.title, t("sessionState.planReview.ended", &[]));
     assert_eq!(sub.lines.last(), Some(&t("plan.review.endedSub", &[])));
@@ -451,7 +451,7 @@ fn an_ended_need_says_how_many_are_signed_under_its_root() {
         let sl = slice_with(d, &all_ended);
         of_slice(&sl, None, &nobody_waits)
             .into_iter()
-            .find(|x| x.kind == "ended" && x.block.as_deref() == Some("A2"))
+            .find(|x| x.kind == "ended" && x.block.as_deref() == Some("P3"))
             .unwrap()
             .lines[0]
             .clone()
@@ -500,12 +500,12 @@ fn ask_and_ended_needs_carry_the_owner_line_and_the_others_do_not() {
     let ended = of_slice(&sl, None, &nobody_waits);
     let sub = ended
         .iter()
-        .find(|x| x.block.as_deref() == Some("A2"))
+        .find(|x| x.block.as_deref() == Some("P3"))
         .unwrap();
     let sub_owner = sl
         .blocks
         .iter()
-        .find(|b| b.id == "A2")
+        .find(|b| b.id == "P3")
         .and_then(|b| b.owner.clone())
         .unwrap();
     assert_eq!(
@@ -536,6 +536,6 @@ fn the_owner_name_is_only_the_label() {
             .unwrap()
     };
     assert_eq!(who_name(&owner("project")), "甲会话");
-    let sub = owner("A2");
+    let sub = owner("P3");
     assert_eq!(who_name(&sub), sub.label);
 }

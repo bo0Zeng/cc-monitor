@@ -23,17 +23,26 @@
 /// 所以下面 `dispatch_registry_is_complete` 会**反向核对**这份名单没漏文件。
 const DISPATCH_FILES: &[(&str, &str)] = &[
     // 🔴 `wire/cli_words.rs`：旗标的字面量（流模式显式词 · 子命令后面的选项词）与那两张表（`STREAM_FLAGS` · `SUBCOMMAND_OPTIONS`）
-    //   都住这里 ⇒ 按本名单的口径（「生产段里出现 `"--`」）它就是一份。答题 hook 那个子命令的词住 `agents/asks.rs`（写进 hook 设置的是适配层）。
-    //   ⚠ **不是判断它该进来，是下面 `dispatch_registry_is_complete` 自己算出来的**；漏登的那一份里的 `--子命令`
-    //   **全部不受 IPC-PROTOCOL.md 对拍约束**，而对拍判据照常报绿。
+    //   都住这里 ⇒ 按本名单的口径（「生产段里有 `"--x` 字面量」）它就是一份。答题 hook 那个子命令的词住 `agents/asks.rs`（写进 hook 设置的是适配层）。
+    //   ⚠ **不是判断它该进来，是下面 `dispatch_registry_is_complete` 自己算出来的**。
     (
         "wire/cli_words.rs",
         include_str!("../../src/backend/wire/cli_words.rs"),
     ),
-    // 期限口的读法（`within_of`）从 `stream/cli.rs` 挪进读入参那一处（`--resident-call` 也读它）：本判据自己算出来的。
+    // 屏那一形认的两个词（`--screen-run` · `--screen-attach` · `--hold`）。
     (
-        "wire/cli_args.rs",
-        include_str!("../../src/backend/wire/cli_args.rs"),
+        "screens/lib.rs",
+        include_str!("../../src/backend/screens/lib.rs"),
+    ),
+    // 屏进程带起子进程的那几个参数（`--session` · `--nofork` …）。
+    (
+        "screens/run.rs",
+        include_str!("../../src/backend/screens/run.rs"),
+    ),
+    // 画布那一形问 xdotool（`--shell` · `--onlyvisible` · `--name`）与 tesseract（`--list-langs`）的旗标。
+    (
+        "screens/hands/canvas.rs",
+        include_str!("../../src/backend/screens/hands/canvas.rs"),
     ),
     (
         "agents/asks.rs",
@@ -45,28 +54,23 @@ const DISPATCH_FILES: &[(&str, &str)] = &[
         "accounts/manage/model.rs",
         include_str!("../../src/backend/accounts/manage/model.rs"),
     ),
-    // `control/launch.rs`：终端管理送字那一段里有 `"--"` 字面量（`send-keys -l -- <字>` · `set-buffer -- <字>`：
-    // 显式结束旗标，免得以 `--` 开头的字被 tmux 当成选项）。登记，不改判据。
-    (
-        "control/launch.rs",
-        include_str!("../../src/backend/control/launch.rs"),
-    ),
-    // P4d：控制面的 CLI 入口。它**不做 match 分派**（认哪些 flag 由
-    // `stream::cli::spec_for` 从 `inbound::REGISTRY` 派生），但读选项值那几处有 `"--"` 字面量
-    // （`starts_with("--")`：下一格是不是另一个旗标）—— 派生的文件集因此把它扫了进来。登记，不改判据。
-    (
-        "stream/cli.rs",
-        include_str!("../../src/backend/stream/cli.rs"),
-    ),
-    // 手写的一次性子命令那张 `(子命令, 实现)` 表。
+    // 手写的一次性子命令：不归功能的那张 `(子命令, 实现)` 表，与归功能的那几行（登在各功能的 `Feature.oneshots`）。
     (
         "stream/oneshot.rs",
         include_str!("../../src/backend/stream/oneshot.rs"),
     ),
-    // `control/resident.rs`：`--replace` 这个选项字面量（`--resident-ensure` 的「先停再起」）让派生的文件集把它扫了进来。
     (
-        "control/resident.rs",
-        include_str!("../../src/backend/control/resident.rs"),
+        "stream/inbound/registry/sessions.rs",
+        include_str!("../../src/backend/stream/inbound/registry/sessions.rs"),
+    ),
+    (
+        "stream/inbound/registry/machines.rs",
+        include_str!("../../src/backend/stream/inbound/registry/machines.rs"),
+    ),
+    // `control/machines/resident.rs`：`--replace` 这个选项字面量（`--resident-ensure` 的「先停再起」）让派生的文件集把它扫了进来。
+    (
+        "control/machines/resident.rs",
+        include_str!("../../src/backend/control/machines/resident.rs"),
     ),
     // 本机常驻后端经 capture 在远端跑 `--assets-catalog` / `--assets-catalog-merge`
     // （`asset_sync::PULL_FLAG` / `PUSH_FLAG`）—— 它不分派，是**发**这两个子命令的一方；
@@ -78,8 +82,8 @@ const DISPATCH_FILES: &[(&str, &str)] = &[
     // 它不做 match 分派，只在用法串里提自己的名字；登记在这里，它生产段里的 `"--` 字面量
     // （连藏在常量里的）照样受对拍约束。
     (
-        "control/tmux_hook.rs",
-        include_str!("../../src/backend/control/tmux_hook.rs"),
+        "control/sessions/terminals/tmux_hook.rs",
+        include_str!("../../src/backend/control/sessions/terminals/tmux_hook.rs"),
     ),
     // claude 那一家的起会话事实（`RESUME_TOKEN = "--resume"`）：发给 claude 这个子进程的旗标，
     //   派生的文件集把它扫了进来 ⇒ 登记在 [`CHILD_PROCESS_FLAGS`]（子进程在仓外，② 那一侧读金样）。
@@ -92,10 +96,10 @@ const DISPATCH_FILES: &[(&str, &str)] = &[
         "agents/claudecode/sign_in.rs",
         include_str!("../../src/backend/agents/claudecode/sign_in.rs"),
     ),
-    // claude 那一家的开窗那一句（`WARM.args` 里的 `--model` · `--tools` …）：发给 claude 这个子进程的旗标，同上。
+    // claude 那一家的问一句（`ONCE.args` 里的 `--tools` · `--system-prompt` …，`ONCE.cheap` 里的 `--model`）：发给 claude 这个子进程的旗标，同上。
     (
-        "agents/claudecode/mod.rs",
-        include_str!("../../src/backend/agents/claudecode/mod.rs"),
+        "agents/claudecode/usage.rs",
+        include_str!("../../src/backend/agents/claudecode/usage.rs"),
     ),
     // claude 那一家列装了哪些插件（`assets::PLUGIN_CELLS.list` 里的 `--json`）：发给 claude 这个子进程的旗标，同上。
     (
@@ -107,12 +111,7 @@ const DISPATCH_FILES: &[(&str, &str)] = &[
         "agents/codex/resume.rs",
         include_str!("../../src/backend/agents/codex/resume.rs"),
     ),
-    // codex 那一家一次性跑一件活（`codex exec --skip-git-repo-check --output-last-message <结果文件> -- <说明>`）：发给 codex 这个子进程的旗标，同上。
-    (
-        "agents/codex/exec.rs",
-        include_str!("../../src/backend/agents/codex/exec.rs"),
-    ),
-    // codex 那一家开窗那一句（`codex exec --ephemeral --skip-git-repo-check <一句>`）：发给 codex 这个子进程的旗标，同上。
+    // codex 那一家问一句（`codex exec --ephemeral --skip-git-repo-check -`）：发给 codex 这个子进程的旗标，同上。
     (
         "agents/codex/usage.rs",
         include_str!("../../src/backend/agents/codex/usage.rs"),
@@ -142,26 +141,34 @@ const DISPATCH_FILES: &[(&str, &str)] = &[
         "plan/dump.rs",
         include_str!("../../src/backend/plan/dump.rs"),
     ),
+    // claude 那一家接着上一个会话起的旗标（`continue_flags`：`--continue` · `-c`）：认 claude 这个子进程的命令行，同上。
+    (
+        "agents/claudecode/mod.rs",
+        include_str!("../../src/backend/agents/claudecode/mod.rs"),
+    ),
+    // `--commands` 那一问的选项词（`--feature` · `--reads` · `--agent`）：子命令后面的选项，住清单那一份。
+    (
+        "stream/catalog.rs",
+        include_str!("../../src/backend/stream/catalog.rs"),
+    ),
 ];
 
 /// 🔴 **终端命令面**的文件 —— 它们持有 `--旗标` 字面量，但那些**不是 wire 子命令**。
 ///
 /// # 为什么要有这张表
 ///
-/// `dispatch_registry_is_complete` 的判法是「生产段里出现 `"--` 字面量的文件集
-/// == [`DISPATCH_FILES`]」，而 [`DISPATCH_FILES`] 里的每个 token 都得落进
-/// `src/doc/IPC-PROTOCOL.md` §10 的代码跨度。那份文档是 **monitor↔backend 的冻结线上契约**，
-/// 读者是手机端，改一个字就是改协议。
+/// `dispatch_registry_is_complete` 的判法是「生产段里有 `"--x` 字面量的文件集
+/// == [`DISPATCH_FILES`]」。
 ///
-/// `ccm` 那套旗标（`--tmux` / `--account` / `--cwd` …）**不属于那份契约**：
+/// `ccm` 那套旗标（`--tmux` / `--account` / `--cwd` …）**不属于 monitor↔backend 的线上契约**：
 /// 它们是**用户在终端里敲的东西**，消费者是人与 `src/shared/ccm-aliases.sh` 里那三个别名，
-/// 兼容性义务完全不同。把它们塞进 §10 会让那份文档开始描述一件它不负责的事。
+/// 兼容性义务完全不同，由自己那一格判据接住。
 ///
 /// # ⚠ 它**不是**豁免，是换了一格判据
 ///
 /// 放进这张表的文件，`dispatch_registry_is_complete` 不再管它，
 /// 但它必须被另一条判据接住 —— 今天那条是
-/// `control::ccm::tests::every_flag_we_accept_has_a_usage_line`
+/// `control::sessions::launch::ccm::tests::every_flag_we_accept_has_a_usage_line`
 /// （**每个认得的旗标都要在 `ccm::USAGE` 里说得出**），
 /// 由下面 `every_terminal_surface_file_is_covered_by_its_own_guard` 钉住它真的存在。
 /// 只登记不接住 = 把一片扫描面静默挖空，那正是本文件头注里 D 审计一击即破的那一族。
@@ -174,7 +181,7 @@ const TERMINAL_SURFACE_FILES: &[(&str, &str)] = &[
     ),
     // `ccm …` 调用行的渲染器（从 monitor 搬进后端）：它**写**那套终端旗标给用户的 shell 跑，不是后端分派的 argv。
     (
-        "control/launch_render/ccm_invocation.rs",
+        "control/sessions/launch/launch_render/ccm_invocation.rs",
         "`ccm …` 调用行的渲染器：它写的是用户终端里那一行 `ccm` 的旗标（终端命令面），不是后端自己分派的 wire 子命令；\
          接盘判据 `ccm_invocation_tests::every_rendered_ccm_line_is_accepted_by_the_ccm_argv`（渲出的每一行都过真解析器 `argv::parse_layered`）。",
     ),
@@ -184,15 +191,13 @@ const TERMINAL_SURFACE_FILES: &[(&str, &str)] = &[
 ///
 /// # 为什么要有这一类
 ///
-/// [`DISPATCH_FILES`] 里**每一个** `"--x"` 字面量都算「后端自己认的 token」，要进 `IPC-PROTOCOL.md §10`。
-/// 而后端转调 `cc-bus list` 时要发 `--tsv` —— 那是**cc-bus list 的**旗标：塞进 `SUBCOMMAND_OPTIONS`
-/// 会改 `is_query_mode` 的行为（`--tsv` 打头的 argv 从此被当成「子命令选项脱离了子命令」），
-/// 写进 §10 会让冻结契约描述一件它不负责的事。
-/// 旧模型里只有两类（wire 面 · 终端面 [`TERMINAL_SURFACE_FILES`]），这是第三类。
+/// 后端转调 `cc-bus list` 时要发 `--tsv` —— 那是**cc-bus list 的**旗标：塞进 `SUBCOMMAND_OPTIONS`
+/// 会改 `is_query_mode` 的行为（`--tsv` 打头的 argv 从此被当成「子命令选项脱离了子命令」）。
+/// 三类：wire 面 · 终端面 [`TERMINAL_SURFACE_FILES`] · 子进程旗标（这一张）。
 ///
 /// # ⚠ 它**不是**豁免，是换了一格判据（同 [`TERMINAL_SURFACE_FILES`] 的取法）
 ///
-/// 登记在这里的旗标从上面两条对拍里**按文件**摘掉，但必须被
+/// 登记在这里的旗标必须被
 /// `child_process_flags_are_exactly_what_the_file_sends_and_what_the_child_accepts` 接住：
 /// ① 那份文件里的 `"--x"` 字面量集合 **==** 登记的旗标集合（两向；多一个没登记的 token ⇒ 红，
 ///    不许靠这张表把一条真 wire 子命令藏起来）；
@@ -229,8 +234,8 @@ pub(crate) const CHILD_PROCESS_FLAGS: &[(&str, &str, &[&str], &str)] = &[
          后端 argv 从不认它，线上契约里也没有它的位置。仓外的真 claude 读不到 ⇒ ② 那一侧读判据用的假 MCP 登录子命令（它照实只认这一个）。",
     ),
     (
-        "agents/claudecode/mod.rs",
-        "tests/__fixtures__/fake-claude-warm.sh",
+        "agents/claudecode/usage.rs",
+        "tests/__fixtures__/fake-claude-once.sh",
         &[
             "--model",
             "--no-session-persistence",
@@ -240,7 +245,7 @@ pub(crate) const CHILD_PROCESS_FLAGS: &[(&str, &str, &[&str], &str)] = &[
             "--system-prompt",
             "--tools",
         ],
-        "开窗那一句（`agents/claudecode/mod.rs::WARM`，`accounts::quota::warm` 让本二进制当 ccm 交给 claude）：haiku · 不给工具 · \
+        "问一句（`agents/claudecode/usage.rs::ONCE`，`history::ask_once` 让本二进制当 ccm 交给 claude）：haiku · 不给工具 · \
          只读项目级设置 · 不起 MCP · 不落会话记录 · 换系统提示。claude 这个子进程的命令面，后端 argv 从不认它们，线上契约里也没有它们的位置。\
          仓外的真 claude 读不到 ⇒ ② 那一侧读判据用的假子进程（它照实只认这几个）。",
     ),
@@ -266,18 +271,10 @@ pub(crate) const CHILD_PROCESS_FLAGS: &[(&str, &str, &[&str], &str)] = &[
          codex 这个子进程的命令面，后端 argv 从不认它，线上契约里也没有它的位置。仓外的真 codex 读不到 ⇒ ② 那一侧读钉住它的判据（它照实只写这一个）。",
     ),
     (
-        "agents/codex/exec.rs",
-        "tests/backend/agents/codex/exec_tests.rs",
-        &["--skip-git-repo-check", "--output-last-message"],
-        "`codex exec --skip-git-repo-check --output-last-message <结果文件> -- <说明>`：一次性跑一件活交给 codex 的那一形（`agents/codex/exec.rs::TASK`，\
-         Codex rust-v0.167.0 的 CLI；不在 git 仓里也照跑 · 最后那段话写进结果文件）。codex 这个子进程的命令面，后端 argv 从不认它，\
-         线上契约里也没有它的位置。仓外的真 codex 读不到 ⇒ ② 那一侧读钉住它的判据（它照实只写这几个）。",
-    ),
-    (
         "agents/codex/usage.rs",
         "tests/backend/agents/codex/usage_tests.rs",
         &["--ephemeral", "--skip-git-repo-check"],
-        "`codex exec --ephemeral --skip-git-repo-check <一句>`：开窗那一句交给 codex 的那一形（`agents/codex/usage.rs`，Codex rust-v0.167.0 的 CLI；不落会话记录 · 不在 git 仓里也照跑）。\
+        "`codex exec --ephemeral --skip-git-repo-check -`：问一句交给 codex 的那一形（那一句从 stdin 读）（`agents/codex/usage.rs`，Codex rust-v0.167.0 的 CLI；不落会话记录 · 不在 git 仓里也照跑）。\
          codex 这个子进程的命令面，后端 argv 从不认它，线上契约里也没有它的位置。仓外的真 codex 读不到 ⇒ ② 那一侧读钉住它的判据（它照实只写这几个）。",
     ),
     (
@@ -387,10 +384,18 @@ mod tests {
             if raw.contains("#![cfg(test)]") {
                 continue;
             }
-            // 判据是「生产段里出现 `"--` 字面量」，不按分派语法探测：
+            // 判据是「生产段里有 `"--x"` 字面量」，不按分派语法探测：
             // 把 `pub const CTRL_FLAG: &str = "--ccm-hidden-ctrl";` 放进一份没有 match 臂的文件，
             // 按语法探测的两条护栏会全绿。只要**提到**一个 `--token` 就得登记。
-            if guard_core::production_code(&raw).contains("\"--") {
+            // 认的是「`"--` 后面紧跟字母或数字」：`"--x=…"` · `"--x: …"` 也算；单个 `"--"`（选项结束）· `"---\n…"`（YAML 头）不是 token。
+            let code = guard_core::production_code(&raw);
+            let token = code.match_indices("\"--").any(|(i, _)| {
+                code[i + 3..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric())
+            });
+            if token {
                 found.push(rel);
             }
         }
@@ -409,8 +414,9 @@ mod tests {
         assert_eq!(
             found, registered,
             "\n做子命令分派的文件集变了，但 `DISPATCH_FILES` 没跟上。\n\
-             漏登记的文件里，所有 `--子命令` 都不受 IPC-PROTOCOL.md 对拍约束，\n\
-             而 `every_dispatched_subcommand_appears_in_the_protocol_doc` **照常报绿**。\n\
+             新出现 `--x` 字面量的文件要有人表态：登进名单；发给子进程、又有子进程脚本或钉住它的判据可读的，\n\
+             再登 `CHILD_PROCESS_FLAGS`，由 `child_process_flags_are_exactly_what_the_file_sends_and_what_the_child_accepts` 接住\n\
+             （子进程在仓外、又没有夹具的，如 xdotool · tesseract，只登名单）。\n\
              把新文件加进 `DISPATCH_FILES`（含 `include_str!`）。"
         );
     }
@@ -616,22 +622,22 @@ mod tests {
             !TERMINAL_SURFACE_FILES.is_empty(),
             "这张表空了 —— 要么真的没有终端命令面了（那就连同 `found.retain` 一起摘掉），\n             要么是被人掏空了。空表让 `retain` 变成 no-op，本条因此在空转。"
         );
-        // 今天的接盘判据：`control::ccm` 的用法行判据。它必须①存在 ②扫的是同一份文件。
+        // 今天的接盘判据：`control::sessions::launch::ccm` 的用法行判据。它必须①存在 ②扫的是同一份文件。
         //
         // 🔴 **读的那份换了。**
-        // `own_source()` 回的是生产段那份 `control/ccm/mod.rs`；而接盘的那条判据
+        // `own_source()` 回的是生产段那份 `control/sessions/launch/ccm/mod.rs`；而接盘的那条判据
         // （`fn every_flag_we_accept_has_a_usage_line`）这一轮跟着测试段搬进了
-        // `tests/backend/control/ccm_tests.rs` ⇒ 在 `own_source()` 里恒找不到。
-        let ccm_mod = include_str!("control/ccm_tests.rs");
+        // `tests/backend/control/sessions/launch/ccm_tests.rs` ⇒ 在 `own_source()` 里恒找不到。
+        let ccm_mod = include_str!("control/sessions/launch/ccm_tests.rs");
         assert!(
             ccm_mod.contains("fn every_flag_we_accept_has_a_usage_line"),
-            "接盘判据 `every_flag_we_accept_has_a_usage_line` 不在 `control/ccm/mod.rs` 里了 —— \n             `TERMINAL_SURFACE_FILES` 那一格从此没人接，把那份文件放回 `DISPATCH_FILES`，\n             或者给它另找一条判据并把这里改掉。"
+            "接盘判据 `every_flag_we_accept_has_a_usage_line` 不在 `control/sessions/launch/ccm/mod.rs` 里了 —— \n             `TERMINAL_SURFACE_FILES` 那一格从此没人接，把那份文件放回 `DISPATCH_FILES`，\n             或者给它另找一条判据并把这里改掉。"
         );
         // ⚠ 针**运行时拼**：写成字面量的话本文件就多出一处「解析不出路径的 `include_*!`」，
         //   而 `cross_half_edge_registry` 的抽取器按文本数调用数 —— 那是一次现打逮到的假阳。
         //
         // 🔴 **原来的针是 `include_str!("argv.rs")` —— 针里嵌着那条相对路径的全文。**
-        //    剖分把那条判据搬去了 `tests/backend/control/ccm_tests.rs`，剖分器**按原语义
+        //    剖分把那条判据搬去了 `tests/backend/control/sessions/launch/ccm_tests.rs`，剖分器**按原语义
         //    重定向**了它的 `include_str!`，于是那一行今天逐字是
         //    `include_str!("../../../src/backend/wire/ccm_line/argv.rs")` ⇒ 整串针失配
         //    （现打红：「接盘判据不再扫 `argv.rs` 了」）。
@@ -663,7 +669,8 @@ mod tests {
              它真红就是那条 include 没了或读了别的文件。）"
         );
         // 渲染器那一格的接盘判据：渲出的每一行都过真解析器（`argv::test_support::parse` 即没有配置层的 `parse_layered`）。
-        let render_side = include_str!("control/launch_render/ccm_invocation_tests.rs");
+        let render_side =
+            include_str!("control/sessions/launch/launch_render/ccm_invocation_tests.rs");
         assert!(
             render_side.contains("fn every_rendered_ccm_line_is_accepted_by_the_ccm_argv")
                 && render_side.contains("argv::test_support::parse("),
@@ -672,9 +679,9 @@ mod tests {
         for (f, _) in TERMINAL_SURFACE_FILES {
             assert!(
                 f.starts_with("wire/ccm_line/")
-                    || f.starts_with("control/ccm/")
-                    || *f == "control/launch_render/ccm_invocation.rs",
-                "`{f}` 不在 ccm 那一族（`wire/ccm_line/` · `control/ccm/`）下 —— 今天那条接盘判据只扫得到那一族，\n                 别的文件放进这张表等于没人管它。"
+                    || f.starts_with("control/sessions/launch/ccm/")
+                    || *f == "control/sessions/launch/launch_render/ccm_invocation.rs",
+                "`{f}` 不在 ccm 那一族（`wire/ccm_line/` · `control/sessions/launch/ccm/`）下 —— 今天那条接盘判据只扫得到那一族，\n                 别的文件放进这张表等于没人管它。"
             );
         }
     }
@@ -702,12 +709,12 @@ mod tests {
         /// (文件, 类型名, 它是什么 —— 为什么不在 `wire.rs`)
         const ALLOWED: &[(&str, &str, &str)] = &[
             (
-                "control/fork_write.rs",
+                "control/sessions/launch/fork_write.rs",
                 "ForkReq",
                 "typed 帧命令 `session-fork` 的入参（形状从类型生成进协议参考与 TS），命令应答不是流协议帧",
             ),
-            ("control/fork_write.rs", "Forked", "同上，出参"),
-            ("control/fork_launch.rs", "AccountFact", "同上，号那一格的值（`null` ＝ 账号 0）"),
+            ("control/sessions/launch/fork_write.rs", "Forked", "同上，出参"),
+            ("control/sessions/launch/fork_launch.rs", "AccountFact", "同上，号那一格的值（`null` ＝ 账号 0）"),
             (
                 "accounts/manage/library.rs",
                 "Interrupts",
@@ -727,7 +734,7 @@ mod tests {
             (
                 "observe/search_query.rs",
                 "FindHit",
-                "typed 帧命令 `history-find` 回包 `hits[]` 的一条（`faces/history_face.rs`；生成类型从它来）",
+                "typed 帧命令 `history-find` 回包 `hits[]` 的一条（`faces/sessions/history/history_face.rs`；生成类型从它来）",
             ),
             (
                 "history/listing.rs",
@@ -749,20 +756,20 @@ mod tests {
 
         let files: &[(&str, &str)] = &[
             (
-                "control/launch.rs",
-                include_str!("../../src/backend/control/launch.rs"),
+                "control/sessions/launch/mod.rs",
+                include_str!("../../src/backend/control/sessions/launch/mod.rs"),
             ),
             (
-                "control/fork_write.rs",
-                include_str!("../../src/backend/control/fork_write.rs"),
+                "control/sessions/launch/fork_write.rs",
+                include_str!("../../src/backend/control/sessions/launch/fork_write.rs"),
             ),
             (
-                "control/fork_launch.rs",
-                include_str!("../../src/backend/control/fork_launch.rs"),
+                "control/sessions/launch/fork_launch.rs",
+                include_str!("../../src/backend/control/sessions/launch/fork_launch.rs"),
             ),
             (
-                "control/tmux_hook.rs",
-                include_str!("../../src/backend/control/tmux_hook.rs"),
+                "control/sessions/terminals/tmux_hook.rs",
+                include_str!("../../src/backend/control/sessions/terminals/tmux_hook.rs"),
             ),
             (
                 "observe/watcher.rs",
@@ -885,16 +892,16 @@ mod tests {
         // 逐个文件扫 `control/`（`observe/` 不产 code，不在本条范围）。
         let files: &[(&str, &str)] = &[
             (
-                "control/launch.rs",
-                include_str!("../../src/backend/control/launch.rs"),
+                "control/sessions/launch/mod.rs",
+                include_str!("../../src/backend/control/sessions/launch/mod.rs"),
             ),
             (
-                "control/fork_write.rs",
-                include_str!("../../src/backend/control/fork_write.rs"),
+                "control/sessions/launch/fork_write.rs",
+                include_str!("../../src/backend/control/sessions/launch/fork_write.rs"),
             ),
             (
-                "control/tmux_hook.rs",
-                include_str!("../../src/backend/control/tmux_hook.rs"),
+                "control/sessions/terminals/tmux_hook.rs",
+                include_str!("../../src/backend/control/sessions/terminals/tmux_hook.rs"),
             ),
         ];
         // 匹配器自检：独立手写的样本必须命中。
@@ -921,7 +928,9 @@ mod tests {
         );
 
         // 反面：注册表里登记的命令级 code 不许与协议级重名。
-        for spec in crate::stream::inbound::REGISTRY {
+        for spec in crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        ) {
             for c in spec.codes {
                 assert!(
                     !protocol_codes.contains(c),
@@ -936,15 +945,18 @@ mod tests {
     /// （正控：`bad_args` 真有人声明；扫描器在同一批文件里找得到 `"bad_args"`）。
     #[test]
     fn bad_arguments_have_exactly_one_code() {
-        let reg = crate::stream::inbound::REGISTRY;
-        let both: Vec<&str> = reg
-            .iter()
+        let reg = || {
+            crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES,
+            )
+        };
+        let both: Vec<&str> = reg()
             .filter(|s| s.codes.contains(&"invalid_args"))
             .map(|s| s.name)
             .collect();
         assert!(both.is_empty(), "这几条还声明 `invalid_args`：{both:?}");
         assert!(
-            reg.iter().any(|s| s.codes.contains(&"bad_args")),
+            reg().any(|s| s.codes.contains(&"bad_args")),
             "正控：一条声明 `bad_args` 的命令都没有"
         );
         let root = guard_core::addr::backend_src_root();

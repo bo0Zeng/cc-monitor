@@ -8,17 +8,6 @@ export const SETTINGS_APPLIED_EVENT = "settings-applied";
 export const RESYNC_DONE_EVENT = "resync-done";
 
 /**
- * 主窗口用快捷键翻了「自动跟随 / 自动切到前台」→ 设置窗（载荷：翻完之后这两格的值）：开着的那一页开关跟着变，
- * 免得它之后用旧值把这一下写回去。
- */
-export const BEHAVIOR_TOGGLED_EVENT = "behavior-toggled";
-
-export interface BehaviorToggled {
-  autoFollowUserActive: boolean;
-  bringMonitorToFrontOnUserActive: boolean;
-}
-
-/**
  * 设置窗里一节要带目的地跳到别处（同一窗口内，DOM 冒泡事件；`detail` 是 `SettingsTarget` 那一形）：设置窗外框收到就落过去。
  * 例：账号页表下「共用 MCP：别名与配置文件」⇒ 同一台的「别名与配置文件」栏。
  */
@@ -29,3 +18,6 @@ export const SETTINGS_GO_EVENT = "settings-go";
  * 那一块第一次收到才问那台，之后每次收到重读一遍。
  */
 export const CONFIG_SHOWN_EVENT = "settings-config-shown";
+
+/** 带目的地跳到一节时发给那一节的事件：折着的那一节据此展开（面板派，上下文上限那一行这类自己接）。 */
+export const REVEAL_EVENT = "settings-reveal";

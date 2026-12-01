@@ -55,7 +55,11 @@ fn temp_copy(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let p = d.join("history-metadata.json");
-    std::fs::copy(fixture_dir().join("history-metadata.fixture.json"), &p).unwrap();
+    std::fs::write(
+        &p,
+        std::fs::read(fixture_dir().join("history-metadata.fixture.json")).unwrap(),
+    )
+    .unwrap();
     p
 }
 
@@ -151,7 +155,7 @@ fn an_unreadable_file_is_never_overwritten() {
         std::fs::write(&p, bad).unwrap();
         let e = answer_annotate_at(
             &own_of(&p),
-            &json!({"sid": "s2", "patch": {"hide": "on"}}),
+            &json!({"sid": "s2", "patch": {"starred": true}}),
             1,
         )
         .expect_err("读不懂也写了");
@@ -234,51 +238,15 @@ fn patch_semantics_match_what_the_monitor_did() {
     // 新的一条：从缺省起。
     let e = answer_annotate_at(
         &own_of(&p),
-        &json!({"sid": "fresh", "patch": {"hide": "on"}}),
+        &json!({"sid": "fresh", "patch": {"starred": true}}),
         9,
     )
     .unwrap();
     assert_eq!(
         e["entry"],
-        json!({"starred": false, "customTitle": null, "hide": "on", "updatedAt": 9})
+        json!({"starred": true, "customTitle": null, "updatedAt": 9})
     );
-    // ★ 回包带改之前那一格（`prev`）：撤销照它交回去 ——
-    //   先无单独设置 → 隐藏（`prev: null`）→ 撤销交 `rule` ⇒ 注解里那一格回到没有（不是钉成「单独设为显示」）。
-    assert_eq!(e["prev"], Value::Null, "{e}");
-    let e = answer_annotate_at(
-        &own_of(&p),
-        &json!({"sid": "fresh", "patch": {"hide": "rule"}}),
-        10,
-    )
-    .unwrap();
-    assert_eq!(e["prev"], "on", "{e}");
-    assert!(
-        e["entry"].get("hide").is_none(),
-        "撤销后那一格该回到没有：{e}"
-    );
-    let disk: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
-    assert!(disk["entries"]["fresh"].get("hide").is_none(), "{disk}");
-    // 原本单独设为显示的：隐藏时 `prev: "off"`；不改隐藏那一格的补丁也照实回那一格。
-    answer_annotate_at(
-        &own_of(&p),
-        &json!({"sid": "fresh", "patch": {"hide": "off"}}),
-        11,
-    )
-    .unwrap();
-    let e = answer_annotate_at(
-        &own_of(&p),
-        &json!({"sid": "fresh", "patch": {"hide": "on"}}),
-        12,
-    )
-    .unwrap();
-    assert_eq!(e["prev"], "off", "{e}");
-    let e = answer_annotate_at(
-        &own_of(&p),
-        &json!({"sid": "fresh", "patch": {"starred": true}}),
-        13,
-    )
-    .unwrap();
-    assert_eq!(e["prev"], "on", "{e}");
+    assert!(e.get("prev").is_none(), "回包不再带隐藏那一格：{e}");
     // 坏入参拒，文件不动。
     let before = std::fs::read(&p).unwrap();
     for bad in [
@@ -289,6 +257,8 @@ fn patch_semantics_match_what_the_monitor_did() {
         // 「上次用哪个号起的」不归注解（会话所在那台的起会话账号记录）。
         json!({"sid": "x", "patch": {"lastAccount": "a"}}),
         json!({"sid": "x", "patch": {"starred": "yes"}}),
+        // 单条隐藏那一格不经这里写（进出隐藏组只走 `sessions-batch move`）。
+        json!({"sid": "x", "patch": {"hide": "on"}}),
     ] {
         assert_eq!(
             answer_annotate_at(&own_of(&p), &bad, 1)
@@ -347,7 +317,7 @@ fn pin_is_a_cell_on_the_session_and_membership_is_not_patched_here() {
 /// 「无人答时自动答」那一格的值域：0 ＝ 关 · 超了分钟上限拒 · 那一句去首尾空白、空白 ⇒ 缺省 · 过长拒；分钟上限短于那一家给 hook 的期限（到点时 hook 还活着）。
 #[test]
 fn the_auto_answer_setting_is_checked_before_it_is_written() {
-    let on = |min: u32, say: Option<&str>| cmd_wire::needs::AutoAnswer {
+    let on = |min: u32, say: Option<&str>| cmd_wire::sessions::asks::needs::AutoAnswer {
         after_min: min,
         say: say.map(str::to_string),
     };
@@ -398,7 +368,7 @@ fn the_auto_answer_cell_is_written_kept_and_removed() {
     );
     assert_eq!(
         auto_answer_at(&p, "fresh"),
-        Some(cmd_wire::needs::AutoAnswer {
+        Some(cmd_wire::sessions::asks::needs::AutoAnswer {
             after_min: 5,
             say: None
         })
@@ -523,7 +493,7 @@ fn an_unreadable_file_hands_its_raw_to_the_detail_not_the_sentence() {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
     let e = answer_annotate_at(
         &own_of(&p),
-        &json!({"sid": "s2", "patch": {"hide": "on"}}),
+        &json!({"sid": "s2", "patch": {"starred": true}}),
         1,
     )
     .expect_err("读不出来也写了");
@@ -619,4 +589,158 @@ fn a_newer_file_is_left_as_is_and_an_older_one_is_kept_beside() {
     assert_eq!(raw["version"], 1);
     assert!(raw["entries"].get("s").is_none() && raw["entries"]["s2"]["starred"] == true);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 组那一项：`id` 那一组（父组 · 计数照给的）。
+fn group_rec(parent: Option<&str>) -> GroupRec {
+    GroupRec {
+        name: Named::from("组"),
+        made: 1,
+        parent: parent.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+fn raw_at(d: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(d.join("history-metadata.json")).unwrap()).unwrap()
+}
+
+/// ★ 组那一项的新键（父组 · 两样计数 · 父组几时改的）写得回 · 读得回；旧文件缺了当顶层 · 0；认不出的键照留。
+#[test]
+fn the_new_group_keys_round_trip_default_when_missing_and_unknown_keys_stay() {
+    let d = test_home::scratch("annot-gkeys");
+    let p = d.join("history-metadata.json");
+    std::fs::write(
+        &p,
+        r#"{"version":1,"entries":{"s":{"starred":false,"customTitle":null,"groups":["c"],"updatedAt":1}},"groups":{"c":{"name":"丙","made":1,"named":1,"color":"red"},"p":{"name":"父","made":1,"named":1}}}"#,
+    )
+    .unwrap();
+    let (_, book) = load_all_at(&p).unwrap();
+    assert_eq!(
+        (
+            book["c"].parent.clone(),
+            book["c"].parent_rev,
+            book["c"].parented,
+            book["c"].name.name_rev
+        ),
+        (None, 0, 0, 0),
+        "旧文件没有这几格 ⇒ 顶层 · 0"
+    );
+    let own = crate::platform::fs::Own::issue_data_at(&d);
+    edit_slice_at(&own, 7, |_, book| {
+        let c = book.get_mut("c").unwrap();
+        c.parent = Some("p".into());
+        c.parent_rev = 1;
+        c.parented = 7;
+        c.name.name_rev = 2;
+        Ok(())
+    })
+    .unwrap();
+    let v = raw_at(&d);
+    let c = &v["groups"]["c"];
+    assert_eq!(
+        (
+            &c["parent"],
+            &c["parentRev"],
+            &c["parented"],
+            &c["nameRev"],
+            &c["color"]
+        ),
+        (&json!("p"), &json!(1), &json!(7), &json!(2), &json!("red"))
+    );
+    assert!(
+        v["groups"]["p"].is_object(),
+        "父组是被指着的那一组的祖先 ⇒ 留着"
+    );
+    let (_, book) = load_all_at(&p).unwrap();
+    assert_eq!(book["c"].parent.as_deref(), Some("p"));
+    assert!(
+        v["groups"]["p"].get("parent").is_none() && v["groups"]["p"].get("nameRev").is_none(),
+        "没有的格不写：{v}"
+    );
+}
+
+/// ★ 收组本：只留被这一片会话指着的组与它们一路往上的祖先；最后一位出组 · 子组移走后父组记录跟着走。
+#[test]
+fn the_slice_keeps_only_groups_sessions_point_at_and_their_ancestors() {
+    let d = test_home::scratch("annot-prune");
+    let own = crate::platform::fs::Own::issue_data_at(&d);
+    edit_slice_at(&own, 1, |table, book| {
+        table.insert(
+            "s1".into(),
+            Entry {
+                groups: vec!["c".into()],
+                ..Default::default()
+            },
+        );
+        book.insert("a".into(), group_rec(None));
+        book.insert("b".into(), group_rec(Some("a")));
+        book.insert("c".into(), group_rec(Some("b")));
+        book.insert("z".into(), group_rec(None));
+        book.insert("y".into(), group_rec(Some("z")));
+        Ok(())
+    })
+    .unwrap();
+    let ids = |d: &Path| -> Vec<String> {
+        load_all_at(&d.join("history-metadata.json"))
+            .unwrap()
+            .1
+            .into_keys()
+            .collect()
+    };
+    assert_eq!(
+        ids(&d),
+        ["a", "b", "c"],
+        "c 与它的祖先留着，没人指着的 z · y 走"
+    );
+    edit_slice_at(&own, 2, |_, book| {
+        book.get_mut("c").unwrap().parent = None;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(ids(&d), ["c"], "子组移到顶层 ⇒ 原来的祖先没人指着、跟着走");
+    edit_slice_at(&own, 3, |table, _| {
+        table.get_mut("s1").unwrap().groups.clear();
+        Ok(())
+    })
+    .unwrap();
+    assert!(ids(&d).is_empty(), "最后一位出组 ⇒ 那一组的记录也走");
+}
+
+/// 会话条目上 `rank` · `dismissed` 两格：写得回，摘掉时那一格也摘。
+#[test]
+fn rank_and_dismissed_are_written_and_dropped_with_the_entry() {
+    let d = test_home::scratch("annot-rank");
+    let own = crate::platform::fs::Own::issue_data_at(&d);
+    edit_slice_at(&own, 1, |table, _| {
+        table.insert(
+            "s".into(),
+            Entry {
+                rank: Some("V".into()),
+                dismissed: Some(9),
+                ..Default::default()
+            },
+        );
+        Ok(())
+    })
+    .unwrap();
+    let v = raw_at(&d);
+    assert_eq!(
+        (&v["entries"]["s"]["rank"], &v["entries"]["s"]["dismissed"]),
+        (&json!("V"), &json!(9))
+    );
+    edit_slice_at(&own, 2, |table, _| {
+        let e = table.get_mut("s").unwrap();
+        e.rank = None;
+        e.dismissed = None;
+        e.starred = true;
+        Ok(())
+    })
+    .unwrap();
+    let v = raw_at(&d);
+    let s = v["entries"]["s"].as_object().unwrap();
+    assert!(
+        !s.contains_key("rank") && !s.contains_key("dismissed"),
+        "{s:?}"
+    );
 }

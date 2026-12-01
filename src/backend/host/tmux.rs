@@ -275,9 +275,9 @@ pub fn rows_found_on(on: On<'_>) -> Result<Option<Listed>, Said> {
         if no_server {
             return Ok(Some((vec![], vec![], true)));
         }
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "unobservable",
-            crate::common::contract::malformed("tmux list-panes failed"),
+            crate::common::contract::malformed_said("tmux list-panes failed"),
         )
         .and_raw(Some(&String::from_utf8_lossy(&out.stderr))));
     }
@@ -289,18 +289,21 @@ pub fn rows_found_on(on: On<'_>) -> Result<Option<Listed>, Said> {
     Ok(Some((rows, clients, !odd)))
 }
 
-/// 这台有没有 tmux（查不动 ⇒ `None`）：「文件与数据」那一份 · 别名页表单 · 起新会话框同一个判法（[`rows_here`]）。
+/// 这台有没有 tmux（查不动 ⇒ `None`）：「文件与数据」那一份 · 别名页表单 · 起新会话框同一个判法（[`found_by`]）。
 pub fn tmux_here() -> Option<bool> {
-    match rows_here() {
-        Ok(Some(_)) => Some(true),
-        Ok(None) => Some(false),
-        Err(_) => None,
-    }
+    found_by(|args| On::default().read(args))
 }
 
-/// 这台此刻的名单（生产：默认 socket）；没装 tmux ⇒ `None`。批量停 / 起按 sid 认窗格用它。
-pub(crate) fn rows_here() -> Result<Option<Vec<TermRow>>, Said> {
-    Ok(rows_found_on(On::default())?.map(|(rows, _, _)| rows))
+/// 有没有 tmux：只问 `tmux -V` 一发（`read`，生产：[`On::read`]）——起得来 ⇒ 有 · 没这个程序 ⇒ 没有 · 别的起不来 ⇒ 不知道；
+/// 不列名单、不碰 server。
+pub(crate) fn found_by(
+    read: impl Fn(&[&str]) -> Result<std::process::Output, ChildFail>,
+) -> Option<bool> {
+    match read(&["-V"]) {
+        Ok(_) => Some(true),
+        Err(ChildFail::NotFound(_)) => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// stderr 里「这台机上一个 tmux server 都没有」的形状。
@@ -331,7 +334,7 @@ pub fn tmux_unavailable(e: ChildFail) -> Said {
     let (code, said) = e.into_cmd_said("no_tmux", |why| {
         copy_text("reason.tmux.startFailed", &[("why", why)])
     });
-    crate::wire::spec::fail(code, said)
+    crate::common::said::Said::new(code, said)
 }
 
 /// 列整台会话的格式串（会话快照的探测器 [`list_sessions`] 与观测那一跳 `tmux ls` 同一份；真 TAB 分列）：
@@ -369,7 +372,7 @@ pub fn session_rows(raw: &str) -> Vec<SessionRow> {
 }
 
 /// 全 crate 唯一一处「一次列全部 tmux 会话」的起进程点：一次调用列全部，不是每个成员探一次。
-/// 不看退出码（同 `control/gate.rs::probe_with`）：没有任何会话时 `tmux ls` 是非零 + 空输出，那是「一个都没有」。
+/// 不看退出码（同 `control/sessions/terminals/gate.rs::probe_with`）：没有任何会话时 `tmux ls` 是非零 + 空输出，那是「一个都没有」。
 /// `-u` 必须排在子命令之前：放到后面是 `rc=1 + unknown flag -u`，会被压成「一个会话都没有」（`session_snapshot_tests` 那条判据钉住次序）。
 /// 段数下溢的行出声、整行不当好数据（`INVARIANTS §49`）。
 #[expect(

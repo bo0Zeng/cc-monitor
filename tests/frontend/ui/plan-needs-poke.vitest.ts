@@ -4,9 +4,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { fetchPlanList } = vi.hoisted(() => ({ fetchPlanList: vi.fn(async () => ({ workspaces: [], sessions: [] })) }));
-vi.mock("../../../src/frontend/ui/plan-reads", () => ({ fetchPlanList }));
+vi.mock("../../../src/frontend/ui/features/plan/plan-reads", () => ({ fetchPlanList }));
 
-import { PlanNeedsBook } from "../../../src/frontend/ui/plan-needs";
+import { PlanNeedsBook } from "../../../src/frontend/ui/features/plan/plan-needs";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
 describe("PlanNeedsBook.poke 合批", () => {

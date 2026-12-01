@@ -26,17 +26,20 @@ fn write_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 系统那一下的结果 ⇒ 回界面的那一形：成 ⇒ 原样；没成 ⇒ `said` 那一句 ＋ 原话；崩了 ⇒ 崩了那一句（命令名由调用的那条命令挂上）。
+/// 不碰系统剪贴板（判据直接喂结果）。
+fn answered<T>(got: Result<Result<T, String>, Said>, said: String) -> Result<T, Said> {
+    got.and_then(|r| r.map_err(|raw| Said::with_raw(said, raw)))
+}
+
 /// IPC：把 `text` 写进系统剪贴板；写不进 ⇒「写不进剪贴板」＋ 原话（界面据此走就地展开全选，不说「已复制」）。
 #[tauri::command]
 pub async fn clipboard_write(text: String) -> Result<(), cmd_wire::failed::Failed> {
-    let r: Result<(), Said> = async move {
-        tokio::task::spawn_blocking(move || write_text(&text))
-            .await
-            .map_err(Said::crashed)?
-            .map_err(|raw| Said::with_raw(copy_text("rsShellCmd.clipboard.failed", &[]), raw))
-    }
-    .await;
-    r.map_err(|s| s.named("clipboard_write"))
+    let got = tokio::task::spawn_blocking(move || write_text(&text))
+        .await
+        .map_err(Said::crashed);
+    answered(got, copy_text("rsShellCmd.clipboard.failed", &[]))
+        .map_err(|s| s.named("clipboard_write"))
 }
 
 /// 读系统剪贴板里的文字。读不出 ⇒ 下层原话。
@@ -54,12 +57,13 @@ fn read_text() -> Result<String, String> {
 /// IPC：读系统剪贴板里的文字（登录抽屉［粘贴］：原样填进那一格，不判像不像）；读不出 ⇒「读不出剪贴板」＋ 原话。
 #[tauri::command]
 pub async fn clipboard_read() -> Result<String, cmd_wire::failed::Failed> {
-    let r: Result<String, Said> = async move {
-        tokio::task::spawn_blocking(read_text)
-            .await
-            .map_err(Said::crashed)?
-            .map_err(|raw| Said::with_raw(copy_text("rsShellCmd.clipboard.readFailed", &[]), raw))
-    }
-    .await;
-    r.map_err(|s| s.named("clipboard_read"))
+    let got = tokio::task::spawn_blocking(read_text)
+        .await
+        .map_err(Said::crashed);
+    answered(got, copy_text("rsShellCmd.clipboard.readFailed", &[]))
+        .map_err(|s| s.named("clipboard_read"))
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/frontend/shell/clipboard_tests.rs"]
+mod clipboard_tests;

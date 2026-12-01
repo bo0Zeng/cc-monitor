@@ -4,7 +4,7 @@
 //! 2. 正文：这台的不点名机器，那一台的点名；说不清在不在跑 ⇒ 换行再接一句；在跑 · 能删两形只说头一句（删的那一刻界面再核在跑）。
 
 use super::*;
-use cmd_wire::listing::CanDelete;
+use cmd_wire::sessions::history::listing::CanDelete;
 use cmd_wire::Machine;
 use copy_core::copy_text;
 

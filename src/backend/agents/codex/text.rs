@@ -13,7 +13,7 @@
 //! | 别的（元记录 · 事件 · 认不出的） | 不是 | — | — |
 //!
 //! 时刻 ＝ 信封 `timestamp`；消息 id ＝ `payload.id`（没有 ⇒ 不给，通用层照这一行的起点合成，与出记录那一下同一个数）；
-//! 工作目录 ＝ `session_meta.cwd`。这一家的记录里没有标题 · 后台会话 · 分叉来源这几件 ⇒ 不答。
+//! 工作目录 ＝ `session_meta.cwd`；`session_meta.source` 是 `exec`（`codex exec` 起的）⇒ 一次性会话（`SessionLine.once`）。这一家的记录里没有标题 · 后台会话 · 分叉来源这几件 ⇒ 不答。
 //! 正文的形状不另数：骨架索引照一拍数（`observe/recognize/index_row.rs` 没有文本面形状的那一臂），与出记录同一个拍平。
 
 use super::parse::{envelope_ts, session_meta_cwd, unwrap_envelope};
@@ -120,6 +120,7 @@ fn line_of_value(v: &Value) -> SessionLine {
         role,
         title: None,
         bg: false,
+        once: from_exec(v),
         at_ms: envelope_ts(v)
             .filter(|_| talk)
             .and_then(crate::common::time::parse_iso8601_ms),
@@ -133,6 +134,11 @@ fn line_of_value(v: &Value) -> SessionLine {
             .map(str::to_string),
         forked: None,
     }
+}
+
+/// 开头那条 `session_meta` 说它是 `codex exec` 起的（`payload.source == "exec"`；交互起的是 `cli` 等）⇒ 一次性会话。
+fn from_exec(v: &Value) -> bool {
+    matches!(unwrap_envelope(v), Some(("session_meta", p)) if p.get("source").and_then(Value::as_str) == Some("exec"))
 }
 
 /// 正文的形状（注册表 `TextFace.shape`）：不另数，骨架索引照一拍数（见头注）。

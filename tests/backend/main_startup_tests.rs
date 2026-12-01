@@ -22,22 +22,26 @@ fn the_machine_table_is_read_without_anything_installed() {
     assert_eq!(names, vec!["startup-probe".to_string()]);
 }
 
-/// 常驻那一位起来那一段（各台常驻流起来之前那几步）：不调换形（落盘文件的旧版经声明上挂的升级步读，`common/own_state.rs`）。
+/// 常驻那一位起来那一段（占着监听口那一支开头 → 各台常驻流起来那一步）：只经 `registry::start_all` 跑开着的插件登的 `start`（进程内的调函数，独立进程的发一帧 `start`），
+/// 入口自己不在这里调换形或别的后台事（落盘文件的旧版经声明上挂的升级步读，`common/own_state.rs`）。
+/// 起来时要写回一次的（轮换账本 `rotation-upgrade`）是那个插件登在 `Feature.start` 里的一样：归它的主人，开关管得住它，所以算在那一圈里。
 #[test]
-fn the_resident_startup_runs_no_reshape() {
-    let feeds = ENTRY
-        .find("control::feeds::start(")
-        .expect("找不到各台常驻流起来那一步 —— 本条要跟着改");
-    let at = ENTRY[..feeds]
-        .rfind("if resident {")
-        .expect("找不到常驻那一段 —— 本条要跟着改");
-    let calls: Vec<&str> = ENTRY[at..feeds]
+fn the_resident_startup_runs_only_the_registered_starts() {
+    let arm = ENTRY
+        .find("Some((listener, held)) => {")
+        .expect("找不到占着监听口那一支 —— 本条要跟着改");
+    let feeds = arm
+        + ENTRY[arm..]
+            .find("control::feeds::start(")
+            .expect("那一支里找不到各台常驻流起来那一步 —— 本条要跟着改");
+    let calls: Vec<&str> = ENTRY[arm..feeds]
         .lines()
         .skip(1)
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with("//"))
         .collect();
-    assert!(calls.is_empty(), "常驻起来那一段多调了别的：{calls:?}");
+    let starts = ["inbound::registry::start_all(&own);"];
+    assert_eq!(calls, starts, "常驻起来那一段只许有照名单跑 `start` 那一圈");
 }
 
 /// ★ 一条流写不出去了（对端写完一行就关的那一种：答题 hook 只交不等）⇒ 读循环照样把已收的那一行读完、派出去，再收场；
@@ -93,7 +97,7 @@ async fn a_command_in_flight_at_the_stop_signal_still_gets_its_final_reply() {
     let (peer, ours) = tokio::io::duplex(1 << 16);
     let writer = async move {
         crate::stream::writer::writer_task(
-            ours,
+            crate::wire::listen::Down::new(ours, false),
             out_rx,
             reply_rx,
             QuietTap,
@@ -141,5 +145,119 @@ async fn a_command_in_flight_at_the_stop_signal_still_gets_its_final_reply() {
         } else {
             "还在跑"
         }
+    );
+}
+
+/// 后端那一形的运行时按这台的线程额度封顶（额度 250 的台上，tokio 缺省的阻塞池 512 · 工作线程 ＝ 核数都比额度大）：
+/// 工作线程 ＋ 阻塞池合起来不超过额度的一份（[`crate::host::managed::run::BACKEND_SHARE`]），工作线程至少两条（`SpawnBlocking` 那一档的论证压在这上面）。
+#[test]
+fn the_backend_runtime_fits_inside_a_small_thread_quota() {
+    use crate::host::managed::run::{backend_caps, BACKEND_SHARE};
+    let c = backend_caps(64, Some(250));
+    assert!(c.workers >= 2, "工作线程少于两条：{c:?}");
+    assert!(
+        (c.workers + c.blocking) as u64 <= 250 / BACKEND_SHARE,
+        "额度 250 的台上后端运行时的线程超了它那一份：{c:?}"
+    );
+    // 额度宽的台上照核数开工作线程。
+    assert_eq!(backend_caps(16, Some(1 << 20)).workers, 16);
+}
+
+/// 读不到额度（不是 Linux）⇒ 工作线程照核数、阻塞池照 tokio 缺省（不凭空收小）。
+#[test]
+fn the_backend_runtime_without_a_known_quota_follows_the_cores() {
+    use crate::host::managed::run::backend_caps;
+    let c = backend_caps(12, None);
+    assert_eq!((c.workers, c.blocking), (12, 512));
+    assert_eq!(backend_caps(1, None).workers, 2, "单核也留两条工作线程");
+}
+
+/// 入口真照这份上限搭运行时：`main.rs` 只经 [`crate::host::managed::run::backend_runtime`] 起后端那一形
+/// （`backend_runtime` 照额度搭、搭出来的工作线程数：`stream::inbound` 的 `the_backend_runtime_reads_this_machines_quota_into_the_caps`）。
+#[test]
+fn the_backend_entry_builds_its_runtime_from_the_caps() {
+    let main = guard_core::production_code(include_str!("../../src/backend/main.rs"));
+    assert!(
+        main.contains("backend_runtime(") && !main.contains(&format!("tokio{}main", "::")),
+        "`main.rs` 没经 `backend_runtime` 起后端那一形（还在用不封顶的 tokio 缺省运行时？）"
+    );
+}
+
+/// `ccm -- --resident-attach`（远端那台 ssh 进来对拷的小中继）落到机器那一功能的托管进程那一形：
+/// 自己的单线程运行时，不进后端那个按核数开工作线程的运行时；交给它的是 `--resident-attach` 起的那一串。
+#[test]
+fn the_resident_attach_relay_runs_as_the_machines_hosted_form() {
+    use crate::wire::spec::{form_of, Form};
+    let a: Vec<String> = ["--", relay_route_core::RESIDENT_ATTACH]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    match form_of(crate::stream::inbound::registry::FEATURES, &a) {
+        Form::Hosted { feature, rest, .. } => {
+            assert_eq!(feature, "machines");
+            assert_eq!(rest, &a[1..]);
+        }
+        Form::Backend => {
+            panic!("`-- --resident-attach` 还落在后端那一形（按核数开工作线程的运行时）")
+        }
+        Form::Clash(x, y) => panic!("`-- --resident-attach` 被 {x} · {y} 两个功能同时认"),
+    }
+}
+
+/// 常驻握手那一行 attach 请求带着在看名单（`watch`：只是会话 id）：
+/// 一台上万个会话时照真实形状造的那一行，常驻照 [`crate::wire::listen::ATTACH_LINE`] 读得进来（上限小了 ⇒ 整行丢弃、关连接，那台一直「离线 · 连接断开」）。
+#[tokio::test]
+async fn an_attach_line_watching_ten_thousand_sessions_fits_the_handshake_cap() {
+    const SESSIONS: usize = 10_000;
+    let watch: Vec<String> = (0..SESSIONS)
+        .map(|i| format!("{i:08x}-1c2d-4e5f-8a9b-0c1d2e3f4a5b"))
+        .collect();
+    let line = cmd_wire::attach::AttachLine {
+        tz: Some("Asia/Shanghai".into()),
+        mine: Some("someone".into()),
+        deflate: true,
+        watch: Some(watch),
+        folded: true,
+        ..Default::default()
+    }
+    .line();
+    assert!(
+        line.len() > 100 * 1024,
+        "造的这一行不够真（{} 字节）",
+        line.len()
+    );
+    let mut r = tokio::io::BufReader::new(line.as_bytes());
+    let mut buf = Vec::new();
+    let got =
+        comms_inward::line::read_capped_line(&mut r, &mut buf, crate::wire::listen::ATTACH_LINE)
+            .await
+            .expect("读得了");
+    assert!(
+        matches!(got, comms_inward::line::CappedLine::Line),
+        "{SESSIONS} 个会话的 attach 行（{} 字节）被握手那一道当超长整行丢掉",
+        line.len()
+    );
+}
+
+/// 到点重读认按量号要这台的 key 表：入口起 `reread::watch_here` 时交一份 key 表口（照 `rotation_face::Ctx::row` 的读法：
+/// 那一家（路由名）在这台 key 表里有没有这个号那一行，每问现读），重读那一发照它填 `Kinds.in_table`（只问那一家的行）。
+#[test]
+fn the_quota_reread_is_handed_this_machines_key_table() {
+    let at = ENTRY
+        .find("accounts::quota::reread::watch_here(")
+        .expect("入口起到点重读那一处 —— 本条要跟着改");
+    let call = &ENTRY[at..at + ENTRY[at..].find(");\n").expect("那一调有收尾")];
+    assert!(
+        call.contains("machine_rows()"),
+        "入口起到点重读没交这台的 key 表：{call}"
+    );
+    let keys: crate::accounts::quota::reread::Keys =
+        std::sync::Arc::new(|route: &str, account: &str| route == "claude" && account == "k1");
+    let row = crate::accounts::quota::reread::in_table_of(&keys, "claude");
+    assert!(row("k1"), "key 表里有那一行 ⇒ 认成按量号");
+    assert!(!row("k2"), "key 表里没有那一行 ⇒ 不认");
+    assert!(
+        !crate::accounts::quota::reread::in_table_of(&keys, "codex")("k1"),
+        "只问那一家的行"
     );
 }

@@ -12,7 +12,7 @@
  * ⚠ 诚实边界：jsdom 没有布局，几何靠给元素定义属性来演「收起期间的读数」；真浏览器里收起会不会来 `scroll` 由性能台架看。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { MessageStream } from "../../../src/frontend/ui/stream";
+import { MessageStream } from "../../../src/frontend/ui/features/sessions/record/stream";
 
 class NoopResizeObserver {
   static live: NoopResizeObserver[] = [];

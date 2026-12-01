@@ -1,0 +1,8 @@
+{
+  "about": "换成本机起点的同一组样例：那台答出那一刻（sentAt）已等 12 s，本机收到那一刻（receivedAt）一样；那台的钟快一小时 · 慢一小时 · 一样，换出的本机起点（local）都是 receivedAt − 12 s。cmd-wire 的 frame_tests 与手机核心 resident.rs 的判据读同一份。",
+  "cases": [
+    { "name": "那台快一小时", "sentAt": 13600000, "from": 13588000, "receivedAt": 10000000, "local": 9988000 },
+    { "name": "那台慢一小时", "sentAt": 6400000, "from": 6388000, "receivedAt": 10000000, "local": 9988000 },
+    { "name": "两台一样", "sentAt": 10000000, "from": 9988000, "receivedAt": 10000000, "local": 9988000 }
+  ]
+}

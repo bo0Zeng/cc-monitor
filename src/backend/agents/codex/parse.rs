@@ -7,7 +7,8 @@
 //! 记录信封（本机实测 codex-cli 0.144.6）：`{"timestamp","type","payload":{...}}`。顶层 `type` ∈
 //! session_meta/turn_context/world_state/response_item/event_msg；后两者 `payload.type` 再细分。
 //!
-//! 本模块住三样：信封助手 · 会话定位（家那个环境变量名 [`HOME_ENV`] · `sessions_root` · `session_meta_cwd` · `codex_sid_from_path`，
+//! 本模块住三样：信封助手 · 会话定位（家那个环境变量名 [`HOME_ENV`] · `sessions_root` · `archived_root` · 一份记录在哪个根 [`placed`] ·
+//! `session_meta_cwd` · `codex_sid_from_path`，
 //! 读者都在 `agents/codex/`）· Codex 自报两窗额度的读法（rollout 那一格 · 回包头那一族同一形；回包头那一读经 [`super::relay`]
 //! 的默认上游那一格交注册表，中转记账用它）。轮次边沿与 token 用量那几个函数零读者，删了（这一家今天不报轮次边沿）。
 
@@ -54,11 +55,23 @@ pub(crate) fn sessions_root(codex_dir: &Path) -> PathBuf {
 
 const SESSIONS_DIR: &str = "sessions";
 /// 归档了的 rollout 平铺住的那个目录（`<codex_dir>/archived_sessions/rollout-*.jsonl`，文件名同归档前；codex-rs `ARCHIVED_SESSIONS_SUBDIR`）。
-pub(crate) const ARCHIVED_DIR: &str = "archived_sessions";
+const ARCHIVED_DIR: &str = "archived_sessions";
 
 /// 归档根 `<codex_dir>/archived_sessions`（平铺一层）。
 pub(crate) fn archived_root(codex_dir: &Path) -> PathBuf {
     codex_dir.join(ARCHIVED_DIR)
+}
+
+/// 一份 rollout 落在哪个根，只在这里判：日期树 `<家>/sessions/YYYY/MM/DD/` ⇒（家 · 那一天的目录）；
+/// 归档根 `<家>/archived_sessions/` ⇒（家 · `None`）；两样都不是 ⇒ `None`。只看路径，不读盘。
+pub(crate) fn placed(p: &Path) -> Option<(&Path, Option<&Path>)> {
+    let dir = p.parent()?;
+    let home = dir.parent()?;
+    if dir.file_name()? == ARCHIVED_DIR {
+        return Some((home, None));
+    }
+    let root = p.ancestors().nth(super::history::DATED_DEPTH)?;
+    (root.file_name()? == SESSIONS_DIR).then_some((root.parent()?, Some(dir)))
 }
 
 /// session_meta 的 `payload.cwd`（用量行 projectPath；Codex 无 cwd-项目目录）。
@@ -114,9 +127,9 @@ pub(crate) fn slot_of(name: &str) -> Option<&'static str> {
     let m = name.strip_suffix('m')?.parse::<i64>().ok()?;
     let near = |expected: i64| (m * 100 - expected * 100).abs() <= expected * 5;
     if near(FIVE_HOURS_MIN) {
-        Some(cmd_wire::quota::SLOT_5H)
+        Some(cmd_wire::accounts::quota::SLOT_5H)
     } else if near(WEEK_MIN) {
-        Some(cmd_wire::quota::SLOT_7D)
+        Some(cmd_wire::accounts::quota::SLOT_7D)
     } else {
         None
     }

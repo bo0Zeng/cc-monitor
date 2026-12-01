@@ -42,6 +42,33 @@ fn activity_maps_the_status_words() {
     );
 }
 
+/// 一次性会话：`entrypoint` 是 SDK 那三个词（`claude -p` 写 `sdk-cli`）⇒ 真；`cli` · 缺 ⇒ 假；认不出 ⇒ 假且记漂移账。
+#[test]
+fn the_entrypoint_marks_a_one_off_session() {
+    for (word, once) in [
+        ("sdk-cli", true),
+        ("sdk-ts", true),
+        ("sdk-py", true),
+        ("cli", false),
+    ] {
+        assert_eq!(
+            proc_of(&json!({"kind": "interactive", "entrypoint": word})).once,
+            once,
+            "{word}"
+        );
+    }
+    assert!(!proc_of(&json!({"kind": "interactive"})).once, "缺 ⇒ 假");
+    assert!(!proc_of(&json!({"entrypoint": "af2-entry-probe"})).once);
+    let snap = crate::agents::claudecode::drift::snapshot();
+    let booked = |key: &str| {
+        snap.iter().any(|f| {
+            f.face == DriftFace::UnknownEntrypoint.word() && f.entries.iter().any(|e| e.key == key)
+        })
+    };
+    assert!(booked("af2-entry-probe"), "认不出的词记进漂移账");
+    assert!(!booked("cli"), "认得的不记");
+}
+
 /// 认不出的词记进漂移账（全局账本 ⇒ 只断言「我那条在」）。
 #[test]
 fn unknown_words_are_booked_not_silent() {
@@ -104,6 +131,7 @@ fn one_pidfile_becomes_one_fact_row() {
             name: Some("job".into()),
             proc_start: Some(12_285_972),
             background: true,
+            once: false,
             activity: Some(SessionActivity::NeedsYou),
             status_word: Some("waiting".into()),
             wait: Some(WaitOn::Input),

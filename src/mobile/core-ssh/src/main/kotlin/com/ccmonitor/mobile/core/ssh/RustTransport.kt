@@ -13,6 +13,7 @@ import com.ccmonitor.mobile.core.wire.gen.JumpHop
 import com.ccmonitor.mobile.core.wire.gen.PtyOpts
 import com.ccmonitor.mobile.core.wire.gen.Stage
 import com.ccmonitor.mobile.core.wire.gen.StageRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * - **连上**＝开一条握着连接的链路（`use: hold`）：竞速 · 跳板（多跳）· host key · 鉴权 · 保活都在核心里；之后每一次 exec /
  *   shell 各开一条链路，按同一份拨号身份复用那条连接（核心的连接池）。握着的那条收工（对端断 · 保活判死）⇒ [isConnected] 变假。
- * - host key：读 · 判 · 记都在核心里（App 私有目录那份库，[installRustCore] 时交的路径）；「钥匙变了」照 ack 说（[HostKeyChangedException]）。
+ * - host key：读 · 判 · 记都在核心里（App 私有目录那份库，[installRustCore] 时交的路径）；「钥匙变了」照 ack 说（[HostKeyChangedException]），
+ *   首见照 ack 说（[HostKeyUnknownException]：没人确认的首见核心不连、不记）。
  * - 钥匙交进核心、拨号请求写它的编号（密码 · PEM · Keystore 别名＋公钥）；每一条都握着自己那份身份的钥匙，[close] 时放掉 ——
  *   身份的最后一条收掉，核心里那几把就没了。Keystore 的签名在这里做（回 DER，核心换成 SSH 的格式）。
  */
@@ -108,6 +110,9 @@ class RustTransport(
             } catch (e: IOException) {
                 link.close()
                 throw HostUnreachedException(e.message ?: copyText("reason.link.lost"), e)
+            } catch (e: CancellationException) {
+                link.close() // 等 ack 时被撤：这条还没交给谁，不关就留在核心与收件箱表里
+                throw e
             }
         if (!ack.ok) {
             link.close()
@@ -210,6 +215,7 @@ class RustTransport(
     ): JumpHop = hop.copy(keyPath = keyOf(hop.keyPath, cfg), jump = hop.jump?.let { hopOf(it, cfg) })
 
     /**
+     * ack 说首见（`hostKeyUnknown`）⇒ [HostKeyUnknownException]（带那一枚，等人确认）。
      * ack 带着库里那一把的指纹 ⇒ 钥匙对不上被拒（核心判的、指纹也是核心写的）；库读不出（含旧表没迁完）只是 `host_key` 那一句。
      * 没够着那一台（解析 · 拨不通 · 到期限 · 跳板断了）也是核心判的（[DialAck.unreached]）。
      */
@@ -220,6 +226,14 @@ class RustTransport(
         val said = ack.said?.ifEmpty { null } ?: copyText("beServer.words.cantConnect")
         val expected = ack.expectedFingerprint
         return when {
+            // 首见（核心判的）：确认页带那一枚，人确认后再拨。
+            ack.hostKeyUnknown ->
+                HostKeyUnknownException(
+                    said = said,
+                    host = cfg.host,
+                    port = cfg.port,
+                    offeredFingerprint = ack.fingerprint.orEmpty(),
+                )
             expected != null ->
                 HostKeyChangedException(
                     host = cfg.host,
@@ -282,7 +296,7 @@ fun forgetHostKey(
 
 /** 进程里那一份 Rust 核心的 Kotlin 一侧：链路编号 → 收件箱 · Keystore 签名 · 常驻流交的事。 */
 internal object RustCore : Core.Sink {
-    private val inboxes = ConcurrentHashMap<Long, Channel<ByteArray>>()
+    private val inboxes = LinkInboxes()
 
     @Volatile private var ready = false
 
@@ -304,22 +318,15 @@ internal object RustCore : Core.Sink {
         ensure()
         val handle = Core.open(Wire.line(req))
         if (handle == 0L) throw IOException(copyText("reason.link.lost"))
-        return RustLink(handle, inboxOf(handle))
+        return RustLink(handle, inboxes.claim(handle))
     }
 
-    private fun inboxOf(handle: Long): Channel<ByteArray> = inboxes.computeIfAbsent(handle) { Channel(Channel.UNLIMITED) }
-
-    fun drop(handle: Long) {
-        inboxes.remove(handle)?.close()
-    }
+    fun drop(handle: Long) = inboxes.drop(handle)
 
     override fun data(
         handle: Long,
         bytes: ByteArray?,
-    ) {
-        val inbox = inboxOf(handle)
-        if (bytes == null) inbox.close() else inbox.trySend(bytes)
-    }
+    ) = inboxes.data(handle, bytes)
 
     @Suppress("TooGenericExceptionCaught") // Keystore 什么都可能抛；回 null ＝ 签不了，核心按鉴权失败报
     override fun sign(
@@ -346,6 +353,67 @@ internal object RustCore : Core.Sink {
         kind: String,
         body: String,
     ) = ResidentEvents.deliver(handle, kind, body)
+}
+
+/**
+ * 链路编号 → 收件箱。核心给每条链路收尾时必交一次「没了」（`on_data(id, None)`），下行读者在 `Core.open` 回编号之前就起了，
+ * 所以认三种时刻：
+ * - 编号还没认领就到的下行与「没了」⇒ 先建着那一格，等 [claim] 认它（照先后交）；
+ * - Kotlin 先关（[drop]）、核心的「没了」还没到 ⇒ 记进 [closed]，之后到的下行丢掉、「没了」到时连这一笔一并摘掉；
+ * - 核心先交了「没了」再被关 ⇒ 关的那一下摘净。
+ * Kotlin 开的每条链路都关（[RustLink.close]）⇒ 收尾后表里一格不剩。
+ *
+ * 收件箱不设上限：这些回调在核心的工作线程上（只有两个，`Core.Sink` 不许久阻塞），有界就得挂住它们或丢块（字节流丢不得）；
+ * 背压要核心那一侧按额度读。
+ */
+internal class LinkInboxes {
+    private val lock = Any()
+
+    /** 只在 [lock] 内访问。 */
+    private val boxes = HashMap<Long, Channel<ByteArray>>()
+
+    /** Kotlin 关了、核心的「没了」还没到的那几条。只在 [lock] 内访问。 */
+    private val closed = HashSet<Long>()
+
+    /** 核心已交「没了」、Kotlin 还没关的那几条（随 [boxes] 那一格一起摘）。只在 [lock] 内访问。 */
+    private val ended = HashSet<Long>()
+
+    private fun boxOf(handle: Long): Channel<ByteArray> = boxes.getOrPut(handle) { Channel(Channel.UNLIMITED) }
+
+    /** `Core.open` 回了编号：认领那一格（之前到的照先后都在里面）。 */
+    fun claim(handle: Long): Channel<ByteArray> = synchronized(lock) { boxOf(handle) }
+
+    /** 核心交的下行（`null` ⇒ 这条链路收工了）。 */
+    fun data(
+        handle: Long,
+        bytes: ByteArray?,
+    ) {
+        synchronized(lock) {
+            if (handle in closed) {
+                if (bytes == null) closed.remove(handle)
+                return
+            }
+            val box = boxOf(handle)
+            if (bytes == null) {
+                ended += handle
+                box.close()
+            } else {
+                box.trySend(bytes)
+            }
+        }
+    }
+
+    /** Kotlin 关了这条链路。 */
+    fun drop(handle: Long) {
+        synchronized(lock) {
+            val box = boxes.remove(handle) ?: return
+            if (!ended.remove(handle)) closed += handle
+            box.close()
+        }
+    }
+
+    /** 表里还记着几条（测试用）。 */
+    val held: Int get() = synchronized(lock) { boxes.size + closed.size + ended.size }
 }
 
 /** 一条链路（Kotlin 这一侧）：下行字节按序读（行 / 块），上行经核心送。 */

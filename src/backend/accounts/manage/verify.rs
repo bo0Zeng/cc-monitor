@@ -1,17 +1,18 @@
-//! **核对**（只读）：结构 · 隔离 · 共享逐项核一遍 —— 纯：快照进、报告出。命令那一层先对齐账号库再拍快照
-//! （`wire::run_verify`），所以这里看见的缺链接都是补不上的。
+//! **核对**（只读）：结构 · 隔离 · 共享逐项核一遍 —— 纯：快照进、报告出。命令那一层（`wire::run_verify`）也只拍快照、
+//! 不先对齐：缺的链接照实报，补链归「修复」。报告只列没过的条，`ok` 级的只数进 `total`。
 //!
 //! 致命（`fail`）：身份没隔离开（身份文件是链接 · 两个号邮箱相同 · 共享库里留着原生根在家目录的那份身份）、
-//! 权限不对（号的目录不是 `0700` · 凭据不是 `0600`）、共享没接上（缺链接 · 链错地方 · 断链 · 共享项在号里是实体文件）。
+//! 权限不对（号的目录不是 `0700` · 机密项不是只给本人：`layout::secret_verdict`，同修复）、共享没接上（缺链接 · 链错地方 · 断链 · 共享项在号里是实体文件）。
 //! 提示（`warn`）：还没登录 · 共享库本身的源头断了 · 身份本体哪儿都找不到 · 按需目录在号里各有一份自己的。
-//! 既不是身份、又不在共享集里的名字（共享库顶层与各号里的实体）各号各用各的：全报告一条 `ok` 级「没归类」列出来，不提示。
+//! 既不是身份、又不在共享集里的名字（共享库顶层与各号里的实体）各号各用各的：全报告一条 `ok` 级「没归类」（只数进总数，不上线），不提示。
 
-use super::layout::{identity_of, of_store_family, share_items_of};
+use super::layout::{identity_of, of_store_family, secret_verdict, share_items_of};
 use super::model::Manifest;
 use super::scan::{join, Snapshot};
 use crate::platform::acct_view::Item;
 use cmd_wire::accounts::{CheckLevel, VerifyCheck, VerifyReport};
 use copy_core::copy_text;
+use creds_core::perm::Verdict;
 
 struct Checks {
     checks: Vec<VerifyCheck>,
@@ -39,6 +40,15 @@ pub(crate) fn verify_among(
     s: &Snapshot,
     names: &[String],
 ) -> VerifyReport {
+    finish(checks_among(registry, s, names))
+}
+
+/// 逐项核出的每一条（`ok` 的也在）：[`verify_among`] 照它数总数、只把没过的上线。
+fn checks_among(
+    registry: &[crate::agents::Adapter],
+    s: &Snapshot,
+    names: &[String],
+) -> Vec<VerifyCheck> {
     let mut o = Checks { checks: Vec::new() };
     let r = s.roots();
     let face_of = |agent: Option<&str>| {
@@ -57,7 +67,7 @@ pub(crate) fn verify_among(
                 None,
                 copy_text("beAcctVerify.global.noManifest", &[("path", &r.manifest())]),
             );
-            return finish(o);
+            return o.checks;
         }
         Some(Err(e)) => {
             o.push(
@@ -65,7 +75,7 @@ pub(crate) fn verify_among(
                 None,
                 copy_text("beAcctVerify.global.roots", &[("why", e)]),
             );
-            return finish(o);
+            return o.checks;
         }
         Some(Ok(m)) => m,
     };
@@ -75,7 +85,7 @@ pub(crate) fn verify_among(
             None,
             copy_text("beAcctVerify.global.roots", &[("why", &e)]),
         );
-        return finish(o);
+        return o.checks;
     }
     // 全局那几条只数共享库那一家的号：别家的号不链共享库，也不照这一家的身份表看。
     let store_family: Vec<_> = m
@@ -229,21 +239,29 @@ pub(crate) fn verify_among(
                     n,
                     copy_text("beAcctVerify.acct.identityLink", &[("item", item)]),
                 ),
-                Item::File { mode, .. } if secret && Some(item) == creds => match mode {
-                    Some(0o600) | None => o.push(
-                        CheckLevel::Ok,
-                        n,
-                        copy_text("beAcctVerify.acct.credOk", &[("item", item)]),
-                    ),
-                    Some(mo) => o.push(
-                        CheckLevel::Fail,
-                        n,
-                        copy_text(
-                            "beAcctVerify.acct.credMode",
-                            &[("mode", &format!("{mo:o}"))],
+                // 机密项（凭据之外也算）：只给不只给本人只问 `secret_verdict`（同修复）；量不到权限位（Windows）⇒ 只说是自己的、不说权限。
+                Item::File { mode, .. } if secret => {
+                    match mode.map(|mo| (mo, secret_verdict(mo))) {
+                        None => o.push(
+                            CheckLevel::Ok,
+                            n,
+                            copy_text("beAcctVerify.acct.identityOwn", &[("item", item)]),
                         ),
-                    ),
-                },
+                        Some((_, Verdict::OwnerOnly)) => o.push(
+                            CheckLevel::Ok,
+                            n,
+                            copy_text("beAcctVerify.acct.credOk", &[("item", item)]),
+                        ),
+                        Some((mo, _)) => o.push(
+                            CheckLevel::Fail,
+                            n,
+                            copy_text(
+                                "beAcctVerify.acct.credMode",
+                                &[("mode", &format!("{mo:o}"))],
+                            ),
+                        ),
+                    }
+                }
                 Item::Absent if Some(item) == creds => {
                     if !a.is_api_key() {
                         o.push(
@@ -452,12 +470,11 @@ pub(crate) fn verify_among(
             ),
         );
     }
-    finish(o)
+    o.checks
 }
 
-fn finish(o: Checks) -> VerifyReport {
-    let failed: Vec<&VerifyCheck> = o
-        .checks
+fn finish(checks: Vec<VerifyCheck>) -> VerifyReport {
+    let failed: Vec<&VerifyCheck> = checks
         .iter()
         .filter(|c| c.level == CheckLevel::Fail)
         .collect();
@@ -475,10 +492,16 @@ fn finish(o: Checks) -> VerifyReport {
             line
         }
     });
+    // `ok` 的只数进总数、不逐条上线：十几个号每号十几条「是此号自己的」会把没过的那几条淹掉。
+    let total = checks.len() as u32;
     VerifyReport {
         pass: fails == 0,
         fails: fails as u32,
-        checks: o.checks,
+        checks: checks
+            .into_iter()
+            .filter(|c| c.level != CheckLevel::Ok)
+            .collect(),
+        total,
         headline,
     }
 }

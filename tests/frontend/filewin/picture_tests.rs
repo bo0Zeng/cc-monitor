@@ -4,9 +4,9 @@
 //! |---|---|---|
 //! | [`small_images_stay_as_they_are_and_big_ones_shrink_to_the_side`] | 小图原样；最长边过了 `side` ⇒ 等比缩到那么大，原图尺寸照记；不是图 ⇒ 那一句 | 期望手写 |
 //! | [`too_many_pixels_says_so_instead_of_undecodable`] | 头上写着 30000 × 30000 的 png ⇒ 「像素过多」那一句，不是「无法解码」 | 文件头手拼（CRC 现算） |
-//! | [`one_picture_is_read_once_for_every_place_that_shows_it`] | 两处要同一张 ⇒ 线上恰一趟从 0 起读的 `files-read-chunk`、两处拿到同一张贴图 | 实得是合成后端那本账；字节是盘上真文件 |
+//! | [`one_picture_is_read_once_for_every_place_that_shows_it`] | 两处要同一张 ⇒ 线上恰一条寻址本机后端的 `files-pull`、两处拿到同一张贴图 | 实得是合成后端那本账；字节是盘上真文件 |
 //! | [`what_nobody_shows_any_more_is_dropped`] | `keep_only` 不留它 ⇒ 再看就没了；再要 ⇒ 再读一趟 | 读数是合成后端那本账 |
-//! | [`a_picture_that_grows_past_the_cap_while_read_stops_and_says_so`] | 盘上那份比上限大（列表那时还小）⇒ 读到上限就停、那一句，不解码 | 线上块数读的是那本账 |
+//! | [`a_picture_that_grows_past_the_cap_while_read_stops_and_says_so`] | 盘上那份比上限大（列表那时还小）⇒ 本机后端回 `too_large`，摆它那一句、不取段不解码 | 线上几条读的是那本账 |
 
 use super::*;
 use crate::find::testing::{wire_up, Declared, FakeBackend, Wired};
@@ -23,9 +23,9 @@ fn png(w: u32, h: u32) -> Vec<u8> {
     let mut buf = std::io::Cursor::new(Vec::new());
     image::RgbaImage::from_fn(w, h, |x, y| {
         image::Rgba([
-            (x * 7 % 251) as u8,
-            (y * 13 % 241) as u8,
-            ((x ^ y) % 239) as u8,
+            (x.wrapping_mul(2654435761) ^ y.wrapping_mul(40503)) as u8,
+            (y.wrapping_mul(2246822519) ^ x.wrapping_mul(3266489917)).rotate_left(7) as u8,
+            ((x ^ y).wrapping_mul(668265263) >> 11) as u8,
             255,
         ])
     })
@@ -96,7 +96,7 @@ async fn rig(tag: &str, bytes: &[u8]) -> (Wired, std::path::PathBuf, PicKey) {
     crate::find::testing::synth_fs::write(&file, bytes);
     let wired = wire_up(
         tag,
-        FakeBackend::new(&["files-read-chunk"], Declared::default()),
+        FakeBackend::new(&[PULL, PULL_PART], Declared::default()),
     )
     .await;
     let key = PicKey {
@@ -119,23 +119,33 @@ fn load_of(wired: &Wired, key: &PicKey, cap: u64) -> Load {
     }
 }
 
+/// 拉一份 · 取一段那两条（照线上类型读名字，不另记一份）。
+const PULL: &str = <cmd_wire::files::FilesPullReq as cmd_wire::Call>::NAME;
+const PULL_PART: &str = <cmd_wire::files::FilesPullPartReq as cmd_wire::Call>::NAME;
+
+/// 线上 `files-pull` 几条（每条都得寻址本机后端，拉的是那台的那一份）。
 fn first_reads(wired: &Wired) -> usize {
-    wired
-        .log
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|r| r["cmd"] == "files-read-chunk" && r["args"]["offset"] == 0)
-        .count()
+    let log = wired.log.lock().unwrap();
+    let pulls: Vec<_> = log.iter().filter(|r| r["cmd"] == PULL).collect();
+    for r in &pulls {
+        assert_eq!(r["at"], cmd_wire::LOCAL, "拉图没寻址本机后端：{r}");
+        assert_eq!(
+            r["args"]["machine"],
+            serde_json::json!(wired.origin),
+            "拉的不是那台：{r}"
+        );
+    }
+    pulls.len()
 }
 
-fn chunk_reads(wired: &Wired) -> usize {
+/// 线上取段几条。
+fn part_reads(wired: &Wired) -> usize {
     wired
         .log
         .lock()
         .unwrap()
         .iter()
-        .filter(|r| r["cmd"] == "files-read-chunk")
+        .filter(|r| r["cmd"] == PULL_PART)
         .count()
 }
 
@@ -152,11 +162,11 @@ async fn settle(p: &Pictures, key: &PicKey, ctx: &egui::Context) -> Look {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_picture_is_read_once_for_every_place_that_shows_it() {
-    // 600 × 400 的噪点 png：好几块（一块 256 KB）。
-    let bytes = png(600, 400);
+    // 1200 × 800 的噪点 png：过一段（一段 2 MiB），取回来要拼。
+    let bytes = png(1200, 800);
     assert!(
-        bytes.len() as u64 > chunk_core::CHUNK as u64,
-        "量具：图太小，只有一块"
+        bytes.len() > cmd_wire::files::RELAY_PART,
+        "量具：图太小，只有一段"
     );
     let (wired, dir, key) = rig("fw-pic-once", &bytes).await;
     let ctx = egui::Context::default();
@@ -179,8 +189,39 @@ async fn one_picture_is_read_once_for_every_place_that_shows_it() {
         other => panic!("第二处没拿到：{other:?}"),
     };
     assert_eq!(a.tex.id(), b.tex.id(), "两处拿到的不是同一张贴图");
-    assert_eq!(a.native, [600, 400]);
+    assert_eq!(a.native, [1200, 800]);
     assert_eq!(first_reads(&wired), 1, "同一张图从头读了不止一趟");
+    assert_eq!(
+        part_reads(&wired),
+        bytes.len().div_ceil(cmd_wire::files::RELAY_PART),
+        "段没逐段取齐"
+    );
+    crate::find::testing::synth_fs::remove_all(dir);
+}
+
+/// 🔴 **拉图那一问等多久按上限的字节给**：本机后端在这一问里把整份从那台拉齐 ⇒ 期限 ＝ 一问的期限 ＋ 按
+/// `RELAY_FLOOR_BPS` 搬完上限那么多字节要的秒数。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_pull_waits_by_the_bytes_of_its_cap() {
+    let (wired, dir, key) = rig("fw-pic-budget", &png(16, 16)).await;
+    let ctx = egui::Context::default();
+    let pics = Pictures::default();
+    let cap: u64 = 32 << 20;
+    assert!(pics.load(&key, load_of(&wired, &key, cap)));
+    assert!(matches!(settle(&pics, &key, &ctx).await, Look::Ready(_)));
+    let left = wired
+        .lefts
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(cmd, _)| cmd == PULL)
+        .map(|(_, l)| *l)
+        .expect("没有拉那一问");
+    let floor = std::time::Duration::from_secs(cap.div_ceil(cmd_wire::files::RELAY_FLOOR_BPS));
+    assert!(
+        left > crate::writeops::WRITE_BUDGET + floor / 2,
+        "拉那一问到时只剩 {left:?}：没按上限 {cap} 字节给期限"
+    );
     crate::find::testing::synth_fs::remove_all(dir);
 }
 
@@ -209,7 +250,7 @@ async fn a_picture_that_grows_past_the_cap_while_read_stops_and_says_so() {
     let bytes = png(600, 400);
     let (wired, dir, mut key) = rig("fw-pic-grew", &bytes).await;
     key.size = 10; // 列表那时还小。
-    let cap = chunk_core::CHUNK as u64 + 1;
+    let cap = bytes.len() as u64 - 1;
     let ctx = egui::Context::default();
     let pics = Pictures::default();
     pics.load(&key, load_of(&wired, &key, cap));
@@ -224,6 +265,6 @@ async fn a_picture_that_grows_past_the_cap_while_read_stops_and_says_so() {
             &[("limit", &copy_core::size_text(cap))]
         )
     );
-    assert_eq!(chunk_reads(&wired), 2, "到了上限没停");
+    assert_eq!(part_reads(&wired), 0, "过了上限还在取段");
     crate::find::testing::synth_fs::remove_all(dir);
 }

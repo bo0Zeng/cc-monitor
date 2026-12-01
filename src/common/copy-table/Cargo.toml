@@ -1,0 +1,21 @@
+[package]
+name = "copy-table"
+version = "0.1.0"
+edition = "2021"
+workspace = "../../frontend/shell"
+description = "对外文案表（src/shared/copy/table/ 底下各份的并）的编译期内嵌 —— 只叶子（后端二进制 · monitor · 文件窗口 · 手机核心）依赖它，入口头一件事 install()。"
+
+# 改一句文案只重编这一包与那几个叶子：copy-core 与它底下的几十个包都不读表的内容。
+[dependencies]
+copy-core = { path = "../copy-core" }
+
+[build-dependencies]
+# 构建脚本经 copy-core 的 `merge.rs`（`#[path]` 引同一份）把各份并成一张（两份 lock 里本来就有）。
+serde_json = "1"
+
+[dev-dependencies]
+serde_json = "1"
+# 测试档的家一开始就是沙箱（判据碰不到这台用户的真家）。
+test-home = { path = "../test-home" }
+# 扫源码树与剥注释走全仓判据那一份口径（`walk_tree` · `strip_comment_lines`）。
+guard-core = { path = "../guard-core" }

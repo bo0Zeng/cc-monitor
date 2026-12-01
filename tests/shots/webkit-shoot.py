@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """截图台架的 WebKitGTK 那一份浏览器（由 `webkit.mjs` 起，在私有 Xvfb 上跑）。
 
-用法：webkit-shoot.py <base-url> <out-dir> <boot.js> <上限毫秒> [正则]
+用法：webkit-shoot.py <base-url> <out-dir> <boot.js> <上限毫秒> <清单页路径> [正则]
 
-照清单页（`tests/shots/manifest.html`）逐幕开页，等 `window.__shots` 落定（做完 / 没做成），让 WebKit 自己画一张可见区（`webkit_web_view_get_snapshot`）存 PNG。
+照清单页（`tests/shots/manifest.html`，`run.mjs --from` 时带 `?from=`）逐幕开页，等 `window.__shots` 落定（做完 / 没做成），让 WebKit 自己画一张可见区（`webkit_web_view_get_snapshot`）存 PNG。
 不从 Xvfb 截：没有合成器的 Xvfb 上，WebKitGTK 往窗口上交帧到某一刻就停了、之后换页也不再交（页里照常画，自己那一张是对的），
 从 X 截到的是停住那一刻的旧帧，几幕逐字节相同。
 服务（`serve.mjs`：vite ＋ 真后端池 ＋ 假适配层）由外面起，本脚本只当浏览器。
 标准输出一行一个 JSON：先 `{"count": n}`，再每幕一行 `{"scene": 清单那一项, "state", "error", "layout", "unhandled", "real": [...]}`；
-`real` 列出这一幕要的真输入（`drag` · `pointer`：调试口那一套，这里没有），由 `webkit.mjs` 记成跳过。
+`real` 列出这一幕要的真输入（`mouse` · `pointer`：调试口那一套，这里没有），由 `webkit.mjs` 记成跳过。
 """
 import ctypes
 import json
@@ -23,7 +23,8 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
 
 base, out, boot_path, cap_ms = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-only = re.compile(sys.argv[5]) if len(sys.argv) > 5 else None
+manifest_path = sys.argv[5]
+only = re.compile(sys.argv[6]) if len(sys.argv) > 6 else None
 with open(boot_path, encoding="utf-8") as f:
     boot = f.read()
 # 减少动画：WebKitGTK 没有调试口那一句模拟，改成把过渡与动画时长压成 0（截下来那一帧不落在半途）。
@@ -105,7 +106,7 @@ PROBE = (
     " error: window.__shots ? String(window.__shots.error || '') : '',"
     " layout: (window.__shots && window.__shots.layout) || [],"
     " unhandled: (window.__shots && window.__shots.unhandled) || [],"
-    " real: window.__shots ? ['drag', 'pointer'].filter((k) => window.__shots[k]) : []})"
+    " real: window.__shots ? ['mouse', 'pointer'].filter((k) => window.__shots[k]) : []})"
 )
 
 scenes = []
@@ -188,7 +189,7 @@ def start():
         shoot(0)
 
     after_load(lambda: ev("window.__shotsManifest || null", got))
-    view.load_uri(f"{base}/tests/shots/manifest.html")
+    view.load_uri(f"{base}/{manifest_path}")
 
 
 GLib.idle_add(lambda: (start(), False)[1])

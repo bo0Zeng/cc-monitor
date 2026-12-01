@@ -9,6 +9,7 @@
 //! 父子管道只有起它的那一方拿得到。种子是 stdin 的第一行，之后同一对管子上走通道的帧（[`serve_window`]）。
 //!
 //! `call` 经注入的 [`InboundBackends`] 走既有的 `inbound_client`（本机与远端同一条路）。
+//! 「流」经它交给本机后端（`stream.rs`：一条流一条连接，常驻套接字上的第三档；哪台由后端答），窗口那条通道照同一条。
 //!
 //! # 买不到的
 //!
@@ -79,7 +80,7 @@ fn serve_then<R, W>(
         .await
         {
             Ended::Left => {}
-            Ended::Broken(why) => tracing::warn!("通道：窗口进程那一对管子坏了，已关（{why}）"),
+            Ended::Broken(why) => tracing::warn!("通道：窗口进程那一对管子坏了，已关（{why:?}）"),
         }
         after();
     });
@@ -121,6 +122,17 @@ impl Backends for WindowBackends {
 
     fn offer(&self, origin: &Origin) -> Option<super::wire::Offer> {
         InboundBackends.offer(origin)
+    }
+
+    fn stream(
+        &self,
+        origin: Origin,
+        op: Op,
+        payload: Body,
+        left: Duration,
+        cancel: CancelToken,
+    ) -> BoxFuture<'static, Result<super::wire::StreamEnd, CallError>> {
+        InboundBackends.stream(origin, op, payload, left, cancel)
     }
 }
 
@@ -184,7 +196,7 @@ impl Backends for InboundBackends {
                 .boxed();
         }
         // 别的 `kind`（文件窗口订的 `changed/<主题>` …）⇒ 进程里那一份会话流句柄，与主界面同一张订阅表、同一套 credit；
-        // 流名认不认得 · 续不续看由它答（认不出 ⇒ 原位 `Closed{Peer(no-such-stream)}`；`from` 给了 ⇒ 原位 `bad_args`）。
+        // 流名认不认得 · 续不续看由它答（认不出 ⇒ 原位 `Closed{Peer(no_such_stream)}`；`from` 给了 ⇒ 原位 `bad_args`）。
         match crate::event_replay::host() {
             Some(replay) => replay.subscribe_stream(&origin, &kind.0, from),
             // 会话流句柄还没起（进程起步那一下之前）：不装作订阅成功。
@@ -197,6 +209,19 @@ impl Backends for InboundBackends {
     /// 那台的能力事实 = 它此刻那条连接握手时交出的那一份（`inbound_client::offer_of`，一个家）。
     fn offer(&self, origin: &Origin) -> Option<super::wire::Offer> {
         inbound_client::offer_of(origin)
+    }
+
+    /// 「流」：一条流一条连接，交给这个家的常驻后端（[`super::stream::open`]）；哪台 · 认不认这个 op 由它答。
+    /// 期限 · 撤单由路由器的 `settle` 管（被丢即收）。
+    fn stream(
+        &self,
+        origin: Origin,
+        op: Op,
+        payload: Body,
+        _left: Duration,
+        _cancel: CancelToken,
+    ) -> BoxFuture<'static, Result<super::wire::StreamEnd, CallError>> {
+        Box::pin(super::stream::open(origin, op, payload))
     }
 }
 
@@ -235,33 +260,26 @@ impl InboundBackends {
             let Some(client) = inbound_client::local_client() else {
                 return Err(backend_route::layer_no_channel(HOP));
             };
-            // 这个后端说 JSON：载荷在这里（宿主这一侧）才第一次被当成 JSON 读。
+            // 这个后端说 JSON：载荷在这里（宿主这一侧）才第一次被当成 JSON 读；JSON 后面跟着的原样体（带体的那几问，
+            // `filewin_contract::split_body`）照行协议带体交下去。
             // 读不动是**调用方用错了**（`Ours{Misuse}`）—— 与 inbound 无关，不是分流判定。
-            let Ok(args) = serde_json::from_slice::<serde_json::Value>(&payload.0) else {
+            let (json, body) = filewin_contract::split_body(&payload.0);
+            let Ok(args) = serde_json::from_slice::<serde_json::Value>(json) else {
                 return Err(OursFault::Misuse.into());
             };
+            let body = body.map(<[u8]>::to_vec);
             let deadline = tokio::time::Instant::now() + left;
             // 问别台：经本机后端转给它手上那台的常驻流（信封带 `machine`）；认不认 · 形状对不对由那一端连那台的客户端判。
-            let answer = if origin.is_local() {
-                match &view {
-                    Some(v) => client.call_until_viewed(&op.0, args, v, deadline).await,
-                    None => client.call_until(&op.0, args, deadline).await,
-                }
-            } else {
-                client
-                    .call_at(
-                        origin.host_name().unwrap_or_default(),
-                        &op.0,
-                        args,
-                        view.as_ref(),
-                        deadline,
-                    )
-                    .await
-            };
+            let at = (!origin.is_local()).then(|| origin.host_name().unwrap_or_default());
+            let answer = client
+                .exchange(at, &op.0, args, body, view.as_ref(), deadline)
+                .await;
             match answer {
-                Ok(v) => Ok(Body(
-                    serde_json::to_vec(&v.unwrap_or(serde_json::Value::Null)).unwrap_or_default(),
-                )),
+                Ok(a) => Ok(Body(filewin_contract::join_body(
+                    &serde_json::to_vec(&a.data.unwrap_or(serde_json::Value::Null))
+                        .unwrap_or_default(),
+                    a.body.as_deref(),
+                ))),
                 Err(e) => Err(backend_route::layer_call_error(&e, HOP).error),
             }
         })
@@ -286,7 +304,7 @@ fn refused(code: &str, said: String) -> CallError {
 
 /// **文件窗口「在此打开终端」**：窗口只交意图（寻址 ＝ 那台，本机也算一台 · 参数 `{cwd}`），这里只补那台的名字、
 /// 问本机后端 `terminal-ssh` 渲那一行（怎么拨照它的机器表）、交 `open_terminal_window` 开窗 ——
-/// 与主界面开终端同一条路（`src/frontend/ui/terminal-open.ts`：`terminal-ssh` → `open_terminal_window`）。
+/// 与主界面开终端同一条路（`src/frontend/ui/features/sessions/terminals/terminal-open.ts`：`terminal-ssh` → `open_terminal_window`）。
 /// 窗口不拼命令、不认识 monitor 的配置；成败作为这一次 `call` 的应答回去，那句话照旧画在窗口上。
 async fn terminal_open(origin: Origin, payload: Body, left: Duration) -> Result<Body, CallError> {
     let Ok(args) = serde_json::from_slice::<serde_json::Value>(&payload.0) else {
@@ -297,7 +315,7 @@ async fn terminal_open(origin: Origin, payload: Body, left: Duration) -> Result<
     };
     // 那台的名字原样交（本机就是 `<local>`）：表里有没有那台、本机那一行怎么写都由本机后端答
     // （`src/backend/dial/terminal.rs`，与主界面 `terminal-open.ts` 问的同一条；它的码原样回窗口）。
-    let ask = cmd_wire::terminal::TerminalSshReq {
+    let ask = cmd_wire::sessions::terminals::terminal::TerminalSshReq {
         machine: cmd_wire::Machine::named(origin.to_string()),
         command: None,
         cwd: Some(cwd.clone()),
@@ -360,12 +378,12 @@ async fn plan_open(origin: Origin, payload: Body) -> Result<Body, CallError> {
     }
     // 拉到前面走主窗口那一处（与第二次启动同一条：还原 · 显示 · 聚焦，失败各留一行日志）。
     crate::platform::window::raise_main(&app, None);
-    let said = serde_json::json!({
-        "origin": origin,
-        "workspace": t.workspace,
-        "slice": t.slice,
-        "id": t.id,
-    });
+    let said = crate::ui_contract::PlanOpenPayload {
+        origin,
+        workspace: t.workspace,
+        slice: t.slice,
+        id: t.id,
+    };
     let to = tauri::EventTarget::webview_window(crate::MAIN_WINDOW_LABEL);
     app.emit_to(to, PLAN_OPEN_EVENT, said).map_err(|e| {
         tracing::warn!("plan-open not delivered to the main window: {e}");

@@ -6,14 +6,15 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { QueueRow } from "../../../src/frontend/ui/queue-row";
-import { Composer, type ComposerReads } from "../../../src/frontend/ui/composer";
-import { Outbox } from "../../../src/frontend/ui/outbox";
+import { QueueRow } from "../../../src/frontend/ui/features/sessions/record/queue-row";
+import { Composer, type ComposerReads } from "../../../src/frontend/ui/features/sessions/record/composer";
+import { Outbox } from "../../../src/frontend/ui/features/sessions/record/outbox";
+import type { OutboxIo } from "../../../src/frontend/ui/features/sessions/record/session-queue";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { AttachIo } from "../../../src/frontend/ui/attach-draft";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import type { QueueItem } from "../../../src/frontend/ui/generated/QueueItem";
-import type { QueueList } from "../../../src/frontend/ui/generated/QueueList";
+import type { AttachIo } from "../../../src/frontend/ui/features/sessions/record/attach-draft";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import type { QueueItem } from "../../../src/frontend/ui/generated/sessions/QueueItem";
+import type { QueueList } from "../../../src/frontend/ui/generated/sessions/QueueList";
 import { liveFace } from "../../test-support/session-faces";
 
 const flush = async (): Promise<void> => {
@@ -70,6 +71,15 @@ describe("输入框上方那一排输入队", () => {
     ]);
   });
 
+  it("★ 名单里已送进（handed）的那一条撤不回 ⇒ 不进这一排；只剩它 ⇒ 那一排收起", () => {
+    const row = new QueueRow(noHost);
+    const handed = { ...item(2), state: "handed" } as unknown as QueueItem;
+    row.paint({ items: [item(1), handed], sent: [] }, [], false);
+    expect(Array.from(row.el.querySelectorAll('[data-role="queue-line"] > span:nth-child(2)')).map((s) => s.textContent)).toEqual(["text 1"]);
+    row.paint({ items: [handed], sent: [] }, [], false);
+    expect(row.el.hidden).toBe(true);
+  });
+
   it("［撤回］交回那一句的字（字回到输入框由宿主做）", () => {
     const cancel = vi.fn();
     const withdraw = vi.fn();
@@ -83,14 +93,24 @@ describe("输入框上方那一排输入队", () => {
   });
 
   it("输入框照机器成品切：那台离线 ⇒ 那一排出排头那一行；接上 ⇒ 拿掉；别台离线不碰这一条", async () => {
-    const tab = { origin: "devbox", sessionId: "s-1", face: liveFace("idle", true), label: "t", labelProject: null, background: false, forkedFromSessionId: null } as unknown as Tab;
+    const tab = { origin: "devbox", sessionId: "s-1", face: liveFace("idle", true), label: "t", labelProject: null, background: false, forkedFromSessionId: null, stream: { pendingElement: document.createElement("div") } } as unknown as Tab;
     const reads: ComposerReads = {
       io: () => ({}) as AttachIo,
       read: vi.fn(async () => five()),
       cancel: vi.fn(async () => ({ cancelled: true, said: copyText("beQueue.cancel.done"), queue: five() })),
       watch: vi.fn(() => () => {}),
     };
-    const c = new Composer({ active: () => tab, resume: async () => true, focusStream: () => {} }, new Outbox(vi.fn()), reads);
+    // 待发那一份不碰（这一条只看排头）：本机后端那张桌子换成一份空的。
+    const desk: OutboxIo = {
+      say: vi.fn(),
+      withdraw: vi.fn(),
+      listed: vi.fn(async () => null),
+      ack: vi.fn(async () => null),
+      view: vi.fn(async () => ({ machine: "devbox", sid: "s-1", rows: [], landed: [], editHeld: [], editUnclear: [], ends: [] })),
+      adopt: vi.fn(async () => ({ took: 0, dropped: 0 })),
+      watch: () => () => {},
+    };
+    const c = new Composer({ active: () => tab, resume: async () => true, focusStream: () => {} }, new Outbox(desk), reads);
     document.body.replaceChildren(c.el);
     c.render();
     await flush();

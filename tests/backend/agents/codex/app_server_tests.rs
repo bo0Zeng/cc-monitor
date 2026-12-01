@@ -49,28 +49,82 @@ fn the_reply_is_the_id_2_line() {
     assert!(reply_in("").is_err());
 }
 
-/// 起进程那一手（替身进程，不起真 codex）：读完握手两行与那一条请求、回 `"id":2` ⇒ 交回它的 `result`；
-/// 不回不退 ⇒ 到期收掉、照实说没等到回包（期限在判据里注入成很短）。
+/// 替身进程（`sh -c <script>`，不起真 codex）。
+#[cfg(unix)]
+fn sh(script: &str) -> (std::ffi::OsString, Vec<std::ffi::OsString>) {
+    (
+        std::ffi::OsString::from("sh"),
+        vec![
+            std::ffi::OsString::from("-c"),
+            std::ffi::OsString::from(script),
+        ],
+    )
+}
+
+/// 起进程那一手：读完握手两行与那一条请求、回 `"id":2` ⇒ 交回它的 `result`。
 #[cfg(unix)]
 #[test]
-fn the_server_is_fed_the_three_lines_and_killed_when_it_never_answers() {
+fn the_server_is_fed_the_three_lines_and_its_reply_is_the_result() {
     let home = test_home::scratch("codex-app-server");
-    let sh = |script: &str| {
-        (
-            std::ffi::OsString::from("sh"),
-            vec![
-                std::ffi::OsString::from("-c"),
-                std::ffi::OsString::from(script),
-            ],
-        )
-    };
     let (p, lead) = sh(r#"read a; read b; read c; echo '{"id":2,"result":{"ok":true}}'"#);
     assert_eq!(
         ask_in(p, lead, &home, "x/y", &json!({}), Deadline::secs(10)),
         Ok(json!({"ok": true}))
     );
-    let (p, lead) = sh("sleep 30");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// ★ 请求发出去了、没等到回包 ⇒ `AskFail::Unsure`（那一边可能已经办了，不说成没成）：读满三行后不回不退 ⇒ 到期收掉
+/// （期限在判据里注入成很短）；回了握手、读满三行后不回那一条就退 ⇒ 也是。
+#[cfg(unix)]
+#[test]
+fn a_request_sent_but_never_answered_is_unsure() {
+    let home = test_home::scratch("codex-app-server-unsure");
+    let (p, lead) = sh("read a; read b; read c; sleep 30");
     let err = ask_in(p, lead, &home, "x/y", &json!({}), Deadline::millis(300)).unwrap_err();
-    assert!(err.contains("no reply within"), "到期收掉那一句：{err}");
+    assert!(matches!(err, AskFail::Unsure(_)), "到期没回：{err:?}");
+    let (p, lead) = sh(r#"read a; echo '{"id":1,"result":{}}'; read b; read c; exit 0"#);
+    let err = ask_in(p, lead, &home, "x/y", &json!({}), Deadline::secs(10)).unwrap_err();
+    assert!(
+        matches!(err, AskFail::Unsure(_)),
+        "回了握手、没回那一条就退：{err:?}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// ★ 握手都没回就退了（不认 `app-server` 的旧 codex · 一起来就报错退出）⇒ 那一条请求它没处理过：`AskFail::Failed`。
+#[cfg(unix)]
+#[test]
+fn a_server_that_exits_before_the_handshake_reply_failed() {
+    let home = test_home::scratch("codex-app-server-no-hello");
+    let (p, lead) = sh("read a; read b; read c; exit 2");
+    let err = ask_in(p, lead, &home, "x/y", &json!({}), Deadline::secs(10)).unwrap_err();
+    assert!(matches!(err, AskFail::Failed(_)), "握手没回就退：{err:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// ★ 确定没办成 ⇒ `AskFail::Failed`：回包是 `error`（带它说的那一句）· 程序起不来。
+#[cfg(unix)]
+#[test]
+fn an_error_reply_or_a_program_that_cannot_start_is_failed() {
+    let home = test_home::scratch("codex-app-server-failed");
+    let (p, lead) = sh(
+        r#"read a; read b; read c; echo '{"id":2,"error":{"code":-32600,"message":"turn is in progress"}}'"#,
+    );
+    match ask_in(p, lead, &home, "x/y", &json!({}), Deadline::secs(10)) {
+        Err(AskFail::Failed(said)) => assert!(said.contains("turn is in progress"), "{said}"),
+        other => panic!("回 error 是确定没成：{other:?}"),
+    }
+    let gone = home.join("no-such-codex");
+    let err = ask_in(
+        gone.into_os_string(),
+        Vec::new(),
+        &home,
+        "x/y",
+        &json!({}),
+        Deadline::secs(10),
+    )
+    .unwrap_err();
+    assert!(matches!(err, AskFail::Failed(_)), "起不来：{err:?}");
     let _ = std::fs::remove_dir_all(&home);
 }

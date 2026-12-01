@@ -3,11 +3,11 @@
  * jsdom 没有布局引擎，所有 rect 恒 0 ⇒ 几何由这里的一维累加给。
  */
 import { onTestFinished } from "vitest";
-import type { SkeletonFacts } from "../../src/frontend/ui/height-estimate";
-import { SkeletonLedger } from "../../src/frontend/ui/live-window";
-import { RecordTimeline } from "../../src/frontend/ui/record-timeline";
-import { SKELETON_GAP_CLASS, SkeletonView } from "../../src/frontend/ui/skeleton-view";
-import { MessageStream } from "../../src/frontend/ui/stream";
+import type { SkeletonFacts } from "../../src/frontend/ui/features/sessions/record/height-estimate";
+import { SkeletonLedger } from "../../src/frontend/ui/features/sessions/record/live-window";
+import { RecordTimeline } from "../../src/frontend/ui/features/sessions/record/record-timeline";
+import { SKELETON_GAP_CLASS, SkeletonView } from "../../src/frontend/ui/features/sessions/record/skeleton-view";
+import { MessageStream } from "../../src/frontend/ui/features/sessions/record/stream";
 import { indexPages } from "./pack-index";
 
 // jsdom 没有 `ResizeObserver`，`MessageStream` 建的时候就要它；导入这一份即装上一个什么都不做的。

@@ -1,4 +1,4 @@
-//! 资产域判据里引到上层的那几条（命令表 `stream::inbound::REGISTRY` · 分派那一层的手 · 子命令闸门 · 远端 CLI 面的 stdin 上限）：
+//! 资产域判据里引到上层的那几条（命令表 `commands_in(FEATURES)` · 分派那一层的手 · 子命令闸门 · 远端 CLI 面的 stdin 上限）：
 //! 资产域是独立的包（`backend-assets`）、够不到上层 ⇒ 挂在主 crate（`cross/assets.rs`）。其余资产域的判据住各自模块底下。
 
 use crate::assets::asset_sync::{PULL_FLAG, PUSH_FLAG, PUSH_MAX_BYTES};
@@ -12,10 +12,10 @@ fn run_on_frame_path(
     args: Value,
     own: Option<&crate::platform::fs::Own>,
 ) -> Result<(), Option<String>> {
-    let spec = crate::stream::inbound::REGISTRY
-        .iter()
-        .find(|s| s.name == cmd)
-        .unwrap_or_else(|| panic!("{cmd} 不在 REGISTRY"));
+    let spec =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .find(|s| s.name == cmd)
+            .unwrap_or_else(|| panic!("{cmd} 不在编进来的命令里"));
     let req = crate::wire::Request {
         id: "t".to_string(),
         cmd: cmd.to_string(),
@@ -92,7 +92,7 @@ fn an_inner_request_with_an_extra_key_is_bad_args() {
             "mcp-sync-preview",
             json!({ "name": "s", "at": { "level": "user" }, "def": {}, "bogus": 1 }),
         ),
-        ("cc-bus-install-state", json!({ "bogus": 1 })),
+        ("ccm-skill-state", json!({ "bogus": 1 })),
     ];
     for (cmd, args) in cases {
         let got = run_on_frame_path(cmd, args, None);
@@ -113,7 +113,7 @@ fn one_push_chunk_fits_under_the_remote_cli_stdin_cap() {
     );
 }
 
-/// 两条一次性子命令与后端真登记的同名（跨半边：这里的常量 ↔ 子命令闸门 `stream::cli::is_subcommand` ↔ `inbound::REGISTRY`）。
+/// 两条一次性子命令与后端真登记的同名（跨半边：这里的常量 ↔ 子命令闸门 `stream::cli::is_subcommand` ↔ `commands_in(FEATURES)`）。
 #[test]
 fn the_remote_flags_are_real_subcommands_of_the_catalog_commands() {
     for (flag, cmd) in [
@@ -122,10 +122,11 @@ fn the_remote_flags_are_real_subcommands_of_the_catalog_commands() {
     ] {
         assert!(crate::stream::cli::is_subcommand(flag), "{flag} 不是子命令");
         assert_eq!(format!("--{cmd}"), flag);
-        let spec = crate::stream::inbound::REGISTRY
-            .iter()
-            .find(|s| s.name == cmd)
-            .unwrap_or_else(|| panic!("{cmd} 不在 REGISTRY"));
+        let spec = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|s| s.name == cmd)
+        .unwrap_or_else(|| panic!("{cmd} 不在编进来的命令里"));
         assert_eq!(
             spec.takes_input,
             flag == PUSH_FLAG,
@@ -157,23 +158,38 @@ fn an_extra_sync_key_is_bad_args_on_the_frame_path() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// `assets-sync` 帧面那一跳点名一台认不得的（不是 `<local>`、机器表里也没有）⇒ 码照传 `unknown_machine`，不落 `io_failed`。
+#[test]
+fn an_unknown_sync_origin_says_unknown_machine_on_the_frame_path() {
+    let d = test_home::scratch("sync-unknown");
+    let own = crate::platform::fs::Own::issue_at(&d);
+    let ghost = "ghost-not-in-any-table";
+    assert!(
+        crate::dial::remote_ask::REACH.unknown(ghost).is_some(),
+        "前提：机器表里没有 {ghost}"
+    );
+    let got = run_on_frame_path("assets-sync", json!({ "origin": ghost }), Some(&own));
+    assert_eq!(got, Err(Some("unknown_machine".to_string())));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 // ── 跨语言金样里的码集合 == 登记表 ───────────────────────────────────────────
 
-/// 别名那一族（`aliases-*`）的码集合 == 金样里的 `codes`（界面 `src/frontend/ui/alias-reads.ts` 的解码器读同一份）。
+/// 别名那一族（`aliases-*`）的码集合 == 金样里的 `codes`（界面 `src/frontend/ui/features/sessions/launch/alias-reads.ts` 的解码器读同一份）。
 #[test]
 fn the_alias_codes_match_the_cross_language_golden() {
     let g: Value =
         serde_json::from_str(include_str!("../../__fixtures__/aliases.golden.json")).unwrap();
-    let codes: BTreeMap<String, Vec<String>> = crate::stream::inbound::REGISTRY
-        .iter()
-        .filter(|s| s.name.starts_with("aliases-"))
-        .map(|s| {
-            (
-                s.name.to_string(),
-                s.codes.iter().map(|c| c.to_string()).collect(),
-            )
-        })
-        .collect();
+    let codes: BTreeMap<String, Vec<String>> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.name.starts_with("aliases-"))
+            .map(|s| {
+                (
+                    s.name.to_string(),
+                    s.codes.iter().map(|c| c.to_string()).collect(),
+                )
+            })
+            .collect();
     assert_eq!(serde_json::to_value(&codes).unwrap(), g["codes"]);
 }
 
@@ -183,10 +199,11 @@ fn the_skill_flow_codes_match_the_cross_language_golden() {
     let g: Value =
         serde_json::from_str(include_str!("../../__fixtures__/skill-flow.golden.json")).unwrap();
     for (name, want) in g["codes"].as_object().unwrap() {
-        let spec = crate::stream::inbound::REGISTRY
-            .iter()
-            .find(|s| s.name == name)
-            .expect("登记表里没有");
+        let spec = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|s| s.name == name)
+        .expect("登记表里没有");
         let mut codes: Vec<&str> = spec.codes.to_vec();
         codes.sort_unstable();
         let want: Vec<&str> = want

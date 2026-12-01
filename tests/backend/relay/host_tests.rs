@@ -3,7 +3,7 @@
 //! 判据（记录住 –H4）：
 //! - H1 交了端口 ⇒ 真在听、真转发一段 SSE（假上游是本文件自己的 socket —— 异源）；
 //! - H2 没交端口 ⇒ `NotAsked`、零监听；交了但起不来（端口被占 / 端口认不出 / 上游配置认不出）⇒ `Failed`，不退出；
-//! - H3 生产接线（`faces::rotation_face::host_relay` → `accounts::upstream_select::host_relay`，`stream/entry.rs` 调的就是前者）在**真子进程**里：
+//! - H3 生产接线（`faces::accounts::rotation::rotation_face::host_relay` → `accounts::relay::host_relay`，`stream/entry.rs` 调的就是前者）在**真子进程**里：
 //!   转发一整段 SSE 之后，子进程 stdout 上**一行 tee 都没有**（stdio 载体上 stdout 就是 wire）；
 //! - `stream/entry.rs` 那一处：流模式里恰好一处、排在一次性分派之后、起载体之前。
 //!
@@ -62,6 +62,28 @@ fn no_egress() -> crate::relay::EgressOf {
     std::sync::Arc::new(|_| None)
 }
 
+/// 在途连接的上限照线程额度取（每条在途连接一条线程）：读不到额度 ⇒ 顶 `INFLIGHT_CONNECTIONS`；读得到 ⇒
+/// 中转那一份加上后端运行时那一份（`backend_caps`）不超过额度，额度越大给得越多、顶到上界为止，额度再小也留 `INFLIGHT_FLOOR` 条。
+#[test]
+fn the_inflight_cap_follows_the_thread_quota() {
+    use crate::host::managed::run::backend_caps;
+    use crate::relay::test_support::{inflight_cap, INFLIGHT_CONNECTIONS, INFLIGHT_FLOOR};
+    assert_eq!(inflight_cap(None), INFLIGHT_CONNECTIONS);
+    assert_eq!(inflight_cap(Some(u64::MAX)), INFLIGHT_CONNECTIONS);
+    assert_eq!(inflight_cap(Some(1)), INFLIGHT_FLOOR);
+    for q in [250_u64, 1_000, 4_000] {
+        let caps = backend_caps(64, Some(q));
+        let relay = inflight_cap(Some(q));
+        assert!(
+            relay + caps.workers + caps.blocking < q as usize,
+            "额度 {q}：中转 {relay} ＋ 工作线程 {} ＋ 阻塞池 {} 超了额度",
+            caps.workers,
+            caps.blocking
+        );
+    }
+    assert!(inflight_cap(Some(250)) < inflight_cap(Some(4_000)));
+}
+
 /// 一份只有一条 keyless 账号的凭据文件（走默认上游 —— 与 `server_tests::spawn_relay_child` 同一形）。
 fn creds_fixture(tag: &str) -> std::path::PathBuf {
     let p = test_home::scratch(tag).join("apikey-credentials.json");
@@ -92,13 +114,13 @@ fn env_of(
 }
 
 /// 交给 `host` 的上游选择：空账号库 ＋ 写句柄（数据目录那一根同 [`env_of`] 交的 `CCM_DATA_DIR`，即凭据夹具所在的目录）。
-fn rotating(creds: &std::path::Path) -> crate::accounts::upstream_select::Rotating {
-    crate::accounts::upstream_select::Rotating(
+fn rotating(creds: &std::path::Path) -> crate::accounts::relay::Rotating {
+    crate::accounts::relay::Rotating(
         std::sync::Arc::new(|_| Default::default()),
         own_of(creds),
-        crate::accounts::quota::adoptions_at(),
-        crate::accounts::upstream_select::rotate::HistoryPorts {
+        crate::accounts::relay::rotate::HistoryPorts {
             live: std::sync::Arc::new(std::collections::BTreeSet::new),
+            once: std::sync::Arc::new(|_: &str| false),
             ring: std::sync::Arc::new(|| {}),
         },
     )
@@ -144,6 +166,7 @@ fn a_process_that_was_not_handed_a_port_hosts_no_relay() {
             no_tap(),
             &own_of(&creds),
             no_egress(),
+            None,
         );
         assert!(
             matches!(got, Hosted::NotAsked),
@@ -167,6 +190,7 @@ fn a_handed_port_really_listens_and_forwards_the_upstream_sse_byte_for_byte() {
         no_tap(),
         &own_of(&creds),
         no_egress(),
+        None,
     );
     let Hosted::Listening(addr) = got else {
         panic!("交了端口 0 ⇒ 应在听，得 {got:?}");
@@ -178,6 +202,43 @@ fn a_handed_port_really_listens_and_forwards_the_upstream_sse_byte_for_byte() {
         .unwrap_or_else(|| panic!("中转的应答不成形：{resp:?}"));
     assert!(head.starts_with("HTTP/1.1 200"), "应答头：{head:?}");
     assert_eq!(body, SSE_BODY, "下游收到的 SSE 与上游发的逐字节不等");
+}
+
+/// 宿主交的线程额度真到了接受循环：额度 16 ⇒ 在途上界 4（[`inflight_cap`]）；四条连上不发、占着在途，第五条回 503。
+/// 宿主不照额度取（交常量上界）⇒ 第五条照常转发，本条红。
+#[test]
+fn the_thread_quota_handed_to_the_host_caps_connections_in_flight() {
+    let up = fake_upstream();
+    let creds = creds_fixture("quota");
+    let quota = 16;
+    let cap = crate::relay::test_support::inflight_cap(Some(quota));
+    assert_eq!(cap, 4, "额度 16 折成 4 条");
+    let got = host(
+        &env_of(
+            Some("0"),
+            Some(format!("http://127.0.0.1:{}", up.port())),
+            &creds,
+        ),
+        &rotating(&creds),
+        no_tap(),
+        &own_of(&creds),
+        no_egress(),
+        Some(quota),
+    );
+    let Hosted::Listening(addr) = got else {
+        panic!("交了端口 0 ⇒ 应在听，得 {got:?}");
+    };
+    // 先连上、什么都不发：接受循环按来的先后接，这几条先占满在途。
+    let held: Vec<TcpStream> = (0..cap)
+        .map(|_| TcpStream::connect(addr).expect("connect 中转"))
+        .collect();
+    let resp = through(addr);
+    assert!(
+        resp.starts_with("HTTP/1.1 503"),
+        "在途满了第 {} 条该回 503，得 {resp:?}",
+        cap + 1
+    );
+    drop(held);
 }
 
 /// 「我们的中转在不在听」读的是**宿主自己那份监听状态**（中转住这个进程里）：
@@ -197,6 +258,7 @@ fn our_relay_listening_answers_from_the_hosts_own_state_not_from_who_answers_the
         no_tap(),
         &own_of(&creds),
         no_egress(),
+        None,
     );
     let Hosted::Listening(addr) = got else {
         panic!("交了端口 0 ⇒ 应在听，得 {got:?}");
@@ -213,6 +275,7 @@ fn our_relay_listening_answers_from_the_hosts_own_state_not_from_who_answers_the
         no_tap(),
         &own_of(&creds),
         no_egress(),
+        None,
     );
     assert!(
         matches!(failed, Hosted::Failed(_)),
@@ -240,6 +303,7 @@ fn a_handed_port_that_is_taken_fails_loudly_without_taking_the_process_down() {
         no_tap(),
         &own_of(&creds),
         no_egress(),
+        None,
     );
     match got {
         Hosted::Failed(why) => {
@@ -260,6 +324,7 @@ fn an_unreadable_port_is_refused_rather_than_defaulted() {
             no_tap(),
             &own_of(&creds),
             no_egress(),
+            None,
         );
         match got {
             Hosted::Failed(why) => assert!(why.contains(junk), "理由里要带那个原串：{why}"),
@@ -287,6 +352,7 @@ fn a_bad_upstream_config_fails_before_any_port_is_bound() {
         no_tap(),
         &own_of(&creds),
         no_egress(),
+        None,
     );
     let bad_upstream = copy_core::copy_text("beRelayListen.prepare.badUpstream", &[]);
     match got {
@@ -307,7 +373,7 @@ const CHILD_MARK: &str = "CCM_RL1_HOSTED_CHILD";
 const CHILD_TEST_NAME: &str = "cross_relay::host_tests::hosted_relay_child_entry_point";
 
 /// 子进程入口（不是判据 ⇒ `#[ignore]`）：走 `stream/entry.rs` 流模式**真调的那一个**
-/// （`faces::rotation_face::host_relay`），然后停在这里当一个「活着的宿主」，等父进程收掉它。
+/// （`faces::accounts::rotation::rotation_face::host_relay`），然后停在这里当一个「活着的宿主」，等父进程收掉它。
 #[test]
 #[ignore = "子进程入口：只在被父判据用 CCM_RL1_HOSTED_CHILD 拉起时才跑"]
 fn hosted_relay_child_entry_point() {
@@ -315,7 +381,7 @@ fn hosted_relay_child_entry_point() {
         return;
     }
     // 写句柄同 `stream/entry.rs` 那一份：根取这个子进程的环境（父进程已把家与数据目录指到夹具）。
-    let said = crate::faces::rotation_face::host_relay(
+    let said = crate::faces::accounts::rotation::rotation_face::host_relay(
         crate::stream::tap::port(),
         crate::platform::fs::Own::issue(),
     );
@@ -425,7 +491,7 @@ fn the_production_wiring_hosts_the_relay_and_never_writes_tee_lines_to_stdout() 
     );
 }
 
-/// 进程入口（`stream/entry.rs`）那一处：生产段里 `faces::rotation_face::host_relay(`（上游选择的装配口 ＋ 账号库 · 配置编辑层）**恰好一处**，
+/// 进程入口（`stream/entry.rs`）那一处：生产段里 `faces::accounts::rotation::rotation_face::host_relay(`（上游选择的装配口 ＋ 账号库 · 配置编辑层）**恰好一处**，
 /// 排在一次性分派（`is_query_mode`）之后、起载体（`run_over_stdio` / `serve_listening` 那一处分派）之前 ——
 /// 前者保证一次性子命令不会多开一个中转，后者保证两条载体都有它。
 #[test]
@@ -433,8 +499,11 @@ fn main_hosts_the_relay_exactly_once_between_the_one_shot_dispatch_and_the_carri
     let raw = std::fs::read_to_string(guard_core::addr::backend_src_root().join("stream/entry.rs"))
         .expect("读 stream/entry.rs");
     let prod = guard_core::production_code(&raw);
-    let call = guard_core::find_pinned(&prod, "faces::rotation_face::host_relay(")
-        .unwrap_or_else(|e| panic!("stream/entry.rs 生产段里那一处接线：{e}"));
+    let call = guard_core::find_pinned(
+        &prod,
+        "faces::accounts::rotation::rotation_face::host_relay(",
+    )
+    .unwrap_or_else(|e| panic!("stream/entry.rs 生产段里那一处接线：{e}"));
     let dispatch = guard_core::find_pinned(
         &prod,
         "if cli::is_query_mode(&args) || bad_view.is_some() {",
@@ -534,6 +603,7 @@ fn hosted_with_tap(
         tap,
         &own_of(&creds),
         no_egress(),
+        None,
     ) {
         Hosted::Listening(a) => a,
         other => panic!("交了端口 0 ⇒ 应在听，得 {other:?}"),

@@ -9,7 +9,7 @@
 /// 表里给人看的那一句 —— **取文函数**，不是字面量。
 ///
 /// 常量表里调不了函数 ⇒ 放一个不捕获的闭包（`Text(|| copy_text("key", &[]))`），用到时才取文；
-/// 话本身住 `src/shared/copy/table.json`。包一层而不是裸放 `Text`，是为了让
+/// 话本身住文案表（`src/shared/copy/table/` 底下各份）。包一层而不是裸放 `Text`，是为了让
 /// 比较 / 打印 / 序列化都按「取出来的那句话」走：fn 指针的相等比的是地址（编译器不保证唯一），
 /// 也序列化不了。
 #[derive(Clone, Copy)]
@@ -59,7 +59,7 @@ impl serde::Serialize for Text {
 pub enum ToolSource {
     /// 仓内文件，编译期 `include_str!` 进二进制（`ccm`）。
     EmbeddedText { repo_path: &'static str },
-    /// 仓内目录，运行期读（`cc-bus` 的 `src/shared/cc-bus/`）。
+    /// 仓内目录，运行期读（`cc-bus` 的 `src/shared/bus/`）。
     RepoDir { repo_path: &'static str },
     /// 交叉编译后内嵌的二进制（remote backend）。
     EmbeddedBinary { repo_path: &'static str },

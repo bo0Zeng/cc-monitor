@@ -2,8 +2,8 @@
 import type { SessionActivity } from "./SessionActivity";
 
 /**
- * **一条会话的一生**（线上只此一处说活不活）：`{is: "live", activity?}`（判得出在干什么才带）·
- * `{is: "reconnectable"}` 程序退了、tmux 会话还在 · `{is: "ended", by?}` 进程没了（被顶替 ⇒ `by` 是顶替它的那条）·
- * `{is: "gone"}` 已结束、记录也不在了 · `{is: "unclear"}` 说不清（判不了 · 那台看不见）。
+ * **会话的生命周期状态**（线上只在此处表示是否运行中）：`{is: "live", activity?}`（能判断当前活动时才携带）·
+ * `{is: "reconnectable"}` 程序已退出、tmux 会话仍在 · `{is: "ended", by?}` 进程已不存在（被取代 ⇒ `by` 为取代它的会话）·
+ * `{is: "gone"}` 已结束、记录也已不存在 · `{is: "unclear"}` 未知（无法判断 · 目标机器不可见）。
  */
 export type Life = { "is": "live", activity?: SessionActivity, } | { "is": "reconnectable" } | { "is": "ended", by?: string, } | { "is": "gone" } | { "is": "unclear" };

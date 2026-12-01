@@ -132,18 +132,47 @@ fn probe() -> SkillReadReq {
     }
 }
 
-/// ★ 判据 3（反向）：查不到那台 ⇒ 明说是哪台、对面一次都没被调（不猜、不回落）。
+/// ★ 判据 3（反向）：查不到那台 ⇒ 说认不得这个名字（码 `unknown_machine`，不说离线）、列出可选的名字，对面一次都没被调（不猜、不回落）。
 #[tokio::test]
 async fn an_unregistered_origin_is_said_and_never_dialed() {
-    let table = crate::dial::remote_ask::test_peers::empty();
+    let table = crate::dial::remote_ask::test_peers::named(&["box1", "box2"]);
     let far = Recorder::default();
-    let e = ask_json::<SkillReadCmd>("nowhere", &probe(), &Tz::default(), &table, &far)
-        .await
-        .expect_err("机器表里没有的那台不许问出东西来");
-    assert_eq!(e.code.as_deref(), Some("unreachable"));
-    assert_eq!(e.said, unreachable_message("nowhere"));
-    assert!(e.said.contains("nowhere"), "那句话要点名是哪台：{}", e.said);
+    for wrong in ["本机", "local", "nowhere"] {
+        let e = ask_json::<SkillReadCmd>(wrong, &probe(), &Tz::default(), &table, &far)
+            .await
+            .expect_err("机器表里没有的那台不许问出东西来");
+        assert_eq!(e.code.as_deref(), Some(UNKNOWN_MACHINE), "{wrong}：{e:?}");
+        let sep = copy_text("plan.page.listSep", &[]);
+        let names = ["<local>", "box1", "box2"].join(&sep);
+        assert_eq!(
+            e.said,
+            copy_text(
+                "beRemoteAsk.unknownMachine.say",
+                &[("machine", wrong), ("names", &names)]
+            ),
+            "那一句点名写的那个、列出可选的名字（本机打头、再照表里的先后）"
+        );
+        assert_ne!(e.said, unreachable_message(wrong), "认不得的不说离线");
+    }
     assert_eq!(far.n.load(Ordering::SeqCst), 0, "表里没有也去拨了");
+}
+
+/// ★ 认得的名字：`"<local>"` 与机器列表里有的不算认不得；空表也照样列出 `"<local>"`。
+#[test]
+fn local_and_listed_names_are_known() {
+    let table = crate::dial::remote_ask::test_peers::named(&["box1"]);
+    assert!(table.unknown("box1").is_none());
+    assert!(table.unknown(cmd_wire::LOCAL).is_none());
+    let empty = crate::dial::remote_ask::test_peers::empty();
+    let e = empty.unknown("box1").expect("空表里没有 box1");
+    assert_eq!(e.code.as_deref(), Some(UNKNOWN_MACHINE));
+    assert_eq!(
+        e.said,
+        copy_text(
+            "beRemoteAsk.unknownMachine.say",
+            &[("machine", "box1"), ("names", cmd_wire::LOCAL)]
+        )
+    );
 }
 
 /// ★ 判据 3（正向）：交给对面的恰是照机器表组好的那份拨号请求 ＋ 逐格引号的命令行（看的人那一台的时区经 `--tz` 转过去），参数走 stdin 一行。
@@ -170,7 +199,7 @@ async fn a_machine_in_the_table_is_asked_with_its_composed_dial_and_a_quoted_com
         d.get("machine").is_none() && d.get("prefer").is_none(),
         "交给对面的还是线上那一形：{d}"
     );
-    // 期望值手写成字面量（不拿 `command_line` 去比它自己 —— 那样两侧同源，拿掉引号也恒绿）。
+    // 期望值手写成字面量（不拿 `relay_route_core::backend_line` 去比它自己 —— 那样两侧同源，拿掉引号也恒绿）。
     // 那台后端恒在固定落点：`"$HOME"` 在那台上展开（fish 的双引号里同样展开），其后是安全字节。
     assert_eq!(
         calls[0].1,
@@ -225,7 +254,7 @@ fn every_machine_means_the_ones_the_table_connects_to() {
     );
 }
 
-/// 机器表里那几格组不成请求 ⇒ 那一码照原样交出去（跳板成环不回落直连）；表里没有 ⇒ `unreachable`。
+/// 机器表里那几格组不成请求 ⇒ 那一码照原样交出去（跳板成环不回落直连）；名字认不得 ⇒ `unknown_machine`；`"<local>"`（不经拨号）⇒ `unreachable`。
 #[test]
 fn a_dial_the_table_cannot_compose_says_why() {
     let t = Table::of(vec![
@@ -235,6 +264,10 @@ fn a_dial_the_table_cannot_compose_says_why() {
     assert_eq!(t.dial("A").unwrap_err().code.as_deref(), Some("bad_jump"));
     assert_eq!(
         t.dial("C").unwrap_err().code.as_deref(),
+        Some(UNKNOWN_MACHINE)
+    );
+    assert_eq!(
+        t.dial(cmd_wire::LOCAL).unwrap_err().code.as_deref(),
         Some("unreachable")
     );
 }
@@ -247,7 +280,11 @@ fn a_real_posix_shell_reads_every_argument_back_verbatim() {
     let mut argv = vec!["%s\\n"];
     argv.extend(tricky.iter());
     // 落点是固定常量 ⇒ 把打头那一格换成 `printf` 再交给真 `sh`（量的是 argv 那几格的引号）。
-    let line = command_line(&argv).replacen(relay_route_core::BACKEND_LANDING_SHELL, "printf", 1);
+    let line = relay_route_core::backend_line(&argv).replacen(
+        relay_route_core::BACKEND_LANDING_SHELL,
+        "printf",
+        1,
+    );
     assert!(line.starts_with("printf "), "命令行不以落点打头：{line}");
     let out = std::process::Command::new("sh")
         .arg("-c")
@@ -299,7 +336,7 @@ fn captured(stdout: &str, stderr: &str, exit_status: u32) -> crate::dial::Captur
     crate::dial::Captured {
         stdout: stdout.into(),
         stderr: stderr.into(),
-        ended: cmd_wire::dial::CaptureEnd::Exited { code: exit_status },
+        ended: cmd_wire::machines::dial::CaptureEnd::Exited { code: exit_status },
     }
 }
 
@@ -347,13 +384,64 @@ async fn a_capture_that_never_opened_says_unreachable_with_the_dial_words() {
             reason: None,
             key_type: None,
             expected_fingerprint: None,
+            maybe_sent: false,
         })
     })
     .await
     .unwrap_err();
     assert_eq!(
-        e.said,
-        copy_text("beRemoteAsk.run.unreachable", &[("why", "拨号那一句")])
+        (e.code.as_deref(), e.said.as_str()),
+        (
+            Some("unreachable"),
+            copy_text("beRemoteAsk.run.unreachable", &[("why", "拨号那一句")]).as_str()
+        ),
+        "通道没开起来 ⇒ 码 `unreachable`（能证明没发出）"
+    );
+}
+
+/// 那台的链路写出去之后断了（生产那一个对面收全那一趟：[`CaptureEnd::Dropped`]）。
+struct Cut;
+
+impl Remote for Cut {
+    fn run<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        unreachable!("问那台走 run_coded")
+    }
+
+    fn run_coded<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, Said>> + Send + 'a>> {
+        Box::pin(pull_over_coded(async {
+            Ok(crate::dial::Captured {
+                stdout: String::new(),
+                stderr: "half".into(),
+                ended: CaptureEnd::Dropped,
+            })
+        }))
+    }
+}
+
+/// ★ 问一台、写出去之后断了 ⇒ 码 `unsure`（不是 `offline` · `unreachable`），那一句「与 <那台> 的链路中途中断 · 结果未知」点那台的名字。
+#[tokio::test]
+async fn a_link_cut_after_the_ask_went_out_is_unsure_and_names_the_machine() {
+    let table = crate::dial::remote_ask::test_peers::named(&["box1"]);
+    let e = ask_json::<SkillReadCmd>("box1", &probe(), &Tz::default(), &table, &Cut)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.code.as_deref(), e.said.as_str(), e.raw.as_deref()),
+        (
+            Some(UNSURE),
+            copy_text("beRemoteAsk.run.linkCut", &[("machine", "box1")]).as_str(),
+            Some("half")
+        )
     );
 }
 
@@ -387,7 +475,7 @@ fn a_capture_dial_carries_the_stdin_line_verbatim_and_only_when_given() {
     );
     assert_eq!(
         cap.abort_marker.as_deref(),
-        Some(cmd_wire::dial::OLD_BACKEND_MARKER)
+        Some(cmd_wire::machines::dial::OLD_BACKEND_MARKER)
     );
     let without =
         crate::dial::remote_ask::for_capture(&dial, "'/b'".into(), None).expect("拼得出请求");
@@ -398,20 +486,409 @@ fn a_capture_dial_carries_the_stdin_line_verbatim_and_only_when_given() {
     );
 }
 
-/// ★ 远端那一跳没成时**码随原话一起交回**：那台 CLI 信封 `{code, message}` 的码原样进 [`Said`]，
-/// 不压成一个；信封读不出来（不是 JSON）⇒ 码缺席、原话照交。
+/// ★ 远端那一跳没成时**那台的信封整份交回**：那台 CLI 面的失败信封（`cmd_wire::failed::Failed`）里的那一句 · 码 ·
+/// 写好的详情 · data 原样进 [`Said`]（详情进 `written`，投出去照抄）；信封读不出来（不是 JSON）⇒ 码缺席、那一句只说后端报错。
 #[tokio::test]
-async fn a_failed_remote_command_keeps_its_envelope_code() {
-    let run = |stderr: &'static str| pull_over_coded(async move { Ok(captured("", stderr, 2)) });
-    let e = run("{\"code\":\"stale\",\"message\":\"盘上那份变了\"}")
+async fn a_failed_remote_command_hands_back_its_whole_envelope() {
+    let run = |stderr: String| pull_over_coded(async move { Ok(captured("", &stderr, 2)) });
+    let envelope = cmd_wire::failed::Failed {
+        code: "stale".to_string(),
+        said: "envelope-said".to_string(),
+        detail: "envelope-detail-written-there".to_string(),
+        data: Some(json!({"k": 1})),
+    };
+    let e = run(serde_json::to_string(&envelope).unwrap())
         .await
         .unwrap_err();
     assert_eq!(e.code.as_deref(), Some("stale"));
-    assert!(e.said.contains("盘上那份变了"), "{e:?}");
-    // 不是信封的原样 stderr：句子只说「后端报错」，那台的原话记日志、不上句子。
+    assert_eq!(e.said, "envelope-said", "{e:?}");
+    assert_eq!(
+        e.written.as_deref(),
+        Some("envelope-detail-written-there"),
+        "那台写好的详情丢了：{e:?}"
+    );
+    assert_eq!(e.data, Some(json!({"k": 1})));
+    // 那台没写详情（空串）⇒ 不带 `written`（投出去按这台写一份）。
+    let bare = cmd_wire::failed::Failed {
+        detail: String::new(),
+        data: None,
+        ..envelope
+    };
+    let e = run(serde_json::to_string(&bare).unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.said.as_str(), e.written.as_deref()),
+        ("envelope-said", None)
+    );
+    let run = |stderr: &'static str| pull_over_coded(async move { Ok(captured("", stderr, 2)) });
+    // 不是信封的原样 stderr：句子只说「后端报错」，那台的原话只进原话、不上句子。
     let e = run("bash: boom").await.unwrap_err();
     assert_eq!(e.code, None);
     assert_eq!(e.said, copy_text("beRemoteAsk.run.failed", &[]), "{e:?}");
+    assert_eq!(e.raw.as_deref(), Some("bash: boom"), "{e:?}");
+}
+
+/// ★ 回包解不出（那台后端版本不同）⇒ 那一句只说版本不同，解码器那一句只进原话、不进那一句。
+#[test]
+fn a_reply_that_does_not_parse_keeps_the_decoder_words_in_the_raw() {
+    let e = reply_of::<SkillReadReq>("devbox", "skill-read", json!({"name": 3}))
+        .expect_err("半截回包也解出来了");
+    assert_eq!(e.code.as_deref(), Some("backend_differs"));
+    assert_eq!(e.said, copy_core::backend_differs("devbox"), "{e:?}");
+    let raw = e.raw.expect("解码器那一句没进原话");
+    assert!(raw.starts_with("skill-read: "), "{raw}");
+    assert!(!e.said.contains(&raw), "原话进了那一句");
+}
+
+/// 那台常驻答的是一份带码 · 原话 · 写好的详情 · data 的失败（判据给定的那一份）。
+struct Refusing(Said);
+
+impl Remote for Refusing {
+    fn run<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        unreachable!("问常驻走 run_coded")
+    }
+
+    fn run_coded<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, Said>> + Send + 'a>> {
+        let s = self.0.clone();
+        Box::pin(async move { Err(s) })
+    }
+}
+
+/// ★ 跨台那一跳（`hop`）整份交回：那台答了这条命令自己的码 ⇒ 那一句 · 原话 · 写好的详情 · data 照交；
+/// 别的码 ⇒ 码换成 `offline`，那一句 · 原话 · 写好的详情照带，data 不带（形状归原来那个码）。
+#[tokio::test]
+async fn a_hop_hands_back_the_whole_failure_and_only_swaps_the_code() {
+    use crate::dial::remote_ask::test_peers::{named, until};
+    let lower = |code: &str| {
+        Said::new(code, "lower-said".to_string())
+            .and_raw(Some("lower-raw"))
+            .with_written("lower-written".to_string())
+            .with_data(json!({"k": 1}))
+    };
+    let table = named(&["box1"]);
+    let ask = |code: &'static str| {
+        let far = Refusing(lower(code));
+        let table = &table;
+        async move {
+            hop::<SkillReadCmd>(
+                &cmd_wire::Machine::named("box1"),
+                &probe(),
+                &["stale"],
+                &Tz::default(),
+                until(5_000),
+                table,
+                &far,
+            )
+            .await
+            .expect_err("那台拒了却成了")
+        }
+    };
+    let e = ask("stale").await;
+    assert_eq!(e, lower("stale"), "这条命令自己的码 ⇒ 整份照交");
+    // 能证明那条命令没到那台跑 ⇒ `offline`；不能证明的（那台答了码表外的码 · 写出去之后断 · 回包解不出）⇒ `unsure`。
+    for (code, want) in [
+        ("unreachable", "offline"),
+        ("resident_absent", "offline"),
+        ("unknown_command", "offline"),
+        (UNKNOWN_MACHINE, "offline"),
+        ("io_failed", UNSURE),
+        (UNSURE, UNSURE),
+        ("backend_differs", UNSURE),
+        ("feature_off", UNSURE),
+    ] {
+        let e = ask(code).await;
+        assert_eq!(e.code.as_deref(), Some(want), "{code}");
+        assert_eq!(e.raw.as_deref(), Some("lower-raw"), "{code}：原话丢了");
+        assert_eq!(
+            e.written.as_deref(),
+            Some("lower-written"),
+            "{code}：写好的详情丢了"
+        );
+        assert_eq!(e.data, None, "{code}：换了码还带着原来那个码的 data");
+    }
+    // 机器表里没有那一台：一问都不发 ⇒ `offline`。
+    let far = Refusing(lower("stale"));
+    let e = hop::<SkillReadCmd>(
+        &cmd_wire::Machine::named("nowhere"),
+        &probe(),
+        &["stale"],
+        &Tz::default(),
+        until(5_000),
+        &table,
+        &far,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code.as_deref(), Some("offline"));
+    assert_eq!(
+        Some(e.said),
+        table.unknown("nowhere").map(|s| s.said),
+        "换了码，那一句照旧说认不得这个名字"
+    );
+}
+
+/// ★ 跨台那一跳写出去之后链路断了 ⇒ `unsure`（不是 `offline`），那一句点那台的名字、说结果未知。
+#[tokio::test]
+async fn a_hop_cut_after_the_ask_went_out_is_unsure() {
+    let table = crate::dial::remote_ask::test_peers::named(&["box1"]);
+    let e = hop::<SkillReadCmd>(
+        &cmd_wire::Machine::named("box1"),
+        &probe(),
+        &["stale"],
+        &Tz::default(),
+        crate::dial::remote_ask::test_peers::until(5_000),
+        &table,
+        &Cut,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        (e.code.as_deref(), e.said.as_str()),
+        (
+            Some(UNSURE),
+            copy_text("beRemoteAsk.run.linkCut", &[("machine", "box1")]).as_str()
+        )
+    );
+}
+
+/// 拨号核心说 exec 交出去之后没开成、那台可能已在跑（`DialFail.maybe_sent`：没答复就断 · stdin 写到一半断）。
+struct HalfSent;
+
+impl Remote for HalfSent {
+    fn run<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        unreachable!("问常驻走 run_coded")
+    }
+
+    fn run_coded<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, Said>> + Send + 'a>> {
+        Box::pin(pull_over_coded(async {
+            Err(ssh_dial::DialFail {
+                said: "stdin 写到一半断了".into(),
+                detail: Some("拨号核心写好的详情".into()),
+                fingerprint: None,
+                reason: None,
+                key_type: None,
+                expected_fingerprint: None,
+                maybe_sent: true,
+            })
+        }))
+    }
+}
+
+/// ★ 结局三态：拨号核心说可能已发出（读了一半 stdin 就断）⇒ 跨台那一跳是 `unsure`、不是 `offline`；那一句点那台的名字，
+/// 拨号核心那一句进原话、它写好的详情照带。
+#[tokio::test]
+async fn a_hop_whose_dial_may_have_sent_is_unsure_not_offline() {
+    let table = crate::dial::remote_ask::test_peers::named(&["box1"]);
+    let e = hop::<SkillReadCmd>(
+        &cmd_wire::Machine::named("box1"),
+        &probe(),
+        &["stale"],
+        &Tz::default(),
+        crate::dial::remote_ask::test_peers::until(5_000),
+        &table,
+        &HalfSent,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        (
+            e.code.as_deref(),
+            e.said.as_str(),
+            e.raw.as_deref(),
+            e.written.as_deref()
+        ),
+        (
+            Some(UNSURE),
+            copy_text("beRemoteAsk.run.linkCut", &[("machine", "box1")]).as_str(),
+            Some("stdin 写到一半断了"),
+            Some("拨号核心写好的详情")
+        )
+    );
+}
+
+/// 那台一直不回话（写出去了、回话没来）。
+struct Silent;
+
+impl Remote for Silent {
+    fn run<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        unreachable!("问常驻走 run_coded")
+    }
+
+    fn run_coded<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, Said>> + Send + 'a>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+/// ★ 跨台那一跳等回话超时 ⇒ `unsure`，那一句是「<那台> 回复超时 · <时长>」后面接「结果未知」。
+#[tokio::test]
+async fn a_hop_that_times_out_waiting_is_unsure() {
+    let table = crate::dial::remote_ask::test_peers::named(&["box1"]);
+    let e = hop::<SkillReadCmd>(
+        &cmd_wire::Machine::named("box1"),
+        &probe(),
+        &["stale"],
+        &Tz::default(),
+        crate::dial::remote_ask::test_peers::until(50),
+        &table,
+        &Silent,
+    )
+    .await
+    .unwrap_err();
+    let waited =
+        crate::wire::listen::call_timed_out("box1", crate::platform::child::Deadline::millis(50));
+    assert_eq!(
+        (e.code.as_deref(), e.said.as_str()),
+        (
+            Some(UNSURE),
+            copy_text("beRemoteAsk.run.overrun", &[("why", &waited)]).as_str()
+        )
+    );
+}
+
+/// 扇出写命令问一台（`ask_apiece`）没问成的那一格，照 `three_state` 换成结局三态：只问 box1 一台，`far` 照它答。
+async fn apiece_cell(far: &dyn Remote, wait_ms: u64) -> Said {
+    let table = crate::dial::remote_ask::test_peers::named(&["box1"]);
+    let asks = vec![(
+        cmd_wire::Machine::named("box1"),
+        SkillReadReq {
+            name: "x".to_string(),
+            project: None,
+        },
+    )];
+    let mut got = ask_apiece::<SkillReadCmd, _, _, _>(
+        asks,
+        |_: SkillReadReq| async { Err(Said::from("here")) },
+        &Tz::default(),
+        crate::dial::remote_ask::test_peers::until(wait_ms),
+        &table,
+        far,
+    )
+    .await
+    .expect("问得出去");
+    let (_, cell) = got.pop().expect("一台一格");
+    three_state(cell.expect_err("那台没答却成了"), &["stale"])
+}
+
+/// ★ 结局三态：扇出写命令问一台、等回话超时 ⇒ 换成三态是 `unsure`（不是 `offline` · `timed_out`），那一句套「结果未知」。
+#[tokio::test]
+async fn a_fanned_out_ask_that_times_out_is_unsure() {
+    let e = apiece_cell(&Silent, 50).await;
+    let waited =
+        crate::wire::listen::call_timed_out("box1", crate::platform::child::Deadline::millis(50));
+    assert_eq!(
+        (e.code.as_deref(), e.said.as_str()),
+        (
+            Some(UNSURE),
+            copy_text("beRemoteAsk.run.overrun", &[("why", &waited)]).as_str()
+        )
+    );
+}
+
+/// 那台答了，回包却不是一行 JSON。
+struct Garbled;
+
+impl Remote for Garbled {
+    fn run<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        unreachable!("问常驻走 run_coded")
+    }
+
+    fn run_coded<'a>(
+        &'a self,
+        _dial: &'a Value,
+        _command: String,
+        _stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, Said>> + Send + 'a>> {
+        Box::pin(async { Ok("not json\n".to_string()) })
+    }
+}
+
+/// ★ 结局三态：扇出写命令问一台、回包解不出 ⇒ 换成三态是 `unsure`（那台已经跑过、结果读不懂），那一句照原来那句。
+#[tokio::test]
+async fn a_fanned_out_ask_whose_reply_does_not_parse_is_unsure() {
+    let e = apiece_cell(&Garbled, 5_000).await;
+    assert_eq!(
+        (e.code.as_deref(), e.said.as_str()),
+        (Some(UNSURE), copy_core::reply_unreadable("box1").as_str())
+    );
+}
+
+/// 问别台缺期限 · capture 那一份读不回来（契约错）都交整份：那一句只有「请求格式不对」，诊断进原话。
+#[tokio::test]
+async fn contract_refusals_keep_their_diagnostic_as_raw() {
+    use crate::dial::remote_ask::test_peers::Peers;
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let peers = Peers::new(&[]);
+    let table = Peers::table(&["box1"]);
+    let asks = vec![(
+        cmd_wire::Machine::named("box1"),
+        SkillReadReq {
+            name: "x".to_string(),
+            project: None,
+        },
+    )];
+    let e = ask_apiece::<SkillReadCmd, _, _, _>(
+        asks,
+        |_: SkillReadReq| async { Err(Said::from("here")) },
+        &Tz::default(),
+        None,
+        &table,
+        &peers,
+    )
+    .await
+    .map(|_| ())
+    .unwrap_err();
+    assert_eq!(e.said, say);
+    assert!(
+        e.raw.as_deref().unwrap_or_default().contains("within_ms"),
+        "诊断没进原话：{e:?}"
+    );
+    let e = crate::dial::remote_ask::for_capture(&json!({"use": 7}), "'/b'".into(), None)
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(e.said, say);
+    assert!(
+        e.raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("dial request unreadable"),
+        "capture 那一份丢了原话：{e:?}"
+    );
 }
 
 /// ★ 每台各一份入参：本机那一份交给本机那一问，别的台各自 stdin 里是给它的那一份（照先后、一台一格）。

@@ -115,11 +115,24 @@ const KEPT: &[&str] = &["CCM_E2E_WORK", "CCM_SHOTS_NOW_MS", "CCM_SANDBOX"];
 const CHILD: &str = "CCM_E2E_TEST_HOME_CHILD";
 /// 子进程那一半的另一形：只看裸 tmux 落在哪（[`bare_tmux_in_a_test_process_lands_in_its_sandbox`] 拉起时带它）。
 const TMUX_CHILD: &str = "CCM_E2E_TEST_HOME_TMUX";
+/// 子进程那一半的又一形：印一行就 exec 成 `/bin/sh`（进程映像换掉，退出时删沙箱根那一步不跑；
+/// [`a_rerun_child_that_execs_away_leaves_no_sandbox_in_tmp`] 拉起时带它）。
+#[cfg(unix)]
+const EXEC_AWAY: &str = "CCM_E2E_TEST_HOME_EXEC_AWAY";
 
-/// 子进程那一半：只在下面那条判据带着一身外面会话的变量把本测试二进制再拉起来时跑。
+/// 子进程那一半：只在下面那几条判据把本测试二进制再拉起来时跑。
 #[test]
-#[ignore = "子进程入口：只在 a_test_process_never_sees_the_outer_session 拉起时跑"]
+#[ignore = "子进程入口：只在 a_test_process_never_sees_the_outer_session 那几条拉起时跑"]
 fn child_sees_no_outer_session() {
+    #[cfg(unix)]
+    if std::env::var_os(EXEC_AWAY).is_some() {
+        use std::os::unix::process::CommandExt as _;
+        println!("exec-away {}", std::process::id());
+        let e = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .exec();
+        panic!("exec /bin/sh 没成：{e}");
+    }
     if std::env::var_os(TMUX_CHILD).is_some() {
         let tx = test_home::sandbox_root().join("tx");
         assert_eq!(
@@ -411,4 +424,39 @@ fn a_fake_program_written_while_others_fork_execs_without_etxtbsy() {
             ),
         }
     }
+}
+
+/// ★ 经 `test_home::rerun` 清环境重起的子测试进程，最后 exec 成别的程序（起会话那几条判据的形状），系统临时目录里也不留它的
+/// 沙箱根 `ccm-<pid>`（清了环境的进程，系统临时目录就是 `/tmp`）。正控：子进程那一行印出来了 —— 真跑了、真走到了 exec。
+#[cfg(unix)]
+#[test]
+fn a_rerun_child_that_execs_away_leaves_no_sandbox_in_tmp() {
+    let child = test_home::rerun("test_home_tests::child_sees_no_outer_session")
+        .env(EXEC_AWAY, "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("起子测试进程");
+    let pid = child.id();
+    let out = child.wait_with_output().expect("收子测试进程");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let left = Path::new("/tmp").join(format!("ccm-{pid}"));
+    let leaked = left.exists();
+    if leaked {
+        std::fs::remove_dir_all(&left).expect("收拾漏下的沙箱根");
+    }
+    assert!(
+        out.status.success() && text.contains(&format!("exec-away {pid}")),
+        "子测试进程没走到 exec：{}\n{text}",
+        out.status
+    );
+    assert!(
+        !leaked,
+        "{} 留在了系统临时目录 —— rerun 没把沙箱交给子进程，它 exec 走后没人删",
+        left.display()
+    );
 }

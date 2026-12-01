@@ -6,6 +6,25 @@
 # 留在 Windows job 里的几步由 `coverage` · `audit` 两格从 `ci.yml` 按步骤名现取原样跑。
 # Windows 那一维由 `winchk` · `winchk-backend` · `winlink` 交叉编译盖；真 Windows 上的行为判不了（见 `GATE_BLIND`）。
 # 格分进几条「道」（`gate_lane`）：道内一格接一格，道与道同时跑；跑完按本文件里的顺序逐格判、逐格打印。
+# ── 派到编译机：`gate.sh --segs` 印开发调度的分段清单（`devsched --segs <(bash tests/scripts/gate.sh --segs)`）─────
+# 编译机（开发机以外的那几台）上不跑的格只住下面这一份：weak-net 要 docker · android-device 要 KVM · mobile 要 gradle 与安卓 SDK ·
+#   androidbuild 要安卓目标 · muslbuild 要 zig · winchk · winchk-backend · winlink 要 Windows 目标。
+#   far 那一段带 `GATE_SKIP=<这几格>`（跳过的照 skip 记、裁决 PARTIAL），near 那一段 `GATE_ONLY=<这几格>`（外面给了 GATE_ONLY 就取交集），
+#   申请照能力挑台（安卓 · JDK · KVM · Windows 目标 · zigbuild（musl 静态包）· winlink（Windows 真链接）· docker（weak-net）都报着的可信台），不派开发机本机（本机跑门禁会把进程数与 inotify 实例耗尽）。
+#   两段各带申请（核 · 内存 · 能力，调度照它装箱挑台）；near 跑 gradle，命令前带 `GRADLE_OPTS` 限 worker 数。
+GATE_REMOTE_SKIP="weak-net android-device mobile androidbuild muslbuild winchk winchk-backend winlink"
+if [ "${1:-}" = --segs ]; then
+  only=${GATE_ONLY:-}; read -ra want <<< "${only//,/ }"
+  read -ra cells <<< "$GATE_REMOTE_SKIP"
+  near=()
+  for c in "${cells[@]}"; do
+    if [ ${#want[@]} -eq 0 ] || [[ " ${want[*]} " == *" $c "* ]]; then near+=("$c"); fi
+  done
+  far_only=$(IFS=,; echo "${want[*]}"); skip=$(IFS=,; echo "${cells[*]}")
+  echo "far cpus=16 mem=16 need=cargo,nodejs,tmuxnew,gui,bwrap,python311 -- env ${far_only:+GATE_ONLY=$far_only }GATE_SKIP=$skip bash tests/scripts/gate.sh"
+  [ ${#near[@]} -eq 0 ] || echo "near own cpus=8 mem=8 need=android,jdk,kvm,wingnu,gui,zigbuild,winlink,nodejs,python311,docker -- env GATE_ONLY=$(IFS=,; echo "${near[*]}") GRADLE_OPTS=-Dorg.gradle.workers.max=8 bash tests/scripts/gate.sh"
+  exit 0
+fi
 # ── 起跑之前：整趟换进一层挂载命名空间，`/tmp/tmux-<uid>` 换成这一趟自己的目录 ─────────────
 # 后端与不少测试裸调 `tmux`（不带 `-L` / `-S`），会落到缺省 server —— 开发机上那是用户正在用的那台。
 # 用挂载而不靠环境变量：这一趟每个进程（含各格的无网沙箱、`env-sandbox` 的内层门禁）看到的都是同一个私有目录。
@@ -74,6 +93,8 @@ set -uo pipefail
 
 # 仓根 = 本脚本的上两级（`tests/scripts/gate.sh` ⇒ `../..`）。
 cd "$(dirname "$0")/../.." || exit 2
+# 树况（tests/scripts/tree-facts.sh）：作业外起的这一趟（CI · 经 heavy.sh）在本机问 git 写好；派到编译机的那一段（作业里，那里没有 .git）只读
+bash tests/scripts/tree-facts.sh >/dev/null || exit 2
 fails=()
 printf '  ·    %-14s %s\n' "环境" "摘掉了 ${#gate_scrubbed[@]} 个从开发机会话继承来的变量：${gate_scrubbed[*]:-（一个都没有）}"
 
@@ -139,7 +160,22 @@ gate_nonet_e2e() {
 # `GATE_ONLY`：空格分隔的格名（e2e 用套件短名，或组名 `e2e`），只跑那几格。
 #   ① 名字不是盘上的格 ⇒ 红；② 跳过的格逐个印出；③ 跳过了一格裁决就是 `GATE: PARTIAL` —— `GATE: OK` 只表示每格都跑过；
 #   ④ 自检探针不受它影响（`gate_selftest*` 里 `local GATE_PROBE=1`，动态作用域）。探针跑在 `$( )` 里，进不了那两张表。
-GATE_ONLY="${GATE_ONLY:-}"
+GATE_ONLY="${GATE_ONLY:-}"; GATE_ONLY="${GATE_ONLY//,/ }"
+# `GATE_SKIP`：空格或逗号分隔的格名，这一趟不跑（照 skip 记，裁决因此 PARTIAL）；派到编译机的那一段带它（见上面 `--segs`）
+GATE_SKIP="${GATE_SKIP:-}"; GATE_SKIP="${GATE_SKIP//,/ }"
+# 要 node_modules 的那几格（tsc · npm · coverage）这一趟有一格要跑 ⇒ 先补（新树 · 送去编译机的树都不带它）；补法只一份，快检同用。
+gate_needs_node_modules() {
+  local c
+  for c in tsc npm coverage; do
+    if [ -n "$GATE_ONLY" ]; then case " $GATE_ONLY " in *" $c "*) ;; *) continue ;; esac; fi
+    case " $GATE_SKIP " in *" $c "*) continue ;; esac
+    return 0
+  done
+  return 1
+}
+if gate_needs_node_modules && ! bash tests/scripts/node-modules-ready.sh "$PWD"; then
+  echo "  ·    node_modules 补不上（npm ci 没成，原文见上）⇒ tsc · npm · coverage 照跑，会红在找不到工具上"
+fi
 GATE_DECLARED=()   # 盘上声明过的格（短名，现算）
 GATE_GROUPS=()     # 盘上声明过的组名（`GATE_ONLY` 里写组名 = 点名组里每一格；今天只有 `e2e`）
 GATE_RAN=()        # 这一趟**命令真的执行过并被判过**的格（规范名，现算）
@@ -147,6 +183,9 @@ GATE_SKIPPED=()    # 这一趟被 GATE_ONLY 挡掉的格（短名，现算）
 declare -A GATE_MS=()   # 这一趟每格的墙钟（毫秒，规范名 → 数），进墙钟那一行
 GATE_WIN=()        # 这一趟每格的起止（`<起 ms> <止 ms> <规范名>`）：`tmux-default` 拿它说外来连接出在哪一格
 GATE_PREP_MS=0          # e2e 前置那一趟 cargo build 的墙钟（不是格，单记）
+# 这一趟现发现的「跑了却没判到」（`键|说明`，判的那半往里加）：e2e 套件收尾记的 SKIP=k · JUnit 报告里记成跳过的条数。
+#   绿行上的条数已经不含它们；裁决那一段跟射程一起印出来（`gate_print_blind`），不让「跳过」悄悄算成「过了」。
+GATE_BLIND_RUN=()
 # e2e 那几套跑的后端二进制：前置那一趟编完当场留的那一份（`gate_exec_prep`；`ccm-shim.sh` 照它）。住仓里 `.build/`：无网沙箱换了 `/tmp`。
 export CCM_E2E_BACKEND_BIN="$PWD/.build/e2e-backend/cc-monitor-backend"
 GATE_T0=""              # 整趟起点，下面定义完 `gate_now_ms` 就取
@@ -165,6 +204,20 @@ gate_took() { gate_fmt_ms "${GATE_MS[$1]:-0}"; }
 # 每格分「跑」与「判」两半：跑的那半把输出、退出码、起止写进这一格自己的文件（并发输出不交错），
 #   判的那半在本进程里读回来做判定、记进 `GATE_RAN`。不排进道时（自检探针 · `GATE_SERIAL=1` · 没有无网沙箱，CI 即如此）跑完立刻判。
 # 并发靠的独立资源：每格一个网络命名空间 · e2e 每套一个 `/tmp`（`gate_nonet_e2e`）· 两棵 Rust 各一把 target 锁（同一棵的格同一条道）。
+# 机器忙（一分钟负载 > 核数 × 0.6）时并行门禁会把按墙钟判的测试挤到超时 ⇒ 这一趟串跑；调用方设了 `GATE_SERIAL` 就照它。
+#   判定住这个文件里：原先写在 gate-affected.sh 交给 heavy.sh 的 `bash -c '…'` 里，systemd scope 先把 `$load` 展开成空串，从没生效过。
+#   `GATE_LOADAVG` · `GATE_CORES` 只给判据换负载文件与核数。
+gate_serial_by_load() {
+  [ -n "${GATE_SERIAL:-}" ] && return 0
+  local load cores
+  load="$(cut -d' ' -f1 "${GATE_LOADAVG:-/proc/loadavg}" 2>/dev/null)" || return 0
+  cores="${GATE_CORES:-$(nproc 2>/dev/null || echo 1)}"
+  if [ -n "$load" ] && awk -v l="$load" -v c="$cores" 'BEGIN{exit !(l > c*0.6)}'; then
+    echo "gate: 负载 $load（${cores} 核）⇒ 这一趟串跑"
+    GATE_SERIAL=1
+  fi
+}
+gate_serial_by_load
 GATE_PAR=0
 if [ "${GATE_SERIAL:-0}" != 1 ] && [ -z "$GATE_NONET_WHY" ] && [ "${#GATE_NONET[@]}" -gt 0 ] && [ -n "${GATE_TMUX_HOME:-}" ]; then
   GATE_PAR=1
@@ -197,10 +250,10 @@ gate_vitest_share() { ( export GATE_VITEST_WORKERS="$GATE_VITEST_EACH"; "$@" ); 
 #    · 不按墙钟判（只看编得过 / 诊断零条 / 盘上文本 / 两份对得上 ⇒ 让路）—— 编译类 `deadcode` · `deadcode-backend` · `clippy`
 #      · `clippy-backend` · `appbuild` · `shotsshell` · `winchk` · `winchk-backend` · `winlink` · `muslbuild` · `androidbuild` · `tsc` · e2e 前置那趟 `cargo build`（`e2e-prep`）；
 #      读文本类 `worktree-clean` · `shellcheck` · `e2e-smoke` · `release-gate` · `platform`
-#      · `fmt` · `fmt-backend` · `audit` · `generated` · `tmux-default`。
+#      · `fmt` · `fmt-backend` · `audit` · `dep-advisories` · `generated` · `tmux-default`。
 #    两张表与盘上的格两向相等（同一个判据文件钉）：新加一格就得在这里归一边。
 GATE_WALL_CELLS=" npm coverage cargo creds-harden backend devsched rotation-500 comm-boundary test-tiers ccbus-twophase e2e env-sandbox weak-net mobile android-device "
-GATE_YIELD_CELLS=" deadcode deadcode-backend clippy clippy-backend clippy-devsched appbuild shotsshell winchk winchk-backend winlink muslbuild androidbuild tsc e2e-prep worktree-clean shellcheck e2e-smoke release-gate platform fmt fmt-backend fmt-devsched audit generated tmux-default "
+GATE_YIELD_CELLS=" deadcode deadcode-backend clippy clippy-backend clippy-devsched appbuild shotsshell winchk winchk-backend winlink muslbuild androidbuild tsc e2e-prep worktree-clean shellcheck e2e-smoke release-gate platform fmt fmt-backend fmt-devsched audit dep-advisories generated tmux-default "
 gate_yields() { case "$GATE_YIELD_CELLS" in *" $1 "*) return 0 ;; esac; return 1; }
 # 只降调它所在的那个子 shell（`$BASHPID`）及其往后起的子进程；调用方负责把它放进子 shell 里。
 gate_yield() { renice -n 10 -p "$BASHPID" >/dev/null 2>&1 || true; "$@"; }
@@ -330,16 +383,23 @@ gate_wants() {
   if [ "${GATE_PROBE:-0}" = 1 ]; then return 0; fi
   GATE_DECLARED+=("$1")
   if [ -n "${2:-}" ]; then GATE_GROUPS+=("$2"); fi
-  if [ -z "$GATE_ONLY" ]; then return 0; fi
-  case " $GATE_ONLY " in
-    *" $1 "*) return 0 ;;
-  esac
-  if [ -n "${2:-}" ]; then
-    case " $GATE_ONLY " in *" $2 "*) return 0 ;; esac
+  if [ -n "$GATE_ONLY" ]; then
+    local hit=0
+    case " $GATE_ONLY " in *" $1 "*) hit=1 ;; esac
+    if [ -n "${2:-}" ]; then case " $GATE_ONLY " in *" $2 "*) hit=1 ;; esac; fi
+    if [ "$hit" = 0 ]; then
+      GATE_SKIPPED+=("$1")
+      printf '  skip %-14s %s\n' "$1" "GATE_ONLY 没点它 ⇒ 这一格这一趟**没判**（裁决行因此不许是 GATE: OK）"
+      return 1
+    fi
   fi
-  GATE_SKIPPED+=("$1")
-  printf '  skip %-14s %s\n' "$1" "GATE_ONLY 没点它 ⇒ 这一格这一趟**没判**（裁决行因此不许是 GATE: OK）"
-  return 1
+  case " $GATE_SKIP " in
+    *" $1 "*)
+      GATE_SKIPPED+=("$1")
+      printf '  skip %-14s %s\n' "$1" "GATE_SKIP 点了它 ⇒ 这一格这一趟**没判**（另一段补：GATE_ONLY=$1）"
+      return 1 ;;
+  esac
+  return 0
 }
 
 # `GATE_ONLY` 里每一个名字都得是盘上真有的格 —— 拼错是**红**，不是「少跑一格」。
@@ -431,7 +491,15 @@ gate_judge_gate() {
     fails+=("$name（读数是 ${n:-<找不到>} —— 0 passed 不是绿）")
     gate_diag "$name" "$out"
   else
+    # 这一格自己的追加判定（有就调）：`gate_after_<格名> <输出>`，红了往 fails 里加一条，绿行就不印
+    local before="${#fails[@]}" sk
+    if declare -F "gate_after_$name" >/dev/null; then "gate_after_$name" "$out"; fi
+    [ "${#fails[@]}" -eq "$before" ] || return 0
     printf '  ok   %-14s %s passed（%s；分母：%s）\n' "$name" "$n" "$(gate_took "$name")" "$denom"
+    # 跑的那半印的 `gate-skipped: <说明>`（一行一条）：跑了却没判到的，记进这一趟的射程
+    while IFS= read -r sk; do
+      [ -n "$sk" ] && GATE_BLIND_RUN+=("$name|$sk")
+    done < <(printf '%s\n' "$out" | sed -n 's/^gate-skipped: //p')
   fi
 }
 
@@ -673,7 +741,7 @@ gate_lane 静态
 # 人群的唯一住址是下面这一行（CI 调本格）；`shell_lint_registry` 读它判每个 shell 脚本要么在人群里、要么登记豁免。
 # 本段不让任何注释行以 `#` ＋ 空格 ＋ 那个工具名开头：那是它的指令语法。
 # 反空真：展开出的份数 > 0 且本文件在里面；某组 glob 一个都不匹配由 `shell_lint_registry` 接住。本地与 CI 的二进制版本可能不同。
-GATE_SHELLCHECK_GLOBS='tests/e2e/*.sh tests/__fixtures__/*.sh tests/mobile-smoke/*.sh src/shared/cc-bus/scripts/* tests/e2e/fake-claude tests/e2e/weak-net/*.sh tests/e2e/local-backend-container/*.sh tests/evidence/*.sh tests/scripts/*.sh tests/shots/perf/*.sh tests/shots/perf/backend/*.sh tests/benches/transport/*.sh src/mobile/scripts/*.sh src/mobile/gradlew'
+GATE_SHELLCHECK_GLOBS='tests/e2e/*.sh tests/__fixtures__/*.sh tests/mobile-smoke/*.sh src/shared/bus/scripts/* tests/e2e/fake-claude tests/e2e/weak-net/*.sh tests/e2e/local-backend-container/*.sh tests/evidence/*.sh tests/scripts/*.sh tests/shots/perf/*.sh tests/shots/perf/backend/*.sh tests/benches/transport/*.sh src/mobile/scripts/*.sh src/mobile/gradlew'
 gate_shellcheck() {
   local out rc n self=0 f
   command -v shellcheck >/dev/null 2>&1 || {
@@ -692,8 +760,8 @@ gate_shellcheck() {
            "$n" "$([ "$self" -eq 1 ] && echo || echo 不)"
     return 1
   fi
-  # 一份一个进程、按核数并起（串着跑九十来份要二十秒上下）；`-f gcc` 一条一行，并发的输出不会拼进别人的那一段。
-  out="$(printf '%s\0' "${files[@]}" | LC_ALL=C.UTF-8 xargs -0 -n 1 -P "$(nproc)" shellcheck --severity=error -f gcc 2>&1)"
+  # 一份一个进程、路数照这一趟申请的核数（调度设的 `DEVSCHED_CPUS`，不在调度的作业里照整台核数；串着跑九十来份要二十秒上下）；`-f gcc` 一条一行，并发的输出不会拼进别人的那一段。
+  out="$(printf '%s\0' "${files[@]}" | LC_ALL=C.UTF-8 xargs -0 -n 1 -P "${DEVSCHED_CPUS:-$(nproc)}" shellcheck --severity=error -f gcc 2>&1)"
   rc=$?
   printf '%s\n' "$out" | head -80
   if [ "$rc" -ne 0 ]; then
@@ -759,6 +827,25 @@ run_gate clippy-devsched '不是数出来的数：`cargo clippy --workspace --al
 run_gate audit '步数：`ci.yml` 的 `npm audit (production deps, high)` 一步原样跑（`--omit=dev --audit-level=high`），只有绿/红两态。⚠ 要联网、判的是 registry 当下的漏洞库；dev 依赖与 high 以下的档本行不看' \
          gate_ci_steps audit "npm audit (production deps, high)"
 
+# ── `dep-advisories`：锁里有修复版的已知漏洞（问 OSV）──
+# 判据本体、读哪几份锁、豁免表都住 `tests/scripts/dep-advisories.mjs` 头注；本格读工作树（推候选分支时 `push-candidate.sh` 另照要推的那个提交判一遍）。
+# ⚠ 要联网：问 OSV 失败 · 回的不对 ⇒ 它退 2「判不了」，本格照红记，不静默跳过（同 `audit`）。
+gate_dep_advisories() {
+  local out rc last
+  out="$(node tests/scripts/dep-advisories.mjs 2>&1)"; rc=$?
+  last="$(printf '%s\n' "$out" | grep . | tail -1)"
+  if [ "$rc" -ne 0 ] || [ "$last" != "DEP-ADVISORIES: OK" ]; then
+    printf '%s\n' "$out" | tail -40
+    printf 'dep-advisories: 退出码 %s，末行「%s」—— 不是 OK 就按红记（判不了也是红）\n' "$rc" "$last"
+    [ "$rc" -ne 0 ] && return "$rc"
+    return 1
+  fi
+  printf '%s\n' "$out" | tail -5
+  printf 'dep-advisories: 1 passed（锁里没有有修复版而没登豁免的已知漏洞，豁免表里没有死行）\n'
+}
+run_gate dep-advisories '不是数出来的数：`tests/scripts/dep-advisories.mjs` 只有绿/红两态（末行 `DEP-ADVISORIES: OK` 才绿）。⚠ 要联网、判的是 OSV 当下的公告库；读哪几份锁住它头注的 LOCKS（漏登的锁本行看不见）；无修复版 · 不再维护 · 开发依赖只印不红' \
+         gate_dep_advisories
+
 # ── 「壳 Rust」道：`src/frontend/shell` 那一棵（一把 target 锁）──
 gate_lane 壳Rust
 
@@ -778,10 +865,21 @@ run_gate creds-harden '`creds-core` 开 `harden` 那一档的 lib 单测（写�
 
 # ── `devsched`：开发调度那一棵（`src/devsched`，自己一个 workspace）的全部测试 ──
 # 调度端 · 编译节点 · 帧 · 排除清单与端到端；测试只在私有临时目录里起节点（假连接 · 直接起节点二进制），ssh localhost 那一档要显式 --ignored 才跑。
-run_gate devsched '`src/devsched` 那个 workspace 全部成员的单测与集成测（`cargo test --workspace`）合计，线程上限那两条除外（见 GATE_BLIND `devsched-thread-line`）' \
-         gate_cargo_test_nonet src/devsched --workspace --offline --no-fail-fast -- \
-           --skip thread_cap_refuses_or_stops_a_forking_job_and_we_can_still_spawn \
-           --skip command_that_hit_the_line_reports_threads_even_if_the_account_dropped_back
+# 线程线那几条（见 GATE_BLIND `devsched-thread-line`）跳过：名单不手写，照 `tests/devsched/node/thread_cap*.rs` 里的 `#[test]` 现列
+#   （快检的 devsched-line 那一段照同一组文件现列它跑的 `--test`）；一条都列不出 ⇒ 判不了、按红记（不然会悄悄把它们放进本格跟别的测试抢线程）。
+GATE_DEVSCHED_LINE_FILES='tests/devsched/node/thread_cap*.rs'
+gate_devsched_line_tests() {
+  # shellcheck disable=SC2086  # 要的就是按 glob 展开
+  awk '/^[[:space:]]*#\[(tokio::)?test\]/{t=1; next} t && /fn [A-Za-z0-9_]+/{match($0, /fn [A-Za-z0-9_]+/); print substr($0, RSTART+3, RLENGTH-3); t=0}' $GATE_DEVSCHED_LINE_FILES 2>/dev/null | sort -u
+}
+gate_devsched() {
+  local skips=() t
+  for t in $(gate_devsched_line_tests); do skips+=(--skip "$t"); done
+  [ ${#skips[@]} -gt 0 ] || { printf 'devsched: %s 里一条线程线测试都没列出来 —— 跳过名单空了，判不了\n' "$GATE_DEVSCHED_LINE_FILES"; return 1; }
+  gate_cargo_test_nonet src/devsched --workspace --offline --no-fail-fast -- "${skips[@]}"
+}
+run_gate devsched '`src/devsched` 那个 workspace 全部成员的单测与集成测（`cargo test --workspace`）合计，线程上限那几条除外（`tests/devsched/node/thread_cap*.rs` 里的，见 GATE_BLIND `devsched-thread-line`）' \
+         gate_devsched
 
 # ── `comm-boundary` · `test-tiers`：两族判据还在不在 ─────────────────────────────────────
 # 两族各挂在一个模块上，那一行 `mod` 被摘掉时整族消失，而 `cargo` 那格只会合计小一点。
@@ -808,18 +906,66 @@ run_gate comm-boundary '判过的条数 = 通信层那一族这一趟真跑过�
 run_gate test-tiers '判过的条数 = 测试层分级那一族这一趟真跑过的条数；声明的名字集合 == 真跑过的集合' \
          gate_family test-tiers tests/common/guard-core/test_tiers_tests.rs guard-core test_tiers::
 
-# ── `deadcode` / `deadcode-backend`：死代码，零容忍 ───────────────────────────────────
-# `cargo test` 看不见它（test 构建里测试就是调用方）⇒ 单开一趟 `cargo check`：`dead_code` 诊断一条都不许有，有就逐条列。
-# 只在别的平台上才有调用方的项，用 `#[cfg(…)]` 和调用方放在同一个平台上；只有测试读的，删掉或收进 `#[cfg(test)]`。
-# 反空真：JSON 里必须有每一个点名包的 lib artifact。射程：monitor 那一格 = `-p monitor` · `-p cc-monitor-filewin` 两个包的生产段 ＋ test 档
-#   （test 档里没人调的函数 —— 测试段的孤儿、掉了 `#[test]` 的判据 —— 也红）；
-#   后端那一格 = `src/backend` 一个包的 lib ＋ bin 非 test 段（它在后端那条道里，同一把 target 锁），test 档盖不到。
-# `gate_deadcode <格名> <目录> "<lib artifact 名…>" <cargo check 的参数…>`：第三个参数是一串 lib 产物名（空格隔开），每一个都要在 JSON 里见到才算数。
+# ── `clippy` / `deadcode`（壳那棵）· `clippy-backend` / `deadcode-backend`（后端那棵）：一棵树一趟 clippy，两格读同一份输出 ──
+# clippy 那一格：`ci.yml` 里 `rust` job 的 `cargo clippy --workspace --all-targets`（参数住下面 `GATE_CLIPPY_ARGS_<树>`），
+#   不带 `-D warnings`（deny 档的 lint 与编译错照样红、警告不红）；输出用 `--message-format=json`，落在这一趟的格目录里
+#   （`$GATE_CELL_DIR/clippy-<树>.json`，退出码另存 `.rc`）。红的时候印 error 那几条的原文；绿时只印 cargo 收尾两行（警告片段里的数会被 `run_gate` 当读数）。
+# 死代码那一格：`cargo test` 看不见它（test 构建里测试就是调用方）⇒ 读同一棵树那一趟 clippy 的 JSON，`dead_code` 诊断一条都不许有，有就逐条列。
+#   不另编一遍：clippy 里本来就跑 rustc 的 `dead_code`。同一条道里 clippy 那一格排在前面；那一格没跑（`GATE_ONLY` 只点了死代码那一格）⇒ 本格自己照同样的参数跑一趟。
+#   只在别的平台上才有调用方的项，用 `#[cfg(…)]` 和调用方放在同一个平台上；只有测试读的，删掉或收进 `#[cfg(test)]`。
+# 反空真：JSON 里必须有每一个点名包的 lib artifact。射程 = 那一棵 workspace 全部成员的全部 target（生产段 ＋ test 档 ＋ bench · example），
+#   比单开 `cargo check` 那一形宽：单开只看主包的 lib ＋ bin 非 test 段，这里 test 档里没人调的函数（测试段的孤儿、掉了 `#[test]` 的判据）也红。
+#   ⚠ `--workspace` 下特性按整棵 workspace 合并：只在某个成员单独编时才开的那一支，这里看到的是合并后的那一形。
+GATE_CLIPPY_ARGS_shell=(--workspace --all-targets)
+GATE_CLIPPY_ARGS_backend=(--workspace --all-targets)
+# 跑一趟：`gate_clippy_run <树> <目录>`；输出 · 退出码落 `$GATE_CELL_DIR/clippy-<树>.{json,err,rc}`（`.rc` 最后写：在 ⇒ 那一趟跑完了）
+gate_clippy_run() {
+  local tree="$1" dir="$2" f="$GATE_CELL_DIR/clippy-$1"
+  local -n args="GATE_CLIPPY_ARGS_$tree"
+  rm -f "$f.rc"
+  ( cd "$dir" && cargo clippy "${args[@]}" --message-format=json ) > "$f.json" 2> "$f.err"
+  printf '%s' "$?" > "$f.rc"
+}
+# 读一趟的 JSON（stdin）：印 error 级的原文（`rendered`），末行「<error 条数> <warning 条数>」
+GATE_CLIPPY_ERRS_PY='
+import json, sys
+e = w = 0
+for line in sys.stdin:
+    try:
+        m = json.loads(line)
+    except ValueError:
+        continue
+    if m.get("reason") != "compiler-message":
+        continue
+    lv = m["message"].get("level")
+    if lv == "error":
+        e += 1
+        sys.stdout.write(m["message"].get("rendered") or m["message"]["message"])
+    elif lv == "warning":
+        w += 1
+print("%d %d" % (e, w))
+'
+# clippy 那一格：`gate_clippy <格名> <树> <目录>`
+gate_clippy() {
+  local label="$1" tree="$2" dir="$3" f="$GATE_CELL_DIR/clippy-$2" rc sum
+  gate_clippy_run "$tree" "$dir"
+  rc="$(cat "$f.rc")"
+  if [ "$rc" -ne 0 ]; then
+    python3 -c "$GATE_CLIPPY_ERRS_PY" < "$f.json" | head -n -1 | tail -c 8000
+    tail -20 "$f.err"
+    printf '%s: cargo clippy 退出码 %s\n' "$label" "$rc"
+    return "$rc"
+  fi
+  sum="$(python3 -c "$GATE_CLIPPY_ERRS_PY" < "$f.json" | tail -1)"
+  tail -2 "$f.err"
+  printf '%s: 1 passed（警告 %s 条，不红）\n' "$label" "${sum#* }"
+}
+# 死代码那一格：`gate_deadcode <格名> <树> <目录> "<lib artifact 名…>"`：第四个参数是一串 lib 产物名（空格隔开），每一个都要在 JSON 里见到才算数。
 gate_deadcode() {
-  local label="$1" dir="$2" libs="$3" out rc
-  shift 3
-  out="$(cd "$dir" && cargo check "$@" --message-format=json 2>&1)"; rc=$?
-  printf '%s\n' "$out" | python3 -c '
+  local label="$1" tree="$2" dir="$3" libs="$4" f="$GATE_CELL_DIR/clippy-$2" rc
+  [ -s "$f.rc" ] || gate_clippy_run "$tree" "$dir"
+  rc="$(cat "$f.rc")"
+  python3 -c '
 import json, sys
 rc, label, libs = int(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 seen, dead, errs = set(), [], []
@@ -840,7 +986,7 @@ for line in sys.stdin:
         dead.append("%s:%s  %s" % (sp[0].get("file_name", "?"), sp[0].get("line_start", "?"), msg["message"]))
 if rc != 0:
     print("".join(errs)[-4000:])
-    print("%s: cargo check 退出码 %d —— 判不了" % (label, rc))
+    print("%s: cargo clippy 退出码 %d —— 判不了" % (label, rc))
     sys.exit(rc)
 missing = [l for l in libs if l not in seen]
 if missing:
@@ -849,19 +995,19 @@ if missing:
 if dead:
     for d in sorted(set(dead)):
         print("  dead_code  " + d)
-    print("%s: 这一趟 cargo check 里有 %d 条死代码（上面逐条）—— 删掉，或用 #[cfg(…)] 收到它真有调用方的那个平台" % (label, len(set(dead))))
+    print("%s: 这一趟 clippy 里有 %d 条死代码（上面逐条）—— 删掉，或用 #[cfg(…)] 收到它真有调用方的那个平台" % (label, len(set(dead))))
     sys.exit(1)
 print("%s: 1 passed（%s 这一趟零条 dead_code）" % (label, " · ".join(libs)))
-' "$rc" "$label" "$libs"
+' "$rc" "$label" "$libs" < "$f.json"
 }
-run_gate deadcode '不是数出来的数：`cargo check -p monitor -p cc-monitor-filewin --lib --bins --tests`（壳与文件窗口两个包的生产段 ＋ test 档）的 `dead_code` 诊断零条才绿，有就逐条列出来' \
-         gate_deadcode deadcode src/frontend/shell "monitor_lib cc_monitor_filewin" -p monitor -p cc-monitor-filewin --lib --bins --tests
+run_gate clippy '不是数出来的数：`cargo clippy --workspace --all-targets` 只有绿/红两态，分母是 `src/frontend/shell` 那个 workspace 的全部成员与全部 target（含 test 档）。⚠ 与 CI 那一步同一条命令（这里另加 `--message-format=json` 给 deadcode 那一格读）、不加 `-D warnings` ⇒ 警告不红，只有 deny 档的 lint 与编译错红；CI 里 windows-latest 那一步与 rust-linux 那个 job（GATE_ONLY 点了本格）都跑它；本格跑在 Linux 上（Windows 那一维由 `winchk` 盖）' \
+         gate_clippy clippy shell src/frontend/shell
+run_gate deadcode '不是数出来的数：读 clippy 那一格同一趟的输出（`src/frontend/shell` 整棵 workspace 的全部 target，含 test 档），`dead_code` 诊断零条才绿，有就逐条列出来；`monitor_lib` · `cc_monitor_filewin` 两个 lib 都得在那一趟里' \
+         gate_deadcode deadcode shell src/frontend/shell "monitor_lib cc_monitor_filewin"
 
-# ── `clippy` / `appbuild`：`ci.yml` 里 `rust` job 的 `cargo clippy --workspace --all-targets` 与 `linux-app-build` job 的 `cargo build` ──
-# clippy 不带 `-D warnings`（deny 档的 lint 与编译错照样红）；appbuild 真编真链 Linux 上的两个二进制（`cargo` 那格带 `--lib`、`deadcode` 只 check）。
+# ── `appbuild`：`ci.yml` 里 `linux-app-build` job 的 `cargo build` ──
+# 真编真链 Linux 上的两个二进制（`cargo` 那格带 `--lib`、clippy 与 deadcode 只 check）。
 # 成功时只印输出尾部两行：警告片段会带出源码散文里的数字，而 `run_gate` 取最大的那个数。红的时候整份照印。
-run_gate clippy '不是数出来的数：`cargo clippy --workspace --all-targets` 只有绿/红两态，分母是 `src/frontend/shell` 那个 workspace 的全部成员与全部 target（含 test 档）。⚠ 与 CI 那一步同一条命令、不加 `-D warnings` ⇒ 警告不红，只有 deny 档的 lint 与编译错红；CI 里 windows-latest 那一步与 rust-linux 那个 job（GATE_ONLY 点了本格）都跑它；本格跑在 Linux 上（Windows 那一维由 `winchk` 盖）' \
-         bash -c 'cd src/frontend/shell && out=$(cargo clippy --workspace --all-targets 2>&1); rc=$?; if [ "$rc" -ne 0 ]; then printf "%s\n" "$out"; exit "$rc"; fi; printf "%s\n" "$out" | tail -2; echo "clippy: 1 passed"'
 run_gate appbuild '不是数出来的数：`cargo build`（dev）只有绿/红两态，射程 = `src/frontend/shell` 根包 `monitor` 的 lib 与主二进制 `cc-monitor` 在 Linux 上真编真链一趟（文件窗口程序住文件窗口包，本格不编它），与 `ci.yml` 的 `linux-app-build` 那一步同一条命令。⚠ 只链不跑；release 档不编；前端产物（`dist/`）由 `npm` 那格里的真 vite 构建与 `tsc` 那格盖' \
          bash -c 'cd src/frontend/shell && out=$(cargo build 2>&1); rc=$?; if [ "$rc" -ne 0 ]; then printf "%s\n" "$out"; exit "$rc"; fi; printf "%s\n" "$out" | tail -2; echo "appbuild: 1 passed"'
 # ── `shotsshell`：截图台架的无头壳（例子 `ccm-shots-shell`，只在台架特性下编）编不编得过 ──
@@ -972,11 +1118,13 @@ run_e2e() {
   gate_cell "$suite" "$ex" "$ju"
 }
 gate_judge_e2e() {
-  local suite="$1" out rc n
+  local suite="$1" out rc n k
   gate_cell_read "ccm tests/e2e/$suite" || return 0
   out="$GATE_C_OUT"; rc="$GATE_C_RC"
   gate_ran "ccm tests/e2e/$suite" "$GATE_C_T0" "$GATE_C_T1"
   n="$(printf '%s' "$out" | grep -oE '合计 PASS=[0-9]+' | grep -oE '[0-9]+' | tail -1)"
+  # 套件登记过的跳过：判法脚本末行 `[assert-pass-floor] … SKIP=<k>`（套件没记就没有这一段）
+  k="$(printf '%s\n' "$out" | grep -E '^\[assert-pass-floor\] ' | grep -oE 'SKIP=[0-9]+' | grep -oE '[0-9]+' | tail -1)"
   if [ "$rc" -ne 0 ]; then
     fails+=("ccm tests/e2e/$suite（退出码 $rc；PASS=${n:-<抓不到>}。诊断原文见下）")
     gate_diag "tests/e2e/$suite" "$out"
@@ -985,7 +1133,10 @@ gate_judge_e2e() {
 在终端上一模一样，判不了，不许当成绿）")
     gate_diag "tests/e2e/$suite" "$out"
   else
-    printf '  ok   %-14s %-22s PASS=%s（%s）\n' "ccm e2e" "$suite" "$n" "$(gate_took "ccm tests/e2e/$suite")"
+    printf '  ok   %-14s %-22s PASS=%s%s（%s）\n' "ccm e2e" "$suite" "$n" "${k:+ SKIP=$k}" "$(gate_took "ccm tests/e2e/$suite")"
+    if [ "${k:-0}" -gt 0 ]; then
+      GATE_BLIND_RUN+=("e2e $suite|收尾记了 SKIP=$k：套件自己登记过的跳过（原因在套件输出里），不在 PASS=$n 里")
+    fi
   fi
 }
 
@@ -1083,11 +1234,12 @@ run_gate_sum backend gate_backend_libs \
 # 测试档的 Rhai 慢几十倍（100 组二十多分钟）⇒ 用 `perf` 档（发布档的优化、不做 LTO，后端 Cargo.toml 里那一节）单编一趟、只跑这一条。
 # gate-affected 里只在改到轮换那几处时点到（map 的 @rotation500），全量里恒跑。
 run_gate rotation-500 '判过的条数 = 1（一条测试里 #22 · #26 · #36 各 500 组随机设置 ＋ 事实，逐发判与推演两边比）；perf 档编、无网沙箱里跑' \
-         gate_cargo_test_nonet src/backend --profile perf -p backend-accounts --lib -- --ignored --exact quota::rules::decide::tests::consistency_500_groups
-run_gate deadcode-backend '不是数出来的数：`src/backend` 的 `cargo check`（非 test，lib ＋ bin）的 `dead_code` 诊断零条才绿，有就逐条列出来；库面对外只有 `run`（模块全私有），`pub` 项零读者也报' \
-         gate_deadcode deadcode-backend src/backend cc_monitor_backend
-run_gate clippy-backend '不是数出来的数：`cargo clippy --workspace --all-targets` 只有绿/红两态，射程 = `src/backend` 那一棵 workspace（后端 ＋ 拨号核心）的全部 target，与 `ci.yml` 的 `backend` job 那一步同一条命令（不带 `-D warnings` ⇒ 只有 deny 档的 lint 与编译错红）' \
-         bash -c 'cd src/backend && out=$(cargo clippy --workspace --all-targets 2>&1); rc=$?; if [ "$rc" -ne 0 ]; then printf "%s\n" "$out"; exit "$rc"; fi; printf "%s\n" "$out" | tail -2; echo "clippy-backend: 1 passed"'
+         gate_cargo_test_nonet src/backend --profile perf -p backend-accounts --lib -- --ignored --exact rotation::rules::decide::tests::consistency_500_groups
+# clippy-backend 排在 deadcode-backend 前面：死代码那一格读它这一趟的输出（见壳那棵的 `clippy` / `deadcode`）。
+run_gate clippy-backend '不是数出来的数：`cargo clippy --workspace --all-targets` 只有绿/红两态，射程 = `src/backend` 那一棵 workspace（后端 ＋ 拨号核心）的全部 target，与 `ci.yml` 的 `backend` job 那一步同一条命令（这里另加 `--message-format=json` 给 deadcode-backend 读；不带 `-D warnings` ⇒ 只有 deny 档的 lint 与编译错红）' \
+         gate_clippy clippy-backend backend src/backend
+run_gate deadcode-backend '不是数出来的数：读 clippy-backend 同一趟的输出（`src/backend` 整棵 workspace 的全部 target，含 test 档），`dead_code` 诊断零条才绿，有就逐条列出来；主包的库面对外只有 `run`（模块全私有），非 test 那一档里 `pub` 项零读者也报' \
+         gate_deadcode deadcode-backend backend src/backend cc_monitor_backend
 
 # ── `winchk-backend`：`src/backend` 在 Windows 上编不编得过 ──
 # CI 用 `-msvc`、本格用 `-gnu`（沙箱里没有 zig，`ring` 的 build script 缺 `lib.exe`）。这一族错是 `cfg(unix)` 那一维
@@ -1155,7 +1307,7 @@ gate_judge_generated() {
     1)
       printf '  FAIL %-14s %s\n' "generated" "生成物与 Rust 源不一致（下面这几份与提交的不同或没跟踪）："
       printf '%s\n' "$GATE_C_OUT"
-      fails+=("generated（改了带 ts_rs::TS 的类型 ⇒ 跑 npm run gen:types 并把 generated/ 下这几份一起提交）")
+      fails+=("generated（生成物与 Rust 源不一致 —— 生成物只在合并树里重打：在合并树跑 npm run gen:types（--write 只认 tests/scripts/tree-facts.sh 登的合并分支）再提交；施工分支不提交重打的生成物）")
       ;;
     *)
       # 退出码既不是 0 也不是 1（2：不在 git 仓里）⇒ **判不了**。不许当成绿。
@@ -1181,8 +1333,36 @@ if [ "$rc" -ne 0 ]; then printf "tsc: 退出码 %s —— 类型没编过。它�
 if [ "$got" -ne "$want" ]; then printf "tsc: 真读进程序的 %s 份 != 盘上现打的 %s 份 —— tsconfig 的 include 被掏空或收窄了。空程序上 tsc 退出码也是 0，「一个文件都没检」与「全检过了」在退出码上一模一样，所以一律按红记\n" "$got" "$want"; exit 1; fi; \
 printf "tsc: %s passed（仓内 %s 份 .ts 全部过 tsc --noEmit；两个数同一趟现打）\n" "$got" "$want"'
 
-run_gate npm '`npm test`（＝ `vitest run`，前端测试只此一套）这一趟真跑过的条数' \
-         gate_vitest_share npm test
+# 「判不了就记成跳过」的那几份（量具跑不起来时用例经 `ctx.skip` 收场）：门禁这一侧要它们一条都没跳、且真跑到过 ——
+#   不然量具一坏，那几条就成了「跳过」、整格照绿。名单住这里；读的是这一趟 vitest 另写的 JSON 报告（`GATE_NPM_JSON`）。
+GATE_NPM_NO_SKIP=(tests/copy/copy-ledgers.vitest.ts)
+GATE_NPM_JSON=.build/gate/npm-vitest.json
+gate_after_npm() {
+  local f="$GATE_NPM_JSON" said
+  if [ ! -f "$f" ] || [ "$(stat -c %Y "$f")" -lt "$(( GATE_C_T0 / 1000 ))" ]; then
+    fails+=("npm（这一趟 vitest 没写出 $f —— 认不出哪几条记成了跳过，判不了，按红记）")
+    return 0
+  fi
+  if ! said="$(node -e '
+const [f, ...must] = process.argv.slice(1);
+const r = JSON.parse(require("fs").readFileSync(f, "utf8"));
+const bad = [];
+for (const rel of must) {
+  const hit = r.testResults.filter((t) => t.name.replace(/\\/g, "/").endsWith("/" + rel));
+  const all = hit.flatMap((t) => t.assertionResults);
+  const ran = all.filter((a) => a.status === "passed").length;
+  const not = all.filter((a) => a.status !== "passed" && a.status !== "failed").map((a) => `${a.fullName}（${a.status}）`);
+  if (ran === 0) bad.push(`${rel} 一条都没真跑到`);
+  for (const x of not) bad.push(`${rel} 里「${x}」没判到`);
+}
+if (bad.length) { console.log(bad.join("；")); process.exit(1); }
+' "$f" "${GATE_NPM_NO_SKIP[@]}" 2>&1)"; then
+    fails+=("npm（判不了就记成跳过的那几份这一趟有没判到的 —— ${said:-<node 没说原因>}）")
+  fi
+  rm -f "$f"
+}
+run_gate npm '`npm test`（＝ `vitest run`，前端测试只此一套）这一趟真跑过的条数；另判 `GATE_NPM_NO_SKIP` 那几份一条都没记成跳过' \
+         gate_vitest_share npm test -- --reporter=default --reporter=json --outputFile.json="$GATE_NPM_JSON"
 
 # ── `coverage`：`ci.yml` 的 `frontend` job 里那两步覆盖率 ─────────────────────
 # 覆盖率逐文件地板（`tests/scripts/assert-coverage-floors.mjs`）点名具体文件：文件被删或改名而清单还点着它，本格红。
@@ -1351,8 +1531,18 @@ gate_lane 手机端
 # 判：Gradle 退出码是 0 ＋ 这一趟 test-results 里的条数 > 0（先清掉旧的 test-results；build cache 命中时 Gradle 照样还原它）。
 # 不起模拟器：要设备的 androidTest 在下一格 `android-device`（同一条道、排在这一格后面）。
 # 不进无网沙箱：Gradle 头一趟要下依赖；单测里只起 `/bin/sh`、全落临时目录，不连任何口、不碰 tmux。
+# JUnit 报告（`<testsuite …>` 头，stdin 是整份 XML）的合计：印「<真跑到的> <记成跳过的>」；真跑到的 = tests − skipped（没写 skipped 记 0）。
+#   一个 `<testsuite` 都没有 ⇒ 什么都不印（调用方当读不到）。不靠 bc（编译机上未必装）。
+gate_junit_sum() {
+  grep -oE '<testsuite [^>]*>' | awk '
+    { t = 0; s = 0
+      if (match($0, / tests="[0-9]+"/)) t = substr($0, RSTART + 8, RLENGTH - 9)
+      if (match($0, / skipped="[0-9]+"/)) s = substr($0, RSTART + 10, RLENGTH - 11)
+      n += t - s; k += s; c++ }
+    END { if (c) print n + 0, k + 0 }'
+}
 gate_mobile() {
-  local out="$PWD/.build/mobile" n
+  local out="$PWD/.build/mobile" n k
   (
     cd src/mobile || exit 1
     if [ -z "${JAVA_HOME:-}" ] || [ -z "${ANDROID_HOME:-}" ]; then
@@ -1368,8 +1558,9 @@ gate_mobile() {
       exit "$rc"
     }
   ) || return $?
-  n="$(cat "$out"/*/test-results/*/*.xml 2>/dev/null | grep -oE '<testsuite [^>]*tests="[0-9]+"' | grep -oE 'tests="[0-9]+"' | grep -oE '[0-9]+' | paste -sd+ - | bc 2>/dev/null)"
-  printf 'mobile: %s passed（Gradle 各模块 JVM 单测合计，读这一趟的 test-results；ktlint · detekt · Android Lint · release 构建也都绿）\n' "${n:-0}"
+  read -r n k <<< "$(cat "$out"/*/test-results/*/*.xml 2>/dev/null | gate_junit_sum)"
+  printf 'mobile: %s passed（Gradle 各模块 JVM 单测合计、记成跳过的不算，读这一趟的 test-results；ktlint · detekt · Android Lint · release 构建也都绿）\n' "${n:-0}"
+  [ "${k:-0}" -eq 0 ] || printf 'gate-skipped: JVM 单测里 %s 条记成跳过（assume · @Ignore），不在上面的条数里\n' "$k"
 }
 run_gate mobile '这一趟 Gradle test-results 里的单测条数（各模块合计）；同一格还跑 ktlint · detekt · Android Lint · release 构建（R8），那几步只有绿/红。不起模拟器：要设备的 androidTest 在 android-device 那一格' \
          gate_mobile
@@ -1380,11 +1571,12 @@ run_gate mobile '这一趟 Gradle test-results 里的单测条数（各模块合
 #   不占 heavy 的槽位；adb 用私有端口（默认 5139 / 模拟器 5592，与冒烟台架的 5137 / 5590 错开），不碰本机正在跑的 adb 与真手机。
 #   AVD 默认建在这棵树的 `.build/android-device/avd`，`GATE_ANDROID_AVD_HOME` 可指别处（`gate-affected.sh` 经 `heavy.sh` 只清 `CCM_*` 等会话变量，不清它）。
 # 跑：`src/mobile/scripts/android-test.sh`（唯一入口：装 app → `pm clear` 判成没成 → 三个模块的设备测；gradle 带 --no-daemon）。
-# 判：退出码 0 ＋ 这一趟 connected 报告里的条数 > 0（先清旧报告）。要台架的 `RustTransportTest` 没给台架参数就整份跳过（冒烟台架那一格才带参数跑它）。
+# 判：退出码 0 ＋ 这一趟 connected 报告里真跑到的条数（tests − skipped）> 0（先清旧报告）。要台架的 `RustTransportTest` 没给台架参数就整份跳过：
+#   全仓没有哪一处带参数跑它（手连台架时照它头注另跑）⇒ 跳过的不算进条数、几条印进射程，GATE_BLIND 登 `android-rust-transport`。
 # 与 `mobile` 同一条道、排在它后面（两格共用 Gradle 的构建目录）。不进无网沙箱：Gradle 要读依赖缓存、模拟器要 KVM。
 # CI 不跑（runner 上没有 KVM 模拟器）；没有 `systemd-run --user` 或 KVM 的机器上起不来 ⇒ 按红记（判不了 ≠ 绿）。
 gate_android_device() {
-  local out="$PWD/.build/mobile" emu="$PWD/tests/mobile-smoke/emu.sh" n rc=0
+  local out="$PWD/.build/mobile" emu="$PWD/tests/mobile-smoke/emu.sh" n k rc=0
   export CCM_SMOKE_BOX="$PWD/.build/android-device/box" \
     CCM_SMOKE_AVD_HOME="${GATE_ANDROID_AVD_HOME:-$PWD/.build/android-device/avd}" \
     CCM_SMOKE_ADB_PORT="${GATE_ANDROID_ADB_PORT:-5139}" CCM_SMOKE_EMU_PORT="${GATE_ANDROID_EMU_PORT:-5592}"
@@ -1401,11 +1593,11 @@ gate_android_device() {
   ) || rc=$?
   bash "$emu" down >/dev/null 2>&1 || true
   [ "$rc" -eq 0 ] || return "$rc"
-  n="$(find "$out" -path '*/outputs/androidTest-results/connected/*' -name 'TEST-*.xml' -exec cat {} + 2>/dev/null \
-    | grep -oE '<testsuite [^>]*tests="[0-9]+"' | grep -oE 'tests="[0-9]+"' | grep -oE '[0-9]+' | paste -sd+ - | bc 2>/dev/null)"
-  printf 'android-device: %s passed（模拟器上的设备测，各模块 connected 报告合计；跑前 pm clear 过 app 的数据）\n' "${n:-0}"
+  read -r n k <<< "$(find "$out" -path '*/outputs/androidTest-results/connected/*' -name 'TEST-*.xml' -exec cat {} + 2>/dev/null | gate_junit_sum)"
+  printf 'android-device: %s passed（模拟器上的设备测，各模块 connected 报告合计、记成跳过的不算；跑前 pm clear 过 app 的数据）\n' "${n:-0}"
+  [ "${k:-0}" -eq 0 ] || printf 'gate-skipped: 设备测里 %s 条记成跳过（RustTransportTest 没给台架参数那一份在内）\n' "$k"
 }
-run_gate android-device '这一趟模拟器上 connected 报告里的设备测条数（core-data · app · core-ssh 合计；core-ssh 要台架的那份没给参数就跳过）。⚠ 要 KVM ＋ systemd --user' \
+run_gate android-device '这一趟模拟器上 connected 报告里的设备测条数（core-data · app · core-ssh 合计；core-ssh 要台架的那份没给参数就跳过、不算进条数，跳过几条印在射程里）。⚠ 要 KVM ＋ systemd --user' \
          gate_android_device
 
 # 各道同时起跑、等齐，再按上面的顺序逐格判。
@@ -1468,8 +1660,9 @@ GATE_BLIND=(
   "windows-runner|Windows runner 上才犯的那一族 —— 本门禁的 npm / tsc / e2e 全跑在 Linux 上，路径分隔符恒是 /，这一形本机在构造上红不了"
   "ci-job-shape|.github/workflows/*.yml 里那些 job 自己的形状 —— 装了哪条工具链、runner 是谁、缓存与 needs 怎么连、每一步的 if 条件。Linux 那几个 job 的命令就是调本脚本（GATE_ONLY），命令只住这里；但 job 的环境（apt 装了什么、runner 是谁）本门禁不判。release-gate 割走了 release.yml 的一部分（触发器、发布闸、产字节那条路、BUILD_ID 的抠法、工具链版本），上传清单与校验和算哪几份也对上了资产登记表；其余每一步（打包 · artifact 传递）仍然没人看；那些切片买的也只是「盘上这份文本满足这几条」"
   "msvc-abi|MSVC ABI 专属的那一类跨平台编译问题 —— 两格 Windows 交叉检查用的都是 -gnu（沙箱里没有 zig，ring 的 build script 缺 lib.exe）。只在 msvc 上才犯的毛病本门禁盖不到"
-  "did-ci-actually-run|云端那条流水线到底跑没跑、绿没绿 —— 本门禁一次 gh run view 都不做。GATE: OK 说的是这棵树在本机这几格上的样子，不是它在云端的样子。ci.yml 的触发器是 push(main · 候选分支 next · v*) 与 pull_request；「先推候选分支、CI 全绿了才快进 main」那一步在推送时做，不在本门禁里"
-  "devsched-thread-line|开发调度线程上限那两条（thread_cap · thread_cap_drop）：门禁跑在用户命名空间里（bwrap），内核按命名空间记账号线程数、跟 /proc 数出来的整台的数不是一回事，判不了 ⇒ devsched 格 --skip 它们；只由快检（命名空间外）判"
+  "did-ci-actually-run|云端那条流水线到底跑没跑、绿没绿 —— 本门禁一次 gh run view 都不做。GATE: OK 说的是这棵树在本机这几格上的样子，不是它在云端的样子。ci.yml 的触发器只有 push(next，候选分支) 与 pull_request(main)，main 与标签上不起它（release.yml 的 ci-gate 照 head_sha 认 next 那一趟）；「先推候选分支、CI 全绿了才快进 main」那一步在推送时做（push-candidate.sh），不在本门禁里"
+  "devsched-thread-line|开发调度线程上限那几条（tests/devsched/node/thread_cap*.rs 里的，名单现列）：门禁跑在用户命名空间里（bwrap），内核按命名空间记账号线程数、跟 /proc 数出来的整台的数不是一回事，判不了 ⇒ devsched 格 --skip 它们；只由快检（命名空间外）判"
+  "android-rust-transport|core-ssh 的 RustTransportTest 要连台架，门禁不给台架参数 ⇒ 整份 assume 跳过（全仓没有哪一处带参数跑它，手连台架时照它头注另跑）；android-device 格的条数已减掉跳过的、跳过几条印在射程里"
 )
 gate_print_blind() {
   printf 'GATE: 射程 —— 上面那行只对它自己那几格负责；下面这 %s 件事**本门禁不看**：\n' "${#GATE_BLIND[@]}"
@@ -1477,6 +1670,13 @@ gate_print_blind() {
   for item in "${GATE_BLIND[@]}"; do
     printf '  不看  %-20s %s\n' "${item%%|*}" "${item#*|}"
   done
+  # 这一趟现发现的：跑了却记成跳过的（不在各格绿行的条数里）
+  if [ "${#GATE_BLIND_RUN[@]}" -gt 0 ]; then
+    printf 'GATE: 这一趟另有 %s 处跑了却没判到（记成跳过，不在绿行的条数里）：\n' "${#GATE_BLIND_RUN[@]}"
+    for item in "${GATE_BLIND_RUN[@]}"; do
+      printf '  跳过  %-20s %s\n' "${item%%|*}" "${item#*|}"
+    done
+  fi
 }
 
 # 裁决行里的格名用短名（e2e 那批去掉 `ccm tests/e2e/` 前缀）；格数与名单都从 `GATE_RAN` 现算，不抄。

@@ -1,115 +1,195 @@
 # 帧形一览
 
-由 `devsched-wire` 的类型生成，别手改；改了帧之后重写：`DEVSCHED_WIRE_BLESS=1 cargo test -p devsched-wire --test frames_md`。
+由 `devsched-wire` 的类型生成，请勿手动修改；修改帧之后，带 `DEVSCHED_WIRE_BLESS=1` 重新运行 devsched-wire 的 frames_md 测试以重新生成。
 
-协议指纹：`696a8f6e4e907102`
+协议指纹：`df19a0fb2e969317`
 
-一条连接（标准输入 / 输出）上一行一个 JSON 对象，`t` 是帧名。类型里 `T|null` 是可以不填的格。
+一条连接（标准输入 / 输出）上每行一个 JSON 对象，`t` 是帧名。类型中的 `T|null` 表示可省略的字段。
 
 ## hello
 
-节点 → 调度端。连上先发的一帧；`proto` 与调度端的指纹不同 ⇒ 调度端不交作业。
+节点 → 调度端。连接建立后发送的第一帧；`proto` 与调度端的指纹不同时，调度端不分派作业。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `caps` | array | 能力：名字固定（cargo · tmux · tmuxnew · node · gui · jdk · android · rsync） |
-| `caps[]` | object | 每一项 |
-| `caps[].name` | str | 能力名 |
-| `caps[].version` | str | 探到的版本，原样 |
-| `cargo_config` | array | 从 `<根>/projects` 往上各层会被 cargo 读到的 `.cargo/config.toml` · `.cargo/config`（根在家目录下时那台家目录的配置会生效） |
-| `cargo_config[]` | str | 每一项 |
 | `heartbeat_timeout_s` | int | 心跳时限，秒 |
-| `programs` | array | PATH 里查到的程序（sccache · cc 等），供调度端核指向程序的变量 |
-| `programs[]` | str | 每一项 |
-| `proto` | str | 协议指纹（本文件头上那个） |
-| `root` | str | 节点的登记根（`--root`） |
+| `proto` | str | 协议指纹（本文件开头所列） |
+| `root` | str | 节点的根目录（`--root`） |
+| `root_id` | str | 根目录的属主标识（`<根>/state/root-id`）：与调度端上次记录的不同，表示该主机的根目录已更换（被清理或重启后丢失），调度端作废该主机的记录 |
 | `version` | str | 节点版本 |
 
 ## facts
 
-节点 → 调度端。资源事实：hello 之后发一次，此后每收到一次 beat 回一次；量不到的格是 null。
+节点 → 调度端。资源事实：hello 之后发送一次，此后每收到一次 beat 回复一次；无法获取的字段为 null。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `disk` | int\|null | 根目录所在盘剩余，MiB |
-| `jobs` | int | 这台此刻在跑几趟 |
+| `affinity` | null\|str | 本进程的 CPU 亲和集合（`0-63,96` 格式）；无法读取时为 null |
+| `cgroup` | null\|str | 节点所在的 cgroup 路径（`/proc/self/cgroup` 中 `0::` 之后的部分）；无法读取时为 null |
+| `cgroups` | array | 从节点所在层级向上到根的各级 cgroup 的限额与用量（每级一项） |
+| `cgroups[]` | object | 每一项 |
+| `cgroups[].cpu_max` | str | 该级 `cpu.max` 的原始内容；无此文件时为 null |
+| `cgroups[].memory_current` | int | 该级 `memory.current`，字节；无此文件时为 null |
+| `cgroups[].memory_high` | str | 该级 `memory.high` 的原始内容；无此文件时为 null |
+| `cgroups[].memory_max` | str | 该级 `memory.max` 的原始内容；无此文件时为 null |
+| `cgroups[].path` | str | 该级 cgroup 的路径（从节点所在层级向上到根） |
+| `cpus` | int\|null | 可用核数（本进程的亲和集合与 cgroup 配额） |
+| `cpus_online` | int\|null | 整机在线的核数；无法读取时为 null |
+| `disk` | int\|null | 根目录所在磁盘的剩余空间，MiB；该文件系统设有用户配额且可读取时，与配额剩余取较小值 |
+| `disk_quota` | int\|null | 根目录所在文件系统上本账号的配额剩余，MiB（`disk` 已与它取较小值）；无配额或无法读取时为 null |
+| `io` | float\|null | io 压力 some avg60（`/proc/pressure/io`），百分数 |
+| `jobs` | int | 该主机当前运行中的作业数 |
 | `mem` | int\|null | 可用内存，MiB |
+| `mem_total` | int\|null | 内存总量，MiB（`MemTotal` 与 cgroup `memory.max` 取较小值） |
 | `nproc` | int\|null | RLIMIT_NPROC |
-| `ours` | int\|null | 节点名下（连节点自己）的线程数 |
+| `ours` | int\|null | 节点名下（含节点自身）的线程数 |
+| `projects` | array | 各项目的占用 |
+| `projects[]` | object | 每一项 |
+| `projects[].disk_used` | int\|null | `<根>/projects/<项目>` 的占用，MiB；尚未测量时为 null |
+| `projects[].name` | str | 项目名 |
+| `projects[].ramdisk_used` | int\|null | 该项目在各内存盘目录中的占用，MiB；尚未测量时为 null |
 | `psi` | float\|null | 内存压力 some avg10，百分数 |
-| `threads` | int\|null | 本账号此刻的线程数 |
-| `tmp` | int\|null | /tmp 剩余，MiB |
+| `ramdisk_max` | int\|null | 各内存盘目录生效上限之和，MiB（每个目录取主机表上限与「配额 − 本账号在该处的其他占用」中的较小值）；没有任何目录的上限已知时为 null |
+| `ramdisk_used` | int\|null | devsched 在内存盘中的占用，MiB；节点本次启动后尚未测量时为 null |
+| `root_used` | int\|null | 根目录合计占用，MiB；尚未测量时为 null |
+| `threads` | int\|null | 本账号当前的线程数 |
+| `tmp` | int\|null | /tmp 剩余空间，MiB |
+| `usage_s` | int\|null | 根目录与各项目的占用是多少秒前测量的；尚未测量时为 null |
 
 ## job
 
-调度端 → 节点。交作业：节点在 `<根>/projects/<project>/<tree>/<rel>` 起 `argv`，环境 ＝ 节点自己设的三类 ＋ `env`。
+调度端 → 节点。分派作业：节点在 `<根>/projects/<project>/<tree>/<rel>` 中启动 `argv`，环境为 `env` 加上节点设置的 TMPDIR、HOME、PATH（`path` 在前）、服务的套接字变量与 DEVSCHED_JOB（本次作业的标识）。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `argv` | array | 命令数组 |
 | `argv[]` | str | 每一项 |
-| `env` | map<str,str> | 带过去的环境（名 → 值，空值照设） |
-| `job` | int | 号（一条连接上不重） |
+| `env` | map<str,str> | 传给作业的环境变量（名 → 值，空值也会设置） |
+| `job` | int | 作业编号（同一连接内唯一） |
 | `nice` | int\|null | nice 值 |
+| `path` | array | 排在 PATH 最前面的若干路径（该主机上的绝对路径），其后接 env 中的 PATH，未提供时接节点自身的 PATH |
+| `path[]` | str | 每一项 |
 | `project` | str | 项目名 |
-| `rel` | str | 树里的相对目录（空 ＝ 树根） |
-| `stop` | object | 停线；没写的那条不看 |
-| `stop.disk` | int\|null | 根目录所在盘剩余低于它（MiB） |
-| `stop.mem` | int\|null | 可用内存低于它（MiB） |
-| `stop.psi` | float\|null | 内存压力不低于它（百分数） |
-| `tree` | str | 树名 |
+| `ramdisk` | null\|object | 构建产物目录放在内存盘中；null 表示仍放在树中 |
+| `ramdisk.builds` | array | 相对 `<根>/projects/<project>/` 的构建产物目录：启动作业前替换为指向 `<dir>/<project>/<相同相对路径>` 的链接 |
+| `ramdisk.builds[]` | str | 每一项 |
+| `ramdisk.dir` | str | 该主机的内存盘目录（绝对路径） |
+| `ramdisk.max` | int | devsched 在其中的合计上限，MiB（节点再与用户配额取较小值）：超出时先从最久未使用的一份开始删除，直到低于上限；无法删除（其余均在使用中）时，本次作业改用磁盘，并先在标准错误输出一行途中说明 |
+| `rel` | str | 树中的相对目录（为空表示树根） |
+| `sandbox` | null\|object | 本次作业在沙箱中启动；null 表示直接启动。`tree` 为空的环境作业（核对、补装、删除）也会携带，`rw` 为空；预热作业不携带 |
+| `sandbox.prog` | str | 启动沙箱的程序名（主机表 `sandbox=` 的值）：节点在作业的 PATH 中查找，找不到时拒绝本次作业，停止原因为 spawn；环境作业找不到时直接启动（核对正是为了安装它） |
+| `sandbox.rw` | array | 可写路径，相对 `<根>/projects/<project>/`（树与树外的构建产物目录）；另外本次作业的临时目录、`<根>/cache`、内存盘中该项目的目录也可写，环境作业另有 `<根>/env` 与 `<根>/projects/<project>`；其余路径只读，家目录被遮蔽 |
+| `sandbox.rw[]` | str | 每一项 |
+| `services` | array | 本次作业需要的常驻服务：按 key 去重，未运行时启动一份（仅主节点），节点退出时才停止；因内存或内存压力条件停止作业时一并停止 |
+| `services[]` | object | 每一项 |
+| `services[].cmd` | str | 传给 `sh -c` 的命令字符串 |
+| `services[].env` | map<str,str> | 服务的环境变量（另有 HOME 与 PATH） |
+| `services[].key` | str | 去重键 |
+| `services[].path` | array | 服务 PATH 最前面的若干路径 |
+| `services[].path[]` | str | 每一项 |
+| `services[].sock` | null\|str | 设置后，节点分配一个节点专用的 Unix 套接字路径，经此变量传给服务及使用该服务的作业（不开放 TCP 端口） |
+| `tree` | str | 树名；为空时在 `<根>/env` 中启动（环境核对与补装），忽略 project 与 rel |
 
 ## out
 
-节点 → 调度端。作业的一截输出（不是 UTF-8 的字节按替换字符写）。
+节点 → 调度端。作业的一段输出（非 UTF-8 的字节以替换字符写出）。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `data` | str | 这一截 |
-| `job` | int | 号 |
-| `stream` | str：stderr · stdout | 哪一路 |
+| `data` | str | 该段输出 |
+| `job` | int | 作业编号 |
+| `stream` | str：stderr · stdout | 输出流 |
 
 ## exit
 
-节点 → 调度端。作业收尾：只有 `stop` = done 时 `code` 是命令自己的退出码。
+节点 → 调度端。作业结束：仅当 `stop` = done 时，`code` 是命令自身的退出码。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `breach` | null\|str：disk · mem · psi | stop = breach 时撞的哪条，与 job.stop 的键逐字一样 |
-| `code` | int\|null | 退出码；命令被信号打死的折成 128 ＋ 信号；stop ≠ done 的是 null |
-| `job` | int | 号 |
-| `skipped` | array | 作业自己报的没跑的段 |
-| `skipped[]` | str | 每一项 |
-| `stop` | str：breach · done · heartbeat · spawn · stopped · threads · tmp_path | 停因：done 跑完 · stopped 停作业 · breach 撞停线 · threads 线程上限 · spawn 起不了进程 · heartbeat 心跳断 · tmp_path 临时目录路径超长 |
+| `breach` | null\|str：disk · idle · io · lost · mem · procs · psi · threads | 节点因 `--on` 中哪一种条件停止（与写法中的种类名完全一致）；不是因条件停止时为 null |
+| `code` | int\|null | 退出码；被信号终止时折算为 128 ＋ 信号值；stop ≠ done 时为 null |
+| `cpu_ms` | int\|null | 实测：本次作业整个进程组消耗的 CPU 毫秒数（垫片收集其下全部进程的 rusage）；未能运行时为 null |
+| `job` | int | 作业编号 |
+| `mem_mib` | int\|null | 实测：监控时（每 2 秒一次）测得的本次作业整个进程组常驻内存最大值，MiB；未测得时为 null |
+| `stop` | str：breach · done · heartbeat · spawn · stopped · threads · tmp_path | 停止原因：done 正常结束；stopped 被停止；breach 触发资源条件（内存、内存压力、磁盘、io）；threads 触发线程或进程数条件，或作业无法创建子进程；spawn 无法启动进程；heartbeat 心跳中断；tmp_path 临时目录路径过长 |
+| `threads` | int\|null | 实测：监控时（每 2 秒一次）测得的本次作业整个进程组线程数最大值；未测得时为 null |
 
 ## stop
 
-调度端 → 节点。停作业：整组停掉，回 exit（stop = stopped）。
+调度端 → 节点。停止作业：整个进程组一并停止，回复 exit（stop = stopped）。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `job` | int | 号 |
+| `job` | int | 作业编号 |
 
 ## beat
 
-调度端 → 节点。心跳，调度端每 5 秒一次；节点超过 hello 报的时限收不到 ⇒ 停掉这条连接上的作业。
+调度端 → 节点。心跳，调度端每 5 秒发送一次；节点超过 hello 中报告的时限仍未收到时，停止该连接上的作业。
 
-没有别的键。
+无其他键。
+
+## cancel
+
+调度端 → 节点。取消该连接上的全部作业（调用方已退出或调度进程收到信号）：节点按停止作业的方式整组停止，各回复 exit（stop = stopped）；此后该连接断开或心跳超时均不视为断线（不记录 `state/lost`）。
+
+无其他键。
 
 ## clean
 
-调度端 → 节点。删 `<根>/projects/<project>/<tree>` 与这棵树的产物目录。
+调度端 → 节点。删除 `<根>/projects/<project>/<tree>` 及该树的构建产物目录。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `project` | str | 项目名 |
 | `tree` | str | 树名 |
 
-## error
+## clean_cache
 
-两头都发。说不成一帧回话的错；说得上是哪一趟的带 `job`。
+调度端 → 节点。删除 `<根>/cache/<name>`（单项缓存）；有作业或服务的变量指向它或其子路径时不删除，回复 error。
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `job` | int\|null | 号；说不上的是 null |
+| `name` | str | 缓存项名（单段目录名） |
+
+## fetch
+
+调度端 → 节点。让节点把 `archives` 下载到 `<根>/env/<dir>/`：下载、校验 sha256、按 strip 解包，`.conda` 将占位前缀替换为该目录（不启动外部程序）；开始前清空该目录，任一步失败即删除该目录；完成后回复 fetched。`feed` 为 true 时，字节由调度端随后经 feed 帧发送，节点不自行下载。
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `archives` | array | 若干归档包，按顺序解包到同一个目录 |
+| `archives[]` | object | 每一项 |
+| `archives[].sha256` | str | 64 位小写十六进制 |
+| `archives[].strip` | int | 解包时去掉的前导目录层数 |
+| `archives[].url` | str | https://、http:// 或 file://；按后缀决定解包方式（支持的种类见 devsched-fetch 的 kind） |
+| `dir` | str | 环境项的目录名（单段目录名） |
+| `feed` | bool | true 表示字节由调度端经 feed 帧发送（该主机无法自行下载时），false 表示节点自行下载 |
+| `id` | int | 请求编号（同一连接内唯一），fetched 以它回复 |
+
+## feed
+
+调度端 → 节点。为 `feed` 模式的 fetch 发送一段字节，按 `archives` 的顺序逐个归档包发送；节点收到后写入该归档包的临时文件，发送完毕后按与自行下载相同的流程校验并解包；连接断开时该归档包未传输完成，回复 fetched 并附原因。
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `data` | str | 该段原始字节的 base64（最多 `FEED_CHUNK` 字节） |
+| `end` | null\|str | null 表示该归档包还有后续；"" 表示该归档包已发送完毕；其他值为调度端发送失败的完整原因，之后不再发送 |
+| `id` | int | 所属 fetch 的编号 |
+
+## fetched
+
+节点 → 调度端。回复 fetch：`error` 为 null 表示已下载并解包；否则为完整的原因说明（哪一个归档包、哪一步、原因）。
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `error` | null\|str | null 表示成功；否则为完整的原因说明 |
+| `id` | int | 所回复的 fetch 的编号 |
+
+## error
+
+双向。无法以响应帧表达的错误；能确定所属作业时带 `job`。
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `job` | int\|null | 作业编号；无法确定时为 null |
 | `msg` | str | 说明 |

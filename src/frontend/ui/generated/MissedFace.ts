@@ -3,6 +3,6 @@ import type { FrontCode } from "./FrontCode";
 import type { FrontFace } from "./FrontFace";
 
 /**
- * 一个结局码 ⇒ 本机后端写好的那一张。
+ * 结果码 ⇒ 本机后端生成的浮层数据。
  */
 export type MissedFace = { code: FrontCode, face: FrontFace, };

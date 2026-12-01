@@ -28,7 +28,7 @@ const val CACHE_DB_FILE = "ccm-cache.db"
 /** 开缓存库：表的形一换（升 · 降）整份丢了重建，不迁移。全仓只有这一处许破坏性回退。 */
 fun cacheDatabase(context: Context): CacheDatabase =
     Room
-        .databaseBuilder(context, CacheDatabase::class.java, "ccm-cache.db")
+        .databaseBuilder(context, CacheDatabase::class.java, CACHE_DB_FILE)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .build()

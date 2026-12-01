@@ -24,10 +24,6 @@ pub struct McpSourceCmd;
 pub struct McpPreviewCmd;
 /// 被写那台把那一条写进去（`mcp-sync-apply`）。
 pub struct McpApplyCmd;
-/// 装 cc-bus 之前看一眼（`cc-bus-install-state`）。
-pub struct CcBusStateCmd;
-/// 把这台二进制带着的 cc-bus 装到这台（`cc-bus-install`）。
-pub struct CcBusInstallCmd;
 /// 被写那台照那一家的插件那一格装一个插件（`plugin-install`）。
 pub struct PluginInstallCmd;
 
@@ -36,7 +32,7 @@ pub struct PluginInstallCmd;
 /// `plugin-install`：装哪一个（照那一家自己的写法，原样交给它的命令）· 哪一家的。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct PluginInstallReq {
     pub name: String,
@@ -46,19 +42,12 @@ pub struct PluginInstallReq {
     pub agent: Option<cmd_wire::AgentKind>,
 }
 
-/// 不收入参的那两条：缺 · `null` · `{}` 都认，多一个键 ⇒ `bad_args`。发出去是 `{}`。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
-#[serde(deny_unknown_fields)]
-pub struct NoReq {}
-
 // ───────────────────────── skill ─────────────────────────
 
 /// `skill-read`：哪一个 skill；`project` 给了 ⇒ 那个项目里的（这台上的绝对路径），缺 / `null` ⇒ 用户级。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct SkillReadReq {
     /// skill 的目录名（一段：不许分隔符 / `..` / 点开头）。
@@ -74,7 +63,7 @@ pub struct SkillReadReq {
 /// 来源那台读到的一个文件。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct SkillReadFile {
     /// skill 里的相对路径（`/` 分段）。
     pub path: String,
@@ -89,7 +78,7 @@ pub struct SkillReadFile {
 /// `skill-read` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct SkillRead {
     /// 这台 skill 的根。
     pub root: String,
@@ -103,7 +92,7 @@ pub struct SkillRead {
 /// 装那一跳交给被写那台的一个文件（来源那台读到的那三格）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct SkillSourceFile {
     pub path: String,
@@ -116,7 +105,7 @@ pub struct SkillSourceFile {
 /// 被写那台上一个文件现有的原文（写的时候当 CAS 期望）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct SkillTargetFile {
     pub path: String,
@@ -126,7 +115,7 @@ pub struct SkillTargetFile {
 /// `skill-install-plan`：给了 `take` 才答 `write`；`differs` 的要在 `overwrite` 里点名。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct SkillPlanReq {
     pub name: String,
@@ -147,7 +136,7 @@ pub struct SkillPlanReq {
 /// `there` = 它在被写那台上的样子（`present` · `absent` · `foreign` · `unknown`；不问那台的那几种 ⇒ `null`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct SkillSuspect {
     pub kind: String,
     pub value: String,
@@ -157,7 +146,7 @@ pub struct SkillSuspect {
 /// 判定表里一个路径一行。`state` 闭集 `new` · `same` · `differs` · `only-there`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct SkillPlanRow {
     pub path: String,
     pub state: String,
@@ -169,7 +158,7 @@ pub struct SkillPlanRow {
 /// 装记录里一个文件：装进去的那一份的摘要 ＋ 装之前在不在。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct SkillLedgerFile {
     pub digest: String,
     pub created: bool,
@@ -178,7 +167,7 @@ pub struct SkillLedgerFile {
 /// `skill-install-plan` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct SkillPlan {
     pub root: String,
     pub dir: String,
@@ -197,7 +186,7 @@ pub struct SkillPlan {
 /// `skill-install-apply`：`source` = 来源那台读到的（原样）；`target` = 看差异时这台回的那几份原文（CAS 期望）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct SkillApplyReq {
     pub name: String,
@@ -218,7 +207,7 @@ pub struct SkillApplyReq {
 /// `skill-install-apply` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillApplied {
     pub dir: String,
@@ -235,7 +224,7 @@ pub struct SkillApplied {
 /// `mcp-sync-source`：哪一条 · 在这台上哪一级。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct McpSourceReq {
     pub name: String,
@@ -249,7 +238,7 @@ pub struct McpSourceReq {
 /// 来源那台换成空位的一格。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct McpSourceSlot {
     /// `env` · `headers`。
     pub field: String,
@@ -259,7 +248,7 @@ pub struct McpSourceSlot {
 /// `mcp-sync-source` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct McpSource {
     /// 读的是哪一份。
     pub path: String,
@@ -274,7 +263,7 @@ pub struct McpSource {
 /// `mcp-sync-preview`：`def` = 来源那台交回的那一条，原样。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct McpPreviewReq {
     pub name: String,
@@ -290,7 +279,7 @@ pub struct McpPreviewReq {
 /// MCP 那一条里的一条可疑项：`kind` 闭集 `abs-path` · `command-missing` · `command-relative`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct McpSuspect {
     pub kind: String,
     pub field: String,
@@ -301,7 +290,7 @@ pub struct McpSuspect {
 /// `mcp-sync-preview` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct McpPreview {
     /// 这台那份的路径。
     pub path: String,
@@ -318,7 +307,7 @@ pub struct McpPreview {
 /// `mcp-sync-apply`：`fill` = 用户在卡上填的 `{env: {键: 值}, headers: {…}}`；`target` = 看卡时这台那份的记号。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct McpApplyReq {
     pub name: String,
@@ -338,43 +327,12 @@ pub struct McpApplyReq {
 /// `mcp-sync-apply` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "camelCase")]
 pub struct McpApplied {
     pub path: String,
     /// 真写了吗（与原有那一条逐字相同 ⇒ `false`）。
     pub written: bool,
-    pub record_failed: Option<String>,
-}
-
-// ───────────────────────── cc-bus ─────────────────────────
-
-/// `cc-bus-install-state` 的回包。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
-pub struct CcBusState {
-    /// 落点（`<skills 根>/cc-bus`）。
-    pub dest: String,
-    /// 内容会变的那几个（缺的 ＋ 不一样的）；空 ⇒ 已是这一版。
-    pub writes: Vec<String>,
-    /// 落点上已经有东西（要写时先整个改名留作备份）。
-    pub existing: bool,
-    /// 内嵌那一份的摘要。
-    pub version: String,
-}
-
-/// `cc-bus-install` 的回包。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
-#[serde(rename_all = "camelCase")]
-pub struct CcBusInstalled {
-    pub dest: String,
-    /// 写了的那几个相对路径（全一致 ⇒ 空）。
-    pub written: Vec<String>,
-    /// 覆盖前整个目录改名成的那一份（`null` = 之前没装过）。
-    pub backup: Option<String>,
     pub record_failed: Option<String>,
 }
 
@@ -386,7 +344,7 @@ pub(crate) type Fill = BTreeMap<String, BTreeMap<String, String>>;
 /// `ext-hub-preview`：装到勾上的几台之前那一张卡。`to` 里 `null` = 这台自己；`place` = 用户在卡上选的那一处。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct HubReq {
     pub kind: super::asset_catalog::ExtKind,
@@ -407,7 +365,7 @@ pub struct HubReq {
 /// `ext-hub-apply`：同 [`HubReq`]，再带每台那张卡上的记号（键 = 机器键，本机 = 空串）与填的值。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct HubApplyReq {
     pub kind: super::asset_catalog::ExtKind,
@@ -432,17 +390,17 @@ pub struct HubApplyReq {
 /// 几张卡的要填格并成一份：每格一次，`kept` = 那一格已经有值的几台（名字）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct HubSlot {
     pub field: String,
     pub key: String,
     pub kept: Vec<String>,
 }
 
-/// 勾上的一台那张卡：拼不成 ⇒ `card` 为 `null`、`error` = 那台说的那一句、`detail` = 原话（进那一行的复制详情；没有 ⇒ `null`）。
+/// 勾上的一台那张卡：拼不成 ⇒ `card` 为 `null`、`error` = 那台说的那一句、`detail` = 那一行的复制详情（那台写好的 ⇒ 照它、补上原话；没写 ⇒ 原话；都没有 ⇒ `null`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct HubMachineCard {
     pub to: Option<String>,
     pub name: String,
@@ -456,7 +414,7 @@ pub struct HubMachineCard {
 /// `ext-hub-preview` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct HubPreview {
     /// 各台能装的各处并起来：勾上的每台都能装才 `ok`。
     pub places: Vec<super::ext::ExtTarget>,
@@ -466,22 +424,24 @@ pub struct HubPreview {
     pub machines: Vec<HubMachineCard>,
 }
 
-/// 一台的结局：没成 ⇒ `done` 为 `null`、`error` = 那台说的那一句、`detail` = 原话（同 [`HubMachineCard`]）。
+/// 一台的结局：没成 ⇒ `done` 为 `null`、`error` = 那台说的那一句、`detail` = 那一行的复制详情（同 [`HubMachineCard`]）；
+/// `unsure` ＝ 写那一跳写出去之后断（那台做没做说不清，`error` 是「结果未知」那一句），界面不说成失败、重读那台再说。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct HubMachineDone {
     pub to: Option<String>,
     pub name: String,
     pub done: Option<super::ext::ExtDone>,
     pub error: Option<String>,
     pub detail: Option<String>,
+    pub unsure: bool,
 }
 
 /// `ext-hub-apply` 的回包：每台各自结局，一台没成不挡别台。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct HubApplied {
     pub machines: Vec<HubMachineDone>,
 }

@@ -24,7 +24,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     onmessage: ((v: unknown) => void) | null = null;
   },
 }));
-vi.mock("../../../../src/frontend/ui/views/session-viewer", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/record/views/session-viewer", () => ({
   SessionViewer: class {
     element = document.createElement("div");
     constructor(_c: () => void) {}
@@ -39,10 +39,10 @@ vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn() }));
 
 // ── 文件末尾再有一组行为判据，驱动**真的 `TabManager`**。
 //    `tabs.ts` 的模块图很重（stream / cards / 渲染族），这几条 mock 是**为了让它能在
-//    jsdom 里实例化**，形状照 `tests/frontend/ui/tabs.vitest.ts`（那边路径少一层 `../`）。
+//    jsdom 里实例化**，形状照 `tests/frontend/ui/tabs-rig-mocks.ts`（那边路径少一层 `../`）。
 //    ⚠ 与上面那组同一条纪律：本文件其余判据一条都不经过被 mock 的这几个模块
 //      （它们全是「读源码文本 + 数命令名」），入场/交回各打一次全量核过读数。
-vi.mock("../../../../src/frontend/ui/stream", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/record/stream", () => ({
   MessageStream: class {
     contentElement = document.createElement("div");
     park(): void {}
@@ -55,7 +55,7 @@ vi.mock("../../../../src/frontend/ui/stream", () => ({
     dispose(): void {}
   },
 }));
-vi.mock("../../../../src/frontend/ui/record-timeline", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/record/record-timeline", () => ({
   RecordTimeline: class {
     constructor(_s: unknown) {}
     insert(): void {}
@@ -69,16 +69,16 @@ vi.mock("../../../../src/frontend/ui/record-timeline", () => ({
     }
   },
 }));
-vi.mock("../../../../src/frontend/ui/render-stream-record", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/record/render-stream-record", () => ({
   routeMeta: vi.fn(() => "content"),
   markCardId: vi.fn(),
   renderContentRecord: vi.fn(),
 }));
-vi.mock("../../../../src/frontend/ui/cards", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/record/cards", () => ({
   reconcilePendingToolResults: vi.fn(() => []),
 }));
-vi.mock("../../../../src/frontend/ui/cards/subagent", () => ({ isAgentTool: () => false }));
-vi.mock("../../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../../src/frontend/ui/features/sessions/record/cards/subagent", () => ({ isAgentTool: () => false }));
+vi.mock("../../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../../src/frontend/ui/behavior", () => ({
   getBehavior: () => ({ resumeCommand: "" }),
 }));
@@ -88,9 +88,9 @@ import { stripComments } from "../../../test-support/strip-comments";
 import { filePaths } from "../../../test-support/production-sources";
 import { commands } from "../../../../src/frontend/ui/ipc/commands";
 import { invoke } from "@tauri-apps/api/core";
-import { HistoryView } from "../../../../src/frontend/ui/views/history";
-import { TabManager } from "../../../../src/frontend/ui/tabs";
-import type { TabSessionActions } from "../../../../src/frontend/ui/tab-session-actions";
+import { HistoryView } from "../../../../src/frontend/ui/features/sessions/history/views/history";
+import { TabManager } from "../../../../src/frontend/ui/features/sessions/tabs";
+import type { TabSessionActions } from "../../../../src/frontend/ui/features/sessions/tab-session-actions";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { chanArgsJson, historyCalls, isChanCall, launchRenderShim, withAccountReads, withHistoryReads } from "../../../test-support/chan-fake";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
@@ -685,7 +685,7 @@ describe("〔C4a〕TS 侧 origin 去 null（全 TS ＋ 生成物）", () => {
 
   it("★ 真语料锚点：两处已知声明在人群里，而且都不装 null", () => {
     const all = originCorpus();
-    const tab = all.find((d) => d.key === "src/frontend/ui/tab-model.ts::Tab.origin");
+    const tab = all.find((d) => d.key === "src/frontend/ui/features/sessions/tab-model.ts::Tab.origin");
     expect(tab, "`Tab.origin` 不在人群里 —— 识别器没扫到真树").toBeDefined();
     expect(tab?.nullable).toBe(false);
     const cur = all.find((d) => d.key === "src/frontend/ui/ipc/origin.ts::<top>.isLocalOrigin()");

@@ -10,7 +10,7 @@ pub use cmd_wire::files::SHA256_HEX_LEN;
 pub use cmd_wire::files::to_hex;
 
 /// SHA-256 的**流式**那一形（`files::content_sha256` 同一个算法、同一种十六进制）：上传一边传一边算整份的摘要
-/// （`control/transfer.rs::upload_to_staging`），提交那一侧对暂存件逐块读着算（`files::file_sha256`）—— 几个 G 的文件不整份进内存。
+/// （`control/files/transfer.rs::upload_to_staging`），提交那一侧对暂存件逐块读着算（`files::file_sha256`）—— 几个 G 的文件不整份进内存。
 pub struct ContentDigest(ring::digest::Context);
 
 impl ContentDigest {
@@ -73,4 +73,25 @@ pub fn fnv_digest(text: &str) -> String {
     let mut f = Fnv::default();
     f.part(text.as_bytes());
     f.hex()
+}
+
+/// JSON 的规范写法：对象按键排序（不依赖 `serde_json` 开没开 `preserve_order`）。资产目录的摘要与装记录的 MCP 摘要同用这一份。
+pub fn canonical(v: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match v {
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            let body: Vec<String> = keys
+                .iter()
+                .map(|k| format!("{}:{}", Value::String((*k).clone()), canonical(&m[*k])))
+                .collect();
+            format!("{{{}}}", body.join(","))
+        }
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter().map(canonical).collect::<Vec<_>>().join(",")
+        ),
+        other => other.to_string(),
+    }
 }

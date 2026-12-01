@@ -4,14 +4,14 @@
 //!   不收 agent 自报的 id（参数 · 环境变量都不认）。链上一个都没有 ⇒ `not_in_session`。
 //! - 组照 `groups-read` 那一份（并几台 · 判定 · 计数都在那里）：先转给这台的常驻后端问到各台（一次性进程里可达表是空的）；
 //!   常驻不在 ⇒ 只问这台、照实标 [`Looked::ThisMachine`]；两边都没答成 ⇒ [`Looked::Nothing`]，组一个不编。
-//!   转给常驻 · 读机器表是控制面的事：那一段接线住命令表（`stream/inbound/registry/history.rs`），历史这一层不往控制面里引。
+//!   转给常驻 · 读机器表是控制面的事：那一段接线住命令表（`stream/inbound/registry/sessions.rs`），历史这一层不往控制面里引。
 //! - 只留有「这台这一条」的那几组，组员整组带上（别的台的组员也在）。
 
 use serde::Serialize;
 
 use super::live_table::LiveRow;
 use crate::wire::typed::codes;
-use cmd_wire::groups::{GroupRead, GroupsRead};
+use cmd_wire::sessions::groups::{GroupRead, GroupsRead};
 
 /// 往上最多找几层（进程树再深也到不了这么多；挡住读坏的父进程号绕圈）。
 pub(crate) const MAX_HOPS: usize = 64;
@@ -64,7 +64,7 @@ pub(crate) fn mine(read: GroupsRead, sid: &str) -> Vec<GroupRead> {
 /// 这一问看了哪几台。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Looked {
     /// 常驻答的：问到了各台（哪台没答在各组的 `known` 里）。
@@ -78,7 +78,7 @@ pub(crate) enum Looked {
 /// `session-self` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct SessionSelf {
     /// 我是哪条会话（这台的）。
     pub(crate) sid: String,

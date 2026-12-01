@@ -8,17 +8,18 @@ mod child {
     /// 远端 `--resident-ensure` 交给常驻载体的那几格 == 自有那一份 ＋ 中转口（中转口要往下传给窗格里的 ccm）。
     #[test]
     fn the_resident_carrier_gets_exactly_the_own_envs_and_the_relay_port() {
-        let handed: std::collections::BTreeSet<String> = crate::control::resident::child_env(
-            std::path::Path::new("/h"),
-            &[
-                (crate::platform::child_env::RELAY_PORT, "8788".into()),
-                (crate::platform::child_env::STDERR_LOG, "~/x.log".into()),
-            ],
-        )
-        .expect("家写得成字")
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect();
+        let handed: std::collections::BTreeSet<String> =
+            crate::control::machines::resident::child_env(
+                std::path::Path::new("/h"),
+                &[
+                    (crate::platform::child_env::RELAY_PORT, "8788".into()),
+                    (crate::platform::child_env::STDERR_LOG, "~/x.log".into()),
+                ],
+            )
+            .expect("家写得成字")
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
         let mut want_handed: std::collections::BTreeSet<String> =
             OWN_ENVS.iter().map(|s| s.to_string()).collect();
         want_handed.insert(crate::platform::child_env::RELAY_PORT.to_string());

@@ -53,3 +53,43 @@ fn merge_by_keeps_host_order_on_ties() {
         .collect();
     assert_eq!(got, ["a1", "c1", "c2", "a2"]);
 }
+
+/// 一行的分叉样子（测切段用）：`child` 挂在父下。
+fn n(child: bool) -> Nest {
+    Nest {
+        child,
+        ..Nest::default()
+    }
+}
+
+/// 切段：顶层行段头换了字 ⇒ 起新段；挂在父下的跟着父（段头不同也不起）；第一行总起一段（段头空也起）；段头与上一段不同、与更早某段相同，照样起新段。
+#[test]
+fn sections_start_where_a_top_row_changes_its_head() {
+    let rows = [
+        (("a", ""), n(false)),
+        (("b", ""), n(false)),
+        (("c", "今天"), n(false)),
+        (("c1", "昨天"), n(true)),
+        (("d", "今天"), n(false)),
+        (("e", "昨天"), n(false)),
+        (("f", "今天"), n(false)),
+    ];
+    let got = sections(&rows, |r| r.1);
+    assert_eq!(got, [(0, ""), (2, "今天"), (5, "昨天"), (6, "今天")]);
+    let none: [((&str, &str), Nest); 0] = [];
+    assert!(sections(&none, |r| r.1).is_empty());
+}
+
+/// 「分叉 N」那一句：下面挂着分叉才有，数照 `forks`；没有 ⇒ 缺。
+#[test]
+fn forks_text_only_when_something_hangs_below() {
+    let with = Nest {
+        forks: 2,
+        ..Nest::default()
+    };
+    assert_eq!(
+        forks_text(&with),
+        Some(copy_core::copy_text("history.row.forks", &[("n", "2")]))
+    );
+    assert_eq!(forks_text(&Nest::default()), None);
+}

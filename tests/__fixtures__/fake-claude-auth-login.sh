@@ -1,5 +1,5 @@
 #!/bin/sh
-# 假的 `claude auth login --claudeai`（判据 `tests/backend/accounts/login_tests.rs` 用；照 loginapp 实测的那几行说话，链接 · 码 · 凭据都是假串）。
+# 假的 `claude auth login --claudeai`（判据 `tests/backend/accounts/sign_in_tests.rs` 用；照 loginapp 实测的那几行说话，链接 · 码 · 凭据都是假串）。
 # 后端交来的三个参数是 `auth login --claudeai`：前两个跳过，第三个不对就照实退出（`protocol_doc_guard` 从这里读它认的旗标）。
 shift 2
 [ "${1:-}" = --claudeai ] || { echo "unexpected args: $*" >&2; exit 2; }

@@ -46,7 +46,7 @@ vi.mock("../../../src/frontend/ui/ipc/chan-caller", async (actual) => ({
 }));
 vi.mock("../../../src/frontend/ui/theme", () => ({ loadTheme: () => Promise.resolve({}) }));
 vi.mock("../../../src/frontend/ui/keybindings/store", () => ({ getKeybindings: () => Promise.resolve({}) }));
-vi.mock("../../../src/frontend/ui/history-list-reads", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/history/history-list-reads", () => ({
   fetchList: () =>
     Promise.resolve({
       rows: [
@@ -64,7 +64,7 @@ vi.mock("../../../src/frontend/ui/history-list-reads", () => ({
       ],
     }),
 }));
-vi.mock("../../../src/frontend/ui/views/session-viewer", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/views/session-viewer", () => ({
   SessionViewer: class {
     element = document.createElement("div");
     toggleSide(): void {}

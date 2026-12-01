@@ -9,8 +9,8 @@
 //! 再删这一趟新建的；每一条自己的错误不挡别的条。
 //!
 //! key 表（上游选择自己的状态）是唯一不经文件管理面写的那一份：删号清它那一行、回滚放回那一行，都经门递进来的
-//! [`KeyTable`] 那两口（写者只有它自己那一处）。备份照旧是整份拷进 `root/`，撤销清单记 `REKEY\t<表>\t<号的目录>`，
-//! 回滚只从备份那一份里取回这一个号那一行，表里别的行不动。
+//! [`KeyTable`] 那两口（写者只有它自己那一处）。备份只留被摘的那一行（[`KeyTable::row`] 拼成只含这一行的一份表，`0600` 写进 `root/`），
+//! 撤销清单记 `REKEY\t<表>\t<号的目录>`，回滚只从备份那一份里取回这一个号那一行，表里别的行不动。
 
 use super::layout::{describe, Op, Plan};
 use super::model::Manifest;
@@ -37,6 +37,8 @@ pub struct KeyTable<'a> {
     pub path: String,
     /// 它此刻有哪几个号（账号 id）。
     pub ids: Vec<String>,
+    /// `configDir` 那个号那一行，拼成只含这一行的一份表（备份只留它）；表里没有 ⇒ `None`。只读。
+    pub row: &'a dyn Fn(&str) -> Result<Option<String>, String>,
     /// 摘掉 `configDir` 那个号那一行。
     pub drop: &'a dyn Fn(&str) -> Result<(), String>,
     /// 从 `from`（备份里那一份）把 `configDir` 那个号那一行放回去。
@@ -90,6 +92,20 @@ impl Run<'_> {
             self.mkdirs(parent)?;
         }
         place_copy(self.d, &self.r.home, &it, p, &dest)
+    }
+
+    /// 把 `text` 当作 `p` 那一份的备份写进备份里那一格（同一路径只写第一次），只给本人（`0600`）。
+    /// 摘 key 那一步用：一趟只删一个号 ⇒ 一趟只摘一行；一趟摘两行时第二行进不了备份，要改成一行一格。
+    fn backup_text(&self, p: &str, text: &str) -> Result<(), String> {
+        let dest = format!("{}/root{}", self.bk, under_root(p));
+        if item_at(&dest).exists() {
+            return Ok(());
+        }
+        if let Some((parent, _)) = dest.rsplit_once('/') {
+            self.mkdirs(parent)?;
+        }
+        super::mcp_share_exec::put_private(self.d, &self.r.home, &self.rel(&dest)?, text, None)
+            .map_err(Refused::said)
     }
 
     /// 记一行撤销并立刻落盘（整份重写 `undo.tsv`，比对上一次写进去的那一份）。
@@ -149,18 +165,13 @@ impl Run<'_> {
             }
             Op::Isolate { from, at } => self.isolate(from, at),
             Op::Copy { from, to } => {
-                let tmp = side_name::exec_tmp(to, std::process::id());
-                door::copy(d, &home, &self.rel(from)?, &self.rel(&tmp)?)?;
-                let landed = self
-                    .chmod(&tmp, 0o600)
-                    .and_then(|()| door::rename(d, &home, &self.rel(&tmp)?, &self.rel(to)?));
-                if let Err(e) = landed {
-                    // 导入凭据的临时件：删不掉只剩一份 0600 的临时件
-                    door::remove(d, &home, &self.rel(&tmp)?, false)
-                        .discard(Why::CleanupAfterFailure);
+                let (cage, staged) = self.stage_copy(from, to, false)?;
+                if let Err(e) = door::rename(d, &home, &self.rel(&staged)?, &self.rel(to)?) {
+                    self.drop_cage(&cage);
                     return Err(e);
                 }
-                self.record(&[("DELETE", to)])
+                self.record(&[("DELETE", to)])?;
+                door::remove(d, &home, &self.rel(&cage)?, false)
             }
             Op::Remove(p) => {
                 if !in_library(p, &self.r.accts) {
@@ -190,7 +201,11 @@ impl Run<'_> {
                     .keys
                     .filter(|k| k.path == *table)
                     .ok_or_else(|| copy_text("beAcctExec.key.noDoor", &[("path", table)]))?;
-                self.backup(table)?;
+                // 备份里只留被摘的这一行（别的号那几行不进备份）；表里此刻已没有它（计划之后别人摘了）⇒ 没得摘、不记撤销。
+                let Some(row) = (k.row)(config_dir)? else {
+                    return Ok(());
+                };
+                self.backup_text(table, &row)?;
                 (k.drop)(config_dir)?;
                 self.record(&[("REKEY", &format!("{table}\t{config_dir}"))])
             }
@@ -213,6 +228,42 @@ impl Run<'_> {
         }
     }
 
+    /// 复制 `from` 一份、落在 `to` 旁边新建的一层目录里（名字取 `side_name::exec_tmp`，建好先收成 `0700`，再往里复制）：
+    /// `files-copy` 抄来的权限位（常是 `0644`）只在这一层里宽着，别人走不进来；文件随后在里面收成 `0600`。
+    /// 回 `(那一层, 里面那一份)`；没成 ⇒ 那一层连里面的一起删掉，报原因。调用方改名上位之后删那一层（[`Run::drop_cage`] 或非递归删）。
+    fn stage_copy(&self, from: &str, to: &str, dir: bool) -> Result<(String, String), String> {
+        let (d, home) = (self.d, self.r.home.as_str());
+        let cage = side_name::exec_tmp(to, std::process::id());
+        let name = to.rsplit_once('/').map_or(to, |(_, n)| n);
+        let staged = join(&cage, name);
+        door::mkdir(d, home, &self.rel(&cage)?)?;
+        let filled = self
+            .chmod(&cage, 0o700)
+            .and_then(|()| door::copy(d, home, &self.rel(from)?, &self.rel(&staged)?))
+            .and_then(|()| {
+                if dir {
+                    Ok(())
+                } else {
+                    self.chmod(&staged, 0o600)
+                }
+            });
+        match filled {
+            Ok(()) => Ok((cage, staged)),
+            Err(e) => {
+                self.drop_cage(&cage);
+                Err(e)
+            }
+        }
+    }
+
+    /// 失败之后删掉 [`Run::stage_copy`] 建的那一层（连里面的）。
+    fn drop_cage(&self, cage: &str) {
+        if let Ok(rel) = self.rel(cage) {
+            // 复制用的那一层（0700，里面至多一份 0600 的副本）：删不掉只剩一层只给本人的垃圾
+            door::remove(self.d, &self.r.home, &rel, true).discard(Why::CleanupAfterFailure);
+        }
+    }
+
     /// 链接（或空位）换成共享库那一份的私有副本：先在旁边复制一份、核共享库那一份在复制期间没被改过、
     /// 摘掉链接（绝不跟着链接写回共享库）、换名上位、再核一次落位的不是链接且大小对得上；不对 ⇒ 还原成链接。
     fn isolate(&mut self, from: &str, at: &str) -> Result<(), String> {
@@ -227,21 +278,10 @@ impl Run<'_> {
         }
         let was = item_at(at);
         self.backup(at)?;
-        let tmp = side_name::exec_tmp(at, std::process::id());
         let dir = matches!(src, Item::Dir { .. });
-        door::copy(d, &home, &self.rel(from)?, &self.rel(&tmp)?)?;
-        let drop_tmp = |r: &Run| {
-            if let Ok(rel) = r.rel(&tmp) {
-                // 私有化的临时副本：复制期间源被改了 / 改权限失败之后删它
-                door::remove(r.d, &r.r.home, &rel, dir).discard(Why::CleanupAfterFailure);
-            }
-        };
-        if !dir {
-            if let Err(e) = self.chmod(&tmp, 0o600) {
-                drop_tmp(self);
-                return Err(e);
-            }
-        }
+        let (cage, tmp) = self.stage_copy(from, at, dir)?;
+        // 私有化的临时副本：复制期间源被改了 · 摘不掉链接之后连那一层一起删
+        let drop_tmp = |r: &Run| r.drop_cage(&cage);
         if sig(&item_at(from)) != sig(&src) {
             drop_tmp(self);
             return Err(copy_text("beAcctExec.isolate.changed", &[("path", from)]));
@@ -252,7 +292,18 @@ impl Run<'_> {
                 return Err(e);
             }
         }
-        door::rename(d, &home, &self.rel(&tmp)?, &self.rel(at)?)?;
+        let relink = |r: &Run| {
+            if let (Item::Link { target, .. }, Ok(rel)) = (&was, r.rel(at)) {
+                // 把原来那条链接建回去；备份里有原件
+                door::link(r.d, &r.r.home, &rel, target).discard(Why::CleanupAfterFailure);
+            }
+        };
+        if let Err(e) = door::rename(d, &home, &self.rel(&tmp)?, &self.rel(at)?) {
+            // 链接已摘、副本没上位：先建回链接，再删那一层（号里不留一个空位）
+            relink(self);
+            drop_tmp(self);
+            return Err(e);
+        }
         let now = item_at(at);
         let ok = !now.is_link()
             && match (&now, &src) {
@@ -263,13 +314,13 @@ impl Run<'_> {
         if !ok {
             // 私有化自检没过：先删掉落位的那一份再建回链接
             door::remove(d, &home, &self.rel(at)?, dir).discard(Why::CleanupAfterFailure);
-            if let Item::Link { target, .. } = &was {
-                // 把原来那条链接建回去；备份里有原件
-                door::link(d, &home, &self.rel(at)?, target).discard(Why::CleanupAfterFailure);
-            }
+            relink(self);
+            drop_tmp(self);
             return Err(copy_text("beAcctExec.isolate.selfCheck", &[("path", at)]));
         }
-        self.record(&[(if was.exists() { "RESTORE" } else { "DELETE" }, at)])
+        self.record(&[(if was.exists() { "RESTORE" } else { "DELETE" }, at)])?;
+        // 上位之后那一层已空：记过撤销之后删掉它（删不掉 ⇒ 照实报，号里留着一层空的旁名目录）。
+        door::remove(d, &home, &self.rel(&cage)?, false)
     }
 }
 

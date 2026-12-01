@@ -22,6 +22,9 @@ pub struct SessionScan {
     // 记录级的后台标记是官方 resume 选择器同款识别信号（内部字段无兼容
     // 承诺，缺失=false 安全降级）。历史列表标 ⚙ 徽标防 resume 选错克隆。
     is_bg: bool,
+    /// 一次性会话（任一行那一家说是 SDK / 非交互入口起的；缺 ⇒ 不是）。
+    #[serde(default)]
+    is_once: bool,
 }
 
 impl SessionScan {
@@ -70,6 +73,7 @@ impl SessionScan {
             out.cwd.clone_from(&later.cwd);
         }
         out.is_bg |= later.is_bg;
+        out.is_once |= later.is_once;
         out.stopped = later.stopped;
         out
     }
@@ -109,6 +113,7 @@ impl SessionScan {
         whole: impl FnOnce() -> Option<Cow<'v, serde_json::Value>>,
     ) {
         self.is_bg |= l.bg;
+        self.is_once |= l.once;
         if self.started_at.is_none() {
             self.started_at = l.at_ms;
         }
@@ -145,9 +150,12 @@ impl SessionScan {
         self.cwd.as_deref()
     }
 
-    /// 是后台分身会话。
-    pub fn bg(&self) -> bool {
-        self.is_bg
+    /// 这份记录说这条会话的那两样（分身 · 一次性；判隐藏那一格交它，[`super::session_hidden::Own`]）。
+    pub fn own(&self) -> super::session_hidden::Own {
+        super::session_hidden::Own {
+            bg: self.is_bg,
+            once: self.is_once,
+        }
     }
 
     /// 分叉来的：父会话 id。
@@ -174,6 +182,7 @@ impl SessionScan {
             ai_title: self.ai_title.clone(),
             cwd: self.cwd.clone(),
             is_bg: self.is_bg,
+            is_once: self.is_once,
             forked_from_session_id: forked_sid,
             forked_from_message_uuid: forked_uuid,
         }
@@ -195,6 +204,8 @@ pub(crate) struct SessionRow {
     pub(crate) ai_title: Option<String>,
     pub(crate) cwd: Option<String>,
     pub(crate) is_bg: bool,
+    /// 一次性会话（记录里那一家说的）。
+    pub(crate) is_once: bool,
     pub(crate) forked_from_session_id: Option<String>,
     pub(crate) forked_from_message_uuid: Option<String>,
 }

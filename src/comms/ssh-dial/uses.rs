@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::connect::{self, Linked};
+use crate::meter::{self, ChanMeters};
 use crate::{
     pool, write_line, write_stages_then_ack, CaptureOpts, Captured, DialAck, DialFail, DialRequest,
     StageSink, Use,
@@ -170,6 +171,7 @@ pub fn lane_of(u: Use) -> Lane {
         // 不开通道（`MaxSessions` 不数它），同隧道那一道。
         Use::Hold => Lane::Tunnel,
         Use::Forward => Lane::Tunnel,
+        Use::Picture => Lane::Picture,
     }
 }
 
@@ -317,6 +319,7 @@ impl Lease {
                 pool::How::Fresh => "新拨了",
                 pool::How::Extra(pool::Why::Full) => "通道都满了，多开了一条到",
                 pool::How::Extra(pool::Why::Bulk) => "传输分道，多开了一条批量连接到",
+                pool::How::Extra(pool::Why::Picture) => "画面单拨了一条（窗口小）到",
             },
             placed.conn.endpoint,
             pool::ssh().live()
@@ -500,6 +503,12 @@ enum Held {
         spec: crate::ForwardSpec,
     },
     Hold,
+    Picture {
+        rd: russh::ChannelReadHalf,
+        wr: CloseOnDrop<russh::ChannelWriteHalf<russh::client::Msg>>,
+        early: Vec<russh::ChannelMsg>,
+        _permit: pool::Permit,
+    },
     Shell {
         rd: russh::ChannelReadHalf,
         wr: CloseOnDrop<russh::ChannelWriteHalf<russh::client::Msg>>,
@@ -578,6 +587,14 @@ impl Opened {
                     }
                 }
             }
+            Held::Picture {
+                rd,
+                wr,
+                early,
+                _permit,
+            } => {
+                carry_picture(rd, wr, early, input, out, &lease.linked.heard).await;
+            }
             Held::Shell {
                 mut rd,
                 wr,
@@ -618,6 +635,102 @@ impl Opened {
             }
         }
     }
+
+    /// 画面那一形（[`Use::Picture`]）的对拷：同 [`Opened::pump`] 两向搬原样字节，收工时交回那台 stderr 的末尾至多 [`STDERR_TAIL`] 字节
+    /// （调用方拿它说那台为什么没接上）。别的用法 ⇒ 照 [`Opened::pump`] 搬、交回空。被丢 ⇒ 通道随之关。
+    pub async fn carry<R, W>(self, input: R, mut out: W) -> Vec<u8>
+    where
+        R: AsyncRead + Unpin + Send,
+        W: AsyncWrite + Unpin + Send,
+    {
+        let Opened { lease, held } = self;
+        match held {
+            Held::Picture {
+                rd,
+                wr,
+                early,
+                _permit,
+            } => carry_picture(rd, wr, early, input, &mut out, &lease.linked.heard).await,
+            held => {
+                Opened { lease, held }
+                    .pump(input, &mut out, Control::none())
+                    .await;
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// 画面那一形收着的 stderr 的上限（字节，留末尾）：那台没接上时说为什么的那一行在末尾。
+pub const STDERR_TAIL: usize = 4 * 1024;
+
+/// 画面那一形的两向对拷：下行的 stdout 原样写出、stderr 留末尾；上行原样写进通道。任一头走了收工，交回 stderr 的末尾。
+/// 下行的 stdout 记这条连接画面那一格的「收」，上行写进通道的记「发」（[`pool::Heard::chan`]）。
+pub(crate) async fn carry_picture<R, W>(
+    mut rd: russh::ChannelReadHalf,
+    wr: CloseOnDrop<russh::ChannelWriteHalf<russh::client::Msg>>,
+    early: Vec<russh::ChannelMsg>,
+    input: R,
+    out: &mut W,
+    heard: &Arc<pool::Heard>,
+) -> Vec<u8>
+where
+    R: AsyncRead + Unpin + Send,
+    W: AsyncWrite + Unpin + Send,
+{
+    let meter = heard.chan(meter::Chan::Picture);
+    let mut input = meter::Metered::outgoing(input, Arc::clone(heard), meter::Chan::Picture);
+    let mut tail = Vec::new();
+    let keep = |tail: &mut Vec<u8>, b: &[u8]| {
+        tail.extend_from_slice(b);
+        let over = tail.len().saturating_sub(STDERR_TAIL);
+        tail.drain(..over);
+    };
+    for m in early {
+        match m {
+            russh::ChannelMsg::Data { data } => {
+                meter.took(data.len());
+                if out.write_all(&data).await.is_err() {
+                    return tail;
+                }
+            }
+            russh::ChannelMsg::ExtendedData { data, ext: 1 } => keep(&mut tail, &data),
+            russh::ChannelMsg::Eof | russh::ChannelMsg::Close => {
+                out.flush().await.discard(Why::DeadLink);
+                return tail;
+            }
+            _ => {}
+        }
+    }
+    if out.flush().await.is_err() {
+        return tail;
+    }
+    let mut up = wr.get().make_writer();
+    let up_done = tokio::io::copy(&mut input, &mut up);
+    tokio::pin!(up_done);
+    loop {
+        tokio::select! {
+            r = &mut up_done => {
+                tracing::info!("dial: 画面上行结束（查看器那头断了）：{r:?}");
+                break;
+            }
+            m = rd.wait() => match m {
+                Some(russh::ChannelMsg::Data { data }) => {
+                    meter.took(data.len());
+                    if out.write_all(&data).await.is_err() || out.flush().await.is_err() {
+                        break;
+                    }
+                }
+                Some(russh::ChannelMsg::ExtendedData { data, ext: 1 }) => keep(&mut tail, &data),
+                Some(russh::ChannelMsg::Eof | russh::ChannelMsg::Close) | None => {
+                    tracing::info!("dial: 画面下行结束（远端那头断了）");
+                    break;
+                }
+                Some(_) => {}
+            },
+        }
+    }
+    tail
 }
 
 /// **开一条用法**：拿连接（池里复用或新拨）→ 开通道 → 等远端答应（[`granted`]）。开成 ⇒ [`Opened`]；没开成 ⇒ [`DialFail`]。
@@ -656,7 +769,7 @@ pub async fn open(
 pub async fn capture(req: &DialRequest) -> Result<Captured, DialFail> {
     if req.use_ != Use::Capture {
         return Err(crate::fail(
-            crate::malformed("capture() needs use=capture").into(),
+            crate::malformed_said("capture() needs use=capture"),
             None,
         ));
     }
@@ -694,7 +807,7 @@ async fn opening(
     // 用法与口对不上 ⇒ 不拨，当场回请求格式不对。
     if (req.use_ == Use::Forward) != listener.is_some() {
         return Err(crate::fail(
-            crate::malformed(FORWARD_TAKES_A_LISTENER).into(),
+            crate::malformed_said(FORWARD_TAKES_A_LISTENER),
             None,
         ));
     }
@@ -711,16 +824,26 @@ async fn opening(
         reason: stages.why(),
         ..crate::fail(e, fp.clone())
     };
+    // exec 请求交出去之后没开成：那台明说拒（CHANNEL_FAILURE，记了拒开会话那个码）⇒ 没跑；
+    // 别的（没答复就断 · stdin 写到一半断）⇒ 那台可能已在跑（结局三态的「不知道」，[`DialFail::maybe_sent`]）。
+    let went_out = |e: Said| {
+        let f = fail(e);
+        DialFail {
+            maybe_sent: f.reason != Some(crate::Why::SessionDenied),
+            ..f
+        }
+    };
     let held = match req.use_ {
         Use::Stream => {
             // `_permit`：这条长流占着这条连接的一格通道，直到用完（`pool::Budget`）。
             let (mut channel, permit) = lease.session_channel(req, stages).await.map_err(fail)?;
             // want_reply = true：等远端答应 exec 再算开成（[`granted`]）。
-            let early = match exec(&channel, req.command.as_bytes().to_vec()).await {
-                Ok(()) => granted(&mut channel, "exec", exec_failed, stages).await,
-                Err(e) => Err(Said::with_raw(copy_text("beUses.exec.failed", &[]), &e)),
-            }
-            .map_err(fail)?;
+            exec(&channel, req.command.as_bytes().to_vec())
+                .await
+                .map_err(|e| fail(Said::with_raw(copy_text("beUses.exec.failed", &[]), &e)))?;
+            let early = granted(&mut channel, "exec", exec_failed, stages)
+                .await
+                .map_err(went_out)?;
             Held::Stream {
                 channel,
                 early,
@@ -731,7 +854,7 @@ async fn opening(
             let opts = req
                 .capture
                 .clone()
-                .ok_or_else(|| fail(crate::malformed("use=capture without `capture`").into()))?;
+                .ok_or_else(|| fail(crate::malformed_said("use=capture without `capture`")))?;
             let (channel, permit) = lease.session_channel(req, stages).await.map_err(fail)?;
             // 读半边收全，写半边被守着：无论怎么收场（收全 · 提前收工 · 链路被关 ⇒ abort），远端那条通道都被关。
             let (mut rd, wr) = channel.split();
@@ -741,12 +864,22 @@ async fn opening(
                 .map_err(|e| fail(Said::with_raw(copy_text("beUses.exec.failed", &[]), &e)))?;
             let early = granted(&mut rd, "exec", exec_failed, stages)
                 .await
-                .map_err(fail)?;
-            // 有载荷就写进远端进程的 stdin（不关 —— 收的一侧只读一行）。
+                .map_err(went_out)?;
+            // 有载荷就写进远端进程的 stdin（不关 —— 收的一侧只读一行）。窗口用尽时 russh 的写干等那台放窗口、
+            // 连接没了也不报错 ⇒ 同时等这条连接的断开事件，没了就当场收场（写过一截，那台可能已在跑）。
             if let Some(input) = opts.stdin.clone() {
-                wr.get().data_bytes(input.into_bytes()).await.map_err(|e| {
-                    fail(Said::with_raw(copy_text("beUses.exec.stdinLost", &[]), &e))
-                })?;
+                let lost = |raw: String| {
+                    went_out(Said::with_raw(copy_text("beUses.exec.stdinLost", &[]), raw))
+                };
+                let heard = Arc::clone(&lease.linked.heard);
+                tokio::select! {
+                    // 写完与断开同时就绪 ⇒ 照写完算，照旧去收。
+                    biased;
+                    r = wr.get().data_bytes(input.into_bytes()) => r.map_err(|e| lost(e.to_string()))?,
+                    () = heard.gone() => {
+                        return Err(lost("connection lost while waiting for the server to open the window".into()));
+                    }
+                }
             }
             Held::Capture {
                 rd,
@@ -760,12 +893,29 @@ async fn opening(
             let spec = req
                 .forward
                 .clone()
-                .ok_or_else(|| fail(crate::malformed("use=forward without `forward`").into()))?;
+                .ok_or_else(|| fail(crate::malformed_said("use=forward without `forward`")))?;
             let listener =
-                listener.ok_or_else(|| fail(crate::malformed(FORWARD_TAKES_A_LISTENER).into()))?;
+                listener.ok_or_else(|| fail(crate::malformed_said(FORWARD_TAKES_A_LISTENER)))?;
             Held::Forward { listener, spec }
         }
         Use::Hold => Held::Hold,
+        Use::Picture => {
+            let (channel, permit) = lease.session_channel(req, stages).await.map_err(fail)?;
+            let (mut rd, wr) = channel.split();
+            let wr = CloseOnDrop::new(wr);
+            exec_half(wr.get(), req.command.as_bytes().to_vec())
+                .await
+                .map_err(|e| fail(Said::with_raw(copy_text("beUses.exec.failed", &[]), &e)))?;
+            let early = granted(&mut rd, "exec", exec_failed, stages)
+                .await
+                .map_err(went_out)?;
+            Held::Picture {
+                rd,
+                wr,
+                early,
+                _permit: permit,
+            }
+        }
         Use::Shell => {
             let pty = req.pty.clone().unwrap_or_default();
             let (channel, permit) = lease.session_channel(req, stages).await.map_err(fail)?;
@@ -968,7 +1118,7 @@ fn window_half(
     Box::pin(w.window_change(cols, rows, 0, 0))
 }
 
-/// 收全 stdout / stderr / 这一趟怎么收尾（[`cmd_wire::dial::CaptureEnd`]）。EOF 之后服务端才送 exit-status ⇒ **不能见 Eof 就收**，
+/// 收全 stdout / stderr / 这一趟怎么收尾（[`cmd_wire::machines::dial::CaptureEnd`]）。EOF 之后服务端才送 exit-status ⇒ **不能见 Eof 就收**，
 /// 收到 Close / 通道关闭才算完：见过 Close ⇒ 退出码 · 信号 · 两样都没给；没等到 Close 通道就没了 ⇒ 链路断了
 /// （先送了退出码 · 信号的照它记，进程那一头的结局已经知道）。`abort_marker` 一出现就提前收（老后端掉进流模式永不 EOF），
 /// 记作正常收尾。`early` ＝ 等 exec 答复时先到的那几条（[`granted`]），照序先收。
@@ -977,7 +1127,7 @@ async fn collect(
     opts: &CaptureOpts,
     early: Vec<russh::ChannelMsg>,
 ) -> Captured {
-    use cmd_wire::dial::CaptureEnd;
+    use cmd_wire::machines::dial::CaptureEnd;
     let mut out: Vec<u8> = Vec::new();
     let mut err: Vec<u8> = Vec::new();
     let mut status: Option<u32> = None;

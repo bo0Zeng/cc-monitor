@@ -93,6 +93,44 @@ fn a_parked_spare_is_not_a_live_session_even_when_its_start_time_checks_out() {
     assert!(t.sids().is_empty(), "bg-spare 判成了活会话：{:?}", t.rows());
 }
 
+/// 判活核命令行照交进来的注册表里那一家认：替身家只认带 `fakeagent` 的命令行。启动时刻都核不上 ⇒ 落到命令行那一判：
+/// 像替身的那一个活、像 Claude 的那一个是冒名。照生产那一份认，替身家说不出命令行像不像 ⇒ 冒名的那一个也判成活。
+#[cfg(target_os = "linux")]
+#[test]
+fn the_cmdline_check_follows_the_registry_handed_in() {
+    use std::os::unix::process::CommandExt;
+    let home = std::env::temp_dir().join(format!("ccm-live-reg-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let reg = [crate::agents::fake::full_row(|| None)];
+    let live = home.join("live");
+    fs::create_dir_all(&live).unwrap();
+    let kid = |argv0: &'static str, sid: &str| {
+        let k = crate::platform::proc::test_support::spawn_settled_sleep(|c| {
+            c.arg0(argv0);
+        });
+        fs::write(
+            live.join(format!("{}.json", k.id())),
+            format!(r#"{{"sid":"{sid}","cwd":"/w","procStart":1}}"#),
+        )
+        .unwrap();
+        k
+    };
+    let mut own = kid("fakeagent", "own-sid");
+    let mut other = kid("claude", "other-sid");
+    let t = LiveTable::scan_among(&reg, &home);
+    for k in [&mut own, &mut other] {
+        let _ = k.kill();
+        let _ = k.wait();
+    }
+    let _ = fs::remove_dir_all(&home);
+    assert_eq!(
+        t.sids(),
+        ["own-sid".to_string()].into_iter().collect(),
+        "没照交进来的注册表核命令行：{:?}",
+        t.rows()
+    );
+}
+
 /// 启动时刻记法对不上（Windows 上 pidfile 记 .NET ticks、这台读的是 FILETIME，恒不等），进程像那一家、起得不比 pidfile 晚 ⇒ 活。
 #[cfg(target_os = "linux")]
 #[test]
@@ -267,6 +305,28 @@ fn without_an_ask_what_is_awaited_follows_the_combined_state() {
     );
 }
 
+/// 一次性会话那一份：只列活着、pidfile 说是一次性的那几条（隐藏的判定照它认活会话里的 `claude -p`）。
+#[test]
+fn the_one_off_set_is_the_live_rows_the_pidfile_calls_one_off() {
+    let once = |pid, sid: &str, alive| LiveRow {
+        alive,
+        fact: crate::agents::ProcFact {
+            once: true,
+            ..row(pid, sid, None, false).fact
+        },
+        ..row(pid, sid, None, false)
+    };
+    let t = of_rows(
+        vec![
+            once(1, "p-1", true),
+            once(2, "p-gone", false),
+            row(3, "plain", None, false),
+        ],
+        &[],
+    );
+    assert_eq!(t.once(), ["p-1".to_string()].into_iter().collect());
+}
+
 fn of_rows(rows: Vec<LiveRow>, asked: &[&str]) -> LiveTable {
     LiveTable {
         home: std::path::PathBuf::new(),
@@ -326,6 +386,30 @@ fn a_pidfile_that_stops_waiting_rings_the_needs_bell_when_the_table_is_published
         ["bell-works".to_string()].into_iter().collect(),
         "从在跑写成等人 ⇒ 响"
     );
+}
+
+/// ★ 清理器那一声（`on_left`）：头一份叫；同一个家里有会话离开「活」叫；没离开（只多了）不叫；换了家不算离开。
+#[test]
+fn the_left_bell_rings_on_the_first_table_and_when_a_session_leaves() {
+    let home = std::env::temp_dir().join(format!("ccm-live-left-{}", std::process::id()));
+    let table = |rows: Vec<LiveRow>| LiveTable {
+        home: home.clone(),
+        ..of_rows(rows, &[])
+    };
+    let two = table(vec![
+        row(1, "left-a", Some(A::Working), false),
+        row(2, "left-b", Some(A::Working), false),
+    ]);
+    let one = table(vec![row(1, "left-a", Some(A::Working), false)]);
+    assert!(left_live(None, &two), "头一份要叫");
+    assert!(left_live(Some(&two), &one), "离开了一个 ⇒ 叫");
+    assert!(!left_live(Some(&one), &two), "只多了 ⇒ 不叫");
+    assert!(!left_live(Some(&two), &two), "没变 ⇒ 不叫");
+    let elsewhere = LiveTable {
+        home: home.join("other"),
+        ..of_rows(vec![], &[])
+    };
+    assert!(!left_live(Some(&two), &elsewhere), "换了家不算离开");
 }
 
 // === 事件这一档：那一家的钩子交来的统一事件压过 pidfile，pidfile 比事件新才照它 ===
@@ -764,4 +848,96 @@ fn the_scan_counts_only_live_interactive_authors_as_writers() {
     assert!(t.writers("bg-1").is_empty(), "后台任务不算在写");
     assert!(t.background().contains("bg-1"), "后台任务照样是活的");
     assert!(t.writers("imp-1").is_empty(), "冒名");
+}
+
+/// ★ 两份之间新进「在等批准」的会话（发布那一下叫登记进来的那一个，照它补记没 hook 的那一种）：
+/// 从在跑 · 在等别的变成在等批准 ⇒ 列出；一直在等批准 · 离开在等 ⇒ 不列。
+#[test]
+fn only_sessions_newly_waiting_for_a_permission_are_listed() {
+    use crate::agents::WaitOn as W;
+    let at = |sid: &str, r: LiveRow| LiveRow {
+        fact: crate::agents::ProcFact {
+            sid: Some(sid.to_string()),
+            ..r.fact.clone()
+        },
+        ..r
+    };
+    let prev = of_rows(
+        vec![
+            at("busy", row(1, "x", Some(A::Working), false)),
+            at("dialog", waits(2, W::Dialog, 5)),
+            at("still", waits(3, W::Permission, 5)),
+            at("leaves", waits(4, W::Permission, 5)),
+        ],
+        &[],
+    );
+    let next = of_rows(
+        vec![
+            at("busy", waits(1, W::Permission, 9)),
+            at("dialog", waits(2, W::Permission, 9)),
+            at("still", waits(3, W::Permission, 5)),
+            at("leaves", row(4, "x", Some(A::Working), false)),
+            at("fresh", waits(5, W::Permission, 9)),
+            at("input", waits(6, W::Input, 9)),
+        ],
+        &[],
+    );
+    assert_eq!(
+        waiting_entered(&prev, &next),
+        ["busy", "dialog", "fresh"].map(String::from).to_vec()
+    );
+}
+
+/// 登进 [`on_waiting`] 的那一个收到的 sid（判据进程里只登这一个）。
+static WAITED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_waited(sid: &str) {
+    WAITED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push(sid.to_string());
+}
+
+/// ★ 发布一份表：新进「在等批准」的每个 sid 各叫登进来的那一个一次；同一份再发布不再叫；只读那几个口子（`now` · `states_in`）一声不叫。
+#[test]
+fn publishing_calls_the_waiting_listener_once_per_session_newly_waiting() {
+    use crate::agents::WaitOn as W;
+    assert!(on_waiting(note_waited).is_ok(), "判据进程里只登这一个");
+    let home = std::env::temp_dir().join(format!("ccm-live-waited-{}", std::process::id()));
+    let at = |sid: &str, r: LiveRow| LiveRow {
+        fact: crate::agents::ProcFact {
+            sid: Some(sid.to_string()),
+            ..r.fact
+        },
+        ..r
+    };
+    let table = || LiveTable {
+        home: home.clone(),
+        ..of_rows(
+            vec![
+                at("waited-a", waits(71, W::Permission, 9)),
+                at("waited-b", waits(72, W::Permission, 9)),
+                at("waited-input", waits(73, W::Input, 9)),
+            ],
+            &[],
+        )
+    };
+    let mine = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .filter(|s| s.starts_with("waited-"))
+            .cloned()
+            .collect()
+    };
+    publish(table());
+    assert_eq!(
+        mine(&WAITED.lock().unwrap()),
+        ["waited-a", "waited-b"].map(String::from).to_vec()
+    );
+    publish(table());
+    let _ = now(&home);
+    assert_eq!(
+        mine(&WAITED.lock().unwrap()).len(),
+        2,
+        "一直在等批准不再叫；只读的口子不叫"
+    );
 }

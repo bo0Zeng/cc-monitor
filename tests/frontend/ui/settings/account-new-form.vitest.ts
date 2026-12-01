@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
-import { renderNewAccountForm, aliasHintFor, type NewAccountRequest } from "../../../../src/frontend/ui/settings/account-new-form";
+import { renderNewAccountForm, aliasHintFor, type NewAccountRequest } from "../../../../src/frontend/ui/features/accounts/settings/account-new-form";
 import { accountsFakeInvoke, chanArgsJson, isChanCall, refusedReply, type ChanCallArgs } from "../../../test-support/chan-fake";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
@@ -40,11 +40,12 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 }
 
-function form(confirmAnswer = true) {
+function form(confirmAnswer = true, slots: readonly string[] = []) {
   const seen: NewAccountRequest[] = [];
   let cancelled = 0;
   const asks: string[] = [];
   const f = renderNewAccountForm("<local>", "devbox", {
+    slots,
     onCreate: (r) => {
       seen.push(r);
     },
@@ -78,7 +79,7 @@ function form(confirmAnswer = true) {
     await settle();
   };
   const fieldOf = (inp: HTMLInputElement) => inp.closest<HTMLElement>("div[class]")!.parentElement!.closest<HTMLElement>("div")!;
-  return { f, el, seen, name, key, base, cred, radio, btn, type, pick, fieldOf, asks, cancelled: () => cancelled };
+  return { f, el, seen, name, key, base, cred, radio, btn, type, pick, fieldOf, byLabel, asks, cancelled: () => cancelled };
 }
 
 const SUB = copyText("acctNew.access.subscription");
@@ -180,6 +181,55 @@ describe("新建账号表单", () => {
     await f.type(f.key, "sk");
     expect(f.base.closest("[data-error]")).toBeNull();
     expect(f.btn(copyText("acctNew.form.create")).disabled).toBe(false);
+  });
+
+  it("★ 鉴权方式：默认 Bearer 不交那一格；选「不发鉴权头」⇒ key 那格藏起、不填 key 也能交、交出去带 authStyle none 不带 key；预演也带它", async () => {
+    const f = form();
+    const hidden = (i: HTMLInputElement) => i.closest<HTMLElement>("[hidden]") !== null;
+    await f.type(f.name, "team");
+    expect(hidden(f.radio(copyText("acctNew.auth.bearer"))), "订阅那一支露着鉴权方式").toBe(true);
+    await f.pick("API key");
+    expect(f.radio(copyText("acctNew.auth.bearer")).checked).toBe(true);
+    expect(f.el.textContent).toContain(copyText("beUpstreamTable.noteAuthStyleBearer.say"));
+    await f.pick(copyText("acctNew.auth.none"));
+    expect(hidden(f.key)).toBe(true);
+    expect(f.el.textContent).toContain(copyText("beUpstreamTable.noteAuthStyleNoAuth.say"));
+    expect(chanArgsJson(asked.at(-1)!)).toEqual({ name: "team", kind: "api-key", authStyle: "none", dryRun: true });
+    expect(f.btn(copyText("acctNew.form.create")).disabled).toBe(false);
+    f.btn(copyText("acctNew.form.create")).click();
+    expect(f.seen).toEqual([{ name: "team", kind: "api-key", authStyle: "none" }]);
+  });
+
+  it("★ 鉴权方式选 x-api-key ⇒ 交出去带 authStyle x-api-key 与 key", async () => {
+    const f = form();
+    await f.type(f.name, "team");
+    await f.pick("API key");
+    await f.pick(copyText("acctNew.auth.xApiKey"));
+    expect(f.el.textContent).toContain(copyText("beUpstreamTable.noteAuthStyleXApiKey.say"));
+    await f.type(f.key, "sk-x");
+    f.btn(copyText("acctNew.form.create")).click();
+    expect(f.seen).toEqual([{ name: "team", kind: "api-key", authStyle: "x-api-key", key: "sk-x" }]);
+  });
+
+  it("★ 模型名映射：照交进来的档位一档一格（订阅那一支藏着）；填了的档进 models、空的不交；没有档位 ⇒ 一格都不画", async () => {
+    const none = form();
+    await none.pick("API key");
+    expect(none.el.textContent).not.toContain(copyText("acctNew.models.label"));
+    const f = form(true, ["main", "small"]);
+    const hidden = (i: HTMLInputElement) => i.closest<HTMLElement>("[hidden]") !== null;
+    const main = f.byLabel(copyText("acctNew.models.main"));
+    const small = f.byLabel(copyText("acctNew.models.small"));
+    expect(f.el.textContent).not.toContain(copyText("acctNew.models.subagent"));
+    expect([hidden(main), hidden(small)]).toEqual([true, true]);
+    await f.type(f.name, "team");
+    await f.pick("API key");
+    expect([hidden(main), hidden(small)]).toEqual([false, false]);
+    await f.type(main, "m-main");
+    expect((chanArgsJson(asked.at(-1)!) as { models?: unknown }).models).toEqual({ main: "m-main" });
+    await f.type(f.key, "sk");
+    f.btn(copyText("acctNew.form.create")).click();
+    expect(f.seen).toEqual([{ name: "team", kind: "api-key", models: { main: "m-main" }, key: "sk" }]);
+    expect(main.value, "交完各格清空").toBe("");
   });
 
   it("名字空着：不问那台、不报错、主按钮灰", async () => {

@@ -3,9 +3,9 @@
  *
  * # 为什么要单独一个文件
  *
- * `tabs.vitest.ts` 把 `../src/stream` **整个 mock 掉了**（那里量的是 TabManager 的调度，
+ * 标签页那几份判据（`tabs-*.vitest.ts`，替身住 `tabs-rig-mocks.ts`）把 `../src/stream` **整个 mock 掉了**（那里量的是 TabManager 的调度，
  * 不是滚动容器本身）⇒ 「RO 有没有观察 `scrollEl`」那一形在那边**盖不住**。
- * 消费端（补不补批）住 `tabs.vitest.ts` 的两格，观察端住这里，**两格是一对，各买各的**。
+ * 消费端（补不补批）住 `tabs-lifecycle.vitest.ts` 的两格，观察端住这里，**两格是一对，各买各的**。
  *
  * # 这一格钉的是什么
  *
@@ -22,7 +22,7 @@
  * **不是**「真机上窗口拉高会不会响」。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { MessageStream } from "../../../src/frontend/ui/stream";
+import { MessageStream } from "../../../src/frontend/ui/features/sessions/record/stream";
 
 interface Fired {
   target: Element;

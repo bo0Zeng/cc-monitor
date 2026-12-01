@@ -698,8 +698,41 @@ async fn the_checker_trusts_only_what_the_library_holds() {
         judge_offer(trust, &PublicKeyOrCertificate::from(offered.clone())).await
     }
     let (a, b) = (key(1), key(2));
-    let known = |ks: Vec<PublicKey>| Trust { known: ks };
-    assert_eq!(judge(Trust::default(), &a).await, (true, None), "首见收下");
+    let known = |ks: Vec<PublicKey>| Trust {
+        known: ks,
+        ..Trust::default()
+    };
+    let confirmed = |fp: String| Trust {
+        confirmed: Some(fp),
+        ..Trust::default()
+    };
+    assert_eq!(
+        judge(Trust::default(), &a).await,
+        (false, None),
+        "首见、没人确认 ⇒ 不收（库里没有可比的那一枚，不报期望指纹）"
+    );
+    assert_eq!(
+        judge(confirmed(fp(&a)), &a).await,
+        (true, None),
+        "首见、人确认的正是这一枚 ⇒ 收"
+    );
+    assert_eq!(
+        judge(confirmed(fp(&b)), &a).await,
+        (false, None),
+        "首见、人确认的是另一枚 ⇒ 不收"
+    );
+    assert_eq!(
+        judge(
+            Trust {
+                known: vec![b.clone()],
+                confirmed: Some(fp(&a)),
+            },
+            &a
+        )
+        .await,
+        (false, Some(fp(&b))),
+        "库里记过这台 ⇒ 只照库比，确认那一格不顶替记过的（「钥匙变了」不经这一格放行）"
+    );
     assert_eq!(judge(known(vec![a.clone()]), &a).await, (true, None));
     assert_eq!(
         judge(known(vec![a.clone()]), &b).await,
@@ -726,6 +759,10 @@ async fn the_checker_trusts_only_what_the_library_holds() {
     assert!(
         !judge_offer(Trust::default(), &offered).await.0,
         "首见的证书 ⇒ 不收"
+    );
+    assert!(
+        !judge_offer(confirmed(fp(&inner)), &offered).await.0,
+        "首见的证书、确认的是证书里那把 ⇒ 也不收"
     );
     assert!(
         judge(known(vec![inner.clone()]), &inner).await.0,
@@ -879,6 +916,11 @@ async fn a_tunnelled_connection_is_marked_gone_when_its_carrier_dies() {
     let key = russh::keys::PrivateKey::from(
         russh::keys::ssh_key::private::Ed25519Keypair::from_seed(&[9u8; 32]),
     );
+    // 这台记过（判的是隧道断了那一下，不是首见）。
+    let trust = Trust {
+        known: vec![key.public_key().clone()],
+        ..Trust::default()
+    };
     let server_cfg = Arc::new(russh::server::Config {
         keys: vec![key],
         inactivity_timeout: None,
@@ -893,7 +935,7 @@ async fn a_tunnelled_connection_is_marked_gone_when_its_carrier_dies() {
     });
     let heard = Arc::new(crate::pool::Heard::new());
     let checker = Checker {
-        trust: Trust::default(),
+        trust,
         observed: Arc::default(),
         stages: StageSink::new(false),
         endpoint: Endpoint {

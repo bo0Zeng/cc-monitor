@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { nextNeedsStep } from "../../../src/frontend/ui/session-face.ts";
+import { nextNeedsStep } from "../../../src/frontend/ui/features/sessions/session-face.ts";
 
 describe("需手动：会话在前、计划项在后", () => {
   it("站在会话上 ⇒ 下一个会话；最后一个会话之后 ⇒ 第一条计划项；没有计划项 ⇒ 绕回第一个会话", () => {

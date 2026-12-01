@@ -16,15 +16,15 @@
 //! - 不起远端的流模式：流模式一起来就往 tmux server 装全局 hook（载荷里烤着那个进程的 pid），一个用完就退的流会把 monitor 那条真流的 hook 盖成一个死 pid。
 //! - capture 不关远端的 stdin ⇒ 推那一趟走 CLI 面的「只读一行」入口（`wire/cli_words.rs::STDIN_LINE_FLAG`，`wire/cli_args.rs::read_input` 收）：
 //!   命令行里只有后端路径与两个旗标，载荷不进命令行（不要求远端登录 shell 认 POSIX 单引号与管道）。
-//!   后端路径那一格仍过 POSIX 单引号（`remote_ask::command_line` · `shell_quote_core::posix_quote`）：路径里没有 `'` / `\` 时 fish 也认。
+//!   后端路径那一格仍过 POSIX 单引号（`relay_route_core::backend_line` · `shell_quote_core::posix_quote`）：路径里没有 `'` / `\` 时 fish 也认。
 //! - 一趟的大小有上限：远端 CLI 面 stdin 的上限（`wire::cli_args::MAX_CLI_STDIN`，1 MiB，超了拒）⇒ 推的载荷按台切块，
 //!   一块不超过 [`PUSH_MAX_BYTES`]；单独一台就超了 ⇒ 那一台不推、说出来。
 //!
 //! # 事件，不是定时（`no_timer_guard`）
 //!
 //! 触发只有两种，都在本机常驻后端里：
-//! - 那台的常驻流接上那一刻（[`on_relayed`]：`control::feeds` 转给 watcher 的第一行是那台的 hello，入口 `stream/entry.rs`
-//!   接上的那只转出口先过这里）：那台认得 `assets-catalog-merge` ⇒ 后台对它做一趟；不认 ⇒ 不碰。不经壳 ⇒ 桌面 app 没开也同步。
+//! - 那台的常驻流接上那一刻（[`on_relayed`]：`control::feeds` 转给 watcher 的第一行是那台的 hello；资产插件把它登成
+//!   `Feature.relay_tap`，开着才挂在各台流上，每一格先过这里）：那台认得 `assets-catalog-merge` ⇒ 后台对它做一趟；不认 ⇒ 不碰。不经壳 ⇒ 桌面 app 没开也同步。
 //! - 界面看机器页前交一次 `assets-sync {}`（对机器表里「连这台」的每一台各一趟）。
 //!
 //! 一趟没有本端的期限：每一条 capture 的上限归问远端那一跳（`remote_ask`）。
@@ -64,12 +64,12 @@ pub use cmd_wire::assets::{AssetsSyncReq, AssetsSyncRow, AssetsSynced};
 
 /// 远端上那两条命令的完整字面（**只此一处拼**）。
 pub(crate) fn pull_command() -> String {
-    crate::dial::remote_ask::command_line(&[PULL_FLAG])
+    relay_route_core::backend_line(&[PULL_FLAG])
 }
 
 /// 推那一趟的命令行：**只有后端路径与两个旗标，不含载荷**；载荷由 [`push_stdin`] 经 capture 写进 stdin。
 pub fn push_command() -> String {
-    crate::dial::remote_ask::command_line(&[PUSH_FLAG, crate::wire::cli_words::STDIN_LINE_FLAG])
+    relay_route_core::backend_line(&[PUSH_FLAG, crate::wire::cli_words::STDIN_LINE_FLAG])
 }
 
 /// 推那一趟写进远端 stdin 的那一行（载荷本身是紧凑 JSON、没有换行 ⇒ 恰好一行）。
@@ -91,6 +91,7 @@ fn outcome(
         changed,
         pushed,
         error: (!errors.is_empty()).then(|| errors.join(&copy_text("kit.text.sep", &[]))),
+        unsure: false,
     }
 }
 
@@ -222,20 +223,39 @@ async fn sync_one(
     let (chunks, too_big) = push_plan(&mine, &theirs, peer.as_deref());
     errors.extend(too_big);
     let mut pushed = 0usize;
+    let mut unsure = false;
     for chunk in chunks {
         let n = chunk.len();
         let payload = json!({ "catalog": { "machines": chunk } }).to_string();
         match remote
-            .run(dial, push_command(), Some(push_stdin(&payload)))
+            .run_coded(dial, push_command(), Some(push_stdin(&payload)))
             .await
         {
             Ok(_) => pushed += n,
-            Err(e) => errors.push(e),
+            // 推那一块写出去之后断：那台并没并说不清 ⇒ 那一行标不知道，那一句点那台的名字。
+            Err(s) if s.code.as_deref() == Some(crate::dial::remote_ask::UNSURE) => {
+                unsure = true;
+                errors.push(copy_text("beRemoteAsk.run.linkCut", &[("machine", key)]));
+            }
+            Err(s) => errors.push(s.into_note()),
         }
     }
+    let row = outcome(key, peer.as_deref(), changed, pushed, &errors);
+    // 说不清那一行整句在这里写好（界面照摆，不再套「读取失败」）。
+    let error = match (unsure, row.error) {
+        (true, Some(said)) => Some(copy_text(
+            "beAssetSync.push.unsure",
+            &[("machine", key), ("said", &said)],
+        )),
+        (_, e) => e,
+    };
     (
         changed,
-        outcome(key, peer.as_deref(), changed, pushed, &errors),
+        AssetsSyncRow {
+            unsure,
+            error,
+            ..row
+        },
     )
 }
 
@@ -248,12 +268,14 @@ async fn sync_named(
 ) -> (bool, AssetsSyncRow) {
     match table.dial(key) {
         Ok(dial) => sync_one(key, &dial, fold, remote, table).await,
-        Err(e) => (false, outcome(key, None, false, 0, &[e.said])),
+        // 那一行只有那一句（没有详情位）：原话记一行日志。
+        Err(e) => (false, outcome(key, None, false, 0, &[e.into_note()])),
     }
 }
 
 /// `assets-sync`：给了 `origin` ⇒ 对它做一趟，本机因此变了再对其余各台各一趟；
-/// 什么都没给 ⇒ 对机器表里「连这台」的每一台各一趟。开头先让本机现扫一次：本机自己那份变了也算「目录变了」（扇出到每一台）。
+/// 什么都没给 ⇒ 对机器表里「连这台」的每一台各一趟。开头先让本机现扫一次：本机自己那份变了也算「目录变了」（扇出到每一台）；
+/// 之后各台并进来的是非空的别处整份，写口不再现扫（`asset_catalog::merge_with`）⇒ 一趟只扫本机一次。
 /// 回 `{self, synced, reach}`（`self` = 本机目录的 id，界面据它把目录里本机那一格对回 `<local>`）。
 pub async fn answer(
     req: &AssetsSyncReq,
@@ -273,16 +295,20 @@ pub(crate) async fn answer_with(
     let origin = req.origin.as_ref().map(ToString::to_string);
     let origin = origin.as_deref();
     if origin == Some("") {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed("`origin` is empty (the machine name)"),
-        ));
+        return Err(crate::common::contract::malformed_said(
+            "`origin` is empty (the machine name)",
+        )
+        .coded("bad_args"));
     }
-    // 点名的那一台：机器表里要有（怎么够到它只看这一端的机器表）—— 没有就明说，不猜。
+    // 点名的那一台：名字认不认得只经 `Table::unknown` 判（认不得 ⇒ 它那一份，不猜、不拨）；
+    // 认得而机器表里没有的只剩 `"<local>"`（本机不同步自己）⇒ 够不到。
     if let Some(o) = origin {
+        if let Some(s) = table.unknown(o) {
+            return Err(s);
+        }
         if !table.has(o) {
             return Err(Said::new(
-                "unreachable",
+                crate::dial::remote_ask::UNREACHABLE,
                 crate::dial::remote_ask::unreachable_message(o),
             ));
         }
@@ -337,9 +363,9 @@ pub fn attached_to_sync(frame: &cmd_wire::frame::Relayed) -> Option<(&str, bool)
     Some((machine.as_str(), takes))
 }
 
-/// 那台的常驻流接上那一刻（入口接上的转出口每一行先过这里）：那台认得资产目录 ⇒ 后台对它做一趟
+/// 资产插件登的流上挂钩（`Feature.relay_tap`）：那台的常驻流接上那一刻（各台流上每一格先过这里），那台认得资产目录 ⇒ 后台对它做一趟
 /// （写口照帧面那一形：`asset_catalog::answer_merge` ＋ 入口那一份写句柄）。
-pub fn on_relayed(frame: &cmd_wire::frame::Relayed, own: &crate::platform::fs::Own) {
+pub fn on_relayed(own: &crate::platform::fs::Own, frame: &cmd_wire::frame::Relayed) {
     if attached_to_sync(frame).is_none() {
         return;
     }
@@ -382,7 +408,7 @@ pub(crate) fn on_relayed_with(
         let got = answer_with(&req, fold, remote.as_ref(), table).await;
         match &got {
             Ok(r) => tracing::info!("资产目录：[{label}] 接上即同步 {:?}", r.synced),
-            Err(e) => tracing::warn!("资产目录：[{label}] 接上即同步没办成：{}", e.said),
+            Err(e) => tracing::warn!("资产目录：[{label}] 接上即同步没办成：{}", e.logged()),
         }
         got
     }))

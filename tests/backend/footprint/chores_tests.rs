@@ -87,6 +87,7 @@ fn 旧_ccm_要做_复制一行命令() {
     f.stale_ccm = Some(StaleCcm {
         path: "/usr/local/bin/ccm".into(),
         needs_root: true,
+        ours: true,
     });
     let c = chores(&f);
     assert_eq!(ids(&c), vec!["stale-ccm"]);
@@ -95,6 +96,33 @@ fn 旧_ccm_要做_复制一行命令() {
     assert_eq!(c[0]["action"], json!("copyCommand"));
     assert_eq!(c[0]["copy"], json!("sudo rm '/usr/local/bin/ccm'"));
     assert_eq!(badge_of(&f), 1);
+    // 目录写得了 ⇒ 不带 sudo。
+    f.stale_ccm.as_mut().unwrap().needs_root = false;
+    assert_eq!(chores(&f)[0]["copy"], json!("rm '/usr/local/bin/ccm'"));
+}
+
+/// ★ PATH 上先找到的那个 ccm 不带 cc-monitor 的身份戳（别的程序也叫 ccm）⇒ 不给删的命令：只说明它挡在前面、指着那份文件，删不删由人定。
+#[test]
+fn 先找到的_ccm_不是我们的_不给_rm_只指着那份文件() {
+    let mut f = base();
+    f.stale_ccm = Some(StaleCcm {
+        path: "/usr/local/bin/ccm".into(),
+        needs_root: true,
+        ours: false,
+    });
+    let c = chores(&f);
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0]["kind"], json!("decide"));
+    assert_eq!(c[0]["action"], json!("locate"));
+    assert_eq!(c[0]["file"], json!("/usr/local/bin/ccm"));
+    assert_eq!(c[0]["copy"], Value::Null, "别人的程序给了一行复制的命令");
+    let text = c[0].to_string();
+    assert!(!text.contains("rm '") && !text.contains("sudo"), "{text}");
+    assert_eq!(
+        c[0]["name"],
+        json!(copy_core::copy_text("beChore.otherCcm.name", &[]))
+    );
+    assert_eq!(badge_of(&f), 1, "挡着 cc-monitor 那份 ⇒ 照样进角标");
 }
 
 #[test]
@@ -204,7 +232,7 @@ fn cc_bus_收信_没装_cc_bus_先决_windows_不出() {
     assert!(chores(&f).is_empty());
 }
 
-/// 待办那一件的行差与写类工具那一份同形（`cmd_wire::record::LineDiff`），行尾风格不算差别：
+/// 待办那一件的行差与写类工具那一份同形（`cmd_wire::sessions::record::LineDiff`），行尾风格不算差别：
 /// 改前以 `\r\n` · `\r` 断行、合进去的那几行以 `\n` 断行，没动的那几行不出删。
 #[test]
 fn 待办的_diff_是写类工具那一份行差_行尾风格不算差别() {
@@ -216,7 +244,7 @@ fn 待办的_diff_是写类工具那一份行差_行尾风格不算差别() {
         Some("u"),
     )];
     let c = super::chores(&f);
-    let d: &cmd_wire::record::LineDiff = c[0].diff.as_ref().expect("那一件带行差");
+    let d: &cmd_wire::sessions::record::LineDiff = c[0].diff.as_ref().expect("那一件带行差");
     assert_eq!(d.removed, 0, "行尾风格不同的那几行不算删：{:?}", d.rows);
     assert!(d.added > 0);
     assert!(
@@ -227,7 +255,7 @@ fn 待办的_diff_是写类工具那一份行差_行尾风格不算差别() {
     let ctx = d
         .rows
         .iter()
-        .find(|r| r.kind == cmd_wire::record::LineDiffKind::Ctx)
+        .find(|r| r.kind == cmd_wire::sessions::record::LineDiffKind::Ctx)
         .expect("上下带一行原文");
     assert!(ctx.old_no.is_some() && ctx.new_no.is_some(), "{ctx:?}");
 }
@@ -239,6 +267,7 @@ fn 命令一类的待办_没有行差() {
     f.stale_ccm = Some(StaleCcm {
         path: "/usr/local/bin/ccm".into(),
         needs_root: true,
+        ours: true,
     });
     let c = chores(&f);
     assert_eq!(c[0]["id"], json!("stale-ccm"));
@@ -280,6 +309,7 @@ fn 不做_记过的可选收进不做_要做的不许不做() {
     f.stale_ccm = Some(StaleCcm {
         path: "/x/ccm".into(),
         needs_root: false,
+        ours: true,
     });
     f.declined = vec!["dead:/h/.bashrc".into(), "stale-ccm".into()];
     let c = chores(&f);
@@ -326,6 +356,7 @@ fn 每件的线上形状_键集恰好() {
     f.stale_ccm = Some(StaleCcm {
         path: "/x/ccm".into(),
         needs_root: false,
+        ours: true,
     });
     let c = chores(&f);
     let mut keys: Vec<&str> = c[0]
@@ -489,6 +520,7 @@ fn 每件带写好的小标签与点色() {
     f.stale_ccm = Some(StaleCcm {
         path: "/x/ccm".into(),
         needs_root: false,
+        ours: true,
     });
     f.self_paste = Some(SelfPaste {
         rc: "/h/.bashrc".into(),
@@ -921,4 +953,87 @@ fn 号目录在账号库外的号一号一件_指着清单() {
     assert!(chores(&base())
         .iter()
         .all(|c| !c["id"].as_str().unwrap().starts_with("outside-library:")));
+}
+
+/// 一件夹具：只用 id 与态（「新认出已做」只看这两样）。
+fn at(id: &str, state: ChoreState) -> Chore {
+    let mut c = Chore::new(id, ChoreKind::Must, ChoreAction::CopyCommand);
+    c.state = state;
+    c
+}
+
+/// 照先后答几趟（同一份记着的），回每一趟那一件带不带「新认出已做」。
+fn trips(steps: &[(ChoreState, u64)]) -> Vec<bool> {
+    let mut seen = Recognized::default();
+    steps
+        .iter()
+        .map(|(s, now)| {
+            let mut todo = vec![at("a", *s)];
+            recognize(&mut seen, &mut todo, *now);
+            todo[0].newly_done
+        })
+        .collect()
+}
+
+/// ★ 「新认出已做」（`newlyDone`）：上一次 `Todo` · `Expired`、这一次 `Done` ⇒ 记下这一刻，600 秒里答几回都带着（谁先问都不吃掉）；
+/// 过了 600 秒 · 又变回没做 ⇒ 不带；`Blocked` · `Declined` 变 `Done`、没见过它没做（后端刚起）⇒ 不算。
+#[test]
+fn newly_done_is_said_for_a_while_after_a_chore_turns_done() {
+    use ChoreState::*;
+    assert_eq!(
+        trips(&[(Todo, 0), (Done, 10)]),
+        [false, true],
+        "Todo → Done"
+    );
+    assert_eq!(
+        trips(&[(Expired, 0), (Done, 10)]),
+        [false, true],
+        "Expired → Done"
+    );
+    assert_eq!(
+        trips(&[
+            (Todo, 0),
+            (Done, 10),
+            (Done, 20),
+            (Done, 10 + RECOGNIZED_SECS - 1)
+        ]),
+        [false, true, true, true],
+        "600 秒里再答几回仍带着"
+    );
+    assert_eq!(
+        trips(&[(Todo, 0), (Done, 10), (Done, 10 + RECOGNIZED_SECS)]),
+        [false, true, false],
+        "过了 600 秒不带"
+    );
+    assert_eq!(
+        trips(&[(Todo, 0), (Done, 10), (Todo, 20), (Done, 30)]),
+        [false, true, false, true],
+        "又变回没做 ⇒ 不带；再做成 ⇒ 重新记"
+    );
+    assert_eq!(
+        trips(&[(Blocked, 0), (Done, 10)]),
+        [false, false],
+        "Blocked → Done 不算"
+    );
+    assert_eq!(
+        trips(&[(Declined, 0), (Done, 10)]),
+        [false, false],
+        "Declined → Done 不算"
+    );
+    assert_eq!(trips(&[(Done, 10)]), [false], "没见过它没做 ⇒ 不算");
+    assert_eq!(RECOGNIZED_SECS, 600);
+    // 线上：认出了 ⇒ 带 `newlyDone: true`；没认出 ⇒ 那一格不上线（缺 ＝ 假，钉住的旧字节不动）。
+    let mut seen = Recognized::default();
+    let mut todo = vec![at("a", Todo)];
+    recognize(&mut seen, &mut todo, 0);
+    assert!(serde_json::to_value(&todo[0])
+        .unwrap()
+        .get("newlyDone")
+        .is_none());
+    let mut todo = vec![at("a", Done)];
+    recognize(&mut seen, &mut todo, 1);
+    assert_eq!(
+        serde_json::to_value(&todo[0]).unwrap()["newlyDone"],
+        json!(true)
+    );
 }

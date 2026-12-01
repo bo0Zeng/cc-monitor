@@ -1,21 +1,21 @@
 // 大折叠（按段）：一轮里被露着的正文隔开的每一段过程各收进一行（后端给的露着的、段与行上的字，界面不按卡型猜、不自己划段）；
 // 正在跑的那一轮尾巴那一段也折着；点过程行这一段单独记住、跑完不收；跳卡 / 查找落在折着的过程里自动展开；点「失败 ×N」滚到第一处失败；
-// 默认开关（Ctrl+O）全部摊开 / 收回；骨架占位与 ESC 折叠段之后不再归轮（宁可不折）；续取从还没收尾的那一轮起、整轮替换。
+// 默认开关（Ctrl+O）全部摊开 / 收回；哪张卡归哪段只照后端每段的 ids 查（ESC 回退框露着、不断后面的段）；续取从还没收尾的那一轮起、整轮替换。
 // 轮次刻度（§5.2.6）：一轮一格、超过 60 轮并格 · 当前那一轮 · 在等你的那一格琥珀 · 点了 / Alt+↑↓ 跳 · 悬停卡在左侧。
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { TurnFold, PROC_LINE_CLASS, setProcessExpandedDefault, fillDur } from "../../../src/frontend/ui/turn-fold";
-import { revealCard } from "../../../src/frontend/ui/views/session-viewer";
-import { TurnRail, railGroups, RAIL_MAX_TICKS } from "../../../src/frontend/ui/turn-rail";
+import { TurnFold, PROC_LINE_CLASS, setProcessExpandedDefault, fillDur } from "../../../src/frontend/ui/features/sessions/record/turn-fold";
+import { revealCard } from "../../../src/frontend/ui/features/sessions/record/views/session-viewer";
+import { TurnRail, railGroups, RAIL_MAX_TICKS } from "../../../src/frontend/ui/features/sessions/record/turn-rail";
 import { placeFloat } from "../../../src/frontend/ui/kit/place";
 
 /** 轮次刻度的悬停卡：左侧、竖直居中、间距 6（`tooltip.ts` 的 PLACEMENT 表）。 */
 const placeCardLeft = (host: DOMRect, tip: { width: number; height: number }, view: { width: number; height: number }) => placeFloat({ rect: host, side: "left", align: "center", gap: 6 }, tip, view);
-import type { TurnsResult } from "../../../src/frontend/ui/session-reads";
-import type { FoldSegment } from "../../../src/frontend/ui/generated/FoldSegment";
-import type { TurnRow } from "../../../src/frontend/ui/generated/TurnRow";
-import { renderContentRecord, type StreamSink } from "../../../src/frontend/ui/render-stream-record";
-import { RecordTimeline } from "../../../src/frontend/ui/record-timeline";
-import { estimateFromFacts, setInjectedShown } from "../../../src/frontend/ui/height-estimate";
+import type { TurnsResult } from "../../../src/frontend/ui/features/sessions/session-reads";
+import type { FoldSegment } from "../../../src/frontend/ui/generated/sessions/FoldSegment";
+import type { TurnRow } from "../../../src/frontend/ui/generated/sessions/TurnRow";
+import { renderContentRecord, type StreamSink } from "../../../src/frontend/ui/features/sessions/record/render-stream-record";
+import { RecordTimeline } from "../../../src/frontend/ui/features/sessions/record/record-timeline";
+import { estimateFromFacts, setInjectedShown } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
 import { copyText } from "../../../src/frontend/ui/copy-table";
@@ -65,6 +65,7 @@ function seg(after: string, over: Partial<FoldSegment> = {}): FoldSegment {
     phase: "idle",
     until: null,
     firstFail: null,
+    ids: [],
     ...over,
   };
 }
@@ -98,7 +99,7 @@ describe("按段折叠", () => {
     const g2 = card("card-steps", "a3");
     const end = card("card-assistant", "a4");
     const { content, fold: f } = rig([u1, g1, mid, g2, end], [
-      { available: true, from: 0, end: 900, turns: [turn("u1", 0, { shown: ["a2", "a4"], folds: [seg("u1", { until: "a2" }), seg("a2", { until: "a4", parts: [{ text: "头", tone: "plain" }, { text: "工具 ×1", tone: "plain" }] })] })] },
+      { available: true, from: 0, end: 900, turns: [turn("u1", 0, { shown: ["a2", "a4"], folds: [seg("u1", { until: "a2", ids: ["a1"] }), seg("a2", { until: "a4", ids: ["a3"], parts: [{ text: "头", tone: "plain" }, { text: "工具 ×1", tone: "plain" }] })] })] },
     ]);
     await f.refresh();
     expect(lines(content)).toHaveLength(2);
@@ -127,7 +128,7 @@ describe("按段折叠", () => {
       { text: "失败 ×1", tone: "fail" as const },
     ];
     const { content, fold } = rig([u1, a1, g1, bar, notice, compact, c1, u2], [
-      { available: true, from: 0, end: 900, turns: [turn("u1", 0, { shown: ["a3"], folds: [seg("u1", { parts, until: "a3" })] }), turn("u2", 500, { folds: [] })] },
+      { available: true, from: 0, end: 900, turns: [turn("u1", 0, { shown: ["a3"], folds: [seg("u1", { parts, until: "a3", ids: ["a1", "a2", "s1", "n1", "k1"] })] }), turn("u2", 500, { folds: [] })] },
     ]);
     await fold.refresh();
     expect(lines(content)).toHaveLength(1);
@@ -145,8 +146,8 @@ describe("按段折叠", () => {
     const g = card("card-steps", "a1");
     const live = { text: "现在：Grep x", tone: "now" as const };
     const { content, fold } = rig([card("card-user", "u1"), g], [
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, phase: "running", folds: [seg("u1", { phase: "running", parts: [{ text: "头", tone: "plain" }, live], span: { text: "02:16 起 · {dur}", from: 0, to: null } })] })] },
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, phase: "awaiting", folds: [seg("u1", { phase: "awaiting", parts: [{ text: "头", tone: "plain" }, { text: "等你批准：Bash x", tone: "need" }] })] })] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, phase: "running", folds: [seg("u1", { ids: ["a1"], phase: "running", parts: [{ text: "头", tone: "plain" }, live], span: { text: "02:16 起 · {dur}", from: 0, to: null } })] })] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, phase: "awaiting", folds: [seg("u1", { ids: ["a1"], phase: "awaiting", parts: [{ text: "头", tone: "plain" }, { text: "等你批准：Bash x", tone: "need" }] })] })] },
     ]);
     await fold.refresh();
     expect(hidden(g)).toBe(true);
@@ -161,7 +162,7 @@ describe("按段折叠", () => {
     expect(fillDur({ text: "02:16", from: null, to: null }, 43_000)).toBe("02:16");
   });
 
-  it("★ 段只照后端给的 after → until 收：轮首与露着的那几条不另算边界（夹具里 until 之前那几张即便记成露着 / 轮首，也照 until 收进去）；until 没有 ⇒ 到尾", async () => {
+  it("★ 哪张卡归哪段只照后端给的 ids 查：轮首与露着的那几条不另算边界（夹具里记成露着 / 轮首的那几张在 ids 里，也照收）；尾段收着的照收", async () => {
     const u1 = card("card-user", "u1");
     const a1 = card("card-steps", "a1");
     const x = card("card-assistant", "x1");
@@ -169,12 +170,12 @@ describe("按段折叠", () => {
     const e1 = card("card-assistant", "e1");
     const g = card("card-steps", "g1");
     const { content, fold } = rig([u1, a1, x, u9, e1, g], [
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["x1", "e1"], folds: [seg("u1", { until: "e1" }), seg("e1")] }), turn("u9", 5, { folds: [] })] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["x1", "e1"], folds: [seg("u1", { until: "e1", ids: ["a1", "x1", "u9"] }), seg("e1", { ids: ["g1"] })] }), turn("u9", 5, { folds: [] })] },
     ]);
     await fold.refresh();
-    expect([a1, x, u9].map(hidden), "段管到 until 为止").toEqual([true, true, true]);
+    expect([a1, x, u9].map(hidden), "照 ids 收").toEqual([true, true, true]);
     expect(hidden(e1)).toBe(false);
-    expect(hidden(g), "until 没有 ⇒ 到尾").toBe(true);
+    expect(hidden(g), "尾段").toBe(true);
     expect(lines(content)).toHaveLength(2);
   });
 
@@ -189,8 +190,8 @@ describe("按段折叠", () => {
   it("手动展开的正在跑那一轮：跑完不收；收起的也不再自己展开", async () => {
     const a = card("card-assistant", "a1");
     const { content, fold } = rig([card("card-user", "u1"), a], [
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, phase: "running", folds: [seg("u1", { phase: "running" })] })] },
-      { available: true, from: 0, end: 20, turns: [turn("u1", 0)] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, phase: "running", folds: [seg("u1", { phase: "running", ids: ["a1"] })] })] },
+      { available: true, from: 0, end: 20, turns: [turn("u1", 0, { folds: [seg("u1", { ids: ["a1"] })] })] },
     ]);
     await fold.refresh();
     lines(content)[0].click();
@@ -205,7 +206,7 @@ describe("按段折叠", () => {
     unit.dataset.tool = "t2";
     g.appendChild(unit);
     const { content, fold } = rig([card("card-user", "u1"), g, card("card-assistant", "a3")], [
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["a3"] })] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["a3"], folds: [seg("u1", { until: "a3", ids: ["a1"] })] })] },
     ]);
     Element.prototype.scrollIntoView = vi.fn();
     vi.stubGlobal("CSS", { escape: (x: string) => x });
@@ -232,7 +233,7 @@ describe("按段折叠", () => {
       { text: "失败 ×1", tone: "fail" as const },
     ];
     const firstFail = { uuid: "a1", tool: "t1", line: 1 };
-    const { content, fold } = rig([card("card-user", "u1"), ok, bad], [{ available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { parts, firstFail })] })] }]);
+    const { content, fold } = rig([card("card-user", "u1"), ok, bad], [{ available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { parts, firstFail, ids: ["a1", "a2"] })] })] }]);
     vi.stubGlobal("CSS", { escape: (x: string) => x });
     const scrolled = vi.fn();
     const wrong = vi.fn();
@@ -253,7 +254,7 @@ describe("按段折叠", () => {
     const a = card("card-assistant", "a1");
     const b = card("card-assistant", "b1");
     const { content, fold } = rig([card("card-user", "u1"), a, card("card-user", "u2"), b], [
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { until: "u2" })] }), turn("u2", 5)] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { until: "u2", ids: ["a1"] })] }), turn("u2", 5, { folds: [seg("u2", { ids: ["b1"] })] })] },
     ]);
     await fold.refresh();
     lines(content)[0].click();
@@ -265,7 +266,7 @@ describe("按段折叠", () => {
     expect([hidden(a), hidden(b)]).toEqual([true, true]);
   });
 
-  it("骨架占位（没接上账本）/ ESC 折叠段之后不再归段，认出下一个边界再接着折", async () => {
+  it("★ ESC 回退框与骨架没接上的占位露着、不归段；它们前后的卡照 ids 归段（不再「之后整段不折」）", async () => {
     const gap = document.createElement("div");
     gap.className = "stream-skeleton-gap";
     const after = card("card-assistant", "x1");
@@ -274,14 +275,76 @@ describe("按段折叠", () => {
     const after2 = card("card-assistant", "x2");
     const p3 = card("card-assistant", "x3");
     const { fold } = rig([card("card-user", "u1"), gap, after, wrap, after2, card("card-user", "u3"), p3], [
-      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { until: "u3" })] }), turn("u3", 8)] },
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { until: "u3", ids: ["x1", "x2"] })] }), turn("u3", 8, { folds: [seg("u3", { ids: ["x3"] })] })] },
     ]);
     await fold.refresh();
-    expect([after, after2].map(hidden)).toEqual([false, false]);
+    expect([hidden(gap), hidden(wrap)]).toEqual([false, false]);
+    expect([after, after2].map(hidden)).toEqual([true, true]);
+    expect(after2.dataset.procOf).toBe("u1");
     expect(hidden(p3)).toBe(true);
   });
 
-  it("骨架占位按后端给的行号认：整块落在某一段里 ⇒ 折着就藏（不物化）、后面接着折；里面夹着边界 ⇒ 露着、后面的卡归占位末尾所在的那一段（那一段的 after 还没建 ⇒ 先不画行）；展开 ⇒ 露出并叫骨架物化", async () => {
+  it("★ 只拉了后半截 / after 收在回退框里（不在流里）：过程行插在那一段头一张在流里的卡前面，开头那几张归它", async () => {
+    const a2 = card("card-steps", "a2");
+    const a3 = card("card-steps", "a3");
+    const e1 = card("card-assistant", "e1");
+    const { content, fold } = rig([a2, a3, e1], [
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["e1"], folds: [seg("u1", { until: "e1", ids: ["a1", "a2", "a3"] })] })] },
+    ]);
+    await fold.refresh();
+    expect(lines(content)).toHaveLength(1);
+    expect(content.firstElementChild?.classList.contains(PROC_LINE_CLASS)).toBe(true);
+    expect([a2, a3, e1].map(hidden)).toEqual([true, true, false]);
+    // after 收在回退框里（不是顶层）：行接在框后面、那一段头一张卡前面
+    const wrap = document.createElement("div");
+    wrap.className = "branch-fold-wrap";
+    wrap.append(card("card-assistant", "e1"));
+    const b1 = card("card-steps", "b1");
+    const r2 = rig([card("card-user", "u1"), wrap, b1], [
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["e1"], folds: [seg("e1", { ids: ["b1"] })] })] },
+    ]);
+    await r2.fold.refresh();
+    expect(wrap.nextElementSibling?.classList.contains(PROC_LINE_CLASS)).toBe(true);
+    expect(hidden(b1)).toBe(true);
+  });
+
+  it("一条记录画成几张顶层卡、它是某一段的 after：行只接在最后一张后面，重排不挪", async () => {
+    const h1 = card("card-user", "u1");
+    const h2 = card("card-user", "u1");
+    const a1 = card("card-steps", "a1");
+    const { content, fold } = rig([h1, h2, a1], [{ available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { ids: ["a1"] })] })] }]);
+    await fold.refresh();
+    const line = lines(content)[0];
+    expect(h2.nextElementSibling).toBe(line);
+    const moved = vi.spyOn(Element.prototype, "after");
+    fold.apply();
+    expect(moved).not.toHaveBeenCalled();
+    moved.mockRestore();
+  });
+
+  it("★ 轮次比卡先到：一段的卡一张都还不在流里、after 也不在 ⇒ 不画那一行", async () => {
+    const { content, fold } = rig([card("card-user", "u1"), card("card-assistant", "e1")], [
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { shown: ["e1"], folds: [seg("u1", { until: "e1", ids: ["a1"] })] }), turn("u9", 5, { folds: [seg("u9", { ids: ["b1"] })] })] },
+    ]);
+    await fold.refresh();
+    expect(lines(content).map((l) => l.dataset.fold)).toEqual(["u1"]);
+  });
+
+  it("★ 没有 data-id 的元素：夹在同一段的两张卡之间 ⇒ 跟着那一段；在一段的尾巴后面（本机还没进记录的那一句）· 两段之间 ⇒ 露着", async () => {
+    const plain = (): HTMLElement => card("card-note");
+    const inside = plain();
+    const cross = plain();
+    const between = plain();
+    const tail = plain();
+    const { fold } = rig([card("card-user", "u1"), card("card-steps", "a1"), inside, card("card-steps", "a2"), cross, card("card-steps", "c1"), card("card-assistant", "e1"), between, card("card-steps", "b1"), tail], [
+      { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, shown: ["e1"], folds: [seg("u1", { until: "e1", ids: ["a1", "a2"] }), seg("x9", { ids: ["c1"] }), seg("e1", { ids: ["b1"] })] })] },
+    ]);
+    await fold.refresh();
+    expect([hidden(inside), hidden(cross), hidden(between), hidden(tail)], "两段成员直接相邻、夹着的也露着").toEqual([true, false, false, false]);
+    expect(inside.dataset.procOf).toBe("u1");
+  });
+
+  it("骨架占位按后端给的行号认：整块落在某一段里 ⇒ 折着就藏（不物化）；里面夹着边界 ⇒ 露着；后面的卡照 ids 归段（那一段的 after 落在账本里还没建 ⇒ 先不画行）；展开 ⇒ 露出并叫骨架物化", async () => {
     const gapIn = document.createElement("div");
     gapIn.className = "stream-skeleton-gap";
     gapIn.dataset.skeletonLo = "3";
@@ -297,7 +360,7 @@ describe("按段折叠", () => {
     document.body.replaceChildren(content);
     const fill = vi.fn(() => 0);
     const seqs = new Map([["u1", 1], ["e1", 10], ["u2", 20]]);
-    const read = vi.fn(async (): Promise<TurnsResult> => ({ available: true, from: 0, end: 10, turns: lined(seqs, [turn("u1", 0, { shown: ["e1"], folds: [seg("u1", { until: "e1" })] }), turn("u2", 5)]) }));
+    const read = vi.fn(async (): Promise<TurnsResult> => ({ available: true, from: 0, end: 10, turns: lined(seqs, [turn("u1", 0, { shown: ["e1"], folds: [seg("u1", { until: "e1", ids: ["x1"] })] }), turn("u2", 5, { folds: [seg("u2", { ids: ["x2"] })] })]) }));
     const fold = new TurnFold(content, content, () => ({ origin: "local" as never, jsonlPath: "/p/s.jsonl" }), read, () => ({ ledger: { base: 0, endSeq: 40 }, fillVisible: fill, setFolds: vi.fn() }));
     await fold.refresh();
     expect([hidden(gapIn), hidden(after)]).toEqual([true, true]);
@@ -331,7 +394,7 @@ describe("按段折叠", () => {
   });
 
   it("卡后到（上翻补批 / 骨架物化）：DOM 一变就重排", async () => {
-    const { content, fold } = rig([card("card-user", "u1")], [{ available: true, from: 0, end: 10, turns: [turn("u1", 0)] }]);
+    const { content, fold } = rig([card("card-user", "u1")], [{ available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { ids: ["a9"] })] })] }]);
     await fold.refresh();
     const late = card("card-assistant", "a9");
     content.appendChild(late);
@@ -363,7 +426,7 @@ describe("按段折叠", () => {
     try {
       const { content, fold } = rig(
         [card("card-user", "u1"), card("card-assistant", "a1"), card("card-steps", "g1"), card("card-user", "u2"), card("card-assistant", "a2")],
-        [{ available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { until: "u2" })] }), turn("u2", 5)] }],
+        [{ available: true, from: 0, end: 10, turns: [turn("u1", 0, { folds: [seg("u1", { until: "u2", ids: ["a1", "g1"] })] }), turn("u2", 5, { folds: [seg("u2", { ids: ["a2", "a3"] })] })] }],
       );
       await fold.refresh();
       const written: string[] = [];
@@ -386,7 +449,7 @@ describe("按段折叠", () => {
     const turns: TurnRow[] = [];
     for (let k = 0; k < 4; k++) {
       cards.push(card("card-user", `u${k}`), card("card-assistant", `a${k}`), card("card-assistant", `b${k}`));
-      turns.push(turn(`u${k}`, k, { folds: [seg(`u${k}`, { until: k < 3 ? `u${k + 1}` : null })] }));
+      turns.push(turn(`u${k}`, k, { folds: [seg(`u${k}`, { until: k < 3 ? `u${k + 1}` : null, ids: [`a${k}`, `b${k}`] })] }));
     }
     const { content, fold } = rig(cards, [{ available: true, from: 0, end: 10, turns }]);
     const log: string[] = [];
@@ -478,7 +541,7 @@ describe("按段折叠", () => {
     const g = card("card-steps", "a2");
     const { fold: f } = rig([card("card-user", "u1"), a, g], [
       { available: true, from: 0, end: 10, turns: [turn("u1", 0, { done: false, shown: ["a1"], folds: [] })] },
-      { available: true, from: 0, end: 20, turns: [turn("u1", 0, { done: false, shown: ["a1"], folds: [seg("a1")] })] },
+      { available: true, from: 0, end: 20, turns: [turn("u1", 0, { done: false, shown: ["a1"], folds: [seg("a1", { ids: ["a2"] })] })] },
     ]);
     await f.refresh();
     expect([hidden(a), hidden(g)]).toEqual([false, false]);

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// `first-run` 的入参：空的（台数照本机后端自己的机器表）。
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct FirstRunReq {}
 
@@ -26,7 +26,7 @@ pub struct FirstRunReq {}
     ts(
         export,
         rename = "FirstRunStepId",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")
     )
 )]
 #[serde(rename_all = "snake_case")]
@@ -40,7 +40,7 @@ pub(crate) enum StepId {
 /// 按钮开哪一处（闭集）：别名那一节 · 加机器那个框。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FirstRunGo {
     Aliases,
@@ -50,7 +50,7 @@ pub(crate) enum FirstRunGo {
 /// 一步的按钮：写好的字 ＋ 开哪一处。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct FirstRunAct {
     pub(crate) label: Words,
     pub(crate) go: FirstRunGo,
@@ -59,7 +59,7 @@ pub(crate) struct FirstRunAct {
 /// 一步：打没打勾 ＋ 写好的名字 · 那一句 · 按钮。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct FirstRunStep {
     pub(crate) id: StepId,
     pub(crate) done: bool,
@@ -71,7 +71,7 @@ pub(crate) struct FirstRunStep {
 /// `first-run` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub struct FirstRun {
     pub(crate) steps: Vec<FirstRunStep>,
     /// 「开始用」那一块点过「跳过」（`chores-mark` 的 `skipStart` 写）。
@@ -130,7 +130,7 @@ fn terminal_here(door: &dyn Door) -> bool {
         Shell::Posix
     };
     let marks = super::chores::marks::current(super::chores::marks::marks_path().as_deref());
-    crate::assets::aliases::read_via(door, shell, marks.self_paste.as_deref())
+    backend_control::sessions::public::aliases::read_via(door, shell, marks.self_paste.as_deref())
         .map(|l| l.rc_candidates.iter().any(|c| c.block.present))
         .unwrap_or(false)
 }

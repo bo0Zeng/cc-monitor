@@ -1,4 +1,4 @@
-//! Codex 报用量与开窗：喂给一次性 app-server 的那几行 · 回包读成两窗 · 开窗那一句的参数。
+//! Codex 报用量与问一句：喂给一次性 app-server 的那几行 · 回包读成两窗 · 问一句那一形。
 //! 回包形照 codex-rs `rust-v0.167.0` 的 `GetAccountRateLimitsResponse`（camelCase）手写，值是编的。
 
 use super::*;
@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 #[test]
 fn the_probe_feeds_the_handshake_then_one_rate_limits_read() {
     assert_eq!((FACE.program, FACE.args), ("codex", &["app-server"][..]));
-    assert_eq!(FACE.dir_env, "CODEX_HOME");
     assert_eq!(
         FACE.stdin,
         &[
@@ -69,13 +68,19 @@ fn odd_replies_are_unreadable() {
     assert!((FACE.read)(&reply(other), 0).is_err());
 }
 
-/// 开窗：`exec --ephemeral --skip-git-repo-check <一句>`（不落会话记录 · 目录不是 git 仓也照跑）。
+/// 「问一句」：`exec --ephemeral --skip-git-repo-check -`（不落会话记录 · 目录不是 git 仓也照跑 · 那一句从 stdin 读）；
+/// cheap 不传模型参数；回话是标准输出去掉首尾空白，空 ⇒ 读不懂；登记在注册表上。
 #[test]
-fn the_warm_up_is_one_ephemeral_exec() {
+fn the_ask_once_is_one_ephemeral_exec_reading_stdin() {
+    let f = crate::agents::route_named(super::super::AGENT_KIND)
+        .and_then(crate::agents::once_of)
+        .expect("登记了");
     assert_eq!(
-        &WARM.args[..3],
-        &["exec", "--ephemeral", "--skip-git-repo-check"]
+        f.args,
+        &["exec", "--ephemeral", "--skip-git-repo-check", "-"][..]
     );
-    assert_eq!(WARM.args.len(), 4);
-    assert!(WARM.env_set.is_empty());
+    assert!(f.cheap.is_empty());
+    assert!(f.env_set.is_empty());
+    assert_eq!((ONCE.read)("  hola\n").as_deref(), Ok("hola"));
+    assert!((ONCE.read)(" \n").is_err());
 }

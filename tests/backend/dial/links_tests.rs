@@ -18,6 +18,8 @@ fn wire(endpoint: &str, compressed: bool, bytes_in: u64, bytes_out: u64) -> Wire
         via_proxy: false,
         bytes_in,
         bytes_out,
+        rate_in: 0,
+        rate_out: 0,
     }
 }
 
@@ -93,10 +95,12 @@ fn each_machine_gets_how_it_is_reached_and_one_line_per_link() {
                 LinkFacts {
                     link: wire("box.lan:2222", true, 2048, 512),
                     jumps: vec![],
+                    chans: vec![],
                 },
                 LinkFacts {
                     link: wire("box.test:22", false, 10, 20),
                     jumps: vec![],
+                    chans: vec![],
                 },
             ],
         ),
@@ -105,6 +109,7 @@ fn each_machine_gets_how_it_is_reached_and_one_line_per_link() {
             vec![LinkFacts {
                 link: wire("deep.test:22", true, 3000, 100),
                 jumps: vec![wire("edge.test:22", false, 5000, 900)],
+                chans: vec![],
             }],
         ),
         (
@@ -112,6 +117,7 @@ fn each_machine_gets_how_it_is_reached_and_one_line_per_link() {
             vec![LinkFacts {
                 link: wire("other.test:22", false, 1, 1),
                 jumps: vec![],
+                chans: vec![],
             }],
         ),
     ];
@@ -159,7 +165,11 @@ fn the_resident_feed_asks_the_pool_whether_the_hop_is_far() {
     let req = |name: &str| {
         crate::dial::dial_named(&hosts, name, "stream", serde_json::json!({})).expect("组请求")
     };
-    let one = |link: Wire, jumps: Vec<Wire>| LinkFacts { link, jumps };
+    let one = |link: Wire, jumps: Vec<Wire>| LinkFacts {
+        link,
+        jumps,
+        chans: vec![],
+    };
     let snap = vec![
         (
             key_of(&hosts, "box"),
@@ -208,6 +218,7 @@ fn a_proxied_link_says_so_in_the_route_and_in_its_line() {
             vec![LinkFacts {
                 link: proxied,
                 jumps: vec![],
+                chans: vec![],
             }],
         ),
         (
@@ -215,6 +226,7 @@ fn a_proxied_link_says_so_in_the_route_and_in_its_line() {
             vec![LinkFacts {
                 link: wire("deep.test:22", true, 3000, 100),
                 jumps: vec![outer],
+                chans: vec![],
             }],
         ),
     ];

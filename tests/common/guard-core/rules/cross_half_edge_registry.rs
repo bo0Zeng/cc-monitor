@@ -59,13 +59,13 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     (
         "monitor→backend",
         "tests/frontend/shell/backend_kill_tests.rs",
-        "src/backend/control/kill.rs",
+        "src/backend/control/sessions/terminals/kill.rs",
         "正控：识别「建会话 / 杀会话」动词的那个识别器，要在后端真杀会话的那一处生产段上认得出（认不出 ⇒ 上面的「不在」不可信）",
     ),
     (
         "monitor→backend",
         "tests/frontend/shell/backend_kill_tests.rs",
-        "src/backend/control/gate_rules.rs",
+        "src/backend/control/sessions/terminals/gate_rules.rs",
         "创建路径不许铸出后端名字门拒的名字：字符集的来源必须从后端 `existing_tmux_name_issue` 现抠 \
          （本侧手抄一份就成了两侧同源的恒等）",
     ),
@@ -82,7 +82,7 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "backend→monitor",
-        "tests/backend/control/launch_tests.rs",
+        "tests/backend/control/sessions/launch/launch_tests.rs",
         "src/frontend/shell/src/platform/terminal.rs",
         "★ **启动请求一个字段的上限与 monitor 本机那条送法的命令串上限同量级** —— \
          `launch_tests.rs::the_field_cap_stays_in_the_same_range_as_the_monitor_command_cap`。两侧各写一个 `Cap`，刻意不同值；\
@@ -93,7 +93,7 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     (
         "monitor→backend",
         "tests/frontend/shell/deploy_tests.rs",
-        "src/backend/assets/aliases/block.rs",
+        "src/backend/control/sessions/launch/aliases/block.rs",
         "「别名块的真相不住 `deploy.rs`」的正控：同一把尺子量真相今天的住处（那台后端的别名块模块），量不出 ⇒ 尺子瞎了",
     ),
     (
@@ -123,7 +123,7 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     //   与 `tests/frontend/shell/history_tests.rs → ccm/argv.rs · ccm/plan.rs`（本机接回那一句真读得懂）三条边成了后端 crate 内部的读，摘了；
     //   接回那一句的牙换成 `launch_render/ccm_invocation_tests.rs::every_rendered_ccm_line_is_accepted_by_the_ccm_argv`。
     // 「谁给 agent 进程定 env」那张两半人群闭表（后端测试读 monitor `platform/terminal.rs`）这条边摘了：
-    //   起会话只交一行 `ccm …` 之后，给 agent 进程定 env 的只剩 `ccm`（`control/ccm/`，同一个 crate 里有判据），
+    //   起会话只交一行 `ccm …` 之后，给 agent 进程定 env 的只剩 `ccm`（`control/sessions/launch/ccm/`，同一个 crate 里有判据），
     //   开窗那一跳的 `.env(k, v)` 由 monitor 自己的 `launch_tests.rs::every_terminal_window_backend_opens_carries_the_backend_path` 钉着。
     // `stream_source/emits_parity.rs → src/backend/lib.rs`（`EMITS` 两侧对拍）那一条随那份判据删了：
     //   认得哪些帧改由跨语言金样 `tests/__fixtures__/session-stream.golden.jsonl` 两向比（后端写、monitor 读）。
@@ -136,7 +136,7 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     (
         "monitor→backend",
         "tests/frontend/shell/remote_resident_tests.rs",
-        "src/backend/control/resident.rs",
+        "src/backend/control/machines/resident.rs",
         "〔替 HX1 那一行〕**两个期限的先后**：那台停一次的最长时间（`resident::STOP_GRACE_MS ＋ KILL_WAIT_MS`，一次性子命令 `--resident-stop` 里）\
          与 monitor 等那一趟的期限（`remote_resident::STOP_BUDGET`）。monitor 等得比它短 ⇒ 那台其实停成了、界面却说超时，**不会报错**；\
          只有同时读两侧才验得了（现抠后端生产段那两个字面量，各恰好一处）。宽限期与排空上限的先后在后端一侧同 crate 钉（`resident_tests`）。",
@@ -156,7 +156,7 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
         "★**跨 crate 字面量对拍**：常驻监听口那两个 env 名的家在后端最下层（帧面监听引它）—— \
          宿主与后端各声明一份，漂了**不会报错**（backend 当成「没设」走 stdio，宿主等在没人 bind 的口上）⇒ 同时读两侧源码才验得了",
     ),
-    // `tests/frontend/shell/sftp_tests.rs` → `tests/backend/build_id_guard.rs` 那一行摘了：序键随部署判定搬进共享 crate（序键今天住契约 crate `deploy-contract`，只升不降那条判定住后端 `control/deploy_plan.rs`），
+    // `tests/frontend/shell/sftp_tests.rs` → `tests/backend/build_id_guard.rs` 那一行摘了：序键随部署判定搬进共享 crate（序键今天住契约 crate `deploy-contract`，只升不降那条判定住后端 `control/machines/deploy_plan.rs`），
     //   读历史表的那一格（`hx2_every_build_id_ever_shipped_has_an_order_and_the_history_climbs`）挪到后端 `deploy_plan_tests.rs` ——
     //   序键实现（后端依赖的共享 crate）与历史表同在后端那一半，这条边不再跨。
     // 这里原有四条边（`session_outline_tests.rs` / `session_find_tests.rs` 各两条：
@@ -165,14 +165,7 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     //   跨语言金样（`tests/__fixtures__/session-reads.golden.json`，后端写、TS 解码器读）—— 那不是编译期边。
     // 链路那两条边（monitor 的拨号宿主 → 后端组请求那一处请求键同形 · monitor 的链路多路复用 → 后端链路表步长与窗口）摘了：
     //   界面不再经本机后端开链路，monitor 那一侧的写者随之删了。
-    (
-        "monitor→backend",
-        "tests/frontend/filewin/editor_tests.rs",
-        "src/backend/stream/inbound/mod.rs",
-        "★ **窗口存盘一行的上限 == 后端入方向一行的上限** —— \
-         `editor_tests.rs::the_save_line_cap_is_the_backend_line_cap`。两侧各写一个 `Cap`；失效方向：窗口给得比后端大 ⇒ \
-         判装得下的那一行被后端整行丢弃（`line_too_long`），存盘失败。",
-    ),
+    // 「窗口存盘一行的上限 == 后端入方向一行的上限」那一条边摘了：两侧都取 `cap_core::INBOUND_LINE_BYTES`，不再各写一个数。
     (
         "monitor→backend",
         "tests/frontend/filewin/shell_tests.rs",
@@ -189,8 +182,8 @@ const CROSS_EDGES: &[(&str, &str, &str, &str)] = &[
     //   同 `src/shared/ccm-aliases.sh`）⇒ 不是跨半边的边，不登记。
     // `iso_tests.rs` → vendored `cc-acct-iso` 那一条出列：账号库今天由后端自己建（`src/backend/accounts/manage/`），
     //   那份 vendored 工具整棵删了 ⇒ 没有这条边。
-    // 这里原先还有两条 backend → monitor：`control/gate_tests.rs` 读 monitor 那份 `gate2-golden.tsv`（金表挪去
-    //   `tests/__fixtures__/`：两棵树都不属于、后端与 e2e 两侧读同一份 ⇒ 不是跨半边的边）· `control/launch_tests.rs` 抠 monitor
+    // 这里原先还有两条 backend → monitor：`control/sessions/terminals/gate_tests.rs` 读 monitor 那份 `gate2-golden.tsv`（金表挪去
+    //   `tests/__fixtures__/`：两棵树都不属于、后端与 e2e 两侧读同一份 ⇒ 不是跨半边的边）· `control/sessions/launch/launch_tests.rs` 抠 monitor
     //   `tmux.rs` 的 `={target}:`（那份跨轨锚点随 monitor 侧的 Gate 残留删了，精确匹配形只剩后端一个家）⇒ 两条出列（2 → 0）。
     // 这里原先还有两条 backend → monitor：`relay/route_tests.rs` 抠 `payload.rs` 的路由样例 /
     //   凭据文件那一家 / 登记了默认上游的 agent（`KH2B4` 那一族）· `relay/door_tests.rs` 抠 `payload.rs` 的钥匙文件路径（RK1）。

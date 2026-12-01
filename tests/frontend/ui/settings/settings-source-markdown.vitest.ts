@@ -139,12 +139,12 @@ describe("ST1：设置窗屏幕上的字符串里零 markdown 星号", () => {
   it("人群锚：可达集合真的走到了住着界面文字的那几份", () => {
     for (const f of [
       "src/frontend/ui/settings/panel.ts",
-      "src/frontend/ui/settings/accounts-section.ts",
-      "src/frontend/ui/settings/account-new-form.ts",
-      "src/frontend/ui/settings/ext-section.ts",
-      "src/frontend/ui/settings/machine-aliases.ts", // 原 `cc_integration.ts` 并进了它
-      "src/frontend/ui/settings/remote-section.ts",
-      "src/frontend/ui/accounts.ts",
+      "src/frontend/ui/features/accounts/settings/accounts-section.ts",
+      "src/frontend/ui/features/accounts/settings/account-new-form.ts",
+      "src/frontend/ui/features/assets/settings/ext-section.ts",
+      "src/frontend/ui/features/machines/settings/machine-aliases.ts", // 原 `cc_integration.ts` 并进了它
+      "src/frontend/ui/features/machines/settings/remote-section.ts",
+      "src/frontend/ui/features/accounts/accounts.ts",
     ]) {
       expect(files, `${f} 不在设置窗的可达集合里 —— 图没走通，下面的零命中是空转`).toContain(f);
     }

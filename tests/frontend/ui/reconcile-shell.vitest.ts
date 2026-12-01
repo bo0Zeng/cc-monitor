@@ -4,7 +4,7 @@
  * 必须连卡摘掉并交回供出账;卡里还有其他单元则不动。
  */
 import { describe, expect, it } from "vitest";
-import { removeEmptyStepsCard } from "../../../src/frontend/ui/cards";
+import { removeEmptyStepsCard } from "../../../src/frontend/ui/features/sessions/record/cards";
 
 function mkCard(unitCount: number): HTMLElement {
   const card = document.createElement("div");

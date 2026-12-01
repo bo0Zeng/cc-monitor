@@ -114,6 +114,69 @@ fn a_reread_restarts_the_line_numbers_after_saying_so() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 截成 0、再一截一截写回原样（存盘的编辑器 · 量具 `read-big --reread` 那一形）：截短那一趟出声一帧；长回旧高水位之前
+/// 照读照数、一帧行都不出（不逐行冲通道）；到了交一帧快照（行数照那一刻）；之后的追加照常出行、号接着走。
+#[test]
+fn a_truncate_then_rewrite_hands_one_snapshot_instead_of_every_line() {
+    let (dir, path, mut state, mut sink, mut rx) = rig("rewind");
+    let body: Vec<String> = (0..6)
+        .map(|i| format!("{{\"n\":{i},\"uuid\":\"aaaaaaaa-{i:04}\"}}\n"))
+        .collect();
+    std::fs::write(&path, body.concat()).unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["0", "1", "2", "3", "4", "5"]);
+    std::fs::write(&path, b"").unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["reread:0"], "截成 0 那一趟当场出声");
+    for k in [2, 4] {
+        std::fs::write(&path, body[..k].concat()).unwrap();
+        let n = process_jsonl(&path, &mut state, &mut sink);
+        assert_eq!(
+            (n, frames(&mut rx)),
+            (0, Vec::<String>::new()),
+            "写回 {k} 行、还没长回旧高水位：一帧行都不该出"
+        );
+    }
+    std::fs::write(&path, body.concat()).unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["reread:6"], "长回旧高水位：交一帧快照");
+    let mut more = body.concat();
+    more.push_str("{\"n\":6}\n");
+    std::fs::write(&path, more).unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["6"], "快照之后的追加照常出行");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 截短之后一直没长回旧高水位（真改短了、之后又追加）：追加的那几行先不上流，会话补读（退休 · resync）那一下收尾、交一帧快照。
+#[test]
+fn a_rewind_that_never_reaches_the_old_length_settles_on_catch_up() {
+    let (dir, path, mut state, mut sink, mut rx) = rig("rewind-short");
+    std::fs::write(
+        &path,
+        b"{\"n\":0,\"uuid\":\"aaaaaaaa-0000\"}\n{\"n\":1,\"uuid\":\"aaaaaaaa-0001\"}\n{\"n\":2,\"uuid\":\"aaaaaaaa-0002\"}\n",
+    )
+    .unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    let _ = frames(&mut rx);
+    std::fs::write(&path, b"{\"n\":9}\n").unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["reread:1"]);
+    std::fs::write(&path, b"{\"n\":9}\n{\"n\":10}\n").unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(
+        frames(&mut rx),
+        Vec::<String>::new(),
+        "没长回旧高水位：先不上流"
+    );
+    catch_up_session(SID, false, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["reread:2"], "补读那一下收尾、交快照");
+    std::fs::write(&path, b"{\"n\":9}\n{\"n\":10}\n{\"n\":11}\n").unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(frames(&mut rx), ["2"], "收尾之后照常出行");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// d：从 0 重读按块 —— 一份记录被改写成 8 MiB，那一趟读的时候本线程手里最多两块多一点（今天整份读进一个 `Vec`）；
 /// 出声在前、行号从 0 数、一行不少。
 #[test]
@@ -297,4 +360,67 @@ fn a_result_after_attach_carries_the_step_duration_from_the_scanned_call() {
         ],
         "接上前的调用 · 接上后的调用都配上；配不上的不写"
     );
+}
+
+/// 扩展点 `record_cells` 实时那一口的替身：照（会话 · 记录 id）给一格，判它交对了是哪一条。
+fn live_tag(
+    sid: &str,
+    rec: &crate::agents::record::Record,
+) -> Vec<cmd_wire::sessions::record::cells::RecordCell> {
+    vec![cmd_wire::sessions::record::cells::RecordCell::Translate(
+        vec![cmd_wire::translate::TranslateCell {
+            id: format!("{sid}@{}", rec.id),
+            at: cmd_wire::translate::TranslateAt::Prose { b: 0, s: 0 },
+            state: cmd_wire::translate::CellState::Same,
+        }],
+    )]
+}
+
+/// 行帧那一格的 id（`<sid>@<记录 id>`），一帧一项；没格的帧 ⇒ `None`。
+fn cell_tags(rx: &mut FrameRx) -> Vec<Option<String>> {
+    let mut out = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        if let Frame::Line(l) = f {
+            let v = serde_json::to_value(&l.cells).unwrap();
+            out.push(
+                v.get(0)
+                    .and_then(|c| c.get("cells"))
+                    .and_then(|c| c.get(0))
+                    .and_then(|c| c.get("id"))
+                    .and_then(|i| i.as_str())
+                    .map(str::to_string),
+            );
+        }
+    }
+    out
+}
+
+/// 实时那条行帧也带插件的格：接了上层那一手（`Reactions::record_cells`）⇒ 带记录的行帧带它交的那几格，问的是这条会话 · 这条记录；
+/// 没接上层（夹具）⇒ 一格不带。夹具只造结构（类型 · id · 时刻），正文是占位字。
+#[test]
+fn a_live_line_carries_the_cells_the_upper_hand_gives() {
+    let user = r#"{"type":"user","uuid":"u-1","timestamp":"2026-10-01T00:00:00.000Z","message":{"role":"user","content":"p"}}"#;
+
+    let (dir, path, mut state, mut sink, mut rx) = rig("live-cells");
+    state.launch = Some((
+        Reactions {
+            tmux_server_up: || {},
+            session_seen: |_, _, _| {},
+            tag: |_, _| crate::host::managed::Tagged::default(),
+            account_of: |_, _| None,
+            quota_said: |_, _, _, _| {},
+            record_cells: live_tag,
+        },
+        crate::platform::fs::Own::issue_data_at(&dir),
+    ));
+    std::fs::write(&path, format!("{user}\n")).unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(cell_tags(&mut rx), vec![Some(format!("{SID}@u-1"))]);
+    std::fs::remove_dir_all(&dir).ok();
+
+    let (dir, path, mut state, mut sink, mut rx) = rig("live-cells-bare");
+    std::fs::write(&path, format!("{user}\n")).unwrap();
+    process_jsonl(&path, &mut state, &mut sink);
+    assert_eq!(cell_tags(&mut rx), vec![None], "没接上层 ⇒ 不带格");
+    std::fs::remove_dir_all(&dir).ok();
 }

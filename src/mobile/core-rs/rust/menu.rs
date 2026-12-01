@@ -11,7 +11,7 @@ pub use cmd_wire::phone::{MenuEntry, PhoneMenu};
 
 use Action as A;
 
-/// 顶栏那一组：下载 · 删除（下载只收文件：选中里有目录 ⇒ 灰着、说哪几项）。
+/// 顶栏那一组：下载 · 删除（手机下载只收文件：选中里有目录 ⇒ 灰着、说哪几项，[`phone_blocked`]）。
 const BAR: &[Item] = &[Item::Act(A::Download), Item::Act(A::Delete)];
 /// 选一个文件 ⋯ 里那几项。
 const ONE: &[Item] = &[
@@ -95,6 +95,26 @@ fn text_of(i: Item, n: usize) -> String {
     }
 }
 
+/// 这一份在手机上做不了的为什么：手机下载逐份按块读、不整棵搬 ⇒ 选中里有目录（含指向目录的链接）⇒ 下载灰着说哪几项；
+/// 别的照 [`blocked`]（桌面同一份判法）。
+fn phone_blocked(a: Action, picked: &[Pick]) -> Option<String> {
+    if a == A::Download {
+        let dirs: Vec<&str> = picked
+            .iter()
+            .filter(|r| r.opens_as_dir())
+            .map(|r| r.name)
+            .collect();
+        if !dirs.is_empty() {
+            let names = dirs.join(&copy_text("kit.text.sep", &[]));
+            return Some(copy_text(
+                "mobFiles.menu.whyDirDownload",
+                &[("names", &names)],
+            ));
+        }
+    }
+    blocked(a, picked)
+}
+
 /// ★ 文件页选中这几项（此刻那一台 [`Here`]）⇒ [`PhoneMenu`]。
 pub fn phone_menu(picked: &[Pick], here: &Here) -> PhoneMenu {
     let kind = picked_kind(picked);
@@ -103,7 +123,7 @@ pub fn phone_menu(picked: &[Pick], here: &Here) -> PhoneMenu {
             .filter_map(|i| {
                 let id = id_of(i)?;
                 let why = match i {
-                    Item::Act(a) => blocked(a, picked).or_else(|| refused_here(a, here)),
+                    Item::Act(a) => phone_blocked(a, picked).or_else(|| refused_here(a, here)),
                     _ => None,
                 };
                 Some(MenuEntry {
@@ -203,7 +223,7 @@ mod tests {
             (
                 false,
                 Some(copy_text(
-                    "rsFilewinSelect.why.dirDownload",
+                    "mobFiles.menu.whyDirDownload",
                     &[("names", "docs")]
                 ))
             )
@@ -213,7 +233,7 @@ mod tests {
         assert_eq!(
             many.bar[0].why,
             Some(copy_text(
-                "rsFilewinSelect.why.dirDownload",
+                "mobFiles.menu.whyDirDownload",
                 &[("names", &format!("docs{sep}src"))]
             ))
         );

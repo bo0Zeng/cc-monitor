@@ -483,7 +483,7 @@ fn claude_status_lines_are_known_and_stay_off_screen() {
 #[test]
 fn an_unread_line_comes_out_as_unread() {
     use crate::agents::record::UnreadWhy;
-    use cmd_wire::record::EXCERPT_BYTES;
+    use cmd_wire::sessions::record::EXCERPT_BYTES;
     let r = one(r#"{"type":"some-new-kind","uuid":"x","timestamp":"2026-10-09T01:30:00.000Z"}"#)
         .expect("没见过的类型也要出一条");
     let Body::Unread {

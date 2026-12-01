@@ -3,7 +3,7 @@
 //! 入 [`AttachWant`]（`chunk_core::attach::Tray::want` 照此刻写）、出 [`AttachFace`]；桌面本机后端与手机核心调同一份。
 //! 那一条的先后：本机这边的错 › 传 · 落没成的（几份 ⇒ 数 ＋ 第一份的因）› 断着。开传前那台就拒的因写在卡上，不进那一条。
 
-use cmd_wire::attachment::{
+use cmd_wire::sessions::record::attachment::{
     AttachAct, AttachCardPhase, AttachFace, AttachFaceCard, AttachFaceNote, AttachLocal,
     AttachWant, AttachWantCard,
 };

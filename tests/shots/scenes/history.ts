@@ -5,10 +5,13 @@ import { copyText } from "../../../src/frontend/ui/copy-table";
 import type { Scene } from "./index";
 import { defaultWorld, LOCAL } from "../fake/world";
 import { arrivalOf } from "../fake/ops";
-import type { Opened } from "../../../src/frontend/ui/generated/Opened";
+import type { Opened } from "../../../src/frontend/ui/generated/sessions/Opened";
 import { putQuota, type QuotaSpec } from "../disk";
 import { codexRolloutRel, codexSaidRollout, SEARCH_WORD } from "../fake/history";
-import { byText, click, hover, key, mainReady, sleep, type, waitFor } from "./helpers";
+import { byText, click, hover, key, mainReady, sleep, type, until, waitFor } from "./helpers";
+import { Convo } from "../fake/records";
+import type { FakeBackend } from "../fake/backend";
+import { deferTally } from "../../../src/frontend/ui/kit/morph";
 
 const ALL_TABS = 7;
 
@@ -20,6 +23,8 @@ async function openHistory(): Promise<void> {
   await mainReady(ALL_TABS);
   await click('[data-head="history"]');
   await waitFor('.history-view [role="option"]');
+  // 远端那几台各自同步完才答：等刷新钮不转了（`data-busy` 落成 false）再截，不然先答的本机那几行截成一张、几台都答了截成另一张。
+  await waitFor('.history-view button[data-busy="false"]');
   await sleep(600);
 }
 
@@ -81,7 +86,92 @@ function withQuota(): ReturnType<typeof defaultWorld> {
   return w;
 }
 
+/** 本机另落这么多条历史会话：一窗装不下，拖滚动条要问新的一窗（虚拟滚动）。 */
+const LONG = 160;
+
+const longSid = (n: number): string => `a${n.toString(16).padStart(7, "0")}-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+
+/** 历史列表够长的那个世界：本机多落 [`LONG`] 条一问一答的会话（标题 · 项目照序号编），一条隔一小时。 */
+function longWorld(): ReturnType<typeof defaultWorld> {
+  const w = defaultWorld();
+  const d = w.disk[LOCAL];
+  const at = Date.now();
+  for (let i = 0; i < LONG; i++) {
+    const end = at - (i + 1) * 3_600_000;
+    const c = new Convo(longSid(i), `/home/user/work/svc-${i % 12}`, new Date(end - 600_000).toISOString());
+    c.title(`占位会话 ${i + 1}`).user(`第 ${i + 1} 件事`).say("做完了。");
+    c.writtenAt = end;
+    Object.assign(d.files, c.files());
+    d.mtimes = { ...d.mtimes, ...c.mtimes() };
+  }
+  return w;
+}
+
+/** 列表里看得见的位置上画着的行有几行（虚拟滚动：卡在旧那一窗 ⇒ 0）。 */
+function rowsInView(): number {
+  const list = document.querySelector<HTMLElement>('.history-view [role="listbox"]');
+  if (!list) return 0;
+  const v = list.getBoundingClientRect();
+  return [...list.querySelectorAll<HTMLElement>('[role="option"]')].filter((r) => {
+    const b = r.getBoundingClientRect();
+    return b.bottom > v.top && b.top < v.bottom;
+  }).length;
+}
+
+let histBackend: FakeBackend | null = null;
+/** 按着滚动条时看到的（`held` 记下，松开之后 `check` 一起判）。 */
+let heldSaw: { top: number; rows: number; deferred: number } | null = null;
+
 export const HISTORY_SCENES: Scene[] = [
+  {
+    ...hist(
+      "hist-scrollbar-drag",
+      "历史 · 拖着列表滚动条时来推送",
+      `本机 ${LONG} 多条历史：真鼠标在列表的竖滚动条上按下往下拖，拖着时那台推一次「清单变了」；拖到的那一截画着行（不卡在旧那一窗），松开之后同样`,
+      async ({ backend }) => {
+        histBackend = backend;
+        heldSaw = null;
+        await openHistory();
+        const list = document.querySelector<HTMLElement>('.history-view [role="listbox"]')!;
+        if (list.offsetWidth - list.clientWidth <= 0) throw new Error(`历史列表没有占宽的竖滚动条：按不到它（宽 ${list.offsetWidth} / ${list.clientWidth}，高 ${list.scrollHeight} / ${list.clientHeight}）`);
+        if (list.scrollHeight < list.clientHeight * 4) throw new Error(`历史列表不够长（${list.scrollHeight} / ${list.clientHeight}）：拖不出新的一窗`);
+      },
+    ),
+    world: longWorld,
+    scrollbars: true,
+    mouse: () => {
+      const list = document.querySelector<HTMLElement>('.history-view [role="listbox"]')!;
+      // 按下之前记下 kit 推后过几次：拖着滚动条那一路（滚出来的那几窗 · 推送）都不该让它涨。
+      const d0 = deferTally.deferred;
+      return {
+        from: list,
+        // 竖滚动条那一条的正中（宽 = offsetWidth − clientWidth）；按在靠顶的滑块上（躲开顶上那颗箭头：约一个条宽高），拖到六成高处。
+        at: (r) => {
+          const w = list.offsetWidth - list.clientWidth;
+          const x = r.right - w / 2;
+          return { x0: x, y0: r.top + w * 2.5, x1: x, y1: r.top + r.height * 0.6 };
+        },
+        held: async () => {
+          await histBackend!.annotate(LOCAL, longSid(3), { starred: true });
+          await until(() => (window.__shots?.busy?.() === null ? true : null));
+          await sleep(300);
+          heldSaw = { top: list.scrollTop, rows: rowsInView(), deferred: deferTally.deferred - d0 };
+        },
+        check: async () => {
+          const saw = heldSaw;
+          if (!saw || saw.top < list.clientHeight) return `没拖动列表（按着时滚到 ${saw?.top ?? "?"}）：真鼠标没按在滚动条上`;
+          if (saw.deferred > 0) return `拖着滚动条时 kit 把列表的重画推后了 ${saw.deferred} 次（按在列表自己的滚动条上不该等）`;
+          if (saw.rows === 0) return `拖着滚动条时列表卡在旧那一窗：滚到 ${saw.top}，看得见的位置上一行都没画`;
+          try {
+            await until(() => (rowsInView() > 0 ? true : null));
+            return null;
+          } catch {
+            return "松开之后看得见的位置上仍一行都没画";
+          }
+        },
+      };
+    },
+  },
   hist("history-01-by-time", "历史 · 按时间（默认）", "开历史页：按时间平铺，今天 · 昨天 · 本周 · 按月分段；点第一行，右边就地出内容", async () => {
     await openHistory();
     await click(await row(0));
@@ -140,6 +230,21 @@ export const HISTORY_SCENES: Scene[] = [
       await openHistory();
     }),
     world: offline,
+  },
+  {
+    ...hist("history-10b-still-reading", "历史 · 还在读一台远端", "gpu-01 那台的清单副本那一跳慢：本机与 devbox 的行已画，列表顶一条「读取 gpu-01…」，同步完撤下", async () => {
+      await mainReady(ALL_TABS);
+      await click('[data-head="history"]');
+      await waitFor('.history-view [role="option"]');
+      // 不慢的那几台（devbox）的行先到齐、顶上那一条只剩 gpu-01：那一刻截。
+      const said = copyText("history.list.reading", { machines: "gpu-01" });
+      const devboxIn = (): boolean => [...document.querySelectorAll('.history-view [role="option"]')].some((r) => (r.textContent ?? "").includes("devbox"));
+      const strip = (): string => document.querySelector('.history-view [data-role="machine-reading"]')!.textContent ?? "";
+      await waitFor('.history-view [data-role="machine-reading"]');
+      await until(() => (devboxIn() && strip() === said ? true : null));
+      await sleep(300);
+    }),
+    world: () => ({ ...defaultWorld(), hopSlow: { "gpu-01": ["history-listing"] } }),
   },
   hist("history-11-no-match", "历史 · 筛选没结果", "敲一个哪儿都没有的词", async () => {
     await openHistory();

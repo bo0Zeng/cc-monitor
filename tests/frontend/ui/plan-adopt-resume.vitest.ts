@@ -1,5 +1,5 @@
 /**
- * 计划页三件里界面那一半：接过仓库（pb 的 `adopt`）那一问的形状 · 退回框对已结束的负责人改成［恢复并退回］· 设置里 pb 路径那一行（先问那台能不能用，能用才存）。
+ * 计划页两件里界面那一半：接过仓库（pb 的 `adopt`）那一问的形状 · 退回框对已结束的负责人改成［恢复并退回］。
  * 判定都在后端；这里只钉界面把人的那一下原样交给后端、按回包画。期望手写，夹具是合成的中性例子。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,29 +11,20 @@ vi.mock("../../../src/frontend/ui/copy-table", () => ({
 const calls: { op: string; body: unknown }[] = [];
 let reply: unknown = {};
 
-const typed: { op: string; args: unknown }[] = [];
-let checked: { state: string; said: string } = { state: "ok", said: "能用" };
 vi.mock("../../../src/frontend/ui/ipc/chan-caller", async (orig) => ({
   ...(await orig<object>()),
   callTyped: (_o: string, op: string, args: unknown) => {
-    typed.push({ op, args });
-    if (op === "plan-pb-check") return Promise.resolve(checked);
-    if (op.startsWith("plan-")) {
-      calls.push({ op, body: args });
-      return Promise.resolve(reply);
-    }
-    return Promise.resolve({ state: "ok", reason: null, detail: null, path: null, prefs: { launchers: {}, resumeWhere: "managed", models: {}, permissionModes: {}, contextLimits: {}, agentHomes: {}, pbDir: (args as { pbDir?: string }).pbDir ?? "/opt/pb" } });
+    calls.push({ op, body: args });
+    return Promise.resolve(reply);
   },
 }));
 
-import { adoptRepo } from "../../../src/frontend/ui/plan-reads.ts";
-import { openReturn, type ReviewHost, type ReturnTarget } from "../../../src/frontend/ui/views/plan-review.ts";
-import { pbDirRow } from "../../../src/frontend/ui/settings/pb-dir-row.ts";
-import type { PlanSlice, PlanWho } from "../../../src/frontend/ui/plan-reads.ts";
+import { adoptRepo } from "../../../src/frontend/ui/features/plan/plan-reads.ts";
+import { openReturn, type ReviewHost, type ReturnTarget } from "../../../src/frontend/ui/features/plan/views/plan-review.ts";
+import type { PlanSlice, PlanWho } from "../../../src/frontend/ui/features/plan/plan-reads.ts";
 
 afterEach(() => {
   calls.length = 0;
-  typed.length = 0;
   document.body.replaceChildren();
 });
 
@@ -98,37 +89,33 @@ describe("退回框：负责人已结束", () => {
   });
 });
 
-describe("设置里 pb 路径那一行", () => {
-  const change = async (row: HTMLElement, v: string): Promise<void> => {
-    const input = row.querySelector("input")!;
-    input.value = v;
-    input.dispatchEvent(new Event("change"));
-    await flush();
+describe("退回框：带键", () => {
+  const submitOnce = async (): Promise<void> => {
+    document.querySelector<HTMLTextAreaElement>("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     await flush();
   };
-  it("那台说不能用 ⇒ 不存、行下是那台那一句", async () => {
-    const r = pbDirRow("<local>");
-    r.load();
-    await flush();
-    checked = { state: "no_entry", said: "下面没有" };
-    await change(r.row, "/opt/other");
-    expect(typed.map((t) => t.op)).toEqual(["prefs-read", "plan-pb-check"]);
-    expect(r.row.textContent).toContain("下面没有");
-  });
-  it("能用 ⇒ 存那一格；清空 ⇒ 交空串、不问能不能用", async () => {
-    const r = pbDirRow("<local>");
-    r.load();
-    await flush();
-    checked = { state: "ok", said: "能用" };
-    await change(r.row, " /opt/pb2 ");
-    expect(typed.slice(1)).toEqual([
-      { op: "plan-pb-check", args: { dir: "/opt/pb2" } },
-      { op: "prefs-set", args: { pbDir: "/opt/pb2" } },
-    ]);
-    await change(r.row, "");
-    expect(typed.slice(3)).toEqual([{ op: "prefs-set", args: { pbDir: "" } }]);
-  });
-  it("带锚，计划页「未装」那一屏跳得过来", () => {
-    expect(pbDirRow("<local>").row.dataset.anchor).toBe("pb-dir");
+  it("同一个框交两次 `key` 相同，另开一个框换一个", async () => {
+    // 回 `copy`：框不关，人可以再交一次。
+    reply = { line: "人 · A1 导出：改", to: who(true), result: "copy", why: null, said: null, screen: null, resumed: false };
+    openReturn(host, slice, target(true));
+    const ta = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    ta.value = "改";
+    ta.dispatchEvent(new Event("input"));
+    await submitOnce();
+    await submitOnce();
+    expect(calls).toHaveLength(2);
+    const k1 = (calls[0].body as { key?: unknown }).key;
+    expect(typeof k1).toBe("string");
+    expect(k1).not.toBe("");
+    expect((calls[1].body as { key?: unknown }).key).toBe(k1);
+
+    document.body.replaceChildren();
+    openReturn(host, slice, target(true));
+    const ta2 = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    ta2.value = "改";
+    ta2.dispatchEvent(new Event("input"));
+    await submitOnce();
+    expect(calls).toHaveLength(3);
+    expect((calls[2].body as { key?: unknown }).key).not.toBe(k1);
   });
 });

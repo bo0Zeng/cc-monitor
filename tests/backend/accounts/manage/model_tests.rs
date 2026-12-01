@@ -272,3 +272,34 @@ fn an_account_carries_its_family_and_an_old_entry_reads_as_the_default_family() 
     assert_eq!(render(&added)["accounts"][0]["agent"], json!(fake));
     assert_eq!(added.find("g").unwrap().agent.as_deref(), Some(fake));
 }
+
+/// 号表（`book`）不列的三种：缺 `name` · 格类型不对 · 配置目录过不了 `config_dir_ok`；形状不合的那条（`Kept`）
+/// 不算受管、找不到，但名字照占着、原样写回。好的那几条与账号 0 照清单顺序列。
+#[test]
+fn the_book_skips_three_kinds_and_a_kept_entry_is_not_managed() {
+    let m = Manifest::parse(
+        &json!({
+            "version": 1, "sharedStore": "/h/.claude",
+            "accounts": [
+                { "name": "a", "configDir": "/h/.cc-monitor/accounts/a" },
+                { "configDir": "/h/.cc-monitor/accounts/noname" },
+                { "name": "t", "configDir": "/h/.cc-monitor/accounts/t", "isDefault": "yes" },
+                { "name": "r", "configDir": "relative/r" },
+                { "name": "bad name", "configDir": "/h/.cc-monitor/accounts/b" },
+                { "name": "0", "email": "", "isDefault": false, "mode": "bare" }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let listed: Vec<&str> = m.book.accounts.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(listed, ["a", "bad name", "0"], "号表列错了");
+    assert!(m.find("bad name").is_none(), "形状不合的那条不算受管");
+    assert!(m.managed().all(|a| a.name != "bad name"));
+    assert!(m.name_taken("bad name"), "名字照占着");
+    assert_eq!(
+        render(&m)["accounts"][4],
+        json!({ "name": "bad name", "configDir": "/h/.cc-monitor/accounts/b" }),
+        "原样写回"
+    );
+}

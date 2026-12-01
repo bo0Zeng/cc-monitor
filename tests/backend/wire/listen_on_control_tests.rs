@@ -1,4 +1,4 @@
-//! 监听口拒绝理由那一条：喂给 `refusal_line` 的实参只许来自闭集 —— 两处调用点里小中继那一处住控制面（`control/resident.rs`），
+//! 监听口拒绝理由那一条：喂给 `refusal_line` 的实参只许来自闭集 —— 两处调用点里小中继那一处住控制面（`control/machines/resident.rs`），
 //! 本条要问它的 `relay_refusal` ⇒ 挂在 `control` 底下（帧面零件是独立的包、够不到上层）。其余监听判定的判据住 `listen_tests.rs`。
 
 use crate::wire::listen::refusal_line;
@@ -37,7 +37,7 @@ fn refusal_reasons_are_a_closed_set() {
     //    ⇒ 那个循环**跑零圈**，是个**空转**的判据。
     //    它读起来完全正常，而它一个字节都没在守。⇒ 人群搬到真正的调用点。
     //    ★ 这是「守卫范围 ≠ 性质范围」那一族的第四形：**人群画在了错的文件上**。
-    // 小中继（`control/resident.rs`）那一处由下面另一段钉。
+    // 小中继（`control/machines/resident.rs`）那一处由下面另一段钉。
     let caller = guard_core::production_code(include_str!("../../../src/backend/stream/entry.rs"));
     let calls: Vec<&str> = caller
         .lines()
@@ -64,8 +64,9 @@ fn refusal_reasons_are_a_closed_set() {
              那它是从哪来的？闭集这件事就断在这里。"
     );
     // 小中继那一处：实参是 `relay_refusal` 的答（只回两个常量）。
-    let relay =
-        guard_core::production_code(include_str!("../../../src/backend/control/resident.rs"));
+    let relay = guard_core::production_code(include_str!(
+        "../../../src/backend/control/machines/resident.rs"
+    ));
     let relay_calls: Vec<&str> = relay
         .lines()
         .map(str::trim)
@@ -75,15 +76,15 @@ fn refusal_reasons_are_a_closed_set() {
     assert!(relay_calls[0].contains("refusal_line(reason)"));
     assert!(relay.contains("let reason = relay_refusal(e.kind());"));
     assert_eq!(
-        crate::control::resident::relay_refusal(std::io::ErrorKind::NotFound),
+        crate::control::machines::resident::relay_refusal(std::io::ErrorKind::NotFound),
         REFUSE_ABSENT
     );
     assert_eq!(
-        crate::control::resident::relay_refusal(std::io::ErrorKind::ConnectionRefused),
+        crate::control::machines::resident::relay_refusal(std::io::ErrorKind::ConnectionRefused),
         REFUSE_ABSENT
     );
     assert_eq!(
-        crate::control::resident::relay_refusal(std::io::ErrorKind::PermissionDenied),
+        crate::control::machines::resident::relay_refusal(std::io::ErrorKind::PermissionDenied),
         REFUSE_UNREACHABLE
     );
 }

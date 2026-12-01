@@ -24,8 +24,8 @@ vi.mock("../../../../src/frontend/ui/events", () => ({
     return { stop: () => void (follow.stopped += 1) };
   }),
 }));
-vi.mock("../../../../src/frontend/ui/record-reads", async (orig) => {
-  const real = await orig<typeof import("../../../../src/frontend/ui/record-reads")>();
+vi.mock("../../../../src/frontend/ui/features/sessions/record/record-reads", async (orig) => {
+  const real = await orig<typeof import("../../../../src/frontend/ui/features/sessions/record/record-reads")>();
   return {
     ...real,
     readRange: vi.fn(async (o: string, p: string, a: number, b: number, seq: number) => {
@@ -37,8 +37,8 @@ vi.mock("../../../../src/frontend/ui/record-reads", async (orig) => {
 });
 
 import { installViewerRig, userLine, assistantLine, viewerRig, type RigPayload } from "../../../test-support/session-viewer-rig";
-import { SessionViewer, type ViewerOptions } from "../../../../src/frontend/ui/views/session-viewer";
-import { readLines } from "../../../../src/frontend/ui/record-reads";
+import { SessionViewer, type ViewerOptions } from "../../../../src/frontend/ui/features/sessions/record/views/session-viewer";
+import { readLines } from "../../../../src/frontend/ui/features/sessions/record/record-reads";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { UNTIL_CEILING } from "../../../test-support/wall-ceiling";

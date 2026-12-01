@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from "vitest";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
-import { estimateFromFacts, SKEL_OUTER, type SkeletonFacts } from "../../../src/frontend/ui/height-estimate";
-import { SkeletonLedger, TailWindow } from "../../../src/frontend/ui/live-window";
+import { estimateFromFacts, SKEL_OUTER, type SkeletonFacts } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
+import { SkeletonLedger, TailWindow } from "../../../src/frontend/ui/features/sessions/record/live-window";
 import { indexPages } from "../../test-support/pack-index";
 
 const ledger = (base: number, rows: SkeletonFacts[], colW?: number): SkeletonLedger => new SkeletonLedger(base, indexPages(rows), colW);

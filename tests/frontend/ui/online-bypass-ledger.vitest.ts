@@ -11,7 +11,7 @@
  * ## 两条判据
  *
  * **L1 · `onLine` 的调用人群 == 登记表（两向）**
- * - 人群：`src/frontend/ui/tabs.ts` 里 `TabManager.onLine` 方法体中，**实参子树提到记录**的每一个调用，按被调者文本归并（走 TS 的 AST，
+ * - 人群：`src/frontend/ui/features/sessions/tabs.ts` 里 `TabManager.onLine` 方法体中，**实参子树提到记录**的每一个调用，按被调者文本归并（走 TS 的 AST，
  *   注释天然不在）。「提到记录」= 出现形参 `payload`，或出现由它**只经取属性 / 断言 / 括号**得来的局部常量
  *   （如 `const uuid = (payload.message as …).uuid`；函数调用的返回值不算 —— `ensureTab(…)` 返回的是 tab，不是记录）。
  * - 登记表每行写类：`入口`（建 tab · 两道去重 · 线上表示法换算）· `真事件` · `活卡定稿`（TAP 那一格：jsonl 那一轮到了 ⇒
@@ -120,7 +120,7 @@ export function recordConsumers(source: string, cls: string, method: string): st
 }
 
 describe("〔STC〕L1 · onLine 上只剩真事件", () => {
-  const tabsSrc = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/tabs.ts"), "utf8");
+  const tabsSrc = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/tabs.ts"), "utf8");
 
   it("★ 正控：抽取器认得出直呼的记账员、经别名的记账员，不认只拿 tab 的调用", () => {
     const sample = `
@@ -172,7 +172,7 @@ const MUTATORS = new Set(["set", "add", "delete", "clear"]);
 
 /** `(文件, 所在声明)` —— 今天对这几个名字的全部写者，逐条写理由。 */
 const FACT_WRITERS: ReadonlyArray<readonly [string, string, string]> = [
-  ["src/frontend/ui/tab-session-facts.ts", "applyFacts", "后端成品的投影：三样整份替换（唯一的正门）"],
+  ["src/frontend/ui/features/sessions/tab-session-facts.ts", "applyFacts", "后端成品的投影：三样整份替换（唯一的正门）"],
 ];
 
 /** 一个节点所在的「顶层声明 / 类方法」名（类成员记成 `类.成员`）。 */

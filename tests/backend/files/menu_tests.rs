@@ -30,6 +30,7 @@ fn file(name: &str, class: C) -> LsEntry {
         type_text: String::new(),
         gates: Some(gates()),
         shown: at,
+        hidden: false,
     }
 }
 
@@ -42,11 +43,22 @@ fn dir(name: &str) -> LsEntry {
     }
 }
 
+/// 指向目录的链接。
+fn dir_link(name: &str) -> LsEntry {
+    LsEntry {
+        kind: FileKind::Symlink,
+        link_dir: Some(true),
+        gates: None,
+        ..file(name, C::Folder)
+    }
+}
+
 fn ask(picked: Vec<LsEntry>) -> DeskMenu {
     desk_menu(&FilesMenuReq {
         picked,
         here: Here::default(),
         plan: None,
+        modes: None,
     })
 }
 
@@ -120,6 +132,7 @@ fn a_planned_pick_gets_the_plan_group_before_delete() {
         picked: vec![file("a.txt", C::Text)],
         here: Here::default(),
         plan: Some("读数那一格".into()),
+        modes: None,
     });
     let g = &m.groups[m.groups.len() - 2];
     assert_eq!(
@@ -137,20 +150,22 @@ fn a_planned_pick_gets_the_plan_group_before_delete() {
     );
 }
 
-/// ★ 做不了的为什么：选中里有目录 ⇒ 下载灰着说哪几项（菜单那一项 · acts 同一句）；什么都没选 ⇒ 每件都说先选中一项，
-/// 菜单是对这个目录的那几项。
+/// ★ 做不了的为什么：选中里有指向目录的链接 ⇒ 下载 · 复制到另一台灰着说哪几项（菜单那一项 · acts 同一句；搬运整棵不跟这种链接）；
+/// 什么都没选 ⇒ 每件都说先选中一项，菜单是对这个目录的那几项。
 #[test]
 fn the_why_of_each_grey_one_is_written_once() {
-    let m = ask(vec![dir("docs"), file("a.txt", C::Text)]);
-    let dl = copy_text("rsFilewinSelect.why.dirDownload", &[("names", "docs")]);
-    let entry = m
-        .groups
-        .iter()
-        .flatten()
-        .find(|e| e.item == Item::Act(Action::Download))
-        .unwrap();
-    assert_eq!(entry.why, Some(dl.clone()));
-    assert_eq!(why(&m, Action::Download), Some(dl));
+    let m = ask(vec![dir_link("ln"), dir("docs"), file("a.txt", C::Text)]);
+    let said = copy_text("rsFilewinSelect.why.dirLinkCross", &[("names", "ln")]);
+    for a in [Action::Download, Action::CrossCopy] {
+        let entry = m
+            .groups
+            .iter()
+            .flatten()
+            .find(|e| e.item == Item::Act(a))
+            .unwrap();
+        assert_eq!(entry.why, Some(said.clone()), "{a:?}");
+        assert_eq!(why(&m, a), Some(said.clone()), "{a:?}");
+    }
 
     let none = ask(vec![]);
     let first = copy_text("rsFilewinChrome.command.pickFirst", &[]);
@@ -183,6 +198,7 @@ fn what_the_machine_cannot_do_now_is_greyed_with_its_reason() {
         picked: vec![dir("d")],
         here: off.clone(),
         plan: None,
+        modes: None,
     });
     assert_eq!(why(&m, Action::Open), None);
     assert_eq!(why(&m, Action::Rename), ro);
@@ -190,6 +206,7 @@ fn what_the_machine_cannot_do_now_is_greyed_with_its_reason() {
         picked: vec![],
         here: off,
         plan: None,
+        modes: None,
     });
     assert!(here.groups.iter().flatten().all(|e| e.why == ro));
     let no_chmod = desk_menu(&FilesMenuReq {
@@ -199,6 +216,7 @@ fn what_the_machine_cannot_do_now_is_greyed_with_its_reason() {
             unavailable: vec!["files-chmod".into()],
         },
         plan: None,
+        modes: None,
     });
     assert_eq!(
         why(&no_chmod, Action::Chmod),
@@ -207,7 +225,7 @@ fn what_the_machine_cannot_do_now_is_greyed_with_its_reason() {
 }
 
 /// 表里没有这一件、而这一份本来就做不了它 ⇒ 说这一份做不了的那一句（具体的），不说「表里没有」那一句：
-/// 一份二进制按回车（编辑）说编辑门那一句；目录按下载说「文件夹下载不了」那一句。
+/// 一份二进制按回车（编辑）说编辑门那一句；指向目录的链接按下载 · 复制到另一台说「指向目录的链接不能下载或复制到另一台」那一句。
 #[test]
 fn a_specific_reason_wins_over_not_in_the_table() {
     let mut bin = file("a.bin", C::Archive);
@@ -224,14 +242,43 @@ fn a_specific_reason_wins_over_not_in_the_table() {
         "前提：压缩包那一种的表里没有编辑"
     );
     assert_eq!(why(&m, Action::Edit).as_deref(), Some("not text"));
-    let m = ask(vec![dir("sub")]);
+    let m = ask(vec![dir_link("ln")]);
+    for a in [Action::Download, Action::CrossCopy] {
+        assert!(
+            !items(&m).iter().flatten().any(|i| *i == Item::Act(a)),
+            "前提：指向目录的链接那一种的表里没有 {a:?}"
+        );
+        assert_eq!(
+            why(&m, a),
+            Some(copy_text(
+                "rsFilewinSelect.why.dirLinkCross",
+                &[("names", "ln")]
+            ))
+        );
+    }
+}
+
+/// ★ 目录下载得了、复制得到另一台（搬运整棵）：单选一个目录，第一组是 打开 · 下载 · 复制到另一台 · 复制，都不灰；
+/// 多选里含目录也一样。
+#[test]
+fn a_dir_can_be_downloaded_and_copied_across_machines() {
+    use Action as A;
+    let m = ask(vec![dir("docs")]);
     assert_eq!(
-        why(&m, Action::Download),
-        Some(copy_text(
-            "rsFilewinSelect.why.dirDownload",
-            &[("names", "sub")]
-        ))
+        items(&m)[0],
+        vec![
+            Item::Act(A::Open),
+            Item::Act(A::Download),
+            Item::Act(A::CrossCopy),
+            Item::Act(A::Copy)
+        ]
     );
+    assert!(m.groups.iter().flatten().all(|e| e.why.is_none()));
+    assert_eq!(why(&m, A::Download), None);
+    assert_eq!(why(&m, A::CrossCopy), None);
+    let many = ask(vec![dir("docs"), file("a.txt", C::Text), dir("src")]);
+    assert_eq!(why(&many, A::Download), None);
+    assert_eq!(why(&many, A::CrossCopy), None);
 }
 
 /// 「复制到另一栏」：右键那几组只给多选，命令栏那一颗对单项照样做（寻址得到就行）⇒ 单选一份文件、一个目录，它都不灰。
@@ -246,4 +293,86 @@ fn across_is_open_for_a_single_pick_too() {
         None
     );
     assert_eq!(why(&ask(vec![dir("sub")]), Action::Across), None);
+}
+
+/// 带着逐项读回来的权限位问 ⇒ 改权限框的标题 · 底下那一行 · 预填随菜单交（手机那一框同一份字）。
+fn chmod_of(picked: Vec<LsEntry>, modes: Vec<Option<u32>>) -> Option<ChmodAsk> {
+    desk_menu(&FilesMenuReq {
+        picked,
+        here: Here::default(),
+        plan: None,
+        modes: Some(modes),
+    })
+    .chmod
+}
+
+/// ★ 改权限框三形：各项一样 ⇒ 说现值、预填；不一样 ⇒ 说不一样、不预填；有一项读不到 ⇒ 说读不到、不预填。
+/// 一项 ⇒ 标题带名字；几项 ⇒ 按件数。没给 `modes` · 那台做不到改权限 ⇒ 不交。
+#[test]
+fn the_chmod_box_rides_on_the_menu_when_modes_are_given() {
+    let one = chmod_of(vec![file("a.sh", C::Text)], vec![Some(0o644)]).expect("一项给了现值却没交");
+    assert_eq!(
+        one,
+        ChmodAsk {
+            title: copy_text("rsFilewinWriteops.heading.chmodOne", &[("name", "a.sh")]),
+            line: copy_text("rsFilewinWriteops.mode.now", &[("mode", "644")]),
+            prefill: Some("644".into()),
+        }
+    );
+    let many = |modes| chmod_of(vec![file("a", C::Text), dir("d")], modes).expect("几项没交");
+    let mixed = many(vec![Some(0o644), Some(0o755)]);
+    assert_eq!(
+        mixed.title,
+        copy_text("rsFilewinSelect.label.chmodMany", &[("n", "2")])
+    );
+    assert_eq!(mixed.line, copy_text("rsFilewinWriteops.mode.mixed", &[]));
+    assert_eq!(mixed.prefill, None);
+    let gone = many(vec![Some(0o644), None]);
+    assert_eq!(
+        gone.line,
+        copy_text("rsFilewinWriteops.mode.unreadable", &[])
+    );
+    assert_eq!(gone.prefill, None);
+
+    assert_eq!(
+        ask(vec![file("a", C::Text)]).chmod,
+        None,
+        "没给 modes 却交了"
+    );
+    let cannot = desk_menu(&FilesMenuReq {
+        picked: vec![file("a", C::Text)],
+        here: Here {
+            offline: None,
+            unavailable: vec!["files-chmod".into()],
+        },
+        plan: None,
+        modes: Some(vec![Some(0o644)]),
+    });
+    assert_eq!(cannot.chmod, None, "改权限做不了却交了框");
+}
+
+/// ★ 「复制为」的缺省名：文件「副本」插在扩展名前（`a.tar.gz` 只拆最后一个点）；没有点 · 点打头 · 目录接在整个名字后；多选不交。
+#[test]
+fn the_copy_as_name_keeps_the_extension_last() {
+    let named = |stem: &str, ext: &str| {
+        format!(
+            "{}{ext}",
+            copy_text("rsFilewinCopy.suggest.name", &[("stem", stem)])
+        )
+    };
+    let of = |e: LsEntry| ask(vec![e]).copy_as;
+    // 期望手写：「副本」紧贴扩展名、中间没有空格。
+    assert_eq!(of(file("n1.txt", C::Text)).as_deref(), Some("n1 副本.txt"));
+    assert_eq!(
+        of(file("a.tar.gz", C::Archive)),
+        Some(named("a.tar", ".gz"))
+    );
+    assert_eq!(of(file("Makefile", C::Text)), Some(named("Makefile", "")));
+    assert_eq!(of(file(".bashrc", C::Text)), Some(named(".bashrc", "")));
+    assert_eq!(of(dir("v1.2")), Some(named("v1.2", "")));
+    assert_eq!(
+        ask(vec![file("a", C::Text), file("b", C::Text)]).copy_as,
+        None
+    );
+    assert_eq!(ask(vec![]).copy_as, None);
 }

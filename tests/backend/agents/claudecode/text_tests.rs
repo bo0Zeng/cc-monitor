@@ -6,7 +6,7 @@ use super::*;
 use crate::agents::record::Heard;
 use crate::agents::UserTextExt as _;
 use crate::agents::{SaidPart, Speaker, UserText};
-use cmd_wire::record::TaskEnd;
+use cmd_wire::sessions::record::TaskEnd;
 use serde_json::{json, Value};
 
 #[test]

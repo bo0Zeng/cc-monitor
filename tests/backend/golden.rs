@@ -66,6 +66,7 @@ fn a_golden_is_compared_never_written() {
 
 /// 一段 Rust 源码里有没有以那个目录起头的字符串字面量（整个目录 · 目录再接下一层），
 /// 或拆成 `.build` 与 `golden` 两段 join。说明文字里提到它（引号不紧挨着）不算。
+#[cfg(test)]
 fn writes_fresh_dir(src: &str) -> bool {
     let head = concat!("\"", ".build/", "golden");
     let split = concat!("\"", ".build\")", ".join(\"", "golden\"");

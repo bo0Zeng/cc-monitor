@@ -209,6 +209,42 @@ const EXEMPT: &[(&str, &str, &str, &str)] = &[
         "sleep(",
         "同上：真窗口按键那一趟的 xdotool 节拍，两段打字之间要隔过「停一秒重来」那个窗",
     ),
+    (
+        "tests/backend/accounts/oauth/oauth_tests.rs",
+        "rs-sleep",
+        "std::thread::sleep(std::time::Duration::from_millis(300));",
+        "假端点答第一发之前多握一会儿，让第二条线程先排到锁上：第二条晚到也照读第一发落下的那一份、不再发，断言照样成立；睡多久只让「排在锁上」那一形更可能撞上，不影响红绿",
+    ),
+    (
+        "tests/backend/dial/remote_ask_tests.rs",
+        "rs-upper",
+        "*left <= 5_000",
+        "`left` 是交给流的期限还剩多少、不是量出来的耗时：发起方给 5 秒，忙机只会让它剩得更少，上界恒成立，不误红",
+    ),
+    (
+        "tests/backend/dial/remote_ask_tests.rs",
+        "rs-wait",
+        "given <= tokio::time::Instant::now() + std::time::Duration::from_millis(5_000),",
+        "比的是算好的截止时刻与之后才取的「此刻 + 5 秒」：忙机只让右边更晚，不误红；不是在等什么",
+    ),
+    (
+        "tests/backend/dial_egress_tests.rs",
+        "rs-wait",
+        "tokio::time::timeout(Duration::from_secs(1), tcp_hop(&ep, &direct))",
+        "静窗：拨一个不回 SYN 的口，判这 1 秒里没有结局；忙机只让窗里更空，不误红",
+    ),
+    (
+        "tests/backend/dial_egress_tests.rs",
+        "rs-wait",
+        "tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ()))",
+        "判唯一那条阻塞线程没被停在 SYN 上的连接占着：占着要到内核 SYN 超时（约 127 秒）才放，换成兜底的 300 秒就分不出来；5 秒对 127 秒，空活被忙机拖过 5 秒才会误红",
+    ),
+    (
+        "tests/backend/egress/lib_tests.rs",
+        "rs-wait",
+        "tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ()))",
+        "判异步那一口丢掉之后唯一那条阻塞线程空着：被占要等到连接期限（这里给的 10 秒）才放，换成兜底的 300 秒就分不出来；5 秒对 10 秒，空活被忙机拖过 5 秒才会误红",
+    ),
 ];
 
 pub(super) const RS_CEILING: &str = "CEILING";
@@ -224,6 +260,45 @@ const VITEST_CONFIG: &str = "vitest.config.ts";
 const SH_ENV: &str = "tests/e2e/sandbox-env.sh";
 const SHOTS_RUNNER: &str = "tests/shots/run.mjs";
 
+// 认法里用到的语法记号（被扫的那几门语言的记号，不是要钉的事实）。
+const C_BLOCK_OPEN: &str = "/*";
+const TEST_ATTR: &str = "#[test]";
+const TOKIO_TEST_ATTR: &str = "#[tokio::test";
+const SH_PROC_SUBST: &str = "<(";
+const SH_CMD_SUBST: &str = "$(";
+/// 期限形参的命名习惯（rs-ms-arg）：`…_secs` · `…_ms`。
+const SECS_SUFFIX: &str = "_secs";
+const MS_SUFFIX: &str = "_ms";
+/// 量出来的耗时常用的名字打头（`elapsed` · `waited` · `waited_ms` · `elapsed_secs` …）。
+const MEASURED_STEMS: &[&str] = &["elapsed", "waited"];
+
+/// `line` 里有一个以 `stem` 打头的词（前面不是标识符字符；后面接什么都行）。
+fn starts_a_word(line: &str, stem: &str) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    line.match_indices(stem)
+        .any(|(at, _)| !line[..at].chars().next_back().is_some_and(ident))
+}
+
+/// shell 读进另一份脚本的两种写法。
+const SH_SOURCE_CMDS: &[&str] = &[". ", "source "];
+/// shell 的行尾注释起头。
+const SH_TRAILING_COMMENT: &str = " #";
+
+/// 这一行（已剥整行注释）是不是 source 了 `sandbox-env.sh`：行首是 `.` / `source`，读的那一份是它。
+fn sources_sandbox_env(line: &str) -> bool {
+    let t = line.trim_start();
+    SH_SOURCE_CMDS
+        .iter()
+        .filter_map(|c| t.strip_prefix(c))
+        // 行尾注释不算：`. x.sh  # 见 sandbox-env.sh` 读的不是它。
+        .any(|rest| {
+            crate::contains_word(
+                rest.split(SH_TRAILING_COMMENT).next().unwrap_or(""),
+                "sandbox-env.sh",
+            )
+        })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Hit {
     pub form: &'static str,
@@ -235,22 +310,10 @@ pub(super) struct Hit {
 
 fn files() -> Vec<String> {
     let root = super::no_outside_refs::repo();
-    let out = std::process::Command::new("git")
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .current_dir(&root)
-        .output()
-        .expect("跑不动 `git ls-files`");
-    assert!(out.status.success(), "`git ls-files` 非零退出");
-    let mut v: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .split('\0')
-        .filter(|r| !r.is_empty() && root.join(r).is_file())
-        .map(str::to_string)
+    // 跟踪的 ＋ 没跟踪又没忽略的读树况（`crate::listed_files`），不问 git
+    let mut v: Vec<String> = crate::listed_files(&root)
+        .into_iter()
+        .filter(|r| root.join(r).is_file())
         .collect();
     v.sort();
     v.dedup();
@@ -329,7 +392,7 @@ fn body_of(rel: &str, lang: &str, raw: &str) -> String {
 fn strip_c_blocks(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
-    while let Some(a) = rest.find("/*") {
+    while let Some(a) = rest.find(C_BLOCK_OPEN) {
         out.push_str(&rest[..a]);
         let Some(b) = rest[a..].find("*/") else {
             rest = "";
@@ -440,8 +503,8 @@ fn first_arg(span: &str) -> &str {
 /// 往回找最近的一个测试属性，往后看到下一个测试属性为止。
 fn paused_tokio(src: &str, at: usize) -> bool {
     let head = &src[..at];
-    let t = head.rfind("#[test]");
-    let Some(k) = head.rfind("#[tokio::test") else {
+    let t = head.rfind(TEST_ATTR);
+    let Some(k) = head.rfind(TOKIO_TEST_ATTR) else {
         return false;
     };
     if t.is_some_and(|t| t > k) {
@@ -456,7 +519,7 @@ fn paused_tokio(src: &str, at: usize) -> bool {
     src[k..]
         .lines()
         .next()
-        .is_some_and(|l| l.contains("start_paused"))
+        .is_some_and(|l| crate::contains_word(l, "start_paused"))
         || src[k..end].contains("time::pause()")
 }
 
@@ -513,7 +576,7 @@ pub(super) fn rs_hits(src: &str) -> Vec<Hit> {
     for c in lt.captures_iter(src) {
         let at = c.get(0).unwrap().start();
         let head = &src[src[..at].rfind('\n').map_or(0, |i| i + 1)..at];
-        if !head.contains("while") || paused_tokio(src, at) {
+        if !crate::contains_word(head, "while") || paused_tokio(src, at) {
             continue; // 断言里的那一形归 rs-upper
         }
         let rhs = &c[3];
@@ -750,7 +813,7 @@ pub(super) fn sh_hits(src: &str) -> Vec<Hit> {
             continue;
         }
         let window = lines[i..(i + 4).min(lines.len())].join("\n");
-        if window.contains("sleep") && !window.contains(SH_CEILING) {
+        if crate::contains_word(&window, "sleep") && !window.contains(SH_CEILING) {
             v.push(Hit {
                 form: "sh-poll",
                 line: i + 1,
@@ -967,8 +1030,8 @@ pub(super) fn sh_sleep_hits(src: &str) -> Vec<Hit> {
             let end = c.get(0).unwrap().end();
             let pre = &l[..at];
             if sh_in_quotes(l, at)
-                || pre.ends_with("<(")
-                || pre.ends_with("$(")
+                || pre.ends_with(SH_PROC_SUBST)
+                || pre.ends_with(SH_CMD_SUBST)
                 || re!(r"^\s*&(?:[^&]|$)").is_match(&l[end..])
             {
                 continue;
@@ -1037,14 +1100,15 @@ pub(super) fn rs_deadline_params(src: &str) -> Vec<(String, usize, bool)> {
                 .trim()
                 .trim_start_matches("mut ")
                 .trim();
-            let secs = name.ends_with("_secs");
-            if !(secs || name.ends_with("_ms")) {
+            let secs = name.ends_with(SECS_SUFFIX);
+            if !(secs || name.ends_with(MS_SUFFIX)) {
                 continue;
             }
             let used = body.contains(&format!("from_millis({name}"))
                 || body.contains(&format!("from_secs({name}"))
                 || body.lines().any(|l| {
-                    crate::contains_word(l, name) && (l.contains("elapsed") || l.contains("waited"))
+                    crate::contains_word(l, name)
+                        && MEASURED_STEMS.iter().any(|stem| starts_a_word(l, stem))
                 });
             if used {
                 out.push((c[1].to_string(), i, secs));
@@ -1224,10 +1288,11 @@ fn w3_every_e2e_script_that_reads_the_ceiling_sources_the_sandbox_env() {
         if lang_of(&rel) != Some("sh") || rel == SH_ENV {
             continue;
         }
-        let src = read(&rel);
+        // 在剥了整行注释的正文上认那一行 source：注释里、echo 里提一句 `sandbox-env.sh` 都不算 source 过。
+        let src = body_of(&rel, "sh", &read(&rel));
         if src.contains(SH_CEILING) {
             users += 1;
-            if !src.contains("sandbox-env.sh") {
+            if !src.lines().any(sources_sandbox_env) {
                 bad.push(rel);
             }
         }
@@ -1243,6 +1308,24 @@ fn w3_every_e2e_script_that_reads_the_ceiling_sources_the_sandbox_env() {
 }
 
 // ───────────────────────────── 认法自检 ─────────────────────────────
+
+/// W3 的认法：只认行首 `.` / `source` 读进 `sandbox-env.sh` 的那一行。
+#[test]
+fn w3_only_a_source_line_counts() {
+    for yes in [
+        ". \"$(cd \"$(dirname \"$0\")\" && pwd)/sandbox-env.sh\"  # 清掉继承来的环境",
+        "  source \"$HERE/../sandbox-env.sh\"",
+    ] {
+        assert!(sources_sandbox_env(yes), "source 那一行没认出来：{yes}");
+    }
+    for no in [
+        "echo \"先读 sandbox-env.sh\"",
+        ". \"$HERE/other.sh\"  # 不是 sandbox-env.sh",
+        "x=sandbox-env.sh",
+    ] {
+        assert!(!sources_sandbox_env(no), "没 source 却算成 source 了：{no}");
+    }
+}
 
 fn forms_of(h: &[Hit]) -> Vec<&'static str> {
     h.iter().map(|h| h.form).collect()
@@ -1402,6 +1485,10 @@ fn w4_a_deadline_hidden_in_a_ms_parameter_is_told_apart() {
         while waited < budget_ms { waited += 100; }\n\
         false\n\
     }\n\
+    fn poll(x: &str, limit_ms: u64) {\n\
+        let mut waited_ms = 0;\n\
+        while waited_ms < limit_ms { waited_ms += 100; }\n\
+    }\n\
     fn hold(stamp_ms: u64) -> u64 { stamp_ms + 1 }\n\
     fn nap(d_secs: u64) { std::thread::sleep(Duration::from_secs(d_secs)); }\n";
     let params = rs_deadline_params(rig);
@@ -1409,9 +1496,10 @@ fn w4_a_deadline_hidden_in_a_ms_parameter_is_told_apart() {
         params,
         vec![
             ("wait_for".to_string(), 1, false),
+            ("poll".to_string(), 1, false),
             ("nap".to_string(), 0, true)
         ],
-        "期限形参认错了（`stamp_ms` 是数据不是期限）"
+        "期限形参认错了（`stamp_ms` 是数据不是期限；`waited_ms` 这种名字也是在量耗时）"
     );
     let red = "fn t() {\n    wait_for(\"a\", 20_000);\n    nap(5);\n}\n";
     assert_eq!(

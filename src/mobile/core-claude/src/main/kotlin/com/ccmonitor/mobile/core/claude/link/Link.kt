@@ -68,7 +68,7 @@ interface CoreLink {
     val changed: SharedFlow<Changed>
 
     /**
-     * 接上第几回（还没接上过 ⇒ 0）。值变了 ＝ 换了一条流：之前在路上的问答作废（回过 [Reply.LinkDown]），
+     * 接上第几回（还没接上过 ⇒ 0）。值变了 ＝ 换了一条流：之前在路上的问答作废（核心交回过「不知道」那一形 [Reply.Unsure]），
      * 断着那一段的 `line` 帧没收到 ⇒ 读过的正文要从断处补读。
      */
     val epoch: StateFlow<Long>
@@ -85,7 +85,7 @@ interface CoreLink {
 
     /**
      * 分块传（循环在核心里，桌面同一份）：每一块等至多 [withinMs]，走到哪经 [moved]（已过字节 · 总数，不知道 ⇒ `-1`）；结局同 [call]。
-     * [Transfer.Pull]：读进内存（不碰本机文件），成了 ⇒ `{bytes, content, undecodable}`（[Transfer.Pull.of] 解）。
+     * [Transfer.Pull]：读进内存（不碰本机文件；字节走核心那一条原样字节流，收完才交），成了 ⇒ `data` 是 [Transfer.Pull.Got]（[Transfer.Pull.of] 取）。
      */
     suspend fun transfer(
         how: Transfer,
@@ -159,13 +159,8 @@ sealed interface Transfer {
         )
 
         companion object {
-            /** 成了的回包 `{bytes, content: {b16}, undecodable}` ⇒ [Got]；形状不对 ⇒ `null`。 */
-            fun of(data: Any?): Got? {
-                val m = data as? Map<*, *> ?: return null
-                val bytes = ((m["content"] as? Map<*, *>)?.get("b16") as? String)?.let(::unhex) ?: return null
-                val undecodable = m["undecodable"] as? String ?: return null
-                return Got(bytes, undecodable)
-            }
+            /** 成了的那一份（[CoreLink.transfer] 收完那条流、配上回包里那一句交的 [Got]）；别的 ⇒ `null`。 */
+            fun of(data: Any?): Got? = data as? Got
         }
     }
 }
@@ -173,15 +168,33 @@ sealed interface Transfer {
 /** 一问一答默认等多久。 */
 const val DEFAULT_CALL_MS: Long = 15_000L
 
-/** 一条会话「此刻有人在看」：看着的那一处拿一个 [hold]，不看了关掉；刚进名单那一格的 `from` 经 [from] 来。 */
+/**
+ * 一条会话「此刻有人在看」：看着的那一处拿一个 [hold]，不看了关掉；刚进名单那一格的 `from` 经 [from] 来。
+ * 冷读完一份主线外清单 ⇒ [branchRead] 交读到哪儿（核心报名单时交它，那台之后只发变的；没交过的会话那台不发它的清单）。
+ */
 interface SessionWatch {
     val from: SharedFlow<WatchFrom>
 
     fun hold(sid: String): AutoCloseable
+
+    /** [sid] 那条会话记录 [path] 的主线外清单冷读完了：读到第 [at] 条，摘要 [sum] 是最后一页那一格。 */
+    fun branchRead(
+        sid: String,
+        path: String,
+        at: Long,
+        sum: String,
+    )
 }
 
-/** 一条入方向命令的结局（核心交回来的那一行，`IPC-PROTOCOL.md` §4）。 */
+/**
+ * 一条入方向命令的结局（核心交回来的那一行，`IPC-PROTOCOL.md` §4）。[unsure]：不知道成没成（期限到 · 撤了 · 写出去之后断了），
+ * 手机判这一样只这一处；[LinkDown] 是没交出去。
+ */
 sealed interface Reply {
+    /** 不知道那台做没做：写口不说「失败」、照那台重读。 */
+    val unsure: Boolean
+        get() = this is TimedOut || this is Cancelled || this is Unsure
+
     /** `ok: true`；`data` 是命令的返回值（无返回值 ⇒ `null`）。 */
     data class Ok(
         val data: Any?,
@@ -207,8 +220,14 @@ sealed interface Reply {
         val detail: String,
     ) : Reply
 
-    /** 流断了 · 没接上。 */
+    /** 流断了 · 没接上：这一问没交出去。 */
     data object LinkDown : Reply
+
+    /** 写出去之后断了：不知道那台做没做。[said] · [detail] 是核心照通道那一份写好的（桌面同一句）。 */
+    data class Unsure(
+        val said: String,
+        val detail: String,
+    ) : Reply
 
     /** 回包缺必填格（两端契约对不上）：原样带回。 */
     data class Unreadable(

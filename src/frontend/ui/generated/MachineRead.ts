@@ -3,6 +3,6 @@ import type { FleetLines } from "./FleetLines";
 import type { MachineState } from "./MachineState";
 
 /**
- * `machine-read` 的回包：机器表里每台 → 成品；连同此刻各台合一次写好的那几句（主题 `machine` 的重问）。
+ * `machine-read` 的响应：机器表中每台机器 → 视图数据；以及当前汇总所有机器后生成的文案（主题 `machine` 的重新查询）。
  */
 export type MachineRead = { machines: { [key in string]: MachineState }, empty: FleetLines, };

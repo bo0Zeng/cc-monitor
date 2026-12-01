@@ -1,19 +1,18 @@
 //! 控制面：会改变世界，或产出「要怎么改变世界」的计划。
 //!
-//! - [`fork_write`]：写文件系统（`O_EXCL` 新建一个 `<new-sid>.jsonl`），经只会新建的 `NewFile`。
-//! - [`exit_policy`]：写后端自己的那一份状态文件（`~/.cc-monitor/backend.json`）；不碰用户数据，`readonly_guard` 为它单开一层。
-//! - [`tmux_hook`]：改 tmux server 状态（`tmux set-hook -g`）+ 发信号（`SIGUSR1`）。
-//! - [`gate`]：Gate 2（identity）在本侧的承载，判定本身在 [`gate_rules`]。它只读 tmux，但归 control/：它是「能不能改这个会话」这个决策的一部分。
-//! - [`identity_tag`]：把 `@ccm_sid` 打到 tmux 窗格上；触发来自 observe 侧的 pidfile inotify（watcher 只报一声，`stream/entry.rs` 把 `identity_tag::tag_seen` 接成 `observe::watcher::Reactions::tag`）。
-//! - [`capture_pane`]：抓一次某个窗格此刻那一屏（只读、只抓一次；`readonly_guard::capture_is_read_only` 逐元素钉 argv）。
-//! - [`kill`]：杀一个 tmux 会话，过三道门（Gate 3 = `windows==1` 只给它），对 `#{session_id}` 句柄下手。
-//! - [`launch`]：起 tmux 会话 / 往已有会话键入载荷（argv 直传不过 shell）；不 attach —— backend 在远端开不了你面前的窗。
-//! - [`cc_bus`]：cc-bus 一族（`bus-*` 那几条帧命令）：收件箱住这台后端的数据目录，读写只在 `cc_bus/store.rs`；
-//!   信封校验 `cc_bus/envelope.rs` · 范围（组）`cc_bus/scope.rs` · 发信规矩 `cc_bus/rules.rs` · 线上形 `cc_bus/wire.rs`。
-//! - [`deploy_plan`]：给那台装 / 升级后端（帧命令 `deploy-install`；编排住 `deploy` crate）。
+//! - [`sessions::launch::fork_write`]：写文件系统（`O_EXCL` 新建一个 `<new-sid>.jsonl`），经只会新建的 `NewFile`。
+//! - [`sessions::launch::exit_policy`]：写后端自己的那一份状态文件（`~/.cc-monitor/backend.json`）；不碰用户数据，`readonly_guard` 为它单开一层。
+//! - [`sessions::terminals::tmux_hook`]：改 tmux server 状态（`tmux set-hook -g`）+ 发信号（`SIGUSR1`）。
+//! - [`sessions::terminals::gate`]：Gate 2（identity）在本侧的承载，判定本身在 [`sessions::terminals::gate_rules`]。它只读 tmux，但归 control/：它是「能不能改这个会话」这个决策的一部分。
+//! - [`sessions::terminals::identity_tag`]：把 `@ccm_sid` 打到 tmux 窗格上；触发来自 observe 侧的 pidfile inotify（watcher 只报一声，`stream/entry.rs` 把 `identity_tag::tag_seen` 接成 `observe::watcher::Reactions::tag`）。
+//! - [`sessions::terminals::capture_pane`]：抓一次某个窗格此刻那一屏（只读、只抓一次；`readonly_guard::capture_is_read_only` 逐元素钉 argv）。
+//! - [`sessions::terminals::kill`]：杀一个 tmux 会话，过三道门（Gate 3 = `windows==1` 只给它），对 `#{session_id}` 句柄下手。
+//! - [`sessions::launch`]：起 tmux 会话 / 往已有会话键入载荷（argv 直传不过 shell）；不 attach —— backend 在远端开不了你面前的窗。
+//! - [`bus`]：cc-bus 一族（`bus-*` 那几条帧命令）：收件箱住这台后端的数据目录，读写只在 `bus/store.rs`；
+//!   信封校验 `bus/envelope.rs` · 范围（组）`bus/scope.rs` · 发信规矩 `bus/rules.rs` · 线上形 `bus/wire.rs`。
+//! - [`machines::deploy_plan`]：给那台装 / 升级后端（帧命令 `deploy-install`；编排住 `deploy` crate）。
 //!
-//! 独立的包 `backend-control`：只引 `assets` · `accounts` · `agents` · `dial` · `history` · `host` ·
-//! `wire`（含 `ccm_line`）· `common` · `platform`，不引观测面，引了上层就编不过。上层只够得到这里的 `pub` 项。
+//! 独立的包 `backend-control`：引哪几层只看本包 `Cargo.toml`，不引观测面，引了上层就编不过。上层只够得到这里的 `pub` 项。
 //! 通用的安全读文件住 `platform/fs/ro.rs`，不靠给反向边开例外。
 
 // 测试段可以直接问系统钟（量具、夹具的时刻）；生产段只许纯工具那一层的 `time::now`（`clippy.toml`）。
@@ -30,12 +29,11 @@
     )
 )]
 
-// 包里照旧写 `crate::control::…` · `crate::assets::…` · `crate::accounts::…` · `crate::agents::…` · `crate::dial::…` ·
+// 包里照旧写 `crate::control::…` · `crate::accounts::…` · `crate::agents::…` · `crate::dial::…` ·
 // `crate::history::…` · `crate::host::…` · `crate::ccm_line::…` · `crate::wire::…` · `crate::common::…` · `crate::platform::…`。
 extern crate self as control;
 use backend_accounts as accounts;
 use backend_agents as agents;
-use backend_assets as assets;
 use backend_common as common;
 use backend_dial as dial;
 use backend_history as history;
@@ -49,64 +47,26 @@ use backend_wire::ccm_line;
 #[used]
 static TEST_HOME: fn() = test_home::linked;
 
-// 测试档才引的那几样：判据照旧写 `crate::files::…`（两台之间复制判据核落点的读面）· `crate::tmux_sandbox::…` · `crate::golden::…`。
-#[cfg(test)]
-use backend_files as files;
+// 测试档才引的那几样：判据照旧写 `crate::tmux_sandbox::…` · `crate::golden::…`；两台之间复制判据核落点的读面直接写 `backend_files::…`
+// （`files` 这个名字是文件管理那个功能文件夹）。
 #[cfg(test)]
 use backend_platform::tmux_sandbox;
 #[cfg(test)]
 use test_meters::golden;
 
-// 待答登记表（会话里弹的批准 / 提问 / 批计划经答题 hook 挂进来，任一出口答）＋ hook 那一头的客户端（`--answer-hook`）。
-pub mod asks;
-// 桌面聊天附件草稿那一圈（attach-draft-* 五条）：问收不收 · 送块 · 提交 · 断了重排，照 `chunk_core::attach`，推 `changed/attach`。
-pub mod attach_upload;
-pub mod bookmarks; // 这台的书签（`~/.cc-monitor/bookmarks.json`）：读 · 锁里读—改—写，文件窗口与手机按机器名问
-pub mod capture_pane;
-pub mod cc_bus;
-pub mod ccm;
-pub mod deploy_plan;
-pub mod exit_policy;
+// 功能文件夹（一个功能一个；底下各份的说明住各自那一份 `mod.rs`）。
+pub mod bus; // cc-bus 一族（`bus-*`）：收件箱住这台后端的数据目录
+pub mod files; // 文件管理：附件草稿 · 书签 · 两台之间复制
+pub mod machines; // 机器表的写口 · 装后端 · 常驻 · 机器菜单
+pub mod screens; // 远端屏幕：开 · 关 · 列 · 在屏上起程序 · 看 · 截 · 动 · 等（屏本体住整包 `backend-screens`）
+pub mod sessions; // 会话：起会话一族 · 终端一族 · 答批准 · 报到 · 补足一组
+pub mod translate; // 翻译插件：译文账 · 「译」开关 · 目标语言 · 攒批一次问
+
+// 公共：删掉任何一个功能都还要在。
 pub mod feeds; // 各台的常驻流（机器表里要连的那几台各一条；那一态直接进机器状态 · 装后端在 connect 那一支）
 pub mod machine_prefs;
 pub use machine_prefs::apply_agent_homes;
-pub mod machine_menu; // 命令面板打机器名：`machine-find` 认那台 · `machine-menu` 那台能做的几样
 pub mod machine_state;
-pub mod machines;
-// 分叉之后起：新会话的工作目录 / 号 / 终端从哪知道（逐格知道 ＋ 来源码 / 不知道 ＋ 原因码，不猜）。
-pub mod fork_launch;
-pub mod fork_write;
-pub mod gate;
-// §34 Gate 2 与 tmux 会话名两条规则（原共享 crate `gate-core`：monitor 那一侧的门删了，只剩本层用）。
-pub mod gate_rules;
-pub mod identity_tag;
-pub mod kill;
-pub mod launch;
-// 起会话用哪个号：判定（`pick`）＋「这条会话上次用哪个号起的」（ccm 留便条、观测侧认便条记账；后端自有状态，经 `Own`）。
-pub mod launch_account;
-// 起会话的计划与渲染：本机起会话 · `ccm …` 调用行 · 载荷 ＋ 外层 tmux 三格。
-pub mod launch_render;
-pub mod place_self;
-pub mod resident;
-// 编辑已发的一句：调出那一家的回退菜单 · 每按一键前读屏核对 · 送改好的那句 · 读回主线（按法认法住适配层 `RewindFace`）。
-pub mod rewind;
-pub mod screen_drive; // 读屏驱动：会话开着时替人按键那几处共用（认目标 · 取屏 · 按键送字 · 等重画 · 等到认得的样子）
-pub mod session_arrive; // 帧命令 `session-arrive`：等起好的会话报到（认法住观测层，抓屏住 terminals）
-pub mod session_batch;
-pub mod session_open;
-pub mod session_set; // 帧命令 `set-plan`：补足一组会话的判定（每行已有几个 · 再起几个 · 进哪个组）
-                     // 起新会话那一趟的票（期限到了再问一次 ⇒ 认出同一趟，不起第二个）。
-pub(crate) mod session_new_ticket;
-// 终端管理 L1：名单 · 抓一屏 · 送字送键（两个前端共用，形状与宿主无关；这一版宿主是 tmux）。
-pub mod terminals;
-// 终端管理 L1 三条的线上形（入参 · 回包 · 码）与 typed 登记。
-pub mod terminals_wire;
-// 终端实时预览（L2）：订阅一个终端的画面，有变化就推一整屏（tmux 控制模式报变化 · 一帧在途等回执）。
-pub mod terminal_follow;
-pub mod tmux_hook;
-// 两台之间复制一组（`transfer-copy`）的 SFTP 腿：上传进那台暂存区 · 下载落到本机（写经分派交来的写句柄）。
-pub mod transfer;
-pub mod transfer_copy; // 两台之间复制一组（经本机中转，目录整棵、逐项结局）
 
 // 那几条命令被拒时给人看的那一句（各条命令自己的「码 → 句」表）。
 #[cfg(test)]

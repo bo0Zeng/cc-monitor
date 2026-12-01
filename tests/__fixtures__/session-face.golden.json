@@ -60,57 +60,57 @@
     "can": {
       "attach": {
         "can": "no",
-        "why": "会话记录已不在"
+        "why": "会话记录不存在"
       },
       "close": {
         "can": "quiet"
       },
       "end": {
         "can": "no",
-        "why": "会话记录已不在"
+        "why": "会话记录不存在"
       },
       "front": {
         "can": "no",
-        "why": "会话记录已不在"
+        "why": "会话记录不存在"
       },
       "model": {
         "can": "no",
-        "why": "记录已不在 · 不可恢复"
+        "why": "记录不存在 · 不可恢复"
       },
       "permission": {
         "can": "no",
-        "why": "记录已不在 · 不可恢复"
+        "why": "记录不存在 · 不可恢复"
       },
       "reattach": {
         "can": "no",
-        "why": "会话记录已不在"
+        "why": "会话记录不存在"
       },
       "resume": {
         "can": "no",
-        "why": "记录已不在 · 不可恢复"
+        "why": "记录不存在 · 不可恢复"
       },
       "say": {
         "can": "no",
-        "why": "记录已不在 · 不可恢复"
+        "why": "记录不存在 · 不可恢复"
       },
       "stop": {
         "can": "no",
-        "why": "会话记录已不在"
+        "why": "会话记录不存在"
       },
       "view": {
         "can": "no",
-        "why": "记录已不在 · 不可恢复"
+        "why": "记录不存在 · 不可恢复"
       }
     },
     "dot": "gone",
     "life": {
       "is": "gone"
     },
-    "line": "记录已不在 · 不可恢复",
-    "name": "记录已不在",
+    "line": "记录不存在 · 不可恢复",
+    "name": "记录不存在",
     "order": 5,
     "settled": true,
-    "tip": "记录已不在 · 不可恢复",
+    "tip": "记录不存在 · 不可恢复",
     "tone": "plain"
   },
   "live-asks": {
@@ -131,11 +131,11 @@
       },
       "model": {
         "can": "no",
-        "why": "请求未答 · 答完再换"
+        "why": "请求未处理，处理后再切换。"
       },
       "permission": {
         "can": "no",
-        "why": "请求未答 · 答完再换"
+        "why": "请求未处理，处理后再切换。"
       },
       "reattach": {
         "can": "no",
@@ -151,7 +151,7 @@
       },
       "stop": {
         "can": "no",
-        "why": "待答请求"
+        "why": "待处理请求"
       },
       "view": {
         "can": "no",
@@ -164,10 +164,69 @@
       "is": "live"
     },
     "line": "等批准",
-    "name": "待答请求",
+    "name": "待处理请求",
+    "needs": {
+      "ask": {
+        "choices": [
+          {
+            "id": "answer",
+            "look": "main",
+            "note": "none",
+            "picks": true,
+            "row": "main",
+            "text": "提交答案"
+          },
+          {
+            "id": "dismiss",
+            "look": "ghost",
+            "note": "none",
+            "picks": false,
+            "row": "main",
+            "text": "不回答"
+          }
+        ],
+        "detail": "d",
+        "id": "ask-1",
+        "kind": "answer",
+        "questions": [
+          {
+            "head": "h",
+            "id": "q0",
+            "multi": false,
+            "options": [
+              {
+                "detail": "d",
+                "id": "q0o0",
+                "text": "l"
+              }
+            ],
+            "other": true,
+            "text": "q"
+          }
+        ],
+        "run": {
+          "id": "a",
+          "text": "agent「l」 · t"
+        },
+        "tool": "t",
+        "what": "w"
+      },
+      "askHead": "h",
+      "call": "c",
+      "head": "h",
+      "headCode": "ls",
+      "kind": "approve",
+      "manualText": null,
+      "rank": 1,
+      "sinceMs": 1,
+      "text": "t",
+      "tone": "need",
+      "tool": "Bash",
+      "what": "ls"
+    },
     "order": 0,
     "settled": false,
-    "tip": "待答请求",
+    "tip": "待处理请求",
     "tone": "need"
   },
   "live-background": {
@@ -225,6 +284,176 @@
     "tip": "后台任务运行中",
     "tone": "busy"
   },
+  "live-background-managed": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "后台任务运行中"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "background",
+    "life": {
+      "activity": "background_work",
+      "is": "live"
+    },
+    "line": "后台任务运行中",
+    "name": "后台任务运行中",
+    "order": 2,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "busy"
+  },
+  "live-background-plain": {
+    "can": {
+      "attach": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "stop": {
+        "can": "no",
+        "why": "后台任务运行中"
+      },
+      "view": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      }
+    },
+    "dot": "background",
+    "life": {
+      "activity": "background_work",
+      "is": "live"
+    },
+    "line": "后台任务运行中",
+    "name": "后台任务运行中",
+    "order": 2,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "busy"
+  },
+  "live-background-tmux": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "后台任务运行中"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "background",
+    "life": {
+      "activity": "background_work",
+      "is": "live"
+    },
+    "line": "后台任务运行中",
+    "name": "后台任务运行中",
+    "order": 2,
+    "settled": false,
+    "tip": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
+    "tone": "busy"
+  },
   "live-idle": {
     "can": {
       "attach": {
@@ -280,7 +509,234 @@
     "tip": "空闲",
     "tone": "plain"
   },
-  "live-needs-you-tmux": {
+  "live-idle-managed": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "空闲"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "idle",
+    "life": {
+      "activity": "idle",
+      "is": "live"
+    },
+    "line": "空闲",
+    "name": "空闲",
+    "order": 3,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "plain"
+  },
+  "live-idle-plain": {
+    "can": {
+      "attach": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "stop": {
+        "can": "no",
+        "why": "空闲"
+      },
+      "view": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      }
+    },
+    "dot": "idle",
+    "life": {
+      "activity": "idle",
+      "is": "live"
+    },
+    "line": "空闲",
+    "name": "空闲",
+    "order": 3,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "plain"
+  },
+  "live-idle-tmux": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "空闲"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "idle",
+    "life": {
+      "activity": "idle",
+      "is": "live"
+    },
+    "line": "空闲",
+    "name": "空闲",
+    "order": 3,
+    "settled": false,
+    "tip": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
+    "tone": "plain"
+  },
+  "live-needs-you": {
+    "can": {
+      "attach": {
+        "can": "no",
+        "why": "无法确定所在终端"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "no",
+        "why": "请求未处理，处理后再切换。"
+      },
+      "permission": {
+        "can": "no",
+        "why": "请求未处理，处理后再切换。"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "需手动"
+      },
+      "view": {
+        "can": "no",
+        "why": "无法确定所在终端"
+      }
+    },
+    "dot": "needs-you",
+    "life": {
+      "activity": "needs_you",
+      "is": "live"
+    },
+    "line": "需手动",
+    "name": "需手动",
+    "order": 0,
+    "settled": false,
+    "tip": "需手动",
+    "tone": "need"
+  },
+  "live-needs-you-managed": {
     "can": {
       "attach": {
         "can": "yes"
@@ -297,11 +753,11 @@
       },
       "model": {
         "can": "no",
-        "why": "请求未答 · 答完再换"
+        "why": "请求未处理，处理后再切换。"
       },
       "permission": {
         "can": "no",
-        "why": "请求未答 · 答完再换"
+        "why": "请求未处理，处理后再切换。"
       },
       "reattach": {
         "can": "no",
@@ -336,7 +792,124 @@
     "name": "需手动",
     "order": 0,
     "settled": false,
-    "tip": "在 tmux 会话里运行 · 程序退出后可接回",
+    "tip": "程序退出后只能恢复",
+    "tone": "need"
+  },
+  "live-needs-you-plain": {
+    "can": {
+      "attach": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "no",
+        "why": "请求未处理，处理后再切换。"
+      },
+      "permission": {
+        "can": "no",
+        "why": "请求未处理，处理后再切换。"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "stop": {
+        "can": "no",
+        "why": "需手动"
+      },
+      "view": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      }
+    },
+    "dot": "needs-you",
+    "life": {
+      "activity": "needs_you",
+      "is": "live"
+    },
+    "line": "需手动",
+    "name": "需手动",
+    "order": 0,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "need"
+  },
+  "live-needs-you-tmux": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "no",
+        "why": "请求未处理，处理后再切换。"
+      },
+      "permission": {
+        "can": "no",
+        "why": "请求未处理，处理后再切换。"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "需手动"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "needs-you",
+    "life": {
+      "activity": "needs_you",
+      "is": "live"
+    },
+    "line": "需手动",
+    "name": "需手动",
+    "order": 0,
+    "settled": false,
+    "tip": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
     "tone": "need"
   },
   "live-unclear": {
@@ -393,6 +966,285 @@
     "tip": "状态不明",
     "tone": "plain"
   },
+  "live-unclear-managed": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "状态不明"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "idle",
+    "life": {
+      "is": "live"
+    },
+    "line": "状态不明",
+    "name": "状态不明",
+    "order": 3,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "plain"
+  },
+  "live-unclear-plain": {
+    "can": {
+      "attach": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "no",
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
+      },
+      "stop": {
+        "can": "no",
+        "why": "状态不明"
+      },
+      "view": {
+        "can": "no",
+        "why": "不在 tmux 或托管终端里 · 无终端可接"
+      }
+    },
+    "dot": "idle",
+    "life": {
+      "is": "live"
+    },
+    "line": "状态不明",
+    "name": "状态不明",
+    "order": 3,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "plain"
+  },
+  "live-unclear-tmux": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "yes"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "no",
+        "why": "状态不明"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "idle",
+    "life": {
+      "is": "live"
+    },
+    "line": "状态不明",
+    "name": "状态不明",
+    "order": 3,
+    "settled": false,
+    "tip": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
+    "tone": "plain"
+  },
+  "live-working": {
+    "can": {
+      "attach": {
+        "can": "no",
+        "why": "无法确定所在终端"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "no",
+        "why": "本轮结束后可换模型"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "yes"
+      },
+      "view": {
+        "can": "no",
+        "why": "无法确定所在终端"
+      }
+    },
+    "dot": "running",
+    "life": {
+      "activity": "working",
+      "is": "live"
+    },
+    "line": "运行中",
+    "name": "运行中",
+    "order": 1,
+    "settled": false,
+    "tip": "运行中",
+    "tone": "now"
+  },
+  "live-working-managed": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "no",
+        "why": "本轮结束后可换模型"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "yes"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "running",
+    "life": {
+      "activity": "working",
+      "is": "live"
+    },
+    "line": "运行中",
+    "name": "运行中",
+    "order": 1,
+    "settled": false,
+    "tip": "程序退出后只能恢复",
+    "tone": "now"
+  },
   "live-working-plain": {
     "can": {
       "attach": {
@@ -405,7 +1257,7 @@
       },
       "end": {
         "can": "no",
-        "why": "非 cc-monitor 起的 · 画面 / 送字不可用"
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
       },
       "front": {
         "can": "yes"
@@ -427,7 +1279,7 @@
       },
       "say": {
         "can": "no",
-        "why": "非 cc-monitor 起的 · 画面 / 送字不可用"
+        "why": "非 cc-monitor 启动的会话，画面与输入不可用。"
       },
       "stop": {
         "can": "yes"
@@ -447,6 +1299,63 @@
     "order": 1,
     "settled": false,
     "tip": "程序退出后只能恢复",
+    "tone": "now"
+  },
+  "live-working-tmux": {
+    "can": {
+      "attach": {
+        "can": "yes"
+      },
+      "close": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "end": {
+        "can": "yes"
+      },
+      "front": {
+        "can": "yes"
+      },
+      "model": {
+        "can": "no",
+        "why": "本轮结束后可换模型"
+      },
+      "permission": {
+        "can": "yes"
+      },
+      "reattach": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "resume": {
+        "can": "no",
+        "why": "运行中"
+      },
+      "say": {
+        "can": "yes",
+        "hint": "发消息…"
+      },
+      "stop": {
+        "can": "yes"
+      },
+      "view": {
+        "can": "yes",
+        "open": {
+          "kind": "attach"
+        },
+        "said": "在 cc-monitor 里打开它的终端"
+      }
+    },
+    "dot": "running",
+    "life": {
+      "activity": "working",
+      "is": "live"
+    },
+    "line": "运行中",
+    "name": "运行中",
+    "order": 1,
+    "settled": false,
+    "tip": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
     "tone": "now"
   },
   "reading": {
@@ -502,7 +1411,7 @@
     "name": "读记录中",
     "order": 3,
     "settled": false,
-    "tip": "在 tmux 会话里运行 · 程序退出后可接回",
+    "tip": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
     "tone": "plain"
   },
   "reconnectable": {
@@ -653,7 +1562,7 @@
       },
       "say": {
         "can": "yes",
-        "hint": "发出的这句连上后送"
+        "hint": "连接恢复后发送"
       },
       "stop": {
         "can": "no",

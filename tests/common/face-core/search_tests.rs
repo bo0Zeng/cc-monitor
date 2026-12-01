@@ -9,7 +9,7 @@
 //! 4. 头底下那几句也在这里写好（读不动几份 · 只按标题的那几家），两端照摆。
 
 use super::*;
-use cmd_wire::search::{HistorySearchReply, Merged, SearchDown};
+use cmd_wire::sessions::history::search::{HistorySearchReply, Merged, SearchDown};
 use cmd_wire::Machine;
 use serde_json::{json, Value};
 

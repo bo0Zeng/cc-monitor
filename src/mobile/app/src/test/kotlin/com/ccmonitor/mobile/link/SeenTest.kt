@@ -3,10 +3,10 @@ package com.ccmonitor.mobile.link
 import com.ccmonitor.mobile.core.claude.link.seen
 import com.ccmonitor.mobile.core.wire.gen.LinkLine
 import com.ccmonitor.mobile.core.wire.gen.MachineStateKind
-import com.ccmonitor.mobile.ui.chat.FakeCoreLink
-import com.ccmonitor.mobile.ui.chat.linkConnecting
-import com.ccmonitor.mobile.ui.chat.linkDown
-import com.ccmonitor.mobile.ui.chat.machineOf
+import com.ccmonitor.mobile.ui.sessions.record.FakeCoreLink
+import com.ccmonitor.mobile.ui.sessions.record.linkConnecting
+import com.ccmonitor.mobile.ui.sessions.record.linkDown
+import com.ccmonitor.mobile.ui.sessions.record.machineOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest

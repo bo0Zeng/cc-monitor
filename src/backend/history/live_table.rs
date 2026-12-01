@@ -3,7 +3,7 @@
 //!
 //! 只有 watcher 写：它每次看见进程状态文件 · 冻住 · 可重连那几样变了就整份重造、发布（[`publish`]）；常驻进程读发布的那份。
 //! 没人发布（一次性子命令 · 判据夹具 · 问的不是这台盯着的那个家）⇒ 用同一个构造函数现扫（[`LiveTable::scan`]）。
-//! 挂着的请求问常驻进程那一份待答登记表（`control::asks`，读的那一刻现取）；会话账本交来可重连的那几条（[`set_reconnectable`]）；
+//! 挂着的请求问常驻进程那一份待答登记表（`control::sessions::asks`，读的那一刻现取）；会话账本交来可重连的那几条（[`set_reconnectable`]）；
 //! 那一家的钩子交来的统一事件由常驻收 hook 那一道交进来（[`hear`]），在干什么先照它、pidfile 只在更新时补（[`doing_heard`]）。
 
 use crate::agents::{AgentHome, ProcFact, SessionActivity};
@@ -486,6 +486,15 @@ impl LiveTable {
         v
     }
 
+    /// 这台此刻活着的一次性会话（pidfile 那一家说是 SDK / 非交互入口起的，[`crate::agents::ProcFact::once`]）。
+    pub fn once(&self) -> BTreeSet<String> {
+        self.rows
+            .iter()
+            .filter(|r| r.alive && r.fact.once)
+            .filter_map(|r| r.sid().map(str::to_string))
+            .collect()
+    }
+
     /// 这台此刻活着的分身会话（pidfile 那一家说是后台的）。
     pub fn background(&self) -> BTreeSet<String> {
         self.rows
@@ -570,19 +579,65 @@ pub fn publish(mut table: LiveTable) {
     table.heard = lock(&HEARD).0.clone();
     let next = Arc::new(table);
     let prev = lock(&PUBLISHED).replace(Arc::clone(&next));
+    if let Some(left) = LEFT.get() {
+        if left_live(prev.as_deref(), &next) {
+            left(&next.sids());
+        }
+    }
     let prev = prev.filter(|p| p.home == next.home).unwrap_or_default();
     for sid in needs_moved(&prev, &next) {
         super::needs_changed::moved(&sid);
+    }
+    if let Some(waiting) = WAITING.get() {
+        for sid in waiting_entered(&prev, &next) {
+            waiting(&sid);
+        }
     }
     if let Some(ring) = LISTENER.get() {
         ring();
     }
 }
 
+/// 有会话新进「在等批准」就叫的那一个（一个进程一个；表不认是谁在听）。
+static WAITING: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// 登记「有会话新进在等批准，带它的 sid 叫我」（常驻起来那一处接上待答登记表的补记，`stream/entry.rs`）。已有一个 ⇒ 不换，交回没登上的那一个。
+pub fn on_waiting(call: fn(&str)) -> Result<(), fn(&str)> {
+    WAITING.set(call)
+}
+
+/// 两份之间新进「在等批准」的会话（比法只这一处）：这一份说在等批准、上一份没说（在跑 · 在等别的 · 不在）。按会话 id 排。
+pub fn waiting_entered(prev: &LiveTable, next: &LiveTable) -> Vec<String> {
+    let asks = |t: &LiveTable, sid: &str| {
+        t.wait_of(sid).and_then(|w| w.waiting_for) == Some(crate::agents::WaitOn::Permission)
+    };
+    next.needs()
+        .into_iter()
+        .filter(|sid| asks(next, sid) && !asks(prev, sid))
+        .collect()
+}
+
+/// 头一回发布、或有会话离开「活」就叫的那一个（一个进程一个；表不认是谁在听），交此刻活着的那几个会话。
+static LEFT: std::sync::OnceLock<fn(&BTreeSet<String>)> = std::sync::OnceLock::new();
+
+/// 登记「头一回发布、之后每有会话离开活的，带此刻活着的会话叫我」（常驻起来那一处接上清理器，`stream/entry.rs`）。
+/// 已有一个 ⇒ 不换，交回没登上的那一个。
+pub fn on_left(call: fn(&BTreeSet<String>)) -> Result<(), fn(&BTreeSet<String>)> {
+    LEFT.set(call)
+}
+
+/// 该不该叫 [`on_left`] 登的那一个：头一份（之前没发布过）⇒ 该；同一个家里有会话在上一份活着、这一份不在 ⇒ 该；别的不该。
+pub(crate) fn left_live(prev: Option<&LiveTable>, next: &LiveTable) -> bool {
+    match prev {
+        None => true,
+        Some(p) => p.home == next.home && !p.sids().is_subset(&next.sids()),
+    }
+}
+
 /// 每发布一份就叫一声的那一个（一个进程一个；表不认是谁在听）。
 static LISTENER: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
-/// 登记「每发布一份叫我一声」（会话输入队的投递线程起来时登记，`faces::session_queue_deliver::start`）。
+/// 登记「每发布一份叫我一声」（会话输入队的投递线程起来时登记，`faces::sessions::record::session_queue_deliver::start`）。
 /// 已有一个 ⇒ 不换，回 `false`。
 pub fn on_publish(ring: fn()) -> bool {
     LISTENER.set(ring).is_ok()
@@ -598,7 +653,7 @@ fn needs_moved(prev: &LiveTable, next: &LiveTable) -> BTreeSet<String> {
 }
 
 /// 一串家记成表上那一格（[`LiveTable::home`]）：各家的家目录逐行接起来（只有一家 ⇒ 就是它的家目录）。
-fn homes_key(homes: &[AgentHome]) -> PathBuf {
+pub(crate) fn homes_key(homes: &[AgentHome]) -> PathBuf {
     let mut key = std::ffi::OsString::new();
     for (i, h) in homes.iter().enumerate() {
         if i > 0 {
@@ -643,8 +698,8 @@ pub fn live_here() -> BTreeSet<String> {
 }
 
 /// `home` 那一家的 pidfile 目录里持着这条会话的每个活进程此刻的（那一态, 这一态从何时起）：判「终端那边答了」用
-/// （家是这条会话自己那一家的：hook 那一侧照它自己的环境，常驻那一侧照 `control::asks::hook::status_home`；
-/// 一次性子命令那一处 `stream/oneshot.rs` 把它交给 `control::asks::hook::run`）。
+/// （家是这条会话自己那一家的：hook 那一侧照它自己的环境，常驻那一侧照 `control::sessions::asks::hook::status_home`；
+/// 一次性子命令那一处 `stream/oneshot.rs` 把它交给 `control::sessions::asks::hook::run`）。
 pub fn states_in(home: &AgentHome, sid: &str) -> Vec<(Option<SessionActivity>, Option<u64>)> {
     LiveTable::scan(home)
         .live_rows(sid)

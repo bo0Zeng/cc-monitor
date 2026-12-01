@@ -135,6 +135,6 @@ msiexec /x cc-monitor_<version>_x64_en-US.msi /qn   # 静默卸载
 | `Microsoft Visual C++ 14.0 is required` | 缺 MSVC 或 VCTools workload | VS Installer 里加 workload |
 | 编译期 panic「内嵌 backend … 问不出身份」/「内嵌的几份后端字节不是同一版」 | 内嵌字节没有身份戳，或几份不是同一份源码编的 | `bash tests/scripts/re-embed.sh`（重铺）或 `--clean`（删掉落点） |
 | `re-embed.sh --check` / 门禁 `release-gate` 报「半 bump」 | 源码 `BUILD_ID` 改了、内嵌字节还是旧的 | 同上 |
-| `MakeNSIS exited with code 1` | 图标损坏或路径问题 | 检查 `src/frontend/shell/icons/icon.ico` |
+| `MakeNSIS exited with code 1` | 图标损坏或路径问题 | 检查 `src/shared/icons/icon.ico`（壳与文件窗口共用的那一组） |
 | `WiX is not installed` | 自动下载失败 | 检查网络或手装 WiX |
 | `EACCES: permission denied ::1:24174` | dev 端口落进了 Windows 的保留段 | 是 dev 的问题，见 [DEVELOPMENT.md § 端口冲突](DEVELOPMENT.md#端口冲突) |

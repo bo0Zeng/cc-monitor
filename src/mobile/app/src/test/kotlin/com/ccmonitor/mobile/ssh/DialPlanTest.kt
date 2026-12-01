@@ -12,6 +12,7 @@ import com.ccmonitor.mobile.core.wire.gen.DialRequest
 import com.ccmonitor.mobile.core.wire.gen.DialUse
 import com.ccmonitor.mobile.core.wire.gen.Endpoint
 import com.ccmonitor.mobile.core.wire.gen.JumpHop
+import com.ccmonitor.mobile.link.Problem
 import com.ccmonitor.mobile.testing.PlainCryptoBox
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
@@ -61,6 +62,7 @@ class DialPlanTest {
         false,
         null,
         false,
+        null,
     )
 
     private fun hop(
@@ -85,16 +87,37 @@ class DialPlanTest {
         )
     }
 
+    /** 端口的缺省只住拨号核心（缺 port 键 ＝ 那里那一个）：没写端口的那一台交过去不带这一键，写了的照交。 */
+    @Test
+    fun `a machine without a port leaves the key out so the dial core's default applies`() {
+        val bare = Host(id = "a", label = "a", host = "a.example", username = "u")
+        assertEquals(null, bare.wire().port)
+        assertTrue(listOf(bare).machineTable(), "\"port\"" !in listOf(bare).machineTable())
+        assertEquals(2222L, bare.copy(port = 2222).wire().port)
+    }
+
     /** Room 里 A→B→A：环原样交到核心（之前 Kotlin 自己截成 A→B 照连）；核心拒 ⇒ 不连、［编辑］改 A，一把钥匙都不解。 */
     @Test
     fun `a jump loop in the room table reaches the core intact and is refused`() {
-        val core = Seen(DialPlan.Refused("成环了"))
+        val core = Seen(DialPlan.Refused("成环了", "原话：jump loop"))
         val e = assertThrows(JumpBroken::class.java) { plan(listOf(host("A", jump = "B"), host("B", jump = "A")), core) }
         assertEquals(listOf("A" to "B", "B" to "A"), core.table.map { it.label to it.jump })
         assertEquals("每一行的 keyPath 写那台的 id", listOf("A", "B"), core.table.map { it.keyPath })
         assertEquals("成环了", e.message)
+        assertEquals("核心写的复制详情原样带上", "原话：jump loop", e.detail)
         assertEquals("A", e.fixHostId)
         assertEquals("拒了就不解认证", 0, identities.reads)
+    }
+
+    /** 拨号没成那一下交给各页的那一份（文件页 · 会话页 · 主机连接同一处）：核心拒的带着它写的复制详情；别的只有那一句。 */
+    @Test
+    fun `a failed dial hands every page the sentence and the core's detail`() {
+        assertEquals(
+            Problem("成环了", "原话：jump loop"),
+            JumpBroken("成环了", "A", "原话：jump loop").dialProblem(),
+        )
+        assertEquals(Problem("boom", ""), IllegalStateException("boom").dialProblem())
+        assertEquals(Problem("IllegalStateException", ""), IllegalStateException().dialProblem())
     }
 
     /** 核心组好的两跳：每一跳写的那台 id ⇒ 那台的认证；地址 · 跳板照核心那一份原样交给连接层。 */

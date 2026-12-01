@@ -35,14 +35,19 @@ fn the_resident_switch_is_empty_one_or_refused() {
         mode_from(&env_of(&[(RESIDENT, "1")])).unwrap(),
         Mode::Listen
     );
+    // 开关是环境、不是请求 ⇒ 不是契约错：自己的码与那一句，点名开关的诊断进原话（日志经 `logged` 记它）。
     for bad in ["0", "yes", "true", "2"] {
-        let (e, diag) = crate::common::contract::tests::diag(|| {
+        let (e, contract) = crate::common::contract::tests::diag(|| {
             mode_from(&env_of(&[(RESIDENT, bad)])).unwrap_err()
         });
+        assert_eq!(e.code.as_deref(), Some("bad_listen_config"));
+        assert_eq!(e.said, copy_core::copy_text("beResident.mode.unknown", &[]));
+        let raw = e.raw.clone().unwrap_or_default();
         assert!(
-            diag.contains(RESIDENT),
-            "拒绝的诊断没点名开关：{e} / {diag}"
+            raw.contains(RESIDENT) && raw.contains(bad),
+            "拒绝的诊断没点名开关与那个值：{raw}"
         );
+        assert!(contract.is_empty(), "记成了契约错：{contract}");
     }
 }
 
@@ -54,6 +59,8 @@ fn the_attach_reply_says_how_this_build_stands_against_the_clients() {
     let rel = |line: &str| match admit(line, own) {
         Admit::Stream { reply, .. } => reply.line(),
         Admit::Refuse(r) => format!("refused {r}"),
+        Admit::Flow(_) => "flow".into(),
+        Admit::Probe(_) => "probe".into(),
     };
     assert_eq!(rel(r#"{"attach":true}"#), "{\"attach\":\"ok\"}\n");
     for (mine, want) in [
@@ -78,8 +85,17 @@ fn the_attach_reply_says_how_this_build_stands_against_the_clients() {
             },
             watch: None,
             folded: false,
+            via_attach: false,
         }
     );
+    // 经小中继进来（小中继置上的那一格）⇒ 交给接流那一步；没带 ⇒ 这台家里的进程。
+    assert!(matches!(
+        admit(r#"{"attach":true,"via_attach":true}"#, own),
+        Admit::Stream {
+            via_attach: true,
+            ..
+        }
+    ));
     // 要了 deflate ⇒ 这台总认（回话多一格）；没要 ⇒ 不回。
     assert_eq!(
         rel(r#"{"attach":true,"deflate":true}"#),
@@ -87,7 +103,7 @@ fn the_attach_reply_says_how_this_build_stands_against_the_clients() {
     );
     // 带名单 ⇒ 原样交给接流那一步（从第一帧起照它发）。
     assert!(matches!(
-        admit(r#"{"attach":true,"watch":{"sids":["a"]}}"#, own),
+        admit(r#"{"attach":true,"watch":["a"]}"#, own),
         Admit::Stream { watch: Some(w), .. } if w.sids == ["a"]
     ));
     // 要折好的成品（桌面壳）⇒ 交给接流那一步；没要（手机 · 各台的常驻流）⇒ 照原始帧发。
@@ -112,7 +128,42 @@ fn the_attach_reply_says_how_this_build_stands_against_the_clients() {
     }
 }
 
-// 拒绝理由闭集那一条要问控制面的小中继（`control/resident.rs`）⇒ 挂在 `control` 底下：`listen_on_control_tests.rs`。
+/// 带 `probe` ⇒ 只问新旧那一档：回话带这台相对 `mine` 的新旧，要了 deflate 也不认（回完就关，没有之后的字节可压）；
+/// 没带 `mine` ⇒ 回话不带新旧。不带 `probe` 的同一行照旧交流。
+#[test]
+fn a_probe_line_is_its_own_tier_and_answers_the_relation() {
+    let own = "p5c-own";
+    assert_eq!(
+        admit(r#"{"attach":true,"probe":true,"mine":"p5b-prev"}"#, own),
+        Admit::Probe(cmd_wire::attach::AttachReply::Ok {
+            relation: Some(cmd_wire::attach::Relation::Newer),
+            deflate: false,
+        })
+    );
+    assert_eq!(
+        admit(
+            r#"{"attach":true,"probe":true,"mine":"p5c-own","deflate":true}"#,
+            own
+        ),
+        Admit::Probe(cmd_wire::attach::AttachReply::Ok {
+            relation: Some(cmd_wire::attach::Relation::Same),
+            deflate: false,
+        })
+    );
+    assert_eq!(
+        admit(r#"{"attach":true,"probe":true}"#, own),
+        Admit::Probe(cmd_wire::attach::AttachReply::Ok {
+            relation: None,
+            deflate: false,
+        })
+    );
+    assert!(matches!(
+        admit(r#"{"attach":true,"probe":false,"mine":"p5b-prev"}"#, own),
+        Admit::Stream { .. }
+    ));
+}
+
+// 拒绝理由闭集那一条要问控制面的小中继（`control/machines/resident.rs`）⇒ 挂在 `control` 底下：`listen_on_control_tests.rs`。
 
 /// ★★ **`listen.rs` · `single_stream_guard.rs` · `no_timer_guard.rs` 三份头注里，每一个住址今天都真的在。**
 ///
@@ -313,11 +364,14 @@ async fn two_frames_in_one_flush_do_not_point_back_either() {
     let frame = random_letters(0x5eed, 4096);
     let mut one = Down::new(Vec::new(), true);
     one.write_all(&frame).await.unwrap();
+    one.end_frame();
     one.flush().await.unwrap();
     let first = one.get_ref().len();
     let mut w = Down::new(Vec::new(), true);
     w.write_all(&frame).await.unwrap();
+    w.end_frame();
     w.write_all(&frame).await.unwrap();
+    w.end_frame();
     w.flush().await.unwrap();
     let second = w.get_ref().len() - first;
     assert!(
@@ -326,8 +380,41 @@ async fn two_frames_in_one_flush_do_not_point_back_either() {
     );
 }
 
+/// 带体的一帧、体是多行文本：写者写完整帧、调 `Down::end_frame` 才切一刀，体里的换行不切 ⇒ 整份体在一个上下文里压，
+/// 行与行互相回指（压下来不到原样的十分之一；按换行切时每行各压一回，远多于此）；客户端照读回逐字节相同。
+#[tokio::test]
+async fn a_bodied_frame_is_cut_where_the_writer_says_not_at_its_newlines() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let text: Vec<u8> = (0..400)
+        .flat_map(|i| {
+            format!("    let value_{} = compute(input, {});\n", i % 4, i % 4).into_bytes()
+        })
+        .collect();
+    let frames = [
+        resident_client::line::frame_bytes(r#"{"kind":"reply","id":"a"}"#, Some(&text)),
+        resident_client::line::frame_bytes(r#"{"kind":"reply","id":"b"}"#, Some(&text)),
+    ];
+    let mut w = Down::new(Vec::new(), true);
+    for f in &frames {
+        w.write_all(f).await.unwrap();
+        w.end_frame();
+    }
+    w.flush().await.unwrap();
+    let wire = w.get_ref().clone();
+    let raw: usize = frames.iter().map(Vec::len).sum();
+    assert!(
+        wire.len() * 10 < raw,
+        "线上 {} 字节、原样 {raw}：体在换行处被切开了",
+        wire.len()
+    );
+    let mut r = resident_client::line::Inflate::new(tokio::io::BufReader::new(&wire[..]));
+    let mut back = Vec::new();
+    r.read_to_end(&mut back).await.unwrap();
+    assert_eq!(back, frames.concat(), "客户端解出来与写进去的不一样");
+}
+
 /// 客户端那一份读法（`resident_client::line::Inflate`，一个 raw inflate 流）接这台写出的流 ⇒ 逐字节相同：
-/// 只换写的那一侧，解的那一侧不动。几帧一批才 flush 一次、一帧拆成几次写，照样。
+/// 只换写的那一侧，解的那一侧不动。几帧一批才 flush 一次、一帧拆成两次写（两截各 `write_all`、再 `end_frame` 收帧），照样。
 #[tokio::test]
 async fn the_client_inflater_reads_the_stream_back_byte_for_byte() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -339,6 +426,7 @@ async fn the_client_inflater_reads_the_stream_back_byte_for_byte() {
         let (a, b) = f.split_at(f.len() / 3);
         w.write_all(a).await.unwrap();
         w.write_all(b).await.unwrap();
+        w.end_frame();
         if i % 7 == 6 {
             w.flush().await.unwrap();
         }

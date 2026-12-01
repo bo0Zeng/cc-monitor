@@ -18,7 +18,7 @@
 //! 留一张空表等于给「往里加一行」留了一个看起来合法的口子。
 //! ⇒ 今天谁让中转认识上游选择一样东西、或往 `relay/` 下放回一份上游选择文件，本条当场红，
 //!   而改法只有一条：**把那件事交给上游选择**（请求路径走 `Destinations`，启动路径走 `Startup`/`Ready`，
-//!   进程装配在 `accounts::upstream_select::host_relay`）。
+//!   进程装配在 `accounts::relay::host_relay`）。
 //!
 //! # 买不到什么（照实写）
 //!
@@ -44,7 +44,7 @@ pub(super) mod tests {
     const RELAY_CRATE: &str = "comms-outward";
 
     /// ㈠ 上游选择那棵树里的文件（相对**上游选择的根**）。**相等，不是地板**。
-    // 根从 `accounts/` 收窄到 `accounts/upstream_select/`（现推，不是写死）；
+    // 根从 `accounts/` 收窄到 `accounts/relay/`（现推，不是写死）；
     // 账号库管理（`accounts/manage/`）**不是**上游选择，不进本表 —— 它登记在 [`ACCOUNT_DOMAIN_OTHER_FILES`]。
     // +`file_face.rs`：这台机器上那份凭据文件的帧面写口（`apikey-key-set`）与「表里有哪几行」。
     // 它是上游选择自己的状态、同一份文件、同一套格式 ⇒ 住上游选择这棵树；它用到中转的只有 `segment_is_safe`
@@ -57,6 +57,8 @@ pub(super) mod tests {
         "file_face.rs",
         "mod.rs",
         "policy.rs",
+        // 认号：`/t/` 这一发记给哪个号（起会话的号 · 真带的令牌 · 请求体身份）。
+        "recognize.rs",
         // 换号：这个会话这一发走哪个号的料（令牌与身份 · 改写后的请求体）；账号库由宿主读好交进来。
         "rotate.rs",
         // 每条会话一份的上游描述（`ccm` 起会话时留 · 中转开上游那一口按来处读）。
@@ -106,49 +108,54 @@ pub(super) mod tests {
         "quota/facts.rs",
         "quota/ledger.rs",
         "quota/mod.rs",
-        "quota/nodes.rs",
+        "rotation/nodes.rs",
         // quota-probe 的本体：起官方客户端报一次用量、记进额度账（帧面那一半住 faces）。
         "quota/probe.rs",
         // 到点重读：额度账上一窗过了重置时刻，用那个号的用量查询重读一次（唯一一处）。
         "quota/reread.rs",
         // 轮换的基础功能层（纯）：rotation.json 第四版的形 · 一判 · 推演 · 策略代码在沙箱里的调用 · 事实上发不发得出去。不认识上游选择与账号库管理。
-        "quota/rules/book.rs",
-        "quota/rules/code.rs",
-        "quota/rules/decide.rs",
-        "quota/rules/mod.rs",
-        "quota/rules/rollout.rs",
-        "quota/rules/simulate.rs",
-        "quota/rules/standing.rs",
+        "rotation/rules/book.rs",
+        "rotation/rules/code.rs",
+        "rotation/rules/decide.rs",
+        "rotation/rules/mod.rs",
+        "rotation/rules/rollout.rs",
+        "rotation/rules/share.rs",
+        "rotation/rules/simulate.rs",
+        "rotation/rules/standing.rs",
+        "rotation/rules/weigh.rs",
+        "rotation/schedule/members.rs",
+        "rotation/schedule/mod.rs",
+        "rotation/schedule/when.rs",
         // 两份账本共用的存取（rotation.json 与配置编辑层那一份）。
-        "quota/rotation.rs",
+        "rotation/mod.rs",
         // 轮换的配置编辑层：策略文件与目录 · 设置的声明 · 新会话用哪份（`rotation.json` 的 `forNew`）。不认识上游选择与账号库管理。
-        "quota/setup/editor.rs",
-        "quota/setup/form.rs",
-        "quota/setup/mod.rs",
-        "quota/setup/script.rs",
-        "quota/setup/shelf.rs",
-        "quota/setup/uses.rs",
+        "rotation/setup/editor.rs",
+        "rotation/setup/form.rs",
+        "rotation/setup/mod.rs",
+        "rotation/setup/script.rs",
+        "rotation/setup/shelf.rs",
+        "rotation/setup/uses.rs",
         // 额度显示态（纯）：帧面宿主与上游选择出显示态时问它；它不认识上游选择与账号库管理。
         "quota/show.rs",
         // 每发用量的累计（额度账量「1% ≈ 多少」用；tap 口往里记）：它不认识上游选择与账号库管理。
         "quota/spend.rs",
         // 轮换策略的沙箱（Rhai 的上限 · 调用 · 失败的形）：判的时候调它。
-        "quota/strategy/mod.rs",
+        "rotation/strategy/mod.rs",
         // 开窗（用一个号发一句、让 5 小时窗开始计时）：轮换判完交给它、帧命令 `quota-warm` 也落到它；它不认识账号库管理。
         "quota/warm.rs",
     ];
 
     /// 账号域里**给上游选择用**的那几块（相对账号域根的顶层名）：上游选择可以引它们；
     /// 它们自己不许引上游选择、也不许引账号库管理（否则上游选择经它们绕到了账号库管理）。
-    const SERVICE_BLOCKS: &[&str] = &["oauth", "quota"];
+    const SERVICE_BLOCKS: &[&str] = &["oauth", "quota", "rotation"];
 
-    /// ㈣ 上游选择用到的中转的东西（相对 `crate::relay::` 的路径）—— **接口面就这么宽**。
+    /// ㈣ 上游选择用到的中转的东西（相对 `backend_relay::` 的路径）—— **接口面就这么宽**。
     ///
     /// | 项 | 为什么上游选择要它 |
     /// |---|---|
     /// | `Destinations` · `Destination` · `AuthSwap` · `Mode` · `RouteKey` | 请求路径上那一问一答|
     /// | `Startup` · `Ready` | 启动路径上那两步（起监听前验配置 · 起监听后交出 `Destinations`）|
-    /// | `host` | 常驻后端进程内起中转的装配（`accounts::upstream_select::host_relay` 把 `Rotating` 递进中转的入口）。依赖方向只许上游选择 → 中转，所以装配住这一侧 |
+    /// | `host` | 常驻后端进程内起中转的装配（`accounts::relay::host_relay` 把 `Rotating` 递进中转的入口）。依赖方向只许上游选择 → 中转，所以装配住这一侧 |
     /// | `Base` | 一行的上游是什么 —— 中转的**传输原语**，上游选择解析它、焊进行里、原样交回 |
     /// | `segment_is_safe` | 「这个账号 id 当得了路由段吗」与中转切键用的是**同一个谓词**（`route.rs` 头注逐字论证过为什么不许各写一份）|
     ///
@@ -158,6 +165,8 @@ pub(super) mod tests {
     const CONTRACT: &[&str] = &[
         // 中转交给上游选择看的那一发请求（流标签 ＋ 请求体）：去处按会话换号要它。
         "Ask",
+        // 那一发里名单上的下游鉴权头（`Ask::credentials` 的类型）：上游选择照令牌认这一发用的是谁的号，只在进程里比。
+        "Credentials",
         "AuthSwap",
         "Base",
         "Destination",
@@ -178,7 +187,9 @@ pub(super) mod tests {
         "keyed_with_key_on_disk",
         // 非得经 shell 那一趟、`/t/` 地址照字面插的只许直通那一把（根钥匙派生，`ccm` 拼那一行时要）。
         "pass_key_on_disk",
-        // 一条地址该插哪一把（按路由前缀：`/s/` 全权 · `/t/` 只许直通）：`ccm` 拼那一行时问这条地址插不插直通那一把。
+        // 非得经 shell 那一趟、`/s/` 地址照字面插的那一条路由的路由钥匙（根钥匙派生，`ccm` 拼那一行时要）。
+        "route_key_on_disk",
+        // 一条地址该插哪一把（按路由前缀：`/s/` 那一条路由的路由钥匙 · `/t/` 只许直通）：`ccm` 拼那一行时问这条地址插不插直通那一把。
         "KeyKind::for_url",
         "KeyKind::Pass",
         // 出成品时问「这台机器上我们的中转在不在听」（账号清单徽章 · 别名预览那一面）。
@@ -243,23 +254,20 @@ pub(super) mod tests {
         upstream_selection_root(&crate_production())
     }
 
-    /// 上游选择根目录的最后一段（`accounts/upstream_select/` ⇒ `upstream`）：它自己的模块名，现推不写死。
+    /// 上游选择自己的模块名（根目录的模块路径的最后一段）：现推不写死。
     fn module_name_of_root(root: &str) -> String {
         module_of_dir(root)
             .pop()
             .unwrap_or_else(|| panic!("上游选择根 `{root}` 推不出模块名"))
     }
 
+    /// 一个目录（带尾 `/`）挂成的模块路径：就是它那份 `mod.rs` 的。
     fn module_of_dir(dir: &str) -> Vec<String> {
-        dir.trim_end_matches('/')
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect()
+        module_of_path(&format!("{}/mod.rs", dir.trim_end_matches('/')))
     }
 
-    /// 一份文件自己的模块路径：`a/b/mod.rs` ⇒ `[a,b]`；`a/b.rs` ⇒ `[a,b]`。
-    fn module_of_file(rel: &str) -> Vec<String> {
+    /// 照住址直读的模块路径：`a/b/mod.rs` ⇒ `[a,b]`；`a/b.rs` ⇒ `[a,b]`。
+    fn module_of_path(rel: &str) -> Vec<String> {
         let stem = rel.strip_suffix(".rs").unwrap_or(rel);
         let mut segs: Vec<String> = stem.split('/').map(str::to_string).collect();
         if segs.last().map(String::as_str) == Some("mod") {
@@ -336,20 +344,70 @@ pub(super) mod tests {
         //   上游选择，路径必经 `accounts`（上一行）；「`use` 进来再以裸模块名用」那一写法的 `use` 行本身也带 `accounts`。
         //   账号域内部那条（账号库管理 ↔ 上游选择）仍要这个名字 ⇒ 由那条判据自己从根目录现推、单独加（[`module_name_of_root`]）。
         for (_, prod) in selection {
-            for line in prod.lines() {
-                let t = guard_core::strip_visibility(line.trim_start());
-                for kw in ["struct ", "enum ", "trait ", "const ", "static ", "type "] {
-                    if let Some(rest) = t.strip_prefix(kw) {
-                        let name: String = rest.chars().take_while(|c| is_ident(*c)).collect();
-                        // `const fn x` 那一形会推出 `fn` —— 关键字不是上游选择的名字。
-                        if !name.is_empty() && !["fn", "mut", "unsafe"].contains(&name.as_str()) {
-                            out.insert(name);
-                        }
-                    }
-                }
-            }
+            out.extend(prod.lines().filter_map(declared_type_name));
         }
         out
+    }
+
+    /// 一行声明的类型级名字（类型 · trait · 常量 · 静态量）；不是这样一行 ⇒ `None`。
+    fn declared_type_name(line: &str) -> Option<String> {
+        let t = guard_core::strip_visibility(line.trim_start());
+        ["struct ", "enum ", "trait ", "const ", "static ", "type "]
+            .iter()
+            .find_map(|kw| t.strip_prefix(kw))
+            .map(|rest| {
+                rest.chars()
+                    .take_while(|c| is_ident(*c))
+                    .collect::<String>()
+            })
+            // `const fn x` 那一形会推出 `fn` —— 关键字不是声明的名字。
+            .filter(|name| !name.is_empty() && !["fn", "mut", "unsafe"].contains(&name.as_str()))
+    }
+
+    /// 一份文件生产段里的 `use …;`（可跨行）展开成一条条（路径 · 它在这份文件里绑的名字），另交剥掉这几句之后的代码。
+    /// `use 甲::X as Y` 绑的是 `Y`（`as` 前后是什么空白都认）；`*` 绑的名字是 `*`。
+    fn use_items(prod: &str) -> (Vec<(String, String)>, String) {
+        let mut items = Vec::new();
+        let mut rest = String::new();
+        let mut s = prod;
+        while let Some(at) = find_word(s, "use") {
+            rest.push_str(&s[..at]);
+            // 一句 `use` 只在语句开头：前面（去掉空白）是文件头 · `;` · 花括号 · 属性的 `]` · `pub` / `pub(…)`。
+            // 串里的 `use`（前面是 `"` 之类）不是一句 `use`，照代码留着。
+            let before = rest.trim_end();
+            let starts = before.is_empty()
+                || before.ends_with([';', '{', '}', ']'])
+                || before.ends_with("pub")
+                || (before.ends_with(')')
+                    && before
+                        .rfind("pub(")
+                        .is_some_and(|k| !before[k..].contains(['\n', ';'])));
+            if !starts {
+                rest.push_str("use");
+                s = &s[at + 3..];
+                continue;
+            }
+            let Some(end) = s[at..].find(';') else { break };
+            // 别名在删空白之前记成 `路径@别名`（`@` 不是标识符字符，也不在 `use` 树里出现）。
+            let body = s[at + 3..at + end]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace(" as ", "@");
+            for p in expand_use(&body) {
+                let item = match p.split_once('@') {
+                    Some((path, alias)) => (path.to_string(), alias.to_string()),
+                    None => {
+                        let name = p.rsplit("::").next().unwrap_or_default().to_string();
+                        (p, name)
+                    }
+                };
+                items.push(item);
+            }
+            s = &s[at + end + 1..];
+        }
+        rest.push_str(s);
+        (items, rest)
     }
 
     /// ㈣ 把一段 `use` 树展开成完整路径：`a::{b, c::{d, e}}` ⇒ `a::b` · `a::c::d` · `a::c::e`。
@@ -357,7 +415,7 @@ pub(super) mod tests {
         let tree: String = tree.chars().filter(|c| !c.is_whitespace()).collect();
         fn go(prefix: &str, t: &str, out: &mut Vec<String>) {
             match t.find('{') {
-                // ⚠ 别名（`as x`）必须由调用方在删空白**之前**剥掉：删完空白就认不出了。
+                // ⚠ 别名（`as x`）由调用方在删空白**之前**改写成 `路径@别名`（[`use_items`]）：删完空白就认不出了。
                 None => out.push(format!("{prefix}{t}")),
                 Some(open) => {
                     let head = &t[..open];
@@ -391,73 +449,93 @@ pub(super) mod tests {
     }
 
     /// 把一条相对路径按「写在 `file_mod` 这个模块里」解析成绝对段（`crate::` 之后）。
-    /// 认不出起头（不是 `crate` / `super` / `self`）⇒ `None`（外部 crate 或本地名）。
+    /// `crate` 是这份文件所在的那个包（住址第一段：`accounts/…` ⇒ `accounts`，`relay/…` ⇒ `relay`）；
+    /// `backend_relay` 是中转宿主那个包（`relay`）。
+    /// 起头是这份文件所在那个包的名字（包根 `extern crate self as …`）⇒ 同 `crate`。
+    /// 认不出起头（不是 `crate` / `super` / `self` / `backend_relay` / 本包名）⇒ `None`（别的 crate 或本地名）。
     fn resolve(file_mod: &[String], path: &str) -> Option<Vec<String>> {
-        let segs: Vec<&str> = path.split("::").collect();
+        // 前导 `::`（`::外部包::…`）：第一段就是包名。
+        let segs: Vec<&str> = path
+            .strip_prefix("::")
+            .unwrap_or(path)
+            .split("::")
+            .collect();
+        let own = file_mod.first().map(String::as_str);
         let mut i = 0usize;
         let mut cur: Vec<String> = match segs.first().copied() {
             Some("crate") => {
                 i = 1;
-                Vec::new()
+                // 包根 `extern crate self as <包名>;`：本包里惯写的 `crate::<包名>::…` 就是 `crate::…`。
+                if segs.len() > 2 && segs.get(1).copied() == own {
+                    i = 2;
+                }
+                own.into_iter().map(str::to_string).collect()
+            }
+            Some("backend_relay") => {
+                i = 1;
+                vec![RELAY_DIR.to_string()]
             }
             Some("self") => {
                 i = 1;
                 file_mod.to_vec()
             }
             Some("super") => file_mod.to_vec(),
+            // 本包的名字（包根 `extern crate self as <包名>;`）同 `crate`。
+            Some(name) if segs.len() > 1 && own == Some(name) => {
+                i = 1;
+                vec![name.to_string()]
+            }
             _ => return None,
         };
         while segs.get(i) == Some(&"super") {
             cur.pop()?;
             i += 1;
         }
+        // 退过了包根（第一段是包）：不是一条成立的路径。
+        if cur.is_empty() {
+            return None;
+        }
         cur.extend(segs[i..].iter().map(|s| (*s).to_string()));
         Some(cur)
     }
 
-    /// ㈣ 一份文件生产段里所有**指向模块树**的路径（`use` 展开 ＋ 行内 `crate::`/`super::`/`self::` 起头的），
+    /// ㈣ 一份文件生产段里所有**指向模块树**的路径（`use` 展开 ＋ 行内 `crate::` · `super::` · `self::` ·
+    /// `backend_relay::` · `<本包名>::` 起头的），
     /// 解析成绝对段。
     fn paths_in(rel: &str, prod: &str) -> Vec<Vec<String>> {
-        let file_mod = module_of_file(rel);
-        let mut out: Vec<Vec<String>> = Vec::new();
-        let mut rest_code = String::new();
-        // ① `use …;`（可跨行）。别名 `as x` 在删空白之前剥掉。
-        let mut s = prod;
-        while let Some(at) = find_word(s, "use") {
-            rest_code.push_str(&s[..at]);
-            let Some(end) = s[at..].find(';') else { break };
-            let body = &s[at + 3..at + end];
-            let body = body
-                .split(',')
-                .map(|p| match p.find(" as ") {
-                    Some(k) => {
-                        p[..k].to_string()
-                            + p[k..]
-                                .chars()
-                                .filter(|c| *c == '}')
-                                .collect::<String>()
-                                .as_str()
-                    }
-                    None => p.to_string(),
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            for p in expand_use(&body) {
-                if let Some(abs) = resolve(&file_mod, &p) {
-                    out.push(abs);
-                }
-            }
-            s = &s[at + end + 1..];
-        }
-        rest_code.push_str(s);
-        // ② 行内路径：`crate::a::b` / `super::x` / `self::y`。
+        let file_mod = module_of_path(rel);
+        // ① `use …;`（可跨行）：别名按真名记。
+        let (items, rest_code) = use_items(prod);
+        let mut out: Vec<Vec<String>> = items
+            .iter()
+            .filter_map(|(path, _)| resolve(&file_mod, path))
+            .collect();
+        // ② 行内路径：`crate::a::b` / `super::x` / `self::y` / `backend_relay::z` / `<本包名>::w`。
         let b = rest_code.as_str();
-        for root in ["crate::", "super::", "self::"] {
+        let own_root = file_mod
+            .first()
+            .map(|p| format!("{p}::"))
+            .unwrap_or_default();
+        let roots = [
+            "crate::",
+            "super::",
+            "self::",
+            "backend_relay::",
+            own_root.as_str(),
+        ];
+        for root in roots.into_iter().filter(|r| !r.is_empty()) {
             let mut from = 0usize;
             while let Some(r) = b[from..].find(root) {
                 let at = from + r;
                 from = at + root.len();
-                if b[..at].chars().next_back().is_some_and(is_ident) {
+                if b[..at].chars().next_back().is_some_and(is_ident)
+                    // 本包名接在别的路径段后面（`crate::accounts::` · `cmd_wire::accounts::`）不是起头；
+                    // 前导 `::`（`::accounts::…`）是起头。
+                    || (root == own_root
+                        && b[..at]
+                            .strip_suffix("::")
+                            .is_some_and(|p| p.chars().next_back().is_some_and(is_ident)))
+                {
                     continue;
                 }
                 let tail: String = b[at..]
@@ -473,7 +551,7 @@ pub(super) mod tests {
         out
     }
 
-    /// ㈣ 上游选择这批文件用到的中转的项（相对 `crate::relay::`）。
+    /// ㈣ 上游选择这批文件用到的中转的项（相对 `backend_relay::`）。
     fn contract_used(selection: &[&(String, String)], sel_mod: &[String]) -> BTreeSet<String> {
         let relay = vec![RELAY_DIR.to_string()];
         let mut out = BTreeSet::new();
@@ -567,7 +645,7 @@ pub(super) mod tests {
             named.is_empty(),
             "🔴 中转层（`relay/` 的生产段）点名了上游选择：\n  {}\n\
              **别加例外** —— 把那件事交给上游选择：请求路径走 `Destinations`，启动路径走 `Startup`/`Ready`，\
-             进程装配在 `accounts::upstream_select::host_relay`。",
+             进程装配在 `accounts::relay::host_relay`。",
             named.join("\n  ")
         );
 
@@ -612,10 +690,10 @@ pub(super) mod tests {
         // 别名按真名记。
         let aliased = paths_in("relay/accounts/mod.rs", "use super::Mode as M;\n");
         assert_eq!(aliased, vec![vec!["relay".to_string(), "Mode".to_string()]]);
-        // 搬家之后的写法（`crate::relay::…`）解析到同一处 —— ㈣ 那张表搬家不用改。
+        // 搬家之后的写法（`backend_relay::…`）解析到同一处 —— ㈣ 那张表搬家不用改。
         let moved = paths_in(
             "accounts/mod.rs",
-            "use crate::relay::{Mode, upstream::Base};\n",
+            "use backend_relay::{Mode, upstream::Base};\n",
         );
         assert!(moved.contains(&vec!["relay".to_string(), "Mode".to_string()]));
         assert!(moved.contains(&vec![
@@ -633,7 +711,229 @@ pub(super) mod tests {
 
     // ── 账号域的两块互不引用 ─────────────────────────────────
 
+    /// ★ 同名的类型按它从哪条路径来认：一份文件 `use` 进来的同名类型（别处的模块 · 别的包）不算对面的名字；
+    /// 没有那一行 `use`、裸写那个名字照样算；从对面那棵树 `use` 进来的照样算（路径那一检也认得）。
+    #[test]
+    fn a_same_named_type_is_told_apart_by_the_path_it_comes_from() {
+        let sel = vec![vec!["accounts".to_string(), "relay".to_string()]];
+        let vocab: BTreeSet<String> = ["Loaded".to_string()].into();
+        let file = |body: &str| ("accounts/rotation/mod.rs".to_string(), body.to_string());
+        let elsewhere = file(
+            "use crate::common::own_state::{Doc, Ledger, Loaded};\nstruct S { l: Loaded<u8> }\n",
+        );
+        assert_eq!(
+            cross_refs(&[&elsewhere], &sel, &vocab),
+            Vec::<String>::new()
+        );
+        let other_crate =
+            file("use backend_common::own_state::Loaded;\nstruct S { l: Loaded<u8> }\n");
+        assert_eq!(
+            cross_refs(&[&other_crate], &sel, &vocab),
+            Vec::<String>::new()
+        );
+        let bare = file("struct S { l: Loaded }\n");
+        assert_eq!(
+            cross_refs(&[&bare], &sel, &vocab),
+            vec!["accounts/rotation/mod.rs: `Loaded` ×1".to_string()]
+        );
+        let theirs = file("use crate::relay::creds::Loaded;\nstruct S { l: Loaded }\n");
+        let hits = cross_refs(&[&theirs], &sel, &vocab);
+        assert!(
+            hits.contains(
+                &"accounts/rotation/mod.rs: 路径 `accounts::relay::creds::Loaded`".to_string()
+            ) && hits.contains(&"accounts/rotation/mod.rs: `Loaded` ×1".to_string()),
+            "{hits:?}"
+        );
+        // 别名：`use 别处::Loaded as L` 绑的是 `L`、不是 `Loaded` ⇒ 裸写的 `Loaded` 照样算。
+        let aliased =
+            file("use crate::common::own_state::Loaded as L;\nstruct S { l: L, m: Loaded }\n");
+        assert_eq!(cross_refs(&[&aliased], &sel, &vocab).len(), 1);
+        // 这份文件自己的枚举里有个同名变体：声明它的那一行 · `自家枚举::名` 都是自己的，不算。
+        let vocab: BTreeSet<String> = ["Seen".to_string()].into();
+        let own_variant = file(
+            "pub enum Change {\n    /// 看见\n    Seen(BTreeMap<String, u64>),\n    Pools { a: u8 },\n}\n\
+             fn f(c: Change) { if let Change::Seen(m) = c {} }\n",
+        );
+        assert_eq!(
+            cross_refs(&[&own_variant], &sel, &vocab),
+            Vec::<String>::new()
+        );
+        // 别的文件用那个变体（`Change::Seen`，`Change` 从别处 `use` 进来）：也不算。
+        let qualified = file(
+            "use self::rules::book::{Book, Change};\nfn f(c: Change) { matches!(c, Change::Seen(_)); }\n",
+        );
+        assert_eq!(
+            cross_refs(&[&qualified], &sel, &vocab),
+            Vec::<String>::new()
+        );
+        // 挂在一个不认得的头底下（不是本文件的、也没从别处 `use`）⇒ 照样算。
+        let unknown_head = file("fn f() { let _ = mcp_share::Seen::default(); }\n");
+        assert_eq!(cross_refs(&[&unknown_head], &sel, &vocab).len(), 1);
+        // 裸写、本文件没声明也没从别处 `use` ⇒ 照样算。
+        let bare = file("fn f(s: Seen) {}\n");
+        assert_eq!(cross_refs(&[&bare], &sel, &vocab).len(), 1);
+        // 本文件有同名变体，同一份里挂在不认得的头底下的那一处照样算（本地名字只放过它自己那几处）。
+        let own_and_theirs = file(
+            "enum Change {\n    Seen(u8),\n}\nfn f() { let _ = mcp_share::Seen::default(); }\n",
+        );
+        assert_eq!(cross_refs(&[&own_and_theirs], &sel, &vocab).len(), 1);
+        // 多行的元组变体：括号里那一行的类型名不是变体名。
+        let vocab: BTreeSet<String> = ["Loaded".to_string()].into();
+        let tuple =
+            file("enum Change {\n    Seen(\n        Loaded,\n    ),\n}\nfn f(l: Loaded) {}\n");
+        assert_eq!(cross_refs(&[&tuple], &sel, &vocab).len(), 1);
+        // 枚举体里串里的花括号不打乱深度：出了枚举之后的顶层名字不算本文件的变体。
+        let braces =
+            file("enum Change {\n    #[serde(rename = \"{\")]\n    A,\n}\nLoaded::new();\n");
+        assert_eq!(cross_refs(&[&braces], &sel, &vocab).len(), 1);
+        // 本包自称（`accounts::…`，包根 `extern crate self as accounts;`）照样认得是对面那棵树；`as` 前后换行照样认别名。
+        let own_alias = file("use accounts::relay::creds::Loaded;\nstruct S { l: Loaded }\n");
+        assert!(!cross_refs(&[&own_alias], &sel, &vocab).is_empty());
+        let wrapped =
+            file("use crate::common::own_state::Loaded\n    as L;\nstruct S { l: L, m: Loaded }\n");
+        assert_eq!(cross_refs(&[&wrapped], &sel, &vocab).len(), 1);
+        // 本包惯用的 `crate::accounts::…` · 前导 `::` 的 `::accounts::…` 都解析到对面那棵树：路径命中，名字不算本地的。
+        for body in [
+            "use crate::accounts::relay::creds::Loaded;\nstruct S { l: Loaded }\n",
+            "use ::accounts::relay::creds::Loaded;\nstruct S { l: Loaded }\n",
+        ] {
+            let hits = cross_refs(&[&file(body)], &sel, &vocab);
+            assert!(
+                hits.contains(
+                    &"accounts/rotation/mod.rs: 路径 `accounts::relay::creds::Loaded`".to_string()
+                ) && hits.contains(&"accounts/rotation/mod.rs: `Loaded` ×1".to_string()),
+                "{body}: {hits:?}"
+            );
+        }
+        // 行内的本包自称（连前导 `::` 的那一形）也走路径那一检。
+        for body in [
+            "fn f() { let _ = accounts::relay::creds::Loaded::default(); }\n",
+            "fn f() { let _ = ::accounts::relay::creds::Loaded::default(); }\n",
+        ] {
+            assert!(
+                cross_refs(&[&file(body)], &sel, &vocab).contains(
+                    &"accounts/rotation/mod.rs: 路径 `accounts::relay::creds::Loaded::default`"
+                        .to_string()
+                ),
+                "{body}"
+            );
+        }
+        // `super` 退过包根的路径解析不了（不当成指向哪一处）。
+        assert_eq!(
+            resolve(&["accounts".to_string()], "super::super::manage::x"),
+            None
+        );
+        // 串里的 `use …;` 不是一句 `use`：不绑名字，后面裸写的照样算。
+        let in_str = file(
+            "const S: &str = \"use crate::common::own_state::Loaded;\";\nfn f(l: Loaded) {}\n",
+        );
+        assert!(!cross_refs(&[&in_str], &sel, &vocab).is_empty());
+    }
+
+    /// 一份文件生产段里 `use` 从**别处**绑进来的名字：那一条路径不在 `to_mods` 那几棵树里（别的模块），
+    /// 或解析不了（别的包）。这些名字在这份文件里指的是那一处，不是对面同名的那个类型。
+    /// `use 甲::X as Y` 绑的是 `Y`、不是 `X`；`*` 不绑名字。
+    fn bound_elsewhere(
+        rel: &str,
+        items: &[(String, String)],
+        to_mods: &[Vec<String>],
+    ) -> BTreeSet<String> {
+        let file_mod = module_of_path(rel);
+        items
+            .iter()
+            .filter(|(_, name)| !name.is_empty() && name != "*" && name != "self")
+            .filter(|(path, _)| {
+                !resolve(&file_mod, path)
+                    .is_some_and(|abs| to_mods.iter().any(|m| abs.starts_with(m)))
+            })
+            .map(|(_, name)| name.clone())
+            .collect()
+    }
+
+    /// 一行里括号（圆 · 方 · 花）开的减关的，串与字符字面量里的不算。
+    fn bracket_delta(line: &str) -> i32 {
+        let cs: Vec<char> = line.chars().collect();
+        let (mut d, mut i, mut in_str) = (0i32, 0usize, false);
+        while i < cs.len() {
+            match cs[i] {
+                '\\' if in_str => i += 1,
+                '"' => in_str = !in_str,
+                // 字符字面量 `'{'`：跳过（生命周期 `'a` 后面不跟 `'`，不进这一支）。
+                '\'' if !in_str && cs.get(i + 2) == Some(&'\'') => i += 2,
+                '(' | '[' | '{' if !in_str => d += 1,
+                ')' | ']' | '}' if !in_str => d -= 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        d
+    }
+
+    /// 一份文件生产段里自己声明的名字：类型 · trait · 常量 · 静态量（[`declared_type_name`]），加上它自己枚举的变体
+    /// （枚举体里第一层括号上、一行打头的那个名字；元组变体括号里那几行的类型不算）。
+    fn declared_here(prod: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        // 在一个枚举体里：几层括号深（进了枚举那一行的 `{` 算 1）。
+        let mut in_enum: Option<i32> = None;
+        for line in prod.lines() {
+            let t = guard_core::strip_visibility(line.trim_start());
+            match in_enum {
+                None => {
+                    out.extend(declared_type_name(line));
+                    if t.starts_with("enum ") && t.contains('{') {
+                        in_enum = Some(0);
+                    }
+                }
+                Some(1) if !t.starts_with("//") && !t.starts_with("#[") => {
+                    let name: String = t.chars().take_while(|c| is_ident(*c)).collect();
+                    if !name.is_empty() {
+                        out.insert(name);
+                    }
+                }
+                Some(_) => {}
+            }
+            if let Some(d) = in_enum.as_mut() {
+                *d += bracket_delta(line);
+                if *d <= 0 {
+                    in_enum = None;
+                }
+            }
+        }
+        out
+    }
+
+    /// `word` 在 `text` 里作为完整标识符、又该算对面的名字出现几次：
+    /// 裸写的那一形，`word` 本身不在 `local` 里（本文件声明的 · 从别处 `use` 进来的）才算；
+    /// `头::word` 那一形，头不是 `local` 里的名字、也不是 `Self` 才算（`Change::Seen` 是本地那个类型底下的同名项）。
+    fn count_theirs(text: &str, word: &str, local: &BTreeSet<String>) -> usize {
+        let mut n = 0usize;
+        let mut from = 0usize;
+        while let Some(at) = find_word(&text[from..], word) {
+            let abs = from + at;
+            let head = text[..abs].strip_suffix("::").map(|before| {
+                let start = before
+                    .char_indices()
+                    .rev()
+                    .take_while(|(_, c)| is_ident(*c))
+                    .last()
+                    .map_or(before.len(), |(i, _)| i);
+                &before[start..]
+            });
+            let theirs = match head {
+                Some(h) => h != "Self" && !local.contains(h),
+                None => !local.contains(word),
+            };
+            if theirs {
+                n += 1;
+            }
+            from = abs + word.len();
+        }
+        n
+    }
+
     /// `from` 这批文件里，指向 `to_mod` 那棵模块树的路径 ＋ 点名 `to_vocab` 里那些词的地方。
+    /// 词只在 `use` 那几句之外数（`use` 由路径那一检认），本地的名字照 [`count_theirs`]
+    /// （本地 ＝ [`bound_elsewhere`] ∪ [`declared_here`]）。
     /// **纯函数**：正控喂合成文本，本体喂盘上的两块。
     fn cross_refs(
         from: &[&(String, String)],
@@ -647,8 +947,11 @@ pub(super) mod tests {
                     out.push(format!("{rel}: 路径 `{}`", abs.join("::")));
                 }
             }
+            let (items, code) = use_items(prod);
+            let mut local = bound_elsewhere(rel, &items, to_mods);
+            local.extend(declared_here(&code));
             for w in to_vocab {
-                let n = count_word(prod, w);
+                let n = count_theirs(&code, w, &local);
                 if n > 0 {
                     out.push(format!("{rel}: `{w}` ×{n}"));
                 }
@@ -674,10 +977,10 @@ pub(super) mod tests {
         let sel_root = upstream_selection_root(&files);
         let sel_mod = module_of_dir(&sel_root);
         let domain_root = {
-            let mut segs = sel_mod.clone();
+            let mut segs = module_of_path(&format!("{sel_root}mod.rs"));
             segs.pop();
             assert!(
-                !segs.is_empty(),
+                !segs.is_empty() && sel_mod.len() >= 2,
                 "上游选择根 `{sel_root}` 没有上一级 —— 它不在任何账号域底下"
             );
             format!("{}/", segs.join("/"))
@@ -767,17 +1070,15 @@ pub(super) mod tests {
                 i += 1;
             }
         }
-        // 块数 = 上游选择那一块 ＋ 其余文件的顶层名（`manage/…` 算一块）。
-        let blocks: BTreeSet<String> = on_disk
-            .iter()
-            .map(|r| {
-                r.split('/')
-                    .next()
-                    .unwrap_or(r)
-                    .trim_end_matches(".rs")
-                    .to_string()
-            })
-            .collect();
+        // 块 = 域根底下的那一段模块名（`manage/…` 算一块，`quota/…` · `rotation/…` 各算一块）。
+        let block_of = |rel: &str| {
+            module_of_path(rel)
+                .get(sel_mod.len() - 1)
+                .cloned()
+                .unwrap_or_default()
+        };
+        // 块数 = 上游选择那一块 ＋ 其余文件的块。
+        let blocks: BTreeSet<String> = others.iter().map(|(rel, _)| block_of(rel)).collect();
         let want_mods = 1 + blocks.len();
         assert!(
             hub_lines.len() == want_mods && hub_lines.iter().all(|l| l.starts_with("pub mod ") && l.ends_with(';')),
@@ -786,14 +1087,6 @@ pub(super) mod tests {
         );
 
         // 账号库管理那一块与「给上游选择用」的那几块分开看。
-        let block_of = |rel: &str| {
-            rel[domain_root.len()..]
-                .split('/')
-                .next()
-                .unwrap_or("")
-                .trim_end_matches(".rs")
-                .to_string()
-        };
         let services: Vec<&(String, String)> = others
             .iter()
             .copied()
@@ -821,12 +1114,12 @@ pub(super) mod tests {
         let mut iso_vocab = upstream_selection_vocabulary(&others);
         iso_vocab.remove("accounts");
         let iso_mods: Vec<Vec<String>> =
-            others.iter().map(|(rel, _)| module_of_file(rel)).collect();
+            others.iter().map(|(rel, _)| module_of_path(rel)).collect();
         // 与后端顶层模块同名的文件名（`manage/wire.rs` 对 `crate::wire`）不进词表：那个词处处是顶层那一个；
         // 真引到账号库管理的那一份要写出路径（`manage::wire` / `use super::super::manage::wire`），由上面的路径那一检认。
         let tops = top_level_modules();
         for (rel, _) in &others {
-            if let Some(stem) = module_of_file(rel).last() {
+            if let Some(stem) = module_of_path(rel).last() {
                 if !tops.contains(stem) {
                     iso_vocab.insert(stem.clone());
                 }
@@ -842,19 +1135,25 @@ pub(super) mod tests {
         // 正控：同一个 `cross_refs` 对合成文本必须命中（两个方向各一刀）。
         let fake_iso = (
             "accounts/manage/wire.rs".to_string(),
-            "use crate::accounts::upstream_select::Accounts;\n".to_string(),
+            "use crate::relay::Accounts;\n".to_string(),
         );
         let fake_l2 = (
-            "accounts/upstream_select/mod.rs".to_string(),
-            "fn f() { super::super::manage::wire::run_change(&[]); }\n".to_string(),
+            "accounts/relay/mod.rs".to_string(),
+            "fn f() { super::manage::wire::run_change(&[]); }\n".to_string(),
+        );
+        // 两刀都要由路径那一检认出来（不只靠词表里的模块名撑着）。
+        let by_path = |hits: Vec<String>| hits.iter().any(|h| h.contains(": 路径 `"));
+        assert!(
+            by_path(cross_refs(
+                &[&fake_iso],
+                std::slice::from_ref(&sel_mod),
+                &sel_vocab
+            )),
+            "正控：账号库管理引上游选择没被路径认出来"
         );
         assert!(
-            !cross_refs(&[&fake_iso], std::slice::from_ref(&sel_mod), &sel_vocab).is_empty(),
-            "正控：账号库管理引上游选择没被认出来"
-        );
-        assert!(
-            !cross_refs(&[&fake_l2], &iso_mods, &iso_vocab).is_empty(),
-            "正控：上游选择引账号库管理没被认出来"
+            by_path(cross_refs(&[&fake_l2], &iso_mods, &iso_vocab)),
+            "正控：上游选择引账号库管理没被路径认出来"
         );
 
         let fwd = cross_refs(&others, std::slice::from_ref(&sel_mod), &sel_vocab);

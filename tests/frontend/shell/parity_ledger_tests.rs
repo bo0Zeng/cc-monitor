@@ -281,6 +281,34 @@ pub(crate) const LEDGER: &[(&str, &str, Side, Own, &str)] = &[
         "通信层面 A：credit",
     ),
     (
+        "chan_stream",
+        "comm.face-a.stream",
+        Side::Both,
+        Own::Channel,
+        "通信层面 A：webview 开一条「流」（一条流一条 Channel）",
+    ),
+    (
+        "chan_stream_bytes",
+        "comm.face-a.stream",
+        Side::Both,
+        Own::Channel,
+        "通信层面 A：往那条流写字节",
+    ),
+    (
+        "chan_stream_credit",
+        "comm.face-a.stream",
+        Side::Both,
+        Own::Channel,
+        "通信层面 A：流的额度",
+    ),
+    (
+        "chan_stream_shut",
+        "comm.face-a.stream",
+        Side::Both,
+        Own::Channel,
+        "通信层面 A：关那条流",
+    ),
+    (
         "chan_stop",
         "comm.face-a.subscribe",
         Side::Both,
@@ -487,6 +515,11 @@ fn every_asymmetric_capability_has_a_reason() {
 /// `RemoteConfig` 仍是**绝对禁**（它天然只描述一台远端机）。
 const ORIGIN_TAKING_BOTH: &[(&str, &str)] = &[
     (
+        "chan_stream",
+        "通道「流」在 Tauri IPC 那一跳上的命令：`origin.route` 只拦空白名，之后 origin 只交给句柄（交给本机后端，哪台由它答），\
+             命令体不看 `op` / 载荷，也不做远端假设。",
+    ),
+    (
         "chan_call",
         "通道在 Tauri IPC 那一跳上的命令：`origin` 只被交给注入的句柄去找那台的控制通道\
              （`inbound_client` 那张表本机与远端同一张），命令体一个字都不看 `op` / 载荷，也不做远端假设。",
@@ -594,7 +627,7 @@ fn local_or_both_commands_take_no_remote_only_parameter() {
     //
     // `LEDGER` 里一行进出 `Local` / `Both`（新增、删掉、`Side` 改了），这个数就跟着变；
     //   同一条命令两侧收成一条路（`Remote` 改成 `Both`）也算，命令总数不动、这个数照样变。
-    const EXPECTED_LOCAL_OR_BOTH: usize = 34;
+    const EXPECTED_LOCAL_OR_BOTH: usize = 38;
     assert_eq!(
         checked, EXPECTED_LOCAL_OR_BOTH,
         "检到 {checked} 条 Local/Both 命令（Local {n_local} + Both {n_both}），\

@@ -16,7 +16,6 @@ use crate::wire::FrameMake as _;
 #[cfg(test)]
 use crate::wire::Topic;
 use crate::wire::{Changed, Frame};
-use cmd_wire::frame::PlanNeeds;
 use std::sync::{Arc, Mutex};
 
 /// 进程级 hub：整台一份的活卡。
@@ -100,11 +99,10 @@ pub trait TapSource {
 pub(crate) struct Sources {
     /// 活卡（生产 ＝ [`hub`]）。
     pub(crate) hub: Arc<TapHub>,
-    /// 轮换的节点通道（[`crate::accounts::quota::nodes`]）：事实变了推 `changed {quota}`；某个会话那一条变了推
-    /// `changed {rotation, key: sid}`；策略目录 · 新会话用哪份变了推 `changed {rotation_strategies}`。`None` ＝ 不订。
-    pub(crate) nodes: Option<tokio::sync::broadcast::Receiver<crate::accounts::quota::nodes::Node>>,
-    /// 某个 pb 工作区的计划变了的通道（变了推一帧 `changed {plan, key: 工作区, rev, body: {needs}}`）；`None` ＝ 不订。
-    pub(crate) plan: Option<tokio::sync::broadcast::Receiver<crate::plan::watch::Change>>,
+    /// 轮换的节点通道（[`crate::accounts::rotation::nodes`]）：事实变了推 `changed {quota}`；某个会话那一条变了推
+    /// `changed {rotation, key: sid}`；策略目录 · 本机用哪份变了推 `changed {rotation_strategies}`。`None` ＝ 不订。
+    pub(crate) nodes:
+        Option<tokio::sync::broadcast::Receiver<crate::accounts::rotation::nodes::Node>>,
     /// 这一端的机器表变了的铃（推一帧 `changed {machines}`）；`None` ＝ 不订。
     pub(crate) machines: Option<tokio::sync::broadcast::Receiver<()>>,
     /// 这一端连的某台远端的状态成品变了的通道（推一帧 `changed {machine, key: 那台, body: 成品}`；
@@ -115,11 +113,110 @@ pub(crate) struct Sources {
     pub(crate) dirs: Option<tokio::sync::broadcast::Receiver<String>>,
     /// 这台会话清单的节点（[`crate::history::list_node`]，只留最新）：响了推一帧 `changed {history_list}`；`None` ＝ 不订。
     pub(crate) list: Option<tokio::sync::watch::Receiver<u64>>,
-    /// 桌面附件草稿那一排变了的通道（[`crate::control::attach_upload::changes`]：推一帧 `changed {attach, key: 草稿号, body: 那一排}`）；`None` ＝ 不订。
-    pub(crate) attach:
-        Option<tokio::sync::broadcast::Receiver<cmd_wire::attachment::AttachDraftShown>>,
+    /// 桌面附件草稿那一排变了的通道（[`crate::control::sessions::record::attach_upload::changes`]：推一帧 `changed {attach, key: 草稿号, body: 那一排}`）；`None` ＝ 不订。
+    pub(crate) attach: Option<
+        tokio::sync::broadcast::Receiver<cmd_wire::sessions::record::attachment::AttachDraftShown>,
+    >,
+    /// 各功能自己造好那一臂推的 `changed`（[`crate::wire::pushed::changes`]：插件推的 · 计划变了那一帧；原样推出去，不认是谁推的）；`None` ＝ 不订。
+    pub(crate) pushed: Option<tokio::sync::broadcast::Receiver<Changed>>,
+    /// 一阵轮换节点现算出的小成品，与别的连接共用的那一份（生产 ＝ [`node_bodies`]）；`None` ＝ 不共用，这条连接自己算。
+    pub(crate) shared: Option<Arc<NodeBodies>>,
     /// 帧里的小成品怎么现算（生产 ＝ [`crate::wire::topic_hook::body`]；判据那一形不现算）。
     pub(crate) bodies: crate::wire::topic_hook::Bodies,
+}
+
+/// 共用的那一份小成品放多久：一阵轮换节点里各条连接几毫秒内各取一回；写者落后很久才取的那条连接重算，不拿陈旧的时刻字。
+#[expect(
+    clippy::disallowed_methods,
+    reason = "不是醒来做事的定时器：只在取共用那一份时比一下放了多久，过了就重算；没人等它到点"
+)]
+pub(crate) const BODY_SHARED_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// 一阵轮换节点现算出的小成品，各条流连接共用一份：键是（主题 · key · 时区）。
+/// 它自己也订着轮换节点通道：通道上又来了一件（或落后丢了几件）⇒ 那一份作废；放了超过 [`BODY_SHARED_FOR`] ⇒ 也作废。
+/// 现算在锁里做（同步，读这台自己的盘，毫秒级）：同一阵里后来的连接等前一条算完、拿同一份，不各算一遍。
+pub(crate) struct NodeBodies {
+    memo: Mutex<Memo>,
+}
+
+struct Memo {
+    /// 订着同一条轮换节点通道：上次算过之后又来了几件，靠它知道。
+    heard: tokio::sync::broadcast::Receiver<crate::accounts::rotation::nodes::Node>,
+    /// 这一份从什么时候起算的（`None` ＝ 还没算过）。
+    since: Option<tokio::time::Instant>,
+    /// （主题 · key · 时区）⇒ 现算出的那一臂。
+    got: Vec<((crate::wire::Topic, Option<String>, String), Changed)>,
+}
+
+impl NodeBodies {
+    /// 一份：`heard` ＝ 订着连接们订的那条轮换节点通道（生产 ＝ [`crate::accounts::rotation::nodes::bus`]；判据各用自己那条）。
+    pub(crate) fn new(
+        heard: tokio::sync::broadcast::Receiver<crate::accounts::rotation::nodes::Node>,
+    ) -> Self {
+        Self {
+            memo: Mutex::new(Memo {
+                heard,
+                since: None,
+                got: Vec::new(),
+            }),
+        }
+    }
+
+    /// 那一臂带上小成品：这一阵已有人算过同一（主题 · key · 时区）⇒ 交那一份；不然照 `bodies` 现算、放进来；现算不出 ⇒ 原样。
+    fn body(
+        &self,
+        bodies: crate::wire::topic_hook::Bodies,
+        bare: Changed,
+        tz: &crate::common::time::Tz,
+    ) -> Changed {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let mut m = self.memo.lock().unwrap_or_else(|e| e.into_inner());
+        let mut moved = false;
+        loop {
+            match m.heard.try_recv() {
+                Ok(_) | Err(TryRecvError::Lagged(_)) => moved = true,
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "不是醒来做事的定时器：取共用那一份时读一次钟，比它放了多久（用 tokio 的钟，判据能停表快进）"
+        )]
+        let now = tokio::time::Instant::now();
+        if moved
+            || m.since
+                .is_none_or(|at| now.duration_since(at) >= BODY_SHARED_FOR)
+        {
+            m.got.clear();
+            m.since = Some(now);
+        }
+        // 时区没有相等可比：按它的调试形认（同一个时区同一形）。
+        let key = (
+            bare.topic(),
+            bare.key().map(str::to_string),
+            format!("{tz:?}"),
+        );
+        if let Some((_, c)) = m.got.iter().find(|(k, _)| *k == key) {
+            return c.clone();
+        }
+        match bodies(key.0, key.1.as_deref(), tz) {
+            Some(c) => {
+                m.got.push((key, c.clone()));
+                c
+            }
+            None => bare,
+        }
+    }
+}
+
+/// 进程级那一份共用的小成品（订进程里那条轮换节点通道）。
+pub(crate) fn node_bodies() -> Arc<NodeBodies> {
+    static SHARED: std::sync::OnceLock<Arc<NodeBodies>> = std::sync::OnceLock::new();
+    Arc::clone(SHARED.get_or_init(|| {
+        Arc::new(NodeBodies::new(
+            crate::accounts::rotation::nodes::bus().subscribe(),
+        ))
+    }))
 }
 
 impl Sources {
@@ -127,30 +224,15 @@ impl Sources {
     pub(crate) fn process() -> Self {
         Self {
             hub: hub(),
-            nodes: Some(crate::accounts::quota::nodes::bus().subscribe()),
-            plan: Some(crate::plan::watch::changes().subscribe()),
+            nodes: Some(crate::accounts::rotation::nodes::bus().subscribe()),
             machines: Some(crate::control::machines::changes().subscribe()),
             machine: Some(crate::control::machine_state::changes().subscribe()),
-            dirs: Some(crate::stream::inbound::files_face::dir_changes()),
+            dirs: Some(crate::faces::files::files_face::dir_changes()),
             list: Some(crate::history::list_node::node().subscribe()),
-            attach: Some(crate::control::attach_upload::changes().subscribe()),
+            attach: Some(crate::control::sessions::record::attach_upload::changes().subscribe()),
+            pushed: Some(crate::wire::pushed::changes().subscribe()),
+            shared: Some(node_bodies()),
             bodies: crate::wire::topic_hook::body,
-        }
-    }
-
-    /// 只有给的那个 hub，别的一条不订、小成品不现算（判据从这里起，只填要测的那几格）。
-    #[cfg(test)]
-    pub(crate) fn bare(hub: Arc<TapHub>) -> Self {
-        Self {
-            hub,
-            nodes: None,
-            plan: None,
-            machines: None,
-            machine: None,
-            dirs: None,
-            list: None,
-            attach: None,
-            bodies: no_bodies,
         }
     }
 }
@@ -209,16 +291,14 @@ impl TapRx {
     }
 
     /// 一帧 `changed`：现算得出小成品的主题换成带体的那一臂（同步：读这台自己的盘，毫秒级；算完才进 `out`，被别的分支抢先也不丢）。
+    /// 共用一份的连接先看这一阵别的连接算过没有（[`NodeBodies`]）。
     fn changed(&self, bare: Changed) -> Frame {
-        let c = (self.src.bodies)(bare.topic(), bare.key(), &self.tz).unwrap_or(bare);
+        let c = match &self.src.shared {
+            Some(shared) => shared.body(self.src.bodies, bare, &self.tz),
+            None => (self.src.bodies)(bare.topic(), bare.key(), &self.tz).unwrap_or(bare),
+        };
         Frame::changed(c)
     }
-}
-
-/// 不现算小成品（[`Sources::bare`] 那一形）。
-#[cfg(test)]
-fn no_bodies(_: Topic, _: Option<&str>, _: &crate::common::time::Tz) -> Option<Changed> {
-    None
 }
 
 impl TapSource for TapRx {
@@ -245,16 +325,6 @@ impl TapSource for TapRx {
                         }
                     }
                     None => self.src.nodes = None,
-                },
-                moved = item_moved(&mut self.src.plan) => match moved {
-                    Some(Some((workspace, rev, needs))) => self.out.push_back(Frame::changed(Changed::Plan {
-                        key: workspace,
-                        rev: Some(rev),
-                        body: Some(PlanNeeds { needs }),
-                    })),
-                    // 落后丢了几件：可丢的通道，下一次变化或重问就补上。
-                    Some(None) => {}
-                    None => self.src.plan = None,
                 },
                 moved = bell_moved(&mut self.src.machines) => match moved {
                     // 落后丢了几件也照推一帧（客户端反正整份重问）。
@@ -297,6 +367,12 @@ impl TapSource for TapRx {
                     // 落后丢了几件：可丢的通道，下一次变化或界面重问 `attach-draft-view` 就补上。
                     Some(None) => {}
                     None => self.src.attach = None,
+                },
+                moved = item_moved(&mut self.src.pushed) => match moved {
+                    Some(Some(c)) => self.out.push_back(Frame::changed(c)),
+                    // 落后丢了几件：可丢的通道，下一次变化或界面重问就补上。
+                    Some(None) => {}
+                    None => self.src.pushed = None,
                 }
             }
         }
@@ -332,7 +408,7 @@ pub(crate) fn attach_with(
     rx
 }
 
-/// 带东西的那几条（计划 · 待答请求 · 机器状态）来了一件 ⇒ `Some(Some(那一件))`；落后丢了几件 ⇒ `Some(None)`；通道没了 ⇒ `None`；没订 ⇒ 永远不醒。
+/// 带东西的那几条（机器状态 · 目录动静 · 附件草稿 · 插件推的）来了一件 ⇒ `Some(Some(那一件))`；落后丢了几件 ⇒ `Some(None)`；通道没了 ⇒ `None`；没订 ⇒ 永远不醒。
 async fn item_moved<T: Clone>(
     r: &mut Option<tokio::sync::broadcast::Receiver<T>>,
 ) -> Option<Option<T>> {
@@ -367,21 +443,35 @@ async fn bell_moved(r: &mut Option<tokio::sync::broadcast::Receiver<()>>) -> Opt
     }
 }
 
-/// 一件节点 ⇒ 它该推的那几帧（[`crate::accounts::quota::nodes::Node::changed`]；现算得出体的由 [`TapRx::changed`] 换上）；
-/// 落后丢了几件 ⇒ `Node::lagged`；通道没了 ⇒ `None`（调用方把它摘掉）；没订 ⇒ 永远不醒。
+/// 一阵轮换节点 ⇒ 它们该推的那几帧，去重（[`crate::accounts::rotation::nodes::Node::changed`]；现算得出体的由 [`TapRx::changed`] 换上）：
+/// 取到一件就把通道里此刻已到的几件一并取完，同一（主题 · key）只留头一帧；落后丢了几件 ⇒ 并进 `Node::lagged`；
+/// 通道没了 ⇒ `None`（调用方把它摘掉；这一阵已取到的先交）；没订 ⇒ 永远不醒。
 async fn node_moved(
-    r: &mut Option<tokio::sync::broadcast::Receiver<crate::accounts::quota::nodes::Node>>,
+    r: &mut Option<tokio::sync::broadcast::Receiver<crate::accounts::rotation::nodes::Node>>,
 ) -> Option<Vec<Changed>> {
-    use crate::accounts::quota::nodes::Node;
-    use tokio::sync::broadcast::error::RecvError;
+    use crate::accounts::rotation::nodes::Node;
+    use tokio::sync::broadcast::error::{RecvError, TryRecvError};
     let Some(r) = r else {
         return std::future::pending().await;
     };
-    match r.recv().await {
-        Ok(n) => Some(n.changed()),
-        Err(RecvError::Lagged(_)) => Some(Node::lagged()),
-        Err(RecvError::Closed) => None,
+    let mut out: Vec<Changed> = match r.recv().await {
+        Ok(n) => n.changed(),
+        Err(RecvError::Lagged(_)) => Node::lagged(),
+        Err(RecvError::Closed) => return None,
+    };
+    loop {
+        let more = match r.try_recv() {
+            Ok(n) => n.changed(),
+            Err(TryRecvError::Lagged(_)) => Node::lagged(),
+            Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+        };
+        for c in more {
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
     }
+    Some(out)
 }
 
 #[cfg(test)]

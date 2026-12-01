@@ -1,5 +1,5 @@
 //! 删 Codex 会话那一条命令怎么拼（注册表 `SessionDelete::Command` 那一格）。经删会话那道门真起一回（替身 `codex` 记下 argv）
-//! 要上层，挂在 `tests/backend/stream/inbound/files_session_face_tests.rs`。
+//! 要上层，挂在 `tests/backend/faces/files/files_session_face_tests.rs`。
 use super::*;
 
 const SID: &str = "0199aaaa-0000-7000-8000-0000000000e1";

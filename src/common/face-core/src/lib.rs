@@ -6,13 +6,17 @@
 //! - [`history_asks`]：历史那几行上按哪台换说法的两格（「打开目录」出不出 · 删除确认的正文）。
 //! - [`record`]：认不出那一条的句子（后端适配层认不出的那一行 · 手机核心解不开的那一条同一份）· 记录切成卡片的段。
 //! - [`groups`]：几台的组合成一份，连组头那几句（本机后端问完各台 · 手机核心逐台问完调同一份）。
+//! - [`bar`]：会话栏（两端照画的同一份：集合 · 顺序 · 组的位置 · 只画一处 · 机器标签）与拖动的落点算术（`groups::merge` 合完出栏）。
 //! - [`search`]：几台的全文搜索结果合成一份，连结果头那一句与头底下那几句（本机后端扇出完 · 手机核心逐台问完调同一份）。
 //! - [`book`]：一台的会话簿（会话帧折成整份 · 那台看不见时那一张脸；两端只调这一份折法）。
 //! - [`live`]：一台的活卡板（`live_card` 帧折成某会话某运行整份的卡；两端只调这一份折法）。
 //! - [`needs`]：几台的需手动合成一份 ＋ 总数（本机后端 `sessions-needs-merge` · 手机核心逐台问完调同一份）。
+//! - [`screens`]：远端屏那一跳没开成时往 stderr 写的那一行与读它的那一处（那台的 `--screen-attach` 写 · 本机后端与手机核心读同一份）。
 //! - [`column`]：最近优先那一个排法，几台各一列并成一列、分叉挂父（本机后端历史页 · 全文搜索合并 · 手机会话屏同一份）。
+//! - [`outbox`]：待发的状态机（投一句的结局 · 接上重交哪几句 · 撤问不问那台 · 那一行怎么画；两端同一份判法，不做 IO 不读钟）。
 
 pub mod attach;
+pub mod bar;
 pub mod book;
 pub mod column;
 pub mod front;
@@ -20,7 +24,9 @@ pub mod groups;
 pub mod history_asks;
 pub mod live;
 pub mod needs;
+pub mod outbox;
 pub mod record;
+pub mod screens;
 pub mod search;
 
 #[cfg(test)]

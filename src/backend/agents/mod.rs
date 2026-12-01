@@ -45,9 +45,9 @@ use backend_platform as platform;
 static TEST_HOME: fn() = test_home::linked;
 
 use crate::platform::fs::Ro;
-pub use cmd_wire::needs::AskKind;
+pub use cmd_wire::sessions::asks::needs::AskKind;
 // 通用记录里那几样的形状住 `cmd-wire`（手机按同一份解）；后端在它们上面写字的那几处是下面的 `*Ext`。
-pub use cmd_wire::record::{
+pub use cmd_wire::sessions::record::{
     Answer, ApiReason, AskOption, AskQuestion, ChildRunTag, LineDiff, LineDiffKind, LineDiffRow,
     PlanTitle, ResultKind, SaidPart, Speaker, StepAsk, StepBody, StepResult, TextFold, ToolCard,
     ToolStep, UserText,
@@ -119,7 +119,7 @@ pub struct Adapter {
     pub display_name: Option<&'static str>,
     /// **账号维度在这一家上的载体** —— 切账号靠改哪个环境变量。`None` = 这一家没有账号维度。
     ///
-    /// 加这一格的理由：终端 `ccm` 面（`control/ccm/`）要设 / 清 / 读它，
+    /// 加这一格的理由：终端 `ccm` 面（`control/sessions/launch/ccm/`）要设 / 清 / 读它，
     /// 而那个名字**是某一家的知识**。让通用层直接 `use agents::claudecode::paths::…`
     /// 会在 `agent_locality_guard` 的「④ 通用层直呼适配层」上凭空多出 5 处 ——
     /// 而那个数是 `G1` 成功标准②的头条数字、**只许降**。
@@ -155,15 +155,18 @@ pub struct Adapter {
     /// 这一家的**记录解释**：一行原文在渲染模型里是什么 · sid 怎么从文件名来 · 轮次边沿 · 漂移账。
     /// 收进注册表而不是让通用层直呼 `agents::<名>::` —— 理由同 [`Adapter::assets`]（判据④的读数只许降）。
     pub records: Option<RecordFace>,
-    /// tmux 前台命令（`#{pane_current_command}`）是这几个之一 ⇒ 那个 pane 跑的是这一家。
+    /// 这一家的进程名：tmux 前台命令（`#{pane_current_command}`），或窗格前台进程组里持着会话那个进程的 argv0，是这几个之一 ⇒ 那个 pane 跑的是这一家。
     /// `None` ＝ 今天没人考据过。收进注册表而不是让调用方直呼 `agents::<名>::` —— 理由同 [`Adapter::assets`]。
     pub processes: Option<&'static [&'static str]>,
     /// 这一家的**起会话事实**（默认启动器 · shell wrapper · resume 字面量 · 嵌套标记）；`None` ＝ 这一家不由我们起。
     pub launch: Option<LaunchFace>,
-    /// 请求压缩上下文用的那一句（送进会话所在的终端；读者 `faces/session_commands_face.rs`，会话命令表里「压缩上下文」那一项，手机［+］面板列它）；`None` ＝ 这一家不支持。
+    /// 请求压缩上下文用的那一句（送进会话所在的终端；读者 `faces/sessions/session_commands_face.rs`，会话命令表里「压缩上下文」那一项，手机［+］面板列它）；`None` ＝ 这一家不支持。
     pub compact_request: Option<&'static str>,
     /// 清空会话用的那一句（［+］面板「清空会话」经 `session-queue-put` 投进队）；`None` ＝ 这一家不支持。
     pub clear_request: Option<&'static str>,
+    /// agent 的输入框空着时，一句以这个前缀开头，这一家就把它当 shell 命令跑（读口 [`shell_prefix_of`] · [`shell_prefixes`]，
+    /// 读者 `faces/sessions/session_commands_face.rs` 写进会话命令表、`compose_hint_face.rs` 判输入框的 shell 模式）；`None` ＝ 这一家没有 shell 模式。
+    pub shell_prefix: Option<&'static str>,
     /// 这一家在本机的布局（家目录解析 · pidfile · 进程认法）；`None` ＝ 这一家今天不由后端盯着判活。
     pub local: Option<LocalFace>,
     /// 这一家的会话**怎么判活**（全仓只此一处声明）：流式 watcher 挑哪一路跟、冷读问「此刻谁持着它」、resume 前问「是不是已在别处跑着」都读它。

@@ -101,10 +101,16 @@ fn write_state(at: &Path, bytes: &[u8]) -> Result<()> {
     platform_core::atomic::write_atomic(at, &tmp, platform_core::atomic::create_new_private, |f| {
         f.write_all(bytes)
     })
-    .map_err(|fail| match fail.stage {
-        platform_core::atomic::Stage::Replace => at_path(at, &fail.err),
-        _ => at_path(&tmp, &fail.err),
-    })
+    .map_err(|fail| fail_at(at, &tmp, fail))
+}
+
+/// 原子写没成那一句带哪条路径：换上去 · 落盘那两步报目标（落盘那一步正文已在目标上），建 · 写旁名报旁名。
+fn fail_at(at: &Path, tmp: &Path, fail: platform_core::atomic::AtomicFail) -> Error {
+    use platform_core::atomic::Stage;
+    match fail.stage {
+        Stage::Replace | Stage::Settle => at_path(at, &fail.err),
+        Stage::CreateTmp | Stage::WriteTmp => at_path(tmp, &fail.err),
+    }
 }
 
 /// 删一份；本来就不在算删成了。

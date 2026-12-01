@@ -1,9 +1,11 @@
 /**
- * e2e 脚本按文案键取那一句（与界面同一个取文口 `copyText`），脚本里不钉原文：改表值不撞，改键 / 删键撞。
+ * e2e 脚本按文案键取那一句（与界面同一套插值 `copy-fill.ts::fillCopy`），脚本里不钉原文：改表值不撞，改键 / 删键撞。
+ * 这里不经 Vite 跑（`tsx`），拼表那一步走测试那一侧读目录的口，不走界面的 `copy-table.ts`。
  *
  * 用法：`tsx tests/e2e/copy-text.mts <键> [名=值 …]` ⇒ stdout 是插好值的那一句（不带换行）。
  */
-import { copyText, type CopyKey } from "../../src/frontend/ui/copy-table.ts";
+import { fillCopy, type CopyEntry } from "../../src/frontend/ui/copy-fill.ts";
+import { copyTableEntries } from "../test-support/copy-table-files.ts";
 
 const [key, ...pairs] = process.argv.slice(2);
 if (!key) {
@@ -19,4 +21,4 @@ for (const p of pairs) {
   }
   args[p.slice(0, i)] = p.slice(i + 1);
 }
-process.stdout.write(copyText(key as CopyKey, args));
+process.stdout.write(fillCopy(copyTableEntries<CopyEntry>(), key, args));

@@ -1,5 +1,4 @@
-use std::fs;
-use std::path::PathBuf;
+use super::super::{equal, rule, File, Repo};
 
 /// `(相对仓根的路径, 类别, 说明 + 谁退役它)`，按文件两向相等（产名的本体只许一个文件，由下面那条钉）。
 ///
@@ -11,7 +10,7 @@ const REGISTERED: &[(&str, &str, &str)] = &[
     //   ⇒ 前端零产名点（起会话时那台自己铸）；后端那一份从「副本」翻成**唯一本体**。
     (
         // 产名的唯一本体在后端（`derive_tmux_name`）。
-        "src/backend/control/ccm/plan.rs",
+        "src/backend/control/sessions/launch/ccm/plan.rs",
         "producer-target",
         "本体：`derive_tmux_name`（cwd 派生 `<项目名>-cc`，空 ⇒ `session-cc`）＋ `fork_tmux_base`（分叉 `<源名>-fork-cc`）。\
 全仓唯一一份：`ccm` 起会话与 `session-open` 铸名都走它，\
@@ -20,39 +19,23 @@ const REGISTERED: &[(&str, &str, &str)] = &[
              sid 骑在 `@ccm_sid` 上。",
     ),
     (
-        "src/backend/control/gate_rules.rs",
+        "src/backend/control/sessions/terminals/gate_rules.rs",
         "consumer",
         "`is_ccm_tmux_name` —— 只**判**名字形状（§34 Gate 2 的本地那半），**不产名**。\
              登记它是为了让上面那条「多一处就红」不会被消费点噪音淹掉。\
              ⚠ **F03 从 `src/frontend/shell/src/tmux.rs` 搬到这里**：判定收进共享 crate，\
              monitor 与后端共用同一份（定框 C1）。本条棘轮当场红了 —— \
              **它就该红**：被测对象搬家，判据要跟着走，而不是让它悄悄少扫一处。\
-共享 crate 收回后端模块（monitor 那一侧的门删了）⇒ 住址跟着换、扫描面按 extra 点名它。",
+共享 crate 收回后端模块（monitor 那一侧的门删了）⇒ 住址跟着换。",
     ),
 ];
 
-fn repo_root() -> PathBuf {
-    // 住址唯一源：`guard_core::addr`。
-    guard_core::addr::repo_root()
-}
-
-/// 生产段：`.rs` 用 `guard_core`（连测试段一起剥）；`.ts` / shell 只剥整行注释。
-fn production(path: &str, raw: &str) -> String {
-    if path.ends_with(".rs") {
-        return guard_core::production_code(raw);
+/// 一份文件里找那一形的文本：`.rs` 取 [`File::prod`]（连测试段一起剥）；`.ts` 照 TS 词法只抹注释、串留着（找的那一形以收尾引号结尾）。
+fn production(f: &File) -> String {
+    if f.rel.ends_with(".rs") {
+        return f.prod().to_string();
     }
-    let shell = !path.ends_with(".ts");
-    raw.lines()
-        .filter(|l| {
-            let t = l.trim_start();
-            if shell {
-                !t.starts_with('#')
-            } else {
-                !(t.starts_with("//") || t.starts_with('*') || t.starts_with("/*"))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    guard_core::code_and_strings(f.text(), guard_core::Lang::Ts)
 }
 
 /// 「`-cc` / `_cc` 紧跟收尾引号」—— 见模块头注：裸查 `-cc` 会撞 CSS 类名。
@@ -66,113 +49,92 @@ fn hits(src: &str) -> usize {
         .count()
 }
 
-/// 扫描面：`src/**/*.ts`（排除测试）+ monitor 与 `src/common` 的 `.rs` + 后端两份（`ccm/plan.rs` · `control/gate_rules.rs`）。
-/// 扫描面本体 —— **单独抽出来，好让自检量的是「真正被扫的那一份」**。
-///
-/// 这一步不是重构洁癖：上一版自检自己又走了一遍遍历器，
-/// 于是把 `scan()` 里的根路径改坏之后**自检照样绿**（实测 4 passed），
-/// 而「未扫文件里的产名点」那个洞当场重新打开。
-/// ⇒ **自检必须量被测者实际用的那个对象**，不能量一个「同样构造」的副本。
-fn scan_files() -> Vec<PathBuf> {
-    let root = repo_root();
-    let mut files = frontend_ts();
-    // 壳那棵连它的全部人群（壳 `src/` ＋ manifest 明写的兄弟包，窗口包也在内，`scan_tree!` 自己收）；
-    //   兄弟包有几个住 `src/common/`，去重。
-    let rs = guard_core::scan_tree!(&guard_core::addr::shell_src_root(), &["rs"])
+/// 扫描面：`src/**/*.ts`（排除测试与声明文件）＋ 壳那棵的全部人群 ＋ `src/common` ＋ **整棵 `src/backend`** 的 `.rs`。
+/// 产名的本体与判名的那一份都住后端：后端只扫那两份就是拿登记表当人群（找到的恒等于登记的）。
+/// 人群为空当场红由 [`Repo::under`] / [`Repo::crate_tree`] 判。
+fn scan_files(repo: &Repo) -> Vec<&File> {
+    let mut files: Vec<&File> = repo
+        .under(&["src"], &["ts"])
         .into_iter()
-        .chain(guard_core::scan_tree!(&root.join("src/common"), &["rs"]))
-        .map(|(p, _)| guard_core::lexically_normalized(&p));
-    files.extend(rs);
-    files.sort();
-    files.dedup();
-    // 产名的本体在后端。
-    //    上面的 Rust 人群只到壳与 `src/common/`，够不着 `src/backend/` ⇒ 仍按 extra 点名。
-    for extra in [
-        "src/backend/control/ccm/plan.rs",
-        // 原 `src/common/gate-core`（上面扫得到那一棵）收成后端模块 ⇒ 按 extra 点名。
-        "src/backend/control/gate_rules.rs",
-    ] {
-        files.push(root.join(extra));
-    }
+        .filter(|f| {
+            let name = f.rel.rsplit('/').next().unwrap_or(&f.rel);
+            !name.contains(".vitest.") && !name.contains(".test.") && !name.ends_with(".d.ts")
+        })
+        .collect();
+    files.extend(repo.crate_tree("src/frontend/shell", &["rs"]));
+    files.extend(repo.under(&["src/common", "src/backend"], &["rs"]));
+    files.sort_by(|a, b| a.rel.cmp(&b.rel));
+    files.dedup_by(|a, b| a.rel == b.rel);
     files
 }
 
-fn scan() -> Vec<String> {
-    let root = repo_root();
-    let mut out = Vec::new();
-    for f in scan_files() {
-        let rel = f
-            .strip_prefix(&root)
-            .unwrap_or(&f)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let n = hits(&production(
-            &rel,
-            &fs::read_to_string(&f).unwrap_or_default(),
-        ));
-        if n > 0 {
-            out.push(rel);
-        }
-    }
-    out
-}
-
-/// `src/**/*.ts`，测试与声明文件除外（已排序）。
-fn frontend_ts() -> Vec<PathBuf> {
-    guard_core::scan_tree!(&repo_root().join("src"), &["ts"])
+/// 产名的文件（仓根相对）。
+fn scan(repo: &Repo) -> Vec<String> {
+    scan_files(repo)
         .into_iter()
-        .map(|(p, _)| p)
-        .filter(|p| {
-            let name = p.file_name().unwrap_or_default().to_string_lossy();
-            !name.contains(".vitest.") && !name.contains(".test.") && !name.ends_with(".d.ts")
-        })
+        .filter(|f| hits(&production(f)) > 0)
+        .map(|f| f.rel.clone())
         .collect()
 }
 
-/// ★ 抽取器自检。
+/// ★ 抽取器自检：量的是 `scan_files()` 本身（不是同样构造的副本）——前端入口、壳入口、后端里不在登记表上的两份都在人群里。
 #[test]
 fn the_scan_actually_reads_all_four_surfaces() {
-    let root = repo_root();
-    // 两侧的正控都量 `scan_files()` 本身：前端入口 `main.ts` 与 Rust 那半的入口 `lib.rs` 必在人群里。
-    let files = scan_files();
-    assert!(
-        files
-            .iter()
-            .any(|p| *p == root.join("src/frontend/ui/main.ts")),
-        "前端 .ts 那半没走到 `main.ts`（人群 {} 份）—— 遍历器坏了",
-        files.len()
-    );
-    assert!(
-        files
-            .iter()
-            .any(|p| *p == root.join("src/frontend/shell/src/lib.rs")),
-        "Rust 那半的遍历器没走到 `src/frontend/shell/src/lib.rs` —— 产名点会重新变成「只看两个文件」"
-    );
-    for f in [
-        "src/backend/control/gate_rules.rs",
-        "src/backend/control/ccm/plan.rs",
-    ] {
-        assert!(
-            fs::read_to_string(root.join(f)).is_ok_and(|s| !s.trim().is_empty()),
-            "{f} 读不到或是空的 —— 路径变了？"
-        );
-    }
+    rule(|repo| {
+        let files: Vec<&str> = scan_files(repo).iter().map(|f| f.rel.as_str()).collect();
+        for want in [
+            "src/frontend/ui/main.ts",
+            "src/frontend/shell/src/lib.rs",
+            "src/backend/lib.rs",
+            "src/backend/control/sessions/launch/ccm/mod.rs",
+        ] {
+            assert!(
+                files.contains(&want),
+                "扫描面里没有 `{want}`（人群 {} 份）—— 遍历缩水，产名点会从缝里漏过去",
+                files.len()
+            );
+        }
+    });
+}
+
+/// 正控：认法认得出 `.rs` 与 `.ts` 里的那一形，认不出注释里的。
+#[test]
+fn the_needle_sees_a_minted_name() {
+    let repo = Repo::synthetic(&[
+        (
+            "src/backend/x.rs",
+            "fn n(s: &str) -> String {\n    format!(\"{s}-cc\")\n}\n",
+        ),
+        (
+            "src/frontend/ui/y.ts",
+            "/**\n * 名字 `a-cc`\n */\nconst n = `${p}-cc`;\n",
+        ),
+        (
+            "src/frontend/ui/z.ts",
+            "// const n = 'x-cc';\nconst m = 1;\n",
+        ),
+    ]);
+    let got: Vec<usize> = [
+        "src/backend/x.rs",
+        "src/frontend/ui/y.ts",
+        "src/frontend/ui/z.ts",
+    ]
+    .iter()
+    .map(|r| hits(&production(repo.file(r))))
+    .collect();
+    assert_eq!(got, vec![1, 1, 0], "认法坏了");
 }
 
 /// ★ 目录内容 == 登记表（按文件两向）：多一处产名的文件 ⇒ 红；退役了 ⇒ 也红。
 #[test]
 fn the_session_name_producers_match_the_registry_count_for_count() {
-    let found = scan();
-    let mut want: Vec<String> = REGISTERED.iter().map(|(f, ..)| f.to_string()).collect();
-    want.sort();
-    let mut got = found.clone();
-    got.sort();
-    assert_eq!(
-        got, want,
-        "\n会话名产出点与登记表对不上。\n\
-             **多一处** = 又开了一个产出点（S12 要收敛到 2 个，别往回走）；\n\
-             **少一处** = 退役了一份 —— 把登记表那条删掉。"
-    );
+    rule(|repo| {
+        equal(
+            "会话名产出点与登记表（多一处 = 又开了一个产出点，S12 要收敛到 2 个，别往回走；少一处 = 退役了一份，把登记表那条删掉）",
+            scan(repo),
+            REGISTERED.iter().map(|(f, ..)| f.to_string()),
+        );
+    });
 }
 
 /// ★ 每个 `producer-duplicate` 都必须写明**谁退役它** —— 那是它与 `producer-target` 的分界。
@@ -194,7 +156,7 @@ fn every_duplicate_producer_names_its_retirement_owner() {
     }
     assert_eq!(
         targets, 1,
-        "产名的本体只许一个文件 —— 今天是后端 `control/ccm/plan.rs`（前端那份 `remote-launch.ts` 删了）；\
+        "产名的本体只许一个文件 —— 今天是后端 `control/sessions/launch/ccm/plan.rs`（前端那份 `remote-launch.ts` 删了）；\
 sid 派生那一族随 `R55`「要是可读的名字 / 不要id」整条退役了。"
     );
 }

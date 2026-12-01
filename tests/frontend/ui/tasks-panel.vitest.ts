@@ -1,9 +1,9 @@
 // 任务面板只摆后端写好的句子：每一行的状态字照抄 `statusText`、状态栏那一枚照抄整份的 `chip`，界面不从 `status` 原值自己映、不自己数。
 // 夹具故意让句子与原值对不上（completed 配一个不在表里的字 · chip 写一句跟条数无关的）：界面若还在自己映 / 自己数，这几条就红。夹具只造结构。
 import { describe, it, expect } from "vitest";
-import { TasksPanel, type TaskEntry } from "../../../src/frontend/ui/tasks-panel";
-import type { TasksList } from "../../../src/frontend/ui/generated/TasksList";
-import type { TaskStatus } from "../../../src/frontend/ui/generated/TaskStatus";
+import { TasksPanel, type TaskEntry } from "../../../src/frontend/ui/features/sessions/record/tasks-panel";
+import type { TasksList } from "../../../src/frontend/ui/generated/sessions/TasksList";
+import type { TaskStatus } from "../../../src/frontend/ui/generated/sessions/TaskStatus";
 
 const task = (id: string, status: TaskStatus, statusText: string, activeForm?: string): TaskEntry => ({ id, subject: `任务 ${id}`, status, statusText, blocks: [], ...(activeForm ? { activeForm } : {}) });
 const list = (tasks: TaskEntry[], chip = "", hint = ""): TasksList => ({ tasks, chip, hint });

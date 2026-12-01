@@ -32,7 +32,7 @@ const FOLD_PAGE: &[&str] = &[
 
 /// 「折起那一行」那份声明（出口交的 `omit`）：正文住的那几格。
 fn folded_view() -> crate::faces::project::View {
-    crate::faces::project::parse_view(&serde_json::json!({"omit": {"record": [
+    crate::stream::inbound::views::parse_view(&serde_json::json!({"omit": {"record": [
         "blocks", "results.*.patch",
     ]}}))
     .unwrap()
@@ -165,7 +165,7 @@ fn the_desktop_folded_view_in_shared_parses_and_drops_only_the_tool_bodies() {
         "../../../../src/shared/views/folded-record.json"
     ))
     .expect("那份声明是 JSON");
-    let view = crate::faces::project::parse_view(&decl)
+    let view = crate::stream::inbound::views::parse_view(&decl)
         .unwrap_or_else(|e| panic!("核心不认那份声明：{e}"))
         .expect("声明不是空的");
     // 再加一步改文件：改前改后进了 `steps[id].body`，那一格也是正文。

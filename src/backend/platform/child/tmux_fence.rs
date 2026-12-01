@@ -6,4 +6,10 @@
 use std::ffi::{OsStr, OsString};
 use std::process::Command;
 
-pub(super) fn apply(_program: &OsStr, _envs: &[(OsString, Option<OsString>)], _c: &mut Command) {}
+pub(super) fn apply(
+    _program: &OsStr,
+    _args: &[OsString],
+    _envs: &[(OsString, Option<OsString>)],
+    _c: &mut Command,
+) {
+}

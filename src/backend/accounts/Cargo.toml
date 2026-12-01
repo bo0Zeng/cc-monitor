@@ -52,7 +52,7 @@ tracing.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
-# 中转钥匙的 HMAC 夹具（`upstream_select/endpoint_tests`）：生产代码不用。
+# 中转钥匙的 HMAC 夹具（`relay/endpoint_tests`）：生产代码不用。
 ring.workspace = true
 # 测试档的家一开始就是沙箱（判据碰不到这台用户的真家）。
 test-home = { path = "../../common/test-home" }
@@ -74,3 +74,5 @@ backend-agents = { path = "../agents", features = ["test-support"] }
 # 中转宿主那一侧够到的内部件（账号域那一侧的中转判据）。
 backend-relay = { path = "../relay", features = ["test-support"] }
 backend-wire = { path = "../wire", features = ["test-support"] }
+# 上游描述的判据数血缘读盘次数（`lineage::disk_loads`，只在记录那一层的 `test-support` 里）。
+backend-history = { path = "../history", features = ["test-support"] }

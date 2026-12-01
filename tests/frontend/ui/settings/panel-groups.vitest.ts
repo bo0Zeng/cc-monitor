@@ -27,7 +27,7 @@ const { remoteRefresh, dataRefresh, dataLoadNow } = vi.hoisted(() => ({
 
 // —— 重子分区 stub 成 { element }，聚焦分组结构本身 —— //
 // 注：vi.mock 工厂被提升到文件顶部、不能引用顶层变量，故每个工厂内联一个占位类。
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   // S4b-2：stub 必须**履行它替身的那份契约** —— 真 RemoteSection 在 refresh 时会调
   // `pages.addMachinePage` 注册本机页，panel 靠那一刻把 per-machine 分节安顿下来。
   // stub 不调的话，那几块就永远游离在文档之外，测试会以为它们「消失了」。
@@ -78,7 +78,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
     }
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/data-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/footprint/settings/data-section", () => ({
   DataSection: class {
     element = Object.assign(document.createElement("div"), { id: "stub-data-section" });
     refresh = dataRefresh;
@@ -95,14 +95,14 @@ vi.mock("../../../../src/frontend/ui/settings/diagnostics-section", () => ({
     headButton = () => document.createElement("button");
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/ext-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/assets/settings/ext-section", () => ({
   ExtSection: class {
     element = Object.assign(document.createElement("div"), { id: "stub-ext-section" });
     loadNow = vi.fn();
   },
 }));
 // A3：账号组子分区 stub，给个可识别的 class 供断言（原「远端」空占位已被本组取代）。
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class {
     element = (() => {
       const d = document.createElement("div");
@@ -149,7 +149,7 @@ vi.mock("../../../../src/frontend/ui/behavior", () => ({
   setBehavior: vi.fn().mockResolvedValue(undefined),
 }));
 // 「终端」那一行（判定在壳的平台层）：这里只看它挂在通用页哪一组。
-vi.mock("../../../../src/frontend/ui/settings/terminal-row", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/terminals/settings/terminal-row", () => ({
   buildTerminalRow: async () => {
     const row = document.createElement("div");
     row.dataset.anchor = "terminal";
@@ -161,7 +161,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.fn() }) }));
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { SETTINGS_GO_EVENT } from "../../../../src/frontend/ui/settings/events";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { beforeEach, afterEach } from "vitest";
@@ -194,7 +194,7 @@ function navTitles(): string[] {
 }
 
 describe("S2 设置面板分页结构", () => {
-  it("导航 = 机器 / 文件与数据 / 扩展 / 外观 / 通用 ＞ 日志（按序）", () => {
+  it("导航 = 机器 / 文件与数据 / 扩展 / 插件 / 外观 / 通用 ＞ 日志（按序）", () => {
     document.body.replaceChildren();
     new SettingsPanel({ windowMode: true });
     // S6 已把 cc-bus 驾驶舱移出设置（它是运营视图不是设置，§1-1）。
@@ -202,7 +202,7 @@ describe("S2 设置面板分页结构", () => {
     // 🔴 「改动足迹」顶层页没了 ⇒ 顶层只剩两个。
     // 「应用」下挂三个子页（替掉原来的两个折叠组）。
     // 跨机器的 skill / MCP 是一类被设置的对象 ⇒ 顶层「扩展」页，不挂在某台机器下面。
-    expect(navTitles()).toEqual([copyText("detail.label.machine"), copyText("settingsPanel.nav.data"), copyText("settingsPanel.nav.ext"), copyText("settingsPanel.nav.appearance"), copyText("settingsPanel.nav.general"), copyText("settingsPanel.nav.logs")]);
+    expect(navTitles()).toEqual([copyText("detail.label.machine"), copyText("settingsPanel.nav.data"), copyText("settingsPanel.nav.ext"), copyText("featuresPage.nav.title"), copyText("settingsPanel.nav.appearance"), copyText("settingsPanel.nav.general"), copyText("settingsPanel.nav.logs")]);
   });
 
   /** 等 RemoteSection 那边异步注册完本机页（真实实现是在 `refresh()` 里注册的）。 */

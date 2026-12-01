@@ -15,11 +15,16 @@ import { stripComments } from "../test-support/strip-comments.ts";
 export function isRawValue(v: string): boolean {
   const t = v.trim();
   return (
-    /^&\s*(?:e|err|error)\.to_string\(\)$/.test(t) ||
-    /^&\s*format!\(\s*"\{(?:e|err|error)(?::\?)?\}"\s*\)$/.test(t) ||
+    new RegExp(`^&\\s*${RAW_VAR}\\.to_string\\(\\)$`).test(t) ||
+    new RegExp(`^&\\s*format!\\(\\s*"\\{${RAW_VAR}(?::\\?)?\\}"\\s*\\)$`).test(t) ||
     /\b(?:stderr|stdout)(?:_\w+)?\b/.test(t)
   );
 }
+
+/** 原话认法里「错误值」那几个变量名（两侧共用：TS 那一侧的 `ts-refs.ts::isRawValueTs` 也取这一组）。 */
+export const RAW_VARS = ["e", "err", "error"] as const;
+/** `RAW_VARS` 拼成的正则片段（不带边界）。 */
+export const RAW_VAR = `(?:${RAW_VARS.join("|")})`;
 
 /** Rust 取文口自己住的文件：它里头的 `copy_text` 是定义，不是引用。 */
 export const RS_HOME = "src/common/copy-core/src/lib.rs";
@@ -54,8 +59,13 @@ export function rustRefsIn(file: string, text: string): { refs: Ref[]; problems:
     if (before.endsWith(".")) continue;
     // `\buse`：原先裸 `use\s` 把「OursFault::Misuse => copy_text(…)」这一行当成了 `use` 导入 ⇒ 那个调用点
     //   从「引用」一侧漏掉、表里那条被报成死文案（现打逮到：filewin/source.rs 的 said.internal）。
-    if (/^\s*[;,}]/.test(after) || /^::/.test(after) || /\buse\s[^;]*$/.test(code.slice(code.lastIndexOf("\n", at) + 1, at))) {
-      if (/\buse\s[^;]*$/.test(code.slice(code.lastIndexOf("\n", at) + 1, at))) continue;
+    const inUse = /\buse\s[^;]*$/.test(code.slice(code.lastIndexOf("\n", at) + 1, at));
+    if (/^\s*[;,}]/.test(after) || /^::/.test(after) || inUse) {
+      // 导入照放；改名导入（`use copy_core::copy_text as say;`）之后的 `say("…")` 本判据看不见 ⇒ 报出来（同 TS · Kotlin）。
+      if (inUse) {
+        if (/^\s+as\b/.test(after)) problems.push(`${file}:${lineOf(at)}：${name} 被改名导入 —— 改了名的调用本判据看不见`);
+        continue;
+      }
       problems.push(`${file}:${lineOf(at)}：${name} 被当值用了（不是直接调用）`);
       continue;
     }

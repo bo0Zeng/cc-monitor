@@ -20,6 +20,10 @@ struct Door {
     gate: Option<Arc<tokio::sync::Notify>>,
     /// exec / shell 怎么答。
     answer: Answer,
+    /// 这条连接往客户端那头写的字节全吞掉（[`Throat`] 看它；[`Answer::StallsWindow`] 收到 stdin 起置真）。
+    mute: Arc<std::sync::atomic::AtomicBool>,
+    /// 这条连接上已收下的 stdin 字节（[`Answer::StallsWindow`] 数到 [`STALL_WINDOW`] 就断）。
+    fed: usize,
 }
 
 /// [`Door`] 怎么答 exec / shell。
@@ -35,9 +39,70 @@ enum Answer {
     Killed,
     /// 答应、出字节，EOF ＋ Close，退出码与信号都不送。
     Bare,
+    /// 答应、stderr 先写 [`PICTURE_STDERR`]、stdout 出 `RFB 003.008\n`，之后回显收到的字节（画面那一形：`--screen-attach`）。
+    Picture,
     /// 答应、出字节，不送退出码、不 Close，整条连接直接断掉（那一跳中途断了的那一形）。
     Drops,
+    /// 收下 exec、不答复，整条连接直接断掉（请求到了那台、答应之前链路断了）。
+    Unanswered,
+    /// 答应 exec，紧接着整条连接断掉；窗口给得大（[`BIG_WINDOW`]），stdin 那一大份只读进一截（读了一半 stdin 就断）。
+    TakesHalfStdin,
+    /// 答应 exec；窗口只给 [`STALL_WINDOW`]，收到 stdin 起不再往回写一个字节（放窗口那一句也不送），
+    /// 收满那一窗（客户端此刻必定在等放窗口）就整条连接断掉。
+    StallsWindow,
 }
+
+/// [`Answer::StallsWindow`] 那台给的通道窗口：两个满包。russh 服务端剩不到一半才放窗口 ⇒ 头一包不触发，之后的都被吞掉。
+const STALL_WINDOW: u32 = 64 * 1024;
+
+/// 服务端那条 TCP 的外壳：`mute` 置真之后往客户端写的字节一律吞掉（假装写出去了），读照常。
+struct Throat {
+    tcp: tokio::net::TcpStream,
+    mute: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl tokio::io::AsyncRead for Throat {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.tcp).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for Throat {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        if self.mute.load(std::sync::atomic::Ordering::SeqCst) {
+            return std::task::Poll::Ready(Ok(buf.len()));
+        }
+        std::pin::Pin::new(&mut self.tcp).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.tcp).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.tcp).poll_shutdown(cx)
+    }
+}
+
+/// [`Answer::TakesHalfStdin`] 那台给的通道窗口：比 [`HALF_STDIN`] 大，客户端不必等窗口、一路往下写，写进已断的连接那一下当场出错。
+const BIG_WINDOW: u32 = 64 * 1024 * 1024;
+
+/// [`Answer::TakesHalfStdin`] 那一判交的 stdin：一份分几百个包才写得完，连接断时必定还没写完。
+const HALF_STDIN: usize = 16 * 1024 * 1024;
 
 impl Door {
     fn note(&self, s: String) {
@@ -141,6 +206,15 @@ impl russh::server::Handler for Door {
         data: &[u8],
         session: &mut russh::server::Session,
     ) -> Result<(), Self::Error> {
+        if self.answer == Answer::StallsWindow {
+            self.mute.store(true, std::sync::atomic::Ordering::SeqCst);
+            self.fed += data.len();
+            if self.fed >= STALL_WINDOW as usize {
+                self.note("stalled".to_string());
+                return Err(russh::Error::Disconnect);
+            }
+            return Ok(());
+        }
         // shell 那几条回显（像一个 PTY 那样）；别的（隧道）不碰。
         if self
             .shells
@@ -162,6 +236,24 @@ impl russh::server::Handler for Door {
         self.note(format!("exec {}", String::from_utf8_lossy(data)));
         match self.answer {
             Answer::No => return session.channel_failure(channel),
+            Answer::Unanswered => {
+                return session.disconnect(russh::Disconnect::ByApplication, "", "")
+            }
+            Answer::TakesHalfStdin => {
+                session.channel_success(channel)?;
+                return session.disconnect(russh::Disconnect::ByApplication, "", "");
+            }
+            Answer::StallsWindow => return session.channel_success(channel),
+            Answer::Picture => {
+                session.channel_success(channel)?;
+                session.extended_data(channel, 1, picture_stderr())?;
+                session.data(channel, b"RFB 003.008\n".to_vec())?;
+                self.shells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(channel);
+                return Ok(());
+            }
             Answer::TalksFirst => {
                 session.data(channel, b"ran\n".to_vec())?;
                 session.channel_success(channel)?;
@@ -308,14 +400,26 @@ async fn door_full(
         shells: Arc::default(),
         gate,
         answer,
+        mute: Arc::default(),
+        fed: 0,
     };
+    // 缺 ⇒ 按口派生一把 ed25519，且这台算记过（库里预先写它那一行：判的不是首见的那几条照常连得上）；
+    // 判据自己给的 ⇒ 库里不写，记不记、记哪把由判据定（首见 · 钥匙变了那几条）。
     let keys = host_keys.unwrap_or_else(|| {
-        vec![russh::keys::PrivateKey::from(
+        let k = russh::keys::PrivateKey::from(
             russh::keys::ssh_key::private::Ed25519Keypair::from_seed(&[port as u8; 32]),
-        )]
+        );
+        seed(port, &key_line(&k));
+        vec![k]
     });
+    let window_size = match answer {
+        Answer::TakesHalfStdin => BIG_WINDOW,
+        Answer::StallsWindow => STALL_WINDOW,
+        _ => russh::server::Config::default().window_size,
+    };
     let cfg = Arc::new(russh::server::Config {
         keys,
+        window_size,
         auth_rejection_time: std::time::Duration::ZERO,
         auth_rejection_time_initial: Some(std::time::Duration::ZERO),
         ..Default::default()
@@ -325,8 +429,13 @@ async fn door_full(
     tokio::spawn(async move {
         while let Ok((tcp, _)) = listener.accept().await {
             let cfg = Arc::clone(&cfg);
-            let h = handler.clone();
+            let mut h = handler.clone();
+            h.mute = Arc::default();
             h.note("accept".to_string());
+            let tcp = Throat {
+                tcp,
+                mute: Arc::clone(&h.mute),
+            };
             let seen = Arc::clone(&seen);
             tokio::spawn(async move {
                 if let Ok(running) = russh::server::run_stream(cfg, tcp, h).await {
@@ -601,7 +710,7 @@ fn a_der_ecdsa_signature_becomes_two_mpints() {
 }
 
 /// ★ 多跳：本机 → 甲 → 乙 → 目标，每一台都是一台真服务端（各自的密码）；逐台经上一台的 direct-tcpip 开到下一台，
-/// 三台各自鉴权过了，各记进库一行（首见）。
+/// 三台各自鉴权过了（三台都记过：库里各一行，过了也不重记）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_jumps_reach_the_target_through_each_other() {
     let (p_outer, log_outer) = door(Some("a"), None).await;
@@ -644,7 +753,7 @@ async fn two_jumps_reach_the_target_through_each_other() {
     );
     assert!(log_target.lock().unwrap().iter().any(|l| l == "exec uname"));
     for p in [p_outer, p_inner, p_target] {
-        assert_eq!(remembered(p).len(), 1, "{p} 那一台没记进库：{ack}");
+        assert_eq!(remembered(p).len(), 1, "{p} 那一台库里不是恰好一行：{ack}");
     }
 }
 
@@ -820,6 +929,73 @@ async fn a_capture_records_how_its_channel_ended() {
     }
 }
 
+/// ★ 「发出去没有」（`DialFail.maybe_sent`）：exec 请求到了那台、没等到答复链路就断 · 答应之后 stdin 读了一半就断 ⇒ 为真（那台可能已在跑，
+/// 不许当「没发出」）；那台明说拒（CHANNEL_FAILURE）⇒ 为假。三台都确实收到了 exec（记账为证）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failure_after_the_exec_went_out_says_it_may_have_run() {
+    register("maybe-sent-pw", TestCred::Password("p".into()));
+    for (answer, stdin, want, said) in [
+        (Answer::Unanswered, None, true, "beUses.exec.failed"),
+        (
+            Answer::TakesHalfStdin,
+            Some("x".repeat(HALF_STDIN)),
+            true,
+            "beUses.exec.stdinLost",
+        ),
+        (Answer::No, None, false, "beUses.session.denied"),
+    ] {
+        let (port, log, _) = door_full(Some("p"), None, None, None, answer).await;
+        let req = request(serde_json::json!({
+            "host": "127.0.0.1", "port": port, "user": "u", "key_path": "maybe-sent-pw",
+            "use": "capture", "command": "ccm",
+            "capture": {"max_bytes": 1024, "stdin": stdin}
+        }));
+        let got = tokio::time::timeout(guard_core::wall::CEILING, crate::uses::capture(&req))
+            .await
+            .expect("该当场交回，不干等");
+        let Err(f) = got else {
+            panic!("链路断了 / 被拒却收全了");
+        };
+        assert!(
+            log.lock().unwrap().iter().any(|l| l == "exec ccm"),
+            "那台该收到了 exec：{:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(f.said, copy_core::copy_text(said, &[]), "断在哪一步：{f:?}");
+        assert_eq!(f.maybe_sent, want, "{}：{f:?}", f.said);
+    }
+}
+
+/// ★ 往 stdin 写到窗口用尽、正等那台放窗口时链路断了（那台吃一截就不再放窗口、随后断链）：写那一下认出连接没了、当场交回
+/// `stdinLost` ＋ `maybe_sent` 为真，不一直等。期限是兜底的那个数（回环上该是毫秒级）：到点没回就是在干等。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_lost_while_waiting_for_window_ends_the_write() {
+    register("stall-window-pw", TestCred::Password("p".into()));
+    let (port, log, _) = door_full(Some("p"), None, None, None, Answer::StallsWindow).await;
+    let req = request(serde_json::json!({
+        "host": "127.0.0.1", "port": port, "user": "u", "key_path": "stall-window-pw",
+        "use": "capture", "command": "ccm",
+        "capture": {"max_bytes": 1024, "stdin": "x".repeat(HALF_STDIN)}
+    }));
+    let got = tokio::time::timeout(guard_core::wall::CEILING, crate::uses::capture(&req))
+        .await
+        .expect("等放窗口时链路断了，写那一下该当场交回，不干等");
+    let Err(f) = got else {
+        panic!("链路断了却收全了");
+    };
+    assert!(
+        log.lock().unwrap().iter().any(|l| l == "stalled"),
+        "那台该收满一窗、不放窗口再断：{:?}",
+        log.lock().unwrap()
+    );
+    assert_eq!(
+        f.said,
+        copy_core::copy_text("beUses.exec.stdinLost", &[]),
+        "{f:?}"
+    );
+    assert!(f.maybe_sent, "写过一截 stdin，那台可能已在跑：{f:?}");
+}
+
 /// 写的规矩只认宿主装的那一种（[`crate::sftp::WriteRules`]）：没装 ⇒ 一个字节都不许写（缺省宁可写不成）。
 #[test]
 fn the_bare_host_writes_nothing_remote() {
@@ -983,7 +1159,8 @@ async fn an_unstored_key_type_or_another_key_is_refused() {
     assert_eq!(ack["ok"], true, "{ack}");
 }
 
-/// 库里只剩一行旧的待核指纹注释（`#cc-monitor-pending-fingerprint`）、对不上这把：不认它，这台照首见办 —— 过、记下整把。
+/// 库里只剩一行旧的待核指纹注释（`#cc-monitor-pending-fingerprint`）、对不上这把：不认它，这台照首见办 ——
+/// 没人确认 ⇒ 拒（首见）；人确认了这一把 ⇒ 过、记下整把。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_leftover_pending_fingerprint_line_is_only_a_comment() {
     let host = ed25519_key(21);
@@ -992,12 +1169,99 @@ async fn a_leftover_pending_fingerprint_line_is_only_a_comment() {
     seed_library(&format!(
         "#cc-monitor-pending-fingerprint {names} SHA256:not-this-one"
     ));
-    let ack = dial_with_known(port).await;
+    let (ack, why) = refused_with_known(port).await;
+    assert_eq!(why, Some(cmd_wire::machine::Why::HostKeyUnknown), "{ack}");
+    register("known-pw", TestCred::Password("k".into()));
+    let req = request(serde_json::json!({
+        "host": "127.0.0.1", "port": port, "user": "u", "key_path": "known-pw",
+        "use": "capture", "command": "echo", "capture": {"max_bytes": 64},
+        "confirmed_host_key": fingerprint_of(&host),
+    }));
+    let ack = open(req, crate::uses::Control::none()).await.0;
     assert_eq!(ack["ok"], true, "{ack}");
     assert_eq!(
         remembered(port),
         vec![format!("{names} {}", key_line(&host))]
     );
+}
+
+fn fingerprint_of(k: &russh::keys::PrivateKey) -> String {
+    crate::known_hosts::fingerprint(k.public_key())
+}
+
+/// ★ 首见（库里没这台）：没人确认 ⇒ 不连、原因码「首见」（不是「钥匙变了」，不报期望那一枚）、带回实得指纹、库里不多一行；
+/// 确认的是另一枚 ⇒ 同样拒；确认的正是这一枚 ⇒ 连上、鉴权过了记下那一把。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_seen_key_is_refused_unless_a_person_confirmed_it() {
+    let host = ed25519_key(51);
+    let (port, _l, _s) = door_keyed(Some("pw"), None, Some(vec![host.clone()])).await;
+    register("first-seen", TestCred::Password("pw".into()));
+    let req = |confirmed: Option<String>| {
+        request(serde_json::json!({
+            "host": "127.0.0.1", "port": port, "user": "u", "key_path": "first-seen",
+            "use": "capture", "command": "echo", "capture": {"max_bytes": 64},
+            "confirmed_host_key": confirmed,
+        }))
+    };
+    let (ack, why) = refused(req(None)).await;
+    assert_eq!(ack["ok"], false, "{ack}");
+    assert_eq!(why, Some(cmd_wire::machine::Why::HostKeyUnknown), "{ack}");
+    assert_eq!(ack["host_key_unknown"], true, "线上那一行要说是首见：{ack}");
+    assert_eq!(ack["fingerprint"], fingerprint_of(&host), "{ack}");
+    assert!(
+        ack["expected_fingerprint"].is_null(),
+        "首见不报期望那一枚：{ack}"
+    );
+    assert!(remembered(port).is_empty(), "没人确认的首见记进库了");
+
+    let (ack, why) = refused(req(Some(fingerprint_of(&ed25519_key(52))))).await;
+    assert_eq!(why, Some(cmd_wire::machine::Why::HostKeyUnknown), "{ack}");
+    assert!(remembered(port).is_empty(), "确认的不是这一枚却记下了");
+
+    let (ack, ..) = open(
+        req(Some(fingerprint_of(&host))),
+        crate::uses::Control::none(),
+    )
+    .await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    assert_eq!(
+        remembered(port),
+        vec![format!(
+            "{} {}",
+            crate::known_hosts::host_pattern("127.0.0.1", port),
+            key_line(&host)
+        )]
+    );
+}
+
+/// ★ 经跳板：链上一台跳板是首见 ⇒ 拒、原因码「首见」（不说成「跳板断了」）、带回那台跳板的指纹；
+/// 确认了那一枚再拨 ⇒ 那台跳板接下、记下，连到目标（目标记过）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_seen_jump_host_is_refused_until_confirmed() {
+    let hop = ed25519_key(53);
+    let (p_hop, _l, _s) = door_keyed(Some("h"), None, Some(vec![hop.clone()])).await;
+    let (p_target, _) = door(Some("t"), None).await;
+    register("fs-hop", TestCred::Password("h".into()));
+    register("fs-target", TestCred::Password("t".into()));
+    let req = |confirmed: Option<String>| {
+        request(serde_json::json!({
+            "host": "127.0.0.1", "port": p_target, "user": "u", "key_path": "fs-target",
+            "use": "capture", "command": "echo", "capture": {"max_bytes": 64},
+            "jump": {"host": "127.0.0.1", "port": p_hop, "user": "u", "key_path": "fs-hop", "label": "甲"},
+            "confirmed_host_key": confirmed,
+        }))
+    };
+    let (ack, why) = refused(req(None)).await;
+    assert_eq!(why, Some(cmd_wire::machine::Why::HostKeyUnknown), "{ack}");
+    assert_eq!(ack["fingerprint"], fingerprint_of(&hop), "{ack}");
+    assert!(remembered(p_hop).is_empty(), "没人确认的跳板记进库了");
+    let (ack, ..) = open(
+        req(Some(fingerprint_of(&hop))),
+        crate::uses::Control::none(),
+    )
+    .await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    assert_eq!(remembered(p_hop).len(), 1, "确认过的跳板没记下");
 }
 
 /// 赛跑里另拨的那一条用的那一份（[`StageSink::quiet`]）：阶段 · 原因码不进这一趟，进展照报到这一趟的那一头
@@ -1013,8 +1277,8 @@ fn the_quiet_sink_of_a_raced_dial_still_reports_progress() {
     assert_eq!(live.why(), None, "另拨那一条的原因码不进这一趟");
 }
 
-/// ★ 首见的 host key 鉴权过了才交宿主记：鉴权被拒的那一趟握手照样过了核钥匙那一步，但那把钥匙不进信任库
-/// （冒充的端点鉴权不过，写不进终端那一跳要认的那份库）；对的密码再连一次 ⇒ 记下正好那一把、一笔。
+/// ★ 人确认过的首见那一把也是鉴权过了才记：鉴权被拒的那一趟握手照样过了核钥匙那一步，但那把钥匙不进信任库；
+/// 对的密码再连一次 ⇒ 记下正好那一把、一笔。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_first_seen_key_is_remembered_only_after_login() {
     let host_key = ed25519_key(31);
@@ -1024,7 +1288,8 @@ async fn a_first_seen_key_is_remembered_only_after_login() {
     let req = |key: &str| {
         request(serde_json::json!({
             "host": "127.0.0.1", "port": port, "user": "u", "key_path": key,
-            "use": "capture", "command": "echo", "capture": {"max_bytes": 64}
+            "use": "capture", "command": "echo", "capture": {"max_bytes": 64},
+            "confirmed_host_key": fingerprint_of(&host_key),
         }))
     };
     let (ack, why) = refused(req("tofu-bad")).await;
@@ -1047,12 +1312,78 @@ async fn a_first_seen_key_is_remembered_only_after_login() {
     );
 }
 
-/// ★ 经跳板：每一台鉴权过了才记它自己那一把 —— 外一台过了、记下；内一台鉴权被拒、不记；目标没走到、不记。
+/// ★ 经跳板的另两条路：链上第二台跳板首见（在第一台的隧道里握手）· 目标首见（在跳板的隧道里握手）⇒ 都拒、原因码「首见」、带回那一台的指纹、不记；
+/// 确认了那一枚 ⇒ 那一台接下、记下。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_seen_inside_a_tunnel_is_refused_until_confirmed() {
+    let (p_outer, _) = door(Some("a"), None).await;
+    let inner = ed25519_key(61);
+    let (p_inner, _l, _s) = door_keyed(Some("b"), None, Some(vec![inner.clone()])).await;
+    let (p_target, _) = door(Some("c"), None).await;
+    register("tun-a", TestCred::Password("a".into()));
+    register("tun-b", TestCred::Password("b".into()));
+    register("tun-c", TestCred::Password("c".into()));
+    let two_hops = |confirmed: Option<String>| {
+        request(serde_json::json!({
+            "host": "127.0.0.1", "port": p_target, "user": "u", "key_path": "tun-c",
+            "use": "capture", "command": "echo", "capture": {"max_bytes": 64},
+            "jump": {
+                "host": "127.0.0.1", "port": p_inner, "user": "u", "key_path": "tun-b", "label": "乙",
+                "jump": {"host": "127.0.0.1", "port": p_outer, "user": "u", "key_path": "tun-a", "label": "甲"}
+            },
+            "confirmed_host_key": confirmed,
+        }))
+    };
+    let (ack, why) = refused(two_hops(None)).await;
+    assert_eq!(
+        why,
+        Some(cmd_wire::machine::Why::HostKeyUnknown),
+        "第二台跳板首见：{ack}"
+    );
+    assert_eq!(ack["fingerprint"], fingerprint_of(&inner), "{ack}");
+    assert!(remembered(p_inner).is_empty());
+    let (ack, ..) = open(
+        two_hops(Some(fingerprint_of(&inner))),
+        crate::uses::Control::none(),
+    )
+    .await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    assert_eq!(remembered(p_inner).len(), 1, "确认过的第二台跳板没记下");
+
+    let target = ed25519_key(62);
+    let (p_new, _l2, _s2) = door_keyed(Some("c"), None, Some(vec![target.clone()])).await;
+    let via_jump = |confirmed: Option<String>| {
+        request(serde_json::json!({
+            "host": "127.0.0.1", "port": p_new, "user": "u", "key_path": "tun-c",
+            "use": "capture", "command": "echo", "capture": {"max_bytes": 64},
+            "jump": {"host": "127.0.0.1", "port": p_outer, "user": "u", "key_path": "tun-a", "label": "甲"},
+            "confirmed_host_key": confirmed,
+        }))
+    };
+    let (ack, why) = refused(via_jump(None)).await;
+    assert_eq!(
+        why,
+        Some(cmd_wire::machine::Why::HostKeyUnknown),
+        "经跳板的目标首见：{ack}"
+    );
+    assert_eq!(ack["fingerprint"], fingerprint_of(&target), "{ack}");
+    assert!(remembered(p_new).is_empty());
+    let (ack, ..) = open(
+        via_jump(Some(fingerprint_of(&target))),
+        crate::uses::Control::none(),
+    )
+    .await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    assert_eq!(remembered(p_new).len(), 1, "确认过的目标没记下");
+}
+
+/// ★ 经跳板：人确认过的那一台跳板也是鉴权过了才记 —— 外一台记过；内一台首见、确认了这一枚、鉴权被拒 ⇒ 不记；目标没走到 ⇒ 不记。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_hop_is_remembered_only_after_its_own_login() {
+    let inner = ed25519_key(42);
     let (p_outer, _) = door(Some("a"), None).await;
-    let (p_inner, _) = door(Some("b"), None).await;
-    let (p_target, _) = door(Some("c"), None).await;
+    let (p_inner, _l, _s) = door_keyed(Some("b"), None, Some(vec![inner.clone()])).await;
+    let (p_target, _l2, _s2) = door_keyed(Some("c"), None, Some(vec![ed25519_key(43)])).await;
     register("rem-a", TestCred::Password("a".into()));
     register("rem-b-wrong", TestCred::Password("x".into()));
     register("rem-c", TestCred::Password("c".into()));
@@ -1062,11 +1393,168 @@ async fn each_hop_is_remembered_only_after_its_own_login() {
         "jump": {
             "host": "127.0.0.1", "port": p_inner, "user": "u", "key_path": "rem-b-wrong", "label": "乙",
             "jump": {"host": "127.0.0.1", "port": p_outer, "user": "u", "key_path": "rem-a", "label": "甲"}
-        }
+        },
+        "confirmed_host_key": fingerprint_of(&inner),
     }));
-    let (ack, ..) = open(req, crate::uses::Control::none()).await;
+    let (ack, why) = refused(req).await;
     assert_eq!(ack["ok"], false, "{ack}");
-    assert_eq!(remembered(p_outer).len(), 1, "外一台鉴权过了却没记");
+    assert_eq!(
+        why,
+        Some(cmd_wire::machine::Why::Jump),
+        "内一台鉴权没过 ⇒ 跳板断了：{ack}"
+    );
+    assert_eq!(remembered(p_outer).len(), 1, "外一台那一行不该变");
     assert!(remembered(p_inner).is_empty(), "内一台鉴权没过却记下了");
     assert!(remembered(p_target).is_empty(), "目标没走到却记下了");
+}
+
+/// 画面那一形 stderr 写的：5000 字节，末行是 `tail-line`。
+fn picture_stderr() -> Vec<u8> {
+    let mut v = vec![b'x'; 5000 - "tail-line\n".len()];
+    v.extend_from_slice(b"tail-line\n");
+    v
+}
+
+/// ★ 画面用法（`picture`）：开成、exec 之后字节两向照到（那台先说一句，之后回显），收工时 `carry` 交回那台 stderr 的末尾
+/// `STDERR_TAIL` 字节（超了只留末尾）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_picture_carries_bytes_both_ways_and_hands_back_the_stderr_tail() {
+    register("picture-pw", TestCred::Password("p".into()));
+    let port = door_answering("p", Answer::Picture).await;
+    let req = request(serde_json::json!({
+        "host": "127.0.0.1", "port": port, "user": "u", "key_path": "picture-pw",
+        "use": "picture", "command": "ccm -- --screen-attach s1"
+    }));
+    let opened = crate::uses::open(&req, &StageSink::new(false), |_| {})
+        .await
+        .expect("开成");
+    let (mut up_w, up_r) = tokio::io::duplex(64 * 1024);
+    let (down_w, down_r) = tokio::io::duplex(64 * 1024);
+    let carry = tokio::spawn(opened.carry(up_r, down_w));
+    let mut rd = BufReader::new(down_r);
+    assert_eq!(read_until(&mut rd, "RFB 003.008\n").await, "RFB 003.008\n");
+    up_w.write_all(b"ping").await.unwrap();
+    assert_eq!(
+        read_until(&mut rd, "ping").await,
+        "ping",
+        "上行的字节到了那台、回显回来"
+    );
+    drop(up_w);
+    let stderr = tokio::time::timeout(guard_core::wall::CEILING, carry)
+        .await
+        .expect("上行关了 carry 收工")
+        .unwrap();
+    let want = picture_stderr();
+    assert_eq!(stderr.len(), crate::uses::STDERR_TAIL);
+    assert_eq!(
+        stderr,
+        want[want.len() - crate::uses::STDERR_TAIL..].to_vec()
+    );
+}
+
+/// ★ 端口转发（`run_forward`）：宿主绑好的本机口每接进一条，下行报一行 `{"accepted":n}`，那条经 direct-tcpip 到点名的口、
+/// 两向搬字节；上行关了收工，本机口放掉。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_forward_carries_each_accepted_connection_both_ways_and_ends_with_the_uplink() {
+    register("forward-pw", TestCred::Password("p".into()));
+    let (port, log) = door(Some("p"), None).await;
+    // 那台要开到的口：回环上一台回显的。
+    let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = target.accept().await {
+            tokio::spawn(async move {
+                let (mut r, mut w) = s.split();
+                let _ = tokio::io::copy(&mut r, &mut w).await;
+            });
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local = listener.local_addr().unwrap();
+    let req = request(serde_json::json!({
+        "host": "127.0.0.1", "port": port, "user": "u", "key_path": "forward-pw",
+        "use": "forward", "forward": { "remote_host": "127.0.0.1", "remote_port": target_port }
+    }));
+    let (up_w, up_r) = tokio::io::duplex(64 * 1024);
+    let (mut down_w, down_r) = tokio::io::duplex(64 * 1024);
+    let run = tokio::spawn(async move {
+        let stages = StageSink::new(req.stages);
+        crate::uses::run_forward(&req, listener, &stages, up_r, &mut down_w).await;
+    });
+    let mut rd = BufReader::new(down_r);
+    let ack = loop {
+        let v = line_of(&mut rd).await;
+        if v.get("stage").is_none() {
+            break v;
+        }
+    };
+    assert!(ack.get("accepted").is_none(), "ack 之前就报了接进：{ack}");
+    for n in 1..=2u64 {
+        let mut c = tokio::net::TcpStream::connect(local).await.unwrap();
+        assert_eq!(line_of(&mut rd).await, serde_json::json!({ "accepted": n }));
+        let said = format!("ping-{n}");
+        c.write_all(said.as_bytes()).await.unwrap();
+        let mut back = vec![0u8; said.len()];
+        tokio::time::timeout(guard_core::wall::CEILING, c.read_exact(&mut back))
+            .await
+            .expect("等回显超时")
+            .unwrap();
+        assert_eq!(back, said.as_bytes(), "第 {n} 条两向都到了");
+    }
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| *l == format!("tcpip 127.0.0.1:{target_port}")),
+        "隧道开到了点名的口：{:?}",
+        log.lock().unwrap()
+    );
+    drop(up_w);
+    tokio::time::timeout(guard_core::wall::CEILING, run)
+        .await
+        .expect("上行关了就收工")
+        .unwrap();
+    assert!(
+        tokio::net::TcpStream::connect(local).await.is_err(),
+        "收工之后本机口放掉了"
+    );
+}
+
+/// ★ 拨号照用法给窗口：画面那一条 `PICTURE_WINDOW`，别的用法照 russh 默认。
+#[test]
+fn the_window_follows_the_use() {
+    let default = russh::client::Config::default().window_size;
+    assert_eq!(
+        crate::connect::window_for(crate::Use::Picture),
+        crate::connect::PICTURE_WINDOW
+    );
+    assert_eq!(crate::connect::PICTURE_WINDOW, 256 * 1024);
+    for u in [
+        crate::Use::Stream,
+        crate::Use::Capture,
+        crate::Use::Shell,
+        crate::Use::Hold,
+        crate::Use::Forward,
+    ] {
+        assert_eq!(crate::connect::window_for(u), default, "{u:?}");
+    }
+}
+
+/// 契约错（这里：`capture()` 收到的请求不是 `use: capture`；拼那一份经 `ssh_dial::malformed_said`）⇒ 拨号失败那一句只有「请求格式不对」，
+/// 英文诊断不上句子、进复制详情（`detail`），界面照抄句子、复制详情看得到缺的是什么。不拨号。
+#[tokio::test]
+async fn a_contract_error_keeps_its_diagnostic_out_of_the_sentence() {
+    let req = request(serde_json::json!({
+        "host": "127.0.0.1", "port": 1, "user": "u", "use": "stream", "command": "uname"
+    }));
+    let f = crate::uses::capture(&req).await.expect_err("用法不对该拒");
+    assert_eq!(
+        f.said,
+        copy_core::copy_text("beContract.malformed.say", &[])
+    );
+    let detail = f.detail.unwrap_or_default();
+    assert!(
+        detail.contains("capture() needs use=capture"),
+        "诊断没进复制详情：{detail}"
+    );
 }

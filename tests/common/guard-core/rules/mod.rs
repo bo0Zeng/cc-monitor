@@ -1,6 +1,7 @@
 //! 扫源码守规矩的判据（规则）的唯一入口：规则只交「看哪片 · 找什么 · 登记了什么」，遍历与判法都在这里。
 //!
 //! - [`repo`]：仓里的文件清单问 git 一次（含还没 `git add` 的新文件），每份文件第一次被看时读、之后复用；生产段第一次用到时剥、之后复用，剥完自带「剥干净没有」的反向自检。
+//!   不认工作树里草稿的规则取 [`tracked`]（只收跟踪着的）；问 git 只在 [`disk`] 那一处。
 //! - 取人群（[`Repo::under`] · [`Repo::crate_tree`]）默认摘掉本目录，判据读不到自己；判别判据的规则显式写 [`Repo::with_rules`]。人群为空当场红。
 //! - [`equal`] / [`none`]：找到的集合与登记表两向相等、零命中带正控，由这里判、这里印两边各多什么。
 //! - [`rule`]：每条规则跑完把耗时印进 `--nocapture`（快照建了多久另印一行）。
@@ -20,6 +21,8 @@ use std::time::Instant;
 mod apikey_rules_one_home;
 #[path = "bind_guard.rs"]
 mod bind_guard;
+#[path = "call_name_from_table.rs"]
+mod call_name_from_table;
 #[path = "cc_bus_one_home.rs"]
 mod cc_bus_one_home;
 #[path = "creds_store_exits.rs"]
@@ -47,7 +50,13 @@ mod structural_scan;
 #[path = "test_home_linked.rs"]
 mod test_home_linked;
 
-// 登记表（`*_registry`）：自己读盘、自己取人群，没改经 [`repo`] 读 ⇒ 每一张就地放行读盘那几个口。
+// 已改经 [`repo`] 读的登记表：人群为空当场红、零命中带正控照入口的保证。
+#[path = "plugin_class_registry.rs"]
+mod plugin_class_registry;
+#[path = "session_name_registry.rs"]
+mod session_name_registry;
+
+// 别的登记表（`*_registry`）：自己读盘、自己取人群，没改经 [`repo`] 读 ⇒ 每一张就地放行读盘那几个口。
 #[allow(clippy::disallowed_methods)]
 #[path = "bus_identity_registry.rs"]
 mod bus_identity_registry;
@@ -70,9 +79,6 @@ mod e2e_gate_registry;
 #[path = "needle_anchor_registry.rs"]
 mod needle_anchor_registry;
 #[allow(clippy::disallowed_methods)]
-#[path = "plugin_class_registry.rs"]
-mod plugin_class_registry;
-#[allow(clippy::disallowed_methods)]
 #[path = "polling_registry.rs"]
 mod polling_registry;
 #[allow(clippy::disallowed_methods)]
@@ -81,9 +87,6 @@ mod pub_reader_registry;
 #[allow(clippy::disallowed_methods)]
 #[path = "scanning_guard_registry.rs"]
 mod scanning_guard_registry;
-#[allow(clippy::disallowed_methods)]
-#[path = "session_name_registry.rs"]
-mod session_name_registry;
 #[allow(clippy::disallowed_methods)]
 #[path = "shared_crate_registry.rs"]
 mod shared_crate_registry;
@@ -108,26 +111,19 @@ mod disk {
 
     /// 仓里的文件清单：git 跟踪着的 ＋ 还没 `git add`、也没被忽略的；工作树里已删的不算。仓根相对、正斜杠。
     pub(super) fn listing(root: &Path) -> Vec<String> {
-        let out = std::process::Command::new("git")
-            .args([
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-            ])
-            .current_dir(root)
-            .output()
-            .unwrap_or_else(|e| panic!("起不来 `git ls-files`（{e}）—— 判不了"));
-        assert!(
-            out.status.success(),
-            "`git ls-files` 非零退出：{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let mut v: Vec<String> = String::from_utf8_lossy(&out.stdout)
-            .split('\0')
-            .filter(|rel| !rel.is_empty() && root.join(rel).is_file())
-            .map(str::to_string)
+        on_disk(root, crate::listed_files(root))
+    }
+
+    /// 只收跟踪着的那一份（[`super::tracked`]）。
+    pub(super) fn tracked(root: &Path) -> Vec<String> {
+        on_disk(root, crate::tracked_files(root))
+    }
+
+    /// 清单读树况（[`crate::tree_fact`]，不问 git）；工作树里已删的不算；排好、去重。
+    fn on_disk(root: &Path, all: Vec<String>) -> Vec<String> {
+        let mut v: Vec<String> = all
+            .into_iter()
+            .filter(|rel| root.join(rel).is_file())
             .collect();
         v.sort();
         v.dedup();
@@ -211,6 +207,12 @@ pub fn repo() -> &'static Repo {
         );
         r
     })
+}
+
+/// `root` 那个 git 仓里**只收跟踪着的**文件（索引里有的；仓根相对、正斜杠，排好）：与 [`repo`] 的快照并列的另一份口径，
+/// 给不认工作树里草稿的规则（文档里点名的东西都还在）；没 `git add` 的不进。按 `root` 取，正控可以对着仓外的探针仓问。
+pub fn tracked(root: &Path) -> Vec<String> {
+    disk::tracked(root)
 }
 
 /// 落在 `dir`（仓根相对，不带尾斜杠也行）这棵树里。

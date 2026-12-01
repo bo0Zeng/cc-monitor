@@ -23,18 +23,18 @@ vi.mock("../../../src/frontend/ui/kit/toast", () => ({
 }));
 
 const { records } = vi.hoisted(() => ({ records: new Map<string, boolean | "throw">() }));
-vi.mock("../../../src/frontend/ui/session-reads", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/session-reads", () => ({
   probeSessionRecord: async (_origin: string, sid: string) => {
     const r = records.get(sid);
     if (r === "throw" || r === undefined) throw new Error("问不到");
     return { present: r, root: "/r" };
   },
 }));
-vi.mock("../../../src/frontend/ui/account-reads", () => ({ fetchAccounts: async () => ({ available: true, accounts: [] }) }));
+vi.mock("../../../src/frontend/ui/features/accounts/account-reads", () => ({ fetchAccounts: async () => ({ available: true, accounts: [] }) }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { TabSessionActions } from "../../../src/frontend/ui/tab-session-actions";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { TabSessionActions } from "../../../src/frontend/ui/features/sessions/tab-session-actions";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import { offerResyncRetry, resyncMachinesSaid } from "../../../src/frontend/ui/resync";
 import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";

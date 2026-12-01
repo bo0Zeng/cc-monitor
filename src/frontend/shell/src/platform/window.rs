@@ -20,9 +20,15 @@ fn nudge_should_skip(last_nudged: u64, packed: u64) -> bool {
     last_nudged != 0 && last_nudged == packed
 }
 
+/// 这一下 Resized 是不是最小化：tao 在 `WM_SIZE(SIZE_MINIMIZED)` 时发 `Resized(0,0)`。是 ⇒ 不补、不 bump、上次补完的打包值不动。
+#[cfg(any(windows, test))]
+fn resize_is_minimize(w: u32, h: u32) -> bool {
+    w == 0 && h == 0
+}
+
 #[cfg(test)]
-#[path = "../../../../../tests/frontend/shell/lib_nudge_skip_tests.rs"]
-mod nudge_skip_tests;
+#[path = "../../../../../tests/frontend/shell/platform/window_tests.rs"]
+mod window_tests;
 
 /// Windows：WebView2 最大化 / 全屏后内容错位的修复（resize 去抖后三板斧）。别处原样返回。
 #[cfg(windows)]
@@ -56,7 +62,7 @@ pub fn desktop_fixes(mut builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<
                 _ => return,
             };
             // 最小化：绝不动 webview bounds（见块头 ⚠），也不 bump gen
-            if size.width == 0 && size.height == 0 {
+            if resize_is_minimize(size.width, size.height) {
                 return;
             }
             resize_gen.fetch_add(1, Ordering::SeqCst);
@@ -99,7 +105,7 @@ pub fn desktop_fixes(mut builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<
                 let fullscreen = window.is_fullscreen().unwrap_or(false);
                 let flip = maximized || fullscreen;
                 // Batch7-F23A：同(尺寸+全屏态) skip（典型 = 最小化恢复）。
-                // 判定与打包是纯函数（单测见 nudge_skip_tests）。
+                // 判定与打包是纯函数（单测见 window_tests）。
                 let packed =
                     pack_nudge_state(target.width, target.height, fullscreen);
                 if nudge_should_skip(last_nudged.load(Ordering::SeqCst), packed) {

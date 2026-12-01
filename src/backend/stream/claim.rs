@@ -1,6 +1,6 @@
 //! 起进程那一下：选载体、抢门牌，抢到了（或这条载体不用抢）才接 stderr 落盘。`stream/entry.rs` 的 `run` 调它一次。
 
-use crate::control::resident;
+use crate::control::machines::resident;
 use crate::platform::{Own, OwnLock};
 use crate::stderr_log;
 use crate::wire::listen;
@@ -18,7 +18,7 @@ pub async fn claim_then_log(
     let mode = match listen::mode_from(env) {
         Ok(m) => m,
         Err(e) => {
-            tracing::error!("常驻配置不成立 ⇒ 拒绝起：{e}");
+            tracing::error!("常驻配置不成立 ⇒ 拒绝起：{}", e.logged());
             return Err(listen::EXIT_BAD_LISTEN_CONFIG);
         }
     };

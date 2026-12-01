@@ -860,7 +860,7 @@ mod tests {
     ///    一个假插件的知识与一段 shell 脚本，而没有任何东西会说。
     ///    ⚠ 它的逐字形状**只许在本文件出现一次**（就是文件开头那一处）——
     ///    下面那条断言数的正是这个 1，散文里复述一份就会把它数成 2。
-    /// 2. **不进任何真注册表**：假插件的名字不在 `inbound::REGISTRY` 里（真填 `hello.commands` 时会向仓外声明一条不存在的命令）。
+    /// 2. **不进任何真注册表**：假插件的名字不在 `commands_in(FEATURES)` 里（真填 `hello.commands` 时会向仓外声明一条不存在的命令）。
     /// 3. **天花板**（形状照 `agent_locality_guard::FIXTURE_HOMES_CEILING = 1`）：
     ///    全 crate 的**测试段**里，经通用调用口真起进程的地方**只许有本文件一处**。
     ///    没有天花板的话，「夹具」就成了往那条唯一起进程口上挂东西的逃生舱 ——
@@ -888,10 +888,11 @@ mod tests {
         );
         guard_core::assert_no_test_code("plugin_walk_fixture.rs", &prod);
         assert!(
-            !crate::stream::inbound::REGISTRY
-                .iter()
-                .any(|s| s.name == plugin_name()),
-            "假插件混进了 `inbound::REGISTRY`"
+            !crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES
+            )
+            .any(|s| s.name == plugin_name()),
+            "假插件混进了 `commands_in(FEATURES)`"
         );
 
         // ② `lib.rs` 里那一行 `mod` 声明在（掉了本文件整个不编译，但它也可能被改成
@@ -1258,6 +1259,18 @@ mod tests {
              关暗路不许把它一起关掉。子进程键集={:?}",
             child.iter().collect::<Vec<_>>()
         );
+        // 只说「东西在哪」的两格照给：不给 ⇒ 插件落回账户库里的家与缺省那台 tmux，判据的沙箱就破了。
+        for k in ["HOME", "TMUX_TMPDIR"] {
+            assert!(
+                parent.contains(k),
+                "沙箱里的父进程该有 `{k}`（test_home 设的）—— 下一句此刻是空真"
+            );
+            assert!(
+                child.contains(k),
+                "宿主有 `{k}`、插件进程却没拿到：它会落回缺省的那一份（用户的真家目录 / 用户那台 tmux）。子进程键集={:?}",
+                child.iter().collect::<Vec<_>>()
+            );
+        }
 
         // ── 正题 ─────────────────────────────────────────────────────────────
         assert!(
@@ -1321,7 +1334,7 @@ mod tests {
     ///
     /// | # | 落点 | 判据强制吗 | 什么条件下才轮到它 |
     /// |---|---|---|---|
-    /// | 1 | `inbound::REGISTRY` 加一条 `CommandSpec` | ✅ 红（`protocol_doc_gen`：协议参考要重生成） | **无条件** —— 插件要被宿主调，就得有一条命令 |
+    /// | 1 | `commands_in(FEATURES)` 加一条 `CommandSpec` | ✅ 红（`protocol_doc_gen`：协议参考要重生成） | **无条件** —— 插件要被宿主调，就得有一条命令 |
     /// | 2 | 协议参考里它那一节 | ✅ 红（`protocol_doc_gen` 从登记生成，要 `summary`） | 无条件（跟着 1） |
     /// | 3 | 新插件自己的适配层（码表 · 候选路径 · 必需清单） | ➖ **不算宿主改动** | `E6`/`E9` 明写它就该每插件一份 |
     /// | 4 | 那个包的 `Cargo.toml` 把 `backend-plugin` 列进依赖 | ✅ 编不过 | 🔴 **只在适配层住在不依赖插件口的包里时**（今天生产段只有计划读面依赖它） |
@@ -1354,7 +1367,10 @@ mod tests {
         // 落点 1/2 的机检**今天真在**：命令表两侧互为镜子（协议参考由登记生成）。
         assert_eq!(
             crate::stream::inbound::command_names().len(),
-            crate::stream::inbound::REGISTRY.len(),
+            crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES
+            )
+            .count(),
             "命令表两侧的条数对不上 —— 落点 1 那道机检此刻自己就是红的"
         );
         // 落点 5：`E5` 裁定「插件调用复用那一处口」⇒ 一处起进程点都不许加。

@@ -47,8 +47,11 @@ pub struct Listing {
     /// 上一趟目录打不开：后端那一句 ＋ 复制详情（码在 [`crate::source::OPEN_FAIL_CODES`] 里的那几种）。
     /// 只由 [`store_listed_if_current`] 在判号那把锁里写。
     pub open_fail: Arc<Mutex<Option<crate::source::Failed>>>,
-    /// 摆着的这一屏是什么时候列到的（UNIX 秒；0 ＝ 还没列到过）。断线条「离线 · 采样 13:40」那个时刻。
+    /// 摆着的这一屏是什么时候落地的（本机钟，UNIX 秒；0 ＝ 还没列到过）：只当「又落了一屏」的记号（菜单成品照它重问），不画给人看。
     pub landed: Arc<AtomicU64>,
+    /// 那台最后一次答列目录是什么时候（回包的 `seen`：时刻 ＋ 后端写好的「采样于 …」）：断线条「离线」那一句照摆。
+    /// 没收到过（旧版后端不带，这一支 5.4.0 删）⇒ `None`，那一句只说离线、不带时刻。
+    pub seen: Arc<Mutex<Option<cmd_wire::cells::SeenAt>>>,
     /// 计划反查：这个目录落在某一片的仓库里 ⇒ 每份文件归哪一格（后端 `plan-files`）；不在 / 还没问到 ⇒ `None`。
     pub plan: Arc<Mutex<Option<crate::plan::PlanDir>>>,
 }
@@ -72,6 +75,7 @@ impl Default for Listing {
             landed_dir: Arc::new(Mutex::new(None)),
             open_fail: Arc::new(Mutex::new(None)),
             landed: Arc::new(AtomicU64::new(0)),
+            seen: Arc::new(Mutex::new(None)),
             plan: Arc::new(Mutex::new(None)),
         }
     }
@@ -91,7 +95,10 @@ pub fn store_listed_if_current(
         return store_if_current(l, mine, Ok(Vec::new()));
     }
     match r {
-        Ok(p) => {
+        Ok(mut p) => {
+            if let Some(seen) = p.seen.take() {
+                *l.seen.lock().unwrap() = Some(seen);
+            }
             hand.apply(p);
             let (rows, cut) = crate::source::screen_of(&hand);
             let kept = store_if_current(l, mine, Ok(rows));
@@ -158,7 +165,7 @@ pub(super) fn split_hidden(v: Vec<Listed>) -> (Vec<Listed>, Vec<(usize, Listed)>
     let mut shown = Vec::with_capacity(v.len());
     let mut gone = Vec::new();
     for (i, r) in v.into_iter().enumerate() {
-        if crate::kind::is_hidden(&r.name) {
+        if r.hidden {
             gone.push((i, r));
         } else {
             shown.push(r);
@@ -179,6 +186,28 @@ impl Listing {
     pub fn start_held(&self) -> (u64, Option<cmd_wire::sync::Held>) {
         let hand = self.hand.lock().unwrap();
         (self.start(), hand.held.clone())
+    }
+
+    /// 接着要余下的那一趟（同一个号）：还是这一趟（号没变：没换目录、没重问过）、手上那一份只是头一窗 ⇒
+    /// 交回手上那一份的记号（带它要整份，那台只补余下的）；不然 ⇒ `None`，不要。号与记号在判号那把锁里一起取。
+    /// 在飞那一格由调用方在头一窗落地之前先占住（[`Self::hold_for_rest`]），这里不动它。
+    pub fn follow_on(&self, mine: u64) -> Option<cmd_wire::sync::Held> {
+        let hand = self.hand.lock().unwrap();
+        if self.epoch.load(Ordering::SeqCst) != mine || !crate::source::partial(&hand) {
+            return None;
+        }
+        hand.held.clone()
+    }
+
+    /// 头一窗落地之前替余下那一趟先占一格在飞（落地那一下减掉头一窗那一格，界面不在两趟之间闪成「列完了」）；
+    /// 不要余下的了 ⇒ [`Self::release_rest`] 还回去。
+    pub fn hold_for_rest(&self) {
+        self.inflight.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// 还回 [`Self::hold_for_rest`] 占的那一格（余下那一趟不发了）。
+    pub fn release_rest(&self) {
+        self.inflight.fetch_sub(1, Ordering::SeqCst);
     }
 
     /// 收下一份已经列好的（开窗前那一屏）：手上那一份换成它、摊成一屏。

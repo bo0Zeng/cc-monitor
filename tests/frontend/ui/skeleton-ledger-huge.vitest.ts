@@ -6,8 +6,8 @@
  * 夹具全是合成的事实行（没有正文）：40 万行、每 10 行一轮 ⇒ 4 万轮，每轮的过程那 8 行折着、开头带一条过程行。
  */
 import { describe, expect, it } from "vitest";
-import type { SkeletonFacts } from "../../../src/frontend/ui/height-estimate";
-import { SkeletonLedger } from "../../../src/frontend/ui/live-window";
+import type { SkeletonFacts } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
+import { SkeletonLedger } from "../../../src/frontend/ui/features/sessions/record/live-window";
 import { indexPages } from "../../test-support/pack-index";
 
 const ROWS = 400_000;

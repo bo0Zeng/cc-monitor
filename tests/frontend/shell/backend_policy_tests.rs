@@ -51,10 +51,10 @@ fn the_monitor_keeps_no_copy_of_the_exit_value() {
     }
 }
 
-/// 退出臂照后端那一份类型（`cmd_wire::exit_policy::ExitPolicy`）收：形状不对的应答解不开（调用方按缺省办并出声），不编一个值。
+/// 退出臂照后端那一份类型（`cmd_wire::sessions::launch::exit_policy::ExitPolicy`）收：形状不对的应答解不开（调用方按缺省办并出声），不编一个值。
 #[test]
 fn the_exit_answer_is_read_from_the_backend_shape_and_nothing_else() {
-    use cmd_wire::exit_policy::ExitPolicy;
+    use cmd_wire::sessions::launch::exit_policy::ExitPolicy;
     use serde_json::json;
     let full = |kill: serde_json::Value| json!({ "state": "ok", "killOnExit": kill, "reason": null, "detail": null, "path": null, "said": "s" });
     let ok: ExitPolicy = serde_json::from_value(full(json!(true))).expect("后端那一形");
@@ -74,7 +74,7 @@ fn without_a_channel_nothing_is_made_up() {
     let o = Origin::named("这台机从来没连上过-b2");
     let r = tauri::async_runtime::block_on(exit_policy_call(
         &o,
-        &cmd_wire::exit_policy::ExitPolicyReadReq {},
+        &cmd_wire::sessions::launch::exit_policy::ExitPolicyReadReq {},
         std::time::Duration::from_secs(1),
     ));
     assert!(r.is_err(), "没通道却答出了一个值：{r:?}");
@@ -96,9 +96,9 @@ fn without_a_channel_nothing_is_made_up() {
 fn the_backend_policy_copy_has_exactly_one_home() {
     let homes: Vec<(&str, String)> = vec![
         (
-            "src/frontend/ui/settings/backend-section.ts",
+            "src/frontend/ui/features/machines/settings/backend-section.ts",
             guard_core::strip_comment_lines(include_str!(
-                "../../../src/frontend/ui/settings/backend-section.ts"
+                "../../../src/frontend/ui/features/machines/settings/backend-section.ts"
             )),
         ),
         (
@@ -122,8 +122,7 @@ fn the_backend_policy_copy_has_exactly_one_home() {
             src.len()
         );
     }
-    let table: Value = serde_json::from_str(include_str!("../../../src/shared/copy/table.json"))
-        .expect("文案表解不开");
+    let table: Value = serde_json::json!({ "entries": copy_core::table() });
     let lines: Vec<(String, String)> = table["entries"]
         .as_object()
         .expect("文案表没有 entries")
@@ -134,11 +133,11 @@ fn the_backend_policy_copy_has_exactly_one_home() {
         })
         .map(|(k, v)| (k.clone(), v["zh"].as_str().unwrap_or_default().to_string()))
         .collect();
-    // 反空真：退出行为 4 句 + 读数 6 句（含 ⓘ 与 [详情] 那两句）。
+    // 反空真：退出行为 5 句 + 读数 6 句（含 ⓘ 与 [详情] 那两句）。
     assert_eq!(
         lines.len(),
-        10,
-        "表里 backendPolicy.* ＋ rsBackendPolicy.health.* 不是 10 条：{lines:?}"
+        11,
+        "表里 backendPolicy.* ＋ rsBackendPolicy.health.* 不是 11 条：{lines:?}"
     );
     for (key, zh) in &lines {
         let hit: Vec<&str> = homes
@@ -976,7 +975,7 @@ fn a_reader_that_never_existed_is_neither_a_clean_eof_nor_a_misread() {
 /// 与 TS 那条（`commands.vitest.ts`，按语法树扫全树的字符串字面量）**异源**：本条按文本读指名的那一份。
 #[test]
 fn the_account_face_has_no_local_origin_of_its_own() {
-    let accounts = include_str!("../../../src/frontend/ui/accounts.ts");
+    let accounts = include_str!("../../../src/frontend/ui/features/accounts/accounts.ts");
     let prod = |src: &str| guard_core::strip_comment_lines(src);
     // 正控：本机那个值的家，值是 `<local>`。
     assert_eq!(cmd_wire::LOCAL, "<local>", "backend origin 的哨兵值变了");

@@ -3,7 +3,7 @@
 //!
 //! # 一、读：后端按块给字节，窗口解码
 //!
-//! 经后端 `files-read-chunk` 逐块读回（每块 [`chunk_core::CHUNK`]，到后端那一条的上限），
+//! 交本机后端拉齐（`files-pull`：那台 · 那一份 · 上限，过上限停、那一句是本机后端的），再逐段取回（`files-pull-part`），
 //! 整份不超过调用方给的上限（超了就停、出声：读的途中文件变大了）；读完在后台那条线上解码，
 //! 最长边过了 `side`（[`MAX_SIDE`] 与这块显卡认的最大贴图边取小）就先等比缩，原图多大照记。
 //!
@@ -192,32 +192,58 @@ impl Pictures {
         true
     }
 
-    /// 经 [`chunk_core::pull_capped`] 逐块读回；读到一半被扔了 ⇒ `Ok(None)`（不再读下一块）。
+    /// 交本机后端拉齐（`files-pull`：那台 · 那一份 · 上限；过上限 ⇒ 本机后端那一句），再逐段取回（`files-pull-part`）；
+    /// 取到一半被扔了 ⇒ `Ok(None)`（不再取下一段）。没成 ⇒ 本机后端那一句。
     async fn read(&self, key: &PicKey, l: &Load) -> Result<Option<Vec<u8>>, String> {
-        let ask = Asking(super::source::Over {
-            line: &l.line,
-            origin: &l.origin,
-        });
-        let mut watch = Reading { pics: self, key, l };
-        let bytes = chunk_core::pull_capped(
-            &ask,
-            l.wire.clone(),
-            l.cap,
-            &mut watch,
-            || None,
-            |t| {
-                Some(copy_text(
-                    "rsFilewinPicture.read.grew",
-                    &[("limit", &copy_core::size_text(t.cap))],
-                ))
-            },
+        use cmd_wire::files::{FilesPullPartReq, FilesPullReq};
+        let here = super::source::Origin::local();
+        let ticket = uuid::Uuid::new_v4().to_string();
+        let req = FilesPullReq {
+            ticket: ticket.clone(),
+            machine: cmd_wire::Machine::named(l.origin.to_string()),
+            path: l.wire.clone(),
+            cap: l.cap,
+        };
+        // 拉齐那一问里本机后端把整份从那台搬过来 ⇒ 等多久照上限的字节给；逐段取回那几问一跳一问。
+        let budget = super::source::CHUNK_BUDGET;
+        let got = super::source::ask_typed(&l.line, &here, &req, super::writeops::by_bytes(l.cap))
+            .await
+            .map_err(|f| f.said)?;
+        let mut bytes = Vec::with_capacity(got.bytes as usize);
+        self.moved(key, l, 0, got.bytes);
+        for seq in 0..got.parts {
+            if self.dropped(key) {
+                return Ok(None);
+            }
+            let req = FilesPullPartReq {
+                ticket: ticket.clone(),
+                seq,
+            };
+            let (_, part) = super::source::ask_typed_body(&l.line, &here, &req, None, budget)
+                .await
+                .map_err(|f| f.said)?;
+            bytes.extend_from_slice(&part.unwrap_or_default());
+            self.moved(key, l, bytes.len() as u64, got.bytes);
+        }
+        Ok((!self.dropped(key)).then_some(bytes))
+    }
+
+    /// 那一格不在读了（被扔了）。
+    fn dropped(&self, key: &PicKey) -> bool {
+        !matches!(
+            self.slots.lock().unwrap().get(key),
+            Some(Slot::Reading { .. })
         )
-        .await;
-        match bytes {
-            Ok(_) if chunk_core::Watch::stopped(&watch) => Ok(None),
-            Ok(b) => Ok(Some(b)),
-            Err(None) => Ok(None),
-            Err(Some(why)) => Err(why),
+    }
+
+    /// 读那一趟的进度记进那一格（取了多少 · 一共多少）。
+    fn moved(&self, key: &PicKey, l: &Load, done: u64, total: u64) {
+        if let Some(Slot::Reading { got, total: t }) = self.slots.lock().unwrap().get_mut(key) {
+            *got = done;
+            *t = total;
+            if let Some(c) = &l.ctx {
+                c.request_repaint();
+            }
         }
     }
 
@@ -229,47 +255,6 @@ impl Pictures {
     /// 只留这几张（窗口每帧报一次此刻还摆着的）。
     pub fn keep_only(&self, keep: &HashSet<PicKey>) {
         self.slots.lock().unwrap().retain(|k, _| keep.contains(k));
-    }
-}
-
-/// 读一张图问那台的那一口（就是分块那一圈的 [`super::source::Over`]）：没成 ⇒ `Some(那一句)`；`None` ＝ 那一张被扔了。
-struct Asking<'a>(super::source::Over<'a>);
-
-impl chunk_core::Ask for Asking<'_> {
-    type Err = Option<String>;
-    async fn ask<C: cmd_wire::Call + Sync>(&self, req: &C) -> Result<C::Reply, Self::Err> {
-        chunk_core::Ask::ask(&self.0, req)
-            .await
-            .map_err(|f| Some(f.said))
-    }
-}
-
-/// 读那一趟的进度记进那一格（读了多少 · 一共多少）；那一格不在读了（被扔了）⇒ 撤。
-struct Reading<'a> {
-    pics: &'a Pictures,
-    key: &'a PicKey,
-    l: &'a Load,
-}
-
-impl chunk_core::Watch for Reading<'_> {
-    fn stopped(&self) -> bool {
-        !matches!(
-            self.pics.slots.lock().unwrap().get(self.key),
-            Some(Slot::Reading { .. })
-        )
-    }
-    fn moved(&mut self, done: u64, total: Option<u64>) {
-        if let Some(Slot::Reading { got, total: t }) =
-            self.pics.slots.lock().unwrap().get_mut(self.key)
-        {
-            *got = done;
-            if let Some(n) = total {
-                *t = n;
-            }
-            if let Some(c) = &self.l.ctx {
-                c.request_repaint();
-            }
-        }
     }
 }
 

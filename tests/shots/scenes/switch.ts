@@ -37,11 +37,25 @@ function replying(reply?: (req: Record<string, unknown>) => unknown): () => Worl
 
 const chip = (k: "model" | "permission") => `#session-head [data-switch="${k}"]`;
 
-/** 两颗都有字了（会话事实到了、清单问到了）。 */
-async function chipsReady(): Promise<void> {
+/**
+ * 两颗都有字了（会话事实到了、清单问到了）。`idle` ⇒ 这条会话闲着：会话头那一句还要是照记录写的那一形（[`idleSaid`]）。
+ */
+async function chipsReady(idle = true): Promise<void> {
   await waitFor(chip("model"));
   await until(() => (document.querySelector(chip("model"))?.textContent !== copyText("session.model.title") ? true : null));
+  if (idle) await idleSaid();
   await sleep(500);
+}
+
+/** 闲着那一句照记录写好的那一形（「空闲 · 完成 … 前」）的开头。 */
+const IDLE_SEEN = copyText("sessionFace.state.idleSeen", { ago: "\u0000" }).split("\u0000")[0];
+
+/**
+ * 打开着的那条闲着的会话，会话头那一句是后端照记录写的那一形（「空闲 · 完成 1m 前」），不只是那一态的名字「空闲」。
+ * 只写那一态 ⇒ 等不到、这一幕没截成。
+ */
+async function idleSaid(): Promise<void> {
+  await until(() => (document.querySelector<HTMLElement>('#session-head [class*="shState"]')?.textContent?.startsWith(IDLE_SEEN) ? true : null), 30_000);
 }
 
 async function openMenuOf(k: "model" | "permission"): Promise<void> {
@@ -119,7 +133,7 @@ export const SWITCH_SCENES: Scene[] = [
     "在跑的会话：模型那一颗灰（悬停写那台 switch.model.why），权限档照常能换",
     async () => {
       await mainReady(ALL_TABS);
-      await chipsReady();
+      await chipsReady(false);
       await hover(chip("model"));
       await sleep(700);
     },

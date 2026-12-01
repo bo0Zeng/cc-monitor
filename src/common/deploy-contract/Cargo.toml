@@ -3,7 +3,7 @@ name = "deploy-contract"
 version = "0.1.0"
 edition = "2021"
 workspace = "../../frontend/shell"
-description = "部署那一族的契约（两侧对上的形状）：表 A 的键与行 · 拒绝的形状与话 · 身份戳格式 · 计划答话的形状 · 落点路径。判定（承诺 · 换不换 · 认不认）住后端 control/deploy_plan.rs。无 IO、无平台依赖。"
+description = "部署那一族的契约（两侧对上的形状）：表 A 的键与行 · 拒绝的形状与话 · 身份戳格式 · 计划答话的形状 · 落点路径。判定（承诺 · 换不换 · 认不认）住后端 control/machines/deploy_plan.rs。无 IO、无平台依赖。"
 
 # **只依赖同族共享 crate，无 IO、无平台依赖**：backend 是 Linux-only 的静态 musl 二进制、
 # 且刻意不在 monitor 的 workspace 里；一旦引入平台相关的东西，共享就破了。
@@ -12,6 +12,8 @@ description = "部署那一族的契约（两侧对上的形状）：表 A 的�
 # 新旧三态的类型住它（上线的数据只一份）；比大小的函数在这里。
 cmd-wire = { path = "../cmd-wire" }
 copy-core = { path = "../copy-core" }
+# `--place-self` 回的那一行的形状（两侧照同一份解）。
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 # 测试档的家一开始就是沙箱（判据碰不到这台用户的真家）。

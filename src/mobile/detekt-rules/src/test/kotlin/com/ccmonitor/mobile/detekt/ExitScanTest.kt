@@ -87,14 +87,16 @@ class ExitScanTest {
         assertEquals(bad.joinToString("\n"), emptyList<String>(), bad)
     }
 
-    /** 假仓：一张表、一份名单、一份 `src/main` 下的文件；规则照名单报。 */
+    /** 假仓：一张表、名单的头与两份（格在 `common.json`）、一份 `src/main` 下的文件；规则照各份的并报。 */
     private fun lintInRepo(debtN: Int?): List<String> {
         val repo = Files.createTempDirectory("exit-scan")
-        Files.createDirectories(repo.resolve(Ledger.TABLE).parent)
-        Files.writeString(repo.resolve(Ledger.TABLE), """{"entries":{"b.k.x":{"kind":"error","role":"报错","zh":"字","args":[]}}}""")
-        Files.createDirectories(repo.resolve(Ledger.DEBT).parent)
+        Files.createDirectories(repo.resolve(Ledger.TABLE))
+        Files.writeString(repo.resolve(Ledger.TABLE).resolve("common.json"), """{"entries":{"b.k.x":{"kind":"error","role":"报错","zh":"字","args":[]}}}""")
+        Files.createDirectories(repo.resolve(Ledger.DEBT_PARTS))
         val cells = debtN?.let { """["m/src/main/A.kt","key",$it]""" } ?: ""
-        Files.writeString(repo.resolve(Ledger.DEBT), """{"roots":[],"ceiling":0,"groups":[{"kind":"首登","why":"x","cells":[$cells]}]}""")
+        Files.writeString(repo.resolve(Ledger.DEBT), """{"roots":[],"ceiling":0,"groups":[{"kind":"首登","why":"x"}]}""")
+        Files.writeString(repo.resolve(Ledger.DEBT_PARTS).resolve("common.json"), """{"groups":[{"kind":"首登","cells":[$cells]}]}""")
+        Files.writeString(repo.resolve(Ledger.DEBT_PARTS).resolve("plan.json"), """{"groups":[{"kind":"首登","cells":[["m/src/main/B.kt","key",1]]}]}""")
         val src = repo.resolve("m/src/main/A.kt")
         Files.createDirectories(src.parent)
         Files.writeString(src, "fun f() = copyText(\"b.k.x\")\n")
@@ -112,11 +114,17 @@ class ExitScanTest {
     fun `the ledger reader reads the shapes the repo files have`() {
         val l =
             Ledger.parse(
-                """{"说明":["a\"b一"],"entries":{"k":{"kind":"title","args":["n"]},"j":{"kind":"body","args":[]}}}""",
-                """{"roots":[{"dir":"x","lang":"kt"}],"ceiling":3,"groups":[{"kind":"首登","why":"w","cells":[["f","key",3]]}]}""",
+                listOf(
+                    """{"说明":["a\"b一"],"entries":{"k":{"kind":"title","args":["n"]}}}""",
+                    """{"entries":{"j":{"kind":"body","args":[]}}}""",
+                ),
+                listOf(
+                    """{"groups":[{"kind":"首登","cells":[["f","key",3]]}]}""",
+                    """{"groups":[{"kind":"首登","cells":[["g","branch",1]]},{"kind":"留","cells":[]}]}""",
+                ),
             )
         assertEquals(ExitScan.Entry("title", 1), l.table["k"])
         assertEquals(ExitScan.Entry("body", 0), l.table["j"])
-        assertEquals(mapOf("f · key" to 3), l.debt)
+        assertEquals(mapOf("f · key" to 3, "g · branch" to 1), l.debt)
     }
 }

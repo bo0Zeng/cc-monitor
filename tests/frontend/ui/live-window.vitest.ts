@@ -1,7 +1,7 @@
 /** Batch13-F40a:TailWindow 账本单测(拍住单洞后缀语义) */
 import { describe, expect, it } from "vitest";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
-import { TailWindow } from "../../../src/frontend/ui/live-window";
+import { TailWindow } from "../../../src/frontend/ui/features/sessions/record/live-window";
 
 function mk(seq: number): JsonlLinePayload {
   return { seq, session_id: "s", cwd: null, path: "/p", message: { type: "x" } } as unknown as JsonlLinePayload;

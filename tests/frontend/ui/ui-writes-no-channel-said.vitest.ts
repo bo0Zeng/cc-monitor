@@ -11,7 +11,7 @@
 import ts from "typescript";
 import { describe, it, expect } from "vitest";
 import { productionTsFiles } from "../../test-support/production-sources.ts";
-import TABLE from "../../../src/shared/copy/table.json";
+import { copyTableEntries } from "../../test-support/copy-table-files.ts";
 
 const SOURCES = [...productionTsFiles("src/frontend/ui"), ...productionTsFiles("src/comms/inward")];
 
@@ -64,7 +64,7 @@ function layerSayers(file: string, text: string): string[] {
   return out;
 }
 
-const NO_REASON_KEYS = new Set(Object.keys(TABLE.entries).filter((k) => k.endsWith(".noReason")));
+const NO_REASON_KEYS = new Set(Object.keys(copyTableEntries()).filter((k) => k.endsWith(".noReason")));
 const GONE_NAMES = new Set(["Refusals", "asSaid", "byCode"]);
 
 /** 引了 `.noReason` 键的字面量 · 用了兜底那几个名字的地方（`文件::那个词`）。 */

@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { LineRecord } from "../../../src/frontend/ui/generated/LineRecord";
+import type { LineRecord } from "../../../src/frontend/ui/generated/sessions/LineRecord";
 
 // 下面给 jsdom 装的确定 canvas 只在量高那一段里有，pretext 用的是 `vi.resetModules()` 之后另拉的一份。
 const REPO = resolve(__dirname, "../../..");
@@ -119,8 +119,8 @@ async function refinedCorpusHeights(engine: keyof typeof UA, colW: number): Prom
     vendor: engine === "webkit" ? "Apple Computer, Inc." : "Google Inc.",
   });
   try {
-    const est = await import("../../../src/frontend/ui/height-estimate");
-    const { measure } = await import("../../../src/frontend/ui/height-worker");
+    const est = await import("../../../src/frontend/ui/features/sessions/record/height-estimate");
+    const { measure } = await import("../../../src/frontend/ui/features/sessions/record/height-worker");
     const fixture = readFileSync(resolve(REPO, "tests/__fixtures__/scale2-height-line-records.jsonl"), "utf8");
     const out: Measured[] = [];
     for (const line of fixture.split("\n")) {
@@ -158,7 +158,7 @@ describe("量高逐条与冻下的那一份一致：同一份语料 × 确定的
     vi.resetModules();
     vi.stubGlobal("OffscreenCanvas", FakeOffscreenCanvas);
     try {
-      const { measure } = await import("../../../src/frontend/ui/height-worker");
+      const { measure } = await import("../../../src/frontend/ui/features/sessions/record/height-worker");
       const bad = { text: "abc", font: "", lineHeightPx: 20, widthPx: 300, fixed: 0, scale: 1 };
       const posted: unknown[] = [];
       vi.stubGlobal("postMessage", (m: unknown) => posted.push(m));
@@ -184,7 +184,7 @@ describe("估高跟着 :root 的计算样式走", () => {
     else root.style.setProperty("--line-height-prose", lineHeightProse);
     vi.resetModules();
     try {
-      const m = await import("../../../src/frontend/ui/height-estimate");
+      const m = await import("../../../src/frontend/ui/features/sessions/record/height-estimate");
       return m.estimateFromFacts(facts, 780);
     } finally {
       root.style.removeProperty("--line-height-prose");

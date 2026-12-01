@@ -47,13 +47,17 @@ const TMUX_ONLY: Record<string, string> = {
 };
 
 /** 命令说明串里许提 tmux 的：命令说明里的那一段 ⇒ 为什么。 */
-const TMUX_ONLY_SAID: Record<string, string> = {};
+const TMUX_ONLY_SAID: Record<string, string> = {
+  "--tmux-notify": "只由 tmux 钩子敲的那条一次性子命令的名字（一次性子命令进登记处后它的串在这里）",
+  "供 tmux 钩子调用：核对身份后通知正在运行的后端立即重新扫描 tmux": "`--tmux-notify` 只由 tmux 钩子敲、只重扫 tmux",
+};
 
 const words = (s: string): string[] => [...new Set(s.match(/[A-Za-z0-9_-]*tmux[A-Za-z0-9_-]*/gi) ?? [])];
 
 function generatedHits(): string[] {
   const out: string[] = [];
-  for (const { file, text } of sourceFiles(GENERATED, { ext: ".ts", shallow: true })) {
+  // 连功能子目录（`<功能>/TypedCommands.ts`）一起扫；名单按文件名记。
+  for (const { file, text } of sourceFiles(GENERATED, { ext: ".ts" })) {
     const f = basename(file);
     const code = stripComments(text, "ts");
     for (const w of words(code)) out.push(`${f}:${w}`);

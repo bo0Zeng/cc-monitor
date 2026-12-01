@@ -18,7 +18,7 @@ vi.mock("../../../../src/frontend/ui/events", () => ({
 }));
 
 import { installViewerRig, line, userLine, viewerRig, type RigPayload } from "../../../test-support/session-viewer-rig";
-import { SessionViewer, type ViewerOptions } from "../../../../src/frontend/ui/views/session-viewer";
+import { SessionViewer, type ViewerOptions } from "../../../../src/frontend/ui/features/sessions/record/views/session-viewer";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 

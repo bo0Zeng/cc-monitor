@@ -3,28 +3,28 @@ import type { FilewinBusy } from "./FilewinBusy";
 import type { InterruptAct } from "./InterruptAct";
 
 /**
- * `machine-interrupts` 的入参：停 / 重启 / 更新 / 卸载一台的 cc-monitor（或退出 cc-monitor 自己）之前会打断什么。
- * 问的一方：界面（`settings/interrupts.ts`）· 壳关主窗那一下（`shell/src/main_close.rs`）；答的一方：本机后端（`faces/read_face.rs`）。
+ * `machine-interrupts` 的请求参数：停止 / 重启 / 更新 / 卸载某台机器的 cc-monitor（或退出 cc-monitor 本身）之前会中断哪些内容。
+ * 请求方：界面（`settings/interrupts.ts`）· 桌面端关闭主窗口时（`shell/src/main_close.rs`）；响应方：本机后端（`faces/sessions/record/read_face.rs`）。
  */
 export type MachineInterruptsReq = { 
 /**
- * 停的是哪台：别的台 ⇒ 这台后端经那台的常驻流问它自己那一份（会话三格）、再数自己账上通往它的转发；缺 · 本机 ⇒ 只答这台。
+ * 要停止的机器：其他机器 ⇒ 本机后端经该机器的常驻流查询其自身数据（会话的三个字段），再统计本机记录中通往它的转发；缺失 · 本机 ⇒ 只返回本机的数据。
  */
 machine?: string | null, 
 /**
- * `true` ⇒ 问的是「重启 / 退出 cc-monitor」：这台后端选了随它退出一起停才数会话与账上全部转发，否则全零。
+ * `true` ⇒ 查询的是「重启 / 退出 cc-monitor」：本机后端设置为随其退出一起停止时才统计会话与记录中的全部转发，否则全部为零。
  */
 appExit?: boolean | null, 
 /**
- * 带 `appExit` 时 `true` ⇒ 照这台的机器表一并问各台（各照它自己的退出行为答，答到的加起来；问不到的不算）。
- * 问到那几台时不带它（不往下扇）。
+ * 带 `appExit` 时 `true` ⇒ 按本机的机器表一并查询各机器（各机器按自己的退出行为响应，将响应结果累加；无法查询的不计入）。
+ * 向这些机器查询时不携带此字段（不继续向下扩散）。
  */
 fleet?: boolean | null, 
 /**
- * 停多久：停 · 卸载停到再启动，重启 · 更新停几秒（定「中断」那一行的抬头与实时那一项）；缺 ⇒ 停。
+ * 停止时长：停止 · 卸载会持续到再次启动，重启 · 更新只停止几秒（决定「中断」行的标题与实时项）；缺失 ⇒ 停止。
  */
 act?: InterruptAct | null, 
 /**
- * 问的一方手上各文件窗口的那两个数（壳现读它那张表）；带 `appExit` 却缺 ⇒ 文件窗口那一项说数不出。
+ * 请求方各文件窗口的两项计数（桌面端实时读取其表）；带 `appExit` 却缺失 ⇒ 文件窗口一项显示无法统计。
  */
 files?: FilewinBusy | null, };

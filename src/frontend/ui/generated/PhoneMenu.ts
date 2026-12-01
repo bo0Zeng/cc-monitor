@@ -2,7 +2,7 @@
 import type { MenuEntry } from "./MenuEntry";
 
 /**
- * 手机文件页选中这几项时交回的：顶栏一组 · ⋯ 一组 · 单选时点一下那一行做什么（`open` · `preview` · `download`；什么都不做 ⇒ `null`）。
- * 判法住 `pick-core`（与桌面文件窗口同一张表）。
+ * 手机文件页选中若干项时返回的操作：顶栏一组 · ⋯ 菜单一组 · 单选时点击该行的动作（`open` · `preview` · `download`；无动作 ⇒ `null`）。
+ * 判定逻辑在 `pick-core`（与桌面文件窗口使用同一张表）。
  */
 export type PhoneMenu = { bar: Array<MenuEntry>, more: Array<MenuEntry>, tap: string | null, };

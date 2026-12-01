@@ -434,8 +434,8 @@
   padding: 12px;
 }
 
-/* F88b（#52）context% HUD chip 的样式迁成 CSS Modules：住 `src/frontend/ui/usage-hud.module.css`。 */
+/* F88b（#52）context% HUD chip 的样式迁成 CSS Modules：住 `src/frontend/ui/features/accounts/quota/usage-hud.module.css`。 */
 
-/* 历史页的样子住 `src/frontend/ui/views/history.module.css`。 */
+/* 历史页的样子住 `src/frontend/ui/features/sessions/history/views/history.module.css`。 */
 
 }

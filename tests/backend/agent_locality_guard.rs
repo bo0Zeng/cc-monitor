@@ -156,7 +156,7 @@ mod tests {
     /// 长出永久居民 —— 递减棘轮就此失去意义。
     const NOT_AGENT_KNOWLEDGE: &[(&str, &str, &str)] = &[
         (
-            "control/cc_bus/store.rs",
+            "control/bus/store.rs",
             ".jsonl",
             "cc-bus 收件箱的文件名（`<会话 id>.jsonl`，一行一封信封）：后端自己的落盘，不是哪个 agent 的会话格式知识。",
         ),
@@ -175,7 +175,52 @@ mod tests {
             "\"hooks\"",
             "资产目录条目里插件组成那一格的键（`parts.hooks`，几个钩子）：cc-monitor 自己的目录形状，不是设置文件里钩子那一格。",
         ),
-        // `control/ccm/argv.rs` 那一条摘了：账号库的门牌号搬进后端的家（契约 crate 的 `ACCOUNTS_DIR_REL`），那里不再有 `.claude` 字样。
+        (
+            "stream/inbound/registry/sessions.rs",
+            "\"sessions\"",
+            "登记处那一行的功能名（`Feature.name`，七个功能之一）：cc-monitor 自己的功能划分，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "accounts/rotation/rules/book.rs",
+            "\"sessions\"",
+            "轮换账本第四版 ⇒ 第五版的升级步读顶层 `sessions`（会话 id ⇒ 那一条的账本格）：cc-monitor 自己的账本形状，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "accounts/rotation/rules/code.rs",
+            "\"sessions\"",
+            "轮换策略接口里整池那一格（`pool.sessions`：池里每条会话一行）：拼给策略的池子形状，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "accounts/rotation/rules/rollout.rs",
+            "\"sessions\"",
+            "推演内核读策略交进来的池子（`pool.sessions`）：轮换策略接口的格，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "accounts/rotation/rules/share.rs",
+            "\"sessions\"",
+            "分号积木读策略交进来的池子（`pool.sessions`）：轮换策略接口的格，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "accounts/rotation/rules/weigh.rs",
+            "\"sessions\"",
+            "换号代价积木读、改写策略交进来的池子（`pool.sessions`）：轮换策略接口的格，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "accounts/rotation/mod.rs",
+            "\"sessions\"",
+            "第六版追加日志照旧形合进底本时改顶层 `sessions`（会话 id ⇒ 那一条的账本格）：cc-monitor 自己的账本形状，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "faces/accounts/rotation/rotation_view_face.rs",
+            "\"sessions\"",
+            "格目录样本里轮换池一个号上挂的会话（`pool[].sessions`）：`rotation-view` 回包的线上格，不是哪个 agent 的会话目录。",
+        ),
+        (
+            "faces/assets/ext_list_face.rs",
+            "\"hooks\"",
+            "格目录样本里 `ext-list` 那一行的 `known.hooks`（这一项带不带钩子）：资产目录回包的线上格，不是设置文件里钩子那一格。",
+        ),
+        // `control/sessions/launch/ccm/argv.rs` 那一条摘了：账号库的门牌号搬进后端的家（契约 crate 的 `ACCOUNTS_DIR_REL`），那里不再有 `.claude` 字样。
         // `observe/search_query.rs` 那一条摘了（第 8 批）：`history-search-merge` 的回包改成 typed 结构体，字面量 `"sessions"` 随之没了。
         // `faces/rotation_switch_face.rs` · `stream/inbound/registry/accounts.rs` 那两条摘了：「现在就换」随轮换第五版删了，登记表里也没有那一格了。
         // `stream/inbound/registry/history.rs` 那一条摘了（第 8 批）：`history-search-merge` 成了 typed 命令，登记里不再手写字段表。
@@ -1004,11 +1049,15 @@ mod tests {
         ),
         ("observe/tasks_query.rs", 1, "任务清单文件名里的任务号"),
         (
-            "accounts/quota/setup/shelf.rs",
+            "accounts/rotation/setup/shelf.rs",
             1,
             "额度安装那一格自家文件名里的 id",
         ),
-        ("control/launch_account.rs", 1, "起会话记号那一份的 pid"),
+        (
+            "control/sessions/launch/launch_account.rs",
+            1,
+            "起会话记号那一份的 pid",
+        ),
     ];
 
     /// 会话文件 ⇒ sid 是那一家的文件命名（`RecordFace.sid`）：通用层（`agents/<家>/` 以外的整棵后端源码）零处拿文件名主干推，

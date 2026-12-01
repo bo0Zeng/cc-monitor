@@ -2,7 +2,7 @@
 import type { Tone } from "./Tone";
 
 /**
- * 机器条上那一台那一行怎么画（进条才有）：语气 · 带不带进度条。字照成品的 `said` · `fixes`。
- * 语气用共享的 [`Tone`]：正在连 · 装 · 更新 ⇒ `Busy`；没连上 ⇒ `Offline`；那台旧了 ⇒ `Warn`；指纹不对 · 做不了 · 缺后端 ⇒ `Fail`。
+ * 机器状态栏中该机器一行的显示方式（进入状态栏时才有）：语气 · 是否显示进度条。文案取视图数据的 `said` · `fixes`。
+ * 语气使用共享的 [`Tone`]：正在连接 · 安装 · 更新 ⇒ `Busy`；未连接 ⇒ `Offline`；版本较旧 ⇒ `Warn`；指纹不一致 · 不受支持 · 缺少后端 ⇒ `Fail`。
  */
 export type MachineStripLine = { tone: Tone, progress: boolean, };

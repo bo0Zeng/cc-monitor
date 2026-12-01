@@ -1,5 +1,5 @@
 /**
- * 界面说终端管理读命令（`src/frontend/ui/terminal-reads.ts`）的判据：抓一屏（`terminal-preview`）· 按 tmux 名先认终端再抓。
+ * 界面说终端管理读命令（`src/frontend/ui/features/sessions/terminals/terminal-reads.ts`）的判据：抓一屏（`terminal-preview`）· 按 tmux 名先认终端再抓。
  *
  * | 性质 | 判据 |
  * |---|---|
@@ -19,13 +19,13 @@ vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), failToast
 import { invoke } from "@tauri-apps/api/core";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { ChanError } from "../../../src/comms/inward/chan";
-import { previewShot, releaseInput, rowsOf, sendToTerminal, sentOf, shotOf, takeInput } from "../../../src/frontend/ui/terminal-reads";
-import { endRows } from "../../../src/frontend/ui/terminals-board-reads";
+import { previewShot, releaseInput, rowsOf, sendToTerminal, sentOf, shotOf, takeInput } from "../../../src/frontend/ui/features/sessions/terminals/terminal-reads";
+import { endRows } from "../../../src/frontend/ui/features/sessions/terminals/terminals-board-reads";
 import { failToast, toast } from "../../../src/frontend/ui/kit/toast";
 import type { BoardRow } from "../../../src/frontend/ui/generated/BoardRow";
-import type { Preview } from "../../../src/frontend/ui/generated/Preview";
-import type { Sent } from "../../../src/frontend/ui/generated/Sent";
-import type { TerminalsList } from "../../../src/frontend/ui/generated/TerminalsList";
+import type { Preview } from "../../../src/frontend/ui/generated/sessions/Preview";
+import type { Sent } from "../../../src/frontend/ui/generated/sessions/Sent";
+import type { TerminalsList } from "../../../src/frontend/ui/generated/sessions/TerminalsList";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, refusedReply, UNSUPPORTED, NO_CHANNEL, type ChanCallArgs } from "../../test-support/chan-fake";
 import { copyText } from "../../../src/frontend/ui/copy-table";

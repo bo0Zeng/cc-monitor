@@ -1,11 +1,11 @@
 // 人粘贴的块怎么切、折不折、折起那一行写什么都是后端切好的 `who.parts`：界面一段一段照摆，不认标记、不自己切、不自己数行、不自己拼字。
 // 夹具的正文故意带着标记、段里的字与正文对不上：界面若还在照 `text` 自己切，这几条就红。
 import { describe, it, expect } from "vitest";
-import * as cards from "../../../../src/frontend/ui/cards/index";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
+import * as cards from "../../../../src/frontend/ui/features/sessions/record/cards/index";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
-import type { SaidPart } from "../../../../src/frontend/ui/generated/SaidPart";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
+import type { SaidPart } from "../../../../src/frontend/ui/generated/sessions/SaidPart";
 
 const ctx = () => ({ parentPath: "/p/s.jsonl", origin: LOCAL, toolUseNames: new Map(), toolUseElements: new Map(), pendingToolResults: new Map(), lazy: false });
 const said = (text: string, parts?: SaidPart[]): LineRecord =>

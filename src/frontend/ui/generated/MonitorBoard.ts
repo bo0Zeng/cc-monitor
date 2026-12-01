@@ -3,10 +3,10 @@ import type { MonitorGroup } from "./MonitorGroup";
 import type { Words } from "./Words";
 
 /**
- * `monitor-board` 的回包：顶上那一句 ＋ 各台一组（排好了）。
+ * `monitor-board` 的响应：顶部汇总文本 ＋ 每台机器一组（已排序）。
  */
 export type MonitorBoard = { 
 /**
- * 几台 · 几条活会话 · 几个 agent 在跑；一组都没有 ⇒ 空。
+ * 机器数 · 运行中的会话数 · 运行中的 agent 数；没有任何组 ⇒ 空。
  */
 summary: Words, groups: Array<MonitorGroup>, };

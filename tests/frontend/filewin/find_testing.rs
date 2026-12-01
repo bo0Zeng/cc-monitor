@@ -66,7 +66,7 @@ pub const DEPTH_CAP: usize = 6;
 /// # 为什么是内存里的一棵树，而不是临时目录
 ///
 /// 合成后端要答「列一个目录」「走一棵树」。落在真盘上就得在测试里遍历目录，
-/// 而 `scanning_guard_registry` 不许测试段裸遍历（存量清单只许变短）；
+/// 而 `scanning_guard_registry` 对测试段裸遍历零容忍；
 /// 生产里也没有一条列本机目录的路可借（窗口只列远端，经后端 `files-ls`）。
 /// ⇒ 那台机器的盘本来就是合成的，就让它整个住在内存里：造树 · 列目录 · 走树 · 读字节都在这一份上。
 ///
@@ -421,16 +421,21 @@ pub struct FakeBackend {
     home: Option<String>,
     /// 给了 ⇒ 一屏最多回这么多条（不管窗口要多少）—— 判据要一屏小到最后一行露在帧上。
     page_cap: Option<usize>,
+    /// 给了 ⇒ 范围不在索引里时 `cover_root` 回这一处（没给 ⇒ 回搜的范围本身）—— 判据要它与当前目录不同，
+    /// 才认得出窗口重走的是后端给的根、不是自己手上的目录。
+    cover_at: Option<String>,
     declared: Declared,
     /// 它声明自己认得哪几条命令（`hello.commands`）。
     pub offered: Vec<String>,
     pub log: WireLog,
-    /// 送进来的块（`(key, seq)` → 原始字节），`files-commit-text` 按块号读回拼起来。
-    chunks: std::collections::BTreeMap<(String, u64), Vec<u8>>,
-    /// 最近一次提交成功拼出来的那一份（`(root/rel, 全文)`）—— 判据拿它与原文比。
+    /// 本机后端代存的那几段（票 → 交齐的段），`files-text-save` 照段数 · 字节数对上才存。
+    parts: std::collections::BTreeMap<String, Vec<Vec<u8>>>,
+    /// 本机后端代拉的那几份（票 → 整份字节），`files-pull-part` 逐段交，最后一段交出去就忘。
+    pulled: std::collections::BTreeMap<String, Vec<u8>>,
+    /// 最近一次存成拼出来的那一份（`(root/rel, 全文)`）—— 判据拿它与原文比。
     pub committed: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>>,
-    /// 第几块（块号）起按「盘满」那一档拒（演「送到一半断了」）。
-    pub refuse_stage_at: Option<u64>,
+    /// 第几段（段号）起按「盘满」那一档拒（演「交到一半断了」）。
+    pub refuse_part_at: Option<u64>,
     /// 合成后端的「盘」：完整路径 → 此刻那份文本（没登记的路径 = `text of <path>`）。
     /// 读交出这一份的摘要，存盘（`files-write-text` / `files-commit-text`）按 CAS 比它 —— 判据改它就是「别人在这期间写了」。
     pub disk: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
@@ -462,20 +467,25 @@ pub struct FakeBackend {
     /// 同 `plan_push`，那条流是 `changed/files_dir`（格体 `{key}`）。
     pub dir_push: Option<tokio::sync::broadcast::Sender<String>>,
     pub dir_subs: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// 这一问跟在 JSON 后面的原样体（通道那一跳的拼拆，`filewin_contract::split_body`）：进来时是送块那一块，答完是读回的那一块。
+    wire_body: Option<Vec<u8>>,
 }
 
 impl FakeBackend {
     pub fn new(offered: &[&str], declared: Declared) -> Self {
         Self {
+            wire_body: None,
             index: None,
             home: None,
             page_cap: None,
+            cover_at: None,
             declared,
             offered: offered.iter().map(|s| s.to_string()).collect(),
             log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-            chunks: Default::default(),
+            parts: Default::default(),
+            pulled: Default::default(),
             committed: Default::default(),
-            refuse_stage_at: None,
+            refuse_part_at: None,
             disk: Default::default(),
             hold_rebuild: None,
             grep_reply: None,
@@ -573,6 +583,12 @@ impl FakeBackend {
     /// 见 [`Self::alias`]。
     pub fn aliased(mut self, shown: &str, real: &std::path::Path) -> Self {
         self.alias = Some((shown.to_string(), real.to_string_lossy().to_string()));
+        self
+    }
+
+    /// 范围不在索引里时让它回这一处当 `cover_root`（见 [`Self::cover_at`]）。
+    pub fn covering_at(mut self, root: &std::path::Path) -> Self {
+        self.cover_at = Some(remote_form(&root.to_string_lossy()));
         self
     }
 
@@ -738,7 +754,6 @@ impl FakeBackend {
                             "total_hits": 0,
                             "truncated": false,
                             "scanned": 0,
-                            "index_age_secs": 0,
                             "index_missing": true,
                             "stale": false,
                             "index_root": null,
@@ -749,6 +764,8 @@ impl FakeBackend {
                             "start": fresh_root,
                             "sort": args.get("sort").cloned().unwrap_or("relevance".into()),
                             "desc": args.get("desc").cloned().unwrap_or(false.into()),
+                            "scope_text": said_scope(fresh_root.as_str(), 0),
+                            "fresh_text": said_fresh(true, 0),
                         })),
                     );
                 };
@@ -858,14 +875,19 @@ impl FakeBackend {
                         "hits": page,
                         "total_hits": all.len(),
                         "scanned": idx.len(),
-                        "index_age_secs": d.age_secs,
                         "index_missing": false,
                         "stale": d.stale.unwrap_or(d.age_secs > d.rewalk_interval_secs),
                         "index_root": root,
                         "out_of_index": !covered,
-                        "cover_root": if covered { serde_json::Value::String(root.clone()) } else { fresh_root },
+                        "cover_root": if covered {
+                            serde_json::Value::String(root.clone())
+                        } else {
+                            self.cover_at.clone().map_or(fresh_root, serde_json::Value::String)
+                        },
                         "seq": seq,
                         "offset": offset,
+                        "scope_text": said_scope(start.as_deref(), all.len()),
+                        "fresh_text": said_fresh(false, d.age_secs),
                         "start": start,
                         "sort": args.get("sort").cloned().unwrap_or("relevance".into()),
                         "desc": args.get("desc").cloned().unwrap_or(false.into()),
@@ -944,15 +966,30 @@ impl FakeBackend {
                                 class: fake_gates(&r.name, r.is_dir, r.size).0,
                                 type_text: fake_gates(&r.name, r.is_dir, r.size).1,
                                 gates: fake_gates(&r.name, r.is_dir, r.size).2,
+                                // 合成后端照真后端那一法判隐藏（名字点开头）。
+                                hidden: r.name.starts_with('.'),
                             })
                             .collect();
                         let total = entries.len() as u64;
+                        // 只要一窗（`range`）⇒ 只交排好的那一窗，两个总数照整份（同真后端 `common::views`）。
+                        let range: Option<cmd_wire::sync::Range> = args
+                            .get("range")
+                            .and_then(|v| serde_json::from_value(v.clone()).ok());
+                        let entries: Vec<_> = match range {
+                            Some(r) => entries
+                                .into_iter()
+                                .skip(r.from as usize)
+                                .take(r.limit as usize)
+                                .collect(),
+                            None => entries,
+                        };
                         (
                             true,
                             None,
                             None,
                             Some(
-                                serde_json::to_value(ls_whole(
+                                serde_json::to_value(ls_window(
+                                    total as u32,
                                     entries,
                                     cmd_wire::files::LsHead {
                                         shown: cmd_wire::files::WirePath::default(),
@@ -969,6 +1006,8 @@ impl FakeBackend {
                                             cmd_wire::files::LsSortBy::Size
                                                 | cmd_wire::files::LsSortBy::Mtime
                                         ) != sort.reverse,
+                                        next: None,
+                                        exact: None,
                                     },
                                 ))
                                 .unwrap(),
@@ -1064,26 +1103,31 @@ impl FakeBackend {
                     ),
                 )
             }
-            // 按字节分块读：读合成盘上那份的字节（图片判据要真字节去解码），同后端 `files-read-chunk` 的应答形
-            //   `{path, offset, size, eof, content: {b16}}`；不在或是目录 ⇒ `unreadable`。
-            "files-read-chunk" => {
+            // 拉一份交本机后端（按后端 `control/files/text_relay.rs` 的契约演）：读合成盘上那份的字节（图片判据要真字节去解码），
+            //   过 `cap` ⇒ `too_large`、那一句带上限（同后端那一句）；回 `{bytes, parts}`，段经 `files-pull-part` 逐段交。
+            "files-pull" => {
                 let p = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                let off = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                let len = args.get("len").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let cap = args.get("cap").and_then(|v| v.as_u64()).unwrap_or(0);
+                let ticket = args["ticket"].as_str().unwrap_or("").to_string();
                 match synth_fs::node(p).filter(|n| !n.is_dir).ok_or("not a file") {
+                    Ok(node) if node.bytes.len() as u64 > cap => (
+                        false,
+                        Some("too_large".into()),
+                        Some(copy_core::copy_text(
+                            "rsFilewinPicture.read.grew",
+                            &[("limit", &copy_core::size_text(cap))],
+                        )),
+                        None,
+                    ),
                     Ok(node) => {
-                        let all = node.bytes;
-                        let a = off.min(all.len());
-                        let b = (a + len).min(all.len());
-                        let hex: String = all[a..b].iter().map(|x| format!("{x:02x}")).collect();
+                        let n = node.bytes.len();
+                        let parts = n.div_ceil(cmd_wire::files::RELAY_PART);
+                        self.pulled.insert(ticket, node.bytes);
                         (
                             true,
                             None,
                             None,
-                            Some(serde_json::json!({
-                                "path": p, "offset": off, "size": all.len(),
-                                "eof": b >= all.len(), "content": { "b16": hex }
-                            })),
+                            Some(serde_json::json!({ "bytes": n, "parts": parts })),
                         )
                     }
                     Err(e) => (
@@ -1093,6 +1137,34 @@ impl FakeBackend {
                         None,
                     ),
                 }
+            }
+            "files-pull-part" => {
+                let ticket = args["ticket"].as_str().unwrap_or("").to_string();
+                let seq = args["seq"].as_u64().unwrap_or(u64::MAX) as usize;
+                let Some(all) = self.pulled.get(&ticket) else {
+                    return (
+                        false,
+                        Some("bad_args".into()),
+                        Some("没这张票".into()),
+                        None,
+                    );
+                };
+                let parts = all.len().div_ceil(cmd_wire::files::RELAY_PART);
+                let a = seq.saturating_mul(cmd_wire::files::RELAY_PART);
+                if seq >= parts {
+                    return (
+                        false,
+                        Some("bad_args".into()),
+                        Some("段号过了".into()),
+                        None,
+                    );
+                }
+                let b = (a + cmd_wire::files::RELAY_PART).min(all.len());
+                self.wire_body = Some(all[a..b].to_vec());
+                if seq + 1 == parts {
+                    self.pulled.remove(&ticket);
+                }
+                (true, None, None, Some(serde_json::json!({ "seq": seq })))
             }
             // 解压：只记下来、不落盘；`rel` 里带 `taken` 且没带 `fresh` ⇒ 按「落点已在」答 `exists`；
             //   带 `bad` ⇒ 按「不认这种包」拒；否则回一组定值（落点带不带 ` (2)` 看 `fresh`）。
@@ -1142,7 +1214,7 @@ impl FakeBackend {
                     None,
                     Some(serde_json::json!({
                         "path": path, "bytes": 2048, "size_text": copy_core::size_text(2048), "files": 3, "dirs": 2, "links": 1,
-                        "other": 0, "skipped_mounts": 0, "unreadable_dirs": 0,
+                        "other": 0, "skipped_mounts": 0, "unreadable_dirs": 0, "said": format!("量过 {path}"),
                     })),
                 )
             }
@@ -1289,10 +1361,10 @@ impl FakeBackend {
                     Some(serde_json::json!({ "path": format!("{root}/{rel}"), "bytes": 0 })),
                 )
             }
-            // 存盘的两步：按后端 `files/commit.rs` 的契约演 —— 同一块只收一次；
-            //   提交按块号 `0..chunks` 读回拼起来、总长必须恰好等于 `bytes`，否则拒；不论成败删掉这一键的块。
-            "files-stage-chunk" => {
-                let key = args["key"].as_str().unwrap_or("").to_string();
+            // 存大文本交本机后端：按后端 `control/files/text_relay.rs` 的契约演 —— 段号从 0 连着来（第 0 段重起一份，
+            //   接不上 ⇒ `bad_args`、已攒的不动）；存那一条照段数 · 字节数对上才存。往那台分块是本机后端里的事，不在这里演。
+            "files-text-part" => {
+                let ticket = args["ticket"].as_str().unwrap_or("").to_string();
                 let Some(seq) = args["seq"].as_u64() else {
                     return (
                         false,
@@ -1301,56 +1373,49 @@ impl FakeBackend {
                         None,
                     );
                 };
-                // 两形都认（同后端）：字符串 / `{"b16": …}`，存原始字节。
-                let content =
-                    serde_json::from_value::<cmd_wire::files::ChunkBytes>(args["content"].clone())
-                        .map(|c| c.bytes().to_vec())
-                        .unwrap_or_default();
-                if content.is_empty() {
-                    return (false, Some("bad_args".into()), Some("空块".into()), None);
-                }
-                if self.refuse_stage_at.is_some_and(|at| seq >= at) {
+                // 这一段是命令后面跟着的原样体（同后端：不进 JSON）。
+                let content = self.wire_body.take().unwrap_or_default();
+                if self.refuse_part_at.is_some_and(|at| seq >= at) {
                     return (false, Some("io_failed".into()), Some("盘满了".into()), None);
                 }
-                if self.chunks.contains_key(&(key.clone(), seq)) {
+                if seq == 0 {
+                    self.parts.insert(ticket.clone(), Vec::new());
+                }
+                let got = self.parts.get(&ticket).map_or(0, Vec::len) as u64;
+                if seq != got || !self.parts.contains_key(&ticket) {
                     return (
                         false,
-                        Some("io_failed".into()),
-                        Some("这一块已经在了".into()),
+                        Some("bad_args".into()),
+                        Some("段号接不上".into()),
                         None,
                     );
                 }
                 let n = content.len();
-                self.chunks.insert((key, seq), content);
+                if let Some(v) = self.parts.get_mut(&ticket) {
+                    v.push(content);
+                }
                 (true, None, None, Some(serde_json::json!({ "bytes": n })))
             }
-            "files-commit-text" => {
-                let key = args["key"].as_str().unwrap_or("").to_string();
-                let (Some(chunks), Some(bytes)) = (args["chunks"].as_u64(), args["bytes"].as_u64())
+            "files-text-save" => {
+                let ticket = args["ticket"].as_str().unwrap_or("").to_string();
+                let (Some(parts), Some(bytes)) = (args["parts"].as_u64(), args["bytes"].as_u64())
                 else {
                     return (
                         false,
                         Some("bad_args".into()),
-                        Some("少了块数或字节数".into()),
+                        Some("少了段数或字节数".into()),
                         None,
                     );
                 };
-                let mut joined = Vec::new();
-                let mut missing = false;
-                for seq in 0..chunks {
-                    match self.chunks.get(&(key.clone(), seq)) {
-                        Some(c) => joined.extend_from_slice(c),
-                        None => missing = true,
-                    }
-                }
-                self.chunks.retain(|(k, _), _| k != &key);
+                let got = self.parts.remove(&ticket).unwrap_or_default();
+                let joined: Vec<u8> = got.concat();
                 let n = joined.len() as u64;
                 let whole = String::from_utf8(joined).unwrap_or_default();
-                if missing || n != bytes || whole.len() as u64 != bytes {
+                if got.len() as u64 != parts || n != bytes || whole.len() as u64 != bytes {
                     return (
                         false,
-                        Some("io_failed".into()),
-                        Some("块对不上".into()),
+                        Some("bad_args".into()),
+                        Some("段对不上".into()),
                         None,
                     );
                 }
@@ -1414,8 +1479,44 @@ impl FakeBackend {
             "browse_watch_cap": d.browse_watch_cap,
             "cold_first_build_secs": d.cold_first_build_secs,
             "skipped_mounts": if missing { 0 } else { d.skipped_mounts },
+            "hole_texts": if missing { Vec::new() } else { said_holes(d.truncated, entries, d.skipped_mounts) },
+            "unreadable_text": if missing { None } else { said_unreadable(d.unreadable_dirs) },
         })
     }
+}
+
+// 状态行那几句：真后端照文案表写（`backend/files/index.rs` 钉它的样子）；合成后端编一套自己的字，
+// 窗口画出来的恰是这几句 ⇒ 窗口没自己拼。
+
+/// 合成后端写的「起点以下 · 几个」。
+pub fn said_scope(start: Option<&str>, n: usize) -> String {
+    format!("合成·{}以下·{n}个", start.unwrap_or("?"))
+}
+
+/// 合成后端写的「清单多久前」；没建过 ⇒ 没建那一句。
+pub fn said_fresh(missing: bool, age_secs: u64) -> String {
+    if missing {
+        "合成·清单没建".into()
+    } else {
+        format!("合成·清单{age_secs}秒前")
+    }
+}
+
+/// 合成后端写的清单不全那几句。
+pub fn said_holes(truncated: bool, entries: usize, mounts: u64) -> Vec<String> {
+    let mut v = Vec::new();
+    if truncated {
+        v.push(format!("合成·截在{entries}条"));
+    }
+    if mounts > 0 {
+        v.push(format!("合成·{mounts}个盘没走"));
+    }
+    v
+}
+
+/// 合成后端写的「n 个目录无权限」。
+pub fn said_unreadable(n: u64) -> Option<String> {
+    (n > 0).then(|| format!("合成·{n}个目录无权限"))
 }
 
 /// 字节级子串（后端那一侧逐字是「匹配是字节级的，不做归一化」）。
@@ -1442,32 +1543,41 @@ pub struct Wired {
     pub menus: WireLog,
     /// 窗口手里那条线 —— 生产那个 `chan::client::Client`，拨的是真回环口。
     pub line: crate::source::Line,
+    /// 每一问到合成后端时还剩的期限（命令名 · 剩多少），按顺序。
+    pub lefts: Lefts,
 }
+
+/// 每一问到时还剩的期限（命令名 · 剩多少）。
+pub type Lefts = std::sync::Arc<std::sync::Mutex<Vec<(String, std::time::Duration)>>>;
 
 /// 把 [`FakeBackend`] 挂成通道宿主的 `Backends`。
 struct Hosted {
     be: std::sync::Mutex<FakeBackend>,
     log: WireLog,
     menus: WireLog,
+    lefts: Lefts,
 }
 
 impl comms_inward::chan::router::Backends for Hosted {
     fn call(
         &self,
-        _origin: comms_inward::chan::wire::Origin,
+        origin: comms_inward::chan::wire::Origin,
         op: comms_inward::chan::wire::Op,
         payload: comms_inward::chan::wire::Body,
         _view: Option<serde_json::Value>,
-        _left: std::time::Duration,
+        left: std::time::Duration,
         _cancel: comms_inward::chan::wire::CancelToken,
     ) -> futures::future::BoxFuture<
         'static,
         Result<comms_inward::chan::wire::Body, comms_inward::chan::wire::CallError>,
     > {
+        self.lefts.lock().unwrap().push((op.0.clone(), left));
         use comms_inward::chan::wire::{Body, CallError, PeerFault};
+        let (json, body) = filewin_contract::split_body(&payload.0);
         let args: serde_json::Value =
-            serde_json::from_slice(&payload.0).unwrap_or(serde_json::Value::Null);
+            serde_json::from_slice(json).unwrap_or(serde_json::Value::Null);
         let mut be = self.be.lock().unwrap();
+        be.wire_body = body.map(<[u8]>::to_vec);
         // 路径换名：参数里窗口那一形 → 盘上那一形（答出去的在下面换回来）。
         let swap = |v: &serde_json::Value, from: &str, to: &str| -> serde_json::Value {
             serde_json::from_str(
@@ -1519,6 +1629,91 @@ impl comms_inward::chan::router::Backends for Hosted {
             Some((shown, real)) => swap(&args, shown, real),
             None => args,
         };
+        // 一组（`files-batch-run`，寻址本机后端）：合成后端学本机后端代跑 —— 那条命令照记、照答（记的那一格 `at` 是那一组的台），
+        //   结局包成 `BatchRun`：标题是合成的「合成·<命令>」、那一句是那条命令回的 `said`、有没成的 ⇒ 重试原样那一组、
+        //   改权限回了 `before` ⇒ 撤销一组改回去。没声明那条命令 ⇒ 同下面「一个字节都不发」。
+        if op.0 == <cmd_wire::files::batch::FilesBatchRunReq as cmd_wire::Call>::NAME {
+            use cmd_wire::files::batch::{BatchEnd, BatchReply, BatchRun, ItemState};
+            let Ok(run) =
+                serde_json::from_value::<cmd_wire::files::batch::FilesBatchRunReq>(args.clone())
+            else {
+                return Box::pin(async {
+                    Err(CallError::Peer {
+                        why: PeerFault::Unsupported,
+                    })
+                });
+            };
+            let order = serde_json::to_value(&run.job.order).unwrap_or_default();
+            let cmd = order["cmd"].as_str().unwrap_or_default().to_string();
+            // 本机后端往那台发的那一条带票（同一组一张；判据只认「带着」，值不比）。
+            let mut inner = order["args"].clone();
+            if let Some(o) = inner.as_object_mut() {
+                o.insert("ticket".into(), serde_json::json!(run.ticket));
+            }
+            if !be.offered.iter().any(|c| c == &cmd) {
+                return Box::pin(async {
+                    Err(CallError::Peer {
+                        why: PeerFault::Unsupported,
+                    })
+                });
+            }
+            self.log.lock().unwrap().push(serde_json::json!({
+                "cmd": cmd, "args": inner, "at": run.job.machine.to_string(),
+            }));
+            let (ok, code, message, data) = be.answer(&cmd, &inner);
+            let data = match &alias {
+                Some((shown, real)) => data.map(|d| swap(&d, real, shown)),
+                None => data,
+            };
+            let reply = data.and_then(|d| serde_json::from_value::<BatchReply>(d).ok());
+            let end = match (ok, reply) {
+                (true, Some(reply)) => BatchEnd::Done { reply },
+                (true, None) => BatchEnd::Done {
+                    reply: BatchReply {
+                        outcomes: Vec::new(),
+                        said: String::new(),
+                    },
+                },
+                (false, _) => BatchEnd::Failed {
+                    failed: cmd_wire::failed::Failed {
+                        code: code.unwrap_or_default(),
+                        said: message.unwrap_or_default(),
+                        ..Default::default()
+                    },
+                },
+            };
+            let said = match &end {
+                BatchEnd::Done { reply } => reply.said.clone(),
+                BatchEnd::Failed { failed } => failed.said.clone(),
+                BatchEnd::Dropped => String::new(),
+            };
+            let failed_any = matches!(&end, BatchEnd::Done { reply }
+                if reply.outcomes.iter().any(|o| matches!(o.state, ItemState::Failed | ItemState::Exists)));
+            let undo = match (&run.job.order, &end) {
+                (cmd_wire::files::batch::BatchOrder::FilesChmod(req), BatchEnd::Done { reply })
+                    if !reply.outcomes.is_empty()
+                        && reply.outcomes.iter().all(|o| o.before.is_some()) =>
+                {
+                    let mut back = req.clone();
+                    back.mode = format!("{:o}", reply.outcomes[0].before.unwrap_or_default());
+                    vec![cmd_wire::files::batch::BatchJob {
+                        machine: run.job.machine.clone(),
+                        order: cmd_wire::files::batch::BatchOrder::FilesChmod(back),
+                    }]
+                }
+                _ => Vec::new(),
+            };
+            let out = BatchRun {
+                end,
+                title: format!("合成·{cmd}"),
+                said,
+                lines: Vec::new(),
+                copy: None,
+                retry: failed_any.then(|| run.job.clone()),
+                undo,
+            };
+            return Box::pin(async move { Ok(Body(serde_json::to_vec(&out).unwrap_or_default())) });
+        }
         // 能力协商（同 `InboundClient::call` 第一行）：没声明的命令**一个字节都不发** ⇒ 不进记录。
         if !be.offered.iter().any(|c| c == &op.0) {
             return Box::pin(async {
@@ -1530,8 +1725,9 @@ impl comms_inward::chan::router::Backends for Hosted {
         self.log
             .lock()
             .unwrap()
-            .push(serde_json::json!({ "cmd": op.0, "args": args }));
+            .push(serde_json::json!({ "cmd": op.0, "args": args, "at": origin.to_string() }));
         let (ok, code, message, data) = be.answer(&op.0, &args);
+        let back = be.wire_body.take();
         let (message, data) = match &alias {
             Some((shown, real)) => (
                 message.map(|m| m.replace(real.as_str(), shown)),
@@ -1553,9 +1749,10 @@ impl comms_inward::chan::router::Backends for Hosted {
         };
         drop(be);
         let r = if ok {
-            Ok(Body(
-                serde_json::to_vec(&data.unwrap_or(serde_json::Value::Null)).unwrap_or_default(),
-            ))
+            Ok(Body(filewin_contract::join_body(
+                &serde_json::to_vec(&data.unwrap_or(serde_json::Value::Null)).unwrap_or_default(),
+                back.as_deref(),
+            )))
         } else {
             // 与宿主那一侧 `backend_route::layer_call_error` 拼的 body 同形。
             Err(CallError::Peer {
@@ -1617,10 +1814,12 @@ impl comms_inward::chan::router::Backends for Hosted {
 pub async fn wire_up(origin: &str, be: FakeBackend) -> Wired {
     let log = be.log.clone();
     let menus: WireLog = Default::default();
+    let lefts: Lefts = Default::default();
     let hosted = std::sync::Arc::new(Hosted {
         be: std::sync::Mutex::new(be),
         log: log.clone(),
         menus: menus.clone(),
+        lefts: lefts.clone(),
     });
     let line = crate::find::testing::wire(hosted, 1 << 22);
     Wired {
@@ -1628,6 +1827,7 @@ pub async fn wire_up(origin: &str, be: FakeBackend) -> Wired {
         log,
         menus,
         line,
+        lefts,
     }
 }
 
@@ -1692,6 +1892,7 @@ pub fn menu_for(
         picked: picked.iter().map(|r| r.ls_row()).collect(),
         here: Default::default(),
         plan: plan.map(str::to_string),
+        modes: None,
     })
 }
 
@@ -2122,6 +2323,19 @@ pub fn lossy_bytes(shown: &str) -> Vec<u8> {
 }
 
 /// 不带记号那一问的回包（整份）：键 ＝ 末段名的 [`cmd_wire::files::WirePath::key`]，先后照给的（合成后端不记备忘：恒答整份）。
+/// 同 [`ls_whole`]，只是交的是整份里的一窗：头上的总数照整份（`total`）。
+pub fn ls_window(
+    total: u32,
+    entries: Vec<cmd_wire::files::LsEntry>,
+    info: cmd_wire::files::LsHead,
+) -> cmd_wire::files::LsReply {
+    let mut p = ls_whole(entries, info);
+    if let Some(h) = p.head.as_mut() {
+        h.total = total;
+    }
+    p
+}
+
 pub fn ls_whole(
     entries: Vec<cmd_wire::files::LsEntry>,
     info: cmd_wire::files::LsHead,
@@ -2137,6 +2351,7 @@ pub fn ls_whole(
         }),
         up: order.iter().cloned().zip(entries).collect(),
         order: Some(order),
+        seen: None,
     }
 }
 
@@ -2166,6 +2381,7 @@ pub fn reply_of_rows(
             class: fake_gates(&r.name, r.is_dir, r.size).0,
             type_text: fake_gates(&r.name, r.is_dir, r.size).1,
             gates: fake_gates(&r.name, r.is_dir, r.size).2,
+            hidden: r.name.starts_with('.'),
         })
         .collect();
     ls_whole(entries, info)
@@ -2183,6 +2399,8 @@ pub fn plain_head(n: usize) -> cmd_wire::files::LsHead {
         at_home: false,
         by: cmd_wire::files::LsSortBy::Name,
         descending: false,
+        next: None,
+        exact: None,
     }
 }
 

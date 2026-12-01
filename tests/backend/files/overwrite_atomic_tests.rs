@@ -13,6 +13,7 @@
 //! | W3 | 提交失败撤占位也失败 ⇒ 报错带占位路径与「删不掉」；撤得掉 ⇒ 一个字不加 | 两向 |
 //! | W4 | 后端生产段就地写恰好一处，在 `common::staging::land` 「不该原子换」那一支里 | 文本，零富余 ＋ 正控 |
 
+use super::test_support::overwrite_text;
 use super::*;
 use crate::common::staging::in_place_reason;
 use crate::platform::fs::Face;

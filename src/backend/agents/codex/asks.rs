@@ -10,13 +10,13 @@
 //! - `-c` 的键按 `.` 硬切，会话层路径里带 `config.toml` 的点 ⇒ 信任那几格不能写成点路径，
 //!   只能和钩子装进同一个 `-c hooks={…}` 内联表。
 //!
-//! 答题那一种（`PermissionRequest`）：入参读成一条待答的批准（[`read`]），人答了出允许 / 拒绝那一份（[`decide`]）；
-//! 到点没人答 ⇒ 钩子不给决定，Codex 照常在终端里弹批准框。
+//! 答题那一种（`PermissionRequest`）：入参读成一条待答的批准（[`read`]）。Codex 先跑钩子、钩子没给决定才弹批准框 ⇒ 每一条都挡着终端：
+//! 钩子交给常驻就走、不给决定（答题口的 `decide` 不填），框照常在终端里弹，app 里答经读屏按键（[`SCREEN`]）。
 //!
 //! 这一家挂钩子的字段名 · 旗标只住这里（信任键里的来源路径住 [`super::hook_trust`]）。
 
 use super::hook_trust::{hook_key, trusted_hash};
-use crate::agents::{AgentEvent, AskFace, AskIn, Verdict};
+use crate::agents::{AgentEvent, AskFace, AskIn};
 use serde_json::{json, Map, Value};
 
 /// 注册表 `Adapter.asks` 那一格。
@@ -29,16 +29,123 @@ pub(crate) const FACE: AskFace = AskFace {
     // 用户自己写 `-c hooks=…` 会整格盖掉我们那张表（[`overridden`]）。
     overridden: Some(overridden),
     read,
-    decide,
+    // 不给决定：钩子交来的批准一律挡着终端（[`read`] 记 `blocks_terminal`），记下就放手、答经读屏按键（[`SCREEN`]）。
+    decide: None,
     cannot,
     // 停不下：`PermissionRequest` 的回包只认 `behavior` ＋ 可缺的 `message`，带 `interrupt` Codex 当这道钩子失败
-    // （codex-rs `rust-v0.167.0` permission-request 输出 schema）⇒ 「拒绝并停下」不出。
+    // （codex-rs `rust-v0.167.0` permission-request 输出 schema）⇒ 经钩子答时「拒绝并停下」不出。
+    // 挡着终端那一种经读屏答，拒绝那一下本就连这一轮也停（[`SCREEN`] 的 `deny_stops`）。
     stop_on_deny: false,
     heard,
     plugin: None,
-    // 批准框的排法 · 键位没核过（只抽到字串）：不认框，这一种在 app 里只写「在终端里答」。
-    on_screen: None,
+    on_screen: Some(SCREEN),
 };
+
+/// 挡着终端的批准在终端里的那个框：认法与键位照真 codex 0.169 在私有 tmux 里起的测试会话实测
+/// （宽 120 · 60 · 40 列 · 80×14 矮窗 · 多行命令 · 两条排队）。
+pub(crate) const SCREEN: crate::agents::OnScreen = crate::agents::OnScreen {
+    covers: screen_covers,
+    read: box_on_screen,
+    // 排着的不画 `k of n`（两条排队时一条一条出）：屏上说不出几条。
+    queued: |_| None,
+    keys: crate::agents::BoxKeys {
+        confirm: crate::agents::Keystroke::Key("enter"),
+        cancel: crate::agents::Keystroke::Key("esc"),
+        up: crate::agents::Keystroke::Key("up"),
+        down: crate::agents::Keystroke::Key("down"),
+    },
+    // 框里没有「只拒这一条」：末一项 `No, and tell Codex what to do differently (esc)` 连这一轮也停（实测 `Conversation interrupted`）。
+    deny_stops: true,
+    // 框都经 hook 交来，没有要从记录补的那一种。
+    unhooked: None,
+};
+
+/// 框里那几行（实测 0.169）：问句 · 命令起头的记号。
+const BOX_ASK: &str = "Would you like to run the following command?";
+const BOX_CMD: &str = "$ ";
+
+/// 命令下面那几项（认法是核心的 [`crate::agents::OptionList`]，实测 0.169）：光标 `›`，底行以 `Press enter to confirm` 起头；
+/// 带编号，头一项以 `Yes, proceed` 起头、末尾画着快捷键 `(y)`，末一项（续行拼起来）以 `No, and tell Codex what to do differently` 起头。
+const OPTIONS: crate::agents::OptionList = crate::agents::OptionList {
+    cursor: '›',
+    foot: "Press enter to confirm",
+};
+const ALLOW_HEAD: &str = "Yes, proceed";
+const ALLOW_KEY: &str = "(y)";
+const DENY_HEAD: &str = "No, and tell Codex what to do differently";
+
+/// 只认过命令批准那一形（改文件 · MCP 那几种框没实测）。
+fn screen_covers(a: &AskIn) -> bool {
+    a.kind == crate::agents::AskKind::Approve && a.tool == "Bash" && command_in(&a.input).is_some()
+}
+
+/// 屏上正显示的是这一条的框 ⇒ 它的选项框：找得到框（[`box_of`]），`$ ` 起到选项之前那几行逐行拼回这一条的命令
+/// （共用的 [`crate::agents::folds_into`]：按词折 · 硬折都认，别处空白差一个都不认）。
+fn box_on_screen(lines: &[String], a: &AskIn) -> Option<crate::agents::ChoiceBox> {
+    let cmd = screen_covers(a).then(|| command_in(&a.input)).flatten()?;
+    let (pieces, choices) = box_of(lines)?;
+    crate::agents::folds_into(&pieces, cmd).then_some(choices)
+}
+
+/// 选项那一段 ⇒ 选项框：带编号、头一项以 [`ALLOW_HEAD`] 起头且以快捷键 [`ALLOW_KEY`] 收尾 ⇒ 允许（带快捷键 `y`），
+/// 末一项以 [`DENY_HEAD`] 起头 ⇒ 拒绝，别的 ⇒ 别的。
+fn choices_of(listed: &crate::agents::Listed) -> Option<crate::agents::ChoiceBox> {
+    use crate::agents::{BoxOption, ChoiceBox, Keystroke, Meaning};
+    let (Some((_, head)), Some((_, tail))) = (listed.items.first(), listed.items.last()) else {
+        return None;
+    };
+    let fits = listed.items.iter().all(|(n, _)| n.is_some())
+        && head.starts_with(ALLOW_HEAD)
+        && head.ends_with(ALLOW_KEY)
+        && tail.starts_with(DENY_HEAD);
+    let last = listed.items.len() - 1;
+    fits.then(|| ChoiceBox {
+        options: listed
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, (n, _))| BoxOption {
+                meaning: match i {
+                    0 => Meaning::Allow,
+                    _ if i == last => Meaning::Deny,
+                    _ => Meaning::Other,
+                },
+                number: *n,
+                shortcut: (i == 0).then_some(Keystroke::Char("y")),
+            })
+            .collect(),
+        cursor: Some(listed.cursor),
+    })
+}
+
+/// 找屏上那个批准框（自下而上，全部满足才算）：
+/// 1. 底行与它上面的选项（[`OPTIONS`] · [`choices_of`]）；
+/// 2. 选项上面最近的 `$ ` 起头那一行到选项之前是命令；
+/// 3. 再上面最近的问句（窄窗折成几行，拼到空行为止）正是 [`BOX_ASK`]。
+///
+/// 认出 ⇒（命令那几行（去掉 `$ `、去掉首尾空白）, 选项框）；认不出 ⇒ `None`。
+fn box_of(lines: &[String]) -> Option<(Vec<&str>, crate::agents::ChoiceBox)> {
+    let listed = OPTIONS.find(lines)?;
+    let choices = choices_of(&listed)?;
+    let first = listed.first;
+    let dollar = lines[..first]
+        .iter()
+        .rposition(|l| l.trim_start().starts_with(BOX_CMD))?;
+    let ask = lines[..dollar]
+        .iter()
+        .rposition(|l| BOX_ASK.starts_with(l.trim()) && !l.trim().is_empty())?;
+    let asked: Vec<&str> = lines[ask..dollar]
+        .iter()
+        .map(|l| l.trim())
+        .take_while(|t| !t.is_empty())
+        .collect();
+    if copy_core::collapse_ws(&asked.join(" ")) != BOX_ASK {
+        return None;
+    }
+    let mut pieces: Vec<&str> = lines[dollar..first].iter().map(|l| l.trim()).collect();
+    pieces[0] = pieces[0].strip_prefix(BOX_CMD.trim_end())?.trim_start();
+    Some((pieces, choices))
+}
 
 /// 会话级覆盖那个旗标（可重复，每一发各写各的键）。
 pub(crate) const CONFIG_FLAG: &str = "-c";
@@ -53,7 +160,7 @@ const START_EVENT: &str = "SessionStart";
 /// 答题那一种。
 const ASK_EVENT: &str = "PermissionRequest";
 
-/// 挂的那几种：（事件名, 键里那一段, 期限秒）。答题那一种等人答，别的交了就走。
+/// 挂的那几种：（事件名, 键里那一段, 期限秒）。四种都交了就走（答题那一种挡着终端，不等人答）。
 const HOOKS: [(&str, &str, u64); 4] = [
     (PROMPT_EVENT, "user_prompt_submit", EVENT_HOOK_TIMEOUT_SECS),
     (STOP_EVENT, "stop", EVENT_HOOK_TIMEOUT_SECS),
@@ -62,7 +169,7 @@ const HOOKS: [(&str, &str, u64); 4] = [
 ];
 /// 一轮的那几种 hook 的期限（秒）：交给常驻就走，常驻卡住也不拖住 Codex。
 pub(crate) const EVENT_HOOK_TIMEOUT_SECS: u64 = 10;
-/// 答题那一种的期限（秒）：到点被杀、不给决定 ⇒ 框照常在终端里。
+/// 答题那一种的期限（秒）：钩子交了就走、碰不到它；只是上限，数进了信任哈希（改它连哈希一起变）。
 pub(crate) const HOOK_TIMEOUT_SECS: u64 = 3600;
 
 /// `SessionStart` 里说「会话闲着等第一句」的那几种来源（`compact` 是一轮中途压完上下文，不算）。
@@ -228,20 +335,6 @@ fn overridden(args: &[String]) -> bool {
 /// 提问 · 批计划（Codex 问用户的那个工具）没有 ⇒ 照常在终端里问、记需手动。
 fn cannot(a: &AskIn) -> bool {
     a.kind != crate::agents::AskKind::Approve
-}
-
-/// 人的答案 ⇒ 钩子打到 stdout 的那一整份（注册表 `AskFace.decide`），形照 permission-request 的输出 schema：
-/// 只有 `behavior`（`allow` / `deny`）与可缺的 `message`。`interrupt` · `updatedPermissions` · `updatedInput` 三格
-/// Codex 一见就当这一道钩子失败 ⇒ 一格都不带：「拒绝并停下」也只拒绝，选的那条建议（它本来就不给）不带。
-fn decide(_: &AskIn, verdict: &Verdict) -> Option<Value> {
-    let decision = match verdict {
-        Verdict::Allow { .. } => json!({"behavior": "allow"}),
-        Verdict::Deny { note, .. } => match note.as_deref().filter(|n| !n.trim().is_empty()) {
-            Some(n) => json!({"behavior": "deny", "message": n}),
-            None => json!({"behavior": "deny"}),
-        },
-    };
-    Some(json!({"hookSpecificOutput": {"hookEventName": ASK_EVENT, "decision": decision}}))
 }
 
 #[cfg(test)]

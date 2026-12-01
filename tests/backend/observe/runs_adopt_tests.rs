@@ -355,3 +355,28 @@ fn a_reply_written_after_the_notice_resumes_the_run() {
         "记录时刻晚于完成通知的新应答 ⇒ 被续跑了，回到在跑"
     );
 }
+
+/// ★ 子运行那一侧落盘的那一份说不出派它的那次调用（Workflow 起的：只有 run · 标签 · 类别）⇒ 那一行照它自己带的名字与类别，
+/// 不落成通称「agent」；调用照旧空着。
+#[test]
+fn a_child_link_without_a_tool_names_its_row_by_its_own_label() {
+    let book = RunBook::default();
+    book.spawned(
+        "s-wf",
+        crate::agents::ChildLink {
+            run: Some("a1".into()),
+            label: Some("查一处".into()),
+            kind: Some("general-purpose".into()),
+            ..crate::agents::ChildLink::default()
+        },
+        SystemTime::now(),
+    );
+    let r = book
+        .runs("s-wf")
+        .into_iter()
+        .find(|r| r.run == "a1")
+        .expect("那一行在表里");
+    assert_eq!(r.label_text.0, "查一处");
+    assert_eq!(r.kind.as_deref(), Some("general-purpose"));
+    assert_eq!(r.tool, None);
+}

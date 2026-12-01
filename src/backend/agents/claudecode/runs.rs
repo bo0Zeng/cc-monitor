@@ -235,7 +235,7 @@ fn notice(text: &str) -> Vec<super::super::ChildLink> {
     let Some(n) = super::text::task_notice(text) else {
         return Vec::new();
     };
-    use cmd_wire::record::TaskEnd;
+    use cmd_wire::sessions::record::TaskEnd;
     let end = match n.end() {
         Some(TaskEnd::Done) => RunEnd::Done,
         Some(TaskEnd::Failed) => RunEnd::Failed,
@@ -342,7 +342,8 @@ pub(crate) fn spawned(child: &Path) -> Option<super::super::ChildLink> {
             return None;
         }
     };
-    let tool = s(&v, "toolUseId").filter(|t| !t.is_empty())?;
+    // Workflow 起的那一类 meta 没有 `toolUseId`：照样对上（调用空），标签 · 类别照它自己带的。
+    let tool = s(&v, "toolUseId").filter(|t| !t.is_empty());
     let some = |k: &str| {
         s(&v, k)
             .map(trim)
@@ -350,7 +351,7 @@ pub(crate) fn spawned(child: &Path) -> Option<super::super::ChildLink> {
             .map(str::to_string)
     };
     Some(super::super::ChildLink {
-        tool: Some(tool.to_string()),
+        tool: tool.map(str::to_string),
         run: Some(run.to_string()),
         label: some("description"),
         kind: some("agentType"),

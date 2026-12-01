@@ -157,3 +157,42 @@ fn every_list_panes_asks_for_a_utf8_client_before_the_subcommand() {
     let flat: String = prod.chars().filter(|c| !c.is_whitespace()).collect();
     assert!(!flat.contains("\"list-panes\",UTF8_CLIENT_FLAG"));
 }
+
+/// 一份退出码为 0 的输出（假的 tmux 答了）。
+fn ran_ok() -> std::process::Output {
+    #[cfg(unix)]
+    let status = std::os::unix::process::ExitStatusExt::from_raw(0);
+    #[cfg(windows)]
+    let status = std::os::windows::process::ExitStatusExt::from_raw(0);
+    std::process::Output {
+        status,
+        stdout: b"tmux 3.4\n".to_vec(),
+        stderr: Vec::new(),
+    }
+}
+
+/// 有没有 tmux 只问 `tmux -V` 一发：起得来 ⇒ 有 · 没这个程序 ⇒ 没有 · 别的起不来 ⇒ 不知道；不列名单、不碰 server。
+#[test]
+fn the_probe_asks_only_for_the_version() {
+    let asked = std::cell::RefCell::new(Vec::<Vec<String>>::new());
+    let probe = |answer: fn() -> Result<std::process::Output, ChildFail>| {
+        asked.borrow_mut().clear();
+        let found = found_by(|args| {
+            asked
+                .borrow_mut()
+                .push(args.iter().map(|a| (*a).to_string()).collect());
+            answer()
+        });
+        (found, asked.borrow().clone())
+    };
+    let only_version = vec![vec!["-V".to_string()]];
+    assert_eq!(probe(|| Ok(ran_ok())), (Some(true), only_version.clone()));
+    assert_eq!(
+        probe(|| Err(ChildFail::NotFound(std::io::ErrorKind::NotFound.into()))),
+        (Some(false), only_version.clone())
+    );
+    assert_eq!(
+        probe(|| Err(ChildFail::Io(std::io::ErrorKind::PermissionDenied.into()))),
+        (None, only_version)
+    );
+}

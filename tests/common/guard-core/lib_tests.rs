@@ -1,5 +1,24 @@
 use super::*;
 
+/// 夹具仓里作业外写一份树况（`tests/scripts/tree-facts.sh`，基线读它）：交给调度之前本机那一下。
+fn tree_facts(d: &std::path::Path) {
+    let o = std::process::Command::new("bash")
+        .arg(addr::repo_root().join("tests/scripts/tree-facts.sh"))
+        .current_dir(d)
+        .env_remove("DEVSCHED_JOB")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .output()
+        .expect("起 tree-facts.sh");
+    assert!(
+        o.status.success(),
+        "夹具仓里写树况没成：{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
 /// `scan_tree!` 收整棵树：在带 `..` 的根上（串里那一段与 `file!()` 同形）结果也与 [`walk_tree`] 相等。
 #[test]
 fn scan_tree_returns_the_whole_tree_even_on_a_root_spelled_with_dotdot() {
@@ -92,9 +111,11 @@ fn baseline_text_reads_the_fork_point_version() {
     git(&["checkout", "-q", "-b", "work"]);
     std::fs::write(d.join("list.tsv"), "a\nb\nc\nd\ne\n").expect("写夹具");
     git(&["commit", "-q", "-am", "grow"]);
+    tree_facts(&d);
     let got = baseline_text(&d, "list.tsv");
     let absent = baseline_text(&d, "new.tsv");
     git(&["branch", "-q", "-m", "main", "old"]);
+    tree_facts(&d);
     let no_main = baseline_text(&d, "list.tsv");
     let _ = std::fs::remove_dir_all(&d);
     assert_eq!(
@@ -104,6 +125,115 @@ fn baseline_text_reads_the_fork_point_version() {
     );
     assert_eq!(absent, Ok(None), "基线上没有的路径要回 None");
     assert!(no_main.is_err(), "没有 main 时要回 Err，实得 {no_main:?}");
+}
+
+/// [`baseline_stock_list`]：分支上把名单里那份文件挪了家、名单跟着换住址 ⇒ 基线里的旧住址照改名换成新住址，
+/// 不算新增；换了住址又加了数 ⇒ 仍算长。
+#[test]
+fn baseline_stock_list_follows_renames() {
+    let d = std::env::temp_dir().join(format!("gcore-rename-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("old")).expect("建临时目录");
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .current_dir(&d)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .expect("起 git")
+            .status
+            .success();
+        assert!(ok, "git {args:?} 失败");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("old/a.rs"), "fn a() {}\n// 一行\n// 两行\n").expect("写夹具");
+    std::fs::write(d.join("list.tsv"), "old/a.rs\t2\n").expect("写夹具");
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "base"]);
+    git(&["checkout", "-q", "-b", "work"]);
+    std::fs::create_dir_all(d.join("new")).expect("建目录");
+    git(&["mv", "old/a.rs", "new/a.rs"]);
+    std::fs::write(d.join("list.tsv"), "new/a.rs\t2\n").expect("写夹具");
+    git(&["commit", "-q", "-am", "move"]);
+    tree_facts(&d);
+    let base = baseline_stock_list(&d, "list.tsv");
+    let _ = std::fs::remove_dir_all(&d);
+    let base = base.expect("读得到基线").expect("基线上有这份名单");
+    let same = parse_stock_list("now", "new/a.rs\t2\n");
+    let more = parse_stock_list("now", "new/a.rs\t3\n");
+    assert_eq!(
+        stock_list_grown_past_baseline(&same, &base),
+        Vec::<String>::new(),
+        "挪了家、名单换住址不该算新增：基线读成 {base:?}"
+    );
+    assert_eq!(
+        stock_list_grown_past_baseline(&more, &base).len(),
+        1,
+        "换了住址又加了数，仍要算长"
+    );
+}
+
+/// [`baseline_stock_list`]：一个提交里原样挪家，后来又大改到两头相似度不到一半、再挪一次家
+/// ⇒ 分叉点与现在两头比认不出改名，顺着逐个提交的改名链认得出，旧住址照样换成最后的新住址。
+#[test]
+fn baseline_stock_list_follows_a_rename_chain_past_a_rewrite() {
+    let d = std::env::temp_dir().join(format!("gcore-chain-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("old")).expect("建临时目录");
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .current_dir(&d)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .expect("起 git")
+            .status
+            .success();
+        assert!(ok, "git {args:?} 失败");
+    };
+    let lines = |tag: &str| {
+        (0..40)
+            .map(|i| format!("// {tag} 第 {i} 行\n"))
+            .collect::<String>()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("old/a.rs"), lines("旧")).expect("写夹具");
+    std::fs::write(d.join("list.tsv"), "old/a.rs\t2\n").expect("写夹具");
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "base"]);
+    git(&["checkout", "-q", "-b", "work"]);
+    std::fs::create_dir_all(d.join("mid")).expect("建目录");
+    git(&["mv", "old/a.rs", "mid/a.rs"]);
+    git(&["commit", "-q", "-m", "move"]);
+    std::fs::write(d.join("mid/a.rs"), lines("新")).expect("写夹具");
+    git(&["commit", "-q", "-am", "rewrite"]);
+    std::fs::create_dir_all(d.join("new")).expect("建目录");
+    git(&["mv", "mid/a.rs", "new/a.rs"]);
+    std::fs::write(d.join("list.tsv"), "new/a.rs\t2\n").expect("写夹具");
+    git(&["commit", "-q", "-am", "move again"]);
+    tree_facts(&d);
+    let base = baseline_stock_list(&d, "list.tsv");
+    let _ = std::fs::remove_dir_all(&d);
+    let base = base.expect("读得到基线").expect("基线上有这份名单");
+    assert_eq!(
+        base,
+        parse_stock_list("want", "new/a.rs\t2\n"),
+        "改名链没串上：基线读成 {base:?}"
+    );
 }
 
 /// ★ 明写名单**真的摘得掉** —— [`scan_tree_excluding`] 的正控。
@@ -1297,3 +1427,74 @@ fn the_p28_fixture_really_has_production_code_after_its_first_test_module() {
     );
 }
 // ── /P28D1-selftest ──
+
+/// `*` 打头的真代码行（解引用赋值）剥完还在：词法收得了口 ⇒ 块注释已由词法抹掉，行前缀那一层一行都不再按 `*` 删；
+/// 已经过了 [`production_code`] 的文本再剥一次也一样（两层剥法叠着用，结果不变）。
+#[test]
+fn a_line_that_starts_with_a_deref_survives_comment_stripping() {
+    let src = "fn f(out: &mut i32, rc: &mut u32) {\n    /* 块\n     * 续行\n     */\n    *out = 5;\n    *rc = 7;\n}\n";
+    assert!(block_comment_model_holds(src), "夹具坏了：本该配平");
+    for (how, s) in [
+        ("剥一次", strip_comment_lines(src)),
+        ("过了生产段再剥", strip_comment_lines(&production_code(src))),
+    ] {
+        assert!(
+            s.contains("*out = 5;") && s.contains("*rc = 7;"),
+            "{how}：`*` 打头的真代码行被当成块注释续行抹掉了 ⇒ 扫它的判据零命中照样绿：{s:?}"
+        );
+        assert!(!s.contains("续行"), "{how}：块注释的续行没剥掉：{s:?}");
+        assert_eq!(s.lines().count(), src.lines().count(), "{how}：行数变了");
+    }
+}
+
+/// 兜底那一形（词法收不了口：一个没收尾的串）：`*` 续行只在 `/*` 开了、还没 `*/` 的那一截里认；
+/// 块外 `*` 打头的真代码照留，块里不以 `*` 打头的那几行照旧不剥（宁可留洞，不许造假红）。
+#[test]
+fn in_the_fallback_a_star_line_is_a_continuation_only_inside_a_block() {
+    let src = "let s = \"没收尾;\n*out = 1;\n/* 开\n * 续行\n */\nx();\n";
+    assert!(!block_comment_model_holds(src), "夹具坏了：本该走兜底");
+    let s = strip_comment_lines(src);
+    assert!(
+        s.contains("*out = 1;"),
+        "块外 `*` 打头的真代码被剥了：{s:?}"
+    );
+    assert!(!s.contains("续行"), "块里的 `*` 续行没剥：{s:?}");
+    assert!(s.contains("x();"), "块收口之后的代码被剥了：{s:?}");
+    assert_eq!(s.lines().count(), src.lines().count(), "行数变了");
+}
+
+/// 同一进程里同一棵仓里的根、同一组后缀再走一次不再读盘（按 (根, 后缀) 记一份）；答的与头一回逐份相同。
+#[test]
+fn walking_the_same_repo_root_twice_reads_the_disk_once() {
+    let root = addr::repo_root().join("src/common/guard-core");
+    let first = walk_tree(&root, &["rs"]);
+    assert!(
+        first.iter().any(|(p, _)| p.ends_with("lib.rs")),
+        "夹具坏了：没走到 lib.rs"
+    );
+    let before = WALK_READS.with(|n| n.get());
+    let second = walk_tree(&root, &["rs"]);
+    let after = WALK_READS.with(|n| n.get());
+    assert_eq!(after - before, 0, "第二趟又读了 {} 份盘", after - before);
+    assert_eq!(first, second, "第二趟答的与头一回不同");
+    // 对照：换一组后缀是另一问，照读。
+    let _ = walk_tree(&root, &["toml"]);
+    assert!(
+        WALK_READS.with(|n| n.get()) > after,
+        "换了后缀也没读盘 —— 计数坏了，上面那个 0 不携带信息"
+    );
+}
+
+/// 仓外的根（临时目录）不记：改了再走看得见（判据自己造的夹具树每回都是新的）。
+#[test]
+fn a_root_outside_the_repo_is_walked_afresh_every_time() {
+    let d = std::env::temp_dir().join(format!("gcore-walk-fresh-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("建临时目录");
+    std::fs::write(d.join("a.rs"), "fn a() {}\n").expect("写夹具");
+    let one = walk_tree(&d, &["rs"]).len();
+    std::fs::write(d.join("b.rs"), "fn b() {}\n").expect("写夹具");
+    let two = walk_tree(&d, &["rs"]).len();
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!((one, two), (1, 2), "仓外的根被记住了，改了之后读到的是旧的");
+}

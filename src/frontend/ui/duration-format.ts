@@ -39,11 +39,3 @@ export function clockNow(c: Clock, now: number): string {
 function spanNow(from: number, to: number): string {
   return fmtDur((to - from) / 1000);
 }
-
-/**
- * **已等多久**：后端在那台算好的 `waitedMs`（答出那一刻，起点与读 pidfile 同一台的钟）＋ 本机从收到那一份起走过的时间
- * （两段各在一台钟上量，不跨机器减）。后端写的 `waitedText` 就是收到那一刻这里写出来的字。没有起点 ⇒ `null`。
- */
-export function waitedNow(n: { waitedMs: number | null; receivedAt: number }, now: number): string | null {
-  return n.waitedMs === null ? null : fmtDur((n.waitedMs + Math.max(0, now - n.receivedAt)) / 1000);
-}

@@ -21,6 +21,39 @@ class DefaultKeysTest {
         )
     }
 
+    /** 「常用」那一组照答 Claude 卡住的菜单来排；Ctrl-C 与回车手机上用不上，不种。 */
+    @Test
+    fun theCommonGroupIsSwitchEscPrefixArrowsTabBacktabPaste() {
+        assertEquals(
+            listOf(
+                "dk-common-switch",
+                "dk-common-esc",
+                "dk-common-prefix",
+                "dk-common-up",
+                "dk-common-down",
+                "dk-common-tab",
+                "dk-common-backtab",
+                "dk-common-paste",
+            ),
+            defaultKeys().filter { it.groupId == DEFAULT_GROUP_COMMON }.sortedBy { it.sortOrder }.map { it.id },
+        )
+    }
+
+    /** 早先装的库里还留着不再是默认的那两颗（Ctrl-C · 回车）：库不迁移，「恢复默认」把它们算作要回去的改动，那一项不灰。 */
+    @Test
+    fun keysNoLongerSeededCountAsChangesOnReset() {
+        val ctrlC = KeyBinding.Input(listOf(KeyPress.Chord("c", setOf(KeyMod.CTRL))))
+        val enter = KeyBinding.Input(listOf(KeyPress.Special(SpecialKey.ENTER)))
+        val old =
+            defaultKeys() +
+                TermKey("dk-common-ctrlc", DEFAULT_GROUP_COMMON, 98, tap = ctrlC, defaultId = "dk-common-ctrlc") +
+                TermKey("dk-common-enter", DEFAULT_GROUP_COMMON, 99, tap = enter, defaultId = "dk-common-enter")
+        val p = resetPreview(defaultKeyGroups(common), old, common)
+        assertEquals(listOf(common), p.changedDefaultGroups)
+        assertEquals(2, p.changedKeys)
+        assertFalse(p.pristine)
+    }
+
     @Test
     fun everyDefaultKeyIsItsOwnDefaultWithUniqueIdsAndOnlySwitchKeysHaveALongPress() {
         val keys = defaultKeys()

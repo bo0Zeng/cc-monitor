@@ -1,0 +1,43 @@
+/* 待贴块：输出面 ＋ 三句话（贴到哪 / 怎么合并 / 怎样才生效，常驻屏上）＋［复制］。 */
+@layer components {
+  .pasteBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0;
+  }
+
+  /* 多行片段照原样排（不软换行、横向滚动），读得出每一行。 */
+  .pasteOut {
+    width: 100%;
+    min-width: 0;
+    padding: 4px 8px;
+    overflow-x: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-s);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-small);
+    white-space: pre;
+  }
+
+  .pasteTarget,
+  .pasteMerge,
+  .pasteActivation {
+    color: var(--text-faint);
+    font-size: var(--font-size-small);
+  }
+
+  .pasteTarget {
+    font-family: var(--font-mono);
+  }
+
+  .pasteActions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 6px 0;
+  }
+}

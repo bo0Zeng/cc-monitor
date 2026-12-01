@@ -25,13 +25,16 @@
 //! 盘只碰一处：出已结束那一刻，账上记着那条的记录路径 ⇒ 看一次它还在不在，不在就直接说记录已不在。
 
 use crate::wire::FrameMake as _;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::wire::{Frame, Life, SessionContainer, WireLife};
 
 /// 可重连的会话在 tmux 里**连续几份快照**看不见才算没了（去抖：同一个窗格里换 sid 那一刻新旧并存）。编译期兜死不许小于 2。
 pub(crate) const RETIRE_MISS_THRESHOLD: u32 = 2;
 const _: () = assert!(RETIRE_MISS_THRESHOLD >= 2);
+
+/// 说过已结束的至多记几条（先进先出）：后端常驻整台、会话来来去去，挤出去的那条之后问记录在不在不再翻帧。
+pub(crate) const LEDGER_ENDED_KEEP: usize = 4096;
 
 /// 一条流上的会话账本（见模块头注）。
 #[derive(Debug, Default)]
@@ -51,8 +54,9 @@ pub(crate) struct SessionLedger {
     listed: bool,
     /// 上一份快照的观测种类（只为日志只记变化）。
     last_kind: Option<&'static str>,
-    /// 说过已结束的：sid → 记录还在不在（`false` ＝ 说过记录已不在）。又活了 ⇒ 摘掉。
-    ended: BTreeMap<String, bool>,
+    /// 说过已结束的（至多 [`LEDGER_ENDED_KEEP`] 条，`ended_order` 先进先出）。又活了 ⇒ 摘掉。
+    ended: BTreeMap<String, Ended>,
+    ended_order: VecDeque<String>,
     /// 活会话的记录路径（帧上带过的最新那一份）。
     paths: BTreeMap<String, String>,
     /// 宣告时判的号（脸上那一格）：离开「活」的那几张脸照旧带它。
@@ -61,6 +65,21 @@ pub(crate) struct SessionLedger {
     outside: BTreeSet<String>,
     /// 宣告时 pidfile 说接进去没有意义的（`attachable: false`）：程序退了那一张脸照旧不给「在终端里打开」。
     unattachable: BTreeSet<String>,
+}
+
+/// 说过已结束的那一条：记录还在不在（`false` ＝ 说过记录已不在）· 宣告时判的号与接不进去（结束那一刻从活的那两格挪过来：
+/// 翻帧带号；被 tmux 推回可重连时两格还回去）。
+#[derive(Debug)]
+struct Ended {
+    present: bool,
+    account: Option<String>,
+    unattachable: bool,
+}
+
+/// 已结束那一帧：记录在 ⇒ 已结束，不在 ⇒ 记录已不在。
+fn left(sid: &str, present: bool, by: Option<String>, account: Option<String>) -> Frame {
+    let life = if present { Life::Ended } else { Life::Gone };
+    Frame::session_left(sid.to_string(), life, by, account)
 }
 
 fn bound_in(view: &BTreeMap<String, BTreeSet<String>>, sid: &str) -> bool {
@@ -126,7 +145,7 @@ impl SessionLedger {
             }) => {
                 self.live.insert(sid.clone());
                 self.held(sid, container.as_ref(), face.account.as_deref());
-                self.ended.remove(sid);
+                self.unend(sid);
                 if let Some(p) = path {
                     self.paths.insert(sid.clone(), p.clone());
                 }
@@ -256,7 +275,15 @@ impl SessionLedger {
                     && !self.pending.contains_key(sid)
                     && self.reconnectable.insert(sid.clone())
                 {
-                    self.ended.remove(sid);
+                    // 说过已结束、又被 tmux 推回可重连：号与接不进去还回活的那两格（可重连那一帧 · 补的那一份要它们）。
+                    if let Some(e) = self.unend(sid) {
+                        if let Some(a) = e.account {
+                            self.accounts.insert(sid.clone(), a);
+                        }
+                        if e.unattachable {
+                            self.unattachable.insert(sid.clone());
+                        }
+                    }
                     out.push(self.reconnectable_frame(sid));
                 }
             }
@@ -276,8 +303,40 @@ impl SessionLedger {
             .paths
             .remove(sid)
             .is_none_or(|p| std::path::Path::new(&p).exists());
-        self.ended.insert(sid.to_string(), present);
-        self.left(sid, present, by)
+        // 结束了：号与接不进去挪进已结束那一格（活的那两格只给活的 · 可重连的用）。
+        let unattachable = self.unattachable.remove(sid);
+        let account = self.accounts.remove(sid);
+        let f = left(sid, present, by, account.clone());
+        self.remember_ended(
+            sid,
+            Ended {
+                present,
+                account,
+                unattachable,
+            },
+        );
+        f
+    }
+
+    /// 记一条说过已结束的（先进先出，超了 [`LEDGER_ENDED_KEEP`] ⇒ 挤掉最早那条）。
+    fn remember_ended(&mut self, sid: &str, e: Ended) {
+        if self.ended.contains_key(sid) {
+            self.ended_order.retain(|s| s != sid);
+        }
+        self.ended.insert(sid.to_string(), e);
+        self.ended_order.push_back(sid.to_string());
+        while self.ended_order.len() > LEDGER_ENDED_KEEP {
+            if let Some(old) = self.ended_order.pop_front() {
+                self.ended.remove(&old);
+            }
+        }
+    }
+
+    /// 又活了 · 又可重连了：不再是说过已结束的（交回它记着的那一格）。
+    fn unend(&mut self, sid: &str) -> Option<Ended> {
+        let e = self.ended.remove(sid)?;
+        self.ended_order.retain(|s| s != sid);
+        Some(e)
     }
 
     fn reconnectable_frame(&self, sid: &str) -> Frame {
@@ -296,23 +355,24 @@ impl SessionLedger {
         f
     }
 
-    /// 已结束那一帧：记录在 ⇒ 已结束，不在 ⇒ 记录已不在。
-    fn left(&self, sid: &str, present: bool, by: Option<String>) -> Frame {
-        let life = if present { Life::Ended } else { Life::Gone };
-        Frame::session_left(sid.to_string(), life, by, self.accounts.get(sid).cloned())
-    }
-
     /// 一条连接手上留着、账上没有的那条，只给它答过已结束：账上也记着（之后问到记录在不在照样翻）。
     pub(crate) fn said_ended(&mut self, sid: &str) {
-        self.ended.entry(sid.to_string()).or_insert(true);
+        if !self.ended.contains_key(sid) {
+            let e = Ended {
+                present: true,
+                account: None,
+                unattachable: false,
+            };
+            self.remember_ended(sid, e);
+        }
     }
 
     /// 问过这条的记录在不在（`history-record` · `session-open` 恢复那一问答完递来的）：说过已结束的那条翻了 ⇒ 一帧给每条连接。
     pub(crate) fn on_record(&mut self, sid: &str, present: bool) -> Vec<Frame> {
-        match self.ended.get(sid) {
-            Some(&was) if was != present => {
-                self.ended.insert(sid.to_string(), present);
-                vec![self.left(sid, present, None)]
+        match self.ended.get_mut(sid) {
+            Some(e) if e.present != present => {
+                e.present = present;
+                vec![left(sid, present, None, e.account.clone())]
             }
             _ => Vec::new(),
         }

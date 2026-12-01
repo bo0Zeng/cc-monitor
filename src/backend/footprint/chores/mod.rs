@@ -15,15 +15,17 @@ use crate::common::cells::Words;
 use crate::common::json_patch::{self as patch, Plan};
 use crate::common::line_diff;
 use crate::footprint::data::{Missing, UndoAt};
-use cmd_wire::record::{LineDiff, LineDiffKind, LineDiffRow};
+use cmd_wire::sessions::record::{LineDiff, LineDiffKind, LineDiffRow};
 use copy_core::copy_text;
 use serde_json::Value;
 
-/// PATH 上先找到的那个 `ccm` 不是 cc-monitor 放的。
+/// PATH 上先找到的那个 `ccm` 不是落点那一份。
 pub(crate) struct StaleCcm {
     pub path: String,
     /// 它所在的目录这个用户写不了 ⇒ 命令前加 `sudo`。
     pub needs_root: bool,
+    /// 它字节里带 cc-monitor 的身份戳（旧的一份）⇒ 给删的命令；不带（别的程序也叫 ccm · 读不了）⇒ 只指着它，删不删由人定。
+    pub ours: bool,
 }
 
 /// 你选了「我自己贴」那 N 行。
@@ -96,7 +98,7 @@ pub(crate) struct Hooks {
     pub installed: bool,
     pub path: String,
     pub text: Option<String>,
-    /// 要加的：每一项（键路径 · 那一项；路径照那一家的拼法，见 `assets::cc_bus_hooks::slots_of`），往那条路径上的数组末尾加。
+    /// 要加的：每一项（键路径 · 那一项；路径照那一家的拼法，见 `control::bus::public::slots_of`），往那条路径上的数组末尾加。
     pub items: Vec<(Vec<String>, Value)>,
     /// 那一家声明了信任 ⇒ 那一条的信任（不声明 ⇒ `None`）。
     pub trust: Option<HookTrustTodo>,
@@ -148,7 +150,7 @@ pub(crate) struct McpLogin {
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ChoreKind {
     Must,
@@ -161,7 +163,7 @@ pub(crate) enum ChoreKind {
 /// 那台判出的态（「已复制」只住界面）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ChoreState {
     Todo,
@@ -177,7 +179,7 @@ pub(crate) enum ChoreState {
 /// 一件名字旁那枚小标签：字 ＋ 管颜色的类（过期的照要做上色）。界面照摆；「已复制」那一枚只住界面。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct ChoreTag {
     pub(crate) text: String,
     pub(crate) kind: ChoreKind,
@@ -186,7 +188,7 @@ pub(crate) struct ChoreTag {
 /// 一件前面那颗状态点的色：已做 绿 · 要做 / 过期 红 · 待定 / 要装 琥珀 · 余下空心。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ChoreTone {
     Ok,
@@ -220,7 +222,7 @@ fn face(kind: ChoreKind, state: ChoreState) -> (ChoreTag, ChoreTone) {
 /// 收着时那颗主按钮。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ChoreAction {
     CopyCommand,
@@ -250,7 +252,7 @@ fn row(kind: LineDiffKind, text: &str, old_no: Option<u32>, new_no: Option<u32>)
 /// 「待办」的一件（`data-report` 的 `todo[]`）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Chore {
     pub(crate) id: String,
@@ -276,6 +278,11 @@ pub(crate) struct Chore {
     pub(crate) tag: ChoreTag,
     /// 状态点的色。
     pub(crate) tone: ChoreTone,
+    /// 这台后端新认出它做成了（[`recognize`]：从没做 · 过期变成已做之后 [`RECOGNIZED_SECS`] 之内）：段头下那一句「已认出 …」照它列。
+    /// 没认出 ⇒ 不上线（缺 ＝ 假；旧版后端答的也没有这一格）。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
+    pub(crate) newly_done: bool,
 }
 
 impl Chore {
@@ -303,14 +310,39 @@ impl Chore {
                 kind,
             },
             tone: ChoreTone::Muted,
+            newly_done: false,
         }
+    }
+}
+
+/// 一件做成之后「新认出已做」带多久（秒）：这段时间里谁来问都带着，不被先问的那一个吃掉。
+pub(crate) const RECOGNIZED_SECS: u64 = 600;
+
+/// 这台后端记着的每件上一次答出的态，与它做成被认出的那一刻（[`recognize`] 的手上那一份；不落盘）。
+#[derive(Debug, Default)]
+pub(crate) struct Recognized {
+    last: std::collections::HashMap<String, (ChoreState, Option<u64>)>,
+}
+
+/// ★ 「新认出已做」唯一一处判：上一次 `Todo` · `Expired`、这一次 `Done` ⇒ 记下 `now`；记着的那一刻起 [`RECOGNIZED_SECS`] 之内答出的每件带 `newly_done`；
+/// 这一次不是 `Done` ⇒ 记的那一刻作废。上一次 `Blocked` · `Declined` · 没见过 ⇒ 变 `Done` 不记（不是人刚去做了）。
+pub(crate) fn recognize(seen: &mut Recognized, todo: &mut [Chore], now: u64) {
+    for c in todo.iter_mut() {
+        let before = seen.last.get(&c.id).copied();
+        let at = match (c.state, before) {
+            (ChoreState::Done, Some((ChoreState::Todo | ChoreState::Expired, _))) => Some(now),
+            (ChoreState::Done, Some((_, at))) => at,
+            _ => None,
+        };
+        c.newly_done = at.is_some_and(|t| now.saturating_sub(t) < RECOGNIZED_SECS);
+        seen.last.insert(c.id.clone(), (c.state, at));
     }
 }
 
 /// 「待办」各类的件数（`data-report` 的 `counts`，跨台由 `chores-merge` 逐格相加）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct ChoreCounts {
     /// 进角标的：要做 ＋ 待定 ＋ 要装，还没做完的（没做 · 过期）。
@@ -406,7 +438,18 @@ pub(crate) fn chores(f: &Facts) -> Vec<Chore> {
         c.file = Some(s.path.clone());
         out.push(c);
     }
-    if let Some(s) = &f.stale_ccm {
+    if let Some(s) = f.stale_ccm.as_ref().filter(|s| !s.ours) {
+        // 不是 cc-monitor 放的：不给 `rm`（删的是别人的程序），只指着那份文件说它挡在前面。
+        let mut c = Chore::new("other-ccm", ChoreKind::Decide, ChoreAction::Locate);
+        c.name = copy_text("beChore.otherCcm.name", &[]);
+        c.loc = s.path.clone();
+        c.said = copy_text("beChore.otherCcm.said", &[]);
+        c.why = copy_text("beChore.otherCcm.why", &[("path", &s.path)]);
+        c.steps = vec![copy_text("beChore.otherCcm.step", &[])];
+        c.file = Some(s.path.clone());
+        out.push(c);
+    }
+    if let Some(s) = f.stale_ccm.as_ref().filter(|s| s.ours) {
         let mut c = Chore::new("stale-ccm", ChoreKind::Must, ChoreAction::CopyCommand);
         c.name = copy_text("beChore.staleCcm.name", &[]);
         c.loc = s.path.clone();

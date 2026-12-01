@@ -6,22 +6,36 @@
       > 别处都从这几处读：后端编译时读 `package.json`（`src/backend/common/build.rs`），手机的 versionName 也读它（`src/mobile/app/build.gradle.kts`）。
 - [ ] `package-lock.json` 不手改：改完 `package.json` 跑一次 `npm install`，顶上那两处 `"version"` 由它跟上，一起提交。
 - [ ] [CHANGELOG.md](../../CHANGELOG.md) 加本版那一段（写法见 § 3）。流水线从这一段生成 Release 正文，没有就红在渲染那一步；最上面那一节与 `Cargo.toml` 的版本号对不上由 `the_changelog_top_section_is_the_version_we_ship` 拦。
+- [ ] 打标签之前把 CHANGELOG 顶节标题里的「未发版」换成发版日期（`## [X.Y.Z] — 未发版` ⇒ `## [X.Y.Z] — YYYY-MM-DD`，§ 3.1 模板那一形），随 § 2 第一步一起提交。
 - [ ] README 不写版本号：两份 README 的抬头与「项目当前状态」只写「见 Releases / CHANGELOG」，不用跟（`the_entry_readmes_write_no_version_number` 守着两份 README 里没有 `X.Y.Z` 形的号）。
 - [ ] **README 的「平台」与功能列表**：本版新增了平台或用户看得见的大功能，抬头那行的「平台」与功能段要跟上。
-- [ ] 本地全量门禁：§ 2 第一步提交之后、推送之前跑 `bash tests/scripts/gate-affected.sh --full`，`AFFECTED: OK` 才往下走（判的是那个提交，绿了它在那个提交上记一条本机门禁记录，推送与打 tag 都核它）。
-- [ ] **全量截图**：截图台架不在快检、门禁与 CI 里（整趟两个多小时），发版前在 § 2 那个提交上整趟跑一次 `npm run shots`（经 `devsched` 跑，台架自己编后端与无头壳），图集落 `.build/shots/`。没截成的每张照问题表查清：台架跟不上产品 ⇒ 修台架；产品的毛病 ⇒ 修了再发，或写进 CHANGELOG 已知限制。截成的逐组看缩略图，有不对的照同样办。
-- [ ] **若本版动过滚动 / 渲染管线**（stream · tabs · 会话查看器 · 分支折叠 · render-*）：在 Windows 真机按 `tests/e2e/README.md` 的「人工场景」复核 WebView2（WebKitGTK 没有 `overflow-anchor`，两端补批语义不同）。
+- [ ] **本地门禁**：怎么跑、在哪棵树里跑、记下什么只写在 § 2。它的计划里 `PLAN-WIN11:` 一行说这一版要不要做下面几项 Windows 真机手测（也记进门禁记录，推送时照印）。
+- [ ] **截图**：截图台架不在快检、门禁与 CI 里（整趟两个多小时），发版前在 § 2 那个提交上跑（经 `devsched` 跑，台架自己编后端与无头壳），图集落 `.build/shots/`。次版本及以上整趟 `npm run shots`；补丁版只截改到的那几组，分两步：先挑，挑成了再截（挑的那一步红了 ⇒ 停，不往下截）：
+
+      ```bash
+      plan=$(set -o pipefail; git diff --name-status -M <上一版标签>...HEAD | python3 tests/scripts/gate-affected/plan.py . --shots --base <上一版标签> | grep -x 'PLAN-SHOTS:.*') \
+        && npm run shots -- --from "$plan"
+      ```
+
+      `--base` 让只改了版本号那几份不算改动；`--from` 收 `PLAN-SHOTS:` 那一整行（截图组住 `tests/scripts/gate-affected/map` 的 `@shot-` 那几行；`all` ⇒ 全部，记号后面空着 ⇒ 一张不截）。没截成的每张照问题表查清：台架跟不上产品 ⇒ 修台架；产品的毛病 ⇒ 修了再发，或写进 CHANGELOG 已知限制。截成的逐组看缩略图，有不对的照同样办。
+- [ ] **Win11 前端 vitest**：在 § 2 那个提交上（发版树）跑 `WIN11_SSH='<连虚拟机的 ssh 命令>' bash tests/scripts/win-vitest.sh <发版树>`，末行 `WIN-VITEST: 绿` 才往下走。连法只在命令行里经 `WIN11_SSH` 给，不写进任何文件；带过去的是那个提交的整棵树（没提交的改动不带），日志与报告落 `<发版树>/.build/win-vitest/`。
+- [ ] **`PLAN-WIN11: 要 …` 时**（改到了壳 · 文件窗口 · 终端切换 · 渲染管线，哪几条路径住 `tests/scripts/gate-affected/map` 的 `win11` 标注；全量与表不认识的路径也是「要」）：
+  - 在发版树上跑 `WIN11_SSH='<连虚拟机的 ssh 命令>' bash tests/scripts/win-shell-ipc.sh <发版树>`（真壳里界面交原样字节到壳），末行 `WIN-SHELL-IPC: 绿` 才往下走，日志落 `<发版树>/.build/win-shell-ipc/`；
+  - 照 [`tests/e2e/tier2/README.md`](../../tests/e2e/tier2/README.md) 在虚拟机的交互会话里跑一趟 WebDriver 冒烟（`shell-smoke.spec.mjs`），`0 failing` 且 `WDIO_EXIT=0`；
+  - 在 Windows 真机按 `tests/e2e/README.md` 的「人工场景」复核 WebView2（WebKitGTK 没有 `overflow-anchor`，两端补批语义不同），并做下面「关键入口手测」里 Windows 那一条。
+
+  `PLAN-WIN11: 不要` ⇒ 这几项不做。
 - [ ] **若本版加删过依赖**（任一份 `Cargo.lock` 或 `package-lock.json` 变了）：`python3 tests/scripts/third-party-notices.py` 重新生成第三方许可声明并提交（门禁 `release-gate` ⑰ 不一致就红，发版那一趟 `--check` 也拦）。
 - [ ] **若本版改过后端源码**：用 `bash tests/scripts/bump-build-id.sh <新 id>` 打新的 `BUILD_ID`（`src/backend/common/id.rs`；子命令集变了它同时换指纹历史表）。走 tag 发版时 `release.yml` 的 `build-backends` job 从源码重编内嵌字节，官方渠道恒一致；**本地手工打包分发**则必须先重编并换掉 `src/frontend/shell/embedded-backends/` 里的字节（`bash tests/scripts/re-embed.sh`），否则装出去的是旧后端，连上后无限重装。
       > 身份住在字节自己里（后端 `lib.rs::CC_MONITOR_BUILD_STAMP`，一段 `#[used] static`），`src/frontend/shell/build.rs` 编译时直接扫，几份内嵌字节自报的那个共同 id 就是 monitor 的「我这一版」（`byte_table.rs::my_backend_id`）。两种情况直接让编译失败：内嵌字节里问不出身份戳、几份内嵌字节不是同一版。「字节自报 == 源码 `BUILD_ID`」那条核对住 `release.yml` 的内嵌校验与 `bash tests/scripts/re-embed.sh --check`，本地手工打包前跑一次后者。出路二选一：① `bash tests/scripts/re-embed.sh` 重编重铺；② `bash tests/scripts/re-embed.sh --clean` 删掉落点，自动部署诚实关闭（目录本就在 `.gitignore` 里）。干净 clone 与 CI 里没有那个目录 ⇒ 「我这一版」是 `None`：不判远端旧、不发起换装，健康信息里说版本不可比。
-- [ ] **需要人手跑的 e2e 套件**：权威清单是 `shared_crate_registry_tests.rs::every_test_script_is_either_run_by_ci_or_registered_as_manual` 的 `MANUAL` 表，这里不抄第二份。表里的 `test:f40` 例外：它会往真的 `~/.claude/` 写 fixture，发版前不跑。
+- [ ] **需要人手跑的 e2e 套件**：权威清单是 `shared_crate_registry_tests.rs` 里两张登记表（`every_test_script_is_either_run_by_ci_or_registered_as_manual` 的 `MANUAL` · `every_webdriver_spec_is_registered_as_manual` 的 `MANUAL_SPECS`），这里不抄第二份。GUI 那两套（`graylight-suite` · `f40-suite`）只经台架在沙箱里跑：本版动过滚动 / 渲染管线或会话生命周期 ⇒ 在 § 2 那个提交上依次 `bash tests/e2e/tier2-rig.sh setup` · `bash tests/e2e/tier2-rig.sh dev &` · `bash tests/e2e/tier2-rig.sh run` · `bash tests/e2e/tier2-rig.sh teardown`，两套都 `FAIL=0` 才往下走。两头的家都在 `.build/tier2/` 底下；`f40-suite` 开头判 `HOME` 是这个账号的真家就退 2，不往真的 `~/.claude/` 写。
 - [ ] **关键入口手测**：
   - [ ] 启动 monitor，本机正在跑的会话自动出现 tab
   - [ ] 点 tab 上的 ↗、按 `` ` ``，对应终端到前台
   - [ ] `H` 打开历史浏览器，resume 一个历史会话
   - [ ] `,` 打开设置，悬停各个 `?`，提示框在视口内
   - [ ] 机器页给一个有自定义内容的 profile / rc 装别名块：块外原内容保留，旁边生成 `.ccm-backup-…` 备份
-  - [ ] Windows：Windows Terminal 开两个窗口，从标签栏 resume 一个远端会话、各新开一个 PowerShell 标签页 `ssh` 到远端起会话、本机起一个会话、再开一个经典控制台（conhost）里的会话；每个 tab 的 ↗ 各切到自己那个窗口（不装接入块也一样）
+  - [ ] Windows（`PLAN-WIN11: 要` 时）：Windows Terminal 开两个窗口，从标签栏 resume 一个远端会话、各新开一个 PowerShell 标签页 `ssh` 到远端起会话、本机起一个会话、再开一个经典控制台（conhost）里的会话；每个 tab 的 ↗ 各切到自己那个窗口（不装接入块也一样）
 
 ---
 
@@ -40,13 +54,17 @@ git worktree add ../<发版树> w8/<发版名>              # 发版那一个提
 
 # 在发版树里：
 npm ci                                                # 新开的树没有 node_modules：不装，tsc · npm · coverage 与几套 e2e 会因找不到命令红一片
-bash tests/scripts/gate-affected.sh --full            # 判这个提交；AFFECTED: OK 时在它上面记下 full 那条本机门禁记录
-bash tests/scripts/push-candidate.sh <发版名>         # 扫私人标识、核本机门禁记录 → 先推 next，CI 全绿才快进 main，再等 main 上那一趟
-bash tests/scripts/gate-affected.sh --recorded main | grep -qx full && git tag vX.Y.Z main   # 没有 full 记录就不打
+bash tests/scripts/gate-affected.sh --patch           # 补丁版：照相对上一版标签改到的跑（往前的标签逐个记着 patch，直到一个记着 full 作底；只改了版本号那几行不算改动；
+                                                      #   表不认识的路径 · 次版本及以上 · 最近一次全量之后连着 5 个补丁版 ⇒ 自己升成全量）；
+                                                      #   AFFECTED: OK 时记 patch 与跑过的格（升成全量的记 full）。要整趟全量就写 --full
+bash tests/scripts/push-candidate.sh <发版名>         # 扫私人标识、核本机门禁记录（gate-affected.sh --recorded <提交> --check-push）→ 先推 next，CI 全绿才快进 main（main 上不跑 CI）
+bash tests/scripts/gate-affected.sh --recorded main | grep -qxE 'full|patch' && git tag vX.Y.Z main   # 没有 full · patch 记录就不打
 git push origin vX.Y.Z                                # tag push 触发 release.yml
 ```
 
-`main` 不直接推：它只经 `push-candidate.sh` 收本机门禁与 CI 都绿过的提交（头注写着它每一步做什么），快进到的是发版分支上那一个提交。tag 打在 `main` 上那个提交上。本机门禁记录是仓内的 git notes（`refs/notes/ccm-gate`），记在提交上、几棵工作树共用、不推远端：合并工作树头上的记录不算到发版那个提交上，`--full` 在发版树里跑。门禁或 CI 红了 ⇒ 在合并工作树里修、提交，再照上面压一次：在合并工作树里 `git commit-tree` 出新提交，到发版树里 `git reset --hard <新提交>`（发版分支签出在发版树里，`git branch -f` 动不了它），新提交上没有 full 记录，重跑 `--full`。
+门禁记录有四种，推送与打 tag 认的不一样：`push-candidate.sh` 认 `trust-ci` · `affected` · `patch` · `full` 任一种（`gate-affected.sh --recorded <提交> --check-push`）；打 tag 只认 `full` · `patch`（上面那条 `grep -qxE`）。`gate-affected.sh --trust-ci` 是不发版、只把合并工作树推上 `next` / `main` 的那一趟（CI 会跑的格交给 CI），记 `trust-ci`：够推、不够打 tag；发版照上面跑 `--patch` / `--full`。推送与打 tag 的步骤只写在这一节，别的文档指过来。
+
+`main` 不直接推：它只经 `push-candidate.sh` 收本机门禁与 CI 都绿过的提交（头注写着它每一步做什么），快进到的是发版分支上那一个提交。tag 打在 `main` 上那个提交上。本机门禁记录是仓内的 git notes（`refs/notes/ccm-gate`），记在提交上、几棵工作树共用、不推远端：合并工作树头上的记录不算到发版那个提交上，`--patch` / `--full` 在发版树里跑（上一版标签在发版树的历史里，补丁档才找得到底）。门禁或 CI 红了 ⇒ 在合并工作树里修、提交，再照上面压一次：在合并工作树里 `git commit-tree` 出新提交，到发版树里 `git reset --hard <新提交>`（发版分支签出在发版树里，`git branch -f` 动不了它），新提交上没有记录，重跑 `--patch`（或 `--full`）。
 
 ### 2.1 发版的第一道门：CI 必须绿
 
@@ -54,7 +72,7 @@ git push origin vX.Y.Z                                # tag push 触发 release.
 
 对发版流程的影响，三条：
 
-1. **tag 打在 CI 已经绿过的提交上**：`push-candidate.sh` 把 main 快进过去之前，同一个提交已在 `next` 上跑绿过。这道门接受这个 commit 上任意一条绿的 CI run（`next`、main 与 tag 那几次跑的是同一棵树、同一份 `ci.yml`），所以它立刻放行。
+1. **tag 打在 CI 已经绿过的提交上**：`push-candidate.sh` 把 main 快进过去之前，同一个提交已在 `next` 上跑绿过。这道门接受这个 commit 上任意一条绿的 CI run；`ci.yml` 只在 `next` 上跑（main 与 tag 上都不起），所以它认的就是 `next` 那一趟，立刻放行。
 2. **CI 红 ⇒ 发不出去，这是设计意图，不是故障。** 修 CI，然后在 GitHub 的 Release run 页面只重跑 `ci-gate` 这一个 job（Re-run failed jobs），不必重打 tag。
 3. **超时也拦**：查不到 CI run 等 10 分钟、CI 还在跑等 45 分钟，到点判红。
 

@@ -1,0 +1,94 @@
+{
+  "entries": {
+    "beTranslate.title.plugin": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "翻译",
+      "args": []
+    },
+    "beTranslate.fill.mismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "译文与原文不一致",
+      "args": []
+    },
+    "beTranslate.reply.mismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "响应格式与请求不一致",
+      "args": []
+    },
+    "beTranslate.account.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法识别该会话的 agent 类型",
+      "args": []
+    },
+    "beTranslate.task.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "翻译的后台任务已中止",
+      "args": []
+    },
+    "beTranslate.sid.bad": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "会话名不对 · {sid}",
+      "args": ["sid"]
+    },
+    "beTranslate.cell.pending": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "翻译中…",
+      "args": []
+    },
+    "beTranslate.cell.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "翻译失败 · {why}",
+      "args": ["why"]
+    },
+    "beTranslate.lang.zh": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "简体中文",
+      "args": []
+    },
+    "beTranslate.lang.en": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "English",
+      "args": []
+    },
+    "translate.head.toggle": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "译",
+      "args": []
+    },
+    "translate.head.toggleTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "把这条会话里 agent 说的话译成目标语言",
+      "args": []
+    },
+    "translate.cell.original": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "看原文",
+      "args": []
+    },
+    "translate.cell.translated": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "看译文",
+      "args": []
+    },
+    "translate.settings.lang": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "译成",
+      "args": []
+    }
+  }
+}

@@ -8,10 +8,22 @@ use cmd_wire::failed::Failed;
 use copy_core::copy_text;
 use copy_core::said::Said;
 
-use cmd_wire::LOCAL;
-
+/// 三个口都收线上那一串（`origin: String`）；判本机只经机器类型自己的那一口（[`cmd_wire::Machine::is_local`]）。
 fn is_local(origin: &str) -> bool {
-    origin == LOCAL
+    crate::origin::Origin::named(origin).is_local()
+}
+
+/// 起本机后端没成（没带后端 · 释放失败）那一句：原因 ＋ 找过的那几处（显示形，逐处用分隔符接起来）；整份清单另进原话（复制详情）。
+pub(crate) fn not_found(reason: Said, looked_at: &[std::path::PathBuf]) -> Said {
+    let places: Vec<String> = looked_at.iter().map(|p| p.display().to_string()).collect();
+    let said = copy_text(
+        "rsBackendControl.start.notFound",
+        &[
+            ("reason", &reason.said),
+            ("looked", &places.join(&copy_text("kit.text.sep", &[]))),
+        ],
+    );
+    Said::restate(said, reason).and_raw(Some(&places.join("\n")))
 }
 
 fn check_origin(origin: &str) -> Result<(), Said> {
@@ -75,10 +87,7 @@ pub(crate) fn backend_status_now(
             p,
             a,
             Some(crate::local_backend_host::is_detached()),
-            Some(crate::local_backend_host::local_backend(
-                channel,
-                crate::byte_table::my_backend_id(),
-            )),
+            Some(crate::local_backend_host::local_backend(channel)),
             ledger.health(),
         )
     } else {
@@ -116,16 +125,7 @@ pub async fn backend_start(origin: String) -> Result<(), Failed> {
             use crate::local_backend_host::StartOutcome;
             match crate::local_backend_host::start_local_backend() {
                 StartOutcome::Started(_) | StartOutcome::AlreadyRunning => Ok(()),
-                StartOutcome::Failed { reason, looked_at } => Err(Said::restate(
-                    copy_text(
-                        "rsBackendControl.start.notFound",
-                        &[
-                            ("reason", &reason.said),
-                            ("looked", &format!("{:?}", looked_at)),
-                        ],
-                    ),
-                    reason,
-                )),
+                StartOutcome::Failed { reason, looked_at } => Err(not_found(reason, &looked_at)),
             }
         })
         .await

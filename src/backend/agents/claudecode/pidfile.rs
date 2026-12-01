@@ -16,6 +16,7 @@ pub(crate) fn proc_of(v: &Value) -> ProcFact {
         name: s("name"),
         proc_start: proc_start_of(v),
         background: background_of(v),
+        once: once_of(v.get("entrypoint").and_then(Value::as_str)),
         activity: activity_of(v),
         status_word: s("status"),
         wait: wait_of(v),
@@ -48,6 +49,24 @@ pub(crate) fn background_of(v: &Value) -> bool {
         Some(other) => {
             record(DriftFace::UnknownSessionKind, other);
             true
+        }
+    }
+}
+
+/// 从 SDK / 非交互入口起的（`claude -p` 写 `sdk-cli`）：跑完一问就走的一次性会话。
+const ONE_OFF: [&str; 3] = ["sdk-cli", "sdk-ts", "sdk-py"];
+/// 人坐在终端里起的那一个入口。
+const CLI: &str = "cli";
+
+/// 是不是一次性会话（`entrypoint`；进程状态文件与记录每一行同一个词表，记录那一侧 `session_line.rs` 也调它）：
+/// SDK 那三个词 ⇒ 真；`cli` · 缺 ⇒ 假；认不出的词 ⇒ 假（照常成 tab，不猜）并记一笔漂移账。
+pub(crate) fn once_of(entrypoint: Option<&str>) -> bool {
+    match entrypoint {
+        None | Some(CLI) => false,
+        Some(w) if ONE_OFF.contains(&w) => true,
+        Some(other) => {
+            record(DriftFace::UnknownEntrypoint, other);
+            false
         }
     }
 }

@@ -27,6 +27,8 @@ tink = "1.24.0"
 # termlib 0.1.2：带捏合缩放持久化、竖滑照桌面终端处理滚轮的规矩走（鼠标上报 → 滚轮 · 备用屏 → 方向键 · 否则回滚区）的改动版，从仓内 maven 仓 libs/m2 解析
 # （见 settings.gradle.kts），不在 Maven Central。
 termlib = "0.1.2"
+# 屏幕一格的 WebView 与页之间走一对 WebMessagePort，字节按 ArrayBuffer 过（`WebMessageCompat` · 特性 `WEB_MESSAGE_ARRAY_BUFFER`）。Apache-2.0。
+webkit = "1.12.1"
 # --- Baseline Profile（`:baselineprofile` 录两条路、生成进仓的 profile；app 带 profileinstaller，侧装的包首启后台装它）---
 # Compose 已经传递带进 profileinstaller 1.4.0；这里显式写一份，不靠传递。benchmark 的 Gradle 插件与 macro 库同一版。
 profileinstaller = "1.4.1"
@@ -52,6 +54,7 @@ androidx-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-man
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 google-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

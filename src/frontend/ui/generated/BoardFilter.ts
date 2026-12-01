@@ -3,6 +3,6 @@ import type { BoardTag } from "./BoardTag";
 import type { Words } from "./Words";
 
 /**
- * 筛选的一格。
+ * 一个筛选项。
  */
 export type BoardFilter = { tag: BoardTag, label: Words, count: number, };

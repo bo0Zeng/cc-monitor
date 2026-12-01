@@ -4,49 +4,8 @@
 /// `CreateProcess` 的 `CREATE_NO_WINDOW`。是位掩码，不是尺寸。
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// `/proc/<pid>/stat` 一行里要的几格。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stat {
-    /// 父进程号（第 4 栏）。
-    pub ppid: u32,
-    /// 程序名（第 2 栏，去掉括号）。
-    pub name: String,
-    /// 进程组（第 5 栏）。
-    pub pgrp: i64,
-    /// 会话（第 6 栏：会话首领的进程号）。
-    pub session: i64,
-    /// 控制终端（第 7 栏；0 ＝ 没有）。
-    pub tty_nr: i64,
-    /// 控制终端此刻的前台进程组（第 8 栏；没有控制终端 ⇒ -1）。
-    pub tpgid: i64,
-    /// 起始时刻，开机后的时钟滴答（第 22 栏）。
-    pub start: u64,
-}
-
-/// 切 `/proc/<pid>/stat` 一行。名字夹在第一个左括号与**最后一个**右括号之间（名字里可以有括号与空格），
-/// 其余各栏从最后一个右括号之后数：第一格是第 3 栏 `state`。缺栏 · 不是数 ⇒ `None`。
-pub fn parse_stat(line: &str) -> Option<Stat> {
-    /// 右括号之后第 0 格是第 3 栏。
-    const fn after_comm(field: usize) -> usize {
-        field - 3
-    }
-    let open = line.find('(')?;
-    let close = line.rfind(')')?;
-    if close <= open {
-        return None;
-    }
-    let name = line.get(open + 1..close)?.to_string();
-    let rest: Vec<&str> = line.get(close + 1..)?.split_whitespace().collect();
-    Some(Stat {
-        ppid: rest.get(after_comm(4))?.parse().ok()?,
-        name,
-        pgrp: rest.get(after_comm(5))?.parse().ok()?,
-        session: rest.get(after_comm(6))?.parse().ok()?,
-        tty_nr: rest.get(after_comm(7))?.parse().ok()?,
-        tpgid: rest.get(after_comm(8))?.parse().ok()?,
-        start: rest.get(after_comm(22))?.parse().ok()?,
-    })
-}
+/// `/proc/<pid>/stat` 一行怎么切只在收场核心一处（编译节点 · 按 pid 停也照它切）：这里转出去，后端与壳照旧经 `platform_core::proc` 用。
+pub use life_core::probe::{parse_stat, Stat};
 
 /// 进程表里的一行。
 #[derive(Debug, Clone, PartialEq, Eq)]

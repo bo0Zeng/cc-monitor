@@ -11,6 +11,7 @@ import com.ccmonitor.mobile.core.wire.gen.CallEnd
 import com.ccmonitor.mobile.core.wire.gen.Changed
 import com.ccmonitor.mobile.core.wire.gen.DeployEnd
 import com.ccmonitor.mobile.core.wire.gen.Failed
+import com.ccmonitor.mobile.core.wire.gen.FeatureState
 import com.ccmonitor.mobile.core.wire.gen.FleetLines
 import com.ccmonitor.mobile.core.wire.gen.LinkLine
 import com.ccmonitor.mobile.core.wire.gen.LiveCards
@@ -24,9 +25,12 @@ import com.ccmonitor.mobile.core.wire.gen.arr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,9 +48,18 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** 一条看屏的流在 Kotlin 这一端（[ResidentCore.screen] 开的）：额度内才写得进（超了不交、回 `false`）· 读走了还额度 · 关。 */
+interface ScreenTap {
+    fun write(piece: ByteArray): Boolean
+
+    fun consumed(n: Int)
+
+    fun close()
+}
+
 /**
  * 嵌的 Rust 核心里那一台常驻流的几个口（`Core.resident*`，手写 JNI、走消息）。生产上直通 JNI；JVM 单测给假的。
- * 交回来的事经 [open] 时给的 `events` 回（`state` · `empty` · `book` · `live` · `frame` · `unread` · `watch_from` · `ssh` · `reply` · `moved` · `deploy` · `batch` · `batch_keep` · `batch_local` · `busy` · `attach`）：
+ * 交回来的事经 [open] 时给的 `events` 回（`state` · `empty` · `book` · `live` · `frame` · `unread` · `watch_from` · `ssh` · `reply` · `moved` · `deploy` · `restart` · `batch` · `batch_keep` · `batch_local` · `busy` · `attach`）：
  * 每一样的形状是 `cmd-wire` 的 `phone` 那一份（会话簿 · 活卡是共享核心 `face-core` 那一份）—— 生成的类照它解，缺一格就是两端契约对不上，不补默认值。
  */
 interface ResidentCore {
@@ -75,21 +88,49 @@ interface ResidentCore {
         holding: Boolean,
     )
 
+    /** [sid] 那条会话的主线外清单冷读完了：读到记录 [path] 的第 [at] 条、摘要 [sum]。 */
+    fun branchRead(
+        handle: Long,
+        sid: String,
+        path: String,
+        at: Long,
+        sum: String,
+    )
+
     fun kick(
         handle: Long,
         retry: Boolean,
     )
 
-    /** 拉进内存那一半（[path] 是线上 `WirePath` 的 JSON，[cap] 门给的上限）：回问答编号，走到哪经 `moved`、结局经 `reply`；这台不在 ⇒ 0。 */
+    /**
+     * 拉进内存那一半（[path] 是线上 `WirePath` 的 JSON，[cap] 门给的上限）：读回的原样字节按序交 [bytes]，那条流结束交一次 [end]（为空 ＝ 好好关了，否则是核心写的那一句）；
+     * 回问答编号，走到哪经 `moved`、结局（`{bytes, undecodable}`）经 `reply`；这台不在 ⇒ 0。
+     */
     fun read(
         handle: Long,
         path: String,
         cap: Long,
         withinMs: Long,
+        bytes: (ByteArray) -> Unit,
+        end: (String?) -> Unit,
     ): Long
 
     /** 撤那一趟（[read] 回的编号）：在问的那一块当场丢下。 */
     fun transferStop(id: Long)
+
+    /**
+     * 看那台一块屏（核心开画面那一形、跑那台的 `--screen-attach`）：流里来的原样交 [bytes]（读走之后经 [ScreenTap.consumed] 还额度）；
+     * 核心给了额度叫 [credit]（头一回 ＝ 开成了：那头说了第一句）；结束交一次 [end]（为空 ＝ 好好关了，否则是「那台为什么没接上」那一句）。
+     * 读不动 ⇒ `null`。
+     */
+    fun screen(
+        handle: Long,
+        screen: String,
+        hold: Boolean,
+        bytes: (ByteArray) -> Unit,
+        credit: () -> Unit,
+        end: (String?) -> Unit,
+    ): ScreenTap? = null
 
     /** 起一组（[want] 是 JSON；`{kept}` ⇒ 接回落盘那一份）：回编号，事经 `batch` 那一种交回、落盘那一份经 `batch_keep`；这台不在 · 读不动 ⇒ 0。 */
     fun batchStart(
@@ -121,6 +162,22 @@ interface ResidentCore {
         handle: Long,
         slots: String,
     ): Boolean
+
+    /** 重启那台的常驻（停掉再整份重接）；结局经 `restart` 那一种交回（`null` 成 · 线上 `Failed` 没成）。那台不在 ⇒ `false`。 */
+    fun restart(handle: Long): Boolean
+}
+
+/** 重启那台的常驻那一趟的结局：成了 · 没成（核心写好的那一句：那台说的 · 离线 · 无应答）· 回的认不出（原样，字由出口取）。 */
+sealed interface Restarted {
+    data object Done : Restarted
+
+    data class Failed(
+        val said: String,
+    ) : Restarted
+
+    data class Unreadable(
+        val raw: String,
+    ) : Restarted
 }
 
 /**
@@ -135,6 +192,15 @@ val CoreLink.seen: Flow<Unit>
             .distinctUntilChanged()
             .filterNotNull()
             .map { }
+
+/**
+ * 这台某插件此刻开没开（hello 的 `features`，见 [ResidentFeed.features]）：只认 `on`；关着 · 缺东西 · 没列 · 还没接上 ⇒ 没开。
+ * 两端照它摆插件的入口，判「开没开」只在这里。
+ */
+fun featureOn(
+    features: List<FeatureState>?,
+    name: String,
+): Boolean = features?.any { it.name == name && it is FeatureState.On } == true
 
 /**
  * 一台机器的常驻流：接 · 断了再接 · 握手 · 版本门 · 在看名单 · 一问一答**整条在核心里**（`resident-client`，桌面同一份）。
@@ -171,6 +237,11 @@ class ResidentFeed(
     override val offline: StateFlow<String> = offlineFlow.asStateFlow()
 
     private val sshFlow = MutableStateFlow(false)
+
+    private val featuresFlow = MutableStateFlow<List<FeatureState>?>(null)
+
+    /** 那台 hello 说的每个插件此刻开没开（核心接上那一刻交的 `features`）；还没接上过 ⇒ `null`。判开没开用 [featureOn]。 */
+    val features: StateFlow<List<FeatureState>?> = featuresFlow.asStateFlow()
 
     /** SSH 够没够着那一台（拨通 · 认证过），与 [state] 分开：那台常驻后端起不来时照样是 `true`。SSH 那层（终端 · 文件）跟它走。 */
     val sshReached: StateFlow<Boolean> = sshFlow.asStateFlow()
@@ -265,6 +336,45 @@ class ResidentFeed(
         }
     }
 
+    /** 重启那一趟的结局，核心交一回、等着的都收；没人等 ⇒ 丢。 */
+    private val restartEnd = MutableSharedFlow<Restarted>(extraBufferCapacity = 1)
+
+    /** 核心手上有一趟重启在走（交出去了、结局还没回）：这时再叫不再交核心，等那一趟的结局。 */
+    private val restartInFlight = AtomicBoolean(false)
+
+    /**
+     * 重启那台的常驻（插件页「重启」：在此刻那条 SSH 上停掉它、再整份重接，重接时起新的一位）。挂到核心交回结局：
+     * [Restarted]（核心恒交一回：过了期限 · 半路崩了都照无应答交）；那台不在 ⇒ 没成、离线那一句。
+     * 一台同时只一趟：上一趟还在走（等的那一位走开了也算）⇒ 不另起，等它的结局。
+     */
+    suspend fun restart(): Restarted {
+        ensure()
+        val h = withTimeoutOrNull(SSH_WAIT_MS) { opened.await() } ?: return Restarted.Failed(offline.value)
+        // SSH 那层还没交到核心 ⇒ 等一会儿（等不到也照叫：核心照实说离线）。
+        withTimeoutOrNull(SSH_WAIT_MS) { sshGiven.first { it } }
+        return coroutineScope {
+            val end = async(start = CoroutineStart.UNDISPATCHED) { restartEnd.first() }
+            if (restartInFlight.compareAndSet(false, true) && !core.restart(h)) {
+                restartInFlight.set(false)
+                end.cancel()
+                return@coroutineScope Restarted.Failed(offline.value)
+            }
+            end.await()
+        }
+    }
+
+    /** `restart` 那一行：`null` ⇒ 成了；线上 `Failed` ⇒ 那一句。认不出 ⇒ 报契约对不上，等着的那一位收 [Restarted.Unreadable]（不挂着）。 */
+    private fun onRestartLine(body: String) {
+        restartInFlight.set(false)
+        val end =
+            if (body == "null") {
+                Restarted.Done
+            } else {
+                Wire.read<Failed>(body)?.let { Restarted.Failed(it.said) } ?: Restarted.Unreadable(body).also { broke("restart", body) }
+            }
+        restartEnd.tryEmit(end)
+    }
+
     override suspend fun call(
         cmd: String,
         args: Map<String, Any?>?,
@@ -280,6 +390,22 @@ class ResidentFeed(
         return (withTimeoutOrNull(withinMs + REPLY_GRACE_MS) { slot.await() } ?: Reply.LinkDown).also { replies.remove(id) }
     }
 
+    /**
+     * 看这台一块屏（[ResidentCore.screen]）：流没通先等它接上（至多 [withinMs]）；等不到 · 读不动 ⇒ `null`（调用方照 [offline] 说）。
+     */
+    suspend fun screen(
+        screen: String,
+        hold: Boolean,
+        withinMs: Long,
+        bytes: (ByteArray) -> Unit,
+        credit: () -> Unit,
+        end: (String?) -> Unit,
+    ): ScreenTap? {
+        ensure()
+        val h = withTimeoutOrNull(withinMs) { opened.await() } ?: return null
+        return core.screen(h, screen, hold, bytes, credit, end)
+    }
+
     /** 结局由核心交：每一块都有期限，最后必回一句 ⇒ 这里不另设整趟的期限（大文件要多久就多久）。 */
     override suspend fun transfer(
         how: Transfer,
@@ -288,15 +414,25 @@ class ResidentFeed(
     ): Reply {
         ensure()
         val h = withTimeoutOrNull(withinMs) { opened.await() } ?: return Reply.LinkDown
+        // 读回的字节走那一条流（核心写完先关流、再交结局；两样在不同线程上到 ⇒ 结局到了还要等流关）。
+        val got = java.io.ByteArrayOutputStream()
+        // 那条流怎么关的：为空 ＝ 好好关了，否则是核心写的那一句。
+        val drained = CompletableDeferred<String?>()
         val id =
             when (how) {
-                is Transfer.Pull -> core.read(h, Json.line(how.path.wire), how.cap, withinMs)
+                is Transfer.Pull ->
+                    core.read(h, Json.line(how.path.wire), how.cap, withinMs, { b -> synchronized(got) { got.write(b) } }) { said ->
+                        drained.complete(said)
+                    }
             }
         if (id == 0L) return Reply.LinkDown
         moving[id] = moved
         val slot = replies.computeIfAbsent(id) { CompletableDeferred() }
         return try {
-            slot.await()
+            when (val r = slot.await()) {
+                is Reply.Ok -> pulled(r.data, drained.await(), synchronized(got) { got.toByteArray() })
+                else -> r
+            }
         } catch (ce: CancellationException) {
             core.transferStop(id)
             throw ce
@@ -304,6 +440,24 @@ class ResidentFeed(
             replies -= id
             moving -= id
         }
+    }
+
+    /**
+     * 拉进内存成了：结局 `{bytes, undecodable}` ＋ 那条流收到的字节 ＋ 那条流怎么关的 ⇒ [Transfer.Pull.Got]。
+     * 流带原因关了 · 收到的字数对不上结局 · 结局缺格 ⇒ 读不懂（不把半份当成了）。
+     */
+    private fun pulled(
+        data: Any?,
+        streamSaid: String?,
+        bytes: ByteArray,
+    ): Reply {
+        val m = data as? Map<*, *>
+        val want = (m?.get("bytes") as? Number)?.toLong()
+        val undecodable = m?.get("undecodable") as? String
+        if (streamSaid != null || want != bytes.size.toLong() || undecodable == null) {
+            return Reply.Unreadable("pull: stream=${streamSaid ?: "ok"} got=${bytes.size} reply=$data")
+        }
+        return Reply.Ok(Transfer.Pull.Got(bytes, undecodable))
     }
 
     private val batchFlow = MutableSharedFlow<BatchLine>(extraBufferCapacity = BUFFER)
@@ -363,6 +517,16 @@ class ResidentFeed(
         }
     }
 
+    override fun branchRead(
+        sid: String,
+        path: String,
+        at: Long,
+        sum: String,
+    ) {
+        ensure()
+        scope.launch { core.branchRead(opened.await(), sid, path, at, sum) }
+    }
+
     /** 两端契约对不上（核心交的那一行认不出）：经 [onBreak] 只进日志，一种报一次由调用方管。 */
     private fun broke(
         kind: String,
@@ -378,11 +542,24 @@ class ResidentFeed(
             "empty" -> Wire.read<FleetLines>(body)?.let(onFleet) ?: broke(kind, body)
             "frame", "unread", "book", "live" -> onStream(kind, body)
             "watch_from" -> onWatchFrom(body)
-            "ssh" -> sshFlow.value = body == "true"
+            "ssh", "features" -> onReach(kind, body)
             "reply" -> onReply(body)
             "moved" -> onMoved(body)
             "deploy" -> onDeployLine(body)
+            "restart" -> onRestartLine(body)
             "batch", "batch_keep", "batch_local", "busy", "attach" -> onWork(kind, body)
+            else -> broke(kind, body)
+        }
+    }
+
+    /** 够没够着那一台的两样：SSH 那层通没通 · 接上那一刻 hello 说的插件开没开。 */
+    private fun onReach(
+        kind: String,
+        body: String,
+    ) {
+        when (kind) {
+            "ssh" -> sshFlow.value = body == "true"
+            "features" -> Wire.read(arr(FeatureState.ADAPTER), body)?.let { featuresFlow.value = it } ?: broke(kind, body)
             else -> broke(kind, body)
         }
     }
@@ -421,6 +598,7 @@ class ResidentFeed(
             "frame" -> onFrameLine(body)
             // 核心按 `cmd-wire` 那一份类型解不开的一帧（两端版本对不上），原样那一行。
             "unread" -> broke("frame", body)
+            // 簿里那台的时刻（脸 · 运行表）核心收下那一刻已换成本机的，照原样用。
             "book" -> Wire.read<SessionBook>(body)?.let { tableFlow.value = it } ?: broke(kind, body)
             else -> Wire.read<LiveCards>(body)?.let(liveFlow::tryEmit) ?: broke(kind, body)
         }
@@ -521,6 +699,7 @@ class ResidentFeed(
                 is CallEnd.Timeout -> Reply.TimedOut(e.said, e.detail)
                 is CallEnd.Cancelled -> Reply.Cancelled(e.said, e.detail)
                 is CallEnd.Down -> Reply.LinkDown
+                is CallEnd.Unsure -> Reply.Unsure(e.said, e.detail)
                 // 传文件那一趟的回包核心照类型解不开（形状对不上）：原样带回，详情里是 serde 那一句。
                 is CallEnd.Unreadable -> Reply.Unreadable(body)
             }

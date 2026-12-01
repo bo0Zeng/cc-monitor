@@ -31,6 +31,8 @@ pub struct SessionLine {
     pub title: Option<(String, record::TitleBy)>,
     /// 它说这是后台分身会话。
     pub bg: bool,
+    /// 它说这是一次性会话（同进程状态文件那一格，[`super::ProcFact::once`]）。
+    pub once: bool,
     /// 记录时刻（毫秒；只有人说的 / 回话那两类才给）。
     pub at_ms: Option<i64>,
     /// 这一条的消息 id（只有人说的 / 回话那两类才给；空串当没有）。搜索命中 · 会话内查找的落点照它跳。

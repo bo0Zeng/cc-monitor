@@ -18,6 +18,9 @@ sealed class Screen(
 
     data object Hosts : Screen("hosts")
 
+    /** 加一台服务器。 */
+    data object HostNew : Screen("host/new")
+
     data object HostEdit : Screen("host/{id}/edit")
 
     data object Identities : Screen("identities")
@@ -33,9 +36,14 @@ sealed class Screen(
         ): String = "session/$key?$ARG_OPEN=" + URLEncoder.encode(open, "UTF-8").replace("+", "%20")
     }
 
-    /** 会话列表（抽屉「会话」进）：已固定 → 各组（段头 组名 ＋ 计数）→ 按天；顶栏「需手动 n」进需手动屏。 */
+    /** 会话栏屏（抽屉「会话」进）：跟桌面 tab 栏同一份栏成品；顶栏「需手动 n」进需手动屏。 */
     data object Conversations : Screen("conversations/{hostId}") {
         fun of(hostId: String): String = "conversations/$hostId"
+    }
+
+    /** 历史屏（抽屉「历史」进）：各台的会话历史清单并成一列（筛选 · 按目录 · 搜内容）。 */
+    data object History : Screen("history/{hostId}") {
+        fun of(hostId: String): String = "history/$hostId"
     }
 
     /**
@@ -81,28 +89,20 @@ sealed class Screen(
 
     data object Settings : Screen("settings")
 
+    /** 设置 ·「插件」：当前那台上开着哪几个插件、开关与重启（读的是当前那台）。 */
+    data object Plugins : Screen("plugins")
+
     /** 编辑按键（终端屏 ⋯「编辑按键」· 绑了「编辑按键」的触发进来；只有这一页）。 */
     data object Keys : Screen("keys")
 
-    /** 轮换屏：一条会话的（[sid]）· 这台的设置页那一屏（[sid] 缺；会话里［编辑策略］跳过来的带看哪份 [strategy] · 开哪个号 [account]）。 */
-    data object Rotation : Screen("rotation/{hostId}?sid={sid}&strategy={strategy}&account={account}") {
+    /** 轮换屏：一条会话的（[sid]）· 这台的设置页那一屏（[sid] 缺）。 */
+    data object Rotation : Screen("rotation/{hostId}?sid={sid}") {
         fun of(
             hostId: String,
             sid: String? = null,
         ): String = "rotation/$hostId" + (sid?.let { "?sid=$it" } ?: "")
 
-        /** 设置页那一屏：看 [strategy] 那一份、开 [account] 的编辑小窗。 */
-        fun edit(
-            hostId: String,
-            strategy: String,
-            account: String?,
-        ): String = "rotation/$hostId?strategy=" + enc(strategy) + (account?.let { "&account=" + enc(it) } ?: "")
-
-        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-
         const val ARG_SID = "sid"
-        const val ARG_STRATEGY = "strategy"
-        const val ARG_ACCOUNT = "account"
     }
 
     /** agent 列表：一条会话（[sid]）派出的子 agent（聊天屏 ⋯ → agent 进）。 */
@@ -123,6 +123,9 @@ sealed class Screen(
 
         const val ARG_RUN = "run"
     }
+
+    /** 远端屏幕（抽屉「远端屏幕」进）：各台的屏按台分组，点一块看它那一格。 */
+    data object Screens : Screen("screens")
 
     /** 计划 · 片：这台的 pb 工作区与片（聊天屏 ⋯ → 计划进；[sid] 是从哪条会话进来的，带到大纲认此会话接手的块）。 */
     data object Plan : Screen("plan/{hostId}?sid={sid}") {
@@ -152,7 +155,7 @@ sealed class Screen(
         ): String = "plan-cell/$hostId" + query("ws" to ws, "slice" to slice, "id" to id)
     }
 
-    /** 设置 → 机器与账号 → 轮换：当前服务器（上次那台）新会话用的那份。 */
+    /** 设置 → 机器与账号 → 轮换：当前服务器（上次那台）本机用的那份。 */
     data object RotationHere : Screen("settings/rotation")
 
     /** 设置 → 机器与账号 → 账号：当前那台（上次那台）账号库里的号。 */

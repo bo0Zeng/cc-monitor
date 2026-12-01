@@ -49,6 +49,7 @@ c4d_the_old_reader_reads_the_annotation_fixture_as_the_golden
 c_cross_note
 capture_pane_args
 cc_bus_install_state
+cc_bus_hooks
 cc_integration_install
 cc_integration_preview
 cc_integration_scan_path

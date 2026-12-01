@@ -21,8 +21,10 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,8 +38,8 @@ import com.ccmonitor.mobile.core.ui.icon.PhIconButton
 import com.ccmonitor.mobile.core.ui.theme.LocalAppTokens
 import com.ccmonitor.mobile.core.ui.theme.ThemeTokens
 import com.ccmonitor.mobile.core.ui.theme.Touch
+import com.ccmonitor.mobile.link.HostBackends
 import com.ccmonitor.mobile.ssh.machineName
-import com.ccmonitor.mobile.ui.chats.rememberRecent
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -47,12 +49,12 @@ import org.koin.compose.koinInject
  * 项与文案住 [drawerEntries]；去哪由调用方按 [DrawerAction] 定。
  *
  * @param hostId 当前服务器。
- * @param linkReady 这台的连接通了没有 ——「最近」要等它通了才去取列表。
+ * @param recent 「最近」那几行怎么取（调用方交：那个功能的会话清单；`null` = 整段不出），抽屉画出来时才取。
  */
 @Composable
 fun ChatDrawer(
     hostId: String,
-    linkReady: Boolean,
+    recent: @Composable () -> List<RecentEntry>?,
     drawerState: DrawerState,
     onAction: (DrawerAction) -> Unit,
     content: @Composable () -> Unit,
@@ -78,7 +80,7 @@ fun ChatDrawer(
                 drawerContainerColor = LocalAppTokens.current.card,
                 drawerTonalElevation = 0.dp,
             ) {
-                DrawerContent(hostId, linkReady, act)
+                DrawerContent(hostId, recent, act)
             }
         },
         content = content,
@@ -88,7 +90,7 @@ fun ChatDrawer(
 @Composable
 private fun DrawerContent(
     hostId: String,
-    linkReady: Boolean,
+    recent: @Composable () -> List<RecentEntry>?,
     onAction: (DrawerAction) -> Unit,
 ) {
     Column(Modifier.fillMaxHeight()) {
@@ -97,10 +99,13 @@ private fun DrawerContent(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(start = 28.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
         )
-        drawerEntries().forEach { entry -> EntryRow(entry) { onAction(entry.item.action()) } }
+        // 属于可选插件的那几项照当前那台 hello 的插件开关摆（还没接上过 ⇒ `null`，全列）。
+        val backends = koinInject<HostBackends>()
+        val features by remember(hostId) { backends.of(hostId).features }.collectAsState()
+        drawerEntries(features).forEach { entry -> EntryRow(entry) { onAction(entry.item.action()) } }
         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            RecentSection(recentEntries(rememberRecent(hostId, linkReady)), onAction)
+            RecentSection(recent(), onAction)
         }
         HorizontalDivider()
         ServerRow(hostId, onAction)

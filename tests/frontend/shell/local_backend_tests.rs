@@ -213,9 +213,19 @@ fn the_local_frame_reader_is_bounded_and_lossy() {
              一个坏字节会被当成 EOF ⇒ 把后端读死，还记成一次「崩溃」，三次后永久放弃。\n\
              远端那条路早就取了相反的取舍（`from_utf8_lossy`，注释逐字「非 UTF-8 不该让整条连接死掉」）。"
     );
-    guard_core::find_pinned(&body, "read_capped_line_sync(").unwrap_or_else(|e| {
+    guard_core::find_pinned(&body, "read_frame_sync(").unwrap_or_else(|e| {
         panic!("本机读帧没走有界读行（{e}）—— 无界读遇一条永不结束的行就是无界堆分配")
     });
+    // 读一帧（连体）那一份里读行的是有界读行（体另有 `BODY_CAP`）。
+    let at = guard_core::find_pinned(&prod, "fn read_frame_sync<").expect("读一帧那一份不在了");
+    assert!(
+        prod[at..]
+            .split("\n}\n")
+            .next()
+            .unwrap_or_default()
+            .contains("read_capped_line_sync(rd, cap)"),
+        "读一帧那一份没走有界读行"
+    );
     guard_core::find_pinned(&body, "BACKEND_FRAME_LINE_CAP").unwrap_or_else(|e| {
         panic!(
             "本机读帧的上限不是远端那个常量（{e}）。\n\
@@ -816,7 +826,7 @@ fn both_ccm_entries_spell_the_word_from_the_same_place() {
 }
 
 /// **本机那条路不许自己写版本比较** —— 版本比对只有一个家：共享判定 `identity_decision`，
-/// 住后端 `control/deploy_plan.rs`，本机那一份经 `place-verdict` 问手上那份字节自己。
+/// 住后端 `control/machines/deploy_plan.rs`，本机那一份经 `place-verdict` 问手上那份字节自己。
 ///
 /// 它会失效的地方（如实写）：那个判定只回答「要不要装」，
 /// **不回答「装完对不对」**。本条只挡「另写一套比较逻辑」，不是完整校验。
@@ -2426,4 +2436,129 @@ fn hx1_backend_stderr_lines_keep_their_level_capped_at_warn() {
     .map(|(a, b)| (a.to_string(), b.to_string()))
     .collect();
     assert_eq!(got, want, "日志全文：{text}");
+}
+
+/// stdio 那条载体同步读带体的帧（行协议 `resident_client::line`）：体逐字节原样（体里有换行 · 体长 0），
+/// 交出的那一行去掉了头；头写坏 ⇒ 当一行原样交出（解帧那一步认不出它）；体没读满 ⇒ 到头（半帧不交）。
+#[test]
+fn the_stdio_carrier_reads_a_bodied_frame_byte_for_byte() {
+    let cap = crate::stream_source::BACKEND_FRAME_LINE_CAP;
+    let body = b"a\nb\n\x00\xff".to_vec();
+    let mut wire = resident_client::line::frame_bytes(r#"{"kind":"reply","id":"x"}"#, Some(&body));
+    wire.extend(resident_client::line::frame_bytes(
+        r#"{"kind":"reply","id":"z"}"#,
+        Some(&[]),
+    ));
+    wire.extend(b"12x{}\n");
+    let mut rd = std::io::BufReader::with_capacity(5, &wire[..]);
+    let text = |l: SyncLine| match l {
+        SyncLine::Line { text, .. } => text,
+        other => panic!("{other:?}"),
+    };
+    let (l, b) = read_frame_sync(&mut rd, cap).unwrap();
+    assert_eq!(
+        (text(l), b),
+        (r#"{"kind":"reply","id":"x"}"#.to_string(), Some(body))
+    );
+    let (l, b) = read_frame_sync(&mut rd, cap).unwrap();
+    assert_eq!(
+        (text(l), b),
+        (r#"{"kind":"reply","id":"z"}"#.to_string(), Some(vec![]))
+    );
+    let (l, b) = read_frame_sync(&mut rd, cap).unwrap();
+    assert_eq!((text(l), b), ("12x{}".to_string(), None));
+    assert_eq!(read_frame_sync(&mut rd, cap).unwrap().0, SyncLine::Eof);
+
+    let mut cut = resident_client::line::frame_bytes(r#"{"kind":"reply"}"#, Some(b"0123456789"));
+    cut.truncate(cut.len() - 3);
+    let mut rd = std::io::BufReader::new(&cut[..]);
+    assert_eq!(
+        read_frame_sync(&mut rd, cap).unwrap().0,
+        SyncLine::Eof,
+        "半帧不交"
+    );
+}
+
+/// stdio 那条载体上，应答后面跟着的体超过 `BODY_CAP`（读行交 `BodyOver`，那一行完好）⇒ 等它的那一问当场失败：
+/// 码 `BODY_TOO_LARGE`，不等到期限（等到期限交的是超时，不是这个码）。假后端是一个 `sh`：说 hello、读那一问、回一份超限的体。
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stdio_answer_whose_body_is_over_the_cap_fails_its_call_at_once() {
+    let _guard = crate::inbound_client::local_origin_test_lock();
+    let hello = serde_json::to_string(&crate::frame_fixtures::our_hello(&["ping"])).unwrap();
+    let over = resident_client::line::BODY_CAP.bytes + 1;
+    let mut child = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(
+            r#"printf '%s\n' "$CCM_HELLO"
+IFS= read -r req
+id=${req#*\"id\":\"}; id=${id%%\"*}
+printf '%s {"kind":"reply","id":"%s","ok":true}\n' "$CCM_OVER" "$id"
+head -c "$CCM_OVER" /dev/zero
+IFS= read -r rest"#,
+        )
+        .env("CCM_HELLO", &hello)
+        .env("CCM_OVER", over.to_string())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("起假后端");
+    let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let reader = std::thread::spawn(move || {
+        local_stdio_consumer(&StdioRoute::local(), stdin, stdout);
+    });
+    let client = guard_core::wall::rounds()
+        .find_map(|_| {
+            let c = crate::inbound_client::local_client();
+            if c.is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            c
+        })
+        .expect("到兜底上限本机那一格没登记上");
+    let got = client
+        .call("ping", serde_json::json!({}), guard_core::wall::CEILING)
+        .await;
+    let _ = child.kill();
+    let _ = child.wait();
+    reader.join().expect("读循环 panic 了");
+    match got {
+        Err(crate::inbound_client::CallError::Remote(f)) => {
+            assert_eq!(f.code, cmd_wire::BODY_TOO_LARGE)
+        }
+        other => panic!("体超限的应答该当场交失败（码 BODY_TOO_LARGE）：{other:?}"),
+    }
+}
+
+/// 监护那一份 · 快照排队那一份拿锁：锁中了毒（别的线程拿着它时 panic）照拿里面的值，不连锁 panic
+/// （这两份里 `.lock().unwrap()` · `.lock().expect(` 零处，改用 `unwrap_or_else(|e| e.into_inner())`；只认写在同一行的那一形）。
+#[test]
+fn a_poisoned_lock_does_not_cascade() {
+    let poisoned = |prod: &str| -> Vec<usize> {
+        prod.lines()
+            .enumerate()
+            .filter(|(_, l)| l.contains(".lock().unwrap()") || l.contains(".lock().expect("))
+            .map(|(i, _)| i + 1)
+            .collect()
+    };
+    for (name, text) in [
+        (
+            "local_backend.rs",
+            include_str!("../../../src/frontend/shell/src/local_backend.rs"),
+        ),
+        (
+            "stream_source/snapshot.rs",
+            include_str!("../../../src/frontend/shell/src/stream_source/snapshot.rs"),
+        ),
+    ] {
+        let bad = poisoned(&guard_core::strip_comment_lines(
+            &guard_core::production_code(text),
+        ));
+        assert!(bad.is_empty(), "{name} 这几行拿锁时中毒就 panic：{bad:?}");
+    }
+    assert_eq!(
+        poisoned("a\n  let g = m.lock().unwrap();\n  let h = m.lock().expect(\"x\");\n"),
+        vec![2, 3],
+        "正控没认出来 —— 量法坏了"
+    );
 }

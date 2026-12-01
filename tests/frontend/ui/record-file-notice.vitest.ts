@@ -40,13 +40,13 @@ describe("〔FW1〕记录文件出声的线上字面量", () => {
   it("界面比的取值 == monitor 交的（两向）", () => {
     const wire = asWireLiterals(readFileSync(join(__dirname, "../../../src/frontend/shell/src/stream_source/local.rs"), "utf8"));
     nonEmpty(wire);
-    const notice = comparedLiterals(ui("record-file-notice.ts"));
-    const reread = comparedLiterals(ui("tabs.ts"));
+    const notice = comparedLiterals(ui("features/sessions/record/record-file-notice.ts"));
+    const reread = comparedLiterals(ui("features/sessions/tabs.ts"));
     expect(notice, "record-file-notice.ts 只认「不见了」那一种").toEqual(["gone"]);
     expect([...new Set([...notice, ...reread])].sort()).toEqual(wire);
   });
 
   it("record-file-notice.ts 不另抄取值表（格的取值是生成类型那一格）", () => {
-    expect(ui("record-file-notice.ts")).not.toMatch(/\[\s*"gone",\s*"truncated",\s*"rewritten"\s*\]/);
+    expect(ui("features/sessions/record/record-file-notice.ts")).not.toMatch(/\[\s*"gone",\s*"truncated",\s*"rewritten"\s*\]/);
   });
 });

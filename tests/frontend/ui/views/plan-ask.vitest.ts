@@ -9,7 +9,7 @@ vi.mock("../../../../src/frontend/ui/copy-table", () => ({
 }));
 
 const asked = vi.hoisted(() => ({ calls: [] as unknown[][] }));
-vi.mock("../../../../src/frontend/ui/plan-reads", async (orig) => ({
+vi.mock("../../../../src/frontend/ui/features/plan/plan-reads", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   askPlan: (origin: string, a: Record<string, unknown>) => {
     asked.calls.push([origin, a]);
@@ -17,9 +17,9 @@ vi.mock("../../../../src/frontend/ui/plan-reads", async (orig) => ({
   },
 }));
 
-import { CellDetail } from "../../../../src/frontend/ui/views/plan-cell.ts";
-import { askSpec } from "../../../../src/frontend/ui/plan-ask.ts";
-import type { PlanCell, PlanSlice } from "../../../../src/frontend/ui/plan-reads.ts";
+import { CellDetail } from "../../../../src/frontend/ui/features/plan/views/plan-cell.ts";
+import { askSpec } from "../../../../src/frontend/ui/features/plan/plan-ask.ts";
+import type { PlanCell, PlanSlice } from "../../../../src/frontend/ui/features/plan/plan-reads.ts";
 
 const cell = (): PlanCell =>
   ({

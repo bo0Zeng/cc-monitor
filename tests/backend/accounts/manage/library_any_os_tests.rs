@@ -1,10 +1,11 @@
 //! 账号库在**哪一个系统上都**落得成（不只 Unix）：临时家目录里造一个登录过的 `~/.claude`，经本进程的文件管理面
-//! （只有 `files-home` 答临时目录）建库、加一个订阅号，看盘上落成了什么、核对报不报错。
+//! （只有 `files-home` 答临时目录）建库、加一个订阅号，看盘上落成了什么、核对有没有 `fail`。
 //! 同一份在 Linux 门禁里跑，也交叉编到 Windows 上真跑（`cargo test --target x86_64-pc-windows-gnu --no-run` 之后在那台跑）。
-//! 另有核对先对齐那一条（临时家目录里真建库，看新冒出来的共享项链给各号）。
+//! 另有核对只读那一条（临时家目录里真建库：新冒出来的共享项核对照报缺、不动盘，修复才链给各号）。
 //! 夹具只造结构，凭据是写死的假串，邮箱是 `*.test`。挂在资产那一层底下：判据用的那扇真盘门（`HomeDoor`）住那里。
 use crate::accounts::manage::wire::{run_change, run_verify, Request};
-use crate::assets::aliases::test_support::HomeDoor;
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
+use cmd_wire::accounts::CheckLevel;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -73,7 +74,7 @@ fn take<T: serde::de::DeserializeOwned>(v: Value) -> T {
 }
 
 /// 建库（lab）＋ 加一个订阅号（x）。这台做得了多账号 ⇒ 两个号各一个配置目录：共享的那几项是链回 `~/.claude` 的链接、
-/// 跟过去读到的就是共享库那一份；凭据各一份（x 的是导进来的那一份）；核对没有一条报错。
+/// 跟过去读到的就是共享库那一份；凭据各一份（x 的是导进来的那一份）；核对没有一条 `fail`。
 /// 做不了（如 Windows 上没开开发者模式、建不了符号链接）⇒ 答 `unsupported`，说的就是平台层那一句，盘上一样没动。
 #[test]
 fn the_account_library_lands_on_this_os() {
@@ -139,15 +140,13 @@ fn the_account_library_lands_on_this_os() {
         assert!(!t.is_link(&c), "{name} 的凭据是链接");
         assert!(t.read(&c).contains(cred), "{name} 的凭据：{}", t.read(&c));
     }
-    let report =
-        serde_json::to_value(run_verify(&d).unwrap_or_else(|e| panic!("核对：{e:?}"))).unwrap();
-    let errors: Vec<&Value> = report["checks"]
-        .as_array()
-        .expect("核对有条目")
+    let report = run_verify(&d).unwrap_or_else(|e| panic!("核对：{e:?}"));
+    let fails: Vec<_> = report
+        .checks
         .iter()
-        .filter(|c| c["level"] == "error")
+        .filter(|c| c.level == CheckLevel::Fail)
         .collect();
-    assert!(errors.is_empty(), "核对报错：{errors:?}");
+    assert!(fails.is_empty(), "核对报 fail：{fails:?}");
 }
 
 /// 临时家目录（用完删）。
@@ -189,12 +188,12 @@ impl Home {
     }
 }
 
-/// ★ 共享库里新冒出来一项已知共享的（`plugins`）：核对那一下先对齐 ⇒ 两个号都有指向它的链接、不报「缺共享链接」；
-/// 认不得的新目录（`bridge-spawn`）· 锁文件不链给各号；号里自己的那份实体一个字节不动；接好之后再核不动盘（不另留备份）。
+/// ★ 共享库里新冒出来一项已知共享的（`plugins`）：核对只读 ⇒ 盘上不动、照实报两个号各缺一条共享链接；
+/// 人点「修复」⇒ 两个号都链上它，再核不报缺。认不得的新目录（`bridge-spawn`）· 锁文件不链给各号；号里自己的那份实体一个字节不动。
 #[cfg(unix)]
 #[test]
-fn the_checkup_links_a_new_shared_item_instead_of_reporting_it_missing() {
-    use cmd_wire::accounts::{AccountAddArgs, AccountInitArgs, AccountKind, CheckLevel};
+fn the_checkup_reports_a_new_shared_item_missing_and_repair_links_it() {
+    use cmd_wire::accounts::{AccountAddArgs, AccountInitArgs, AccountKind, AccountRepairArgs};
     let h = Home::new("align");
     h.write(".claude/.credentials.json", "{\"fake\":\"cred-d\"}");
     h.write(".claude/settings.json", "{}");
@@ -225,6 +224,8 @@ fn the_checkup_links_a_new_shared_item_instead_of_reporting_it_missing() {
             is_default: None,
             dry_run: None,
             agent: None,
+            auth_style: None,
+            models: None,
         }),
         None,
         &Vec::new,
@@ -236,19 +237,47 @@ fn the_checkup_links_a_new_shared_item_instead_of_reporting_it_missing() {
     std::fs::remove_file(h.0.join(".cc-monitor/accounts/x/skills")).unwrap();
     h.write(".cc-monitor/accounts/x/skills/own.md", "x 自己的（夹具句）");
     h.write(".cc-monitor/accounts/x/.oauth_refresh.lock.owner", "{}");
+    let fails = |v: &cmd_wire::accounts::VerifyReport| -> Vec<(Option<String>, String)> {
+        v.checks
+            .iter()
+            .filter(|c| c.level == CheckLevel::Fail)
+            .map(|c| (c.account.clone(), c.text.clone()))
+            .collect()
+    };
+    let missing = copy_core::copy_text("beAcctVerify.acct.linkMissing", &[("n", "1")]);
 
+    let before = h.entries(".cc-monitor/accounts/lab") + h.entries(".cc-monitor/accounts/x");
     let v = run_verify(&d).unwrap();
-    let fails: Vec<String> = v
-        .checks
-        .iter()
-        .filter(|c| c.level == CheckLevel::Fail)
-        .map(|c| c.text.clone())
-        .collect();
+    assert_eq!(
+        h.entries(".cc-monitor/accounts/lab") + h.entries(".cc-monitor/accounts/x"),
+        before,
+        "核对动了盘"
+    );
+    for n in ["lab", "x"] {
+        assert_eq!(
+            h.link_of(&format!(".cc-monitor/accounts/{n}/plugins")),
+            None,
+            "核对替 {n} 链上了"
+        );
+        assert!(
+            fails(&v).contains(&(Some(n.to_string()), missing.clone())),
+            "{n} 没报缺：{:?}",
+            fails(&v)
+        );
+    }
+
+    run_change(
+        &d,
+        &Request::Repair(AccountRepairArgs { dry_run: None }),
+        None,
+        &Vec::new,
+    )
+    .unwrap();
     for n in ["lab", "x"] {
         assert_eq!(
             h.link_of(&format!(".cc-monitor/accounts/{n}/plugins")),
             Some(h.0.join(".claude/plugins")),
-            "{n} 没链上新冒出来的项"
+            "{n} 修复没链上新冒出来的项"
         );
         assert_eq!(
             h.link_of(&format!(".cc-monitor/accounts/{n}/bridge-spawn")),
@@ -263,17 +292,16 @@ fn the_checkup_links_a_new_shared_item_instead_of_reporting_it_missing() {
             "{n}：锁文件被链给了号"
         );
     }
-    let missing = copy_core::copy_text("beAcctVerify.acct.linkMissing", &[("n", "")]);
+    let v = run_verify(&d).unwrap();
     assert!(
-        !fails
-            .iter()
-            .any(|f| f.contains(missing.trim_end_matches(|c| c != '×'))),
-        "还在报缺：{fails:?}"
+        !fails(&v).iter().any(|(_, f)| *f == missing),
+        "修复之后还在报缺：{:?}",
+        fails(&v)
     );
     assert!(
         !v.checks
             .iter()
-            .any(|c| c.level != CheckLevel::Ok && c.text.contains(".oauth_refresh.lock")),
+            .any(|c| c.text.contains(".oauth_refresh.lock")),
         "号里自己的锁文件被当成要处理的：{:?}",
         v.checks
     );
@@ -283,13 +311,6 @@ fn the_checkup_links_a_new_shared_item_instead_of_reporting_it_missing() {
         "x 自己的（夹具句）"
     );
     assert_eq!(h.read(".claude/plugins/one"), "共享库里那一份（夹具句）");
-    let before = h.entries(".cc-monitor/accounts");
-    run_verify(&d).unwrap();
-    assert_eq!(
-        h.entries(".cc-monitor/accounts"),
-        before,
-        "接好之后再核又动了盘"
-    );
 }
 
 /// 两家替身：`stand-in` 是缺省起的那一家（wrapper `si`），`stand-two` 是另一家（wrapper `st`）；各有账号面与号载体。
@@ -304,9 +325,9 @@ fn alias_families() -> [crate::agents::Adapter; 2] {
 fn alias_book(
     reg: &[crate::agents::Adapter],
     owner: &crate::accounts::manage::aliases::AliasOwner,
-) -> crate::assets::aliases::profile::Book {
-    crate::assets::aliases::profile::Book {
-        profiles: crate::assets::aliases::accounts::builtins(
+) -> crate::control::sessions::launch::aliases::profile::Book {
+    crate::control::sessions::launch::aliases::profile::Book {
+        profiles: crate::control::sessions::launch::aliases::accounts::builtins(
             reg,
             std::slice::from_ref(owner),
             true,
@@ -327,7 +348,9 @@ fn an_account_alias_of_another_family_launches_that_family() {
     };
     let book = alias_book(&reg, &owner);
     // 那一段自己写的那一项（`--键 值`）的值。
-    let said = |p: &crate::assets::aliases::profile::Profile, f: &str| -> Option<String> {
+    let said = |p: &crate::control::sessions::launch::aliases::profile::Profile,
+                f: &str|
+     -> Option<String> {
         let key = f.trim_start_matches('-');
         let g = &p.items.iter().find(|i| i.key == key)?.groups[0];
         Some(g.get(1)?.clone())
@@ -369,7 +392,7 @@ fn an_account_alias_of_the_default_family_still_rides_the_default_entry() {
             "{name} 不另写起哪一家"
         );
         assert_eq!(
-            crate::assets::aliases::accounts::form_of(&book, p),
+            crate::control::sessions::launch::aliases::accounts::form_of(&book, p),
             Some(("work".to_string(), form)),
             "{name} 合下来是那个号、那一形"
         );

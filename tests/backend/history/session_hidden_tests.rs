@@ -16,6 +16,7 @@ fn all_hide(l: &LaunchTab) -> Facts<'_> {
     Facts {
         hide: None,
         launch: Some(l),
+        once: false,
         bg: true,
         parent: Some("orders"),
         rules: Rules {
@@ -89,6 +90,50 @@ fn tier_3_a_background_session_follows_the_bg_rule_not_the_child_rule() {
     );
 }
 
+/// 一次性会话（`claude -p` 那一类）排在起会话时那一格之后、两条可设的规则之前：单条 `off` 与 `--tab show` 压过它，
+/// 分身 · 子会话的偏好说显示也挡不住它；不设偏好开关。
+#[test]
+fn tier_3_a_one_off_session_is_hidden_before_the_machine_rules() {
+    let shown = Rules {
+        child_tab: Tab::Show,
+        bg_tab: Tab::Show,
+    };
+    let once = Facts {
+        once: true,
+        bg: true,
+        parent: Some("orders"),
+        rules: shown,
+        ..Facts::default()
+    };
+    assert_eq!(
+        judge(&once),
+        Some(Hidden {
+            by: HiddenBy::Once,
+            said: copy_text("beSession.hidden.once", &[])
+        })
+    );
+    let off = Facts {
+        hide: Some(Hide::Off),
+        ..once
+    };
+    assert_eq!(judge(&off), None, "单条 off 压过一次性");
+    let show = launch(Tab::Show, None);
+    let launched = Facts {
+        launch: Some(&show),
+        ..once
+    };
+    assert_eq!(judge(&launched), None, "--tab show 压过一次性");
+    let alias = launch(Tab::Hide, Some("cct"));
+    assert_eq!(
+        by(&Facts {
+            launch: Some(&alias),
+            ..once
+        }),
+        Some(HiddenBy::Alias),
+        "起会话时那一格排在前面"
+    );
+}
+
 #[test]
 fn tier_4_a_child_follows_the_child_rule_and_names_its_parent() {
     let f = |child_tab: Tab| Facts {
@@ -157,12 +202,22 @@ fn here_reads_hide_ledger_and_lineage_for_one_session() {
         },
     );
     let title = |sid: &str| format!("<{sid}>");
-    let hidden_of =
-        |here: &Here,
-         t: &crate::history::history_annotations::Table,
-         sid: &str,
-         bg,
-         title: &dyn Fn(&str) -> String| { hidden_here(here, t, sid, bg, title) };
+    let hidden_of = |here: &Here,
+                     t: &crate::history::history_annotations::Table,
+                     sid: &str,
+                     bg,
+                     title: &dyn Fn(&str) -> String| {
+        hidden_here(
+            here,
+            t,
+            sid,
+            Own {
+                bg,
+                ..Own::default()
+            },
+            title,
+        )
+    };
     assert_eq!(
         hidden_of(&here, &annotations, "s-hide", false, &title).map(|h| h.by),
         Some(HiddenBy::Own)
@@ -182,6 +237,50 @@ fn here_reads_hide_ledger_and_lineage_for_one_session() {
         hidden_of(&here, &annotations, "s-main", false, &title),
         None
     );
+    // 这台此刻活着的一次性会话（活会话表那一份）并进 `Here`，照 sid 认。
+    here.once.insert("s-once".into());
+    assert_eq!(
+        hidden_of(&here, &annotations, "s-once", false, &title).map(|h| h.by),
+        Some(HiddenBy::Once)
+    );
+}
+
+/// ★ 已结束的一次性会话（没有进程状态文件，只剩记录行带 `entrypoint: sdk-cli`）：按 sid 找到的那份记录说的交进来，
+/// 判它隐藏 `by: once`（与历史清单同一个说法）；记录里没说的照旧不隐藏，找不到记录 ⇒ 都没有。
+#[test]
+fn an_ended_one_off_session_is_hidden_by_what_its_record_says() {
+    let home = test_home::scratch("hidden-once-recorded");
+    let dir = home.join("projects").join("-w-m");
+    std::fs::create_dir_all(&dir).unwrap();
+    let once = "0000aaaa-0000-4000-8000-0000000000e1";
+    let plain = "0000aaaa-0000-4000-8000-0000000000e2";
+    let line = |entry: &str| {
+        format!(
+            r#"{{"type":"user","uuid":"u1","entrypoint":"{entry}","cwd":"/w/m","message":{{"role":"user","content":"占位"}}}}"#
+        )
+    };
+    std::fs::write(dir.join(format!("{once}.jsonl")), line("sdk-cli")).unwrap();
+    std::fs::write(dir.join(format!("{plain}.jsonl")), line("cli")).unwrap();
+    assert_eq!(
+        recorded(&home, once),
+        Own {
+            bg: false,
+            once: true
+        }
+    );
+    let here = Here::default();
+    let t = Table::new();
+    let title = |sid: &str| sid.to_string();
+    assert_eq!(
+        hidden_here(&here, &t, once, recorded(&home, once), &title).map(|h| h.by),
+        Some(HiddenBy::Once)
+    );
+    assert_eq!(
+        hidden_here(&here, &t, plain, recorded(&home, plain), &title),
+        None
+    );
+    assert_eq!(recorded(&home, "no-such-session"), Own::default());
+    std::fs::remove_dir_all(&home).ok();
 }
 
 /// 三处（会话宣告那一帧 · `history-list` 每一行 · `sessions-needs` 每一行）带的那一格出自同一个函数：
@@ -211,7 +310,10 @@ fn the_three_carriers_get_the_cell_from_this_one_function() {
     for (file, why) in [
         ("observe/watcher.rs", "会话宣告那一帧"),
         ("history/history_list.rs", "history-list 每一行"),
-        ("faces/history_face.rs", "sessions-needs 每一行"),
+        (
+            "faces/sessions/history/history_face.rs",
+            "sessions-needs 每一行",
+        ),
     ] {
         let text = std::fs::read_to_string(root.join(file)).expect("读得出");
         let code = guard_core::production_code(&text);
@@ -348,4 +450,33 @@ fn an_unreadable_ledger_or_lineage_is_said_not_silently_empty() {
     };
     assert!(warned("launch ledger"), "启动台账读不懂没出声：{lines:?}");
     assert!(warned("lineage"), "会话血缘读不懂没出声：{lines:?}");
+}
+
+/// 会话血缘走缓存：盘上没动 ⇒ 再读一次这台那几样不读血缘的盘；血缘那一份动了 ⇒ 读回新的。
+#[test]
+fn reading_here_twice_does_not_reread_an_unchanged_lineage() {
+    let d = test_home::scratch("hidden-lineage-cached");
+    let file = d.join(crate::lineage::FILE_NAME);
+    std::fs::write(
+        &file,
+        br#"{"origins":{},"parents":{"s-kid":{"parent":"s-main","agent":"claude","at":1}}}"#,
+    )
+    .unwrap();
+    let first = Here::read_in(Some(&d), Rules::default());
+    assert_eq!(first.parent_of("s-kid"), Some("s-main"));
+    let n = crate::lineage::disk_loads();
+    let again = Here::read_in(Some(&d), Rules::default());
+    assert_eq!(again.parent_of("s-kid"), Some("s-main"));
+    assert_eq!(crate::lineage::disk_loads(), n, "血缘没动也整份重读了");
+    std::fs::write(
+        &file,
+        br#"{"origins":{},"parents":{"s-kid":{"parent":"s-main","agent":"claude","at":1},"s-two":{"parent":"s-main","agent":"claude","at":2}}}"#,
+    )
+    .unwrap();
+    let moved = Here::read_in(Some(&d), Rules::default());
+    assert_eq!(
+        moved.parent_of("s-two"),
+        Some("s-main"),
+        "血缘动了没读回新的"
+    );
 }

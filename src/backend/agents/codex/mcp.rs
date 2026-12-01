@@ -12,13 +12,13 @@
 
 use crate::platform::fs::Ro;
 use cap_core::{Cap, Over};
-use copy_core::copy_text;
 use serde_json::{Map, Number, Value};
 use std::path::Path;
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table};
 
-use crate::agents::{McpEntry, McpLook, McpRead, McpStatus};
-use crate::common::said::IntoNote as _;
+use crate::agents::{
+    mcp_file_unread, ConfigFault, McpEntry, McpLook, McpRead, McpStatus, McpUnread,
+};
 
 /// `config.toml` 里装服务器的那一节。
 pub(crate) const SERVERS_KEY: &str = "mcp_servers";
@@ -59,7 +59,7 @@ fn entry_lock(key: &str) -> String {
 fn logins_in(text: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(m)) => Ok(m),
-        _ => Err(copy_text("beOauthStore.read.notJson", &[])),
+        _ => Err(ConfigFault::LoginsNotObject.into()),
     }
 }
 
@@ -74,8 +74,7 @@ fn login_set(text: &str, key: &str, to: Option<&Value>) -> Result<String, String
             m.remove(key);
         }
     }
-    serde_json::to_string(&Value::Object(m))
-        .map_err(|_| copy_text("reason.content.unparsable", &[]))
+    serde_json::to_string(&Value::Object(m)).map_err(|_| ConfigFault::Unparsable.into())
 }
 /// 读一份 `config.toml` 的上限（手写的配置，远不到这个量级）：资产面读插件开关也用它。
 pub(crate) const CONFIG_CAP: Cap = Cap {
@@ -251,11 +250,9 @@ fn needs_login(name: &str, server: &Value, held: &Map<String, Value>, now_ms: u6
 fn push(out: &mut McpRead, doc: &DocumentMut, scope: &'static str, file: &Path) {
     let servers = match servers_of(doc) {
         Ok(m) => m,
-        Err(why) => {
-            out.problems.push(copy_text(
-                "reason.fs.readFailed",
-                &[("path", &file.display().to_string()), ("why", &why)],
-            ));
+        Err(f) => {
+            out.problems
+                .push(mcp_file_unread(file, McpUnread::Fault(f)));
             return;
         }
     };
@@ -279,19 +276,10 @@ fn push(out: &mut McpRead, doc: &DocumentMut, scope: &'static str, file: &Path) 
 
 /// 读一份 `config.toml`：不在 ⇒ `None`、不出声；在而读不出 / 解不开 ⇒ `None` 并记一句（只带路径与位置，不带值）。
 fn read_doc(path: &Path, problems: &mut Vec<String>) -> Option<DocumentMut> {
-    let say = |why: &str| {
-        copy_text(
-            "reason.fs.readFailed",
-            &[("path", &path.display().to_string()), ("why", why)],
-        )
-    };
     match Ro::metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
-            problems.push(
-                crate::common::said::Said::with_raw(say(&copy_core::io_reason(e.kind())), &e)
-                    .into_note(),
-            );
+            problems.push(mcp_file_unread(path, McpUnread::Io(e)));
             return None;
         }
         Ok(_) => {}
@@ -299,14 +287,14 @@ fn read_doc(path: &Path, problems: &mut Vec<String>) -> Option<DocumentMut> {
     let bytes = match Ro::read_capped(path, CONFIG_CAP) {
         Ok(b) => b,
         Err(e) => {
-            problems.push(e.wrap(|why| say(why)).into_note());
+            problems.push(mcp_file_unread(path, McpUnread::Read(e)));
             return None;
         }
     };
     match parse(&String::from_utf8_lossy(&bytes)) {
         Ok(doc) => Some(doc),
-        Err(why) => {
-            problems.push(say(&why));
+        Err(f) => {
+            problems.push(mcp_file_unread(path, McpUnread::Fault(f)));
             None
         }
     }
@@ -314,29 +302,24 @@ fn read_doc(path: &Path, problems: &mut Vec<String>) -> Option<DocumentMut> {
 
 // ───────────────────────── 账号面那一格（McpCells） ─────────────────────────
 
-/// 文本 ⇒ 文档（经 `config.toml` 那一个读法 [`super::accounts::config_doc`]）；解不开 ⇒ 一句（只带行号）。
-fn parse(text: &str) -> Result<DocumentMut, String> {
-    super::accounts::config_doc(text).map_err(|line| {
-        copy_text(
-            "beAcctMcpShare.read.unreadable",
-            &[("line", &line.to_string())],
-        )
-    })
+/// 文本 ⇒ 文档（经 `config.toml` 那一个读法 [`super::accounts::config_doc`]）；解不开 ⇒ `Syntax`（只带行号）。
+fn parse(text: &str) -> Result<DocumentMut, ConfigFault> {
+    super::accounts::config_doc(text).map_err(|line| ConfigFault::Syntax { line })
 }
 
-/// 文档里 `mcp_servers` 那一节 ⇒ 名 → 定义（那一节没有 ⇒ 空表；不是表 ⇒ 一句）。
-fn servers_of(doc: &DocumentMut) -> Result<Map<String, Value>, String> {
+/// 文档里 `mcp_servers` 那一节 ⇒ 名 → 定义（那一节没有 ⇒ 空表；不是表 ⇒ `ServersNotTable`）。
+fn servers_of(doc: &DocumentMut) -> Result<Map<String, Value>, ConfigFault> {
     let Some(item) = super::accounts::item_at(doc, &[SERVERS_KEY]) else {
         return Ok(Map::new());
     };
     let Some(t) = item.as_table_like() else {
-        return Err(copy_text("beAcctMcpShare.read.serversNotObject", &[]));
+        return Err(ConfigFault::ServersNotTable);
     };
     let mut out = Map::new();
     for (name, def) in t.iter() {
-        let v = item_json(def).ok_or_else(|| copy_text("reason.content.unparsable", &[]))?;
+        let v = item_json(def).ok_or(ConfigFault::Unparsable)?;
         if !v.is_object() {
-            return Err(copy_text("beAcctMcpShare.read.serversNotObject", &[]));
+            return Err(ConfigFault::ServersNotTable);
         }
         out.insert(name.to_string(), v);
     }
@@ -345,7 +328,7 @@ fn servers_of(doc: &DocumentMut) -> Result<Map<String, Value>, String> {
 
 /// 注册表 `McpCells.read`：`config.toml` 原文 ⇒ 各服务器。
 pub(crate) fn servers_in(text: &str) -> Result<Map<String, Value>, String> {
-    servers_of(&parse(text)?)
+    Ok(servers_of(&parse(text)?)?)
 }
 
 /// 注册表 `McpCells.edit`：换一个服务器（`None` = 删），只动 `[mcp_servers.<名>]` 那一节（连它底下的子表）。
@@ -353,7 +336,7 @@ pub(crate) fn servers_in(text: &str) -> Result<Map<String, Value>, String> {
 pub(crate) fn server_set(text: &str, name: &str, def: Option<&Value>) -> Result<String, String> {
     let mut doc = parse(text)?;
     servers_of(&doc)?;
-    let unreadable = || copy_text("reason.content.unparsable", &[]);
+    let unreadable = || String::from(ConfigFault::Unparsable);
     let max_pos = max_position(doc.as_table());
     if doc.get(SERVERS_KEY).is_none() {
         let mut t = Table::new();

@@ -17,7 +17,7 @@ import { icon, type IconName } from "../kit/icon";
 import { kbd, tag } from "../kit/badge";
 import { statusDot, type DotState, type MachineDotState } from "../kit/status-dot";
 import { copyText } from "../copy-table";
-import { columnFace } from "../needs-book";
+import { columnFace } from "../features/sessions/asks/needs-book";
 import s from "./command-bar.module.css";
 
 /**
@@ -96,11 +96,11 @@ export interface MachineSource {
 /** 产品里那一份：用到时才载（面板本身不依赖起会话 · 文件窗口那几处）。 */
 const productMachines: MachineSource = {
   rows: async () => {
-    const m = await import("../machine-commands");
+    const m = await import("../features/machines/machine-commands");
     return m.machineSource(m.machineActions).rows();
   },
   block: async (q, sessions) => {
-    const m = await import("../machine-commands");
+    const m = await import("../features/machines/machine-commands");
     return m.machineSource(m.machineActions).block(q, sessions);
   },
 };

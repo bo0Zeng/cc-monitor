@@ -3,19 +3,19 @@
  *
  * 每台答什么由 `answers` 定（改了再 `refresh` / `again`；缺 ⇒ 空的整份；`{t: "offline"}` ＝ 那台常驻不在）。
  * 每一问的输入（问了哪几台 · 答了的那几台各自的整份）到金样 `tests/__fixtures__/needs-merged.golden.json` 里找同一组，
- * 交它的 `merged` —— 那一份由后端判据（`tests/backend/faces/needs_merge_tests.rs`）跑真的合并与扇出现打，
+ * 交它的 `merged` —— 那一份由后端判据（`tests/backend/faces/sessions/history/needs_merge_tests.rs`）跑真的合并与扇出现打，
  * 先后 · 总数 · 没问到的那一句都是后端的，这里一处都不判。金样里没有这一组 ⇒ 抛（这一组同时记进本树
  * `.build/golden-missing/needs-merged.jsonl`）：照它在 `cases` 里添一条（`merged` 写 `null`），跑那条后端判据现打、bless 拷回。
  * 夹具只造结构（sid · 占位句子），不采真正文。
  */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { NeedsBook } from "../../src/frontend/ui/needs-book";
-import type { NeedsItem } from "../../src/frontend/ui/generated/NeedsItem";
-import type { NeedsList } from "../../src/frontend/ui/generated/NeedsList";
-import type { NeedsMerged } from "../../src/frontend/ui/generated/NeedsMerged";
-import type { Needs } from "../../src/frontend/ui/generated/Needs";
-import type { ManualItem } from "../../src/frontend/ui/generated/ManualItem";
+import { NeedsBook } from "../../src/frontend/ui/features/sessions/asks/needs-book";
+import type { NeedsItem } from "../../src/frontend/ui/generated/sessions/NeedsItem";
+import type { NeedsList } from "../../src/frontend/ui/generated/sessions/NeedsList";
+import type { NeedsMerged } from "../../src/frontend/ui/generated/sessions/NeedsMerged";
+import type { Needs } from "../../src/frontend/ui/generated/sessions/Needs";
+import type { ManualItem } from "../../src/frontend/ui/generated/sessions/ManualItem";
 import { LOCAL, type Machine } from "../../src/frontend/ui/ipc/origin";
 import { REPO_ROOT } from "./repo-root";
 

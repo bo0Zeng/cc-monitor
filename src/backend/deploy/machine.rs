@@ -255,13 +255,14 @@ pub fn product(e: &Entry, machine: &str, enabled: bool, installs: bool) -> Machi
             ),
             _ => return None,
         };
-        Some((said, detail(machine, &f.detail, &f.said, None)))
+        Some((said, detail(machine, &f.detail, "", &f.said, None)))
     });
     MachineState {
         name: machine.to_string(),
         offline: offline(state, why),
         dot: dot(state),
         linked: linked(state),
+        ask_summary: ask_summary(state),
         state,
         reason: why,
         stage: if state == K::Connecting {
@@ -301,7 +302,15 @@ pub fn product(e: &Entry, machine: &str, enabled: bool, installs: bool) -> Machi
             .and_then(|p| p.expected_key.clone()),
         detail: match failed {
             Some((_, d)) => Some(d),
-            None => problem.map(|p| detail(machine, &p.detail, &p.said, Some(&code(why, blocker)))),
+            None => problem.map(|p| {
+                detail(
+                    machine,
+                    &p.detail,
+                    &p.raw,
+                    &p.said,
+                    Some(&code(why, blocker)),
+                )
+            }),
         },
         // 到这台怎么连过去的不是这一轮的事实：宿主照机器表与它自己的连接池填（`ssh_dial::pool::Way::put`）。
         route: None,
@@ -347,9 +356,10 @@ fn code(why: Option<Why>, blocker: Option<Blocker>) -> String {
     .unwrap_or_default()
 }
 
-/// 复制详情：那一句（`hop`）进「断在」、连的是哪台进「对象」、码是给的那个（不给 ⇒ 照那份里写的）；其余照那份（`written`）。
-fn detail(machine: &str, written: &str, hop: &str, code: Option<&str>) -> String {
-    let d = Detail::parse(written);
+/// 复制详情：那一句（`hop`）进「断在」、连的是哪台进「对象」、码是给的那个（不给 ⇒ 照那份里写的）；其余照那台写好的那份
+/// （`written`）；这边看到的原话（`raw`）进「原话」（[`Detail::or_raw`]：写好的那份已有原话 ⇒ 照它）。
+fn detail(machine: &str, written: &str, raw: &str, hop: &str, code: Option<&str>) -> String {
+    let d = Detail::parse(written).or_raw(raw);
     if d.has_block() {
         return d.render();
     }
@@ -384,6 +394,8 @@ pub fn fixes(
             Why::Auth | Why::KeyUnreadable => vec![F::PushKey, F::ConnSettings],
             Why::Password => vec![F::PushKey],
             Why::Resolve | Why::Jump => vec![F::ConnSettings],
+            // 首见：没人确认过那台的指纹（后台那一拨不问人）⇒ 去连接设置里测试连接、在确认卡上核对指纹。
+            Why::HostKeyUnknown => vec![F::ConnSettings],
             // 钥匙没问题、路也通：那台此刻不收新会话，等它松了再试。
             Why::SessionDenied => vec![F::Retry],
             Why::Unreachable | Why::Timeout | Why::HostKey | Why::Other => {
@@ -423,6 +435,11 @@ pub fn offline(state: K, why: Option<Why>) -> bool {
 /// 那台连着没有：通着那几态（连着 · 那台旧了 · 那台比这一版新）⇒ 是。
 pub fn linked(state: K) -> bool {
     matches!(state, K::Up | K::NeedsUpdate | K::Newer)
+}
+
+/// 设置里那一行要不要问那台的账号摘要：停用 · 还没有任何一轮结论 ⇒ 不问；别的态都问。
+pub fn ask_summary(state: K) -> bool {
+    !matches!(state, K::Disabled | K::Unknown)
 }
 
 #[cfg(test)]

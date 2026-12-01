@@ -174,7 +174,7 @@ async fn a_new_file_speaks_files_create_with_root_and_rel_and_no_content() {
     assert_eq!(
         got.first(),
         Some(
-            &serde_json::json!({ "cmd": "files-create", "args": { "root": "/srv/data", "rel": "笔记.md", "single": true } })
+            &serde_json::json!({ "cmd": "files-create", "args": { "root": "/srv/data", "rel": "笔记.md", "single": true }, "at": "create-face" })
         ),
         "线上那一行与期望不等（带了 `content` 就不是「空文件」了）"
     );
@@ -237,7 +237,7 @@ async fn a_bad_name_is_judged_by_that_machine_and_said_under_the_cell() {
     assert_eq!(
         wired.log.lock().unwrap().first(),
         Some(
-            &serde_json::json!({ "cmd": "files-create", "args": { "root": "/srv/data", "rel": "sub/x.md", "single": true } })
+            &serde_json::json!({ "cmd": "files-create", "args": { "root": "/srv/data", "rel": "sub/x.md", "single": true }, "at": "create-bad" })
         ),
         "敲的名字没有原样作 `rel` 交出去"
     );

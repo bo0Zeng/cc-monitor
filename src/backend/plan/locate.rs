@@ -106,7 +106,7 @@ fn refusal(pb: &PlanPb) -> Said {
         "no_pb"
     };
     let line = joined(pb.said.clone().unwrap_or_default(), pb.hint.clone());
-    crate::wire::spec::fail(code, line)
+    crate::common::said::Said::new(code, line)
 }
 
 fn pb_state(state: &str, said: Option<String>, hint: Option<String>) -> PlanPb {

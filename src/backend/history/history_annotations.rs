@@ -8,10 +8,13 @@
 //!
 //! # 形状
 //!
-//! `{"version": 1, "entries": {sid: {"starred", "customTitle", "hide"?, "autoAnswer"?, "resumeWith"?, "groups"?, "pinned"?, "updatedAt"}}, "groups"?: {组 id: {"name", "made"}}}`；
+//! `{"version": 1, "entries": {sid: {"starred", "customTitle", "hide"?, "autoAnswer"?, "resumeWith"?, "groups"?, "pinned"?, "rank"?, "dismissed"?, "updatedAt"}},
+//! "groups"?: {组 id: {"name", "named", "nameRev"?, "made", "parent"?, "parented"?, "parentRev"?}}}`；
 //! 两个键认蛇形别名（`custom_title` / `updated_at`），缺格取缺省。
 //! `hide` 是单个那一格（`on` 隐藏 · `off` 不隐藏 · 缺 ＝ 照规则，判定住 `history/session_hidden.rs`）。
-//! 条目上的 `groups`（在哪几组）· `pinned`（固定）是这条会话的组员关系；顶层 `groups` 那一节是这台那一片：这台有组员的那几组各一份 `{name, made, named}`（并几台的那一层住 `history/groups.rs`）。
+//! 条目上的 `groups`（在哪几组）· `pinned`（固定）是这条会话的组员关系，`rank`（栏上的先后）· `dismissed`（在栏上关掉那一刻）是它在会话栏上的那两格；
+//! 顶层 `groups` 那一节是这台那一片：这台有组员的那几组与它们的祖先各一份（名字 · 父组各带时刻与这一片数的改动计数；并几台的那一层住 `history/groups.rs`）。
+//! 组那一项后几格是可选键、不升版：旧后端读得懂、写回时认不出的照留。
 //!
 //! # 版本
 //!
@@ -29,7 +32,7 @@
 
 use crate::platform::fs::{Own, OwnLock, OwnPath};
 use crate::wire::typed::{codes, of_fail, Command};
-pub use cmd_wire::listing::{Entry, ResumeWith, Table};
+pub use cmd_wire::sessions::history::listing::{Entry, ResumeWith, Table};
 use copy_core::copy_text;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -45,18 +48,7 @@ const FILE: crate::common::own_state::Doc<Value> =
 const FILE_NAME: &str = relay_route_core::file_name_of(relay_route_core::HISTORY_ANNOTATIONS_REL);
 
 /// 单个那一格（[`Entry::hide`]；线上形住 `cmd-wire`，隐藏的判定在控制面也读它）。
-pub use cmd_wire::session::Hide;
-
-/// 线上 `patch.hide`：`on` · `off` 写单个那一格，`rule` 摘掉它、回到规则（`null` / 缺 ＝ 不改）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum HideAsk {
-    On,
-    Off,
-    Rule,
-}
+pub use cmd_wire::sessions::session::Hide;
 
 /// 整份文件（`version` 那一格读写口已摘）。
 #[derive(Debug, Default, Deserialize)]
@@ -68,22 +60,41 @@ struct Doc {
     groups: Book,
 }
 
-/// 这一片里的一组（文件 `groups` 那一节的一项）：名字（带它几时起的）＋ 几时建的（毫秒）。认不出的键写回时原样留着。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// 这一片里的一组（文件 `groups` 那一节的一项）：名字（带它几时起的 · 改过几次）＋ 几时建的（毫秒）＋ 父组（带它几时改的 · 改过几次）。
+/// 后几格可缺（缺 ⇒ 顶层 · 0；只加可选键，不升版：旧后端认不出照留）。认不出的键写回时原样留着。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GroupRec {
     #[serde(flatten)]
     pub name: Named,
     #[serde(default)]
     pub made: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "zero_ms")]
+    pub parented: i64,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub parent_rev: u32,
 }
 
-/// 集合的一样属性 ＋ 它几时改的（毫秒）：每一片各抄一份，读时取最新的那份（盘上是 `name` · `named` 两格）。
-/// 以后的颜色之类各带各的时刻，同此。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// 集合的一样属性 ＋ 它几时改的（毫秒）＋ 这一片改过几次：每一片各抄一份，合并先比计数再比时刻（盘上是 `name` · `named` · `nameRev`）。
+/// 以后的颜色之类各带各的时刻与计数，同此。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Named {
     pub name: String,
     #[serde(default)]
     pub named: i64,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub name_rev: u32,
+}
+
+fn zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn zero_ms(n: &i64) -> bool {
+    *n == 0
 }
 
 /// 没有时刻的名字（盘上缺 `named` 那一格同此：0，任何改过的名字都比它新）。
@@ -91,7 +102,7 @@ impl From<&str> for Named {
     fn from(name: &str) -> Named {
         Named {
             name: name.to_string(),
-            named: 0,
+            ..Default::default()
         }
     }
 }
@@ -112,12 +123,15 @@ pub enum Loaded {
 }
 
 /// 这条会话「无人答时自动答」那一格（现读这台那一份；读不到 ⇒ 关）。
-pub fn auto_answer_of(sid: &str) -> Option<cmd_wire::needs::AutoAnswer> {
+pub fn auto_answer_of(sid: &str) -> Option<cmd_wire::sessions::asks::needs::AutoAnswer> {
     path().and_then(|p| auto_answer_at(&p, sid))
 }
 
 /// [`auto_answer_of`]，文件是参数。
-pub(crate) fn auto_answer_at(path: &Path, sid: &str) -> Option<cmd_wire::needs::AutoAnswer> {
+pub(crate) fn auto_answer_at(
+    path: &Path,
+    sid: &str,
+) -> Option<cmd_wire::sessions::asks::needs::AutoAnswer> {
     match load_at(path) {
         Loaded::Read(t) => t.get(sid).and_then(|e| e.auto_answer.clone()),
         _ => None,
@@ -133,24 +147,24 @@ const AUTO_SAY_MAX: usize = 500;
 /// 那一格怎么算数（`history-annotate` 写之前过这一道）：`afterMin` 0 ⇒ 关（`None`）· 1..=[`AUTO_MAX_MIN`]；
 /// 那一句去掉首尾空白，空 ⇒ 用缺省，过长拒。
 pub(crate) fn auto_checked(
-    a: cmd_wire::needs::AutoAnswer,
-) -> Result<Option<cmd_wire::needs::AutoAnswer>, String> {
+    a: cmd_wire::sessions::asks::needs::AutoAnswer,
+) -> Result<Option<cmd_wire::sessions::asks::needs::AutoAnswer>, crate::common::said::Said> {
     if a.after_min == 0 {
         return Ok(None);
     }
     if a.after_min > AUTO_MAX_MIN {
-        return Err(crate::common::contract::malformed(&format!(
+        return Err(crate::common::contract::malformed_said(&format!(
             "`autoAnswer.afterMin` must be 0..={AUTO_MAX_MIN}: {}",
             a.after_min
         )));
     }
     let say = a.say.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if say.is_some_and(|s| s.chars().count() > AUTO_SAY_MAX) {
-        return Err(crate::common::contract::malformed(&format!(
+        return Err(crate::common::contract::malformed_said(&format!(
             "`autoAnswer.say` is longer than {AUTO_SAY_MAX} characters"
         )));
     }
-    Ok(Some(cmd_wire::needs::AutoAnswer {
+    Ok(Some(cmd_wire::sessions::asks::needs::AutoAnswer {
         after_min: a.after_min,
         say: say.map(str::to_string),
     }))
@@ -237,7 +251,7 @@ pub fn load() -> Loaded {
 fn lock_for_write(own: &Own, dir: &OwnPath) -> Result<OwnLock, crate::common::said::Said> {
     let d = dir.as_path();
     if let Err(e) = own.ensure_dir(dir) {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "io_failed",
             crate::common::said::Said::with_raw(
                 copy_text(
@@ -252,13 +266,13 @@ fn lock_for_write(own: &Own, dir: &OwnPath) -> Result<OwnLock, crate::common::sa
         ));
     }
     own.lock(dir)
-        .map_err(|e| crate::wire::spec::fail("io_failed", e))
+        .map_err(|e| crate::common::said::Said::new("io_failed", e))
 }
 
 /// 一次改动（线上 `patch`）：缺格 / `null` = 不改；标题给空白串 = 清空。
 #[derive(Debug, Default, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Patch {
     /// 星标。
@@ -269,14 +283,10 @@ pub(crate) struct Patch {
     #[serde(default, alias = "custom_title")]
     #[cfg_attr(any(test, feature = "ts"), ts(type = "string | null", optional))]
     custom_title: Option<Option<String>>,
-    /// 单个那一格：`on` · `off` · `rule`（摘掉、回到规则）。
-    #[serde(default)]
-    #[cfg_attr(any(test, feature = "ts"), ts(optional = nullable))]
-    hide: Option<HideAsk>,
     /// 无人答时自动答：`{afterMin, say?}`，`afterMin: 0` 摘掉（关）；没给 `say` ⇒ 留着原来那一句、空白 ⇒ 回到缺省；值怎么算数由 `history_annotations::auto_checked` 判。
     #[serde(default)]
     #[cfg_attr(any(test, feature = "ts"), ts(optional = nullable))]
-    auto_answer: Option<cmd_wire::needs::AutoAnswer>,
+    auto_answer: Option<cmd_wire::sessions::asks::needs::AutoAnswer>,
     /// 固定。
     #[serde(default)]
     #[cfg_attr(any(test, feature = "ts"), ts(optional = nullable))]
@@ -288,13 +298,13 @@ const ALIASES: [&str; 2] = ["custom_title", "updated_at"];
 
 /// 读原文成「严格读过的结构 ＋ 原文 JSON」（`version` 那一格读写口摘了、写时再带上）。文件不在 ⇒ 缺省形状。
 fn read_for_write(path: &Path) -> Result<(Doc, Value), crate::common::said::Said> {
-    match read_raw(path).map_err(|e| crate::wire::spec::fail("annotations_unreadable", e))? {
+    match read_raw(path).map_err(|e| crate::common::said::Said::new("annotations_unreadable", e))? {
         None => Ok((Doc::default(), json!({ "entries": {} }))),
         Some(raw) => {
             let doc = parse(&raw, path)
-                .map_err(|e| crate::wire::spec::fail("annotations_unreadable", e))?;
+                .map_err(|e| crate::common::said::Said::new("annotations_unreadable", e))?;
             if !raw.is_object() {
-                return Err(crate::wire::spec::fail(
+                return Err(crate::common::said::Said::new(
                     "annotations_unreadable",
                     copy_text(
                         "beHistoryAnnotations.readForWrite.notObject",
@@ -335,6 +345,8 @@ fn put_entry(raw: &mut Value, sid: &str, entry: Option<&Entry>) {
             obj.remove("resumeWith");
             obj.remove("groups");
             obj.remove("pinned");
+            obj.remove("rank");
+            obj.remove("dismissed");
             if let Value::Object(norm) = serde_json::to_value(e).expect("Entry 总能序列化") {
                 for (k, v) in norm {
                     obj.insert(k, v);
@@ -358,7 +370,7 @@ fn write_at(
 /// 那份文件所在的目录（数据目录）与它本身。推不出家 ⇒ `no_annotations`。
 fn need_path(own: &Own) -> Result<(OwnPath, OwnPath), crate::common::said::Said> {
     let dir = own.root().ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "no_annotations",
             copy_text(
                 "beHistoryAnnotations.needPath.unknown",
@@ -368,7 +380,7 @@ fn need_path(own: &Own) -> Result<(OwnPath, OwnPath), crate::common::said::Said>
     })?;
     let file = dir
         .join(FILE_NAME)
-        .map_err(|e| crate::wire::spec::fail("io_failed", e))?;
+        .map_err(|e| crate::common::said::Said::new("io_failed", e))?;
     Ok((dir, file))
 }
 
@@ -394,9 +406,11 @@ fn err(f: crate::common::said::Said) -> AnnotationErr {
 /// 会话 id：非空、至多 256 字节、不含控制字符；不像 ⇒ `bad_args`（形状对、值不对，由处理器回）。
 pub(crate) fn checked_sid(sid: &str) -> Result<&str, AnnotationErr> {
     if sid.is_empty() || sid.len() > 256 || sid.chars().any(char::is_control) {
-        return Err(AnnotationErr::BadArgs(crate::common::contract::malformed(
-            &format!("`sid` does not look like a session id: {sid:?}"),
-        )));
+        return Err(AnnotationErr::BadArgs(
+            crate::common::contract::malformed_said(&format!(
+                "`sid` does not look like a session id: {sid:?}"
+            )),
+        ));
     }
     Ok(sid)
 }
@@ -404,7 +418,7 @@ pub(crate) fn checked_sid(sid: &str) -> Result<&str, AnnotationErr> {
 /// `history-annotate` 的入参：改哪一条 ＋ 改哪几格。
 #[derive(Debug, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields)]
 pub struct AnnotateReq {
     /// 会话 id。
@@ -450,19 +464,12 @@ pub(crate) fn annotate_at(
     let held = lock_for_write(own, &dir).map_err(err)?;
     let (doc, mut raw) = read_for_write(file.as_path()).map_err(err)?;
     let mut entry = doc.entries.get(sid).cloned().unwrap_or_default();
-    let prev = entry.hide;
     let prev_title = entry.custom_title.clone();
     if let Some(s) = patch.starred {
         entry.starred = s;
     }
     if let Some(t) = patch.custom_title {
         entry.custom_title = t.filter(|s| !s.trim().is_empty());
-    }
-    match patch.hide {
-        None => {}
-        Some(HideAsk::On) => entry.hide = Some(Hide::On),
-        Some(HideAsk::Off) => entry.hide = Some(Hide::Off),
-        Some(HideAsk::Rule) => entry.hide = None,
     }
     let auto_changed = patch.auto_answer.is_some();
     if let Some(mut a) = patch.auto_answer {
@@ -477,16 +484,13 @@ pub(crate) fn annotate_at(
     }
     entry.updated_at = now;
     put_entry(&mut raw, sid, Some(&entry));
-    write_at(own, &dir, &held, &raw).map_err(|e| err(crate::wire::spec::fail("io_failed", e)))?;
+    write_at(own, &dir, &held, &raw)
+        .map_err(|e| err(crate::common::said::Said::new("io_failed", e)))?;
     // 会话事实里那一格（`autoAnswer`）跟着变：出口照推帧重读，不自己去问。
     if auto_changed {
         super::needs_changed::moved(sid);
     }
-    Ok(Annotated {
-        entry,
-        prev,
-        prev_title,
-    })
+    Ok(Annotated { entry, prev_title })
 }
 
 /// 「下次恢复用」那一格的唯一写者（`session-model` · `session-permission` 在终端没了时调）：同一个 `end` 上先后记的并成一份，
@@ -502,7 +506,7 @@ pub(crate) fn keep_resume_at(
     let (dir, file) = need_path(own)?;
     let held = lock_for_write(own, &dir)?;
     let (doc, mut raw) = read_for_write(file.as_path())?;
-    let io = |e| crate::wire::spec::fail("io_failed", e);
+    let io = |e| crate::common::said::Said::new("io_failed", e);
     let mut entry = doc.entries.get(sid).cloned().unwrap_or_default();
     entry.resume_with = Some(match entry.resume_with.take() {
         Some(old) if old.end == pick.end => ResumeWith {
@@ -533,7 +537,7 @@ pub fn keep_for_resume(
     permission_mode: Option<&str>,
 ) -> Result<(), crate::common::said::Said> {
     let end = crate::platform::fs::Ro::metadata(record)
-        .map_err(|e| crate::wire::spec::fail("io_failed", copy_core::io_reason(e.kind())))?
+        .map_err(|e| crate::common::said::Said::new("io_failed", copy_core::io_reason(e.kind())))?
         .len();
     keep_resume_at(
         own,
@@ -548,23 +552,23 @@ pub fn keep_for_resume(
 }
 
 /// 组 id 的形状：非空、至多 64 字节、只有字母数字与 `-` `_`；不像 ⇒ 那一句（`bad_args`）。
-pub(crate) fn checked_group_id(id: &str) -> Result<&str, String> {
+pub(crate) fn checked_group_id(id: &str) -> Result<&str, crate::common::said::Said> {
     if id.is_empty()
         || id.len() > 64
         || !id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(crate::common::contract::malformed(&format!(
+        return Err(crate::common::contract::malformed_said(&format!(
             "a group id does not look like one: {id:?}"
         )));
     }
     Ok(id)
 }
 
-/// 改这台那一片（组员关系与组那一本，`groups-write` 的唯一写者）：在那个目录的锁里严格读一遍（读不懂 ⇒ 拒、一个字节不动），
-/// 交 `edit` 改注解表与组那一本；`edit` 回 `Err` ⇒ 不写。写回只动变了的那几条（`updatedAt` 记成 `now`）与 `groups` 那一节：
-/// 留下的组在原文那一项上换 `name` · `made` · `named`（认不出的键留着），删掉的摘掉。
+/// 改这台那一片（组员关系与组那一本的唯一写者：`groups-write` · `groups::move_at`）：在那个目录的锁里严格读一遍（读不懂 ⇒ 拒、一个字节不动），
+/// 交 `edit` 改注解表与组那一本；`edit` 回 `Err` ⇒ 不写。写回之前收一次组本（[`prune`]：只留被会话指着的组与它们的祖先）。
+/// 写回只动变了的那几条（`updatedAt` 记成 `now`）与 `groups` 那一节：留下的组在原文那一项上换认得的那几格（认不出的键留着），删掉的摘掉。
 pub(crate) fn edit_slice_at<T>(
     own: &Own,
     now: i64,
@@ -576,6 +580,7 @@ pub(crate) fn edit_slice_at<T>(
     let mut table = doc.entries.clone();
     let mut book = doc.groups;
     let out = edit(&mut table, &mut book)?;
+    prune(&table, &mut book);
     for (sid, e) in &mut table {
         if doc.entries.get(sid) != Some(e) {
             e.updated_at = now;
@@ -593,6 +598,10 @@ pub(crate) fn edit_slice_at<T>(
             Some(Value::Object(o)) => o,
             _ => Map::new(),
         };
+        // 可缺的那几格摘掉时序列化里没有它 ⇒ 原文里那一格也摘。
+        for k in ["nameRev", "parent", "parented", "parentRev"] {
+            obj.remove(k);
+        }
         if let Value::Object(norm) = serde_json::to_value(g).expect("GroupRec 总能序列化") {
             for (k, v) in norm {
                 obj.insert(k, v);
@@ -603,18 +612,32 @@ pub(crate) fn edit_slice_at<T>(
     if !section.is_empty() {
         root.insert("groups".into(), Value::Object(section));
     }
-    write_at(own, &dir, &held, &raw).map_err(|e| err(crate::wire::spec::fail("io_failed", e)))?;
+    write_at(own, &dir, &held, &raw)
+        .map_err(|e| err(crate::common::said::Said::new("io_failed", e)))?;
     Ok(out)
 }
 
-/// `history-annotate` 的回包：改完的那一条 ＋ 改之前单个隐藏那一格 · 改之前改过的名。
+/// 收组本：只留被这一片会话指着的组与它们一路往上的祖先（父指针照这一片记的；成环的走一圈就停）。
+fn prune(table: &Table, book: &mut Book) {
+    let mut keep = std::collections::BTreeSet::new();
+    for g in table.values().flat_map(|e| e.groups.iter()) {
+        let mut at = Some(g.clone());
+        while let Some(id) = at {
+            if !keep.insert(id.clone()) {
+                break;
+            }
+            at = book.get(&id).and_then(|r| r.parent.clone());
+        }
+    }
+    book.retain(|id, _| keep.contains(id));
+}
+
+/// `history-annotate` 的回包：改完的那一条 ＋ 改之前改过的名（单条隐藏那一格不经这里写：进出隐藏组走 `sessions-batch move`）。
 #[derive(Debug, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct Annotated {
     pub(crate) entry: Entry,
-    /// 改之前单个隐藏那一格（`on` · `off` · 没有 ⇒ `null`）：撤销「隐藏」照它交回去（`null` ⇒ `rule`），不把照规则显示的钉成单独显示。
-    pub prev: Option<Hide>,
     /// 改之前改过的名（没有 ⇒ `null`）：撤销改名照它交回去（`null` ⇒ 交空串，回到原标题）—— 标签页上只有定好的名，不知道这一格。
     pub(crate) prev_title: Option<String>,
 }
@@ -629,7 +652,8 @@ pub fn forget_at(own: &Own, sid: &str) -> Result<bool, AnnotationErr> {
         return Ok(false);
     }
     put_entry(&mut raw, sid, None);
-    write_at(own, &dir, &held, &raw).map_err(|e| err(crate::wire::spec::fail("io_failed", e)))?;
+    write_at(own, &dir, &held, &raw)
+        .map_err(|e| err(crate::common::said::Said::new("io_failed", e)))?;
     Ok(true)
 }
 

@@ -32,9 +32,17 @@ export interface SelectOption {
   peek?: () => HTMLElement;
 }
 
+/** 行里定宽（`fixed`）的那一个宽：设置窗与主窗那几行下拉都照它，别处不另写。 */
+const FIXED_WIDTH_PX = 220;
+
 export interface SelectSpec {
-  /** 读屏名。 */
-  label: string;
+  /**
+   * 读屏名：挂上框的 `aria-label`；弹出层照框上那一句（框上另挂的也照它）。
+   * 只给读屏、别处不出现的那种键别经这里交：在 `el` 上 `setAttribute("aria-label", …)`（文案普查只认那一处是读屏出口）。
+   */
+  label?: string;
+  /** 行里定宽：不占满一行、不挤旁边的标签与输入框（宽只住本文件 `FIXED_WIDTH_PX`）。 */
+  fixed?: boolean;
   options: SelectOption[];
   value?: string;
   onChange?: (value: string) => void;
@@ -67,7 +75,11 @@ export function select(spec: SelectSpec): SelectHandle {
   el.type = "button";
   el.className = s.select;
   el.setAttribute("aria-haspopup", "listbox");
-  el.setAttribute("aria-label", spec.label);
+  if (spec.label !== undefined) el.setAttribute("aria-label", spec.label);
+  if (spec.fixed) {
+    el.style.flex = "none";
+    el.style.width = `${FIXED_WIDTH_PX}px`;
+  }
   const lead = document.createElement("span");
   lead.className = s.selectLead;
   const text = document.createElement("span");
@@ -92,6 +104,7 @@ export function select(spec: SelectSpec): SelectHandle {
     spec.onChange?.(v);
   };
   const open = (): void => {
+    const name = el.getAttribute("aria-label") ?? "";
     const items: MenuItem[] = options.map((o) => ({
       id: o.value,
       label: o.label,
@@ -107,12 +120,12 @@ export function select(spec: SelectSpec): SelectHandle {
     const filter =
       spec.filterOver !== undefined && options.length > spec.filterOver
         ? {
-            label: spec.filterLabel ?? spec.label,
+            label: spec.filterLabel ?? name,
             empty: (q: string) => copyText("kit.menu.noMatch", { q }),
           }
         : undefined;
     openMenu({ el }, spec.decorate ? spec.decorate(items) : items, {
-      label: spec.label,
+      label: name,
       width: Math.max(el.getBoundingClientRect().width, spec.menuWidth ?? 0),
       onClose: () => el.focus(),
       filter,

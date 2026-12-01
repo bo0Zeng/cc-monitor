@@ -5,7 +5,7 @@ import com.ccmonitor.mobile.core.claude.link.Reply
 import com.ccmonitor.mobile.core.claude.link.Transfer
 import com.ccmonitor.mobile.core.wire.gen.PreviewGate
 import com.ccmonitor.mobile.core.wire.gen.TextPreview
-import com.ccmonitor.mobile.ui.chat.FakeCoreLink
+import com.ccmonitor.mobile.ui.sessions.record.FakeCoreLink
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,7 +61,7 @@ class FilePreviewTest {
         runTest {
             val l =
                 FakeCoreLink().apply {
-                    transferred = { Reply.Ok(mapOf("bytes" to 3.0, "content" to mapOf("b16" to "89504e"), "undecodable" to "解不开")) }
+                    transferred = { Reply.Ok(Transfer.Pull.Got(byteArrayOf(0x89.toByte(), 0x50, 0x4e), "解不开")) }
                 }
             val png = RemotePath.of("/w/p.png")
             val got = FilePreview(l) { "box" }.show(png, PreviewGate.Image(4_194_304)).getOrThrow()

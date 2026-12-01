@@ -3,6 +3,7 @@
 use crate::frame::Frame;
 use crate::line::{write_frame, FrameReader, WireError};
 use std::io::{self, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -24,6 +25,10 @@ pub trait Conn: Send {
     fn recv_timeout(&mut self, d: Duration) -> Recv;
     /// 关掉发的一头（对面读到结尾）；收的一头之后照样收得到对面已经发出的。
     fn close(&mut self);
+    /// 读到断了之后问：这一头的连接进程是不是被信号停掉的（不是对面断的）。只有起子进程的那种连接认得出，别的一律不算。
+    fn killed_here(&mut self) -> bool {
+        false
+    }
 }
 
 enum Item {
@@ -71,7 +76,7 @@ impl Conn for StreamConn {
     fn send(&mut self, f: &Frame) -> io::Result<()> {
         match self.w.as_mut() {
             Some(w) => write_frame(w, f),
-            None => Err(io::Error::new(io::ErrorKind::BrokenPipe, "这一头已经关了")),
+            None => Err(io::Error::new(io::ErrorKind::BrokenPipe, "本端已关闭")),
         }
     }
 
@@ -103,7 +108,7 @@ impl Write for PipeW {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.0
             .send(buf.to_vec())
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "对面关了"))?;
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "对端已关闭"))?;
         Ok(buf.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -175,6 +180,7 @@ impl Conn for MemConn {
 }
 
 /// 子进程管道：起一个命令数组，接它的标准输入 / 输出；标准错误照转到本进程的标准错误。
+/// 子进程起在自己的进程组里：终端的 Ctrl-C 只到本进程，本进程还来得及经它发最后几帧（`cancel`）。
 pub struct ChildConn {
     inner: StreamConn,
     child: Child,
@@ -188,12 +194,13 @@ impl ChildConn {
     pub fn spawn(argv: &[String]) -> io::Result<ChildConn> {
         let (prog, args) = argv
             .split_first()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "命令数组是空的"))?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "命令数组为空"))?;
         let mut child = Command::new(prog)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
+            .process_group(0)
             .spawn()?;
         let w = child.stdin.take().expect("piped");
         let r = child.stdout.take().expect("piped");
@@ -245,7 +252,30 @@ impl Conn for ChildConn {
     fn close(&mut self) {
         self.close_within(CLOSE_GRACE)
     }
+    /// 等子进程退（至多 [`KILLED_WAIT`]），看退出状态带不带信号；还没退 · 等不到 ⇒ 不算。
+    fn killed_here(&mut self) -> bool {
+        use std::os::unix::process::ExitStatusExt;
+        if self.exited {
+            return false;
+        }
+        let t0 = Instant::now();
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(st)) => {
+                    self.exited = true;
+                    return st.signal().is_some();
+                }
+                Ok(None) if t0.elapsed() < KILLED_WAIT => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                _ => return false,
+            }
+        }
+    }
 }
+
+/// 读到断了之后，等子进程退的时限（[`Conn::killed_here`]）：断了的 ssh 很快就退。
+pub const KILLED_WAIT: Duration = Duration::from_secs(1);
 
 impl Drop for ChildConn {
     fn drop(&mut self) {

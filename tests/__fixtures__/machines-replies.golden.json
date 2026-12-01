@@ -1276,7 +1276,7 @@
       ],
       "refused": {
         "code": "element_gone",
-        "said": "机器已改名或删除 · 未保存 · 关掉设置重开后再改"
+        "said": "机器已重命名或删除 · 未保存 · 关闭设置重新打开后再改"
       }
     },
     {
@@ -2061,7 +2061,7 @@
       ],
       "refused": {
         "code": "element_gone",
-        "said": "机器已改名或删除 · 未保存 · 关掉设置重开后再改"
+        "said": "机器已重命名或删除 · 未保存 · 关闭设置重新打开后再改"
       }
     },
     {
@@ -2699,7 +2699,7 @@
       ],
       "refused": {
         "code": "element_gone",
-        "said": "机器已改名或删除 · 未保存 · 关掉设置重开后再改"
+        "said": "机器已重命名或删除 · 未保存 · 关闭设置重新打开后再改"
       }
     },
     {
@@ -2754,7 +2754,7 @@
       ],
       "refused": {
         "code": "element_gone",
-        "said": "机器已改名或删除 · 未保存 · 关掉设置重开后再改"
+        "said": "机器已重命名或删除 · 未保存 · 关闭设置重新打开后再改"
       }
     },
     {
@@ -2788,7 +2788,7 @@
       ],
       "refused": {
         "code": "element_gone",
-        "said": "机器已改名或删除 · 未保存 · 关掉设置重开后再改"
+        "said": "机器已重命名或删除 · 未保存 · 关闭设置重新打开后再改"
       }
     },
     {
@@ -3348,7 +3348,7 @@
   "读法": [
     "界面测试的机器表替身（tests/frontend/ui/machines-fake.ts）只照这份回：按输入（cmd · disk 盘上那一份 · edits 补丁）找到那一条，交它的 reply，或照 refused 拒。",
     "disk：null ⇒ 没有那份；数组 ⇒ 那几台（写成 {hosts}）；{text} ⇒ 原文照写。",
-    "reply / refused 由后端判据 tests/backend/control/machines_replay_tests.rs 跑真的 answer_read_in · answer_try_in · answer_set_in 现打（临时家目录，路径写成 ~；复制详情摘掉时刻与机器那两行）；只比不写，对过后 bless 拷回。",
+    "reply / refused 由后端判据 tests/backend/control/machines/machines_replay_tests.rs 跑真的 answer_read_in · answer_try_in · answer_set_in 现打（临时家目录，路径写成 ~；复制详情摘掉时刻与机器那两行）；只比不写，对过后 bless 拷回。",
     "替身遇到没录的输入记进本树 .build/golden-missing/machines-replies.jsonl，那条判据一并收进现打的那份。"
   ]
 }

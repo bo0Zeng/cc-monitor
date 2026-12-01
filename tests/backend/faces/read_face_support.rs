@@ -7,10 +7,10 @@ use std::path::Path;
 /// 本族的应答：`data` 或失败（码 ＋ 那一句）（判据这一层按登记表那一层的做法走一遍之后的样子）。
 pub type Answer = Result<Value, crate::common::said::Said>;
 
-/// 读一份会话记录的那几条换成了 typed（`faces/history_face.rs`）：判据照旧按命令名问，这里照登记表那一层的做法走一遍
+/// 读一份会话记录的那几条换成了 typed（`faces/sessions/history/history_face.rs`）：判据照旧按命令名问，这里照登记表那一层的做法走一遍
 ///   （入参经 typed 那一处解、回包过一遍真序列化器、失败落成码 ＋ 那一句），盖住 `super::*` 里的同名口；别的命令照旧交只读宿主。
 pub fn answer_at(home: &Path, cmd: &str, args: &Value, tz: &crate::common::time::Tz) -> Answer {
-    use crate::faces::history_face as h;
+    use crate::faces::sessions::history::history_face as h;
     use crate::wire::typed::{take, Codes, Command};
     fn via<C: Command>(args: &Value, f: impl FnOnce(C::Req) -> Result<C::Reply, C::Err>) -> Answer {
         let code = |c: &str| -> &'static str {
@@ -74,17 +74,25 @@ pub fn answer_at(home: &Path, cmd: &str, args: &Value, tz: &crate::common::time:
             via::<super::MachineInterrupts>(args, |r| Ok(super::interrupts_at(home, &r)))
         }
         "accounts-list" => via::<super::AccountsListCmd>(args, |r| {
+            // 文件面落在夹具家目录上（配置文件照那里读），绝不碰真家目录；门只活这一趟判据进程。
+            let door: crate::wire::typed::Files = Box::leak(Box::new(
+                backend_control::sessions::launch::aliases::test_support::HomeDoor(
+                    home.to_path_buf(),
+                ),
+            ));
             crate::wire::spec::finish(<super::AccountsListCmd as crate::wire::typed::Handle>::run(
                 r,
                 crate::wire::typed::Cx {
                     tz: tz.clone(),
-                    ..Default::default()
+                    called: None,
+                    until: None,
+                    needs: door,
                 },
             ))
         }),
         other => Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!("this face has no command `{other}`")),
+            crate::common::contract::malformed_said(&format!("this face has no command `{other}`")),
         )),
     }
 }

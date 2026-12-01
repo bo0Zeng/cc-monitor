@@ -25,9 +25,12 @@ const FILE_NAME: &str = relay_route_core::file_name_of(relay_route_core::ASSET_C
 /// 线上 `catalog`（JSON）→ 各台快照：同 `assets-catalog-merge` 那一跳（解码器管形状，`machines_of` 判 id 与种类）。
 fn machines_from_wire(
     v: &serde_json::Value,
-) -> Result<std::collections::BTreeMap<String, crate::assets::asset_catalog::Snapshot>, String> {
-    let cat: crate::assets::asset_catalog::CatalogIn =
-        serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+) -> Result<
+    std::collections::BTreeMap<String, crate::assets::asset_catalog::Snapshot>,
+    crate::common::said::Said,
+> {
+    let cat: crate::assets::asset_catalog::CatalogIn = serde_json::from_value(v.clone())
+        .map_err(|e| crate::common::said::Said::from(e.to_string()))?;
     crate::assets::asset_catalog::machines_of(cat.machines)
 }
 
@@ -61,6 +64,7 @@ fn snap(gen: u64, names: &[&str]) -> Snapshot {
         project_dirs: vec![],
         notes: Default::default(),
         shared_mcp: false,
+        ccm: None,
     }
 }
 
@@ -137,10 +141,10 @@ fn merge_is_idempotent_and_does_not_depend_on_arrival_order() {
 fn refresh_bumps_the_generation_only_when_the_scan_really_changed() {
     let mut c = fresh("me".into());
     let one = snap(0, &["a"]).assets;
-    assert!(refresh_self(&mut c, one.clone(), vec![], "u@h", 10));
+    assert!(refresh_self(&mut c, one.clone(), vec![], "u@h", None, 10));
     assert_eq!((c.machines["me"].gen, c.machines["me"].seen_at), (1, 10));
     assert!(
-        !refresh_self(&mut c, one.clone(), vec![], "u@h", 20),
+        !refresh_self(&mut c, one.clone(), vec![], "u@h", None, 20),
         "没变不许升代"
     );
     assert_eq!((c.machines["me"].gen, c.machines["me"].seen_at), (1, 10));
@@ -149,11 +153,19 @@ fn refresh_bumps_the_generation_only_when_the_scan_really_changed() {
         snap(0, &["a", "b"]).assets,
         vec![],
         "u@h",
+        None,
         30
     ));
     assert_eq!(c.machines["me"].gen, 2);
     assert!(
-        refresh_self(&mut c, snap(0, &["a", "b"]).assets, vec![], "u@other", 40),
+        refresh_self(
+            &mut c,
+            snap(0, &["a", "b"]).assets,
+            vec![],
+            "u@other",
+            None,
+            40
+        ),
         "称呼变了也算变了"
     );
     assert_eq!(c.machines["me"].gen, 3);
@@ -174,7 +186,7 @@ fn a_kind_is_spelled_and_ordered_as_on_the_wire() {
     let mut by_wire = spelled.clone();
     by_wire.sort_unstable();
     assert_eq!(spelled, by_wire);
-    assert_eq!(entry_key(None, ExtKind::Mcp, "fs"), "mcp/fs");
+    assert_eq!(entry_key(None, ExtKind::Mcp, "fs", None), "mcp/fs");
 }
 
 #[test]
@@ -203,6 +215,7 @@ fn rows_judge_missing_differs_same_per_kind_and_name() {
         project_dirs: vec![],
         notes: Default::default(),
         shared_mcp: false,
+        ccm: None,
     };
     let there = Snapshot {
         label: "r".into(),
@@ -220,6 +233,7 @@ fn rows_judge_missing_differs_same_per_kind_and_name() {
         project_dirs: vec![],
         notes: Default::default(),
         shared_mcp: false,
+        ccm: None,
     };
     let c = cat_with("me", &[("me", me), ("r", there)]);
     let got: Vec<(ExtKind, String, String)> = rows(&c)
@@ -398,6 +412,54 @@ fn update_writes_only_when_changed_and_keeps_its_id() {
         .join(format!("{FILE_NAME}.{}.tmp", std::process::id()));
     assert!(!tmp.exists(), "临时文件留下了：{}", tmp.display());
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 扫本机时自己那一格记上这台的整套（名单 · 摘要，判据里是台架整套）；同一套再扫一趟不算变；
+/// 整套变了（台架那一手换成少一份的）才 `gen + 1`。
+#[test]
+fn the_self_slot_records_this_machines_own_ccm_set() {
+    let fixture = crate::control::machines::ccm_skill::test_support::fixture();
+    let want = own_set_of(&fixture);
+    assert_eq!(
+        want.names[0],
+        crate::control::machines::public::RESIDENT_SKILL
+    );
+    let d = test_home::scratch("own-ccm");
+    let f = d.join(".cc-monitor").join(FILE_NAME);
+    let first = update_at(&own_at(&f), scan_of(&["a"]), "u@h", None).expect("第一次");
+    let me = first
+        .machines
+        .iter()
+        .find(|m| m.id == first.self_id)
+        .expect("自己那一格");
+    assert_eq!(me.ccm.as_ref(), Some(&want), "自己那一格没记上这台的整套");
+    let again = update_at(&own_at(&f), scan_of(&["a"]), "u@h", None).unwrap();
+    assert!(!again.changed, "同一套再扫一趟不算变");
+    let _ = std::fs::remove_dir_all(&d);
+
+    let mut c = fresh("me".into());
+    let one = snap(0, &["a"]).assets;
+    assert!(refresh_self(
+        &mut c,
+        one.clone(),
+        vec![],
+        "u@h",
+        Some(want.clone()),
+        9
+    ));
+    assert_eq!(c.machines["me"].gen, 1, "头一趟连整套一起记，只升一代");
+    assert!(
+        !refresh_self(&mut c, one.clone(), vec![], "u@h", Some(want.clone()), 10),
+        "没变不许升代"
+    );
+    let fewer = own_set_of(&fixture[..2]);
+    assert_ne!(fewer.digest, want.digest);
+    assert!(
+        refresh_self(&mut c, one, vec![], "u@h", Some(fewer.clone()), 11),
+        "整套变了也算变了"
+    );
+    assert_eq!(c.machines["me"].ccm, Some(fewer));
+    assert_eq!(c.machines["me"].gen, 2);
 }
 
 #[test]
@@ -589,10 +651,7 @@ fn each_family_with_an_asset_face_is_scanned_on_its_own_and_tagged() {
         .map(|a| (a.agent.as_deref(), a.name.as_str()))
         .collect();
     assert_eq!(tags, vec![(None, "demo"), (Some("fake2"), "demo")]);
-    let keys: Vec<String> = assets
-        .iter()
-        .map(|a| entry_key(a.agent.as_deref(), a.kind, &a.name))
-        .collect();
+    let keys: Vec<String> = assets.iter().map(asset_key).collect();
     assert_eq!(
         keys,
         vec!["skill/demo".to_string(), "fake2/skill/demo".to_string()]
@@ -608,6 +667,7 @@ fn each_family_with_an_asset_face_is_scanned_on_its_own_and_tagged() {
         project_dirs: vec![],
         notes: Default::default(),
         shared_mcp: false,
+        ccm: None,
     };
     cat.machines
         .insert("me".into(), at(vec![assets[0].clone()]));
@@ -649,4 +709,94 @@ fn two_homes_that_differ_only_in_non_utf8_bytes_get_different_machine_ids() {
     let id = |h: &Path| machine_id_of(Some(h), "u@h", 7, 1);
     assert_eq!(id(a), id(a), "同一份输入同一个 id");
     assert_ne!(id(a), id(b), "家的字节不同 ⇒ id 不同");
+}
+
+/// 现扫那一手的替身：每叫一次记一笔，交回同一份扫描结果。
+fn counted<'a>(
+    n: &'a std::cell::Cell<usize>,
+    names: &'static [&'static str],
+) -> impl Fn() -> Scanned + 'a {
+    move || {
+        n.set(n.get() + 1);
+        scan_of(names)
+    }
+}
+
+/// 别处推来的一份（线上那一形）：一台 `r`，带一个条目。
+fn incoming_one(gen: u64) -> AssetsCatalogMergeReq {
+    serde_json::from_value(json!({ "catalog": { "machines": [{
+        "id": "00000000000000aa", "label": "r@x", "gen": gen, "seenAt": 1,
+        "assets": serde_json::to_value(&snap(gen, &["z"]).assets).unwrap(),
+    }]}}))
+    .expect("入参形状")
+}
+
+fn empty_incoming() -> AssetsCatalogMergeReq {
+    serde_json::from_value(json!({ "catalog": { "machines": [] } })).expect("入参形状")
+}
+
+/// 自己那一格（JSON）：比「逐字不变」用。
+fn self_slot(own: &crate::platform::fs::Own) -> Value {
+    let Read::Present(c) = read_at(own.at_home(DOC.rel).unwrap().as_path()) else {
+        panic!("目录读不出来")
+    };
+    serde_json::to_value(&c.machines[&c.self_id]).unwrap()
+}
+
+/// ★ 写备注、并别处来的非空整份只改元数据：自己那一格已在 ⇒ 现扫那一手一次都不叫，自己那一格逐字不变；
+/// 并空的一份（同步一趟开头那一下）⇒ 现扫一次。
+#[test]
+fn notes_and_foreign_merges_do_not_rescan_once_the_self_slot_exists() {
+    let d = test_home::scratch("noscan");
+    let f = d.join(".cc-monitor").join(FILE_NAME);
+    let own = own_at(&f);
+    update_at(&own, scan_of(&["a"]), "u@h", None).expect("先有自己那一格");
+    let before = self_slot(&own);
+    let n = std::cell::Cell::new(0);
+    let scan = counted(&n, &["a", "b"]);
+
+    let (cat, changed) = note_with("skill/a", "备注", &own, "u@h", &scan, 50).expect("记备注");
+    assert!(changed);
+    assert_eq!(note_of(&cat, "skill/a").as_deref(), Some("备注"));
+    assert_eq!(n.get(), 0, "写备注现扫了");
+    let after_note = self_slot(&own);
+    assert_eq!(
+        after_note["assets"], before["assets"],
+        "写备注动了自己那一格的条目"
+    );
+
+    let r = merge_with(incoming_one(3), &own, "u@h", &scan, 60).expect("并");
+    assert!(r.changed);
+    assert_eq!(n.get(), 0, "并别处来的非空整份现扫了");
+    assert_eq!(self_slot(&own), after_note, "并别处来的整份动了自己那一格");
+
+    merge_with(empty_incoming(), &own, "u@h", &scan, 70).expect("并空的");
+    assert_eq!(n.get(), 1, "并空的一份要现扫一次（刷新自己那一格）");
+    assert_eq!(
+        self_slot(&own)["assets"].as_array().map(Vec::len),
+        Some(2),
+        "现扫的结果没记进自己那一格"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ★ 自己那一格还没有 ⇒ 写备注、并别处来的非空整份各先现扫一次，自己那一格随之有了。
+#[test]
+fn without_a_self_slot_a_note_or_a_merge_scans_once_first() {
+    for which in ["note", "merge"] {
+        let d = test_home::scratch(&format!("firstscan-{which}"));
+        let f = d.join(".cc-monitor").join(FILE_NAME);
+        let own = own_at(&f);
+        let n = std::cell::Cell::new(0);
+        let scan = counted(&n, &["a"]);
+        if which == "note" {
+            let (cat, _) = note_with("skill/a", "备注", &own, "u@h", &scan, 50).expect("记备注");
+            assert_eq!(note_of(&cat, "skill/a").as_deref(), Some("备注"), "{which}");
+        } else {
+            merge_with(incoming_one(1), &own, "u@h", &scan, 50).expect("并");
+        }
+        assert_eq!(n.get(), 1, "{which}：自己那一格还没有却没先现扫");
+        assert_eq!(self_slot(&own)["assets"][0]["name"], json!("a"), "{which}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

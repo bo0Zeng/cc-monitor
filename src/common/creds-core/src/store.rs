@@ -21,7 +21,7 @@ pub const KEY_FIELD: &str = "api_key";
 /// 形状：`{"accounts": {"<账号 id>": {"api_key": "…", "base_url": "…"}}}`。
 /// `<账号 id>` 会**原样**变成路由键里那一段（`/s/<agent>/<账号 id>/<key>/…`）
 /// ⇒ 它必须是路由段放得下的字符；放不下的那一条**永远匹配不上**，
-/// 由上游选择装表时出声（`accounts::upstream_select::table::build` 那条「这一行进不了表」）。
+/// 由上游选择装表时出声（`accounts::relay::table::build` 那条「这一行进不了表」）。
 pub const ACCOUNTS_FIELD: &str = "accounts";
 
 /// 一条账号的上游端点住哪个字段。缺席 / 空串 ⇒ 用这个 agent 的默认上游（适配层 `agents::Adapter::upstream`）。
@@ -37,7 +37,7 @@ pub const AUTH_STYLE_FIELD: &str = "auth_style";
 ///
 /// - 读：[`read_accounts`] 把顶层那一把折成一条 id 为本常量的行 —— 老用户手上那份文件、以及手编那条路照常能用（不许顺手删，
 ///   由 `the_legacy_top_level_key_becomes_one_named_row_not_a_default_row` 与 `an_unconfigured_file_yields_no_rows_at_all` 钉着）。
-/// - 写：界面那条路（那台后端的写口 `accounts/upstream_select/file_face.rs`）落的是 `accounts.<id>`，一个字节都不往顶层那一格写
+/// - 写：界面那条路（那台后端的写口 `accounts/relay/file_face.rs`）落的是 `accounts.<id>`，一个字节都不往顶层那一格写
 ///   （后端 `file_face_tests::gp1_the_write_side_never_targets_the_legacy_top_level_slot`）：写顶层那一格，读回来 id 逐字是本常量，
 ///   而起会话那一侧按账号目录末段名索引 ⇒ 从界面配的 key 永远匹配不上任何账号。
 /// [`merge_key`] 仍是 [`merge_account_key`] 内部改「某一条里那个 `api_key`」的实现。
@@ -45,19 +45,16 @@ pub const LEGACY_ACCOUNT_ID: &str = "default";
 
 /// 文件不存在 / 是空的时候给出去的模板：说明 + 一个空字段，让人一眼看出该填哪儿。JSON 没有注释语法，所以说明写成一个未知键（`_note`），
 /// 而「未知键原样保留」正是 [`merge_key`] 的性质。三句说明住文案表（`credsStore.template.*`）；JSON 骨架留这里，运行期拼（键序与 [`to_pretty_json`] 同一个排法）。
-/// 不列举 `auth_style` 的合法值：闭集只住 [`AuthStyle::ALL`]，合法值由上游选择装表时现算印出来（`accounts::upstream_select::creds::announce`）。
+/// 不列举 `auth_style` 的合法值：闭集只住 [`AuthStyle::ALL`]，合法值由上游选择装表时现算印出来（`accounts::relay::creds::announce`）。
 pub fn template() -> String {
+    // key 不进这份表（住每个号自己的号目录）⇒ 例子里只有端点。
     let example = format!(
-        "\"{ACCOUNTS_FIELD}\": {{ \"my-account\": {{ \"{KEY_FIELD}\": \"sk-...\", \"base_url\": \"https://api.example.com\" }} }}"
+        "\"{ACCOUNTS_FIELD}\": {{ \"my-account\": {{ \"{BASE_URL_FIELD}\": \"https://api.example.com\" }} }}"
     );
     let note = copy_core::copy_text("credsStore.template.note", &[("keyField", KEY_FIELD)]);
     let note_accounts = copy_core::copy_text(
         "credsStore.template.noteAccounts",
-        &[
-            ("accountsField", ACCOUNTS_FIELD),
-            ("keyField", KEY_FIELD),
-            ("example", &example),
-        ],
+        &[("accountsField", ACCOUNTS_FIELD), ("example", &example)],
     );
     let note_auth_style = copy_core::copy_text("credsStore.template.noteAuthStyle", &[]);
     let mut doc = Map::new();
@@ -136,7 +133,8 @@ fn read_base_url(doc: &Map<String, Value>) -> Option<String> {
 /// 这一行的 key 用哪种鉴权头交给上游。按协议形状切，不按供应商：现实里只有两种鉴权头形状（`Authorization: Bearer` · `x-api-key`）加一种「不发」；
 /// DeepSeek / Kimi / Qwen 用哪一种，是那一行 `auth_style` 里写着的，不是本 crate 里判的。
 /// 不说上游要哪种请求体、路径长什么样、用哪个模型名（中转对 body 零解析）。
-/// 值的闭集只有一个住址 —— [`AuthStyle::ALL`]（[`AuthStyle::from_field_value`] 也是从它派生的）。
+/// 文件里那一格的闭集住 [`AuthStyle::ALL`]（[`AuthStyle::from_field_value`] 也是从它派生的）；线上的那一个
+/// （`cmd_wire::accounts::AuthStyle`）由上游选择逐个对过来，两边的词一致由判据钉着（`the_auth_style_is_a_closed_set_on_the_wire`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthStyle {
     /// `Authorization: Bearer <key>`。缺席时的默认 ⇒ 一份没写 `auth_style` 的文件，上游收到的字节不变。
@@ -226,9 +224,9 @@ pub fn read_auth_style(doc: &Map<String, Value>) -> AuthStyleSetting {
 }
 
 /// 表里的一条。**上游与 key 在这里还是分开的两个值** ——
-/// 把它们焊成一个不可分解的值是**上游选择**的活（`accounts::upstream_select::table` 的 `Row`）。
+/// 把它们焊成一个不可分解的值是**上游选择**的活（`accounts::relay::table` 的 `Row`）。
 ///
-/// ⚠ **刻意不 `derive(Debug)`**：同 `relay::server::Relay` 那条（`KS1` 的第二道）。
+/// ⚠ **刻意不 `derive(Debug)`**：同 `relay::server::Relay` 那条（「不许顺手打印」的第二道）。
 /// `SecretKey` 自己的 `Debug` 是遮蔽形，但**少一个能顺手印整条的入口就少一个出口**。
 pub struct AccountEntry {
     /// 路由键里那一段账号 id。
@@ -241,6 +239,52 @@ pub struct AccountEntry {
     /// 同 `base_url`：把 `Unknown` 折成默认值是一次静默回落，而出声那一步在上游选择装表那侧
     /// （它才有日志出口）。
     pub auth_style: AuthStyleSetting,
+    /// 这一行的模型名映射（[`MODELS_FIELD`]）：起会话时由那一家写进它的启动配置。中转不看（不解析请求体）。
+    pub models: Models,
+}
+
+/// 一条账号的模型名映射住哪个字段：`{"main": …, "small": …, "subagent": …}`，各档可缺。
+pub const MODELS_FIELD: &str = "models";
+
+/// 一条账号的模型名映射：主模型 · 小快模型 · 子 agent 模型（没写 · 空串 · 不是串 ⇒ `None`）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Models {
+    pub main: Option<String>,
+    pub small: Option<String>,
+    pub subagent: Option<String>,
+}
+
+impl Models {
+    /// 三档在文件里的键名（契约）与取那一档的口，照这个先后。
+    pub fn slots(&self) -> [(&'static str, Option<&str>); 3] {
+        [
+            ("main", self.main.as_deref()),
+            ("small", self.small.as_deref()),
+            ("subagent", self.subagent.as_deref()),
+        ]
+    }
+
+    /// 一档都没写。
+    pub fn is_empty(&self) -> bool {
+        self.slots().iter().all(|(_, v)| v.is_none())
+    }
+}
+
+/// 从一条账号里取模型名映射（只 `trim` 首尾空白；空串 · 不是串当没写）。
+fn read_models(obj: &Map<String, Value>) -> Models {
+    let m = obj.get(MODELS_FIELD).and_then(Value::as_object);
+    let slot = |k: &str| {
+        m.and_then(|m| m.get(k))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    Models {
+        main: slot("main"),
+        small: slot("small"),
+        subagent: slot("subagent"),
+    }
 }
 
 /// 把一份文档读成一张表。顺序由键名定（遍历走 [`ordered_keys`]，与 `Map` 是 `BTreeMap` 还是 `IndexMap` 无关）。
@@ -264,6 +308,7 @@ pub fn read_accounts(doc: &Map<String, Value>) -> Vec<AccountEntry> {
                 base_url: read_base_url(obj),
                 key: read_key(obj),
                 auth_style: read_auth_style(obj),
+                models: read_models(obj),
             });
         }
     }
@@ -281,6 +326,7 @@ pub fn read_accounts(doc: &Map<String, Value>) -> Vec<AccountEntry> {
                 base_url,
                 key,
                 auth_style: read_auth_style(doc),
+                models: read_models(doc),
             });
         }
     }
@@ -343,6 +389,79 @@ pub fn merge_account_base_url(
     accounts.insert(id.to_string(), Value::Object(entry));
     out.insert(ACCOUNTS_FIELD.to_string(), Value::Object(accounts));
     out
+}
+
+/// 只改 `accounts.<id>` 那一条里的格（`edit` 拿那一条改），别的条与两层的未知键一个不动。那一条不在 ⇒ 先当空对象。
+fn merge_account_entry(
+    current: &Map<String, Value>,
+    id: &str,
+    edit: &dyn Fn(&mut Map<String, Value>),
+) -> Map<String, Value> {
+    let mut out = current.clone();
+    let mut accounts = match out.get(ACCOUNTS_FIELD).and_then(Value::as_object) {
+        Some(m) => m.clone(),
+        None => Map::new(),
+    };
+    let mut entry = match accounts.get(id).and_then(Value::as_object) {
+        Some(m) => m.clone(),
+        None => Map::new(),
+    };
+    edit(&mut entry);
+    accounts.insert(id.to_string(), Value::Object(entry));
+    out.insert(ACCOUNTS_FIELD.to_string(), Value::Object(accounts));
+    out
+}
+
+/// 写某一条的鉴权式（[`AUTH_STYLE_FIELD`]）。
+pub fn merge_account_auth_style(
+    current: &Map<String, Value>,
+    id: &str,
+    style: AuthStyle,
+) -> Map<String, Value> {
+    merge_account_entry(current, id, &|e| {
+        e.insert(
+            AUTH_STYLE_FIELD.to_string(),
+            Value::String(style.field_value().to_string()),
+        );
+    })
+}
+
+/// 摘掉某一条的 key（「不发鉴权头」那一行不留 key：一行里同时有 `none` 与 key 装表时拒）。
+pub fn drop_account_key(current: &Map<String, Value>, id: &str) -> Map<String, Value> {
+    merge_account_entry(current, id, &|e| {
+        e.remove(KEY_FIELD);
+    })
+}
+
+/// 写某一条的模型名映射：给了的档照写（空串 ⇒ 摘掉那一档），没给的档不动；三档都没了 ⇒ 整格摘掉。
+pub fn merge_account_models(
+    current: &Map<String, Value>,
+    id: &str,
+    models: &Models,
+) -> Map<String, Value> {
+    merge_account_entry(current, id, &|e| {
+        let mut m = e
+            .get(MODELS_FIELD)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (k, v) in models.slots() {
+            match v.map(str::trim) {
+                None => {}
+                Some("") => {
+                    m.remove(k);
+                }
+                Some(name) => {
+                    m.insert(k.to_string(), Value::String(name.to_string()));
+                }
+            }
+        }
+        if m.is_empty() {
+            e.remove(MODELS_FIELD);
+        } else {
+            e.insert(MODELS_FIELD.to_string(), Value::Object(m));
+        }
+    })
 }
 
 /// 删号那一步：把 `accounts.<id>` 那一条整条摘掉，别的条与两层的未知键一个不动。那一条本来就不在 ⇒ 原样返回。

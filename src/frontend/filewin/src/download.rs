@@ -1,28 +1,24 @@
-//! **下载到本机**：那一台的一项（存盘框给落点）或几项（选目录框给目录）—— 都是一组寻址本机的 `transfer-copy`
-//! （这一台 → 本机，[`super::transfer`]），一组一行「进度」。
+//! **下载到本机**：那一台的一份文件（存盘框给落点）或一个目录 · 几项（选目录框给目录）—— 都是一组寻址本机的 `transfer-copy`
+//! （这一台 → 本机，[`super::transfer`]），一组一行「进度」；目录整棵落（本机后端建目录、逐份传）。
 //!
-//! - 落点由系统框问（一项 ⇒ 存盘框，盖不盖它自己问过了 ⇒ 同名照盖；几项 ⇒ 选目录框，同名由本机后端探、冲突框问一次）。
+//! - 落点由系统框问（一份文件 ⇒ 存盘框，盖不盖它自己问过了 ⇒ 同名照盖；目录 · 几项 ⇒ 选目录框，同名由本机后端探、冲突框问一次）。
 //! - 名字：存盘框里那一段没改 ⇒ 不交名字，本机后端照源那一段原始字节落、落本机那一段改成这台认的合法名（有损名也是）；
-//!   改了 ⇒ 就用他敲的。
-//! - 目录不收（本机后端那张表管：`files-menu` 成品里「下载」那一件灰着说为什么）。
+//!   改了 ⇒ 就用敲的那一段。
+//! - 指向目录的链接不收（本机后端那张表管：`files-menu` 成品里「下载」那一件灰着说为什么）。
 
 use copy_core::copy_text;
 
 use super::source::Origin;
+use cmd_wire::files::batch::BatchJob;
+use cmd_wire::files::transfer::CopyFrom;
 use cmd_wire::files::WirePath;
-use cmd_wire::transfer::CopyFrom;
 
 /// 行上那颗按钮。
 pub static DOWNLOAD_LABEL: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| copy_text("rsFilewinDownload.label.download", &[]));
 
 /// 下载一项：`there` 那台的 `src`（`shown` ＝ 它显示的名字）落到存盘框给的 `dest`（同名照盖）。拆不出目录与名字 ⇒ `None`。
-pub fn one_plan(
-    there: &Origin,
-    src: WirePath,
-    shown: &str,
-    dest: &str,
-) -> Option<batch_core::Plan> {
+pub fn one_job(there: &Origin, src: WirePath, shown: &str, dest: &str) -> Option<BatchJob> {
     let (dir, name) = split_dest(dest.as_bytes(), crate::platform::BACKSLASH_IS_SEP)?;
     let name = (name.bytes() != shown.as_bytes()).then_some(name);
     let req = super::transfer::copy_req(
@@ -30,31 +26,19 @@ pub fn one_plan(
         &Origin::local(),
         vec![CopyFrom { path: src, name }],
         dir,
-        Some(cmd_wire::batch::OnExists::Overwrite),
+        Some(cmd_wire::files::batch::OnExists::Overwrite),
     );
-    Some(super::transfer::plan(
-        batch_core::Verb::Download,
-        &req,
-        vec![shown.to_string()],
-        dest.to_string(),
-        there.to_string(),
-    ))
+    Some(super::transfer::job(there, req))
 }
 
-/// 下载几项：`there` 那台的 `(路径, 显示名)` 落进本机 `dir`（落名照源那一段；同名问）。
-pub fn many_plan(there: &Origin, rows: Vec<(WirePath, String)>, dir: &str) -> batch_core::Plan {
-    let (items, names): (Vec<CopyFrom>, Vec<String>) = rows
+/// 下载几项：`there` 那台的这几份落进本机 `dir`（落名照源那一段；同名问）。
+pub fn many_job(there: &Origin, paths: Vec<WirePath>, dir: &str) -> BatchJob {
+    let items = paths
         .into_iter()
-        .map(|(path, name)| (CopyFrom { path, name: None }, name))
-        .unzip();
+        .map(|path| CopyFrom { path, name: None })
+        .collect();
     let req = super::transfer::copy_req(there, &Origin::local(), items, WirePath::from(dir), None);
-    super::transfer::plan(
-        batch_core::Verb::Download,
-        &req,
-        names,
-        dir.to_string(),
-        there.to_string(),
-    )
+    super::transfer::job(there, req)
 }
 
 /// 本机落点（原始字节）拆成 `(目录, 落名)`：按最后一个分隔符切 —— `/` 恒是，`backslash` ＝ 本机路径也认 `\`（Windows，

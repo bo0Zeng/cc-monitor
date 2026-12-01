@@ -2,32 +2,32 @@
 //!
 //! 要求：「复制目录 · 批量复制 · 跨机复制 · **算目录大小** · 解压 ——『在那台机器上就地做』的这一类还没有命令」
 //! ＋ 用户「我能连 ssh 对机器文件进行什么操作，后端就应该能进行什么操作」＋「我觉得要零流量」。
+//! 一项那一句由那台写好（`said`，后端 `files/size.rs::said` 钉它的样子），窗口只摆。
 //!
 //! | 判据 | 钉的那一形 | 两侧异源在哪 |
 //! |---|---|---|
 //! | [`a_reply_missing_any_field_is_a_loud_failure`] | 应答少任何一格 ⇒ 失败且点名那一格（不补 0） | 字段表手写 |
-//! | [`the_outcome_line_says_the_numbers_as_reported`] | 一句话逐字等于手写期望（链接 / 挂载点 / 读不进 非零才说） | 期望手写 |
-//! | [`size_on_the_menu_walks_to_the_wire_for_each_picked_item`] | 选两项点「算大小」⇒ 线上恰两行 `files-size`、路径逐格相等；一项被拒 ⇒ 结局里带原话、另一项照算 | 实得是合成后端真收到的 |
+//! | [`the_outcome_is_the_backends_said_lines_in_order`] | 结局逐项摆回包的 `said`，没问成的带原话 | 期望手写 |
+//! | [`size_on_the_menu_walks_to_the_wire_for_each_picked_item`] | 选两项点「算大小」⇒ 线上恰两行 `files-size`、路径逐格相等；一项被拒 ⇒ 结局里带原话、另一项摆那台写的那一句 | 实得是合成后端真收到的 · 那一句是合成后端编的 |
 
 use super::*;
 use crate::find::testing::{window_on, wire_up, Declared, FakeBackend};
 
-/// 一份 `files-size` 回包（JSON）先按回包类型解（`ask_typed` 那一步），再摊成几个数：缺一格就是解不出。
-fn sized_from_reply(name: &str, d: &serde_json::Value) -> Result<Sized, String> {
-    crate::source::reply_of::<cmd_wire::files::SizeReq>(d.clone())
-        .map(|r| super::sized_from_reply(name, r))
+/// 一份 `files-size` 回包（JSON）先按回包类型解（`ask_typed` 那一步），再摊成那一项：缺一格就是解不出。
+fn sized_from_reply(d: &serde_json::Value) -> Result<Sized, String> {
+    crate::source::reply_of::<cmd_wire::files::SizeReq>(d.clone()).map(super::sized_from_reply)
 }
 
 fn full() -> serde_json::Value {
     serde_json::json!({
         "path": "/srv/a", "bytes": 2048, "size_text": "2.0 KB", "files": 3, "dirs": 2, "links": 1,
-        "other": 0, "skipped_mounts": 4, "unreadable_dirs": 5,
+        "other": 0, "skipped_mounts": 4, "unreadable_dirs": 5, "said": "那台写的那一句",
     })
 }
 
 #[test]
 fn a_reply_missing_any_field_is_a_loud_failure() {
-    assert!(sized_from_reply("a", &full()).is_ok());
+    assert!(sized_from_reply(&full()).is_ok());
     for k in [
         "bytes",
         "size_text",
@@ -36,71 +36,30 @@ fn a_reply_missing_any_field_is_a_loud_failure() {
         "links",
         "skipped_mounts",
         "unreadable_dirs",
+        "said",
     ] {
         let mut m = full();
         m.as_object_mut().unwrap().remove(k);
-        sized_from_reply("a", &m).expect_err(&format!("少了 `{k}` 竟然解析成功"));
+        sized_from_reply(&m).expect_err(&format!("少了 `{k}` 竟然解析成功"));
     }
 }
 
 #[test]
-fn the_outcome_line_says_the_numbers_as_reported() {
-    let s = sized_from_reply("proj", &full()).unwrap();
+fn the_outcome_is_the_backends_said_lines_in_order() {
+    let s = sized_from_reply(&full()).unwrap();
+    assert_eq!(s.said, "那台写的那一句");
+    let mut other = full();
+    other["said"] = "第二句".into();
+    let t = sized_from_reply(&other).unwrap();
     assert_eq!(
-        size_line(&s),
+        outcome_text(&[Ok(s), Err(("x".into(), "原话".into())), Ok(t)]),
         [
-            copy_core::copy_text(
-                "rsFilewinSize.outcome.line",
-                &[
-                    ("name", "proj"),
-                    ("human", "2.0 KB"),
-                    ("bytes", "2048"),
-                    ("files", "3"),
-                    ("dirs", "2")
-                ]
-            ),
-            copy_core::copy_text("rsFilewinSize.outcome.links", &[("n", "1")]),
-            copy_core::copy_text("rsFilewinSize.outcome.mounts", &[("n", "4")]),
-            copy_core::copy_text("rsFilewinSize.outcome.unreadable", &[("n", "5")]),
-        ]
-        .concat()
-    );
-    let quiet = Sized {
-        links: 0,
-        skipped_mounts: 0,
-        unreadable_dirs: 0,
-        ..s.clone()
-    };
-    assert_eq!(
-        size_line(&quiet),
-        copy_core::copy_text(
-            "rsFilewinSize.outcome.line",
-            &[
-                ("name", "proj"),
-                ("human", "2.0 KB"),
-                ("bytes", "2048"),
-                ("files", "3"),
-                ("dirs", "2")
-            ]
-        )
-    );
-    assert_eq!(
-        outcome_text(&[Ok(quiet), Err(("x".into(), "原话".into()))]),
-        [
-            copy_core::copy_text(
-                "rsFilewinSize.outcome.line",
-                &[
-                    ("name", "proj"),
-                    ("human", "2.0 KB"),
-                    ("bytes", "2048"),
-                    ("files", "3"),
-                    ("dirs", "2")
-                ]
-            ),
+            "那台写的那一句".to_string(),
             copy_core::copy_text(
                 "rsFilewinSize.outcome.failed",
                 &[("name", "x"), ("why", "原话")]
             ),
+            "第二句".to_string(),
         ]
         .join(copy_core::copy_static!("kit.text.sep"))
     );
@@ -155,23 +114,8 @@ async fn size_on_the_menu_walks_to_the_wire_for_each_picked_item() {
         ]
     );
     let said = outcome_text(&size_board(&w).last().expect("没有结局"));
-    assert!(
-        said.starts_with(&format!(
-            "{}{}",
-            copy_core::copy_text(
-                "rsFilewinSize.outcome.line",
-                &[
-                    ("name", "data"),
-                    ("human", "2.0 KB"),
-                    ("bytes", "2048"),
-                    ("files", "3"),
-                    ("dirs", "2")
-                ]
-            ),
-            copy_core::copy_text("rsFilewinSize.outcome.links", &[("n", "1")])
-        )),
-        "{said}"
-    );
+    // 合成后端编的那一句（「量过 <路径>」）原样摆出来：窗口没自己拼。
+    assert!(said.starts_with("量过 /srv/data"), "{said}");
     assert!(
         said.contains(&copy_core::copy_text(
             "rsFilewinSize.outcome.failed",

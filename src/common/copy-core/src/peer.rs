@@ -62,6 +62,9 @@ pub fn write_refused(cut: Option<cmd_wire::files::Cut>) -> Option<String> {
 pub fn unavailable(code: &str, machine: &str) -> String {
     match code {
         "no_tmux" => copy_text("control.unavailable.noTmux", &[("machine", machine)]),
+        "no_screen_tools" => {
+            copy_text("control.unavailable.noScreenTools", &[("machine", machine)])
+        }
         "no_unix_mode" => copy_text("control.unavailable.noUnixMode", &[("machine", machine)]),
         _ => copy_text("control.unavailable.other", &[("machine", machine)]),
     }

@@ -264,19 +264,32 @@ impl TextClock {
     }
 }
 
-/// ★ 一段时长（分钟）写成窗口键（唯一写法，机器键；给人看的名字经文案表写，`faces/quota_rows.rs` 的 `window_label`）：
+/// ★ 一段时长（分钟）写成窗口键（唯一写法，机器键；给人看的名字经文案表写，`faces/accounts/quota/quota_rows.rs` 的 `window_label`）：
 /// 整天 ⇒ `7d` · 整点 ⇒ `5h` · 否则 ⇒ `90m`；不是正数 ⇒ 缺。各家照窗口时长认不出语义位时，键照它写。
 pub fn span_key(minutes: i64) -> Option<String> {
-    const HOUR_MIN: i64 = 60;
-    const DAY_MIN: i64 = 24 * HOUR_MIN;
-    Some(if minutes <= 0 {
+    if minutes <= 0 {
         return None;
-    } else if minutes % DAY_MIN == 0 {
-        format!("{}d", minutes / DAY_MIN)
-    } else if minutes % HOUR_MIN == 0 {
-        format!("{}h", minutes / HOUR_MIN)
-    } else {
-        format!("{minutes}m")
+    }
+    SPAN_UNITS
+        .iter()
+        .find(|(_, n)| minutes % n == 0)
+        .map(|(u, n)| format!("{}{u}", minutes / n))
+}
+
+/// 窗口键的单位与每单位几分钟（[`span_key`] · [`key_secs`] 两个方向同出这一张；大的在前，照先后取头一个整除的）。
+const SPAN_UNITS: [(&str, i64); 3] = [("d", 24 * 60), ("h", 60), ("m", 1)];
+
+/// ★ 窗口键 ⇒ 窗长（秒）（[`span_key`] 的反方向）：`5h` ⇒ 18000 · `7d` ⇒ 604800 · `30d` ⇒ 2592000；
+/// 带分档的键（`7d:opus`）照冒号前那一段；认不出 ⇒ 缺。
+pub fn key_secs(key: &str) -> Option<u64> {
+    let head = key.split(':').next()?;
+    SPAN_UNITS.iter().find_map(|(u, n)| {
+        let k = head
+            .strip_suffix(u)?
+            .parse::<u64>()
+            .ok()
+            .filter(|k| *k > 0)?;
+        Some(k * u64::try_from(*n).ok()? * 60)
     })
 }
 

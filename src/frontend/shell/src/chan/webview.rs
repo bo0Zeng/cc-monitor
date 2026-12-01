@@ -24,7 +24,12 @@
 //!   `Channel` 的大消息走「先存、再让 JS `fetch` 回来」，会被之后 `eval` 出去的起停事件超车（Tauri 2.11.6 的 `ipc::channel` 模块）。
 //! - 编号由 webview 那一侧给（每页从 1 起）：格可能先于 `chan_subscribe` 的应答到达，编号先登记在 TS 那侧才不丢。同一个 `(webview, 编号)` 再订一次 ⇒ 旧的那条作废（页面重载）。
 //! - 体在这一跳是文本：Tauri 事件是 JSON，二进制过不来；体原样按 UTF-8 装成字符串（不解析、不改写），不是 UTF-8 ⇒ 那一格换成 `Closed{Ours(Broken)}`。
-//! - 句柄只有一种：会话内容（`kind` 前缀 `session-lines`，[`crate::event_replay::SESSION_LINES_KIND`]）。认不出的 `kind` 原位回 `Closed{Peer(no-such-stream)}`。
+//! - 句柄只有一种：会话内容（`kind` 前缀 `session-lines`，[`crate::event_replay::SESSION_LINES_KIND`]）。认不出的 `kind` 原位回 `Closed{Peer(no_such_stream)}`。
+//!
+//! # 「流」那一半
+//!
+//! 一条流一条 `tauri::ipc::Channel`（`chan_stream`）：往 webview 去的字节 · 额度 · 结束都在这一条里按序到；webview 说的三样各一条命令
+//! （`chan_stream_bytes` · `chan_stream_credit` · `chan_stream_shut`）。消息格式见下面「流」那一段（字节原样 · 额度与结束是一小段 JSON）。
 
 use super::host::InboundBackends;
 use super::router::{self, Backends};
@@ -152,8 +157,8 @@ pub fn chan_offer(origin: crate::origin::Origin) -> Option<OfferView> {
 // `subscribe`
 // ════════════════════════════════════════════════════════════════════════════
 
-/// 交给 webview 的事件名（`src/comms/inward/chan.ts` 按窗口作用域听它）。
-pub const ITEMS_EVENT: &str = "chan-items";
+/// 交给 webview 的事件名（`src/comms/inward/chan.ts` 按窗口作用域听它；名字住 `ui_contract::events`，生成进 `shell-names.ts`）。
+pub const ITEMS_EVENT: &str = crate::ui_contract::events::CHAN_ITEMS;
 
 /// 流里一格在 webview 这一跳上的样子（`src/comms/inward/chan.ts::decodeItem` 按它解；跨语言金样
 /// `tests/__fixtures__/chan-webview-items.golden.json`）。体是文本（见模块头注）。
@@ -277,6 +282,277 @@ pub fn chan_stop(
     replay: tauri::State<'_, std::sync::Arc<crate::event_replay::EventReplay>>,
 ) {
     replay.stop(webview.label(), id);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// 「流」：一条流一条 Channel
+// ════════════════════════════════════════════════════════════════════════════
+//
+// webview 交来一条 `tauri::ipc::Channel`，这条流往 webview 去的全部（字节 · 额度 · 结束）都走它、按序到；webview 往这边说的三样
+// （字节 · 额度 · 关）各是一条命令，按 `(webview, id)` 找这条流挂着的那一份 `Flows`。订阅照旧走事件（模块头注）。
+//
+// Channel 上的消息格式只住这里（TS 那一侧 `chan.ts::stream` 照它解）：字节 ⇒ 原样字节（`ArrayBuffer`，不过 JSON）；
+// 额度 ⇒ `{"credit": n}`（webview 还能往这边写多少，累加）；结束 ⇒ `{"end": null}`（好好关了）/ `{"end": <Fail>}`（带原因关）。
+
+/// Channel 上的一条（见上）。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ToView {
+    Bytes(Vec<u8>),
+    Said(serde_json::Value),
+}
+
+/// 一条流往 webview 去的那一头：交一条消息，`false` ＝ Channel 没了。
+type ToWebview = std::sync::Arc<dyn Fn(ToView) -> bool + Send + Sync>;
+
+/// 一条流在这一跳的一帧体上限（壳那一段的缓冲，`stream::ROOM`）。
+const STREAM_CHUNK: usize = super::stream::ROOM;
+
+/// 此刻挂着的流：`(webview, id)` ⇒ 它那一份 `Flows`。
+fn streams() -> std::sync::MutexGuard<
+    'static,
+    std::collections::HashMap<(String, u64), (u64, super::wire::Flows)>,
+> {
+    static STREAMS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<(String, u64), (u64, super::wire::Flows)>>,
+    > = std::sync::OnceLock::new();
+    STREAMS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// 每开一条流取一个号（进程内不重复）。
+static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// 介质没了那一句（页面重载 · 窗口关了 · Channel 发不出去）：第 0 跳读的那一头断了。
+fn gone() -> CallError {
+    CallError::Hop {
+        at: HopId {
+            idx: 0,
+            tag: "read",
+        },
+        reach: Reach::Unknown,
+        why: HopFault::Dropped,
+    }
+}
+
+/// 表里那一格还是 `serial` 那一条 ⇒ 摘下交回；已被顶掉（同一个编号又开了一条）⇒ 不动。
+fn take_own(key: &(String, u64), serial: u64) -> Option<super::wire::Flows> {
+    let mut t = streams();
+    match t.get(key) {
+        Some((s, _)) if *s == serial => t.remove(key).map(|(_, f)| f),
+        _ => None,
+    }
+}
+
+/// 那个 webview 没了（页面重载 · 窗口关了）：它开着的每一条流当介质没了收掉（句柄那头恰好收一次结束，本机后端那条连接随之关）。
+pub(crate) fn drop_streams(label: &str) {
+    let gone_ones: Vec<super::wire::Flows> = {
+        let mut t = streams();
+        let keys: Vec<(String, u64)> = t.keys().filter(|(l, _)| l == label).cloned().collect();
+        keys.into_iter()
+            .filter_map(|k| t.remove(&k))
+            .map(|(_, f)| f)
+            .collect()
+    };
+    for f in gone_ones {
+        f.lost(&gone());
+    }
+}
+
+/// 一条流的介质：这条 Channel。关了（哪一头关都算）⇒ 从表里摘掉；发不出去 ⇒ 当介质没了。
+struct ChannelLink {
+    send: ToWebview,
+    key: (String, u64),
+    /// 这一条自己的号（同一个 `(webview, id)` 被顶掉之后，旧的那条只摘得掉它自己）。
+    serial: u64,
+    origin: crate::origin::Origin,
+    op: String,
+}
+
+impl super::wire::Link for ChannelLink {
+    fn emit(&self, _id: u64, what: super::wire::Emit) -> futures::future::BoxFuture<'static, bool> {
+        use super::wire::Emit;
+        let (msg, ended) = match what {
+            Emit::Bytes(b) => (ToView::Bytes(b.0), false),
+            Emit::Credit(n) => (ToView::Said(serde_json::json!({ "credit": n })), false),
+            Emit::Shut(Ok(())) => (ToView::Said(serde_json::json!({ "end": null })), true),
+            Emit::Shut(Err(e)) => (
+                ToView::Said(serde_json::json!({ "end": fail(&self.origin, &self.op, e) })),
+                true,
+            ),
+        };
+        let ok = (self.send)(msg);
+        if ended {
+            take_own(&self.key, self.serial);
+        } else if !ok {
+            // Channel 没了（页面重载 · 窗口关了）：这条流当介质没了收掉，句柄那头恰好收一次结束。
+            if let Some(f) = take_own(&self.key, self.serial) {
+                f.lost(&gone());
+            }
+        }
+        Box::pin(futures::future::ready(ok))
+    }
+}
+
+/// 经给定句柄开一条流（第 1 跳），挂到 `send` 那条 Channel 上。判据用它喂合成句柄 ＋ 假 Channel；生产由 [`chan_stream`] 喂。
+/// 开成 ⇒ 先经 Channel 发头一回额度、再起往外发的任务；开不成 ⇒ 那一份 [`Fail`]（同 `chan_call`）。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "开一条流要的几样各是一格，捆成结构体也只在这一处拆开"
+)]
+pub(crate) async fn stream_via(
+    backends: &dyn Backends,
+    label: &str,
+    origin: crate::origin::Origin,
+    op: String,
+    payload: Vec<u8>,
+    left: Duration,
+    credit: u64,
+    id: u64,
+    send: ToWebview,
+) -> Result<(), Fail> {
+    if left.is_zero() {
+        return Err(fail(
+            &origin,
+            &op,
+            CallError::Hop {
+                at: HopId {
+                    idx: 0,
+                    tag: "write",
+                },
+                reach: Reach::NotSent,
+                why: HopFault::Overrun,
+            },
+        ));
+    }
+    let cancel = CancelToken::new();
+    let opening = backends.stream(
+        origin.clone(),
+        Op(op.clone()),
+        Body(payload),
+        left,
+        cancel.clone(),
+    );
+    let end = router::settle(opening, left, cancel)
+        .await
+        .map_err(|e| fail(&origin, &op, e))?;
+    let key = (label.to_string(), id);
+    let serial = NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let link = std::sync::Arc::new(ChannelLink {
+        send,
+        key: key.clone(),
+        serial,
+        origin,
+        op,
+    });
+    let flows = super::wire::Flows::new(link.clone(), STREAM_CHUNK);
+    let granted = end.tx.reserve_now();
+    // 先记账（webview 一见额度就会写）、再发额度、再起往外发的任务（字节不抢在额度前头）。
+    let Some(parked) = flows.register(id, end, credit, granted) else {
+        return Ok(());
+    };
+    // 同一个 `(webview, id)` 再开一次（页面重载）⇒ 旧的那条当介质没了收掉。
+    if let Some((_, old)) = streams().insert(key, (serial, flows.clone())) {
+        old.lost(&gone());
+    }
+    if !super::wire::Link::emit(&*link, id, super::wire::Emit::Credit(granted)).await {
+        return Ok(());
+    }
+    parked.start();
+    Ok(())
+}
+
+/// 那一条流挂着的 `Flows`（关了的 · 没有的 ⇒ `None`，迟到的话不理）。
+fn flows_of(label: &str, id: u64) -> Option<super::wire::Flows> {
+    streams()
+        .get(&(label.to_string(), id))
+        .map(|(_, f)| f.clone())
+}
+
+/// webview 往这条流写了一段字节（不超过它手上的额度；超了 ⇒ 两头 `Ours{Broken}`，`Flows` 判）。
+pub(crate) fn stream_bytes(label: &str, id: u64, body: Vec<u8>) {
+    if let Some(f) = flows_of(label, id) {
+        f.bytes(id, Body(body));
+    }
+}
+
+/// webview 给了额度（累加）。
+pub(crate) fn stream_credit(label: &str, id: u64, more: u64) {
+    if let Some(f) = flows_of(label, id) {
+        f.credit(id, more);
+    }
+}
+
+/// webview 关了这条流：`ok` ⇒ 好好关；否则 ⇒ 撤了（`Ours{Cancelled}`）。
+pub(crate) fn stream_shut(label: &str, id: u64, ok: bool) {
+    let flows = streams().remove(&(label.to_string(), id));
+    if let Some((_, f)) = flows {
+        f.shut(
+            id,
+            if ok {
+                Ok(())
+            } else {
+                Err(OursFault::Cancelled.into())
+            },
+        );
+    }
+}
+
+/// 主界面开一条流。`on` 是这条流往 webview 去的那一条 Channel（见上）；`credit` 是 webview 一开始能收多少字节；`id` 由 webview 给（每页从 1 起）。
+/// 空白名当场按「用法错」拒（同 `chan_call`）。
+#[expect(clippy::too_many_arguments, reason = "IPC 命令的实参即线上那几格")]
+#[tauri::command]
+pub async fn chan_stream(
+    webview: tauri::Webview,
+    origin: crate::origin::Origin,
+    op: String,
+    payload: Vec<u8>,
+    left_ms: u64,
+    credit: u64,
+    id: u64,
+    on: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), Fail> {
+    if origin.route("chan_stream").is_err() {
+        return Err(fail(&origin, &op, OursFault::Misuse.into()));
+    }
+    let send: ToWebview = std::sync::Arc::new(move |m: ToView| {
+        let body = match m {
+            ToView::Bytes(b) => tauri::ipc::InvokeResponseBody::Raw(b),
+            ToView::Said(v) => tauri::ipc::InvokeResponseBody::Json(v.to_string()),
+        };
+        on.send(body).is_ok()
+    });
+    stream_via(
+        &InboundBackends,
+        webview.label(),
+        origin,
+        op,
+        payload,
+        Duration::from_millis(left_ms),
+        credit,
+        id,
+        send,
+    )
+    .await
+}
+
+/// webview 往那一条流写一段字节。
+#[tauri::command]
+pub fn chan_stream_bytes(webview: tauri::Webview, id: u64, body: Vec<u8>) {
+    stream_bytes(webview.label(), id, body);
+}
+
+/// webview 给那一条流的额度（累加）。
+#[tauri::command]
+pub fn chan_stream_credit(webview: tauri::Webview, id: u64, more: u64) {
+    stream_credit(webview.label(), id, more);
+}
+
+/// webview 关那一条流（`ok` = 好好关；否则 = 撤了）。
+#[tauri::command]
+pub fn chan_stream_shut(webview: tauri::Webview, id: u64, ok: bool) {
+    stream_shut(webview.label(), id, ok);
 }
 
 #[cfg(test)]

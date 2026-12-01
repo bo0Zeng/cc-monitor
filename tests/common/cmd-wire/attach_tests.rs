@@ -1,32 +1,27 @@
-//! 握手那两行的线上字节：attach 行只认六格、`attach` 恒为 `true`、`watch` 与 `stream-watch` 的入参同形；回话没带 `mine` 时与只回「可以」那一行逐字节相同。
+//! 握手那两行的线上字节：attach 行只认八格、`attach` 恒为 `true`、`watch` 只是在看的会话 id（主线外清单 · 手上留着的接上之后经 `stream-watch` 补）；回话没带 `mine` 时与只回「可以」那一行逐字节相同。
 use super::*;
 
 #[test]
-fn the_attach_line_is_six_cells_and_nothing_else() {
+fn the_attach_line_is_eight_cells_and_nothing_else() {
     let l = AttachLine {
         attach: Yes,
         tz: Some("Asia/Shanghai".into()),
         mine: Some("p1a-x".into()),
         deflate: true,
-        watch: Some(crate::watch::WatchAsk {
-            sids: vec!["s1".into()],
-            branch: vec![crate::watch::BranchHeld {
-                sid: "s1".into(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        }),
+        watch: Some(vec!["s1".into()]),
         folded: true,
+        probe: true,
+        via_attach: true,
     };
     assert_eq!(
         l.line(),
-        "{\"attach\":true,\"tz\":\"Asia/Shanghai\",\"mine\":\"p1a-x\",\"deflate\":true,\"watch\":{\"sids\":[\"s1\"],\"branch\":[{\"sid\":\"s1\",\"at\":0}]},\"folded\":true}\n"
+        "{\"attach\":true,\"tz\":\"Asia/Shanghai\",\"mine\":\"p1a-x\",\"deflate\":true,\"watch\":[\"s1\"],\"folded\":true,\"probe\":true,\"via_attach\":true}\n"
     );
     assert_eq!(
-        serde_json::from_str::<AttachLine>(r#"{"attach":true,"watch":{"sids":[]}}"#)
+        serde_json::from_str::<AttachLine>(r#"{"attach":true,"watch":[]}"#)
             .unwrap()
             .watch,
-        Some(crate::watch::WatchAsk::default()),
+        Some(Vec::<String>::new()),
         "空名单 ＝ 一个都不看（不是「没报过」）"
     );
     assert_eq!(AttachLine::default().line(), "{\"attach\":true}\n");
@@ -42,7 +37,8 @@ fn the_attach_line_is_six_cells_and_nothing_else() {
         r#"{"tz":"UTC"}"#,
         r#"{"attach":true,"view":{}}"#,
         r#"{"attach":true,"flags":[]}"#,
-        r#"{"attach":true,"watch":{"sids":[],"extra":1}}"#,
+        r#"{"attach":true,"watch":{"sids":[]}}"#,
+        r#"{"attach":true,"watch":{"sids":["s1"],"branch":[{"sid":"s1","at":0}],"kept":["s2"]}}"#,
         r#"{"attach":true,"deflate":"yes"}"#,
         r#"{"attach":true,"folded":1}"#,
     ] {

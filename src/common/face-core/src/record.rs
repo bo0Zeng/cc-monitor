@@ -1,9 +1,9 @@
 //! **认不出那一条**的句子：后端适配层认不出的那一行（[`unread_body`]）· 出记录页并条时重写的那一句（[`unread_text`]）·
 //! 手机核心解不开的那一条（手机核心 `record::OrUnread` 调 [`unread_body`]）同这一份。
-//! 线上形（`Body::Unread` · `UnreadWhy` · `t` 的闭集 · 摘录的截法）住 `cmd_wire::record`。
+//! 线上形（`Body::Unread` · `UnreadWhy` · `t` 的闭集 · 摘录的截法）住 `cmd_wire::sessions::record`。
 
 use cmd_wire::cells::{Tone, Words};
-use cmd_wire::record::{excerpt_of, Body, Draw, SaidPart, TextFold, UnreadWhy};
+use cmd_wire::sessions::record::{excerpt_of, Body, Draw, SaidPart, TextFold, UnreadWhy};
 use copy_core::copy_text;
 
 /// 认不出那一条的一句：「认不出的记录 · {type}」/「记录形状变了 · {type}」，并了几条 ⇒ 后面带「 · {n} 条」。
@@ -72,7 +72,7 @@ pub struct PasteSpan {
     pub body_end: usize,
 }
 
-/// 照粘贴块的界把人说的话切成段（[`cmd_wire::record::UserText::parts`]）：标记不露、块正文两头的换行去掉；块超过 [`PASTE_FOLD_LINES`] 行
+/// 照粘贴块的界把人说的话切成段（[`cmd_wire::sessions::record::UserText::parts`]）：标记不露、块正文两头的换行去掉；块超过 [`PASTE_FOLD_LINES`] 行
 /// ⇒ 那一段整块收成一行（「粘贴的内容 · N 行」）、紧挨着它的那一个换行不另起空行；照排的相邻几段并成一段。没有块 ⇒ 空（整段照排）。
 pub fn said_parts(text: &str, spans: &[PasteSpan]) -> Vec<SaidPart> {
     let mut spans: Vec<PasteSpan> = spans
@@ -152,7 +152,7 @@ pub fn said_parts(text: &str, spans: &[PasteSpan]) -> Vec<SaidPart> {
     out
 }
 
-/// 派活那段（[`cmd_wire::record::Speaker::AgentTask`]）：超过 [`BRIEF_LINES`] 行 ⇒ 一段、先露那么多行；否则空（整段照排）。
+/// 派活那段（[`cmd_wire::sessions::record::Speaker::AgentTask`]）：超过 [`BRIEF_LINES`] 行 ⇒ 一段、先露那么多行；否则空（整段照排）。
 pub fn brief_parts(text: &str) -> Vec<SaidPart> {
     let total = line_count(text);
     if total <= BRIEF_LINES {

@@ -25,36 +25,21 @@ use crate::assets::hub_wire::{
 use crate::assets::mcp_sync::{self, Facts, State};
 use crate::common::said::IntoNote as _;
 
-// 上限与目录摘要同两个数（`asset_catalog::SKILL_MAX_FILES` / `SKILL_FILE_CAP`，不另起一份）：
+// 上限与目录摘要同两个数（装记录的 `SKILL_MAX_FILES` / `asset_catalog::SKILL_FILE_CAP`，不另起一份）：
 // 文件数超了整趟拒（装一半的 skill 比不装更坏）；单个文件超了那一个 `text = null` ＋ `why`（装不过去，说出来）。
-use crate::assets::asset_catalog::{SKILL_FILE_CAP as FILE_CAP, SKILL_MAX_FILES as MAX_FILES};
+use crate::assets::asset_catalog::SKILL_FILE_CAP as FILE_CAP;
+use crate::control::machines::public::SKILL_MAX_FILES as MAX_FILES;
+/// 认名字 · 相对路径住装记录（装记录的写口与这里同用）。
+use crate::control::machines::public::{valid_name, valid_rel};
 /// 一个文件里最多标这么多条绝对路径（再多就是噪音；`abs-path` 那几条已经足够让人去看）。
 const MAX_PATHS_PER_FILE: usize = 8;
 
 /// 这一族的应答。
 pub(crate) type Answer = Result<Value, crate::common::said::Said>;
 
-/// skill 名：一段目录名（不许带分隔符 / `..` / 点开头 / NUL）。装记录的写口也用它（`skill_ledger::record_at`）。
-pub(crate) fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 128
-        && !name.starts_with('.')
-        && !name.contains(['/', '\\', '\0', ':'])
-}
-
-/// skill 里的相对路径：`/` 分段、每段非空、不许 `.` / `..`、不许绝对 / 盘符 / 反斜杠 / NUL。
-pub(crate) fn valid_rel(p: &str) -> bool {
-    !p.is_empty()
-        && p.len() <= 512
-        && !p.starts_with('/')
-        && !p.contains(['\\', '\0', ':'])
-        && p.split('/')
-            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
-}
-
 fn name_ok(name: &str) -> Result<String, crate::common::said::Said> {
     if !valid_name(name) {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
             copy_text("beSkillInstall.read.badName", &[("name", name)]),
         ));
@@ -86,9 +71,9 @@ pub(crate) fn family_among(
         None => crate::agents::asset_default_among(registry),
     };
     match (kind, agent) {
-        (None, Some(a)) => Err(crate::wire::spec::fail(
+        (None, Some(a)) => Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!(
+            crate::common::contract::malformed_said(&format!(
                 "`agent` {a:?} has no skills on this machine"
             )),
         )),
@@ -122,17 +107,6 @@ impl Roots<'_> {
     };
 }
 
-#[cfg(test)]
-impl<'a> Roots<'a> {
-    /// 判据用：生产那张注册表 ＋ 用户级根换成给定的那一个（临时目录）。
-    pub(crate) fn here_with(user: Option<&'a Path>) -> Roots<'a> {
-        Roots {
-            registry: crate::agents::REGISTRY,
-            user,
-        }
-    }
-}
-
 /// 一趟要的那个 skill 根：`agent` 那一家的（缺 = 默认那一家）；`project` 给了 ⇒ 那个项目里的（项目目录须是这台上的绝对路径），
 /// 没给 ⇒ 用户级（有覆盖 ⇒ 覆盖那一个，指名的家照样先认）。读 · 判 · 装记录都经它（装记录记下的目录与 plan 答的 `dir` 同一个根）。
 pub(crate) fn skill_root_of(
@@ -149,6 +123,16 @@ pub(crate) fn skill_root_of(
             Ok(Some(r.to_path_buf()))
         }
         (p, _) => skill_root_among(roots.registry, agent, p.as_deref().map(Path::new)),
+    }
+}
+
+impl<'a> Roots<'a> {
+    /// 装记录认根的那一手（`control::machines::skill_ledger::SkillRoot`）：照这一份注册表与覆盖经 [`skill_root_of`] 算。
+    pub(crate) fn finder(
+        self,
+    ) -> impl Fn(Option<&str>, Option<&str>) -> Result<Option<PathBuf>, crate::common::said::Said> + 'a
+    {
+        move |agent, project| skill_root_of(self, agent, project)
     }
 }
 
@@ -187,7 +171,7 @@ type Walked = (Vec<(String, PathBuf)>, Vec<String>);
 fn walk(dir: &Path) -> Result<Walked, crate::common::said::Said> {
     let mut files = Vec::new();
     let mut skipped = Vec::new();
-    for ent in walkdir::WalkDir::new(dir)
+    for ent in crate::platform::fs::walk(dir)
         .follow_links(false)
         .min_depth(1)
         .sort_by_file_name()
@@ -196,7 +180,7 @@ fn walk(dir: &Path) -> Result<Walked, crate::common::said::Said> {
             let kind = e
                 .io_error()
                 .map_or(std::io::ErrorKind::Other, std::io::Error::kind);
-            crate::wire::spec::fail(
+            crate::common::said::Said::new(
                 "io_failed",
                 crate::common::said::Said::with_raw(
                     copy_text(
@@ -224,7 +208,7 @@ fn walk(dir: &Path) -> Result<Walked, crate::common::said::Said> {
             continue;
         }
         if files.len() >= MAX_FILES {
-            return Err(crate::wire::spec::fail(
+            return Err(crate::common::said::Said::new(
                 "too_large",
                 copy_text(
                     "beSkillInstall.read.tooMany",
@@ -253,7 +237,7 @@ pub(crate) fn answer_read_at(
     let name = name_ok(&req.name)?;
     let (root, dir) = skill_dir(roots, req.agent.as_deref(), req.project.as_deref(), &name)?;
     if !Ro::metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "not_found",
             copy_text(
                 "beSkillInstall.read.notFound",
@@ -386,7 +370,7 @@ fn source_arg(
     arr: &[SkillSourceFile],
 ) -> Result<BTreeMap<String, SourceFile>, crate::common::said::Said> {
     if arr.len() > MAX_FILES {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "too_large",
             copy_text(
                 "beSkillInstall.install.tooMany",
@@ -397,9 +381,9 @@ fn source_arg(
     let mut out = BTreeMap::new();
     for f in arr {
         if !valid_rel(&f.path) {
-            return Err(crate::wire::spec::fail(
+            return Err(crate::common::said::Said::new(
                 "bad_args",
-                crate::common::contract::malformed(
+                crate::common::contract::malformed_said(
                     "a file `path` is missing or not a relative path inside the skill",
                 ),
             ));
@@ -409,9 +393,9 @@ fn source_arg(
             exec: f.exec,
         };
         if out.insert(f.path.clone(), file).is_some() {
-            return Err(crate::wire::spec::fail(
+            return Err(crate::common::said::Said::new(
                 "bad_args",
-                crate::common::contract::malformed(&format!("{:?} given twice", f.path)),
+                crate::common::contract::malformed_said(&format!("{:?} given twice", f.path)),
             ));
         }
     }
@@ -438,9 +422,9 @@ pub(crate) fn answer_plan_with(
     };
     let (take, overwrite) = (set(&req.take), set(&req.overwrite));
     if take.is_none() && overwrite.is_some() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`overwrite` given without `take`"),
+            crate::common::contract::malformed_said("`overwrite` given without `take`"),
         ));
     }
     // 这台上现有的那一份（没有这个目录 ⇒ 空）。读不出原文的那几个记下来：它们盖不了（CAS 要原文）。
@@ -505,13 +489,13 @@ pub(crate) fn answer_plan_with(
                 .iter()
                 .find(|p| source.get(*p).is_some_and(|f| f.text.is_none()))
             {
-                return Err(crate::wire::spec::fail(
+                return Err(crate::common::said::Said::new(
                     "bad_args",
                     copy_text("beSkillInstall.install.sourceUnreadable", &[("p", p)]),
                 ));
             }
             if let Some(p) = t.iter().find(|p| unwritable.contains_key(*p)) {
-                return Err(crate::wire::spec::fail(
+                return Err(crate::common::said::Said::new(
                     "bad_file",
                     copy_text("beSkillInstall.install.targetNotText", &[("p", p)]),
                 ));
@@ -587,9 +571,9 @@ pub(crate) fn answer_plan_with(
 
 // ═══════════════════════ 卸 ═══════════════════════
 //
-// 卸只删装记录（`skill_ledger.rs`）里那几个文件；装完用户自己改过的先问。两条只读命令，判定都在**被卸的那一台**：
+// 卸只删装记录（`control/machines/skill_ledger.rs`）里那几个文件；装完用户自己改过的先问。两条只读命令，判定都在**被卸的那一台**：
 // `skill-installs`（这台记着哪几个从别处装来的 skill）· `skill-uninstall-plan`（逐文件四态 ＋ 要不要问 ＋ 给了 `take` 才答删哪几个）。
-// 一个字节都不写：删经 monitor → 这台后端 `files-delete`（`expect` = 这里回的 `seen` 那一份）；摘记录经本进程的装记录写口（`skill_ledger::answer_record`）。
+// 一个字节都不写：删经 monitor → 这台后端 `files-delete`（`expect` = 这里回的 `seen` 那一份）；摘记录经本进程的装记录写口（`skill_ledger::record_at`）。
 
 /// 卸时一个记着的文件在盘上的样子（线上名）。**闭集**：界面文案表按它逐键给字。
 // ⚠ 逐字写成字面量（不引用下面四个常量）：界面与 monitor 的判据按「这一行的引号」从源码现抠人群。
@@ -608,7 +592,7 @@ pub(crate) const UNINSTALL_UNREADABLE: &str = "unreadable";
 /// 一个记着的文件现在的样子：`(state, 现有原文)`（原文只在 `intact` / `modified` 上有）。
 fn on_disk_now(
     abs: &Path,
-    recorded: &crate::assets::skill_ledger::Recorded,
+    recorded: &crate::control::machines::public::Recorded,
 ) -> (&'static str, Option<String>) {
     // ⚠ `metadata` 跟链接（这里用的是跟链接的那一个读法）：
     //   装完被换成指向一份同样文本的链接 ⇒ 这里判 `intact`，而后端 `files-delete` 带 `expect` 只删普通文件 ⇒ 那一下拒、什么都不删。
@@ -631,20 +615,17 @@ fn on_disk_now(
 /// 卸的判定（被卸的那一台跑；`ext-uninstall-*` 经它判）：记录文件由调用方给。
 pub(crate) fn answer_uninstall_plan_at(ledger: &Path, args: &Value) -> Answer {
     let dir = args.get("dir").and_then(Value::as_str).ok_or_else(|| {
-        crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed("missing `dir`"),
-        )
+        crate::common::contract::malformed_said("missing `dir`").coded("bad_args")
     })?;
     let take = mcp_sync::names_arg(args.get("take"), "take")?;
     let confirm = mcp_sync::names_arg(args.get("confirm"), "confirm")?;
     if take.is_none() && confirm.is_some() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`confirm` given without `take`"),
+            crate::common::contract::malformed_said("`confirm` given without `take`"),
         ));
     }
-    let l = crate::assets::skill_ledger::load_at(ledger)?;
+    let l = crate::control::machines::public::load_at(ledger)?;
     let install = l.installs.get(dir).ok_or(crate::common::said::Said::new(
         "not_found",
         copy_text("beSkillInstall.uninstall.notRecorded", &[("dir", dir)]),
@@ -676,9 +657,9 @@ pub(crate) fn answer_uninstall_plan_at(ledger: &Path, args: &Value) -> Answer {
         Some(take) => {
             let confirm = confirm.unwrap_or_default();
             if let Some(p) = confirm.iter().find(|p| !take.contains(*p)) {
-                return Err(crate::wire::spec::fail(
+                return Err(crate::common::said::Said::new(
                     "bad_args",
-                    crate::common::contract::malformed(&format!(
+                    crate::common::contract::malformed_said(&format!(
                         "{p:?} is in `confirm` but not in `take`"
                     )),
                 ));
@@ -686,13 +667,13 @@ pub(crate) fn answer_uninstall_plan_at(ledger: &Path, args: &Value) -> Answer {
             for p in &take {
                 match judged.get(p.as_str()) {
                     None => {
-                        return Err(crate::wire::spec::fail(
+                        return Err(crate::common::said::Said::new(
                             "bad_args",
                             copy_text("beSkillInstall.uninstall.notInLedger", &[("p", p)]),
                         ))
                     }
                     Some((state, false, _)) => {
-                        return Err(crate::wire::spec::fail(
+                        return Err(crate::common::said::Said::new(
                             "bad_args",
                             copy_text(
                                 "beSkillInstall.uninstall.badState",
@@ -701,7 +682,7 @@ pub(crate) fn answer_uninstall_plan_at(ledger: &Path, args: &Value) -> Answer {
                         ))
                     }
                     Some((_, true, true)) if !confirm.contains(p) => {
-                        return Err(crate::wire::spec::fail(
+                        return Err(crate::common::said::Said::new(
                             "needs_consent",
                             copy_text("beSkillInstall.uninstall.needsConsent", &[("p", p)]),
                         ))

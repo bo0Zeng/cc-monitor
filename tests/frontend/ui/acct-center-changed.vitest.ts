@@ -2,7 +2,8 @@
  * 额度 / 会话轮换 / 策略目录 / 账号清单的推送：额度帧带了成品 ⇒ 用同一个解码器收、直接放进 store；没带 / 解不开 / 期间可能漏了 ⇒ 照旧重问。
  * 会话轮换不带成品 ⇒ 重问那一个会话的 `rotation-view` 与 `session-account`；策略目录变了 ⇒ 要问的会话 `rotation-view` 全部重问；
  * 额度账 · 账号清单变了 ⇒ 要问的会话 `session-account` 全部重问（用量 · 与默认号比都在那一份里）；中转没见过的会话 ⇒ `read: null`。
- * 要问的会话 ＝ 此刻有 tab、脸不是已结束的那几个。同一（台 · 会话）同一问一次只在飞一问，回来至多补一趟：那台答得慢、推得密也不堆。期望手写。
+ * `session-account` 一台一问：那台要问的几条会话并成一问，在飞时再要的 sid 攒着、回来至多补一趟（补的是攒下的、还要问的那几条）；
+ * `rotation-view` 照旧同一（台 · 会话）一次只在飞一问。要问的会话 ＝ 此刻有 tab、脸不是已结束的那几个。那台答得慢、推得密也不堆。期望手写。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,8 +34,8 @@ async function answer<T>(what: string, reply: () => T): Promise<T> {
   }
 }
 
-vi.mock("../../../src/frontend/ui/quota-reads", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../../src/frontend/ui/quota-reads")>();
+vi.mock("../../../src/frontend/ui/features/accounts/quota/quota-reads", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../src/frontend/ui/features/accounts/quota/quota-reads")>();
   return {
     ...real,
     readQuota: vi.fn(async () => {
@@ -43,31 +44,33 @@ vi.mock("../../../src/frontend/ui/quota-reads", async (importOriginal) => {
     }),
   };
 });
-vi.mock("../../../src/frontend/ui/rotation-view-reads", () => ({
+vi.mock("../../../src/frontend/ui/features/accounts/rotation/rotation-view-reads", () => ({
   readSessionView: vi.fn((o: string, sid: string) =>
     answer(`rotation-view ${o} ${sid}`, () => (sid === "gone" ? null : { start: "a", current: `cur-${sid}` })),
   ),
 }));
-vi.mock("../../../src/frontend/ui/account-reads", () => ({
-  fetchAccounts: vi.fn(async (o: string) => {
-    asked.push(`accounts-list ${o}`);
-    return null;
-  }),
+vi.mock("../../../src/frontend/ui/features/accounts/account-reads", () => ({
+  fetchAccounts: vi.fn((o: string) => answer(`accounts-list ${o}`, () => null)),
 }));
-vi.mock("../../../src/frontend/ui/session-account-reads", () => ({
-  readSessionAccount: vi.fn((o: string, sid: string) => answer(`session-account ${o} ${sid}`, () => ({ account: `acct-${o}-${sid}` }))),
+// 一台一问：记成「session-account 台 sid,sid…」（照 sid 排）。
+vi.mock("../../../src/frontend/ui/features/accounts/session-account-reads", () => ({
+  readSessionAccounts: vi.fn((o: string, sids: readonly string[]) =>
+    answer(`session-account ${o} ${[...sids].sort().join(",")}`, () => sids.map((sid) => ({ sid, product: { account: `acct-${o}-${sid}` } }))),
+  ),
 }));
 
-import { onAccountsChanged, onQuotaChanged, refreshQuota, syncSessions } from "../../../src/frontend/ui/acct-center";
+import { onAccountsChanged, onQuotaChanged, refreshQuota, syncSessions } from "../../../src/frontend/ui/features/accounts/acct-center";
 import { appStore, putIn, quotaOf } from "../../../src/frontend/ui/app-store";
-import type { QuotaRead } from "../../../src/frontend/ui/generated/QuotaRead";
-import { readQuota } from "../../../src/frontend/ui/quota-reads";
+import type { QuotaRead } from "../../../src/frontend/ui/generated/accounts/QuotaRead";
+import { readQuota } from "../../../src/frontend/ui/features/accounts/quota/quota-reads";
 import { goldenFace } from "../../test-support/session-faces";
+import { isEnded } from "../../../src/frontend/ui/features/sessions/face-can";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const LIVE = goldenFace("live-working-plain");
 const ENDED = goldenFace("ended");
-const tab = (sessionId: string, origin: string, face = LIVE) => ({ sessionId, origin, face });
+// 快照里「结束了没有」由 sessions 照脸判好交来（`snapshotSessions`），这里照同一个读法造。
+const tab = (sessionId: string, origin: string, face = LIVE) => ({ sessionId, origin, ended: isEnded(face) });
 /** 放回压住的那几问（放的过程中又压住的留到下一次）。 */
 async function release(): Promise<void> {
   const now = there.held.splice(0);
@@ -87,8 +90,8 @@ describe("acct-center 收推送", () => {
     asked.length = 0;
   });
 
-  it("★ tab 来了 ⇒ 每个会话在它那台问一次 rotation-view 与 session-account，进 store；中转没见过 ⇒ read 为 null", async () => {
-    syncSessions([tab("s1", "box-a"), tab("gone", "box-a"), tab("sb", "box-b")]);
+  it("★ tab 来了 ⇒ 每个会话在它那台问一次 rotation-view；session-account 一台只问一次（那台的几条并成一问），回的几份各进 store；中转没见过 ⇒ read 为 null", async () => {
+    syncSessions([tab("s1", "box-a"), tab("gone", "box-a"), tab("s0", "box-a"), tab("sb", "box-b")]);
     await flush();
     expect(asked.sort()).toEqual(
       [
@@ -96,12 +99,13 @@ describe("acct-center 收推送", () => {
         "quota-read",
         "rotation-view box-a s1",
         "rotation-view box-a gone",
+        "rotation-view box-a s0",
         "rotation-view box-b sb",
-        "session-account box-a s1",
-        "session-account box-a gone",
+        "session-account box-a gone,s0,s1",
         "session-account box-b sb",
       ].sort(),
     );
+    expect(appStore.sessionAccount.get().get("s0")).toEqual({ origin: "box-a", read: { account: "acct-box-a-s0" } });
     expect(appStore.sessionRotation.get().get("s1")?.read?.current).toBe("cur-s1");
     expect(appStore.sessionRotation.get().get("gone")).toEqual({ origin: "box-a", read: null });
     expect(appStore.sessionAccount.get().get("sb")).toEqual({ origin: "box-b", read: { account: "acct-box-b-sb" } });
@@ -126,7 +130,7 @@ describe("acct-center 收推送", () => {
     asked.length = 0;
     onQuotaChanged("box-d", "quota", quotaPush(true));
     await flush();
-    expect(asked.filter((a) => a.startsWith("session-account")).sort()).toEqual(["session-account box-d q1", "session-account box-d q2"]);
+    expect(asked.filter((a) => a.startsWith("session-account")).sort()).toEqual(["session-account box-d q1,q2"]);
     asked.length = 0;
     onAccountsChanged("box-e");
     await flush();
@@ -135,8 +139,7 @@ describe("acct-center 收推送", () => {
     onAccountsChanged();
     await flush();
     expect(asked.filter((a) => a.startsWith("session-account")).sort()).toEqual([
-      "session-account box-d q1",
-      "session-account box-d q2",
+      "session-account box-d q1,q2",
       "session-account box-e e1",
     ]);
   });
@@ -172,7 +175,7 @@ describe("那台答得慢、推得密时不堆（壳到本机后端在等堆满 
     asked.length = 0;
   });
 
-  it("★ 每问 10 s 才回、100 个会话、quota 每 4 s 推一声持续 60 s ⇒ 同一会话 session-account 在飞至多 1 问，那台这一问在飞 ≤ 100", async () => {
+  it("★ 每问 10 s 才回、100 个会话、quota 每 4 s 推一声持续 60 s ⇒ 那台 session-account 在飞至多 1 问（100 条并在那一问里）", async () => {
     // 钟是替身自己的一格（`there.now`）：每过 1 s 放回到点的那几问，不睡真时长。
     there.slowMs = 10_000;
     there.now = 0;
@@ -186,14 +189,14 @@ describe("那台答得慢、推得密时不堆（壳到本机后端在等堆满 
     {
       const tabs = Array.from({ length: 100 }, (_, i) => tab(`p${i}`, "box-slow"));
       syncSessions(tabs);
-      let perSid = 0;
       let total = 0;
+      let widest = 0;
       const look = () => {
         let sum = 0;
         for (const [k, n] of there.flying) {
           if (!k.startsWith("session-account box-slow ")) continue;
-          perSid = Math.max(perSid, n);
           sum += n;
+          if (n > 0) widest = Math.max(widest, k.split(" ")[2].split(",").length);
         }
         total = Math.max(total, sum);
       };
@@ -205,14 +208,14 @@ describe("那台答得慢、推得密时不堆（壳到本机后端在等堆满 
           look();
         }
       }
-      expect(perSid).toBe(1);
-      expect(total).toBeLessThanOrEqual(100);
+      expect(total).toBe(1);
+      expect(widest).toBe(100);
       for (let s = 0; s < 30; s++) await tick();
       there.slowMs = 0;
     }
   });
 
-  it("★ session-account 压住、推 5 声 quota ⇒ 每会话只 1 问；放回 ⇒ 恰补 1 问；再放回 ⇒ 不再问", async () => {
+  it("★ session-account 压住、推 5 声 quota ⇒ 那台只 1 问；放回 ⇒ 恰补 1 问；再放回 ⇒ 不再问", async () => {
     syncSessions([tab("h1", "box-hold"), tab("h2", "box-hold")]);
     await flush();
     await release();
@@ -220,13 +223,29 @@ describe("那台答得慢、推得密时不堆（壳到本机后端在等堆满 
     there.hold = true;
     for (let i = 0; i < 5; i++) onQuotaChanged("box-hold", "quota", quotaPush(true));
     await flush();
-    expect(asked.filter((a) => a.startsWith("session-account")).sort()).toEqual(["session-account box-hold h1", "session-account box-hold h2"]);
+    expect(asked.filter((a) => a.startsWith("session-account"))).toEqual(["session-account box-hold h1,h2"]);
     asked.length = 0;
     await release();
-    expect(asked.filter((a) => a.startsWith("session-account")).sort()).toEqual(["session-account box-hold h1", "session-account box-hold h2"]);
+    expect(asked.filter((a) => a.startsWith("session-account"))).toEqual(["session-account box-hold h1,h2"]);
     asked.length = 0;
     await release();
     expect(count("session-account")).toBe(0);
+  });
+
+  it("★ accounts-list 压住、推 5 声 quota ⇒ 那台只 1 问；放回 ⇒ 恰补 1 问；再放回 ⇒ 不再问", async () => {
+    putIn(appStore.accounts, "box-acl", { origin: "box-acl", available: true, error: null, oldBackend: false, meta: null, accounts: [], notice: null });
+    asked.length = 0;
+    there.hold = true;
+    for (let i = 0; i < 5; i++) onQuotaChanged("box-acl", "quota", quotaPush(true));
+    await flush();
+    expect(asked.filter((a) => a.startsWith("accounts-list"))).toEqual(["accounts-list box-acl"]);
+    asked.length = 0;
+    await release();
+    expect(asked.filter((a) => a.startsWith("accounts-list"))).toEqual(["accounts-list box-acl"]);
+    asked.length = 0;
+    there.hold = false;
+    await release();
+    expect(count("accounts-list")).toBe(0);
   });
 
   it("★ 压住的那一问回错、期间推过 quota ⇒ 不往外抛，恰补 1 问；补的那一问回来以后不再问", async () => {
@@ -282,7 +301,7 @@ describe("那台答得慢、推得密时不堆（壳到本机后端在等堆满 
     syncSessions([tab("k1", "box-k"), tab("k2", "box-k"), tab("k3", "box-k")]);
     await flush();
     await release();
-    expect(asked.sort()).toEqual(["rotation-view box-k k2", "rotation-view box-k k3", "session-account box-k k2", "session-account box-k k3"]);
+    expect(asked.sort()).toEqual(["rotation-view box-k k2", "rotation-view box-k k3", "session-account box-k k2,k3"]);
     // 压着时关掉 ⇒ 回来不补
     asked.length = 0;
     there.hold = true;
@@ -292,7 +311,7 @@ describe("那台答得慢、推得密时不堆（壳到本机后端在等堆满 
     syncSessions([tab("k1", "box-k"), tab("k2", "box-k")]);
     asked.length = 0;
     await release();
-    expect(asked.sort()).toEqual(["session-account box-k k1", "session-account box-k k2"]);
+    expect(asked).toEqual(["session-account box-k k1,k2"]);
   });
 
   it("★ 那台第一次出现 ⇒ quota-read 恰 1 问；tab 全走了再推 rotation · 账号清单变了 ⇒ 不问 quota-read，又来 tab 也不问", async () => {

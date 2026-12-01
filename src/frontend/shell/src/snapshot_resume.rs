@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use crate::origin::Origin;
-use cmd_wire::session::Held;
+use cmd_wire::sessions::session::Held;
 
 fn registry() -> &'static Mutex<HashMap<(Origin, String), Held>> {
     static R: OnceLock<Mutex<HashMap<(Origin, String), Held>>> = OnceLock::new();

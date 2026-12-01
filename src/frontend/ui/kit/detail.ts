@@ -11,6 +11,7 @@ import { button } from "./button";
 import { icon } from "./icon";
 import { copyText } from "../copy-table";
 import { writeClipboard } from "../clipboard";
+import { dispatcher, type OverlayHandle } from "../keybindings/registry";
 import s from "./detail.module.css";
 
 /** 「已复制」停多久。 */
@@ -149,21 +150,28 @@ export function copyDetailButton(said: string | (() => string), detail: string, 
     },
   });
 
-  const paint = (state: "idle" | "copied" | "failed"): void => {
-    b.dataset.state = state;
+  type State = "idle" | "copied" | "failed";
+  const face = (state: State): Node[] => {
     const ic = icon(state === "copied" ? "check" : state === "failed" ? "error" : "copy", "compact");
-    const word =
-      state === "copied" ? copyText("detail.act.copied") : state === "failed" ? copyText("detail.act.failed") : name;
-    if (opts.iconOnly) {
-      b.replaceChildren(ic);
-      return;
-    }
+    if (opts.iconOnly) return [ic];
     const span = document.createElement("span");
-    span.textContent = word;
-    b.replaceChildren(ic, span);
+    span.textContent =
+      state === "copied" ? copyText("detail.act.copied") : state === "failed" ? copyText("detail.act.failed") : name;
+    return [ic, span];
+  };
+  // 默认那一形建按钮时就建好、之后原样放回：回默认的计时器到点时不再建节点 —— 按钮可能已摘下、页（或测试环境）已拆，
+  // 那时碰全局 `document` 会抛（扩展页判据机器忙时偶报的 `document is not defined` 就是这一下）。
+  const idleFace = face("idle");
+  const paint = (state: State, nodes: Node[]): void => {
+    b.dataset.state = state;
+    b.replaceChildren(...nodes);
   };
 
+  // 原文框开着时压一层，只在焦点在框里时收 Esc：收起、焦点回按钮。
+  let layer: OverlayHandle | null = null;
   const closeFallback = (): void => {
+    if (layer !== null) dispatcher.popOverlay(layer);
+    layer = null;
     fallback?.remove();
     fallback = null;
   };
@@ -181,13 +189,6 @@ export function copyDetailButton(said: string | (() => string), detail: string, 
     area.value = body;
     // 高按行数给（限高 160 px 由样式管，超了可滚）。
     area.rows = Math.min(body.split("\n").length, 8);
-    area.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") {
-        ev.stopPropagation();
-        closeFallback();
-        b.focus();
-      }
-    });
     // 调度：一次性 —— 焦点离开那块原文后下一拍收起（让点到别处的那一下先落地）
     area.addEventListener("blur", () => setTimeout(closeFallback, 0));
     box.append(hint, area);
@@ -195,6 +196,15 @@ export function copyDetailButton(said: string | (() => string), detail: string, 
     const host = wrap.closest<HTMLElement>("[data-detail-host]") ?? wrap.parentElement ?? wrap;
     host.appendChild(box);
     fallback = box;
+    layer = {
+      within: box,
+      passes: "all",
+      handleEsc: () => {
+        closeFallback();
+        b.focus();
+      },
+    };
+    dispatcher.pushOverlay(layer);
     // 焦点不自己滚（浏览器会把框底对齐、把出错那一块滚出视野）：由 `keepInView` 对准那一块。
     area.focus({ preventScroll: true });
     area.select();
@@ -210,22 +220,22 @@ export function copyDetailButton(said: string | (() => string), detail: string, 
     try {
       await writeClipboard(body);
       closeFallback();
-      paint("copied");
+      paint("copied", face("copied"));
       live.textContent = copyText("detail.aria.copied");
     } catch {
-      paint("failed");
+      paint("failed", face("failed"));
       live.textContent = "";
       showFallback(body);
     }
     // 调度：一次性 —— 「已复制 / 复制失败」停 1.5 s 回默认，再点一次重计
     timer = setTimeout(() => {
       timer = null;
-      paint("idle");
+      paint("idle", idleFace);
       live.textContent = "";
     }, COPIED_MS);
   };
 
-  paint("idle");
+  paint("idle", idleFace);
   wrap.append(b, live);
   return wrap;
 }

@@ -12,13 +12,19 @@ fn main() {
     // 清单与编法只住 `win-manifest`，文件窗口包调同一处。
     win_manifest::embed_for_every_artifact();
     // 清单不交给 Tauri 编（它那份资源只进 `[[bin]]`）；图标与版本信息仍由它编。出错照 `tauri_build::build()` 原样说、退出。
-    let tauri_attrs = tauri_build::Attributes::new()
-        .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+    // 图标只住共用那一组（`src/shared/icons/`，壳与文件窗口都从那里取）：`tauri_build` 缺省读壳目录里的 `icons/icon.ico`，这里显式给。
+    let tauri_attrs = tauri_build::Attributes::new().windows_attributes(
+        tauri_build::WindowsAttributes::new_without_app_manifest()
+            .window_icon_path(Path::new(SHARED_ICON)),
+    );
     if let Err(e) = tauri_build::try_build(tauri_attrs) {
         println!("{e:#}");
         std::process::exit(1);
     }
 }
+
+/// 共用那一组图标里 Windows 那一颗（壳与文件窗口同一组）：本文件伸出本包只有这一处，交给 `tauri_build` 编资源，不读源码。
+const SHARED_ICON: &str = "../../shared/icons/icon.ico";
 
 /// 🔴 **本文件不读后端源码。** monitor 的「我这一版」只有一个值：手上那份内嵌后端字节自报的 id
 /// （[`emit_embedded_id`] 交出去，`byte_table::my_backend_id` 读）。身份戳界标与扫法住契约 crate

@@ -32,7 +32,19 @@ fn repo_root() -> PathBuf {
 ///   而它的人群比上面那一个大一个量级（现打：`tests/frontend/shell` 362 处 · `tests/backend` 158 处）。
 ///   🔴 **刻意不补**：补它要连着逐处处置，那是另一件；读数与处置建议
 ///   写在 `P28` 的交付报告里，**别把这一行读成「那条路安全」**。
-const CORPUS_SEEDS: &[&str] = &["read_to_string(", "scan_tree!", "scan_tree_excluding("];
+///
+/// 另三个取语料的口（本仓现行写法，都是从盘上读来的整份文本）：
+/// · `.text()` —— 全仓判据的 `repo.file(…).text()`，与测试里读回一份落盘文件的那一形；
+/// · `.prod()` —— 同一个口取生产段；
+/// · `read(&rel)` —— 按仓内相对路径整份读（`wall_ceiling_tests` · `copy-table` 那几份的写法）。
+const CORPUS_SEEDS: &[&str] = &[
+    "read_to_string(",
+    "scan_tree!",
+    "scan_tree_excluding(",
+    ".text()",
+    ".prod()",
+    "read(&rel)",
+];
 
 /// 「匹配单位比事实小」这一族的**全部**原语：语料变量上拿字符串字面量去够的这几种，风险一模一样
 /// （needle 被撑大 ⇒ 判据照样绿）。
@@ -77,19 +89,16 @@ fn let_binding(line: &str) -> Option<(&str, &str)> {
     Some((name, &rest[eq + 1..]))
 }
 
-/// 测试段里哪些变量装着**从磁盘读来的语料**（传递闭包，跑到不动点）。
+/// 测试段里哪些变量装着**从磁盘读来的语料**：种子往下派生 [`DERIVE_DEPTH`] 层，不跑到不动点。
 ///
 /// ⚠ 刻意**不用魔法变量名单**（`body` / `src` / `all` …）：那本身就是一次
 /// 「匹配单位比事实小」—— 名单挡不住第 N+1 个名字，而且它错了看不出来。
-/// 传递**只走一层**（种子 → 直接派生），不做不动点。
 ///
-/// ★ 原来是跑到不动点的，08-06 撞出它会**跑飞**：
-/// `let n = prod.matches(…).count()` 把一个**数**写进了语料变量集，
-/// 而 `n` 这种短名在 RHS 里遍地都是 ⇒ 下一轮几乎每个 `let` 都被卷进来
-/// （一个文件里 0 → 166 个语料变量，全树计数 63 → 71）。
+/// 不跑到不动点：跑到不动点会**跑飞** —— `let n = prod.matches(…).count()` 把一个**数**写进语料变量集，
+/// 而 `n` 这种短名在 RHS 里遍地都是 ⇒ 下一轮几乎每个 `let` 都被卷进来。
 /// 根因是传递**不看派生出来的还是不是文本**，而「是不是文本」在这个层面判不了。
 ///
-/// ⇒ 只走一层：`let body = &ccm[..]` 这种直接切片仍然认得，更深的链认不到。
+/// ⇒ 走两层：`let body = &ccm[..]` 与再从它切一刀都认得，更深的链认不到。
 /// **欠算是已登记的诚实边界**（本模块头注：这个数是下界不是全集）；
 /// 而跑飞不是欠算 —— 它让判据**从「量这一族」退化成「量所有 `contains`」**，
 /// 表现却和真红一模一样。宁可欠算。
@@ -314,8 +323,9 @@ fn bare_matchers_on_disk_corpora_equal_the_debt_list() {
         ("src/backend", &[]),
         ("src/common", &[]),
         ("tests/frontend/shell", &[]),
+        // guard-core 的测试整棵（顶层那几份全仓判据与 `rules/`），只摘本判据自己那一份。
         (
-            "tests/common/guard-core/rules",
+            "tests/common/guard-core",
             &["needle_anchor_registry_tests.rs"],
         ),
         ("tests/frontend/filewin", &[]),
@@ -570,6 +580,23 @@ fn the_extractor_sees_the_for_pattern_and_the_designated_tree_primitive() {
         "整份夹具里只有 `_` 被绑定，语料变量集却非空：{:?}",
         corpus_vars(anon)
     );
+}
+
+/// 另三个取语料的口各认得出：`.text()` · `.prod()` · `read(&rel)` 拿到的变量上的裸匹配都算一处。
+#[test]
+fn the_extractor_sees_the_text_prod_and_read_rel_seeds() {
+    for seed_line in [
+        "let body = repo.file(X).text();",
+        "let body = repo.file(X).prod();",
+        "let body = read(&rel);",
+    ] {
+        let fixture = format!("{seed_line}\nassert!(body.contains(\"needle\"));\n");
+        assert_eq!(
+            bare_matcher_on_corpus(&fixture, ".contains("),
+            1,
+            "`{seed_line}` 拿到的语料没进人群"
+        );
+    }
 }
 
 /// 接收者要取**紧挨点号的那个词**，不能把前面的东西也吃进来。

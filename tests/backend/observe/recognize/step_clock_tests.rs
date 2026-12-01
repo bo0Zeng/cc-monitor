@@ -258,7 +258,7 @@ fn the_right_hand_sentence_is_written_here_once() {
     // 派出卡那一句「交回结果 · N 字」也在这里写：只有交回那一种有。
     let back = StepResult {
         chars: Some(42),
-        kind: Some(cmd_wire::record::ResultKind::Handback),
+        kind: Some(cmd_wire::sessions::record::ResultKind::Handback),
         ..ok.clone()
     };
     assert_eq!(
@@ -267,7 +267,7 @@ fn the_right_hand_sentence_is_written_here_once() {
     );
     let launched = StepResult {
         chars: Some(42),
-        kind: Some(cmd_wire::record::ResultKind::Launched),
+        kind: Some(cmd_wire::sessions::record::ResultKind::Launched),
         ..ok.clone()
     };
     assert!(

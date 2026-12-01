@@ -2,7 +2,7 @@
 // 每号的 rows 是 [[{text, tone}]]、语气在闭集里；每格的语义位都在同一份的位名表里。
 import { describe, it, expect } from "vitest";
 import GOLDEN from "../../__fixtures__/quota-read.golden.json";
-import { tookQuota, type QuotaRead } from "../../../src/frontend/ui/quota-reads";
+import { tookQuota, type QuotaRead } from "../../../src/frontend/ui/features/accounts/quota/quota-reads";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { nonEmpty } from "../../test-support/non-empty";
 

@@ -26,21 +26,26 @@ vi.mock("../../../src/frontend/ui/ipc/commands", () => ({
     backend_start: vi.fn(async () => ""),
   },
 }));
-vi.mock("../../../src/frontend/ui/account-reads", () => ({
+vi.mock("../../../src/frontend/ui/features/accounts/account-reads", () => ({
   fetchAccountsOf: vi.fn(async () => ({
     available: true,
     meta: { effectiveDefault: "work" },
     accounts: [{ name: "work", email: "", configDir: "/h/.cc/work", isDefault: true, mode: "isolated", exists: true, loggedIn: true, authKind: "subscription", authReady: true, selectable: true, newSession: true }],
   })),
 }));
-vi.mock("../../../src/frontend/ui/acct-center", () => ({ refreshQuota: vi.fn(async () => {}) }));
+vi.mock("../../../src/frontend/ui/features/accounts/acct-center", () => ({ refreshQuota: vi.fn(async () => {}) }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({ getBehavior: vi.fn(async () => ({ resumeCommand: "" })) }));
 vi.mock("../../../src/frontend/ui/machine-prefs", () => ({ readPrefs: vi.fn(async () => ({ state: "absent", prefs: { launchers: {}, resumeWhere: "managed", models: {}, permissionModes: {}, contextLimits: {} } })) }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
 
-import { openNewSession, type NewSessionSpec } from "../../../src/frontend/ui/new-session";
-import { setLaunchSlots } from "../../../src/frontend/ui/session-open";
+import { openNewSession, type NewSessionSpec } from "../../../src/frontend/ui/features/sessions/launch/new-session";
+import { setLaunchSlots } from "../../../src/frontend/ui/features/sessions/launch/session-open";
 import { copyText } from "../../../src/frontend/ui/copy-table";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 起会话框 · 恢复菜单 · 登录抽屉经各窗起步时装的口问对方功能：替身摆好之后照窗口那样装上。
+installPorts(PORTS);
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));

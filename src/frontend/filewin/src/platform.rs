@@ -38,8 +38,7 @@ pub fn any_thread_hook(builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>
 /// 本机路径的分隔符里有没有 `\`（Windows 有，别处只有 `/`）。下载落点那一处拆法（`download.rs::split_dest`）照它切。
 pub const BACKSLASH_IS_SEP: bool = cfg!(windows);
 
-/// 本机是 Windows（存盘框带不带保存类型照它，`picker.rs::save_type`；只有真弹框那一份用，测试档里没有）。
-#[cfg(not(test))]
+/// 本机是 Windows（存盘框带不带保存类型照它，`picker.rs::save_type`；只有真弹框那一份用）。
 pub const WINDOWS_NAMES: bool = cfg!(windows);
 
 /// 系统自带的 CJK 字体候选，按优先级（`fonts::candidates` 把它接在 `CCM_CJK_FONT` 之后）。

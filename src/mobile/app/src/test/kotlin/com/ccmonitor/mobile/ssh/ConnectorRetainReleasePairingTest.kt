@@ -150,7 +150,7 @@ class ConnectorRetainReleasePairingTest {
         private const val MIN_PRODUCTION_FILES = 100
 
         private const val HOST_LINK = "app/src/main/kotlin/com/ccmonitor/mobile/ui/common/HostLink.kt"
-        private const val SESSION_VM = "app/src/main/kotlin/com/ccmonitor/mobile/ui/session/SessionViewModel.kt"
+        private const val SESSION_VM = "app/src/main/kotlin/com/ccmonitor/mobile/ui/sessions/terminals/SessionViewModel.kt"
 
         /**
          * 经 `HostConnector` 的 `retain` / `release` —— 按接收者名认（`connector.` / `hostConnector.`），

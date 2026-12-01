@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Host } from "../../../src/frontend/ui/generated/Host";
 
-vi.mock("../../../src/frontend/ui/settings/interrupts", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/asks/settings/interrupts", () => ({
   askInterruptRows: vi.fn(),
 }));
 vi.mock("../../../src/frontend/ui/kit/dialog", () => ({ confirmDialog: vi.fn() }));
@@ -18,17 +18,17 @@ vi.mock("../../../src/frontend/ui/ipc/chan-caller", async (orig) => {
   const real = await orig<typeof import("../../../src/frontend/ui/ipc/chan-caller")>();
   return { ...real, callTyped: vi.fn() };
 });
-vi.mock("../../../src/frontend/ui/remote-config", async (orig) => {
-  const real = await orig<typeof import("../../../src/frontend/ui/remote-config")>();
+vi.mock("../../../src/frontend/ui/features/machines/remote-config", async (orig) => {
+  const real = await orig<typeof import("../../../src/frontend/ui/features/machines/remote-config")>();
   return { ...real, resolveRemoteConfigByOrigin: vi.fn() };
 });
 
-import { uninstallBackend, updateBackend, updateBackendOf } from "../../../src/frontend/ui/backend-deploy";
+import { uninstallBackend, updateBackend, updateBackendOf } from "../../../src/frontend/ui/features/machines/backend-deploy";
 import { callTyped } from "../../../src/frontend/ui/ipc/chan-caller";
-import { askInterruptRows } from "../../../src/frontend/ui/settings/interrupts";
+import { askInterruptRows } from "../../../src/frontend/ui/features/sessions/asks/settings/interrupts";
 import { confirmDialog } from "../../../src/frontend/ui/kit/dialog";
 import { commands } from "../../../src/frontend/ui/ipc/commands";
-import { resolveRemoteConfigByOrigin } from "../../../src/frontend/ui/remote-config";
+import { resolveRemoteConfigByOrigin } from "../../../src/frontend/ui/features/machines/remote-config";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
 /** 经通道问出去的那几问（问谁 · 帧命令 · 入参；期限不比）。 */

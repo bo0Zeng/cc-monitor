@@ -1,14 +1,22 @@
-//! **交出去的那一形失败**：全仓只此一份定义。帧面的失败应答 · CLI 面的失败信封 · 通道上的拒绝体 · 壳命令的失败 ·
-//! 一组文件操作没成的那一下 · 手机核心交给 Kotlin 的那一行都是它（界面与手机的类型从这里生成）。
-//! 进程里的失败是 `copy_core::said::Said`（码可缺 · 原话另放）；投出去那一下才成这一形（码补齐 · 原话进复制详情）。
+//! **对外传递的失败格式**：全仓库唯一定义。帧协议的失败响应 · CLI 接口的失败信封 · 通道上的拒绝消息体 · 桌面端命令的失败 ·
+//! 一组文件操作的失败 · 手机核心传给 Kotlin 的结果行都使用它（界面与手机端的类型由此生成）。
+//! 进程内的失败是 `copy_core::said::Said`（错误码可缺 · 原始错误信息单独存放）；对外传递时才转换为该格式（补齐错误码 · 原始错误信息写入复制详情）。
 
 use serde::{Deserialize, Serialize};
 
-/// 码缺着的那一次失败投成应答时补的码（协议文档里的兜底码）：线上那一格的值，全仓只此一处。
+/// 缺少错误码的失败在转换为响应时补上的错误码（协议文档中的兜底码）：该字段的线上取值，全仓库只定义于此。
 pub const FALLBACK_CODE: &str = "failed";
 
-/// 码给程序认；`said` 是给人看的那一句（不含码与下层原话）；`detail` 是复制详情那几行（时刻 · 机器 · 命令 · 码 · 原话，
-/// 写的那一端排好、读的那一端原样复制；这一侧自己说的、没有详情 ⇒ 空串）；`data` 只给按码定了形的那几个码。
+/// 请求未离开本机、未到达目标机器（通道未建立 · 目标机器的常驻流到期限仍未连接 · 部署时连接失败）的错误码：
+/// 连接方（`backend-dial`）与部署包（`deploy`）都引用此处。机器名无法识别时另用 [`UNKNOWN_MACHINE`]。
+pub const UNREACHABLE: &str = "unreachable";
+
+/// 请求中的机器名无法识别（不是 `"<local>"`、本端机器表中也没有该机器 ⇒ unknown_machine）：该命令未离开本机，
+/// 也不会因该机器上线而恢复。是否识别只在连接方一处判断（`Table::unknown`），各处原样传递该错误码，不转换为其他错误码。
+pub const UNKNOWN_MACHINE: &str = "unknown_machine";
+
+/// 错误码供程序识别；`said` 是显示文案（不含错误码与下层原始错误信息）；`detail` 是复制详情的文本行（时刻 · 机器 · 命令 · 错误码 · 原始错误信息，
+/// 由写入方排版、读取方原样复制；本端自行产生、没有详情 ⇒ 空串）；`data` 只用于按错误码定义了结构的错误码。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -25,7 +33,7 @@ pub struct Failed {
 }
 
 impl Failed {
-    /// 只有一句话（这一侧说的：没有对端给的码 ⇒ 兜底码；没有详情）。
+    /// 只有说明文本（本端产生：没有对端提供的错误码 ⇒ 兜底码；没有详情）。
     pub fn local(said: String) -> Failed {
         Failed {
             code: FALLBACK_CODE.to_string(),
@@ -35,14 +43,14 @@ impl Failed {
         }
     }
 
-    /// 对端给的码缺着（没走到命令那一层）⇒ 兜底码。
+    /// 对端未提供错误码（未到达命令层）⇒ 兜底码。
     pub fn code_or_fallback(code: Option<String>) -> String {
         code.filter(|c| !c.is_empty())
             .unwrap_or_else(|| FALLBACK_CODE.to_string())
     }
 }
 
-/// 这一侧自己说的那一句（[`Failed::local`]）。
+/// 本端自行产生的说明文本（[`Failed::local`]）。
 impl From<String> for Failed {
     fn from(said: String) -> Failed {
         Failed::local(said)
@@ -55,7 +63,7 @@ impl From<&str> for Failed {
     }
 }
 
-/// 写出来就是给人看的那一句（详情另取）。
+/// 格式化输出即为显示文案（详情另行获取）。
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.said)

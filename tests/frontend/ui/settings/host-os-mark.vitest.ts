@@ -3,7 +3,7 @@
 // 后面的 Consolas / monospace 不再看 ⇒ 终端画面那几行不是等宽字。
 import { describe, it, expect, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { markHostOs, __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { markHostOs, __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { factsOn } from "../../../test-support/host-facts";
 
 afterEach(() => __setHostFactsForTests(null));

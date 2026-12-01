@@ -8,7 +8,7 @@ vi.mock("../../../src/frontend/ui/config", async (orig) => (await import("./conf
 
 import { loadConfig } from "../../../src/frontend/ui/config";
 import { sentEdits } from "./config-patch-fake";
-import { DEFAULT_HEAD, HEAD_ENTRIES, getTabBarHead, headOf, overflowOf, setTabBarHead } from "../../../src/frontend/ui/global-dests";
+import { DEFAULT_HEAD, HEAD_ENTRIES, destLabel, getTabBarHead, headEntry, headOf, overflowOf, setTabBarHead } from "../../../src/frontend/ui/global-dests";
 
 const mockLoad = vi.mocked(loadConfig);
 
@@ -19,8 +19,8 @@ describe("栏顶入口清单", () => {
     expect(headOf("不是表")).toEqual([...DEFAULT_HEAD]);
   });
 
-  it("★ 清单就是能上栏顶的全部（并排监控 · 终端名单 · cc-bus 也在）；⋯ 不在清单里", () => {
-    expect(HEAD_ENTRIES.map((e) => e.id)).toEqual(["new", "sets", "history", "plan", "files", "settings", "grid", "terminals", "cc-bus"]);
+  it("★ 清单就是能上栏顶的全部（并排监控 · 终端名单 · cc-bus · 屏幕也在）；⋯ 不在清单里", () => {
+    expect(HEAD_ENTRIES.map((e) => e.id)).toEqual(["new", "sets", "history", "plan", "files", "settings", "grid", "terminals", "cc-bus", "screens"]);
     expect(HEAD_ENTRIES.map((e) => e.id)).not.toContain("more");
   });
 
@@ -29,9 +29,15 @@ describe("栏顶入口清单", () => {
     expect(headOf([])).toEqual([]);
   });
 
+  it("取一项：清单里的照回那一项；认不得的 id 当场抛（不回空、不回缺省）", () => {
+    for (const e of HEAD_ENTRIES) expect(headEntry(e.id)).toBe(e);
+    expect(() => headEntry("no-such-entry")).toThrow();
+    expect(() => destLabel("no-such-entry")).toThrow();
+  });
+
   it("★ 不在栏上的照清单的先后进 ⋯", () => {
-    expect(overflowOf(["files", "new"])).toEqual(["sets", "history", "plan", "settings", "grid", "terminals", "cc-bus"]);
-    expect(overflowOf(DEFAULT_HEAD)).toEqual(["grid", "terminals", "cc-bus"]);
+    expect(overflowOf(["files", "new"])).toEqual(["sets", "history", "plan", "settings", "grid", "terminals", "cc-bus", "screens"]);
+    expect(overflowOf(DEFAULT_HEAD)).toEqual(["grid", "terminals", "cc-bus", "screens"]);
   });
 });
 

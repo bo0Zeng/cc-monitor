@@ -21,9 +21,21 @@ const { disk, answers, opened, marks, reverts, seen, fileWin, localOpened, local
   answers: new Map<string, unknown>(),
   opened: vi.fn(),
   marks: [] as Array<{ origin: string; args: unknown }>,
-  /** 交给那台 `mcp-project-revert` 的每一问；`after` 设了 ⇒ 撤回之后那台照它答（清单里那一行没了）。 */
-  reverts: { asked: [] as Array<{ origin: string; args: unknown }>, after: null as unknown, fail: null as Error | null },
+  /**
+   * 交给那台 `mcp-project-revert` / `mcp-project-forget` 的每一问；`after` 设了 ⇒ 之后那台照它答（清单里那一行没了）；
+   * `hold` ⇒ 撤回那一问挂着，`release()` 才答（看在飞时的样子）。
+   */
+  reverts: {
+    asked: [] as Array<{ origin: string; args: unknown }>,
+    forgot: [] as Array<{ origin: string; args: unknown }>,
+    after: null as unknown,
+    fail: null as Error | null,
+    hold: false,
+    release: () => {},
+  },
 }));
+/** 「问一句」替身的答：点头不点头。 */
+const confirmAnswer = { yes: true };
 
 vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
   commands: {
@@ -63,12 +75,19 @@ vi.mock("../../../../src/comms/inward/chan", () => ({
         const total = merges.reply ?? { badge: 0, open: 0, must: 0, decide: 0, install: 0, optional: 0, done: 0, ...sum };
         return Promise.resolve(new TextEncoder().encode(JSON.stringify({ total, machines: [...rows, ...unasked] })));
       }
-      if (op === "mcp-project-revert") {
+      if (op === "mcp-project-revert" || op === "mcp-project-forget") {
         const args = JSON.parse(new TextDecoder().decode(body)) as { file: string };
-        reverts.asked.push({ origin, args });
-        if (reverts.fail) return Promise.reject(reverts.fail);
-        if (reverts.after !== null) answers.set(origin, reverts.after);
-        return Promise.resolve(new TextEncoder().encode(JSON.stringify({ path: args.file, removed: false })));
+        (op === "mcp-project-revert" ? reverts.asked : reverts.forgot).push({ origin, args });
+        const answer = (): Promise<Uint8Array> => {
+          if (reverts.fail) return Promise.reject(reverts.fail);
+          if (reverts.after !== null) answers.set(origin, reverts.after);
+          const reply = op === "mcp-project-revert" ? { path: args.file, removed: false } : { path: args.file };
+          return Promise.resolve(new TextEncoder().encode(JSON.stringify(reply)));
+        };
+        if (!reverts.hold) return answer();
+        return new Promise<Uint8Array>((ok, no) => {
+          reverts.release = () => void answer().then(ok, no);
+        });
       }
       if (op === "chores-mark") {
         marks.push({ origin, args: JSON.parse(new TextDecoder().decode(body)) });
@@ -105,13 +124,19 @@ vi.mock("../../../../src/frontend/ui/machine-prefs", () => ({
   readPrefs: async () => ({ state: "ok", reason: null, detail: null, path: null, prefs: { launchers: {}, resumeWhere: "tmux", models: {}, permissionModes: {}, contextLimits: {} } }),
 }));
 vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), failToast: vi.fn() }));
-vi.mock("../../../../src/frontend/ui/file-window", () => ({ openFileWindow: (host: unknown, at: unknown) => (fileWin.push({ host, at }), Promise.resolve(true)) }));
+vi.mock("../../../../src/frontend/ui/features/files/file-window", () => ({ openFileWindow: (host: unknown, at: unknown) => (fileWin.push({ host, at }), Promise.resolve(true)) }));
 
-import { DataPage } from "../../../../src/frontend/ui/settings/data-page";
-import { recallDataReport } from "../../../../src/frontend/ui/settings/data-reads";
+import { DataPage } from "../../../../src/frontend/ui/features/machines/footprint/settings/data-page";
+import { recallDataReport } from "../../../../src/frontend/ui/features/machines/footprint/settings/data-reads";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { noteMachine } from "../../../../src/frontend/ui/ipc/chan-caller";
+import type { ConfirmSpec } from "../../../../src/frontend/ui/kit/dialog";
+import { PORTS } from "../../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../../src/frontend/ui/feature-ports";
+
+// 开文件窗口经各窗起步时装的口：照窗口那样装上。
+installPorts(PORTS);
 
 const settle = async () => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
@@ -136,6 +161,7 @@ const chore = (over: Record<string, unknown>) => ({
   action: "copySnippet",
   tag: { text: copyText("dataPage.kind.optional"), kind: "optional" },
   tone: "muted",
+  newlyDone: false,
   ...over,
 });
 
@@ -161,17 +187,21 @@ const report = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function mount(): { page: DataPage; badge: number[]; went: unknown[] } {
+/** `yes` ＝「问一句」替身点不点头；`asked` 是问过的那几句。 */
+function mount(yes = true): { page: DataPage; badge: number[]; went: unknown[]; asked: ConfirmSpec[] } {
   const badge: number[] = [];
   const went: unknown[] = [];
+  const asked: ConfirmSpec[] = [];
+  confirmAnswer.yes = yes;
   const page = new DataPage({
     claudeDir: document.createElement("div"),
     ownFiles: document.createElement("div"),
     goTo: (t) => went.push(t),
     setBadge: (n) => badge.push(n),
+    confirm: (spec) => (asked.push(spec), confirmAnswer.yes),
   });
   document.body.appendChild(page.element);
-  return { page, badge, went };
+  return { page, badge, went, asked };
 }
 
 let clipFake: ReturnType<typeof fakeClipboard>;
@@ -190,8 +220,10 @@ beforeEach(() => {
   merges.reply = null;
   merges.fail = null;
   reverts.asked.length = 0;
+  reverts.forgot.length = 0;
   reverts.after = null;
   reverts.fail = null;
+  reverts.hold = false;
   clipFake = fakeClipboard();
   disk.cfg = {};
   disk.machines = [{ label: "devbox", host: "d.lan", user: "u", port: 22 }, { label: "gpu", host: "g.lan", user: "u", port: 22 }];
@@ -284,12 +316,23 @@ describe("待办", () => {
     expect(clipFake.written).toEqual(["{SECRET}"]);
     expect(row("relay").textContent).toContain(copyText("dataPage.state.copied"));
     expect(row("cc-bus-hooks").textContent).toContain(copyText("dataPage.state.copied"));
-    answers.set(LOCAL, report({ todo: [{ ...relay, state: "done" }, hooks] }));
+    answers.set(LOCAL, report({ todo: [{ ...relay, state: "done", newlyDone: true }, hooks] }));
     page.loadNow();
     await settle();
     const local = page.element.querySelector<HTMLElement>(`[data-machine="${LOCAL}"]`)!;
     expect(local.textContent).toContain(copyText("dataPage.chores.recognized", { names: "实时显示" }));
     expect(local.textContent).toContain(copyText("dataPage.chores.doneN", { n: 1 }));
+  });
+
+  it("★ 「已认出 …」只照那台成品里的 newlyDone：页上不记上一趟 —— 新开一页、头一趟就带着的照说；已做而没带的不说", async () => {
+    const relay = chore({ id: "relay", name: "实时显示", state: "done", newlyDone: true, why: "w" });
+    const old = chore({ id: "old", name: "早就做了", state: "done", newlyDone: false, why: "w" });
+    answers.set(LOCAL, report({ todo: [relay, old] }));
+    const { page } = mount();
+    page.loadNow();
+    await settle();
+    const local = page.element.querySelector<HTMLElement>(`[data-machine="${LOCAL}"]`)!;
+    expect(local.querySelector(".data-recognized")?.textContent).toBe(copyText("dataPage.chores.recognized", { names: "实时显示" }));
   });
 
   it("★ 可选的［不用了］⇒ 交那台记下（chores-mark decline）再重读；不做的那件［还是要做］⇒ undecline；要做的没有［不用了］", async () => {
@@ -312,7 +355,7 @@ describe("待办", () => {
     expect(marks.at(-1)).toEqual({ origin: LOCAL, args: { op: "undecline", id: "dead:/h/.bashrc" } });
   });
 
-  it("［去定…］带上那台去别名页那一项；［先装 cc-bus］去扩展页", async () => {
+  it("［去定…］带上该机器去别名页那一项；［安装 cc-bus］去扩展页", async () => {
     answers.set(LOCAL, report({ todo: [chore({ id: "clash:cc", kind: "decide", action: "decide", go: { page: "machine", tab: "config", anchor: "clash" } }), chore({ id: "cc-bus-hooks", state: "blocked", action: "installFirst", go: { page: "ext" } })] }));
     const { page, went } = mount();
     page.loadNow();
@@ -339,44 +382,88 @@ describe("cc-monitor 放了什么", () => {
     expect(went).toEqual([{ machine: "devbox", tab: "config", anchor: "connect-terminal" }]);
   });
 
-  it("★ 带 revert 的那一行就地［撤回］：问那台 mcp-project-revert {file: 那一行的路径}，撤回之后重读、那一行没了；不带的那一行没有", async () => {
-    const mcp = { path: "/work/proj/.mcp.json", what: "项目 MCP 配置那一句", undo: null, revert: true };
-    answers.set(LOCAL, report());
-    answers.set("devbox", report({ changedFiles: [...report().changedFiles, mcp] }));
-    reverts.after = report();
-    const { page } = mount();
+  const placedOn = async (origin: string, page: DataPage): Promise<HTMLElement> => {
     page.openTab("placed");
     page.loadNow();
     await settle();
-    [...page.element.querySelectorAll<HTMLButtonElement>(".data-chip")].find((b) => b.textContent === "devbox")!.click();
-    const pane = page.element.querySelector<HTMLElement>('[data-pane="placed"]')!;
-    const revertButtons = () => [...pane.querySelectorAll("button")].filter((b) => b.textContent === copyText("kit.act.revert"));
-    expect(pane.textContent).toContain("/work/proj/.mcp.json");
-    expect(revertButtons()).toHaveLength(1);
-    revertButtons()[0]!.click();
+    if (origin !== LOCAL) [...page.element.querySelectorAll<HTMLButtonElement>(".data-chip")].find((b) => b.textContent === origin)!.click();
+    return page.element.querySelector<HTMLElement>('[data-pane="placed"]')!;
+  };
+  const buttons = (pane: HTMLElement, label: string) => [...pane.querySelectorAll("button")].filter((b) => b.textContent === label);
+
+  /** 那台写好的按钮：撤回 ⇒ 问那台写好的那一句；打开 ⇒ 不问。 */
+  const revertAct = (body: string) => ({ does: "revert", label: copyText("kit.act.revert"), ask: { title: "〈撤回那一份〉", action: "〈撤回〉", body } });
+  const sinceActs = [
+    { does: "reveal", label: copyText("data.item.reveal"), ask: null },
+    { does: "forget", label: copyText("dataPage.changed.forget"), ask: { title: "〈不再列出那一份〉", action: "〈不再列出〉", body: "〈原文一起丢〉" } },
+  ];
+
+  it("★ 带撤回那颗按钮的那一行：先照那台写好的那一句问（覆盖 · 删整份各是各的），点了头才问那台 mcp-project-revert {file}，之后重读、那一行没了", async () => {
+    const restore = { path: "/work/proj/.mcp.json", what: "项目 MCP 配置那一句", undo: null, acts: [revertAct("〈整份换回〉")] };
+    const del = { path: "/work/new/.mcp.json", what: "项目 MCP 配置那一句", undo: null, acts: [revertAct("〈删整份〉")] };
+    answers.set(LOCAL, report());
+    answers.set("devbox", report({ changedFiles: [...report().changedFiles, restore, del] }));
+    reverts.after = report({ changedFiles: [...report().changedFiles, del] });
+    const { page, asked } = mount(false);
+    const pane = await placedOn("devbox", page);
+    expect(buttons(pane, copyText("kit.act.revert"))).toHaveLength(2);
+    // 不点头 ⇒ 不问那台。
+    buttons(pane, copyText("kit.act.revert"))[1]!.click();
     await settle();
-    expect(reverts.asked).toEqual([{ origin: "devbox", args: { file: "/work/proj/.mcp.json" } }]);
-    expect(pane.textContent).not.toContain("/work/proj/.mcp.json");
-    expect(revertButtons()).toHaveLength(0);
+    expect(asked).toEqual([{ ...del.acts[0]!.ask, danger: true }]);
+    expect(reverts.asked).toEqual([]);
+    asked.length = 0;
+    confirmAnswer.yes = true;
+    buttons(pane, copyText("kit.act.revert"))[0]!.click();
+    await settle();
+    expect(asked).toEqual([{ ...restore.acts[0]!.ask, danger: true }]);
+    expect(reverts.asked).toEqual([{ origin: "devbox", args: { file: restore.path } }]);
+    expect(pane.textContent).not.toContain(restore.path);
+    expect(pane.textContent).toContain(del.path);
   });
 
-  it("［撤回］那台拒了（之后又被改过）⇒ 照那台那一句报错，那一行还在", async () => {
-    const mcp = { path: "/work/proj/.mcp.json", what: "项目 MCP 配置那一句", undo: null, revert: true };
+  it("［撤回］在飞时那一颗按钮禁用；那台拒了 ⇒ 照那台那一句报错、也重读一次，按钮回来", async () => {
+    const mcp = { path: "/work/proj/.mcp.json", what: "项目 MCP 配置那一句", undo: null, acts: [revertAct("〈整份换回〉")] };
     answers.set(LOCAL, report({ changedFiles: [mcp] }));
     reverts.fail = new Error("那台说：改过之后又被改过");
+    reverts.hold = true;
     const { failToast } = await import("../../../../src/frontend/ui/kit/toast");
     vi.mocked(failToast).mockClear();
-    const { page } = mount();
-    page.openTab("placed");
-    page.loadNow();
-    await settle();
-    const pane = page.element.querySelector<HTMLElement>('[data-pane="placed"]')!;
-    [...pane.querySelectorAll("button")].find((b) => b.textContent === copyText("kit.act.revert"))!.click();
+    const { page } = mount(true);
+    const pane = await placedOn(LOCAL, page);
+    buttons(pane, copyText("kit.act.revert"))[0]!.click();
     await settle();
     expect(reverts.asked).toHaveLength(1);
+    expect(buttons(pane, copyText("kit.act.revert"))[0]!.dataset.busy).toBe("true");
+    buttons(pane, copyText("kit.act.revert"))[0]!.click();
+    await settle();
+    expect(reverts.asked, "在飞时又问了一回").toHaveLength(1);
+    const before = merges.asked.length;
+    reverts.release();
+    await settle();
     // 照那台那一句报（`failToast` 拿着那台交回的错）。
     expect(vi.mocked(failToast).mock.calls.map((c) => String(c[1])).join("\n")).toContain("改过之后又被改过");
-    expect(pane.textContent).toContain("/work/proj/.mcp.json");
+    expect(merges.asked.length, "失败之后没重读").toBe(before + 1);
+    expect(pane.textContent).toContain(mcp.path);
+    expect(buttons(pane, copyText("kit.act.revert"))[0]!.dataset.busy).toBeUndefined();
+  });
+
+  it("★ 之后又被改过的那一行（那台给的是打开 · 不再列出）：打开 ⇒ 不问、开文件窗口定位到它；不再列出先照那一句问，点了问那台 mcp-project-forget {file}、重读", async () => {
+    const mcp = { path: "/work/proj/.mcp.json", what: "那台写好的：此后又有改动", undo: null, acts: sinceActs };
+    answers.set(LOCAL, report());
+    answers.set("devbox", report({ changedFiles: [mcp] }));
+    reverts.after = report({ changedFiles: [] });
+    const { page, asked } = mount(true);
+    const pane = await placedOn("devbox", page);
+    expect(pane.textContent).toContain("那台写好的：此后又有改动");
+    expect(buttons(pane, copyText("kit.act.revert"))).toHaveLength(0);
+    buttons(pane, copyText("data.item.reveal"))[0]!.click();
+    expect(fileWin).toEqual([{ host: "devbox", at: { revealFile: mcp.path } }]);
+    buttons(pane, copyText("dataPage.changed.forget"))[0]!.click();
+    await settle();
+    expect(asked).toEqual([{ ...sinceActs[1]!.ask, danger: true }]);
+    expect(reverts.forgot).toEqual([{ origin: "devbox", args: { file: mcp.path } }]);
+    expect(pane.textContent).not.toContain(mcp.path);
   });
 
   it("本机那两块只在本机 chip 上出现；连不上的那台给一条离线条 ＋［重试］", async () => {

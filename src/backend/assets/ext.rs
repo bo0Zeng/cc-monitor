@@ -7,7 +7,7 @@
 //! 机器那一行的「装到…」（从哪台拿哪一版 · 建议装到哪 · 哪几处能选、不能选的为什么），全由 [`table`] 答；摘要不出后端（线上一个 `digest` 都没有）。
 //!
 //! - `same` / `differs` 只拿**用户级**那几份比：持有人最多的那一版算「这一版」（打平时本机那一份优先），和它一样 ⇒ `same`。
-//!   cc-monitor 认得的（[`KNOWN`]，表顶一组）：嵌在后端里的（cc-bus）「这一版」= 本机后端二进制里那一份，装它用被写那台自己二进制里那一份；
+//!   cc-monitor 认得的（[`KNOWN`]，表顶一组）：嵌在后端里的那一套（ccm skill，一行；套里各份在各台用户级的那几份折成一条）「这一版」= 本机后端二进制里那一套，装它用被写那台自己二进制里那一套、卸它逐份卸；
 //!   自己发版的（planned-build · code-picture）「这一版」= 各台用户级里版本最新的那一份，装它从持有那一份的那台拿。没装的那一格说「推荐 · 未装」。
 //! - 用户级没有、只在项目里有 ⇒ `project`；哪儿都没有 ⇒ `missing`。
 //! - 哪一处能写只问 [`writable`] / [`target_refused`]：用户级 MCP 住 agent 自己的热状态文件（它自己一直在重写）⇒ 只读；自带的只装全局。
@@ -27,17 +27,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::asset_catalog::{self, Asset, Catalog, ExtKind};
-use super::skill_ledger::{Record, RecordReq};
 use crate::common::door::{self, Door, Refused};
 use crate::common::said::Said;
 use crate::common::time::now_ms;
+use crate::control::machines::public::{Record, RecordReq};
 
 // ───────────────────────── 线上形状（界面那一份由这里生成） ─────────────────────────
 
 /// 一个扩展住哪一级。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(tag = "level", rename_all = "lowercase")]
 pub enum ExtLoc {
     User,
@@ -47,7 +47,7 @@ pub enum ExtLoc {
 /// 一格的态（闭集）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "lowercase")]
 pub enum ExtState {
     /// 用户级有，且是「这一版」。
@@ -65,7 +65,7 @@ pub enum ExtState {
 /// 装到一台时两头各在哪一级。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtScope {
     pub from: ExtLoc,
     pub to: ExtLoc,
@@ -74,7 +74,7 @@ pub struct ExtScope {
 /// 「装到哪」的一个选项。`ok = false` 的照样列出来（显示但不可选），`note` 说为什么。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtTarget {
     pub at: ExtLoc,
     pub ok: bool,
@@ -85,7 +85,7 @@ pub struct ExtTarget {
 /// 建议的落点（与来源同级）· 可选的各处。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "camelCase")]
 pub struct ExtBring {
     pub from: Option<String>,
@@ -96,7 +96,7 @@ pub struct ExtBring {
 /// 抽屉里那台机器的一处（全局一行 ＋ 每个装着它的项目一行）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtPlace {
     pub at: ExtLoc,
     /// 全局那一行：`same` · `differs` · `missing`；项目那几行：`same` · `differs`（与「这一版」比）。
@@ -118,7 +118,8 @@ pub struct ExtPlace {
 /// 表里一台机器（一列）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
+#[serde(rename_all = "camelCase")]
 pub struct ExtMachine {
     /// 枢纽认它的键：本机后端自己 = `null`；别的台 = 可达表里的名字；没连上 = `null` 且 `reachable = false`。
     pub key: Option<String>,
@@ -127,18 +128,26 @@ pub struct ExtMachine {
     pub reachable: bool,
     /// 给人看的名字（本机 ⇒ `copy_core::machine_word`；别的台 ⇒ 可达表里的名字，没有就是那台自报的称呼）。
     pub name: String,
-    /// 那台的 MCP 列表（那台 `mcp-read` 的成品原样：本机后端问到再交，`faces/ext_list_face.rs::with_mcp`）；
+    /// 那台的 MCP 列表（那台 `mcp-read` 的成品原样：本机后端问到再交，`faces/assets/ext_list_face.rs::with_mcp`）；
     /// 表里没有 MCP 行 · 那台没连上 · 问不到 ⇒ 缺（界面那台的 MCP 格不画小标）。这一层只转交，只读每条的家 · 名字 · 不一致 · 那一句
     /// 来拆同名不一致的行（[`split_mismatch`]）；形状是 `mcp-read` 的回包（金样 `tests/__fixtures__/mcp-read.golden.json` 钉），界面按那个生成类型收（`ext-reads.ts::mcpOf`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "unknown"))]
     pub mcp: Option<serde_json::Value>,
+    /// 没连上的那一台：那一句（那台名 ＋ 这一列那一份记下的时刻，照看的那台的时区写好），界面照抄；连着 · 本机 ⇒ 缺。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub offline_said: Option<String>,
+    /// 这一列那一份目录记下的时刻（那台自己的钟，unix 秒）：不上线，[`say_offline`] 照它写那一句。
+    #[serde(skip)]
+    #[cfg_attr(any(test, feature = "ts"), ts(skip))]
+    pub(crate) seen_at: u64,
 }
 
 /// 一格（一台机器）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtCell {
     /// 表上那个点。
     pub state: ExtState,
@@ -154,7 +163,7 @@ pub struct ExtCell {
 /// 抽屉里「看内容」那几行。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtDetail {
     pub label: String,
     pub value: String,
@@ -163,7 +172,7 @@ pub struct ExtDetail {
 /// cc-monitor 认得的那一样（表顶那一组，[`KNOWN`]）：从哪来 ＋ 内置备注 ＋ 要不要列各台的钩子状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtKnown {
     /// 名字底下那一句：从哪来（cc-monitor 自带 · 发布处）。
     pub from: String,
@@ -176,7 +185,7 @@ pub struct ExtKnown {
 /// 表里一行（一个条目）。`cells` 与 [`ExtList::machines`] 同序。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "camelCase")]
 pub struct ExtRow {
     /// 哪一家的（线上的 kind）；默认那一家 ⇒ 缺（同只有一家时那一形）。卸 · 装那一跳照它问回那一家。
@@ -211,27 +220,30 @@ pub struct ExtRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub held_said: Option<String>,
-    /// 插件那一行从哪来（同一光名字几个来源各是一行；条目上有那一家的写法就有，经不经插件命令管另由各格判）；
-    /// 别的种类 · 自己发版的 · 没写法的（旧对端）⇒ 缺。
-    /// 卸 · 装那一跳把 `key` 原样交回，后端照它找那一条。
+    /// 插件那一行从哪来（同一光名字几个来源各是一行；条目上有那一家的写法就带 `key`，经不经插件命令管另由各格判；
+    /// 没写法的（旧对端）自成一行、不带 `key`，那一句照实说来源不明）；别的种类 · 自己发版的 ⇒ 缺。
+    /// 卸 · 装那一跳把 `key` 原样交回（没有就不交），后端照它找那一条。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub source: Option<ExtSource>,
 }
 
-/// 插件那一行的来源：那一家自己的写法（目录条目的 `summary.key`，装 · 删交它）＋ 给人看的那一句（照条目的市场写好）。
+/// 插件那一行的来源：那一家自己的写法（目录条目的 `summary.key`，装 · 删交它；条目上没有 ⇒ 缺）＋ 给人看的那一句
+/// （有写法 ⇒ 照条目的市场写好；没有 ⇒ 来源不明那一句）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtSource {
-    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub key: Option<String>,
     pub said: String,
 }
 
 /// `ext-list` 的成品。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "camelCase")]
 pub struct ExtList {
     pub machines: Vec<ExtMachine>,
@@ -247,7 +259,7 @@ pub struct ExtList {
 /// 图例里一项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtLegend {
     pub state: ExtState,
     pub said: String,
@@ -312,7 +324,7 @@ fn legend_of(rows: &[ExtRow]) -> Vec<ExtLegend> {
 /// 确认卡上一格待填（或沿用目标机已有的值）的值。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtSlot {
     /// `env` 或 `headers`。
     pub field: String,
@@ -324,7 +336,7 @@ pub struct ExtSlot {
 /// 看过的那一份的记号：应用时原样交回，枢纽拿它判「看过之后变了没有」（界面不解读）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtTokens {
     pub source: String,
     pub target: Option<String>,
@@ -333,7 +345,7 @@ pub struct ExtTokens {
 /// `ext-hub-preview` 的成品：确认卡。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtCard {
     pub kind: ExtKind,
     pub name: String,
@@ -356,7 +368,7 @@ pub struct ExtCard {
 /// `ext-uninstall-preview` 的成品：卸之前那张卡。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtUninstallCard {
     pub kind: ExtKind,
     pub name: String,
@@ -379,7 +391,7 @@ pub struct ExtUninstallCard {
 /// 应用 / 卸完之后的成品。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtDone {
     pub path: String,
     /// 写了 / 删了的那几个。
@@ -411,9 +423,9 @@ impl ExtLoc {
         form: Option<super::mcp_edit::PathForm>,
     ) -> Result<ExtLoc, Said> {
         let v = v.ok_or_else(|| {
-            crate::wire::spec::fail(
+            crate::common::said::Said::new(
                 "bad_args",
-                crate::common::contract::malformed(&format!("missing `{key}`")),
+                crate::common::contract::malformed_said(&format!("missing `{key}`")),
             )
         })?;
         let loc: ExtLoc = serde_json::from_value(v.clone()).map_err(|e| {
@@ -422,7 +434,7 @@ impl ExtLoc {
             let detail = crate::wire::typed::sanitize_de_error::<ExtLoc>(v, &raw);
             Said::new(
                 "bad_args",
-                crate::common::contract::malformed(&format!(
+                crate::common::contract::malformed_said(&format!(
                     "`{key}` must be {{level: user}} or {{level: project, dir}}: {detail}"
                 )),
             )
@@ -432,9 +444,12 @@ impl ExtLoc {
             (ExtLoc::Project { dir }, Some(form)) => Ok(ExtLoc::Project {
                 dir: super::mcp_edit::project_root_as(&dir, form)?,
             }),
-            (ExtLoc::Project { dir }, None) if dir.trim().is_empty() => Err(
-                crate::wire::spec::fail("bad_args", copy_text("beMcpEdit.path.emptyDir", &[])),
-            ),
+            (ExtLoc::Project { dir }, None) if dir.trim().is_empty() => {
+                Err(crate::common::said::Said::new(
+                    "bad_args",
+                    copy_text("beMcpEdit.path.emptyDir", &[]),
+                ))
+            }
             (ExtLoc::Project { dir }, None) => Ok(ExtLoc::Project {
                 dir: dir.trim().to_string(),
             }),
@@ -459,9 +474,9 @@ impl ExtLoc {
 /// 入参里那一格 `kind` ⇒ 条目种类（不认 ⇒ `bad_args`）。
 pub(crate) fn kind_from_arg(args: &Value) -> Result<ExtKind, Said> {
     serde_json::from_value(args.get("kind").cloned().unwrap_or(Value::Null)).map_err(|_| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`kind` must be skill, mcp or plugin"),
+            crate::common::contract::malformed_said("`kind` must be skill, mcp or plugin"),
         )
     })
 }
@@ -504,6 +519,8 @@ fn columns<'a>(cat: &'a Catalog, reach: &[(String, Option<String>)]) -> Vec<Colu
                     key,
                     here,
                     mcp: None,
+                    offline_said: None,
+                    seen_at: snap.seen_at,
                 },
                 projects: &snap.project_dirs,
                 shared: snap.shared_mcp,
@@ -760,7 +777,7 @@ pub(crate) fn user_mcp_spot(
         super::skill_install::family_of(reg, agent.map(cmd_wire::AgentKind::from).as_ref())?;
     let store = shared_mcp_file(d, family.as_ref())?;
     let (Some(dir), Some(file)) = (store.parent(), store.file_name()) else {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "io_failed",
             copy_text("beExt.uninstall.noHome", &[]),
         ));
@@ -773,7 +790,7 @@ pub(crate) fn shared_mcp_file(
     d: &dyn Door,
     agent: Option<&cmd_wire::AgentKind>,
 ) -> Result<PathBuf, Said> {
-    let home = door::home(d).map_err(|e| Said::new("io_failed", e))?;
+    let home = door::home(d).map_err(|e| e.recoded("io_failed"))?;
     let store = crate::accounts::manage::mcp_share_exec::store_path_in(Path::new(&home));
     writable(ExtKind::Mcp, &ExtLoc::User, store.is_some(), agent)
         .map_err(|why| Said::new("refused", why))?;
@@ -826,17 +843,73 @@ const KNOWN: &[Known] = &[
         note: None,
         hooks: false,
     },
+    // 自带的那一套（ccm skill）：一行，名字是常驻那一份的；套里带 cc-bus ⇒ 列各台的钩子状态。
     Known {
         kind: ExtKind::Skill,
-        name: super::cc_bus_install::NAME,
+        name: crate::control::machines::public::RESIDENT_SKILL,
         origin: Origin::Embedded,
-        note: Some(cc_bus_note),
+        note: Some(ccm_note),
         hooks: true,
     },
 ];
 
-fn cc_bus_note() -> String {
-    copy_text("beExt.builtin.ccBus", &[])
+fn ccm_note() -> String {
+    copy_text("beExt.builtin.ccm", &[])
+}
+
+/// 自带的那一套（进程入口接上的整套）。
+pub(crate) fn builtin_set() -> Vec<&'static crate::control::machines::public::Skill> {
+    builtin_set_of(crate::control::machines::public::hooked())
+}
+
+/// [`builtin_set`] 的接没接上由调用方交：没接上 ⇒ 一份都没有。
+pub(crate) fn builtin_set_of(
+    hooked: Option<fn() -> Vec<&'static crate::control::machines::public::Skill>>,
+) -> Vec<&'static crate::control::machines::public::Skill> {
+    crate::control::machines::public::set_of(hooked).unwrap_or_default()
+}
+
+/// 一台的整套：那台快照里记的那一套（名单 · 摘要）；快照没有这一格（旧后端）⇒ 本机那一套。
+/// ⚠ 照本机那一套那一支在 6.0.0 删（那时各台都带这一格）。
+fn own_set_of_column(
+    snap: &asset_catalog::Snapshot,
+    here: &asset_catalog::OwnSet,
+) -> asset_catalog::OwnSet {
+    snap.ccm.clone().unwrap_or_else(|| here.clone())
+}
+
+/// 一台的条目：那台的整套在用户级（默认那一家）的那几份折成一条，名字是那一行的名字、摘要照 [`crate::control::machines::public::fold`]
+/// 照那台整套的名单折（缺的那一份照空算 ⇒ 缺一份就与「这一版」不同）；一份都没有 ⇒ 不出这一条。别的条目原样。
+fn fold_builtin(names: &[String], assets: &[Asset]) -> Vec<Asset> {
+    let member = |a: &Asset| {
+        a.kind == ExtKind::Skill
+            && a.agent.is_none()
+            && a.project.is_none()
+            && names.iter().any(|n| *n == a.name)
+    };
+    let mine: Vec<&Asset> = assets.iter().filter(|a| member(a)).collect();
+    let mut out: Vec<Asset> = assets.iter().filter(|a| !member(a)).cloned().collect();
+    if let Some(first) = mine
+        .iter()
+        .find(|a| a.name == crate::control::machines::public::RESIDENT_SKILL)
+        .or(mine.first())
+    {
+        let digest = crate::control::machines::public::fold(names.iter().map(|n| {
+            (
+                n.as_str(),
+                mine.iter()
+                    .find(|a| a.name == *n)
+                    .map(|a| a.digest.as_str()),
+            )
+        }));
+        out.push(Asset {
+            name: crate::control::machines::public::RESIDENT_SKILL.to_string(),
+            digest,
+            off: mine.iter().all(|a| a.off),
+            ..(*first).clone()
+        });
+    }
+    out
 }
 
 /// 认得的那一样（照带家的行认：只属默认那一家，`agent` 是规整后的家，别的家同名那一样不算）。
@@ -949,10 +1022,16 @@ pub(crate) fn same_place(
 type RowKey = (ExtKind, String, Option<cmd_wire::AgentKind>, Option<String>);
 
 /// 一条的来源键：插件 ⇒ 那一家的写法（`summary.key`）；别的种类 · 自己发版的 · 没写法的（旧对端）⇒ 缺。
-fn source_key(a: &Asset) -> Option<String> {
-    (a.kind == ExtKind::Plugin && known_of(a.kind, &a.name, a.agent.as_ref()).is_none())
+/// 表里分行与目录里记备注 · 「新见到」（[`asset_catalog::asset_key`]）都照它。
+pub(crate) fn source_key(a: &Asset) -> Option<String> {
+    sourced(a.kind, &a.name, a.agent.as_ref())
         .then(|| super::plugin_exec::key_of(&a.summary).map(str::to_string))
         .flatten()
+}
+
+/// 这一样分不分来源：插件、又不是 cc-monitor 认得的那几样（自己发版的照名字认，不分来源）。**只在这里判。**
+fn sourced(kind: ExtKind, name: &str, agent: Option<&cmd_wire::AgentKind>) -> bool {
+    kind == ExtKind::Plugin && known_of(kind, name, agent).is_none()
 }
 
 /// 各台目录 ＋ 可达表（`origin` → 那台目录的 id）⇒ 条目 × 机器一张表。**判定只在这里。**
@@ -967,14 +1046,27 @@ pub(crate) fn table_among(
     reach: &[(String, Option<String>)],
 ) -> ExtList {
     let cols = columns(cat, reach);
+    let here = asset_catalog::own_set_of(&builtin_set());
+    // 每一列那台自己的整套：那台用户级的那几份照它的名单折成 `ccm` 那一行的一条（[`fold_builtin`]，那几份不再各占一行），
+    // 那一列的「这一版」是它的摘要。
+    let owns: Vec<asset_catalog::OwnSet> = cols
+        .iter()
+        .map(|c| own_set_of_column(&cat.machines[c.id], &here))
+        .collect();
+    let builtin: Vec<String> = owns.iter().map(|o| o.digest.clone()).collect();
+    let folded: Vec<Vec<Asset>> = cols
+        .iter()
+        .zip(&owns)
+        .map(|(c, o)| fold_builtin(&o.names, &cat.machines[c.id].assets))
+        .collect();
     let mut by_key: BTreeMap<RowKey, Vec<Vec<&Asset>>> = BTreeMap::new();
     for k in KNOWN {
         by_key
             .entry((k.kind, k.name.to_string(), None, None))
             .or_insert_with(|| vec![Vec::new(); cols.len()]);
     }
-    for (i, c) in cols.iter().enumerate() {
-        for a in &cat.machines[c.id].assets {
+    for (i, _) in cols.iter().enumerate() {
+        for a in &folded[i] {
             by_key
                 .entry((a.kind, a.name.clone(), a.agent.clone(), source_key(a)))
                 .or_insert_with(|| vec![Vec::new(); cols.len()])[i]
@@ -993,9 +1085,22 @@ pub(crate) fn table_among(
     keyed.sort_by_key(|(key, _)| rank(key));
     let mut rows: Vec<ExtRow> = keyed
         .into_iter()
-        .map(|((kind, name, agent, source), per)| ExtRow {
-            source: source.map(|key| source_of(key, &per)),
-            ..row(reg, cat, &cols, kind, &name, agent, &per)
+        .map(|((kind, name, agent, source), per)| {
+            let base = row(
+                reg,
+                cat,
+                &cols,
+                &builtin,
+                kind,
+                &name,
+                agent,
+                source.as_deref(),
+                &per,
+            );
+            ExtRow {
+                source: source_of(kind, &name, base.agent.as_ref(), source, &per),
+                ..base
+            }
         })
         .collect();
     // 不止一家 ⇒ 每行写上那一家的叫法（行上没写家的是资产默认那一家，打标签时省掉的就是它；判在 `said_when_several`）。
@@ -1015,8 +1120,21 @@ pub(crate) fn table_among(
     }
 }
 
-/// 一行的来源：来源键 ＋ 那一句（照这一行各条记的市场写；同一写法的几条市场同一个，取第一条记了的；都没记 ⇒ 照写法写）。
-fn source_of(key: String, per: &[Vec<&Asset>]) -> ExtSource {
+/// 一行的来源（**只在这里判**）：有来源键 ⇒ 键 ＋ 那一句（照这一行各条记的市场写；同一写法的几条市场同一个，取第一条记了的；
+/// 都没记 ⇒ 照写法写）；插件（自己发版的除外）却没有来源键 ⇒ 条目上没写法（旧对端），照实说来源不明；别的 ⇒ 缺。
+fn source_of(
+    kind: ExtKind,
+    name: &str,
+    agent: Option<&cmd_wire::AgentKind>,
+    key: Option<String>,
+    per: &[Vec<&Asset>],
+) -> Option<ExtSource> {
+    let Some(key) = key else {
+        return sourced(kind, name, agent).then(|| ExtSource {
+            key: None,
+            said: copy_text("beExt.row.sourceUnknown", &[]),
+        });
+    };
     let market = per
         .iter()
         .flatten()
@@ -1026,7 +1144,10 @@ fn source_of(key: String, per: &[Vec<&Asset>]) -> ExtSource {
         "beExt.row.source",
         &[("market", market.as_deref().unwrap_or(&key))],
     );
-    ExtSource { key, said }
+    Some(ExtSource {
+        key: Some(key),
+        said,
+    })
 }
 
 /// 「装到…」从哪来：自带的 ⇒ 被写那台二进制里那一份；否则某一台上的那一份。
@@ -1035,36 +1156,47 @@ enum Source<'c, 'a> {
     Machine(&'c Column<'a>, &'a Asset),
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "一行要的几样（目录 · 列 · 自带那一套的摘要 · 条目键的四格 · 各台那几份）各是一层的事实，收成结构只多一层拆装"
+)]
 fn row(
     reg: &[crate::agents::Adapter],
     cat: &Catalog,
     cols: &[Column],
+    builtin: &[String],
     kind: ExtKind,
     name: &str,
     agent: Option<cmd_wire::AgentKind>,
+    source: Option<&str>,
     per: &[Vec<&Asset>],
 ) -> ExtRow {
-    // 认得的那几样是默认那一家的（别的家同名那一行不算）；条目键带家（与目录里记的同一个）。
-    let key = asset_catalog::entry_key(agent.as_deref(), kind, name);
+    // 认得的那几样是默认那一家的（别的家同名那一行不算）；条目键带家与来源键（与目录里记的同一个，[`asset_catalog::asset_key`]）。
+    let key = asset_catalog::entry_key(agent.as_deref(), kind, name, source);
     let known = known_of(kind, name, agent.as_ref());
     let user: Vec<Option<&Asset>> = per
         .iter()
         .map(|v| v.iter().copied().find(|a| a.project.is_none()))
         .collect();
-    // 「这一版」：嵌在 cc-monitor 里的 ⇒ 本机后端二进制里那一份；自己发版的 ⇒ 用户级里版本最新的那一份；
-    // 否则（或自己发版的却没有一份带版本）用户级持有人最多的那一版。
-    let canon: Option<String> = match known.map(|k| k.origin) {
-        Some(Origin::Embedded) => Some(super::cc_bus_install::embedded_digest()),
+    // 「这一版」（逐列）：嵌在 cc-monitor 里的 ⇒ 那一列那台自己的整套（`builtin[i]`）；自己发版的 ⇒ 用户级里版本最新的那一份；
+    // 否则（或自己发版的却没有一份带版本）用户级持有人最多的那一版（这两样各列同一个）。
+    let origin = known.map(|k| k.origin);
+    let shared: Option<String> = match origin {
+        Some(Origin::Embedded) => None,
         Some(Origin::Release) => newest(&user)
             .or_else(|| canonical(&user, cols))
             .map(str::to_string),
         None => canonical(&user, cols).map(str::to_string),
     };
+    let canon_at = |i: usize| match origin {
+        Some(Origin::Embedded) => builtin.get(i).cloned(),
+        _ => shared.clone(),
+    };
     // 来源：持有「这一版」的那几台里本机优先、再按列序、要连得上；用户级谁都没有 ⇒ 项目里有的那几台里同样挑。
-    let source = match known.map(|k| k.origin) {
+    let source = match origin {
         Some(Origin::Embedded) => Some(Source::Builtin),
         _ => {
-            let held: Vec<Option<&Asset>> = match canon.as_deref() {
+            let held: Vec<Option<&Asset>> = match shared.as_deref() {
                 Some(d) => user.iter().map(|a| a.filter(|a| a.digest == d)).collect(),
                 None => per.iter().map(|v| v.first().copied()).collect(),
             };
@@ -1072,10 +1204,12 @@ fn row(
         }
     };
     // 项目里那几处与谁比：「这一版」；用户级谁都没有 ⇒ 「装到…」会拿过去的那一版。
-    let reference: Option<String> = canon.clone().or_else(|| match &source {
-        Some(Source::Machine(_, a)) => Some(a.digest.clone()),
-        _ => None,
-    });
+    let reference_at = |i: usize| {
+        canon_at(i).or_else(|| match &source {
+            Some(Source::Machine(_, a)) => Some(a.digest.clone()),
+            _ => None,
+        })
+    };
     let shown = match &source {
         Some(Source::Machine(_, a)) => Some(*a),
         _ => None,
@@ -1096,8 +1230,8 @@ fn row(
                 c,
                 &per[i],
                 user[i],
-                canon.as_deref(),
-                reference.as_deref(),
+                canon_at(i).as_deref(),
+                reference_at(i).as_deref(),
                 source.as_ref(),
             )
         })
@@ -1128,12 +1262,12 @@ fn row(
     }
 }
 
-/// 同名 MCP 各号配置不一致的那几行拆开（各台 `mcp-read` 回来之后，`faces/ext_list_face.rs::with_mcp` 调）：
+/// 同名 MCP 各号配置不一致的那几行拆开（各台 `mcp-read` 回来之后，`faces/assets/ext_list_face.rs::with_mcp` 调）：
 /// 有一台说那个名字（同一家 · 用户级或本地级）各号不一致 ⇒ 那一行照说不一致的那几份（哪一级, 配置原文）拆：每种一行（先后照台序、台里的先后），
 /// 各带各台挑哪一条（`picks`：那台同一级同一份配置的那一条，没有 ⇒ 空）与说不一致的那一条写好的那一句；格子照抄（目录只认名字）。
 /// 别台同一级同一份配置、它那台一致的那一条也挑进那一行；对不上哪一份的（项目级 · 一致的那一级）不进拆出的行。没有一台说不一致 ⇒ 不拆。
 pub fn split_mismatch(list: &mut ExtList) {
-    /// `mcp-read` 一条里拆行要的那几格（形状同 `faces::feature_face::McpReadEntry`；读不出的那一条略过）。
+    /// `mcp-read` 一条里拆行要的那几格（形状同 `faces::assets::mcp_read_face::McpReadEntry`；读不出的那一条略过）。
     #[derive(Deserialize)]
     struct Seen {
         name: String,
@@ -1447,7 +1581,7 @@ pub(crate) type Current<'a> = &'a dyn Fn(bool) -> Result<(Catalog, Vec<String>),
 /// `ext-list` / `ext-list-here` 的入参。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct ExtListReq {
     /// `true` = 这一问算「来看了一次」（扩展页每次变可见时的第一问）—— 「新见到」按上一次来看算。缺 · `null` ⇒ 不算。
@@ -1468,6 +1602,18 @@ pub fn answer_list(
     Ok(list)
 }
 
+/// 没连上的那几列照那台目录那一份画：那一句带那一份记下的时刻（那台自己的钟记的 `seen_at`，照看的那台的时区写）。
+/// 给人看的那一问（`ext-list`）在拼好表之后调。
+pub fn say_offline(list: &mut ExtList, clock: &crate::common::time::TextClock) {
+    for m in list.machines.iter_mut().filter(|m| !m.reachable) {
+        let at = clock.text(m.seen_at);
+        m.offline_said = Some(copy_text(
+            "beExt.machine.offline",
+            &[("machine", &m.name), ("time", &at.0)],
+        ));
+    }
+}
+
 /// 备注最长多少个字（超了拒，不截断）。
 pub(crate) const NOTE_MAX_CHARS: usize = 2000;
 
@@ -1477,7 +1623,7 @@ pub(crate) type NoteWrite<'a> = &'a dyn Fn(&str, &str) -> Result<Catalog, Said>;
 /// `ext-note-set` 的入参。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct ExtNoteReq {
     pub kind: ExtKind,
@@ -1487,6 +1633,10 @@ pub struct ExtNoteReq {
     #[serde(default)]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub agent: Option<cmd_wire::AgentKind>,
+    /// 那一行的来源键（`ExtRow::source` 的 `key`）：同名插件几个来源各记各的备注；行上没有 ⇒ 缺。
+    #[serde(default)]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub source: Option<String>,
     /// 备注正文（首尾空白去掉；空串 = 清掉；最长 [`NOTE_MAX_CHARS`] 字，超了拒、不截断）。
     pub text: String,
 }
@@ -1494,7 +1644,7 @@ pub struct ExtNoteReq {
 /// `ext-note-set` 的回包：现在生效的那一份（清掉了 ⇒ `null`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 pub struct ExtNote {
     pub note: Option<String>,
 }
@@ -1512,13 +1662,13 @@ pub(crate) fn answer_note_among(
 ) -> Result<ExtNote, Said> {
     let agent = super::skill_install::family_of(reg, req.agent.as_ref())?;
     if req.name.trim().is_empty() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`name` is empty"),
+            crate::common::contract::malformed_said("`name` is empty"),
         ));
     }
     if req.text.chars().count() > NOTE_MAX_CHARS {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
             copy_text(
                 "beExt.note.tooLong",
@@ -1526,7 +1676,8 @@ pub(crate) fn answer_note_among(
             ),
         ));
     }
-    let key = asset_catalog::entry_key(agent.as_deref(), req.kind, &req.name);
+    let key =
+        asset_catalog::entry_key(agent.as_deref(), req.kind, &req.name, req.source.as_deref());
     let cat = write(&key, &req.text)?;
     Ok(ExtNote {
         note: asset_catalog::note_of(&cat, &key),
@@ -1568,7 +1719,7 @@ impl Env<'static> {
         Ok(Env {
             agent: super::skill_install::family_of(roots.registry, agent)?,
             roots,
-            ledger: super::skill_ledger::ledger_path(),
+            ledger: crate::control::machines::public::ledger_path(),
             home: crate::platform::paths::home_dir(),
             run: &super::plugin_exec::run_here,
         })
@@ -1584,12 +1735,14 @@ impl Env<'_> {
 
 /// 这台上缺了家目录那一格（装记录 · 备份 · skill 根都从它来）。
 fn need<T>(v: Option<T>) -> Result<T, Said> {
-    v.ok_or_else(|| crate::wire::spec::fail("io_failed", copy_text("beExt.uninstall.noHome", &[])))
+    v.ok_or_else(|| {
+        crate::common::said::Said::new("io_failed", copy_text("beExt.uninstall.noHome", &[]))
+    })
 }
 
 /// 一段值的记号（看过的那一份 · 应用时再算一次比）。
 pub(crate) fn token_of(v: &Value) -> String {
-    crate::common::digest::fnv_digest(&asset_catalog::canonical(v))
+    crate::common::digest::fnv_digest(&crate::common::digest::canonical(v))
 }
 
 /// 备份落点：`<家>/.cc-monitor/backups/<毫秒>-<种类>-<名字>`（名字里别的字符换成 `_`）。回（家下相对段, 绝对路径）。
@@ -1617,10 +1770,10 @@ fn backup_slot(home: &str, kind: ExtKind, name: &str, now_ms: u64) -> (String, S
 
 // ───────────────────────── 撤回（卸 · 装改过的项目级 MCP 配置，在那份所在的那一台上） ─────────────────────────
 
-/// `mcp-project-revert` 的入参：那一份项目级 MCP 配置的绝对路径（`data-report` 里带 `revert` 的那一行的 `path`）。
+/// `mcp-project-revert` 的入参：那一份项目级 MCP 配置的绝对路径（`data-report` 里带 `does: revert` 那颗按钮的那一行的 `path`）。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct McpRevertReq {
     pub file: String,
@@ -1629,7 +1782,7 @@ pub struct McpRevertReq {
 /// `mcp-project-revert` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(rename_all = "camelCase")]
 pub struct McpReverted {
     /// 那份配置文件。
@@ -1673,13 +1826,13 @@ impl crate::wire::typed::Handle for McpRevertCmd {
         let (_cx, needs) = cx.split();
         async move {
             let (files, own) = (needs.0, &needs.1);
-            let ledger = super::skill_ledger::ledger_path().ok_or_else(|| {
-                McpRevertErr::IoFailed(copy_text("beSkillLedger.path.noHome", &[]))
+            let ledger = crate::control::machines::public::ledger_path().ok_or_else(|| {
+                McpRevertErr::IoFailed(copy_text("beSkillLedger.path.noHome", &[]).into())
             })?;
             answer_revert(
                 files,
                 &ledger,
-                &|a| super::skill_ledger::answer_record(a, own),
+                &|a| super::hub_inner::record_here(a, own),
                 &req,
             )
         }
@@ -1697,6 +1850,79 @@ pub(crate) fn answer_revert(
         .map_err(|f| crate::wire::typed::of_fail(f, McpRevertErr::Refused))
 }
 
+/// `mcp-project-forget` 的入参：那一份项目级 MCP 配置的绝对路径（`data-report` 里带 `does: forget` 那颗按钮的那一行的 `path`）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
+#[serde(deny_unknown_fields)]
+pub struct McpForgetReq {
+    pub file: String,
+}
+
+/// `mcp-project-forget` 的回包。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
+pub struct McpForgotten {
+    /// 那份配置文件（一个字节没动）。
+    pub path: String,
+}
+
+crate::wire::typed::codes! {
+    /// `mcp-project-forget` 的码。
+    pub enum McpForgetErr {
+        /// 装记录里没记过这一份（没改过 · 已撤过 · 已不再列出）。
+        NotFound = "not_found",
+        /// 读到之后、摘之前装记录又被别的一趟改了：不动。
+        Stale = "stale",
+        /// 装记录读不懂（不覆盖）。
+        LedgerUnreadable = "ledger_unreadable",
+        /// 这台的家目录解不出来（装记录无从找）。
+        IoFailed = "io_failed",
+    }
+}
+
+/// `mcp-project-forget`：「文件与数据 → 改过的用户文件」里之后又被改过的那一行的「不再列出」：只摘装记录里「改过」那一格
+/// （改之前那份原文一起丢），那份文件不碰，装过的那几条仍记着（本体 `mcp_sync_flow::forget_project`）。
+pub struct McpForgetCmd;
+
+impl crate::wire::typed::Command for McpForgetCmd {
+    const NAME: &'static str = "mcp-project-forget";
+    type Req = McpForgetReq;
+    type Reply = McpForgotten;
+    type Err = McpForgetErr;
+}
+
+impl crate::wire::typed::Handle for McpForgetCmd {
+    type Needs = crate::wire::typed::needs::Own;
+    fn run(
+        req: McpForgetReq,
+        cx: crate::wire::typed::Cx<Self::Needs>,
+    ) -> impl std::future::Future<Output = Result<McpForgotten, McpForgetErr>> + Send + 'static
+    {
+        let (_cx, own) = cx.split();
+        async move {
+            let ledger = crate::control::machines::public::ledger_path().ok_or_else(|| {
+                McpForgetErr::IoFailed(copy_text("beSkillLedger.path.noHome", &[]).into())
+            })?;
+            answer_forget(&ledger, &|a| super::hub_inner::record_here(a, &own), &req)
+        }
+    }
+}
+
+/// [`McpForgetCmd`] 的本体（装记录的路径与写口是参数，判据拿沙箱喂）。
+pub(crate) fn answer_forget(
+    ledger: &Path,
+    record: Record,
+    req: &McpForgetReq,
+) -> Result<McpForgotten, McpForgetErr> {
+    super::mcp_sync_flow::forget_project(ledger, record, &req.file)
+        .map(|()| McpForgotten {
+            path: req.file.clone(),
+        })
+        .map_err(|f| crate::wire::typed::of_fail(f, McpForgetErr::LedgerUnreadable))
+}
+
 /// 一个 skill 的卸法：装记录里有 ⇒ 那一份逐文件判（`seen` 当 CAS 期望）；没有 ⇒ 整个目录的摘要当记号。
 enum SkillPlan {
     Recorded { plan: Value },
@@ -1706,14 +1932,14 @@ enum SkillPlan {
 fn skill_plan(env: &Env<'_>, name: &str, dir: &Path) -> Result<SkillPlan, Said> {
     let ledger = need(env.ledger.clone())?;
     let key = path_text(dir)?;
-    let recorded = super::skill_ledger::load_at(&ledger)?
+    let recorded = crate::control::machines::public::load_at(&ledger)?
         .installs
         .contains_key(&key);
     if recorded {
         let plan = super::skill_install::answer_uninstall_plan_at(&ledger, &json!({ "dir": key }))?;
         return Ok(SkillPlan::Recorded { plan });
     }
-    let files: Vec<String> = walkdir::WalkDir::new(dir)
+    let files: Vec<String> = crate::platform::fs::walk(dir)
         .follow_links(false)
         .min_depth(1)
         .sort_by_file_name()
@@ -1731,15 +1957,15 @@ fn skill_plan(env: &Env<'_>, name: &str, dir: &Path) -> Result<SkillPlan, Said> 
 }
 
 fn skill_dir_of(env: &Env<'_>, name: &str, at: &ExtLoc) -> Result<PathBuf, Said> {
-    if !super::skill_install::valid_name(name) {
-        return Err(crate::wire::spec::fail(
+    if !crate::control::machines::public::valid_name(name) {
+        return Err(crate::common::said::Said::new(
             "bad_args",
             copy_text("beSkillInstall.read.badName", &[("name", name)]),
         ));
     }
     let dir = need(env.skill_root(at)?)?.join(name);
     if !dir.is_dir() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "not_found",
             copy_text(
                 "beExt.uninstall.notThere",
@@ -1775,9 +2001,9 @@ fn mcp_here(d: &dyn Door, env: &Env<'_>, name: &str, at: &ExtLoc) -> Result<McpH
             (root, rel, None)
         }
     };
-    let got = door::peek(d, &root, &rel).map_err(|m| Said::new("refused", m))?;
+    let got = door::peek(d, &root, &rel).map_err(|e| e.recoded("refused"))?;
     let text = got.text.ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "not_found",
             copy_text("beExt.uninstall.notThere", &[("path", &got.path)]),
         )
@@ -1790,7 +2016,7 @@ fn mcp_here(d: &dyn Door, env: &Env<'_>, name: &str, at: &ExtLoc) -> Result<McpH
         )?,
     };
     let def = servers.get(name).cloned().ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "not_found",
             copy_text(
                 "beExt.uninstall.noEntry",
@@ -1803,7 +2029,7 @@ fn mcp_here(d: &dyn Door, env: &Env<'_>, name: &str, at: &ExtLoc) -> Result<McpH
         ExtLoc::User => None,
         ExtLoc::Project { .. } => {
             let ledger = need(env.ledger.clone())?;
-            super::skill_ledger::load_at(&ledger)?
+            crate::control::machines::public::load_at(&ledger)?
                 .mcp
                 .get(&got.path)
                 .and_then(|m| m.get(name))
@@ -1825,7 +2051,7 @@ fn mcp_here(d: &dyn Door, env: &Env<'_>, name: &str, at: &ExtLoc) -> Result<McpH
 /// `ext-uninstall-preview` 的入参。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct ExtUninstallReq {
     pub kind: ExtKind,
@@ -1845,7 +2071,7 @@ pub struct ExtUninstallReq {
 /// `ext-uninstall-apply` 的入参：卡上那一份记号原样交回（现在对不上 ⇒ `stale`、一个字节不动）。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/assets/")))]
 #[serde(deny_unknown_fields)]
 pub struct ExtUninstallApplyReq {
     pub kind: ExtKind,
@@ -1907,17 +2133,17 @@ fn plugin_here(
         .err()
         .or_else(|| release_by_copy(ExtKind::Plugin, name, agent))
     {
-        return Err(crate::wire::spec::fail("refused", why));
+        return Err(crate::common::said::Said::new("refused", why));
     }
     let Some(source) = source else {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("plugin uninstall without `source`"),
+            crate::common::contract::malformed_said("plugin uninstall without `source`"),
         ));
     };
     let listed = super::plugin_exec::listed(registry, agent, env.run)?;
     let Some(held) = listed.iter().find(|p| p.key == source && p.name == name) else {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "not_found",
             copy_text("beExt.uninstall.notThere", &[("path", name)]),
         ));
@@ -1932,6 +2158,192 @@ fn plugin_here(
     ))
 }
 
+/// 卸一个 skill 之前看一眼（这一处那个目录）：装记录里有 ⇒ 只撤装时写进去的；没有 ⇒ 整个挪进备份。
+fn skill_card(
+    env: &Env<'_>,
+    home: &str,
+    name: &str,
+    at: &ExtLoc,
+) -> Result<ExtUninstallCard, Said> {
+    let dir = skill_dir_of(env, name, at)?;
+    let dir_s = path_text(&dir)?;
+    Ok(match skill_plan(env, name, &dir)? {
+        SkillPlan::Recorded { plan } => {
+            let rows = plan["rows"].as_array().cloned().unwrap_or_default();
+            let files: Vec<String> = rows
+                .iter()
+                .filter(|r| r["deletable"] == true)
+                .filter_map(|r| r["path"].as_str().map(str::to_string))
+                .collect();
+            let ask = rows.iter().any(|r| r["ask"] == true);
+            ExtUninstallCard {
+                agent: env.agent.clone(),
+                kind: ExtKind::Skill,
+                name: name.to_string(),
+                path: dir_s,
+                recorded: true,
+                said: if ask {
+                    copy_text(
+                        "beExt.uninstall.ownedAsk",
+                        &[("n", &files.len().to_string())],
+                    )
+                } else {
+                    copy_text("beExt.uninstall.owned", &[("n", &files.len().to_string())])
+                },
+                files,
+                backup: None,
+                token: token_of(&json!({ "rows": plan["rows"], "seen": plan["seen"] })),
+            }
+        }
+        SkillPlan::Foreign { digest, files } => {
+            let (_, abs) = backup_slot(home, ExtKind::Skill, name, 0);
+            let at_dir = Path::new(&abs)
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or(abs);
+            ExtUninstallCard {
+                agent: env.agent.clone(),
+                kind: ExtKind::Skill,
+                name: name.to_string(),
+                path: dir_s,
+                recorded: false,
+                said: copy_text("beExt.uninstall.foreign", &[("backup", &at_dir)]),
+                files,
+                backup: Some(at_dir),
+                token: digest,
+            }
+        }
+    })
+}
+
+/// 卸一个 skill（这一处那个目录）：卡上的记号（`token`）与现在不同 ⇒ `stale`、一个字节不动。
+fn skill_take(
+    d: &dyn Door,
+    env: &Env<'_>,
+    record: Record,
+    home: &str,
+    name: &str,
+    at: &ExtLoc,
+    token: &str,
+) -> Result<ExtDone, Said> {
+    let dir = skill_dir_of(env, name, at)?;
+    let dir_s = path_text(&dir)?;
+    Ok(match skill_plan(env, name, &dir)? {
+        SkillPlan::Recorded { plan } => {
+            if token_of(&json!({ "rows": plan["rows"], "seen": plan["seen"] })) != token {
+                return Err(stale());
+            }
+            let rows = plan["rows"].as_array().cloned().unwrap_or_default();
+            let pick = |k: &str| -> Vec<Value> {
+                rows.iter()
+                    .filter(|r| r["deletable"] == true && (k == "take" || r["ask"] == true))
+                    .map(|r| r["path"].clone())
+                    .collect()
+            };
+            let ledger = need(env.ledger.clone())?;
+            let out = super::skill_flow::answer_uninstall(
+                d,
+                &ledger,
+                record,
+                &json!({ "dir": dir_s, "seen": plan["seen"], "take": pick("take"), "confirm": pick("confirm") }),
+            )?;
+            let changed: Vec<String> = out["deleted"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|p| p.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let note = [&out["recordFailed"], &out["dirFailed"]]
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect::<Vec<_>>();
+            ExtDone {
+                path: dir_s,
+                changed,
+                note: (!note.is_empty()).then(|| note.join(" ")),
+            }
+        }
+        SkillPlan::Foreign { digest, files } => {
+            if digest != token {
+                return Err(stale());
+            }
+            let from = door::rel_under(home, &dir_s).map_err(|_| {
+                Said::new(
+                    "refused",
+                    copy_text("beExt.uninstall.backupOutsideHome", &[("path", &dir_s)]),
+                )
+            })?;
+            let (rel, abs) = backup_slot(home, ExtKind::Skill, name, now_ms());
+            ensure_backups_dir(d, home)?;
+            door::rename(d, home, &from, &rel).map_err(|e| {
+                Said::new(
+                    "refused",
+                    copy_text("beExt.uninstall.backupFailed", &[("why", &e)]),
+                )
+            })?;
+            ExtDone {
+                path: dir_s,
+                changed: files,
+                note: Some(copy_text("beExt.uninstall.movedTo", &[("path", &abs)])),
+            }
+        }
+    })
+}
+
+/// 自带那一套在这一处的各份（照套里的先后；这台没有的那一份跳过）。一份都没有 ⇒ 照常驻那一份说「不在」。
+fn set_cards(env: &Env<'_>, home: &str, at: &ExtLoc) -> Result<Vec<ExtUninstallCard>, Said> {
+    let mut cards = Vec::new();
+    for s in builtin_set() {
+        match skill_card(env, home, s.name, at) {
+            Ok(c) => cards.push(c),
+            Err(e) if e.code.as_deref() == Some("not_found") => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if cards.is_empty() {
+        // 常驻那一份不在 ⇒ 照它说「不在」那一句（同一个码）。
+        cards.push(skill_card(
+            env,
+            home,
+            crate::control::machines::public::RESIDENT_SKILL,
+            at,
+        )?);
+    }
+    Ok(cards)
+}
+
+/// 一套各份的卡并成一张：落点是 skills 根 · 文件带那一份的名字 · 一句话逐份说 · 记号照各份的记号拼。
+fn set_card(cards: &[ExtUninstallCard]) -> ExtUninstallCard {
+    let first = &cards[0];
+    let path = Path::new(&first.path)
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| first.path.clone());
+    ExtUninstallCard {
+        agent: first.agent.clone(),
+        kind: ExtKind::Skill,
+        name: crate::control::machines::public::RESIDENT_SKILL.to_string(),
+        path,
+        recorded: cards.iter().all(|c| c.recorded),
+        files: cards
+            .iter()
+            .flat_map(|c| c.files.iter().map(move |f| format!("{}/{f}", c.name)))
+            .collect(),
+        backup: cards.iter().find_map(|c| c.backup.clone()),
+        said: cards
+            .iter()
+            .map(|c| format!("{}：{}", c.name, c.said))
+            .collect::<Vec<_>>()
+            .join(" "),
+        token: token_of(&json!(cards
+            .iter()
+            .map(|c| [c.name.as_str(), c.token.as_str()])
+            .collect::<Vec<_>>())),
+    }
+}
+
 pub fn answer_uninstall_preview(
     d: &dyn Door,
     env: &Env<'_>,
@@ -1941,57 +2353,10 @@ pub fn answer_uninstall_preview(
     let at = req.at.here()?;
     let home = path_text(&need(env.home.clone())?)?;
     let card = match kind {
-        ExtKind::Skill => {
-            let dir = skill_dir_of(env, name, &at)?;
-            let dir_s = path_text(&dir)?;
-            match skill_plan(env, name, &dir)? {
-                SkillPlan::Recorded { plan } => {
-                    let rows = plan["rows"].as_array().cloned().unwrap_or_default();
-                    let files: Vec<String> = rows
-                        .iter()
-                        .filter(|r| r["deletable"] == true)
-                        .filter_map(|r| r["path"].as_str().map(str::to_string))
-                        .collect();
-                    let ask = rows.iter().any(|r| r["ask"] == true);
-                    ExtUninstallCard {
-                        agent: env.agent.clone(),
-                        kind,
-                        name: name.to_string(),
-                        path: dir_s.clone(),
-                        recorded: true,
-                        said: if ask {
-                            copy_text(
-                                "beExt.uninstall.ownedAsk",
-                                &[("n", &files.len().to_string())],
-                            )
-                        } else {
-                            copy_text("beExt.uninstall.owned", &[("n", &files.len().to_string())])
-                        },
-                        files,
-                        backup: None,
-                        token: token_of(&json!({ "rows": plan["rows"], "seen": plan["seen"] })),
-                    }
-                }
-                SkillPlan::Foreign { digest, files } => {
-                    let (_, abs) = backup_slot(&home, ExtKind::Skill, name, 0);
-                    let at_dir = Path::new(&abs)
-                        .parent()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or(abs);
-                    ExtUninstallCard {
-                        agent: env.agent.clone(),
-                        kind,
-                        name: name.to_string(),
-                        path: dir_s.clone(),
-                        recorded: false,
-                        said: copy_text("beExt.uninstall.foreign", &[("backup", &at_dir)]),
-                        files,
-                        backup: Some(at_dir),
-                        token: digest,
-                    }
-                }
-            }
+        ExtKind::Skill if is_builtin(kind, name, env.agent.as_ref()) => {
+            set_card(&set_cards(env, &home, &at)?)
         }
+        ExtKind::Skill => skill_card(env, &home, name, &at)?,
         ExtKind::Mcp if at == ExtLoc::User => {
             let m = mcp_here(d, env, name, &at)?;
             ExtUninstallCard {
@@ -2022,7 +2387,8 @@ pub fn answer_uninstall_preview(
         }
         ExtKind::Mcp => {
             let m = mcp_here(d, env, name, &at)?;
-            let intact = m.recorded.as_deref() == Some(&super::skill_ledger::mcp_digest(&m.def));
+            let intact = m.recorded.as_deref()
+                == Some(&crate::control::machines::public::mcp_digest(&m.def));
             // 不是 cc-monitor 装的那一条：删之前的原文记进装记录（撤回在「改过的用户文件」那一行），不另抄一份。
             let said = match (&m.recorded, intact) {
                 (Some(_), true) => copy_text("beExt.uninstall.mcpOwned", &[]),
@@ -2046,7 +2412,7 @@ pub fn answer_uninstall_preview(
 }
 
 fn stale() -> Said {
-    crate::wire::spec::fail("stale", copy_text("beExt.uninstall.changed", &[]))
+    crate::common::said::Said::new("stale", copy_text("beExt.uninstall.changed", &[]))
 }
 
 /// `ext-uninstall-apply {kind, name, at, token}`：看卡时那一份（`token`）与现在不同 ⇒ `stale`、一个字节不动。
@@ -2061,72 +2427,28 @@ pub fn answer_uninstall_apply(
     let at = req.at.here()?;
     let home = path_text(&need(env.home.clone())?)?;
     let done = match kind {
-        ExtKind::Skill => {
-            let dir = skill_dir_of(env, name, &at)?;
-            let dir_s = path_text(&dir)?;
-            match skill_plan(env, name, &dir)? {
-                SkillPlan::Recorded { plan } => {
-                    if token_of(&json!({ "rows": plan["rows"], "seen": plan["seen"] })) != token {
-                        return Err(stale());
-                    }
-                    let rows = plan["rows"].as_array().cloned().unwrap_or_default();
-                    let pick = |k: &str| -> Vec<Value> {
-                        rows.iter()
-                            .filter(|r| r["deletable"] == true && (k == "take" || r["ask"] == true))
-                            .map(|r| r["path"].clone())
-                            .collect()
-                    };
-                    let ledger = need(env.ledger.clone())?;
-                    let out = super::skill_flow::answer_uninstall(
-                        d,
-                        &ledger,
-                        record,
-                        &json!({ "dir": dir_s, "seen": plan["seen"], "take": pick("take"), "confirm": pick("confirm") }),
-                    )?;
-                    let changed: Vec<String> = out["deleted"]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|p| p.as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let note = [&out["recordFailed"], &out["dirFailed"]]
-                        .iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect::<Vec<_>>();
-                    ExtDone {
-                        path: dir_s.clone(),
-                        changed,
-                        note: (!note.is_empty()).then(|| note.join(" ")),
-                    }
-                }
-                SkillPlan::Foreign { digest, files } => {
-                    if digest != token {
-                        return Err(stale());
-                    }
-                    let from = door::rel_under(&home, &dir_s).map_err(|_| {
-                        Said::new(
-                            "refused",
-                            copy_text("beExt.uninstall.backupOutsideHome", &[("path", &dir_s)]),
-                        )
-                    })?;
-                    let (rel, abs) = backup_slot(&home, ExtKind::Skill, name, now_ms());
-                    ensure_backups_dir(d, &home)?;
-                    door::rename(d, &home, &from, &rel).map_err(|e| {
-                        Said::new(
-                            "refused",
-                            copy_text("beExt.uninstall.backupFailed", &[("why", &e)]),
-                        )
-                    })?;
-                    ExtDone {
-                        path: dir_s.clone(),
-                        changed: files,
-                        note: Some(copy_text("beExt.uninstall.movedTo", &[("path", &abs)])),
-                    }
-                }
+        ExtKind::Skill if is_builtin(kind, name, env.agent.as_ref()) => {
+            // 一套各份照卡上那一刻再看一次：整套的记号对不上 ⇒ `stale`、一个字节不动；对得上才逐份卸（各份带自己的记号）。
+            let cards = set_cards(env, &home, &at)?;
+            if set_card(&cards).token != token {
+                return Err(stale());
             }
+            let mut done = ExtDone {
+                path: set_card(&cards).path,
+                changed: Vec::new(),
+                note: None,
+            };
+            let mut notes = Vec::new();
+            for c in &cards {
+                let one = skill_take(d, env, record, &home, &c.name, &at, &c.token)?;
+                done.changed
+                    .extend(one.changed.into_iter().map(|f| format!("{}/{f}", c.name)));
+                notes.extend(one.note);
+            }
+            done.note = (!notes.is_empty()).then(|| notes.join(" "));
+            done
         }
+        ExtKind::Skill => skill_take(d, env, record, &home, name, &at, token)?,
         ExtKind::Mcp if at == ExtLoc::User => {
             let m = mcp_here(d, env, name, &at)?;
             if crate::common::digest::fnv_digest(&m.text) != token {
@@ -2156,9 +2478,9 @@ pub fn answer_uninstall_apply(
             // 项目级那一份照那一家的配置格式改：只删那一个服务器那一节，别的键与写法原样。
             // 项目级那一份恒带格式（[`mcp_here`] 照那一家取过一次，这里不再取）。
             let Some(cells) = m.cells else {
-                return Err(crate::wire::spec::fail(
+                return Err(crate::common::said::Said::new(
                     "bad_args",
-                    crate::common::contract::malformed("project MCP without a config format"),
+                    crate::common::contract::malformed_said("project MCP without a config format"),
                 ));
             };
             let next = super::mcp_edit::remove_mcp_server(&cells, &m.path, &m.text, name)
@@ -2176,7 +2498,7 @@ pub fn answer_uninstall_apply(
                 super::mcp_sync_flow::undo_noted(record, &m.path, Some(&after), noted.prior);
                 return Err(match e {
                     Refused::Stale(_) => stale(),
-                    e => crate::wire::spec::fail("refused", e.said()),
+                    e => crate::common::said::Said::new("refused", e.said()),
                 });
             }
             ExtDone {
@@ -2195,12 +2517,12 @@ fn ensure_backups_dir(d: &dyn Door, home: &str) -> Result<(), Said> {
     match door::stat_kind(d, &abs) {
         Ok(Some(_)) => Ok(()),
         Ok(None) => door::mkdir(d, home, relay_route_core::EXT_BACKUPS_DIR_REL).map_err(|e| {
-            crate::wire::spec::fail(
+            crate::common::said::Said::new(
                 "refused",
                 copy_text("beExt.uninstall.backupFailed", &[("why", &e)]),
             )
         }),
-        Err(e) => Err(crate::wire::spec::fail(
+        Err(e) => Err(crate::common::said::Said::new(
             "refused",
             copy_text("beExt.uninstall.backupFailed", &[("why", &e)]),
         )),
@@ -2256,3 +2578,7 @@ pub(crate) fn suspect_said(
 #[cfg(test)]
 #[path = "../../../tests/backend/assets/ext_tests.rs"]
 mod tests;
+// 自带的那一套（ccm skill）在扩展页上只占一行、卸它逐份卸。
+#[cfg(test)]
+#[path = "../../../tests/backend/assets/ext_ccm_row_tests.rs"]
+mod ccm_row_tests;

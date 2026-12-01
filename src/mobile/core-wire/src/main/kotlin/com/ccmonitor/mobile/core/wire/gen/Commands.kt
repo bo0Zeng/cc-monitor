@@ -1,4 +1,4 @@
-// 生成的文件（tests/scripts/gen-kotlin-wire.mjs 读 ts-rs 导出的声明出的）。不要手改：改 Rust 那一份类型，再跑 `npm run gen:types`。
+// 生成的文件（tests/scripts/gen-kotlin-wire.mjs 读 ts-rs 导出的声明出的）。不要手改：改 Rust 那一份类型；生成物只在合并树里重打（`npm run gen:types`），各分支不重打、不提交。
 @file:Suppress("ktlint", "detekt:all")
 
 package com.ccmonitor.mobile.core.wire.gen
@@ -13,6 +13,7 @@ object Commands {
         "files-stat" to com.ccmonitor.mobile.core.wire.gen.StatReply.ADAPTER,
         "files-home" to com.ccmonitor.mobile.core.wire.gen.FilesPathReply.ADAPTER,
         "files-size" to com.ccmonitor.mobile.core.wire.gen.SizeReply.ADAPTER,
+        "files-case" to com.ccmonitor.mobile.core.wire.gen.CaseReply.ADAPTER,
         "files-menu" to com.ccmonitor.mobile.core.wire.gen.DeskMenu.ADAPTER,
         "files-read-text" to com.ccmonitor.mobile.core.wire.gen.ReadTextReply.ADAPTER,
         "files-read-chunk" to com.ccmonitor.mobile.core.wire.gen.ReadChunkReply.ADAPTER,
@@ -36,11 +37,19 @@ object Commands {
         "files-commit-text" to com.ccmonitor.mobile.core.wire.gen.FilesWrittenReply.ADAPTER,
         "files-commit-upload" to com.ccmonitor.mobile.core.wire.gen.FilesPathBytesReply.ADAPTER,
         "files-batch-stop" to com.ccmonitor.mobile.core.wire.gen.FilesBatchStopReply.ADAPTER,
+        "files-batch-run" to com.ccmonitor.mobile.core.wire.gen.BatchRun.ADAPTER,
+        "files-batch-answer" to com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReply.ADAPTER,
+        "files-text-part" to com.ccmonitor.mobile.core.wire.gen.FilesTextPartReply.ADAPTER,
+        "files-text-save" to com.ccmonitor.mobile.core.wire.gen.FilesWrittenReply.ADAPTER,
+        "files-pull" to com.ccmonitor.mobile.core.wire.gen.FilesPullReply.ADAPTER,
+        "files-pull-part" to com.ccmonitor.mobile.core.wire.gen.FilesPullPartReply.ADAPTER,
         "bookmarks-read" to com.ccmonitor.mobile.core.wire.gen.Bookmarks.ADAPTER,
         "bookmarks-edit" to com.ccmonitor.mobile.core.wire.gen.Bookmarks.ADAPTER,
         "deploy-install" to com.ccmonitor.mobile.core.wire.gen.Installed.ADAPTER,
         "deploy-uninstall" to com.ccmonitor.mobile.core.wire.gen.Uninstalled.ADAPTER,
         "plan-files" to com.ccmonitor.mobile.core.wire.gen.PlanFiles.ADAPTER,
+        "plugins-add" to com.ccmonitor.mobile.core.wire.gen.PluginList.ADAPTER,
+        "plugins-remove" to com.ccmonitor.mobile.core.wire.gen.PluginList.ADAPTER,
         "terminal-ssh" to com.ccmonitor.mobile.core.wire.gen.SshCommand.ADAPTER,
         "terminal-unfollow" to com.ccmonitor.mobile.core.wire.gen.RawJson,
         "exit-policy-read" to com.ccmonitor.mobile.core.wire.gen.ExitPolicy.ADAPTER,
@@ -62,13 +71,13 @@ object Commands {
         "rotation-strategies" to com.ccmonitor.mobile.core.wire.gen.RotationStrategiesReply.ADAPTER,
         "rotation-view" to com.ccmonitor.mobile.core.wire.gen.RotationViewReply.ADAPTER,
         "rotation-settings" to com.ccmonitor.mobile.core.wire.gen.RotStrategyRev.ADAPTER,
-        "rotation-use" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
-        "rotation-reload" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
-        "rotation-for-new" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
+        "rotation-plan" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
+        "rotation-join" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
         "rotation-strategy-add" to com.ccmonitor.mobile.core.wire.gen.RotStrategyId.ADAPTER,
         "rotation-strategy-copy" to com.ccmonitor.mobile.core.wire.gen.RotStrategyId.ADAPTER,
         "rotation-strategy-rename" to com.ccmonitor.mobile.core.wire.gen.RotStrategyId.ADAPTER,
         "rotation-strategy-tz" to com.ccmonitor.mobile.core.wire.gen.RotStrategyRev.ADAPTER,
+        "rotation-strategy-rewrite" to com.ccmonitor.mobile.core.wire.gen.RotStrategyRev.ADAPTER,
         "rotation-strategy-delete" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
         "rotation-temp" to com.ccmonitor.mobile.core.wire.gen.RotationTempReply.ADAPTER,
         "rotation-use-now" to com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER,
@@ -83,6 +92,7 @@ object Commands {
         "resync" to com.ccmonitor.mobile.core.wire.gen.Resynced.ADAPTER,
         "sessions-needs" to com.ccmonitor.mobile.core.wire.gen.NeedsList.ADAPTER,
         "session-commands" to com.ccmonitor.mobile.core.wire.gen.SessionCommands.ADAPTER,
+        "compose-hint" to com.ccmonitor.mobile.core.wire.gen.ComposeHint.ADAPTER,
         "session-window" to com.ccmonitor.mobile.core.wire.gen.SessionWindow.ADAPTER,
         "session-model" to com.ccmonitor.mobile.core.wire.gen.ModelSwitched.ADAPTER,
         "session-permission" to com.ccmonitor.mobile.core.wire.gen.ModeSwitched.ADAPTER,
@@ -188,6 +198,26 @@ object Commands {
         const val NAME: String = "aliases-read"
     }
 
+    /** `android-shot`。 */
+    object AndroidShot : Command<com.ccmonitor.mobile.core.wire.gen.ScreenReq, com.ccmonitor.mobile.core.wire.gen.AndroidShot>("android-shot", { com.ccmonitor.mobile.core.wire.gen.ScreenReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.AndroidShot.ADAPTER }) {
+        const val NAME: String = "android-shot"
+    }
+
+    /** `android-tap`。 */
+    object AndroidTap : Command<com.ccmonitor.mobile.core.wire.gen.AndroidTapReq, com.ccmonitor.mobile.core.wire.gen.ScreenDone>("android-tap", { com.ccmonitor.mobile.core.wire.gen.AndroidTapReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenDone.ADAPTER }) {
+        const val NAME: String = "android-tap"
+    }
+
+    /** `android-tree`。 */
+    object AndroidTree : Command<com.ccmonitor.mobile.core.wire.gen.ScreenReq, com.ccmonitor.mobile.core.wire.gen.AndroidTree>("android-tree", { com.ccmonitor.mobile.core.wire.gen.ScreenReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.AndroidTree.ADAPTER }) {
+        const val NAME: String = "android-tree"
+    }
+
+    /** `android-type`。 */
+    object AndroidType : Command<com.ccmonitor.mobile.core.wire.gen.AndroidTypeReq, com.ccmonitor.mobile.core.wire.gen.ScreenDone>("android-type", { com.ccmonitor.mobile.core.wire.gen.AndroidTypeReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenDone.ADAPTER }) {
+        const val NAME: String = "android-type"
+    }
+
     /** `apikey-key-set`。 */
     object ApikeyKeySet : Command<com.ccmonitor.mobile.core.wire.gen.KeySetReq, com.ccmonitor.mobile.core.wire.gen.Raw>("apikey-key-set", { com.ccmonitor.mobile.core.wire.gen.KeySetReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RawJson }) {
         const val NAME: String = "apikey-key-set"
@@ -288,16 +318,6 @@ object Commands {
         const val NAME: String = "cancel"
     }
 
-    /** `cc-bus-install`。 */
-    object CcBusInstall : Command<com.ccmonitor.mobile.core.wire.gen.NoReq, com.ccmonitor.mobile.core.wire.gen.CcBusInstalled>("cc-bus-install", { com.ccmonitor.mobile.core.wire.gen.NoReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CcBusInstalled.ADAPTER }) {
-        const val NAME: String = "cc-bus-install"
-    }
-
-    /** `cc-bus-install-state`。 */
-    object CcBusInstallState : Command<com.ccmonitor.mobile.core.wire.gen.NoReq, com.ccmonitor.mobile.core.wire.gen.CcBusState>("cc-bus-install-state", { com.ccmonitor.mobile.core.wire.gen.NoReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CcBusState.ADAPTER }) {
-        const val NAME: String = "cc-bus-install-state"
-    }
-
     /** `ccm-print`。 */
     object CcmPrint : Command<com.ccmonitor.mobile.core.wire.gen.CcmPrintReq, com.ccmonitor.mobile.core.wire.gen.CcmLine>("ccm-print", { com.ccmonitor.mobile.core.wire.gen.CcmPrintReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CcmLine.ADAPTER }) {
         const val NAME: String = "ccm-print"
@@ -306,6 +326,16 @@ object Commands {
     /** `ccm-probe`。 */
     object CcmProbe : Command<com.ccmonitor.mobile.core.wire.gen.NoArgs, com.ccmonitor.mobile.core.wire.gen.CcmCard>("ccm-probe", { com.ccmonitor.mobile.core.wire.gen.NoArgs.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CcmCard.ADAPTER }) {
         const val NAME: String = "ccm-probe"
+    }
+
+    /** `ccm-skill-install`。 */
+    object CcmSkillInstall : Command<com.ccmonitor.mobile.core.wire.gen.NoArgs, com.ccmonitor.mobile.core.wire.gen.CcmSkillInstalled>("ccm-skill-install", { com.ccmonitor.mobile.core.wire.gen.NoArgs.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CcmSkillInstalled.ADAPTER }) {
+        const val NAME: String = "ccm-skill-install"
+    }
+
+    /** `ccm-skill-state`。 */
+    object CcmSkillState : Command<com.ccmonitor.mobile.core.wire.gen.NoArgs, com.ccmonitor.mobile.core.wire.gen.CcmSkillState>("ccm-skill-state", { com.ccmonitor.mobile.core.wire.gen.NoArgs.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CcmSkillState.ADAPTER }) {
+        const val NAME: String = "ccm-skill-state"
     }
 
     /** `ccm-user-path`。 */
@@ -321,6 +351,11 @@ object Commands {
     /** `chores-merge`。 */
     object ChoresMerge : Command<com.ccmonitor.mobile.core.wire.gen.ChoresMergeReq, com.ccmonitor.mobile.core.wire.gen.ChoresMerged>("chores-merge", { com.ccmonitor.mobile.core.wire.gen.ChoresMergeReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ChoresMerged.ADAPTER }) {
         const val NAME: String = "chores-merge"
+    }
+
+    /** `compose-hint`。 */
+    object ComposeHint : Command<com.ccmonitor.mobile.core.wire.gen.ComposeHintReq, com.ccmonitor.mobile.core.wire.gen.ComposeHint>("compose-hint", { com.ccmonitor.mobile.core.wire.gen.ComposeHintReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ComposeHint.ADAPTER }) {
+        const val NAME: String = "compose-hint"
     }
 
     /** `data-report`。 */
@@ -393,9 +428,29 @@ object Commands {
         const val NAME: String = "ext-uninstall-preview"
     }
 
+    /** `features-matrix`。 */
+    object FeaturesMatrix : Command<com.ccmonitor.mobile.core.wire.gen.NoArgs, com.ccmonitor.mobile.core.wire.gen.FeaturesMatrixReply>("features-matrix", { com.ccmonitor.mobile.core.wire.gen.NoArgs.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FeaturesMatrixReply.ADAPTER }) {
+        const val NAME: String = "features-matrix"
+    }
+
+    /** `features-set`。 */
+    object FeaturesSet : Command<com.ccmonitor.mobile.core.wire.gen.FeaturesSet, com.ccmonitor.mobile.core.wire.gen.FeaturesSetReply>("features-set", { com.ccmonitor.mobile.core.wire.gen.FeaturesSet.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FeaturesSetReply.ADAPTER }) {
+        const val NAME: String = "features-set"
+    }
+
     /** `files-archive-session`。 */
     object FilesArchiveSession : Command<com.ccmonitor.mobile.core.wire.gen.FilesArchiveSessionReq, com.ccmonitor.mobile.core.wire.gen.Raw>("files-archive-session", { com.ccmonitor.mobile.core.wire.gen.FilesArchiveSessionReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RawJson }) {
         const val NAME: String = "files-archive-session"
+    }
+
+    /** `files-batch-answer`。 */
+    object FilesBatchAnswer : Command<com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReq, com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReply>("files-batch-answer", { com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReply.ADAPTER }) {
+        const val NAME: String = "files-batch-answer"
+    }
+
+    /** `files-batch-run`。 */
+    object FilesBatchRun : Command<com.ccmonitor.mobile.core.wire.gen.FilesBatchRunReq, com.ccmonitor.mobile.core.wire.gen.BatchRun>("files-batch-run", { com.ccmonitor.mobile.core.wire.gen.FilesBatchRunReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.BatchRun.ADAPTER }) {
+        const val NAME: String = "files-batch-run"
     }
 
     /** `files-batch-stop`。 */
@@ -406,6 +461,11 @@ object Commands {
     /** `files-browse`。 */
     object FilesBrowse : Command<com.ccmonitor.mobile.core.wire.gen.BrowseReq, com.ccmonitor.mobile.core.wire.gen.BrowseReply>("files-browse", { com.ccmonitor.mobile.core.wire.gen.BrowseReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.BrowseReply.ADAPTER }) {
         const val NAME: String = "files-browse"
+    }
+
+    /** `files-case`。 */
+    object FilesCase : Command<com.ccmonitor.mobile.core.wire.gen.CaseReq, com.ccmonitor.mobile.core.wire.gen.CaseReply>("files-case", { com.ccmonitor.mobile.core.wire.gen.CaseReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.CaseReply.ADAPTER }) {
+        const val NAME: String = "files-case"
     }
 
     /** `files-chmod`。 */
@@ -488,6 +548,16 @@ object Commands {
         const val NAME: String = "files-mkdir"
     }
 
+    /** `files-pull`。 */
+    object FilesPull : Command<com.ccmonitor.mobile.core.wire.gen.FilesPullReq, com.ccmonitor.mobile.core.wire.gen.FilesPullReply>("files-pull", { com.ccmonitor.mobile.core.wire.gen.FilesPullReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FilesPullReply.ADAPTER }) {
+        const val NAME: String = "files-pull"
+    }
+
+    /** `files-pull-part`。 */
+    object FilesPullPart : Command<com.ccmonitor.mobile.core.wire.gen.FilesPullPartReq, com.ccmonitor.mobile.core.wire.gen.FilesPullPartReply>("files-pull-part", { com.ccmonitor.mobile.core.wire.gen.FilesPullPartReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FilesPullPartReply.ADAPTER }) {
+        const val NAME: String = "files-pull-part"
+    }
+
     /** `files-read-chunk`。 */
     object FilesReadChunk : Command<com.ccmonitor.mobile.core.wire.gen.ReadChunkReq, com.ccmonitor.mobile.core.wire.gen.ReadChunkReply>("files-read-chunk", { com.ccmonitor.mobile.core.wire.gen.ReadChunkReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ReadChunkReply.ADAPTER }) {
         const val NAME: String = "files-read-chunk"
@@ -516,6 +586,16 @@ object Commands {
     /** `files-stat`。 */
     object FilesStat : Command<com.ccmonitor.mobile.core.wire.gen.StatReq, com.ccmonitor.mobile.core.wire.gen.StatReply>("files-stat", { com.ccmonitor.mobile.core.wire.gen.StatReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.StatReply.ADAPTER }) {
         const val NAME: String = "files-stat"
+    }
+
+    /** `files-text-part`。 */
+    object FilesTextPart : Command<com.ccmonitor.mobile.core.wire.gen.FilesTextPartReq, com.ccmonitor.mobile.core.wire.gen.FilesTextPartReply>("files-text-part", { com.ccmonitor.mobile.core.wire.gen.FilesTextPartReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FilesTextPartReply.ADAPTER }) {
+        const val NAME: String = "files-text-part"
+    }
+
+    /** `files-text-save`。 */
+    object FilesTextSave : Command<com.ccmonitor.mobile.core.wire.gen.FilesTextSaveReq, com.ccmonitor.mobile.core.wire.gen.FilesWrittenReply>("files-text-save", { com.ccmonitor.mobile.core.wire.gen.FilesTextSaveReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FilesWrittenReply.ADAPTER }) {
+        const val NAME: String = "files-text-save"
     }
 
     /** `files-unarchive-session`。 */
@@ -553,6 +633,11 @@ object Commands {
         const val NAME: String = "groups-here"
     }
 
+    /** `groups-here-write`。 */
+    object GroupsHereWrite : Command<com.ccmonitor.mobile.core.wire.gen.GroupsHereWriteReq, com.ccmonitor.mobile.core.wire.gen.GroupsHereWritten>("groups-here-write", { com.ccmonitor.mobile.core.wire.gen.GroupsHereWriteReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.GroupsHereWritten.ADAPTER }) {
+        const val NAME: String = "groups-here-write"
+    }
+
     /** `groups-read`。 */
     object GroupsRead : Command<com.ccmonitor.mobile.core.wire.gen.GroupsReadReq, com.ccmonitor.mobile.core.wire.gen.GroupsRead>("groups-read", { com.ccmonitor.mobile.core.wire.gen.GroupsReadReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.GroupsRead.ADAPTER }) {
         const val NAME: String = "groups-read"
@@ -579,7 +664,7 @@ object Commands {
     }
 
     /** `history-facts`。 */
-    object HistoryFacts : Command<com.ccmonitor.mobile.core.wire.gen.HistoryFactsReq, com.ccmonitor.mobile.core.wire.gen.FactsReply>("history-facts", { com.ccmonitor.mobile.core.wire.gen.HistoryFactsReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.FactsReply.ADAPTER }) {
+    object HistoryFacts : Command<com.ccmonitor.mobile.core.wire.gen.Raw, com.ccmonitor.mobile.core.wire.gen.FactsReply>("history-facts", { com.ccmonitor.mobile.core.wire.gen.RawJson }, { com.ccmonitor.mobile.core.wire.gen.FactsReply.ADAPTER }) {
         const val NAME: String = "history-facts"
     }
 
@@ -748,6 +833,11 @@ object Commands {
         const val NAME: String = "machines-try"
     }
 
+    /** `mcp-project-forget`。 */
+    object McpProjectForget : Command<com.ccmonitor.mobile.core.wire.gen.McpForgetReq, com.ccmonitor.mobile.core.wire.gen.McpForgotten>("mcp-project-forget", { com.ccmonitor.mobile.core.wire.gen.McpForgetReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.McpForgotten.ADAPTER }) {
+        const val NAME: String = "mcp-project-forget"
+    }
+
     /** `mcp-project-revert`。 */
     object McpProjectRevert : Command<com.ccmonitor.mobile.core.wire.gen.McpRevertReq, com.ccmonitor.mobile.core.wire.gen.McpReverted>("mcp-project-revert", { com.ccmonitor.mobile.core.wire.gen.McpRevertReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.McpReverted.ADAPTER }) {
         const val NAME: String = "mcp-project-revert"
@@ -796,6 +886,46 @@ object Commands {
     /** `needs-ask`。 */
     object NeedsAsk : Command<com.ccmonitor.mobile.core.wire.gen.AskReq, com.ccmonitor.mobile.core.wire.gen.AskReply>("needs-ask", { com.ccmonitor.mobile.core.wire.gen.AskReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.AskReply.ADAPTER }) {
         const val NAME: String = "needs-ask"
+    }
+
+    /** `outbox-ack`。 */
+    object OutboxAck : Command<com.ccmonitor.mobile.core.wire.gen.OutboxAckReq, com.ccmonitor.mobile.core.wire.gen.Raw>("outbox-ack", { com.ccmonitor.mobile.core.wire.gen.OutboxAckReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RawJson }) {
+        const val NAME: String = "outbox-ack"
+    }
+
+    /** `outbox-adopt`。 */
+    object OutboxAdopt : Command<com.ccmonitor.mobile.core.wire.gen.OutboxAdoptReq, com.ccmonitor.mobile.core.wire.gen.OutboxAdopted>("outbox-adopt", { com.ccmonitor.mobile.core.wire.gen.OutboxAdoptReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.OutboxAdopted.ADAPTER }) {
+        const val NAME: String = "outbox-adopt"
+    }
+
+    /** `outbox-listed`。 */
+    object OutboxListed : Command<com.ccmonitor.mobile.core.wire.gen.OutboxListedReq, com.ccmonitor.mobile.core.wire.gen.Raw>("outbox-listed", { com.ccmonitor.mobile.core.wire.gen.OutboxListedReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RawJson }) {
+        const val NAME: String = "outbox-listed"
+    }
+
+    /** `outbox-say`。 */
+    object OutboxSay : Command<com.ccmonitor.mobile.core.wire.gen.OutboxSayReq, com.ccmonitor.mobile.core.wire.gen.OutboxEnd>("outbox-say", { com.ccmonitor.mobile.core.wire.gen.OutboxSayReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.OutboxEnd.ADAPTER }) {
+        const val NAME: String = "outbox-say"
+    }
+
+    /** `outbox-view`。 */
+    object OutboxView : Command<com.ccmonitor.mobile.core.wire.gen.OutboxViewReq, com.ccmonitor.mobile.core.wire.gen.OutboxShown>("outbox-view", { com.ccmonitor.mobile.core.wire.gen.OutboxViewReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.OutboxShown.ADAPTER }) {
+        const val NAME: String = "outbox-view"
+    }
+
+    /** `outbox-withdraw`。 */
+    object OutboxWithdraw : Command<com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawReq, com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawn>("outbox-withdraw", { com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawn.ADAPTER }) {
+        const val NAME: String = "outbox-withdraw"
+    }
+
+    /** `outcome`。 */
+    object Outcome : Command<com.ccmonitor.mobile.core.wire.gen.OutcomeReq, com.ccmonitor.mobile.core.wire.gen.OutcomeReply>("outcome", { com.ccmonitor.mobile.core.wire.gen.OutcomeReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.OutcomeReply.ADAPTER }) {
+        const val NAME: String = "outcome"
+    }
+
+    /** `own-io`。 */
+    object OwnIo : Command<com.ccmonitor.mobile.core.wire.gen.NoArgs, com.ccmonitor.mobile.core.wire.gen.OwnIo>("own-io", { com.ccmonitor.mobile.core.wire.gen.NoArgs.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.OwnIo.ADAPTER }) {
+        const val NAME: String = "own-io"
     }
 
     /** `ping`。 */
@@ -871,6 +1001,16 @@ object Commands {
     /** `plugin-install`。 */
     object PluginInstall : Command<com.ccmonitor.mobile.core.wire.gen.PluginInstallReq, com.ccmonitor.mobile.core.wire.gen.ExtDone>("plugin-install", { com.ccmonitor.mobile.core.wire.gen.PluginInstallReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ExtDone.ADAPTER }) {
         const val NAME: String = "plugin-install"
+    }
+
+    /** `plugins-add`。 */
+    object PluginsAdd : Command<com.ccmonitor.mobile.core.wire.gen.PluginsAddReq, com.ccmonitor.mobile.core.wire.gen.PluginList>("plugins-add", { com.ccmonitor.mobile.core.wire.gen.PluginsAddReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.PluginList.ADAPTER }) {
+        const val NAME: String = "plugins-add"
+    }
+
+    /** `plugins-remove`。 */
+    object PluginsRemove : Command<com.ccmonitor.mobile.core.wire.gen.PluginsRemoveReq, com.ccmonitor.mobile.core.wire.gen.PluginList>("plugins-remove", { com.ccmonitor.mobile.core.wire.gen.PluginsRemoveReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.PluginList.ADAPTER }) {
+        const val NAME: String = "plugins-remove"
     }
 
     /** `powershell-policy-set`。 */
@@ -953,14 +1093,14 @@ object Commands {
         const val NAME: String = "rotation-facts"
     }
 
-    /** `rotation-for-new`。 */
-    object RotationForNew : Command<com.ccmonitor.mobile.core.wire.gen.RotationForNewReq, com.ccmonitor.mobile.core.wire.gen.RotDone>("rotation-for-new", { com.ccmonitor.mobile.core.wire.gen.RotationForNewReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER }) {
-        const val NAME: String = "rotation-for-new"
+    /** `rotation-join`。 */
+    object RotationJoin : Command<com.ccmonitor.mobile.core.wire.gen.RotationJoinReq, com.ccmonitor.mobile.core.wire.gen.RotDone>("rotation-join", { com.ccmonitor.mobile.core.wire.gen.RotationJoinReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER }) {
+        const val NAME: String = "rotation-join"
     }
 
-    /** `rotation-reload`。 */
-    object RotationReload : Command<com.ccmonitor.mobile.core.wire.gen.RotationReloadReq, com.ccmonitor.mobile.core.wire.gen.RotDone>("rotation-reload", { com.ccmonitor.mobile.core.wire.gen.RotationReloadReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER }) {
-        const val NAME: String = "rotation-reload"
+    /** `rotation-plan`。 */
+    object RotationPlan : Command<com.ccmonitor.mobile.core.wire.gen.RotationPlanReq, com.ccmonitor.mobile.core.wire.gen.RotDone>("rotation-plan", { com.ccmonitor.mobile.core.wire.gen.RotationPlanReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER }) {
+        const val NAME: String = "rotation-plan"
     }
 
     /** `rotation-settings`。 */
@@ -993,6 +1133,11 @@ object Commands {
         const val NAME: String = "rotation-strategy-rename"
     }
 
+    /** `rotation-strategy-rewrite`。 */
+    object RotationStrategyRewrite : Command<com.ccmonitor.mobile.core.wire.gen.RotationStrategyRewriteReq, com.ccmonitor.mobile.core.wire.gen.RotStrategyRev>("rotation-strategy-rewrite", { com.ccmonitor.mobile.core.wire.gen.RotationStrategyRewriteReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotStrategyRev.ADAPTER }) {
+        const val NAME: String = "rotation-strategy-rewrite"
+    }
+
     /** `rotation-strategy-tz`。 */
     object RotationStrategyTz : Command<com.ccmonitor.mobile.core.wire.gen.RotationStrategyTzReq, com.ccmonitor.mobile.core.wire.gen.RotStrategyRev>("rotation-strategy-tz", { com.ccmonitor.mobile.core.wire.gen.RotationStrategyTzReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotStrategyRev.ADAPTER }) {
         const val NAME: String = "rotation-strategy-tz"
@@ -1008,11 +1153,6 @@ object Commands {
         const val NAME: String = "rotation-try"
     }
 
-    /** `rotation-use`。 */
-    object RotationUse : Command<com.ccmonitor.mobile.core.wire.gen.RotationUseReq, com.ccmonitor.mobile.core.wire.gen.RotDone>("rotation-use", { com.ccmonitor.mobile.core.wire.gen.RotationUseReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER }) {
-        const val NAME: String = "rotation-use"
-    }
-
     /** `rotation-use-now`。 */
     object RotationUseNow : Command<com.ccmonitor.mobile.core.wire.gen.RotationUseNowReq, com.ccmonitor.mobile.core.wire.gen.RotDone>("rotation-use-now", { com.ccmonitor.mobile.core.wire.gen.RotationUseNowReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.RotDone.ADAPTER }) {
         const val NAME: String = "rotation-use-now"
@@ -1023,8 +1163,68 @@ object Commands {
         const val NAME: String = "rotation-view"
     }
 
+    /** `screen-act`。 */
+    object ScreenAct : Command<com.ccmonitor.mobile.core.wire.gen.ScreenActReq, com.ccmonitor.mobile.core.wire.gen.ScreenActed>("screen-act", { com.ccmonitor.mobile.core.wire.gen.ScreenActReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenActed.ADAPTER }) {
+        const val NAME: String = "screen-act"
+    }
+
+    /** `screen-close`。 */
+    object ScreenClose : Command<com.ccmonitor.mobile.core.wire.gen.ScreenReq, com.ccmonitor.mobile.core.wire.gen.ScreenClosed>("screen-close", { com.ccmonitor.mobile.core.wire.gen.ScreenReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenClosed.ADAPTER }) {
+        const val NAME: String = "screen-close"
+    }
+
+    /** `screen-hands`。 */
+    object ScreenHands : Command<com.ccmonitor.mobile.core.wire.gen.ScreenHandsReq, com.ccmonitor.mobile.core.wire.gen.ScreenHands>("screen-hands", { com.ccmonitor.mobile.core.wire.gen.ScreenHandsReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenHands.ADAPTER }) {
+        const val NAME: String = "screen-hands"
+    }
+
+    /** `screen-launch`。 */
+    object ScreenLaunch : Command<com.ccmonitor.mobile.core.wire.gen.ScreenLaunchReq, com.ccmonitor.mobile.core.wire.gen.ScreenLaunched>("screen-launch", { com.ccmonitor.mobile.core.wire.gen.ScreenLaunchReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenLaunched.ADAPTER }) {
+        const val NAME: String = "screen-launch"
+    }
+
+    /** `screen-list`。 */
+    object ScreenList : Command<com.ccmonitor.mobile.core.wire.gen.ScreenListReq, com.ccmonitor.mobile.core.wire.gen.ScreenList>("screen-list", { com.ccmonitor.mobile.core.wire.gen.ScreenListReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenList.ADAPTER }) {
+        const val NAME: String = "screen-list"
+    }
+
+    /** `screen-look`。 */
+    object ScreenLook : Command<com.ccmonitor.mobile.core.wire.gen.ScreenReq, com.ccmonitor.mobile.core.wire.gen.ScreenLook>("screen-look", { com.ccmonitor.mobile.core.wire.gen.ScreenReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenLook.ADAPTER }) {
+        const val NAME: String = "screen-look"
+    }
+
+    /** `screen-open`。 */
+    object ScreenOpen : Command<com.ccmonitor.mobile.core.wire.gen.ScreenOpenReq, com.ccmonitor.mobile.core.wire.gen.ScreenRow>("screen-open", { com.ccmonitor.mobile.core.wire.gen.ScreenOpenReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenRow.ADAPTER }) {
+        const val NAME: String = "screen-open"
+    }
+
+    /** `screen-replay`。 */
+    object ScreenReplay : Command<com.ccmonitor.mobile.core.wire.gen.ScreenReplayReq, com.ccmonitor.mobile.core.wire.gen.ScreenReplayed>("screen-replay", { com.ccmonitor.mobile.core.wire.gen.ScreenReplayReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenReplayed.ADAPTER }) {
+        const val NAME: String = "screen-replay"
+    }
+
+    /** `screen-shot`。 */
+    object ScreenShot : Command<com.ccmonitor.mobile.core.wire.gen.ScreenShotReq, com.ccmonitor.mobile.core.wire.gen.ScreenShot>("screen-shot", { com.ccmonitor.mobile.core.wire.gen.ScreenShotReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenShot.ADAPTER }) {
+        const val NAME: String = "screen-shot"
+    }
+
+    /** `screen-task`。 */
+    object ScreenTask : Command<com.ccmonitor.mobile.core.wire.gen.ScreenTaskReq, com.ccmonitor.mobile.core.wire.gen.ScreenTasked>("screen-task", { com.ccmonitor.mobile.core.wire.gen.ScreenTaskReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenTasked.ADAPTER }) {
+        const val NAME: String = "screen-task"
+    }
+
+    /** `screen-task-done`。 */
+    object ScreenTaskDone : Command<com.ccmonitor.mobile.core.wire.gen.ScreenTaskDoneReq, com.ccmonitor.mobile.core.wire.gen.ScreenTaskDone>("screen-task-done", { com.ccmonitor.mobile.core.wire.gen.ScreenTaskDoneReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenTaskDone.ADAPTER }) {
+        const val NAME: String = "screen-task-done"
+    }
+
+    /** `screen-wait`。 */
+    object ScreenWait : Command<com.ccmonitor.mobile.core.wire.gen.ScreenWaitReq, com.ccmonitor.mobile.core.wire.gen.ScreenDone>("screen-wait", { com.ccmonitor.mobile.core.wire.gen.ScreenWaitReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.ScreenDone.ADAPTER }) {
+        const val NAME: String = "screen-wait"
+    }
+
     /** `session-account`。 */
-    object SessionAccount : Command<com.ccmonitor.mobile.core.wire.gen.SessionAccountReq, com.ccmonitor.mobile.core.wire.gen.SessionAccountReply>("session-account", { com.ccmonitor.mobile.core.wire.gen.SessionAccountReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.SessionAccountReply.ADAPTER }) {
+    object SessionAccount : Command<com.ccmonitor.mobile.core.wire.gen.SessionAccountReq, com.ccmonitor.mobile.core.wire.gen.SessionAccounts>("session-account", { com.ccmonitor.mobile.core.wire.gen.SessionAccountReq.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.SessionAccounts.ADAPTER }) {
         const val NAME: String = "session-account"
     }
 
@@ -1263,6 +1463,26 @@ object Commands {
         const val NAME: String = "transfer-copy"
     }
 
+    /** `translate-lang-read`。 */
+    object TranslateLangRead : Command<com.ccmonitor.mobile.core.wire.gen.TranslateLangRead, com.ccmonitor.mobile.core.wire.gen.TranslateLangs>("translate-lang-read", { com.ccmonitor.mobile.core.wire.gen.TranslateLangRead.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.TranslateLangs.ADAPTER }) {
+        const val NAME: String = "translate-lang-read"
+    }
+
+    /** `translate-lang-set`。 */
+    object TranslateLangSet : Command<com.ccmonitor.mobile.core.wire.gen.TranslateLangSet, com.ccmonitor.mobile.core.wire.gen.TranslateLangs>("translate-lang-set", { com.ccmonitor.mobile.core.wire.gen.TranslateLangSet.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.TranslateLangs.ADAPTER }) {
+        const val NAME: String = "translate-lang-set"
+    }
+
+    /** `translate-set`。 */
+    object TranslateSet : Command<com.ccmonitor.mobile.core.wire.gen.TranslateSet, com.ccmonitor.mobile.core.wire.gen.TranslateNow>("translate-set", { com.ccmonitor.mobile.core.wire.gen.TranslateSet.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.TranslateNow.ADAPTER }) {
+        const val NAME: String = "translate-set"
+    }
+
+    /** `translate-want`。 */
+    object TranslateWant : Command<com.ccmonitor.mobile.core.wire.gen.TranslateWant, com.ccmonitor.mobile.core.wire.gen.TranslateNow>("translate-want", { com.ccmonitor.mobile.core.wire.gen.TranslateWant.ADAPTER }, { com.ccmonitor.mobile.core.wire.gen.TranslateNow.ADAPTER }) {
+        const val NAME: String = "translate-want"
+    }
+
     /** 命令名 ⇒ 那一条。 */
     val ALL: Map<String, Command<*, *>> by lazy {
         listOf<Command<*, *>>(
@@ -1284,6 +1504,10 @@ object Commands {
             AliasesBlockRemove,
             AliasesBlockRender,
             AliasesRead,
+            AndroidShot,
+            AndroidTap,
+            AndroidTree,
+            AndroidType,
             ApikeyKeySet,
             AssetsCatalog,
             AssetsCatalogMerge,
@@ -1304,13 +1528,14 @@ object Commands {
             BusSend,
             BusUnread,
             Cancel,
-            CcBusInstall,
-            CcBusInstallState,
             CcmPrint,
             CcmProbe,
+            CcmSkillInstall,
+            CcmSkillState,
             CcmUserPath,
             ChoresMark,
             ChoresMerge,
+            ComposeHint,
             DataReport,
             DeployInstall,
             DeployUninstall,
@@ -1325,9 +1550,14 @@ object Commands {
             ExtNoteSet,
             ExtUninstallApply,
             ExtUninstallPreview,
+            FeaturesMatrix,
+            FeaturesSet,
             FilesArchiveSession,
+            FilesBatchAnswer,
+            FilesBatchRun,
             FilesBatchStop,
             FilesBrowse,
+            FilesCase,
             FilesChmod,
             FilesCommitText,
             FilesCommitUpload,
@@ -1344,12 +1574,16 @@ object Commands {
             FilesLs,
             FilesMenu,
             FilesMkdir,
+            FilesPull,
+            FilesPullPart,
             FilesReadChunk,
             FilesReadText,
             FilesRename,
             FilesSize,
             FilesStageChunk,
             FilesStat,
+            FilesTextPart,
+            FilesTextSave,
             FilesUnarchiveSession,
             FilesWriteText,
             FirstRun,
@@ -1357,6 +1591,7 @@ object Commands {
             ForwardStart,
             ForwardStop,
             GroupsHere,
+            GroupsHereWrite,
             GroupsRead,
             GroupsWrite,
             HistoryAnnotate,
@@ -1396,6 +1631,7 @@ object Commands {
             MachinesRead,
             MachinesSet,
             MachinesTry,
+            McpProjectForget,
             McpProjectRevert,
             McpRead,
             McpSyncApply,
@@ -1406,6 +1642,14 @@ object Commands {
             MonitorBoardHere,
             NeedsAnswer,
             NeedsAsk,
+            OutboxAck,
+            OutboxAdopt,
+            OutboxListed,
+            OutboxSay,
+            OutboxView,
+            OutboxWithdraw,
+            Outcome,
+            OwnIo,
             Ping,
             PlaceVerdict,
             PlanAck,
@@ -1421,6 +1665,8 @@ object Commands {
             PlanReturn,
             PlanUnack,
             PluginInstall,
+            PluginsAdd,
+            PluginsRemove,
             PowershellPolicySet,
             PrefsRead,
             PrefsSet,
@@ -1437,20 +1683,32 @@ object Commands {
             RemoteProbe,
             Resync,
             RotationFacts,
-            RotationForNew,
-            RotationReload,
+            RotationJoin,
+            RotationPlan,
             RotationSettings,
             RotationStrategies,
             RotationStrategyAdd,
             RotationStrategyCopy,
             RotationStrategyDelete,
             RotationStrategyRename,
+            RotationStrategyRewrite,
             RotationStrategyTz,
             RotationTemp,
             RotationTry,
-            RotationUse,
             RotationUseNow,
             RotationView,
+            ScreenAct,
+            ScreenClose,
+            ScreenHands,
+            ScreenLaunch,
+            ScreenList,
+            ScreenLook,
+            ScreenOpen,
+            ScreenReplay,
+            ScreenShot,
+            ScreenTask,
+            ScreenTaskDone,
+            ScreenWait,
             SessionAccount,
             SessionArrive,
             SessionAttachmentCheck,
@@ -1499,6 +1757,10 @@ object Commands {
             TerminalsEnd,
             TerminalsList,
             TransferCopy,
+            TranslateLangRead,
+            TranslateLangSet,
+            TranslateSet,
+            TranslateWant,
         ).associateBy { it.name }
     }
 
@@ -1525,6 +1787,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.AccountRollbackArgs::class.java to com.ccmonitor.mobile.core.wire.gen.AccountRollbackArgs.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AccountRow::class.java to com.ccmonitor.mobile.core.wire.gen.AccountRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AccountUnavailable::class.java to com.ccmonitor.mobile.core.wire.gen.AccountUnavailable.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AccountsFace::class.java to com.ccmonitor.mobile.core.wire.gen.AccountsFace.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AccountsList::class.java to com.ccmonitor.mobile.core.wire.gen.AccountsList.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AccountsListReq::class.java to com.ccmonitor.mobile.core.wire.gen.AccountsListReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AckReq::class.java to com.ccmonitor.mobile.core.wire.gen.AckReq.ADAPTER,
@@ -1537,12 +1800,23 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.AlertKind::class.java to com.ccmonitor.mobile.core.wire.gen.AlertKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasBlockState::class.java to com.ccmonitor.mobile.core.wire.gen.AliasBlockState.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasChange::class.java to com.ccmonitor.mobile.core.wire.gen.AliasChange.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AliasClash::class.java to com.ccmonitor.mobile.core.wire.gen.AliasClash.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AliasDot::class.java to com.ccmonitor.mobile.core.wire.gen.AliasDot.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasListing::class.java to com.ccmonitor.mobile.core.wire.gen.AliasListing.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasNameClash::class.java to com.ccmonitor.mobile.core.wire.gen.AliasNameClash.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasStartupFile::class.java to com.ccmonitor.mobile.core.wire.gen.AliasStartupFile.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AliasStatus::class.java to com.ccmonitor.mobile.core.wire.gen.AliasStatus.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasWins::class.java to com.ccmonitor.mobile.core.wire.gen.AliasWins.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AliasesReadReq::class.java to com.ccmonitor.mobile.core.wire.gen.AliasesReadReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Allow::class.java to com.ccmonitor.mobile.core.wire.gen.Allow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.Alt::class.java to com.ccmonitor.mobile.core.wire.gen.Alt.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AltT::class.java to com.ccmonitor.mobile.core.wire.gen.AltT.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AndroidNode::class.java to com.ccmonitor.mobile.core.wire.gen.AndroidNode.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AndroidNodeBounds::class.java to com.ccmonitor.mobile.core.wire.gen.AndroidNodeBounds.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AndroidShot::class.java to com.ccmonitor.mobile.core.wire.gen.AndroidShot.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AndroidTapReq::class.java to com.ccmonitor.mobile.core.wire.gen.AndroidTapReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AndroidTree::class.java to com.ccmonitor.mobile.core.wire.gen.AndroidTree.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AndroidTypeReq::class.java to com.ccmonitor.mobile.core.wire.gen.AndroidTypeReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AnnotateReq::class.java to com.ccmonitor.mobile.core.wire.gen.AnnotateReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Annotated::class.java to com.ccmonitor.mobile.core.wire.gen.Annotated.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Answer::class.java to com.ccmonitor.mobile.core.wire.gen.Answer.ADAPTER,
@@ -1551,6 +1825,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.Answered::class.java to com.ccmonitor.mobile.core.wire.gen.Answered.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ArriveAsk::class.java to com.ccmonitor.mobile.core.wire.gen.ArriveAsk.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ArriveBy::class.java to com.ccmonitor.mobile.core.wire.gen.ArriveBy.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ArriveCan::class.java to com.ccmonitor.mobile.core.wire.gen.ArriveCan.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ArriveEnd::class.java to com.ccmonitor.mobile.core.wire.gen.ArriveEnd.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AskEnd::class.java to com.ccmonitor.mobile.core.wire.gen.AskEnd.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AskEndRow::class.java to com.ccmonitor.mobile.core.wire.gen.AskEndRow.ADAPTER,
@@ -1560,6 +1835,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.AskQuestion::class.java to com.ccmonitor.mobile.core.wire.gen.AskQuestion.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AskReply::class.java to com.ccmonitor.mobile.core.wire.gen.AskReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AskReq::class.java to com.ccmonitor.mobile.core.wire.gen.AskReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AskRow::class.java to com.ccmonitor.mobile.core.wire.gen.AskRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AssetsCatalogMergeReq::class.java to com.ccmonitor.mobile.core.wire.gen.AssetsCatalogMergeReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AssetsCatalogReq::class.java to com.ccmonitor.mobile.core.wire.gen.AssetsCatalogReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AssetsSyncReq::class.java to com.ccmonitor.mobile.core.wire.gen.AssetsSyncReq.ADAPTER,
@@ -1593,18 +1869,29 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.Attached::class.java to com.ccmonitor.mobile.core.wire.gen.Attached.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AttachedKind::class.java to com.ccmonitor.mobile.core.wire.gen.AttachedKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Attachment::class.java to com.ccmonitor.mobile.core.wire.gen.Attachment.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.AuthStyle::class.java to com.ccmonitor.mobile.core.wire.gen.AuthStyle.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AutoAnswer::class.java to com.ccmonitor.mobile.core.wire.gen.AutoAnswer.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AutoChoice::class.java to com.ccmonitor.mobile.core.wire.gen.AutoChoice.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.AutoLaunchConfig::class.java to com.ccmonitor.mobile.core.wire.gen.AutoLaunchConfig.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BackendLogReq::class.java to com.ccmonitor.mobile.core.wire.gen.BackendLogReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BackendStatus::class.java to com.ccmonitor.mobile.core.wire.gen.BackendStatus.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Badge::class.java to com.ccmonitor.mobile.core.wire.gen.Badge.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BarRow::class.java to com.ccmonitor.mobile.core.wire.gen.BarRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BarTab::class.java to com.ccmonitor.mobile.core.wire.gen.BarTab.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BarTo::class.java to com.ccmonitor.mobile.core.wire.gen.BarTo.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BarWhat::class.java to com.ccmonitor.mobile.core.wire.gen.BarWhat.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BatchAnswer::class.java to com.ccmonitor.mobile.core.wire.gen.BatchAnswer.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BatchAsk::class.java to com.ccmonitor.mobile.core.wire.gen.BatchAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BatchDress::class.java to com.ccmonitor.mobile.core.wire.gen.BatchDress.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BatchEdge::class.java to com.ccmonitor.mobile.core.wire.gen.BatchEdge.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BatchEnd::class.java to com.ccmonitor.mobile.core.wire.gen.BatchEnd.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BatchJob::class.java to com.ccmonitor.mobile.core.wire.gen.BatchJob.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BatchKeep::class.java to com.ccmonitor.mobile.core.wire.gen.BatchKeep.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BatchLine::class.java to com.ccmonitor.mobile.core.wire.gen.BatchLine.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BatchOrder::class.java to com.ccmonitor.mobile.core.wire.gen.BatchOrder.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BatchOutcome::class.java to com.ccmonitor.mobile.core.wire.gen.BatchOutcome.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BatchReply::class.java to com.ccmonitor.mobile.core.wire.gen.BatchReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.BatchRun::class.java to com.ccmonitor.mobile.core.wire.gen.BatchRun.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Batched::class.java to com.ccmonitor.mobile.core.wire.gen.Batched.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.BgTask::class.java to com.ccmonitor.mobile.core.wire.gen.BgTask.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Block::class.java to com.ccmonitor.mobile.core.wire.gen.Block.ADAPTER,
@@ -1658,6 +1945,8 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.CaptureEnd::class.java to com.ccmonitor.mobile.core.wire.gen.CaptureEnd.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CaptureOpts::class.java to com.ccmonitor.mobile.core.wire.gen.CaptureOpts.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Captured::class.java to com.ccmonitor.mobile.core.wire.gen.Captured.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.CaseReply::class.java to com.ccmonitor.mobile.core.wire.gen.CaseReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.CaseReq::class.java to com.ccmonitor.mobile.core.wire.gen.CaseReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CatalogAsset::class.java to com.ccmonitor.mobile.core.wire.gen.CatalogAsset.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CatalogFrom::class.java to com.ccmonitor.mobile.core.wire.gen.CatalogFrom.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CatalogIn::class.java to com.ccmonitor.mobile.core.wire.gen.CatalogIn.ADAPTER,
@@ -1665,13 +1954,17 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.CatalogNote::class.java to com.ccmonitor.mobile.core.wire.gen.CatalogNote.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CatalogReply::class.java to com.ccmonitor.mobile.core.wire.gen.CatalogReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CatalogRow::class.java to com.ccmonitor.mobile.core.wire.gen.CatalogRow.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.CcBusInstalled::class.java to com.ccmonitor.mobile.core.wire.gen.CcBusInstalled.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.CcBusState::class.java to com.ccmonitor.mobile.core.wire.gen.CcBusState.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CcmCard::class.java to com.ccmonitor.mobile.core.wire.gen.CcmCard.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CcmLine::class.java to com.ccmonitor.mobile.core.wire.gen.CcmLine.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CcmPrintReq::class.java to com.ccmonitor.mobile.core.wire.gen.CcmPrintReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.CcmSkillInstalled::class.java to com.ccmonitor.mobile.core.wire.gen.CcmSkillInstalled.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.CcmSkillState::class.java to com.ccmonitor.mobile.core.wire.gen.CcmSkillState.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.CellState::class.java to com.ccmonitor.mobile.core.wire.gen.CellState.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ChainLink::class.java to com.ccmonitor.mobile.core.wire.gen.ChainLink.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Changed::class.java to com.ccmonitor.mobile.core.wire.gen.Changed.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ChangedAct::class.java to com.ccmonitor.mobile.core.wire.gen.ChangedAct.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ChangedAsk::class.java to com.ccmonitor.mobile.core.wire.gen.ChangedAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ChangedDo::class.java to com.ccmonitor.mobile.core.wire.gen.ChangedDo.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ChangedFile::class.java to com.ccmonitor.mobile.core.wire.gen.ChangedFile.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ChatsColumn::class.java to com.ccmonitor.mobile.core.wire.gen.ChatsColumn.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ChatsColumnAsk::class.java to com.ccmonitor.mobile.core.wire.gen.ChatsColumnAsk.ADAPTER,
@@ -1691,8 +1984,6 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.ChoresMarks::class.java to com.ccmonitor.mobile.core.wire.gen.ChoresMarks.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ChoresMergeReq::class.java to com.ccmonitor.mobile.core.wire.gen.ChoresMergeReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ChoresMerged::class.java to com.ccmonitor.mobile.core.wire.gen.ChoresMerged.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.ChunkBytes::class.java to com.ccmonitor.mobile.core.wire.gen.ChunkBytes.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.ChunkBytesObjValue::class.java to com.ccmonitor.mobile.core.wire.gen.ChunkBytesObjValue.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ClashChoice::class.java to com.ccmonitor.mobile.core.wire.gen.ClashChoice.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ClashRow::class.java to com.ccmonitor.mobile.core.wire.gen.ClashRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ColumnAsks::class.java to com.ccmonitor.mobile.core.wire.gen.ColumnAsks.ADAPTER,
@@ -1703,6 +1994,11 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.ColumnRow::class.java to com.ccmonitor.mobile.core.wire.gen.ColumnRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ColumnSection::class.java to com.ccmonitor.mobile.core.wire.gen.ColumnSection.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.CommandScope::class.java to com.ccmonitor.mobile.core.wire.gen.CommandScope.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ComposeEnter::class.java to com.ccmonitor.mobile.core.wire.gen.ComposeEnter.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ComposeHint::class.java to com.ccmonitor.mobile.core.wire.gen.ComposeHint.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ComposeHintReq::class.java to com.ccmonitor.mobile.core.wire.gen.ComposeHintReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ComposeRow::class.java to com.ccmonitor.mobile.core.wire.gen.ComposeRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ComposeRowHit::class.java to com.ccmonitor.mobile.core.wire.gen.ComposeRowHit.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ConfigEdit::class.java to com.ccmonitor.mobile.core.wire.gen.ConfigEdit.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ConfigHost::class.java to com.ccmonitor.mobile.core.wire.gen.ConfigHost.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Conflict::class.java to com.ccmonitor.mobile.core.wire.gen.Conflict.ADAPTER,
@@ -1770,17 +2066,30 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.Fact::class.java to com.ccmonitor.mobile.core.wire.gen.Fact.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactBlocked::class.java to com.ccmonitor.mobile.core.wire.gen.FactBlocked.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactWhy::class.java to com.ccmonitor.mobile.core.wire.gen.FactWhy.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FactsAfter::class.java to com.ccmonitor.mobile.core.wire.gen.FactsAfter.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactsBackground::class.java to com.ccmonitor.mobile.core.wire.gen.FactsBackground.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactsByPath::class.java to com.ccmonitor.mobile.core.wire.gen.FactsByPath.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactsBySid::class.java to com.ccmonitor.mobile.core.wire.gen.FactsBySid.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactsClock::class.java to com.ccmonitor.mobile.core.wire.gen.FactsClock.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FactsPages::class.java to com.ccmonitor.mobile.core.wire.gen.FactsPages.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FactsReply::class.java to com.ccmonitor.mobile.core.wire.gen.FactsReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Failed::class.java to com.ccmonitor.mobile.core.wire.gen.Failed.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FamilyHooks::class.java to com.ccmonitor.mobile.core.wire.gen.FamilyHooks.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeatureCell::class.java to com.ccmonitor.mobile.core.wire.gen.FeatureCell.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeatureColumn::class.java to com.ccmonitor.mobile.core.wire.gen.FeatureColumn.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeatureOn::class.java to com.ccmonitor.mobile.core.wire.gen.FeatureOn.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeatureState::class.java to com.ccmonitor.mobile.core.wire.gen.FeatureState.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeaturesMatrixReply::class.java to com.ccmonitor.mobile.core.wire.gen.FeaturesMatrixReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeaturesSet::class.java to com.ccmonitor.mobile.core.wire.gen.FeaturesSet.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FeaturesSetReply::class.java to com.ccmonitor.mobile.core.wire.gen.FeaturesSetReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FileChange::class.java to com.ccmonitor.mobile.core.wire.gen.FileChange.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FileClass::class.java to com.ccmonitor.mobile.core.wire.gen.FileClass.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FileKind::class.java to com.ccmonitor.mobile.core.wire.gen.FileKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FileState::class.java to com.ccmonitor.mobile.core.wire.gen.FileState.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesArchiveSessionReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesArchiveSessionReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesBatchAnswerReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesBatchRunReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesBatchRunReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesBatchStopReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesBatchStopReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesBatchStopReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesBatchStopReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesChmodReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesChmodReq.ADAPTER,
@@ -1797,9 +2106,16 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.FilesMkdirReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesMkdirReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesPathBytesReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesPathBytesReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesPathReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesPathReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesPullPartReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesPullPartReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesPullPartReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesPullPartReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesPullReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesPullReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesPullReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesPullReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesRenameReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesRenameReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesStageChunkReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesStageChunkReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesStageChunkReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesStageChunkReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesTextPartReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesTextPartReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesTextPartReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesTextPartReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FilesTextSaveReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesTextSaveReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesTreeReply::class.java to com.ccmonitor.mobile.core.wire.gen.FilesTreeReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesUnarchiveSessionReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesUnarchiveSessionReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FilesWriteTextReq::class.java to com.ccmonitor.mobile.core.wire.gen.FilesWriteTextReq.ADAPTER,
@@ -1845,6 +2161,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.FrontCode::class.java to com.ccmonitor.mobile.core.wire.gen.FrontCode.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FrontFace::class.java to com.ccmonitor.mobile.core.wire.gen.FrontFace.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FrontTold::class.java to com.ccmonitor.mobile.core.wire.gen.FrontTold.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.FrontWindow::class.java to com.ccmonitor.mobile.core.wire.gen.FrontWindow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.FrontendReadyPayload::class.java to com.ccmonitor.mobile.core.wire.gen.FrontendReadyPayload.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GapCount::class.java to com.ccmonitor.mobile.core.wire.gen.GapCount.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Gate::class.java to com.ccmonitor.mobile.core.wire.gen.Gate.ADAPTER,
@@ -1855,13 +2172,17 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.GrepReply::class.java to com.ccmonitor.mobile.core.wire.gen.GrepReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GrepReq::class.java to com.ccmonitor.mobile.core.wire.gen.GrepReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GrepStopped::class.java to com.ccmonitor.mobile.core.wire.gen.GrepStopped.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.GroupCan::class.java to com.ccmonitor.mobile.core.wire.gen.GroupCan.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupCount::class.java to com.ccmonitor.mobile.core.wire.gen.GroupCount.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.GroupKind::class.java to com.ccmonitor.mobile.core.wire.gen.GroupKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupKnown::class.java to com.ccmonitor.mobile.core.wire.gen.GroupKnown.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupMember::class.java to com.ccmonitor.mobile.core.wire.gen.GroupMember.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupMissed::class.java to com.ccmonitor.mobile.core.wire.gen.GroupMissed.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupRead::class.java to com.ccmonitor.mobile.core.wire.gen.GroupRead.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupRef::class.java to com.ccmonitor.mobile.core.wire.gen.GroupRef.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupsHere::class.java to com.ccmonitor.mobile.core.wire.gen.GroupsHere.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.GroupsHereWriteReq::class.java to com.ccmonitor.mobile.core.wire.gen.GroupsHereWriteReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.GroupsHereWritten::class.java to com.ccmonitor.mobile.core.wire.gen.GroupsHereWritten.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupsMachine::class.java to com.ccmonitor.mobile.core.wire.gen.GroupsMachine.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupsRead::class.java to com.ccmonitor.mobile.core.wire.gen.GroupsRead.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.GroupsReadReq::class.java to com.ccmonitor.mobile.core.wire.gen.GroupsReadReq.ADAPTER,
@@ -1873,16 +2194,13 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.Here::class.java to com.ccmonitor.mobile.core.wire.gen.Here.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HereGroup::class.java to com.ccmonitor.mobile.core.wire.gen.HereGroup.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HereMember::class.java to com.ccmonitor.mobile.core.wire.gen.HereMember.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.HexBytes::class.java to com.ccmonitor.mobile.core.wire.gen.HexBytes.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Hidden::class.java to com.ccmonitor.mobile.core.wire.gen.Hidden.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HiddenBy::class.java to com.ccmonitor.mobile.core.wire.gen.HiddenBy.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HiddenNow::class.java to com.ccmonitor.mobile.core.wire.gen.HiddenNow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Hide::class.java to com.ccmonitor.mobile.core.wire.gen.Hide.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.HideAsk::class.java to com.ccmonitor.mobile.core.wire.gen.HideAsk.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HistoryBrowseHead::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryBrowseHead.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HistoryBrowseReq::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryBrowseReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HistoryBy::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryBy.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.HistoryFactsReq::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryFactsReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HistoryFailedDir::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryFailedDir.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HistoryFind::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryFind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.HistoryFindReq::class.java to com.ccmonitor.mobile.core.wire.gen.HistoryFindReq.ADAPTER,
@@ -1953,10 +2271,13 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.JumpHop::class.java to com.ccmonitor.mobile.core.wire.gen.JumpHop.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.KeyAddReq::class.java to com.ccmonitor.mobile.core.wire.gen.KeyAddReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.KeyAdded::class.java to com.ccmonitor.mobile.core.wire.gen.KeyAdded.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.KeyModels::class.java to com.ccmonitor.mobile.core.wire.gen.KeyModels.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.KeyPair::class.java to com.ccmonitor.mobile.core.wire.gen.KeyPair.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.KeySetReq::class.java to com.ccmonitor.mobile.core.wire.gen.KeySetReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Kin::class.java to com.ccmonitor.mobile.core.wire.gen.Kin.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Landed::class.java to com.ccmonitor.mobile.core.wire.gen.Landed.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.Lang::class.java to com.ccmonitor.mobile.core.wire.gen.Lang.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.LangChoice::class.java to com.ccmonitor.mobile.core.wire.gen.LangChoice.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LastSay::class.java to com.ccmonitor.mobile.core.wire.gen.LastSay.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LastSeen::class.java to com.ccmonitor.mobile.core.wire.gen.LastSeen.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LastSeenReadReq::class.java to com.ccmonitor.mobile.core.wire.gen.LastSeenReadReq.ADAPTER,
@@ -1977,6 +2298,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.LinkLine::class.java to com.ccmonitor.mobile.core.wire.gen.LinkLine.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LinkTo::class.java to com.ccmonitor.mobile.core.wire.gen.LinkTo.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ListMeta::class.java to com.ccmonitor.mobile.core.wire.gen.ListMeta.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ListPage::class.java to com.ccmonitor.mobile.core.wire.gen.ListPage.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LiveBlock::class.java to com.ccmonitor.mobile.core.wire.gen.LiveBlock.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LiveCard::class.java to com.ccmonitor.mobile.core.wire.gen.LiveCard.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.LiveCardNow::class.java to com.ccmonitor.mobile.core.wire.gen.LiveCardNow.ADAPTER,
@@ -2051,6 +2373,8 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.McpApplied::class.java to com.ccmonitor.mobile.core.wire.gen.McpApplied.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.McpApplyReq::class.java to com.ccmonitor.mobile.core.wire.gen.McpApplyReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.McpFailedMark::class.java to com.ccmonitor.mobile.core.wire.gen.McpFailedMark.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.McpForgetReq::class.java to com.ccmonitor.mobile.core.wire.gen.McpForgetReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.McpForgotten::class.java to com.ccmonitor.mobile.core.wire.gen.McpForgotten.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.McpHeldMark::class.java to com.ccmonitor.mobile.core.wire.gen.McpHeldMark.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.McpLoginFix::class.java to com.ccmonitor.mobile.core.wire.gen.McpLoginFix.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.McpLoginMark::class.java to com.ccmonitor.mobile.core.wire.gen.McpLoginMark.ADAPTER,
@@ -2118,7 +2442,6 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.NeedsUnreadable::class.java to com.ccmonitor.mobile.core.wire.gen.NeedsUnreadable.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.NewOpen::class.java to com.ccmonitor.mobile.core.wire.gen.NewOpen.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.NoArgs::class.java to com.ccmonitor.mobile.core.wire.gen.NoArgs.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.NoReq::class.java to com.ccmonitor.mobile.core.wire.gen.NoReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.NoticeRun::class.java to com.ccmonitor.mobile.core.wire.gen.NoticeRun.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.OnExists::class.java to com.ccmonitor.mobile.core.wire.gen.OnExists.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.OnPath::class.java to com.ccmonitor.mobile.core.wire.gen.OnPath.ADAPTER,
@@ -2133,8 +2456,46 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.Opened::class.java to com.ccmonitor.mobile.core.wire.gen.Opened.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.OriginSessionsListedPayload::class.java to com.ccmonitor.mobile.core.wire.gen.OriginSessionsListedPayload.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.OsOpen::class.java to com.ccmonitor.mobile.core.wire.gen.OsOpen.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxAckReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxAckReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxAdoptReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxAdoptReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxAdopted::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxAdopted.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxDown::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxDown.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxDue::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxDue.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxDueAsk::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxDueAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxDues::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxDues.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxEdits::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxEdits.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxEditsAsk::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxEditsAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxEnd::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxEnd.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxItem::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxItem.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxLanded::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxLanded.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxListedReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxListedReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxNote::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxNote.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxNoteAt::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxNoteAt.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxPutReply::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxPutReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxPutTry::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxPutTry.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxRead::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxRead.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxRow::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxRows::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxRows.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxRowsAsk::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxRowsAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxSayReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxSayReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxSettle::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxSettle.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxSettleAsk::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxSettleAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxShown::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxShown.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxTone::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxTone.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxViewReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxViewReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxWhere::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxWhere.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxWithdraw::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxWithdraw.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawAsk::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawAsk.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawEnd::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawEnd.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawn::class.java to com.ccmonitor.mobile.core.wire.gen.OutboxWithdrawn.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutcomeReply::class.java to com.ccmonitor.mobile.core.wire.gen.OutcomeReply.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OutcomeReq::class.java to com.ccmonitor.mobile.core.wire.gen.OutcomeReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.OwnClass::class.java to com.ccmonitor.mobile.core.wire.gen.OwnClass.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OwnIo::class.java to com.ccmonitor.mobile.core.wire.gen.OwnIo.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OwnIoRow::class.java to com.ccmonitor.mobile.core.wire.gen.OwnIoRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.OwnItem::class.java to com.ccmonitor.mobile.core.wire.gen.OwnItem.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.OwnSet::class.java to com.ccmonitor.mobile.core.wire.gen.OwnSet.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PasteKind::class.java to com.ccmonitor.mobile.core.wire.gen.PasteKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Patch::class.java to com.ccmonitor.mobile.core.wire.gen.Patch.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PendingCall::class.java to com.ccmonitor.mobile.core.wire.gen.PendingCall.ADAPTER,
@@ -2142,6 +2503,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.PlaceAnswer::class.java to com.ccmonitor.mobile.core.wire.gen.PlaceAnswer.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlaceAnswerAction::class.java to com.ccmonitor.mobile.core.wire.gen.PlaceAnswerAction.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlaceReq::class.java to com.ccmonitor.mobile.core.wire.gen.PlaceReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.Placed::class.java to com.ccmonitor.mobile.core.wire.gen.Placed.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanAckReply::class.java to com.ccmonitor.mobile.core.wire.gen.PlanAckReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanAckReq::class.java to com.ccmonitor.mobile.core.wire.gen.PlanAckReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanAdopted::class.java to com.ccmonitor.mobile.core.wire.gen.PlanAdopted.ADAPTER,
@@ -2190,6 +2552,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.PlanNewExisting::class.java to com.ccmonitor.mobile.core.wire.gen.PlanNewExisting.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanNewForm::class.java to com.ccmonitor.mobile.core.wire.gen.PlanNewForm.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanNewReq::class.java to com.ccmonitor.mobile.core.wire.gen.PlanNewReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.PlanOpenPayload::class.java to com.ccmonitor.mobile.core.wire.gen.PlanOpenPayload.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanPb::class.java to com.ccmonitor.mobile.core.wire.gen.PlanPb.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanPbCheck::class.java to com.ccmonitor.mobile.core.wire.gen.PlanPbCheck.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanPbCheckReq::class.java to com.ccmonitor.mobile.core.wire.gen.PlanPbCheckReq.ADAPTER,
@@ -2229,6 +2592,10 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.PlanWhoKind::class.java to com.ccmonitor.mobile.core.wire.gen.PlanWhoKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PlanWhyShort::class.java to com.ccmonitor.mobile.core.wire.gen.PlanWhyShort.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PluginInstallReq::class.java to com.ccmonitor.mobile.core.wire.gen.PluginInstallReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.PluginList::class.java to com.ccmonitor.mobile.core.wire.gen.PluginList.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.PluginRow::class.java to com.ccmonitor.mobile.core.wire.gen.PluginRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.PluginsAddReq::class.java to com.ccmonitor.mobile.core.wire.gen.PluginsAddReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.PluginsRemoveReq::class.java to com.ccmonitor.mobile.core.wire.gen.PluginsRemoveReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PolicySet::class.java to com.ccmonitor.mobile.core.wire.gen.PolicySet.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.PolicySetReq::class.java to com.ccmonitor.mobile.core.wire.gen.PolicySetReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Prefs::class.java to com.ccmonitor.mobile.core.wire.gen.Prefs.ADAPTER,
@@ -2242,13 +2609,13 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.ProbeState::class.java to com.ccmonitor.mobile.core.wire.gen.ProbeState.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Probed::class.java to com.ccmonitor.mobile.core.wire.gen.Probed.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileAccountPick::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileAccountPick.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.ProfileAccountShape::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileAccountShape.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileAffected::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileAffected.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileBase::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileBase.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileChildren::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileChildren.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileCwdCase::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileCwdCase.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileDrop::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileDrop.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileForm::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileForm.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ProfileInherit::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileInherit.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileKind::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileKind.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileMergeRow::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileMergeRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ProfileOp::class.java to com.ccmonitor.mobile.core.wire.gen.ProfileOp.ADAPTER,
@@ -2316,10 +2683,13 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.RebuildReply::class.java to com.ccmonitor.mobile.core.wire.gen.RebuildReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RebuildReq::class.java to com.ccmonitor.mobile.core.wire.gen.RebuildReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RecentDir::class.java to com.ccmonitor.mobile.core.wire.gen.RecentDir.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RecordCell::class.java to com.ccmonitor.mobile.core.wire.gen.RecordCell.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RecordCellPlugin::class.java to com.ccmonitor.mobile.core.wire.gen.RecordCellPlugin.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RecordClass::class.java to com.ccmonitor.mobile.core.wire.gen.RecordClass.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RecordLine::class.java to com.ccmonitor.mobile.core.wire.gen.RecordLine.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RecordProbe::class.java to com.ccmonitor.mobile.core.wire.gen.RecordProbe.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Refused::class.java to com.ccmonitor.mobile.core.wire.gen.Refused.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RemoveAsk::class.java to com.ccmonitor.mobile.core.wire.gen.RemoveAsk.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ReplyError::class.java to com.ccmonitor.mobile.core.wire.gen.ReplyError.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RereadWhy::class.java to com.ccmonitor.mobile.core.wire.gen.RereadWhy.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RestartHint::class.java to com.ccmonitor.mobile.core.wire.gen.RestartHint.ADAPTER,
@@ -2358,20 +2728,33 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.RotFrom::class.java to com.ccmonitor.mobile.core.wire.gen.RotFrom.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotGroup::class.java to com.ccmonitor.mobile.core.wire.gen.RotGroup.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotHint::class.java to com.ccmonitor.mobile.core.wire.gen.RotHint.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotHintAct::class.java to com.ccmonitor.mobile.core.wire.gen.RotHintAct.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotHintDo::class.java to com.ccmonitor.mobile.core.wire.gen.RotHintDo.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotInUse::class.java to com.ccmonitor.mobile.core.wire.gen.RotInUse.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotJoin::class.java to com.ccmonitor.mobile.core.wire.gen.RotJoin.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotJoinChoice::class.java to com.ccmonitor.mobile.core.wire.gen.RotJoinChoice.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotJoinObjValue::class.java to com.ccmonitor.mobile.core.wire.gen.RotJoinObjValue.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotJoinRow::class.java to com.ccmonitor.mobile.core.wire.gen.RotJoinRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotJoinTextValue::class.java to com.ccmonitor.mobile.core.wire.gen.RotJoinTextValue.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotLine::class.java to com.ccmonitor.mobile.core.wire.gen.RotLine.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotLog::class.java to com.ccmonitor.mobile.core.wire.gen.RotLog.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotLogCause::class.java to com.ccmonitor.mobile.core.wire.gen.RotLogCause.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotLogPage::class.java to com.ccmonitor.mobile.core.wire.gen.RotLogPage.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotLogRow::class.java to com.ccmonitor.mobile.core.wire.gen.RotLogRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotMark::class.java to com.ccmonitor.mobile.core.wire.gen.RotMark.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotMate::class.java to com.ccmonitor.mobile.core.wire.gen.RotMate.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotMeter::class.java to com.ccmonitor.mobile.core.wire.gen.RotMeter.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotNote::class.java to com.ccmonitor.mobile.core.wire.gen.RotNote.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotOldFile::class.java to com.ccmonitor.mobile.core.wire.gen.RotOldFile.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotPlate::class.java to com.ccmonitor.mobile.core.wire.gen.RotPlate.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotPoolRow::class.java to com.ccmonitor.mobile.core.wire.gen.RotPoolRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotRefused::class.java to com.ccmonitor.mobile.core.wire.gen.RotRefused.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotRemove::class.java to com.ccmonitor.mobile.core.wire.gen.RotRemove.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotRow::class.java to com.ccmonitor.mobile.core.wire.gen.RotRow.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotSaw::class.java to com.ccmonitor.mobile.core.wire.gen.RotSaw.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotSawAcct::class.java to com.ccmonitor.mobile.core.wire.gen.RotSawAcct.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotSawWin::class.java to com.ccmonitor.mobile.core.wire.gen.RotSawWin.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotSeat::class.java to com.ccmonitor.mobile.core.wire.gen.RotSeat.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotSeg::class.java to com.ccmonitor.mobile.core.wire.gen.RotSeg.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotStale::class.java to com.ccmonitor.mobile.core.wire.gen.RotStale.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotStrategyError::class.java to com.ccmonitor.mobile.core.wire.gen.RotStrategyError.ADAPTER,
@@ -2389,9 +2772,8 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.RotTryUse::class.java to com.ccmonitor.mobile.core.wire.gen.RotTryUse.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationFactsReply::class.java to com.ccmonitor.mobile.core.wire.gen.RotationFactsReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationFactsReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationFactsReq.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.RotationForNewReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationForNewReq.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.RotationPick::class.java to com.ccmonitor.mobile.core.wire.gen.RotationPick.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.RotationReloadReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationReloadReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotationJoinReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationJoinReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotationPlanReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationPlanReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationSettingsReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationSettingsReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationStrategiesReply::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategiesReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationStrategiesReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategiesReq.ADAPTER,
@@ -2399,13 +2781,13 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.RotationStrategyCopyReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategyCopyReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationStrategyDeleteReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategyDeleteReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationStrategyRenameReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategyRenameReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.RotationStrategyRewriteReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategyRewriteReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationStrategyTzReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationStrategyTzReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationTempReply::class.java to com.ccmonitor.mobile.core.wire.gen.RotationTempReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationTempReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationTempReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationTryReply::class.java to com.ccmonitor.mobile.core.wire.gen.RotationTryReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationTryReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationTryReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationUseNowReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationUseNowReq.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.RotationUseReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationUseReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationViewReply::class.java to com.ccmonitor.mobile.core.wire.gen.RotationViewReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RotationViewReq::class.java to com.ccmonitor.mobile.core.wire.gen.RotationViewReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.RowArchive::class.java to com.ccmonitor.mobile.core.wire.gen.RowArchive.ADAPTER,
@@ -2425,7 +2807,38 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.RunWhy::class.java to com.ccmonitor.mobile.core.wire.gen.RunWhy.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SaidPart::class.java to com.ccmonitor.mobile.core.wire.gen.SaidPart.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ScannedAccount::class.java to com.ccmonitor.mobile.core.wire.gen.ScannedAccount.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenActReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenActReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenActed::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenActed.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenAction::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenAction.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenAndroid::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenAndroid.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenButton::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenButton.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenClosed::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenClosed.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenDone::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenDone.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenHands::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenHands.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenHandsReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenHandsReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenHandsRow::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenHandsRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenLaunchReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenLaunchReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenLaunched::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenLaunched.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ScreenLine::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenLine.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenList::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenList.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenListReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenListReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenLook::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenLook.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenOpenReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenOpenReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenOperator::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenOperator.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenRegion::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenRegion.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenReplayReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenReplayReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenReplayed::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenReplayed.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenRow::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenRow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenShot::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenShot.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenShotReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenShotReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenTaskDone::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenTaskDone.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenTaskDoneReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenTaskDoneReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenTaskReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenTaskReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenTasked::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenTasked.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenUntil::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenUntil.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenVerdict::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenVerdict.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ScreenWaitReq::class.java to com.ccmonitor.mobile.core.wire.gen.ScreenWaitReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SearchDown::class.java to com.ccmonitor.mobile.core.wire.gen.SearchDown.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SearchHit::class.java to com.ccmonitor.mobile.core.wire.gen.SearchHit.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SearchRow::class.java to com.ccmonitor.mobile.core.wire.gen.SearchRow.ADAPTER,
@@ -2438,10 +2851,12 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.Sent::class.java to com.ccmonitor.mobile.core.wire.gen.Sent.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SentAct::class.java to com.ccmonitor.mobile.core.wire.gen.SentAct.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SentResult::class.java to com.ccmonitor.mobile.core.wire.gen.SentResult.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.SessionAccountOf::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAccountOf.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionAccountReply::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAccountReply.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionAccountReplyBadge::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAccountReplyBadge.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionAccountReplyWhen::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAccountReplyWhen.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionAccountReq::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAccountReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.SessionAccounts::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAccounts.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionAct::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAct.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionActivity::class.java to com.ccmonitor.mobile.core.wire.gen.SessionActivity.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SessionAdded::class.java to com.ccmonitor.mobile.core.wire.gen.SessionAdded.ADAPTER,
@@ -2497,6 +2912,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.SetRowOut::class.java to com.ccmonitor.mobile.core.wire.gen.SetRowOut.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Sha256Expect::class.java to com.ccmonitor.mobile.core.wire.gen.Sha256Expect.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ShellKind::class.java to com.ccmonitor.mobile.core.wire.gen.ShellKind.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.ShellMode::class.java to com.ccmonitor.mobile.core.wire.gen.ShellMode.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Showing::class.java to com.ccmonitor.mobile.core.wire.gen.Showing.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.ShownWhy::class.java to com.ccmonitor.mobile.core.wire.gen.ShownWhy.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.SidReq::class.java to com.ccmonitor.mobile.core.wire.gen.SidReq.ADAPTER,
@@ -2588,6 +3004,7 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.TerminalsListReq::class.java to com.ccmonitor.mobile.core.wire.gen.TerminalsListReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TextFold::class.java to com.ccmonitor.mobile.core.wire.gen.TextFold.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TextPreview::class.java to com.ccmonitor.mobile.core.wire.gen.TextPreview.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.Tier::class.java to com.ccmonitor.mobile.core.wire.gen.Tier.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TitleBy::class.java to com.ccmonitor.mobile.core.wire.gen.TitleBy.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TokenUse::class.java to com.ccmonitor.mobile.core.wire.gen.TokenUse.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Tone::class.java to com.ccmonitor.mobile.core.wire.gen.Tone.ADAPTER,
@@ -2595,6 +3012,16 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.ToolStep::class.java to com.ccmonitor.mobile.core.wire.gen.ToolStep.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Topic::class.java to com.ccmonitor.mobile.core.wire.gen.Topic.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TransferCopyReq::class.java to com.ccmonitor.mobile.core.wire.gen.TransferCopyReq.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateAt::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateAt.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateAtT::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateAtT.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateCell::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateCell.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateLangRead::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateLangRead.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateLangSet::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateLangSet.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateLangs::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateLangs.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateNow::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateNow.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateSet::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateSet.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateUnit::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateUnit.ADAPTER,
+            com.ccmonitor.mobile.core.wire.gen.TranslateWant::class.java to com.ccmonitor.mobile.core.wire.gen.TranslateWant.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TurnPart::class.java to com.ccmonitor.mobile.core.wire.gen.TurnPart.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TurnPhase::class.java to com.ccmonitor.mobile.core.wire.gen.TurnPhase.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.TurnRow::class.java to com.ccmonitor.mobile.core.wire.gen.TurnRow.ADAPTER,
@@ -2605,7 +3032,6 @@ object Commands {
             com.ccmonitor.mobile.core.wire.gen.UndoAt::class.java to com.ccmonitor.mobile.core.wire.gen.UndoAt.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.UnfollowReq::class.java to com.ccmonitor.mobile.core.wire.gen.UnfollowReq.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Uninstalled::class.java to com.ccmonitor.mobile.core.wire.gen.Uninstalled.ADAPTER,
-            com.ccmonitor.mobile.core.wire.gen.UnknownOnMachine::class.java to com.ccmonitor.mobile.core.wire.gen.UnknownOnMachine.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.UnreadWhy::class.java to com.ccmonitor.mobile.core.wire.gen.UnreadWhy.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.Usage::class.java to com.ccmonitor.mobile.core.wire.gen.Usage.ADAPTER,
             com.ccmonitor.mobile.core.wire.gen.UsageFact::class.java to com.ccmonitor.mobile.core.wire.gen.UsageFact.ADAPTER,

@@ -25,6 +25,7 @@ fn jline(
         end: None,
         rid: None,
         catch_up: false,
+        cells: Vec::new(),
     }
 }
 
@@ -151,6 +152,38 @@ fn a_catch_up_line_says_so_on_the_payload_and_a_live_one_does_not() {
         .collect();
     assert!(wire[0].contains("\"catch_up\":true"), "{}", wire[0]);
     assert!(!wire[1].contains("catch_up"), "{}", wire[1]);
+}
+
+/// ★ 读记录时插件给这一行附的格（后端 `record_cells`）原样带上载荷；没有格的照旧不带这一格（线上形状与原来逐字相同）。
+#[test]
+fn row_cells_ride_on_the_payload_and_none_leaves_no_key() {
+    use cmd_wire::sessions::record::cells::RecordCell;
+    use cmd_wire::translate::{CellState, TranslateAt, TranslateCell};
+    let reply = r#"{"agent":"claude","id":"r-1","t":"reply","blocks":[],"autoReply":false}"#;
+    let cell = RecordCell::Translate(vec![TranslateCell {
+        id: "r-1".into(),
+        at: TranslateAt::Prose { b: 0, s: 0 },
+        state: CellState::Same,
+    }]);
+    let mut with = jline("s-abc", 3, Some(reply), None);
+    with.cells = vec![cell.clone()];
+    let without = jline("s-abc", 4, Some(reply), None);
+    let payloads = batch_to_payloads(
+        vec![with, without],
+        &crate::origin::Origin::local(),
+        &mut SkipRuns::default(),
+    );
+    assert_eq!(payloads[0].cells, vec![cell]);
+    let wire: Vec<String> = payloads
+        .iter()
+        .map(|p| serde_json::to_string(p).unwrap())
+        .collect();
+    assert!(
+        wire[0].contains("\"cells\":[{\"plugin\":\"translate\""),
+        "{}",
+        wire[0]
+    );
+    assert!(!wire[1].contains("cells"), "{}", wire[1]);
 }
 
 /// 一行的末字节原样带上载荷（界面从开页那一批里最老那一行的末字节要尾段那一截的骨架索引）；说不准的照旧省略。

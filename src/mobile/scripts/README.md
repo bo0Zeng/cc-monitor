@@ -9,9 +9,9 @@
 . .\scripts\env.ps1                            # PowerShell
 ```
 
-设当前 shell 的 `JAVA_HOME` / `ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`，并把 `ANDROID_USER_HOME` 指进工具链目录（不写 `~/.android`）。`env.sh` 还把 `GRADLE_USER_HOME` 指进工具链目录。退出 shell 一切复原，全局 `JAVA_HOME` 不动。
+设当前 shell 的 `JAVA_HOME` / `ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`；工具链取自一个根目录时，还把 `ANDROID_USER_HOME` 与 `GRADLE_USER_HOME` 指进那个根（不写 `~/.android` · `~/.gradle`）。退出 shell 一切复原。
 
-工具链根目录：设了 `CCM_ANDROID_DEV` 就只认它；没设时 `env.sh` 按序探测 `$HOME/android-dev`、`/e/android-dev`（Git Bash 下的 `E:\`），取第一个 `jdk` 与 `sdk` 都在的；`env.ps1` 默认 `E:\android-dev`。找不到可用的根就报错返回非零，一个变量都不改。
+认工具链的先后：设了 `CCM_ANDROID_DEV` 就只认那个根；没设时，外面已给了可用的 `JAVA_HOME` 与 `ANDROID_HOME`（或只 `ANDROID_SDK_ROOT`）就照它们用（开发调度的作业照环境声明给的就是这几格），`GRADLE_USER_HOME` · `ANDROID_USER_HOME` 给了就留着；再没有，`env.sh` 按序探测 `$HOME/android-dev`、`/e/android-dev`（Git Bash 下的 `E:\`），取第一个 `jdk` 与 `sdk` 都在的；`env.ps1` 默认 `E:\android-dev`。找不到可用的工具链就报错返回非零，一个变量都不改。SDK 里没有 `cmdline-tools/latest`、SDK 旁边有 `cmdline-tools/bin/avdmanager`（调度装的那一形）⇒ 那一格进 `PATH`，`AVDMANAGER_OPTS` 把 avdmanager 的 SDK 根指回 `ANDROID_HOME`。
 
 `env.sh` 必须 `source`；直接 `bash scripts/env.sh` 会提示用法并退出。
 

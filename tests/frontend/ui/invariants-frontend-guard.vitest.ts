@@ -18,7 +18,7 @@
  * | **13** portal 必须真挂 body | 🔴 **没人守**（`info-icon.vitest.ts` 断的是 tooltip **零残留**，不是它挂在哪） | ⇒ 本文件 ② |
  * | **14** key 必须前缀 `cc-monitor.` | 🔴 **没人守**（`src/frontend/ui/local-storage.ts` 头注引了 §14，全仓无断言读它） | ⇒ 本文件 ③ |
  * | **21.1/21.2** 守卫式 `snap` · 不手动补偿 | 🔴 **TS 侧没人守**（只有 `tests/e2e/f40-suite.sh` 的密度绊线，而它**手动、不进 CI**） | ⇒ 本文件 ④⑤ |
- * | **21.3** 尾部优先门控 | ✅ **已有人守** —— `tests/frontend/ui/tabs.vitest.ts` 里门控矩阵那两组等值断言 | **不在这里复制**（`D1`） |
+ * | **21.3** 尾部优先门控 | ✅ **已有人守** —— `tests/frontend/ui/tabs-lifecycle.vitest.ts` 里门控矩阵那两组等值断言 | **不在这里复制**（`D1`） |
  * | **22.4** 精简模式 CSS 不塌 grid 行 | ✅ **已有人守** —— `tests/frontend/ui/app-grid-claims.vitest.ts`，`viewer` 模式的隐式行数钉在 0 | **不在这里复制**（`D1`） |
  * | **22.5** 关窗要 `core:window:allow-close` | ✅ **已有人守** —— `tests/common/guard-core/rules/capability_registry_tests.rs::every_webview_permission_is_registered` 那条 `stale` 断言（`ALLOWED` 里登记过的权限必须还在 `capabilities/default.json` 里）。⚠ 那份文件的头注**逐字说 `§22` 那处讲的是「要加权限，不是不许加」** —— 它当时判的是「本条服务哪条要求」，而它顺带兑现的正是 `§22` 第 5 项 | **不在这里复制**（`D1`；且 `.rs` 这里不改，只能登记） |
  * | **22.3/22.6** listen 先注册再 emit · 独立窗自调 `dispatcher.start()` | 🔴 **没人守** | ⇒ 本文件 ⑥ |
@@ -75,7 +75,7 @@ globalThis.ResizeObserver = class {
   disconnect(): void {}
 } as unknown as typeof ResizeObserver;
 
-const { MessageStream } = await import("../../../src/frontend/ui/stream.ts");
+const { MessageStream } = await import("../../../src/frontend/ui/features/sessions/record/stream.ts");
 
 const SOURCES = productionCode();
 const CSS_RULES = cssRules();
@@ -346,13 +346,15 @@ describe("P21 ⑥ 条 22：独立窗口契约里 TS 这一侧的三项", () => {
   //   订 `session-lines/<sid>`（留存由那条订阅当场交），先订再读记录；与整台机器那几条同一处 `chan.subscribe(`。
   it("★ 22.3：viewer 的会话流**只**经查看器的 `follow`（`followSession` 订 `session-lines/<sid>`）；`bindEvents` 里先注册完 listen 再订", () => {
     const body = VIEWER ?? "";
+    const ev = codeOf("src/frontend/ui/events.ts");
     expect(body.includes("bindEvents("), "独立查看窗不再整窗订会话流（只订它那一个会话）").toBe(false);
     expect(/follow:\s*\{\s*sid,/.test(body), "`bootstrapViewer` 没把那个会话交给查看器跟着 —— 在跑的不会长").toBe(true);
     expect(body.includes("replay_session_to_window"), "退役的定向重放命令又回来了").toBe(false);
-    expect(codeOf("src/frontend/ui/events.ts").includes("`session-lines/${sid}`"), "`followSession` 订的不是那一个会话的流").toBe(true);
+    // 流名只一个家：`events.ts` 从生成物引 `SESSION_LINES_KIND`，`followSession` 订它后面接那一个会话的 sid。
+    expect(/^import \{[^}]*\bSESSION_LINES_KIND\b[^}]*\} from "\.\/generated\/shell-names";$/m.test(ev), "`events.ts` 的流名不是从 generated/shell-names 引的").toBe(true);
+    expect(ev.includes("`${SESSION_LINES_KIND}/${sid}`"), "`followSession` 订的不是那一个会话的流").toBe(true);
     // `events.ts` 那一半换判法：`bindEvents` 里最后几条 Tauri 监听两边各自退役（MIG-1 会话起停并进会话流 · MIG-3b `task-update`），
     //   「先注册完 listen 再订」没有可排的序了 ⇒ 判「那里一条异步注册的 `listen` 都没有」—— 谁长回来一条，这里先红，逼人把「等注册完」那一格补回来。
-    const ev = codeOf("src/frontend/ui/events.ts");
     expect(ev.indexOf("chan.subscribe("), "`events.ts` 里找不到 `chan.subscribe(`").toBeGreaterThan(-1);
     expect(
       /\blisten\s*(<[^>]*>)?\s*\(|@tauri-apps\/api\/event/.test(ev),

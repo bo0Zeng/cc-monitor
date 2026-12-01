@@ -2,9 +2,11 @@
 //! 替身那台在内存里，答的都是当场就有的结果。
 
 use super::attach::*;
-use cmd_wire::attachment::{AttachCardPhase, AttachItem, AttachLocal, AttachVerdict};
+use cmd_wire::files::transfer::Staged;
 use cmd_wire::files::FileClass;
-use cmd_wire::transfer::Staged;
+use cmd_wire::sessions::record::attachment::{
+    AttachCardPhase, AttachItem, AttachLocal, AttachVerdict,
+};
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::Mutex;
@@ -48,6 +50,10 @@ struct Far {
     /// 送块 · 提交的那几份名字。
     staged: Mutex<Vec<String>>,
     committed: Mutex<Vec<String>>,
+    /// 每次提交交的暂存键。
+    commit_keys: Mutex<Vec<String>>,
+    /// 送块那一下铸的第几个键（同一张卡每送一次换一个，同宿主）。
+    minted: Mutex<u32>,
     dropped: Mutex<Vec<String>>,
     /// 送块那一下顺手做的事（撤掉 · 加一份 …），在答之前。
     during_stage: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -75,15 +81,21 @@ impl Upload for Far {
             f();
         }
         moved(card.bytes);
+        let n = {
+            let mut m = self.minted.lock().unwrap();
+            *m += 1;
+            *m
+        };
         take(&self.stages).unwrap_or(Ok(())).map(|()| Staged {
-            key: card.key.clone(),
+            key: format!("{}#{n}", card.key),
             chunks: 1,
             bytes: card.bytes,
             sha256: "00".into(),
         })
     }
-    async fn commit(&self, card: &Card, _staged: &Staged) -> Result<String, Ended> {
+    async fn commit(&self, card: &Card, staged: &Staged) -> Result<String, Ended> {
         self.committed.lock().unwrap().push(card.name.clone());
+        self.commit_keys.lock().unwrap().push(staged.key.clone());
         take(&self.commits)
             .unwrap_or(Ok(()))
             .map(|()| format!("id-{}", card.name))
@@ -210,6 +222,48 @@ fn the_whole_row_is_asked_before_each_upload_except_refused_ones() {
     );
 }
 
+/// ★ 提交是带键的：提交那一下断了（那台可能已经落好），连上后照同一个暂存键再交一次提交、不重送、不换键 ⇒ 那台认得出是同一份。
+#[test]
+fn a_cut_commit_is_retried_with_the_same_key_without_staging_again() {
+    let far = Far::default();
+    far.commits.lock().unwrap().push_back(Err(Ended::Cut));
+    let t = tray(&["a"]);
+    run(pump(&t, &far));
+    assert_eq!(phases(&t), vec![AttachCardPhase::Queued]);
+    t.lock().unwrap().up();
+    run(pump(&t, &far));
+    assert_eq!(phases(&t), vec![AttachCardPhase::Landed]);
+    assert_eq!(
+        *far.staged.lock().unwrap(),
+        vec!["a".to_string()],
+        "又送了一遍"
+    );
+    assert_eq!(
+        *far.commit_keys.lock().unwrap(),
+        vec!["k-a#1".to_string(), "k-a#1".into()],
+        "再提交换了键"
+    );
+}
+
+/// 提交那台说了错（不是断了）：那份暂存不再认，［重试］从送块起、新键。
+#[test]
+fn a_failed_commit_starts_over_from_staging() {
+    let far = Far::default();
+    far.commits.lock().unwrap().push_back(Err(Ended::Failed {
+        said: "暂存件没了".into(),
+    }));
+    let t = tray(&["a"]);
+    run(pump(&t, &far));
+    assert_eq!(phases(&t), vec![failed("暂存件没了")]);
+    t.lock().unwrap().retry();
+    run(pump(&t, &far));
+    assert_eq!(phases(&t), vec![AttachCardPhase::Landed]);
+    assert_eq!(
+        *far.commit_keys.lock().unwrap(),
+        vec!["k-a#1".to_string(), "k-a#2".into()]
+    );
+}
+
 #[test]
 fn a_cut_stops_the_round_and_up_starts_it_over() {
     let far = Far::default();
@@ -236,42 +290,109 @@ fn a_cut_stops_the_round_and_up_starts_it_over() {
     );
 }
 
+/// 问收不收没成：只有排着的记失败，已落好的 · 本机读不动的都不动；重试把它们排回，再跑一圈全落好，落好的不再送。
 #[test]
 fn a_failed_check_fails_the_queued_and_retry_requeues_them() {
     let far = Far::default();
+    far.stages.lock().unwrap().push_back(Ok(()));
+    far.stages.lock().unwrap().push_back(Err(Ended::Unreadable));
+    let t = tray(&["a", "x"]);
+    run(pump(&t, &far));
+    {
+        let mut g = t.lock().unwrap();
+        g.add("k-b".into(), "b".into(), 10, false);
+        g.add("k-c".into(), "c".into(), 10, false);
+    }
     far.checks.lock().unwrap().push_back(Err(Ended::Failed {
         said: "那台的错".into(),
     }));
-    let t = tray(&["a", "b"]);
-    run(pump(&t, &far));
-    assert_eq!(phases(&t), vec![failed("那台的错"), failed("那台的错")]);
-    t.lock().unwrap().retry();
     run(pump(&t, &far));
     assert_eq!(
         phases(&t),
-        vec![AttachCardPhase::Landed, AttachCardPhase::Landed]
+        vec![
+            AttachCardPhase::Landed,
+            AttachCardPhase::Lost,
+            failed("那台的错"),
+            failed("那台的错")
+        ]
+    );
+    t.lock().unwrap().retry();
+    run(pump(&t, &far));
+    assert_eq!(phases(&t), vec![AttachCardPhase::Landed; 4]);
+    assert_eq!(
+        *far.staged.lock().unwrap(),
+        vec![
+            "a".to_string(),
+            "x".into(),
+            "x".into(),
+            "b".into(),
+            "c".into()
+        ]
     );
 }
 
+/// 问收不收答的份数与问的对不上（少一份 · 多一份）⇒ 当问收不收没成：排着的都记失败（原因是「读不懂那台的答」那一句），一份都不送。
+#[test]
+fn a_verdict_count_off_from_the_asked_fails_the_queued() {
+    for answered in [1, 3] {
+        let far = Far::default();
+        far.checks
+            .lock()
+            .unwrap()
+            .push_back(Ok((0..answered).map(|_| yes()).collect()));
+        let t = tray(&["a", "b"]);
+        run(pump(&t, &far));
+        let why = copy_core::copy_text("reason.content.unparsable", &[]);
+        assert!(!why.is_empty(), "文案表里没有 reason.content.unparsable");
+        assert_eq!(
+            phases(&t),
+            vec![failed(&why), failed(&why)],
+            "答 {answered} 份"
+        );
+        assert!(far.staged.lock().unwrap().is_empty(), "答 {answered} 份");
+    }
+}
+
+/// 送块那一下删了那张卡：落好了 ⇒ 叫那台删掉那个编号；以哪一种没成收场都不落、不记断着；剩下的照走。
 #[test]
 fn a_card_removed_while_moving_settles_nothing_and_its_landed_id_is_dropped() {
-    let far = Far::default();
-    let t: &'static Mutex<Tray> = Box::leak(Box::new(tray(&["a", "b"])));
-    *far.during_stage.lock().unwrap() = Some(Box::new(move || {
-        let gone = t.lock().unwrap().remove("k-a").expect("在");
-        assert_eq!(gone.phase, AttachCardPhase::Moving);
-    }));
-    run(pump(t, &far));
-    let names: Vec<String> = t
-        .lock()
-        .unwrap()
-        .cards()
-        .iter()
-        .map(|c| c.name.clone())
-        .collect();
-    assert_eq!(names, vec!["b".to_string()]);
-    assert_eq!(phases(t), vec![AttachCardPhase::Landed]);
-    assert_eq!(*far.dropped.lock().unwrap(), vec!["id-a".to_string()]);
+    let ends = [
+        None,
+        Some(Ended::Cut),
+        Some(Ended::Failed {
+            said: "那台的错".into(),
+        }),
+        Some(Ended::Unreadable),
+        Some(Ended::Stopped),
+    ];
+    for end in ends {
+        let far = Far::default();
+        let t: &'static Mutex<Tray> = Box::leak(Box::new(tray(&["a", "b"])));
+        *far.during_stage.lock().unwrap() = Some(Box::new(move || {
+            let gone = t.lock().unwrap().remove("k-a").expect("在");
+            assert_eq!(gone.phase, AttachCardPhase::Moving);
+        }));
+        if let Some(e) = &end {
+            far.stages.lock().unwrap().push_back(Err(e.clone()));
+        }
+        run(pump(t, &far));
+        let names: Vec<String> = t
+            .lock()
+            .unwrap()
+            .cards()
+            .iter()
+            .map(|c| c.name.clone())
+            .collect();
+        assert_eq!(names, vec!["b".to_string()], "{end:?}");
+        assert_eq!(phases(t), vec![AttachCardPhase::Landed], "{end:?}");
+        assert!(!t.lock().unwrap().cut(), "{end:?}");
+        let dropped = if end.is_none() {
+            vec!["id-a".to_string()]
+        } else {
+            vec![]
+        };
+        assert_eq!(*far.dropped.lock().unwrap(), dropped, "{end:?}");
+    }
 }
 
 #[test]
@@ -311,8 +432,9 @@ fn restored_cards_keep_their_ids_and_only_the_unlanded_go_again() {
 #[test]
 fn the_want_says_offline_only_when_queued_ones_wait_on_a_cut() {
     let far = Far::default();
+    far.stages.lock().unwrap().push_back(Err(Ended::Unreadable));
     far.stages.lock().unwrap().push_back(Err(Ended::Cut));
-    let t = tray(&["a"]);
+    let t = tray(&["x", "a"]);
     assert_eq!(
         t.lock().unwrap().want(Some("devbox 离线")).offline,
         None,
@@ -322,7 +444,15 @@ fn the_want_says_offline_only_when_queued_ones_wait_on_a_cut() {
     let mut g = t.lock().unwrap();
     let w = g.want(Some("devbox 离线"));
     assert_eq!(w.offline.as_deref(), Some("devbox 离线"));
-    assert_eq!(w.cards[0].name, "a");
+    assert_eq!(w.cards[1].name, "a");
+    g.remove("k-a");
+    assert_eq!(
+        g.want(Some("devbox 离线")).offline,
+        None,
+        "断着、剩下的没有排着的不说"
+    );
+    g.retry();
+    assert!(!g.cut(), "重试也再试一次断着的");
     g.local(Some(AttachLocal::NoRoom));
     assert_eq!(g.want(None).local, Some(AttachLocal::NoRoom));
     g.add("k-c".into(), "c".into(), 1, false);

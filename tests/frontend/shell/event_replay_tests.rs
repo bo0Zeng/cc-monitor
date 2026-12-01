@@ -14,6 +14,7 @@ fn payload(sid: &str, idx: usize) -> JsonlLinePayload {
         end: None,
         rid: None,
         catch_up: false,
+        cells: Vec::new(),
     }
 }
 
@@ -309,8 +310,8 @@ async fn the_same_sid_on_two_machines_is_held_apart() {
     replay
         .on_session_notice(crate::ui_contract::SessionFileNoticePayload {
             session_id: "s".into(),
-            origin: "pi".into(),
-            change: "truncated".into(),
+            origin: crate::origin::Origin::named("pi"),
+            change: crate::stream_source::FileChange::Truncated,
             said: String::new(),
         })
         .await;
@@ -662,7 +663,7 @@ async fn a_session_scoped_subscription_only_gets_its_own_session() {
 }
 
 /// ★ S4：说不了的原位说（`subscribe` 不失败）：`from` 给了 ⇒ `Closed{Peer(bad_args)}`；认不出的 `kind` ⇒
-/// `Closed{Peer(no-such-stream)}`；空白名 ⇒ `Closed{Ours(Misuse)}` —— 三者都不登记（之后的行一格都不交）。
+/// `Closed{Peer(no_such_stream)}`；空白名 ⇒ `Closed{Ours(Misuse)}` —— 三者都不登记（之后的行一格都不交）。
 /// 那台此刻看不见 ⇒ 第一格 `Unseen{1 open Unreachable}`；看得见 / 又看不见各原位说一次，状态没变不重复说。
 #[tokio::test]
 async fn what_cannot_be_served_is_said_in_place_and_unseen_is_not_the_end() {
@@ -701,10 +702,28 @@ async fn what_cannot_be_served_is_said_in_place_and_unseen_is_not_the_end() {
             .collect::<Vec<_>>(),
         vec![
             (1, "bad_args".to_string()),
-            (2, "no-such-stream".to_string()),
+            (2, "no_such_stream".to_string()),
             (3, "ours:Misuse".to_string())
         ]
     );
+    // 那两格是我们自己的代码请求格式不对：那一句取表（「请求格式不对」），诊断（含流名）只进复制详情。
+    let body_of = |i: &WItem| match i {
+        WItem::Closed {
+            by: WBy::Peer(WBody(b)),
+        } => serde_json::from_slice::<serde_json::Value>(b).unwrap(),
+        other => panic!("不是对端拒：{other:?}"),
+    };
+    for (_, id, i) in got.iter().filter(|(_, id, _)| *id < 3) {
+        let v = body_of(&i[0]);
+        assert_eq!(
+            v["said"].as_str(),
+            Some(copy_core::copy_text("beContract.malformed.say", &[]).as_str()),
+            "第 {id} 格：{v}"
+        );
+    }
+    let v = body_of(&got[1].2[0]);
+    assert!(!v["said"].as_str().unwrap().contains("nope"), "{v}");
+    assert!(v["detail"].as_str().unwrap().contains("nope"), "{v}");
     r.ready_point(None).await;
     rec.clear();
     r.on_line_batch_awaited(lines("s", 0..1)).await;
@@ -1149,8 +1168,8 @@ async fn a_session_file_notice_goes_to_the_subscribers_of_that_session_only() {
     rec.clear();
     r.on_session_notice(crate::ui_contract::SessionFileNoticePayload {
         session_id: "s".into(),
-        origin: crate::origin::LOCAL.into(),
-        change: "gone".into(),
+        origin: crate::origin::Origin::local(),
+        change: crate::stream_source::FileChange::Gone,
         said: "甲句".into(),
     })
     .await;
@@ -1184,9 +1203,9 @@ async fn a_session_file_notice_goes_to_the_subscribers_of_that_session_only() {
 #[tokio::test]
 async fn a_reread_notice_drops_the_old_generation_of_that_session_only() {
     for (change, s_left) in [
-        ("truncated", vec![]),
-        ("rewritten", vec![]),
-        ("gone", vec![0u64, 1, 2]),
+        (crate::stream_source::FileChange::Truncated, vec![]),
+        (crate::stream_source::FileChange::Rewritten, vec![]),
+        (crate::stream_source::FileChange::Gone, vec![0u64, 1, 2]),
     ] {
         let replay = EventReplay::new();
         push_and_trim(&mut replay.inner.lock(), &lines("s", 0..3));
@@ -1194,16 +1213,17 @@ async fn a_reread_notice_drops_the_old_generation_of_that_session_only() {
         replay
             .on_session_notice(crate::ui_contract::SessionFileNoticePayload {
                 session_id: "s".into(),
-                origin: crate::origin::LOCAL.into(),
-                change: change.into(),
+                origin: crate::origin::Origin::local(),
+                change,
                 said: String::new(),
             })
             .await;
-        assert_eq!(seqs_of(&replay, "s"), s_left, "{change}");
+        assert_eq!(seqs_of(&replay, "s"), s_left, "{}", change.as_wire());
         assert_eq!(
             seqs_of(&replay, "t"),
             vec![0, 1],
-            "{change}：别的会话被连带丢了"
+            "{}：别的会话被连带丢了",
+            change.as_wire()
         );
     }
 }
@@ -1500,7 +1520,7 @@ fn a_changed_stream_needs_one_topic() {
 }
 
 /// 终端实时预览 `terminal-screen/<票>` 流：那台推来一格 ⇒ 只有订了**那台的那张票**的收、体原样（monitor 不解释）；
-/// 别的票 · 别台同票都不收；空票订不上（`no-such-stream`）。本机远端同一个口。期望手写。
+/// 别的票 · 别台同票都不收；空票订不上（`no_such_stream`）。本机远端同一个口。期望手写。
 #[tokio::test]
 async fn the_terminal_screen_stream_carries_the_cell_to_that_origins_ticket_only() {
     let (r, rec) = hub();
@@ -1550,7 +1570,8 @@ fn local_peer(commands: &[&str]) -> tokio::io::BufReader<tokio::io::DuplexStream
     tokio::io::BufReader::new(theirs)
 }
 
-/// 对端在 `within` 里收到的请求，一条一个 `(cmd, ticket, machine)`（`machine` 空 ＝ 问本机自己），排好序。
+/// 对端在 `within` 里收到的 `terminal-unfollow` 请求，一条一个 `(cmd, ticket, machine)`（`machine` 空 ＝ 问本机自己），排好序。
+/// 本机连接一个进程只有一条：同时在跑的别的判据经它问的别的命令（没通道那一问之类）也落到这根管子上，不数。
 async fn requests_within(
     peer: &mut tokio::io::BufReader<tokio::io::DuplexStream>,
     within: std::time::Duration,
@@ -1563,7 +1584,9 @@ async fn requests_within(
             Ok(Ok(n)) if n > 0 => {
                 let v: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
                 let s = |x: &serde_json::Value| x.as_str().unwrap_or_default().to_string();
-                out.push((s(&v["cmd"]), s(&v["args"]["ticket"]), s(&v["machine"])));
+                if v["cmd"] == "terminal-unfollow" {
+                    out.push((s(&v["cmd"]), s(&v["args"]["ticket"]), s(&v["machine"])));
+                }
             }
             _ => break,
         }
@@ -1640,8 +1663,8 @@ async fn dropping_a_terminal_screen_subscription_unfollows_that_ticket_on_that_o
 
 // ==== 「在看哪几个会话」（`stream-watch`）====
 
-fn watch_from(sid: &str, seq: u64) -> cmd_wire::watch::WatchFrom {
-    cmd_wire::watch::WatchFrom {
+fn watch_from(sid: &str, seq: u64) -> cmd_wire::sessions::record::watch::WatchFrom {
+    cmd_wire::sessions::record::watch::WatchFrom {
         sid: sid.into(),
         path: format!("/p/{sid}.jsonl"),
         seq,
@@ -1913,4 +1936,26 @@ fn told_local(
         });
     }
     out
+}
+
+/// 记录文件那一格交界面时：机器是机器类型、怎么了是穷尽的那几样（线上仍是同一串）。
+#[test]
+fn a_file_notice_carries_a_machine_and_one_of_the_known_changes() {
+    let p = crate::ui_contract::SessionFileNoticePayload {
+        session_id: "s".into(),
+        origin: crate::origin::Origin::local(),
+        change: crate::stream_source::FileChange::Truncated,
+        said: "x".into(),
+    };
+    let v = serde_json::to_value(&p).unwrap();
+    assert_eq!(v["origin"], "<local>");
+    assert_eq!(v["change"], "truncated");
+    for (c, w) in [
+        (crate::stream_source::FileChange::Gone, "gone"),
+        (crate::stream_source::FileChange::Truncated, "truncated"),
+        (crate::stream_source::FileChange::Rewritten, "rewritten"),
+    ] {
+        assert_eq!(serde_json::to_value(c).unwrap(), w);
+        assert_eq!(c.as_wire(), w, "日志那一串与线上那一串分了岔");
+    }
 }

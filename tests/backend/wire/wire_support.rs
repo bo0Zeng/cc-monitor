@@ -2,8 +2,32 @@
 
 use super::Topic;
 
+/// 在等人时配上的一份（批准一条 `Bash`）：`answerable` ⇒ 配上格目录的样本请求（界面答得了）；否则只有需手动那一句。
+pub fn waiting_needs(answerable: bool) -> cmd_wire::sessions::asks::needs::Needs {
+    use crate::common::cells::Words;
+    let mut n = cmd_wire::sessions::asks::needs::Needs::new(
+        cmd_wire::sessions::asks::needs::NeedsBase {
+            kind: cmd_wire::sessions::asks::needs::NeedsKind::Approve,
+            tool: Some("Bash".into()),
+            call: Some("c".into()),
+            what: Some("ls".into()),
+            text: Words("t".into()),
+            head: Words("h".into()),
+            head_code: Some("ls".into()),
+            rank: 1,
+            waited_ms: None,
+            since_ms: Some(1),
+        },
+        Words("m".into()),
+    );
+    if answerable {
+        n.answer_with(crate::agents::asks::specimen(), Words("h".into()), None);
+    }
+    n
+}
+
 /// 全部主题（表的行序；逐行核表用：主题表的判据 · 帧的判据都读这一份）。
-pub const ALL: [Topic; 18] = [
+pub const ALL: [Topic; 21] = [
     Topic::Accounts,
     Topic::Profiles,
     Topic::Quota,
@@ -22,6 +46,9 @@ pub const ALL: [Topic; 18] = [
     Topic::Groups,
     Topic::SessionQueue,
     Topic::Attach,
+    Topic::Outbox,
+    Topic::Screens,
+    Topic::Translate,
 ];
 
 // ═══ 第二个前端在读的形状：冻结（只许加字段）═══════════════════════════════

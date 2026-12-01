@@ -30,13 +30,6 @@ export async function answerAskDialog(ok: boolean): Promise<void> {
   await flush();
 }
 
-/** 文本框填 `value` 后点「确定」；`null` = 点「取消」。 */
-export async function answerAskText(value: string | null): Promise<void> {
-  const d = current();
-  if (value !== null) d.querySelector("input")!.value = value;
-  await answerAskDialog(value !== null);
-}
-
 /** 页面上没有对话框（没问、或已答完）。 */
 export function noAskDialog(): boolean {
   return document.querySelector('[aria-modal="true"]') === null;

@@ -1,5 +1,5 @@
 /**
- * 终端实时预览的界面那一半（`src/frontend/ui/terminal-follow.ts`）：订 → 收一屏就交 → 画完回执（两次回执至少隔 100 ms）→ 退订。
+ * 终端实时预览的界面那一半（`src/frontend/ui/features/sessions/terminals/terminal-follow.ts`）：订 → 收一屏就交 → 画完回执（两次回执至少隔 100 ms）→ 退订。
  *
  * | 性质 | 判据 |
  * |---|---|
@@ -12,9 +12,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ChanError, type Item } from "../../../src/comms/inward/chan";
-import { startFollow, ACK_GAP_MS, type FollowPort, type FollowEvents, type FollowStop } from "../../../src/frontend/ui/terminal-follow";
+import { startFollow, ACK_GAP_MS, type FollowPort, type FollowEvents, type FollowStop } from "../../../src/frontend/ui/features/sessions/terminals/terminal-follow";
 import { TERMINAL_SCREEN_KIND } from "../../../src/frontend/ui/generated/shell-names";
-import type { TerminalShot } from "../../../src/frontend/ui/terminal-reads";
+import type { TerminalShot } from "../../../src/frontend/ui/features/sessions/terminals/terminal-reads";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
 import { REPO_ROOT } from "../../test-support/repo-root";
@@ -146,7 +146,7 @@ describe("退订", () => {
   });
 
   it("★ 界面这一侧不再有退订命令（只住壳的会话流句柄：`event_replay.rs`）", () => {
-    const ts = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/terminal-follow.ts"), "utf8");
+    const ts = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/terminals/terminal-follow.ts"), "utf8");
     expect(ts).not.toContain('"terminal-unfollow"');
   });
 });

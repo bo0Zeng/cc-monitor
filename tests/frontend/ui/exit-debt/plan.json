@@ -1,0 +1,18 @@
+{
+  "groups": [
+    {
+      "kind": "首登",
+      "cells": [
+        ["src/frontend/ui/features/plan/settings/pb-dir-row.ts", "branch", 2],
+        ["src/frontend/ui/features/plan/settings/pb-dir-row.ts", "key", 3],
+        ["src/frontend/ui/features/plan/views/plan-bits.ts", "key", 2],
+        ["src/frontend/ui/features/plan/views/plan-cell.ts", "branch", 13],
+        ["src/frontend/ui/features/plan/views/plan-cell.ts", "key", 6],
+        ["src/frontend/ui/features/plan/views/plan-review.ts", "branch", 23],
+        ["src/frontend/ui/features/plan/views/plan-review.ts", "key", 8],
+        ["src/frontend/ui/features/plan/views/plan.ts", "branch", 7],
+        ["src/frontend/ui/features/plan/views/plan.ts", "key", 18]
+      ]
+    }
+  ]
+}

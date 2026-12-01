@@ -14,7 +14,7 @@
 //!
 //! # 不在本文件的
 //!
-//! - 表 A 的键与行 · 拒绝五形与它们的话 · `uname` 的解读：契约 crate `deploy-contract`（两侧同一份）；表 B 的承诺住后端 `control/deploy_plan.rs`。
+//! - 表 A 的键与行 · 拒绝五形与它们的话 · `uname` 的解读：契约 crate `deploy-contract`（两侧同一份）；表 B 的承诺住后端 `control/machines/deploy_plan.rs`。
 //!   本文件再导出那几个名字，自己只留槽与取字节口。
 //! - 字节落到哪（一个常量，与来源无关）；推上去怎么推（`deploy.rs` 部署）。
 //! - 那台机器上已有的那一份是谁（本机常驻后端出计划时读它字节里的身份戳）。

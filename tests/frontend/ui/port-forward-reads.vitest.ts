@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { listForwards, startForward, stopForward } from "../../../src/frontend/ui/port-forward-reads";
+import { listForwards, startForward, stopForward } from "../../../src/frontend/ui/features/machines/port-forward-reads";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, NO_CHANNEL, type ChanCallArgs } from "../../test-support/chan-fake";

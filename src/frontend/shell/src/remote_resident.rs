@@ -13,7 +13,7 @@ use copy_core::said::Said;
 /// （`remote_resident_tests::the_stop_budget_outlasts_the_remote_stop` 现抠后端两个毫秒字面量比）。
 const STOP_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// 「停」的结局 —— 后端 `--resident-stop` 那一行原样的三个词（`control/resident.rs::Stopped`）。
+/// 「停」的结局 —— 后端 `--resident-stop` 那一行原样的三个词（`control/machines/resident.rs::Stopped`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopWord {
@@ -57,7 +57,10 @@ impl StopAnswer {
 /// 读 `--resident-stop` 那一趟（纯函数）：三个词之外的一律是错，不猜（本机那一趟经它，`local_backend_host::run_resident_stop`）。
 /// 没成的那几形（老后端 · 没装 · 非 unix · 那台的失败信封）照循环那一份读（`resident_client::feed::read_one_shot`）。
 /// `machine` 是那台给人看的称呼（老后端 ⇒「{machine} 后端要更新」）。
-pub(crate) fn read_stop(got: &cmd_wire::dial::Captured, machine: &str) -> Result<StopAnswer, Said> {
+pub(crate) fn read_stop(
+    got: &cmd_wire::machines::dial::Captured,
+    machine: &str,
+) -> Result<StopAnswer, Said> {
     let v = resident_client::feed::read_one_shot(got, machine)
         .map_err(|f| crate::stream_source::said_of(&f.problem))?;
     stop_answer_of(&v, machine)

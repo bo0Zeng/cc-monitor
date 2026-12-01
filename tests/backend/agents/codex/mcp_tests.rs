@@ -415,3 +415,60 @@ fn config_toml_is_parsed_in_exactly_one_place() {
     }
     assert_eq!(at, ["accounts.rs"], "config.toml 的解法不止一处：{at:?}");
 }
+
+/// ★ 读不成那几句由核心写（MCP 面 `mcp_file_unread` · 账号面 `ConfigFault::said`），这一家只递路径与码：
+/// 解不开 ⇒ `Fault(Syntax)`；`mcp_servers` 不是表 ⇒ `Fault(ServersNotTable)`；读的那一步没成（是个目录）⇒ `Read(那一步交的)`；
+/// 登录那份不是 JSON 对象 ⇒ `LoginsNotObject`。
+#[test]
+fn unread_configs_are_worded_by_the_core() {
+    use crate::agents::{mcp_file_unread, ConfigFault, McpUnread};
+    let d = test_home::scratch("codex-mcp-unread");
+    let user = d.join("config.toml");
+    let bad = "[mcp_servers.a\n";
+    std::fs::write(&user, bad).unwrap();
+    let line = super::super::accounts::config_doc(bad).unwrap_err();
+    let r = read_at(Some(&user), None, &McpLook::default());
+    assert_eq!(
+        r.problems,
+        [mcp_file_unread(
+            &user,
+            McpUnread::Fault(ConfigFault::Syntax { line })
+        )]
+    );
+    std::fs::write(&user, "mcp_servers = 1\n").unwrap();
+    let r = read_at(Some(&user), None, &McpLook::default());
+    assert_eq!(
+        r.problems,
+        [mcp_file_unread(
+            &user,
+            McpUnread::Fault(ConfigFault::ServersNotTable)
+        )]
+    );
+    // 那一句本身照键钉：路径原样 ＋ 为什么。
+    assert_eq!(
+        r.problems,
+        [copy_core::copy_text(
+            "reason.fs.readFailed",
+            &[
+                ("path", &user.display().to_string()),
+                (
+                    "why",
+                    &copy_core::copy_text("beAcctMcpShare.read.serversNotObject", &[])
+                ),
+            ],
+        )]
+    );
+    std::fs::remove_file(&user).unwrap();
+    std::fs::create_dir_all(&user).unwrap();
+    let want = Ro::read_capped(&user, CONFIG_CAP).unwrap_err();
+    let r = read_at(Some(&user), None, &McpLook::default());
+    assert_eq!(r.problems, [mcp_file_unread(&user, McpUnread::Read(want))]);
+    let l = super::super::accounts::FACE.mcp_logins.expect("申报了");
+    for text in ["[1]", "not json"] {
+        assert_eq!(
+            (l.read)(text).unwrap_err(),
+            ConfigFault::LoginsNotObject.said()
+        );
+    }
+    std::fs::remove_dir_all(&d).ok();
+}

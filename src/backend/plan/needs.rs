@@ -317,16 +317,20 @@ pub(crate) fn count_slice(sl: &PlanSlice) -> u32 {
 
 /// 一片里还要人看的每一条（没认可的、不算问人那一种：那一条由会话那一侧数，只算一次）落在哪一格，照 `needs` 的先后：
 /// 那一条的格在图上 ⇒ 编号 ＋ `labels` 里后端写好的「编号 标题」；没有格可落（顶块的根 `project` · 不通过那一条不在哪个权力范围里）⇒ `None`。
-pub(crate) fn open_cells(sl: &PlanSlice) -> Vec<Option<cmd_wire::needs::NeedsCell>> {
+pub(crate) fn open_cells(
+    sl: &PlanSlice,
+) -> Vec<Option<cmd_wire::sessions::asks::needs::NeedsCell>> {
     sl.needs
         .iter()
         .filter(|x| x.kind != ASK)
         .map(|x| {
             let id = x.cell.as_deref().filter(|id| cell(sl, id).is_some())?;
-            sl.labels.get(id).map(|label| cmd_wire::needs::NeedsCell {
-                id: id.to_string(),
-                label: label.clone(),
-            })
+            sl.labels
+                .get(id)
+                .map(|label| cmd_wire::sessions::asks::needs::NeedsCell {
+                    id: id.to_string(),
+                    label: label.clone(),
+                })
         })
         .collect()
 }

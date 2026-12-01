@@ -78,6 +78,8 @@ const ALLOWED_DEPS: &[(&str, &[&str])] = &[
             "shell-quote-core",
             // 只用 `upstream_is_loopback`：一个地址是不是回环是网络事实，直连判定问它；不是业务。
             "upstream-url-core",
+            // 可取消的开法（`open_async`）：解析与连接是 tokio 的异步那一形；拨号核心与后端本就链着同一个 tokio。
+            "tokio",
         ],
     ),
     (

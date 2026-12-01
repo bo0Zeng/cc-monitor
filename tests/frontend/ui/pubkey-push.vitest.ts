@@ -20,7 +20,7 @@ vi.mock("../../../src/comms/inward/chan", async (importOriginal) => ({
 }));
 
 import golden from "../../__fixtures__/pubkey-push.golden.json";
-import { pushPublicKey } from "../../../src/frontend/ui/pubkey-push";
+import { pushPublicKey } from "../../../src/frontend/ui/features/machines/pubkey-push";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
 beforeEach(() => {

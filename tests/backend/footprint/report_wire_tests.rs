@@ -51,7 +51,7 @@ fn report() -> ConfigSurfaceReport {
         rows: vec![
             row("ccm", EnvTier::AppInstalls, "~/.local/bin/ccm", present()),
             row(
-                "cc-bus",
+                "ccm-skill",
                 EnvTier::AppInstalls,
                 "~/.claude/skills/cc-bus",
                 present(),
@@ -127,6 +127,7 @@ fn every_branch() -> Facts {
     f.stale_ccm = Some(StaleCcm {
         path: "/usr/local/bin/ccm".into(),
         needs_root: true,
+        ours: true,
     });
     f.self_paste = Some(SelfPaste {
         rc: "/h/.bashrc".into(),

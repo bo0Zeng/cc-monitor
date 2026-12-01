@@ -226,3 +226,25 @@ describe("下拉 · 合着时的灰字", () => {
     sel.el.remove();
   });
 });
+
+describe("下拉 · 定宽 · 读屏名", () => {
+  it("★ `fixed` ⇒ 行里定宽（不占满一行、不挤旁边的标签）；不给 ⇒ 不写宽", () => {
+    const a = select({ label: "a", options: OPTS, fixed: true });
+    const b = select({ label: "b", options: OPTS });
+    expect([a.el.style.flexGrow, a.el.style.flexShrink, a.el.style.width === "", b.el.style.flex, b.el.style.width]).toEqual(["0", "0", false, "", ""]);
+  });
+
+  it("★ 弹出层的读屏名照框上那一句（读屏名在框上另挂的也一样）", () => {
+    const a = select({ label: "账号", options: OPTS });
+    const b = select({ options: OPTS });
+    b.el.setAttribute("aria-label", "导航");
+    document.body.append(a.el, b.el);
+    const names = [a, b].map((h) => {
+      h.el.click();
+      const n = menu()?.getAttribute("aria-label");
+      closeMenu();
+      return n;
+    });
+    expect(names).toEqual(["账号", "导航"]);
+  });
+});

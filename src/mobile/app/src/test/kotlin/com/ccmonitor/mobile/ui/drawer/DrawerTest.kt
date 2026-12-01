@@ -1,18 +1,15 @@
 package com.ccmonitor.mobile.ui.drawer
 
-import com.ccmonitor.mobile.core.claude.link.Toned
 import com.ccmonitor.mobile.core.copy.copyText
 import com.ccmonitor.mobile.core.ui.icon.Ph
-import com.ccmonitor.mobile.core.wire.gen.SessionDot
-import com.ccmonitor.mobile.core.wire.gen.Tone
+import com.ccmonitor.mobile.core.wire.gen.FeatureState
 import com.ccmonitor.mobile.testing.KotlinSourceScanner
-import com.ccmonitor.mobile.ui.chats.ChatRow
 import com.ccmonitor.mobile.ui.nav.Screen
 import com.ccmonitor.mobile.ui.nav.drawerDestination
 import com.ccmonitor.mobile.ui.nav.freshLanding
+import com.ccmonitor.mobile.ui.settings.machineWithOptionalsOff
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -31,16 +28,37 @@ class DrawerTest {
     fun theItemsAndTheirOrderFollowTheDesign() {
         val entries = drawerEntries()
         assertEquals(
-            "抽屉的项与顺序：⊕ 新建会话 · 会话 · 文件 · 终端名单 · 计划（后三项与桌面栏顶 ⋯ 那一组全局去处同键同字，两端对字在 global-dests.vitest.ts；计划不在聊天 ⋯ 里）",
-            listOf(DrawerItem.NewConversation, DrawerItem.Conversations, DrawerItem.Files, DrawerItem.Terminal, DrawerItem.Plan),
+            "抽屉的项与顺序：⊕ 新建会话 · 会话 · 历史 · 文件 · 终端名单 · 计划 · 远程屏幕（「会话」是栏屏、「历史」是历史屏；历史与后四项跟桌面栏顶 ⋯ 那一组全局去处同键同字；计划不在聊天 ⋯ 里）",
+            listOf(DrawerItem.NewConversation, DrawerItem.Conversations, DrawerItem.History, DrawerItem.Files, DrawerItem.Terminal, DrawerItem.Plan, DrawerItem.Screens),
             entries.map { it.item },
         )
-        assertEquals(listOf("新建会话", "会话", "文件", "终端名单", "计划"), entries.map { it.label })
+        assertEquals(listOf("新建会话", "会话", copyText("main.cmd.openHistory"), "文件", "终端名单", "计划", copyText("main.cmd.openScreens")), entries.map { it.label })
+        assertEquals("「历史」与桌面栏顶那一项同键", copyText("main.cmd.openHistory"), entries.single { it.item == DrawerItem.History }.label)
         assertEquals("全局那一页不与会话那一颗「终端」同字", false, entries.any { it.label == copyText("mobDrawer.item.terminal") })
-        assertEquals("行首图标", listOf(Ph.PlusCircle, Ph.Chats, Ph.FolderSimple, Ph.TerminalWindow, Ph.CheckSquare), entries.map { it.icon })
+        assertEquals("行首图标", listOf(Ph.PlusCircle, Ph.Chats, Ph.ArrowCounterClockwise, Ph.FolderSimple, Ph.TerminalWindow, Ph.CheckSquare, Ph.Monitor), entries.map { it.icon })
         assertEquals("顶上的名字（经文案表，同窗口的基础标题）", copyText("needs.windowTitle.base"), drawerTitle())
         assertEquals("「最近」小标题", "最近", RECENT_HEADER)
         assertEquals("底行", "机器 · devbox", serverRowLabel("devbox"))
+    }
+
+    /**
+     * 抽屉里属于可选插件的那几项照当前那台 hello 的 `features` 摆：关着 ⇒ 不列；还没接上过 ⇒ 照编进来的全列。
+     * 夹具照生成的 `Plugin` 摆：可选的都关着、内核的开着 ⇒ 只少带了插件名的那几项，别的（文件 · 屏幕这类内核的）照列。
+     */
+    @Test
+    fun pluginItemsFollowTheCurrentMachinesFeatures() {
+        val machine = machineWithOptionalsOff()
+        assertTrue("前提：登记处里得有可选插件：$machine", machine.any { it is FeatureState.Off })
+        assertEquals("还没接上过 ⇒ 全列", DrawerItem.entries.toList(), drawerEntries(null).map { it.item })
+        val carrying = drawerEntries().filter { it.plugin != null }.map { it.item }
+        assertEquals("此刻带插件名的只有「计划」（文件 · 屏幕属内核、恒列）", listOf(DrawerItem.Plan), carrying)
+        assertEquals(
+            "可选的都关着 ⇒ 只少带插件名的那几项",
+            DrawerItem.entries - carrying.toSet(),
+            drawerEntries(machine).map { it.item },
+        )
+        val allOn = machine.map { FeatureState.On(it.name, it.tier, emptyList()) }
+        assertEquals("都开着 ⇒ 全列", DrawerItem.entries.toList(), drawerEntries(allOn).map { it.item })
     }
 
     @Test
@@ -64,10 +82,12 @@ class DrawerTest {
             )
         assertEquals(DrawerNav(Screen.Chat.of("h1", newId(), isNew = true), replacesChat = true), go(DrawerAction.NewConversation))
         assertEquals(DrawerNav(Screen.Conversations.of("h1"), replacesChat = false), go(DrawerAction.Conversations))
+        assertEquals("历史另起一屏", DrawerNav(Screen.History.of("h1"), replacesChat = false), go(DrawerAction.History))
         assertEquals(DrawerNav("session/files-h1", replacesChat = false), go(DrawerAction.Files))
         // 「终端名单」直开名单（同桌面），不先开一个终端标签页：附着了才开。
         assertEquals(DrawerNav(Screen.Terminals.of("h1"), replacesChat = false), go(DrawerAction.Terminal))
         assertEquals(DrawerNav(Screen.Plan.of("h1", null), replacesChat = false), go(DrawerAction.Plan))
+        assertEquals(DrawerNav(Screen.Screens.route, replacesChat = false), go(DrawerAction.Screens))
         assertEquals(DrawerNav(Screen.Chat.of("h1", "s7"), replacesChat = true), go(DrawerAction.OpenRecent("s7")))
         assertEquals(DrawerNav(Screen.Hosts.route, replacesChat = false), go(DrawerAction.Servers))
         assertEquals(DrawerNav(Screen.Settings.route, replacesChat = false), go(DrawerAction.Settings))
@@ -82,7 +102,7 @@ class DrawerTest {
     @Test
     fun everyItemMapsToItsOwnAction() {
         assertEquals(
-            listOf(DrawerAction.NewConversation, DrawerAction.Conversations, DrawerAction.Files, DrawerAction.Terminal, DrawerAction.Plan),
+            listOf(DrawerAction.NewConversation, DrawerAction.Conversations, DrawerAction.History, DrawerAction.Files, DrawerAction.Terminal, DrawerAction.Plan, DrawerAction.Screens),
             drawerEntries().map { it.item.action() },
         )
     }
@@ -93,10 +113,18 @@ class DrawerTest {
         assertTrue("聊天屏要包在抽屉里", route.contains("ChatDrawer("))
         assertTrue("顶栏左上是 list 图标", route.contains("Ph.List"))
         val drawer = codeOnly(source("AppDrawer.kt"))
-        assertTrue("抽屉画的是那份数据", drawer.contains("drawerEntries()"))
+        assertTrue("抽屉画的是那份数据，照当前那台的插件筛", drawer.contains("drawerEntries(features)"))
         assertTrue("从左边缘右滑也能拉出", drawer.contains("gesturesEnabled = true"))
-        val nav = codeOnly(source("AppNavHost.kt"))
+        val nav = codeOnly(source("SessionsRoutes.kt"))
         assertTrue("导航层按 drawerDestination 走", nav.contains("drawerDestination("))
+        assertTrue("「会话」路由画的是栏屏", nav.substringAfter("composable(Screen.Conversations.route)").substringBefore("\n}\n").contains("BarRoute("))
+        assertTrue("「历史」路由画的是历史屏", nav.substringAfter("composable(Screen.History.route)").substringBefore("\n}\n").contains("ChatsRoute("))
+        val feature = codeOnly(source("SessionsFeature.kt"))
+        assertTrue("「历史」登在 sessions 那一行", feature.contains("Screen.History.route"))
+        val bar = codeOnly(source("BarRoute.kt"))
+        assertTrue("栏屏与历史屏都包在抽屉里", bar.contains("ChatDrawer(") && codeOnly(source("ChatsRoute.kt")).contains("ChatDrawer("))
+        assertTrue("栏屏每台只问组那一片", bar.contains("listed = false"))
+        assertTrue("栏屏的 SSH 持有者与历史屏的分开", bar.contains("::barHolder") && !bar.contains("conversationsHolder"))
     }
 
     @Test
@@ -107,32 +135,11 @@ class DrawerTest {
             val body = src.substringAfter(host).substringBefore("\n}\n")
             assertTrue("$host 经 rememberTerminalRoster 取名单", body.contains("rememberTerminalRoster("))
         }
-        val nav = codeOnly(source("AppNavHost.kt"))
+        val nav = codeOnly(source("SessionsRoutes.kt"))
         assertTrue("Terminals 路由画的是名单页", nav.contains("TerminalsPage("))
     }
 
-    // ---- 「最近」 -----------------------------------------------------------------
-
-    @Test
-    fun recentShowsOnlyTitlesInTheCoresOrder() {
-        // 核心 `history-list` 已按最后活动排好：「最近」照它的先后，不按自己的时间重排。
-        val rows = listOf(row("b", "新的"), row("c", "中间"), row("a", "旧的"))
-        assertEquals(listOf("新的", "中间", "旧的"), recentEntries(rows)!!.map { it.title })
-        assertEquals(
-            "一行只有标题（和打开它要的编号），没有时间、状态、消息数",
-            setOf("sessionId", "title"),
-            RecentEntry::class.java.declaredFields
-                .map { it.name }
-                .filterNot { it.startsWith("$") }
-                .toSet(),
-        )
-    }
-
-    @Test
-    fun recentIsAbsentUntilTheListArrives() {
-        assertNull("列表还没拿到 ⇒ 整段不出", recentEntries(null))
-        assertNull("拿到了但一条都没有 ⇒ 也不出", recentEntries(emptyList()))
-    }
+    // ---- 「最近」（列什么由 sessions 交，见 `RecentEntriesTest`） ----------------------
 
     @Test
     fun recentFillsTheSpaceWithoutScrollingOrHalfRows() {
@@ -149,7 +156,7 @@ class DrawerTest {
     @Test
     fun addingAServerLandsOnItsEmptyNewConversation() {
         assertEquals(Screen.Chat.of("h9", newId(), isNew = true), freshLanding("h9", newId))
-        val nav = codeOnly(source("AppNavHost.kt"))
+        val nav = codeOnly(source("MachinesRoutes.kt"))
         assertTrue("加一台的那条路由要接上加完之后去哪", nav.contains("onAdded ="))
     }
 
@@ -188,11 +195,6 @@ class DrawerTest {
         val hosts = codeOnly(source("HostScreens.kt"))
         assertFalse("机器列表不再有自己进设置的那颗", Regex("""\bonSettings\b""").containsMatchIn(hosts))
     }
-
-    private fun row(
-        id: String,
-        title: String,
-    ) = ChatRow(hostId = "h", sessionId = id, label = title, at = 0, atText = "09:00", section = null, agentTag = null, status = Toned("空闲", Tone.PLAIN), dot = SessionDot.IDLE)
 
     private fun codeOnly(text: String): String = KotlinSourceScanner.codeOnlyKeepingLiterals(text)
 

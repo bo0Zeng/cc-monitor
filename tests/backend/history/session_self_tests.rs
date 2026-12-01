@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::history::live_table::LiveRow;
-use cmd_wire::groups::{GroupKnown, GroupMember, GroupRead, GroupsRead, MemberFacts};
+use cmd_wire::sessions::groups::{GroupKnown, GroupMember, GroupRead, GroupsRead, MemberFacts};
 use cmd_wire::Machine;
 
 fn row(pid: u32, sid: &str, alive: bool) -> LiveRow {
@@ -84,11 +84,21 @@ fn member(origin: &str, sid: &str) -> GroupMember {
 fn group(id: &str, members: Vec<GroupMember>) -> GroupRead {
     GroupRead {
         id: id.into(),
+        kind: cmd_wire::sessions::groups::GroupKind::User,
+        can: cmd_wire::sessions::groups::GroupCan {
+            rename: cmd_wire::frame::Allow::Yes,
+            dissolve: cmd_wire::frame::Allow::Yes,
+            nest: cmd_wire::frame::Allow::Yes,
+            top: None,
+        },
         name: Some(id.into()),
         title: id.into(),
         made: None,
         named: None,
         known: GroupKnown::Now,
+        parent: None,
+        depth: 1,
+        into: vec![],
         members,
         counts: vec![],
     }
@@ -106,6 +116,7 @@ fn read() -> GroupsRead {
         ],
         pinned: vec![],
         machines: vec![],
+        bar: vec![],
     }
 }
 

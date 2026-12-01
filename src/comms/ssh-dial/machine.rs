@@ -262,10 +262,9 @@ pub fn parse_address_line(line: &str, default_port: u16) -> Option<Endpoint> {
 fn usable(h: &Host) -> Result<&Host, Said> {
     match h.fault() {
         None | Some(MachineFaultCode::LeadingDash) => Ok(h),
-        Some(code) => Err(Said::new(
-            "bad_args",
-            crate::malformed(&format!("machine `{}`: {code:?}", h.name())),
-        )),
+        Some(code) => Err(
+            crate::malformed_said(&format!("machine `{}`: {code:?}", h.name())).coded("bad_args"),
+        ),
     }
 }
 
@@ -296,10 +295,7 @@ pub fn request(
 ) -> Result<Value, Said> {
     let find = |n: &str| table.iter().find(|h| h.name() == n);
     let machine = find(name).ok_or_else(|| {
-        Said::new(
-            "bad_args",
-            crate::malformed(&format!("no machine named `{name}`")),
-        )
+        crate::malformed_said(&format!("no machine named `{name}`")).coded("bad_args")
     })?;
     usable(machine)?;
     // 跳板一路：从这一台往外走，走到直连的那一台为止。

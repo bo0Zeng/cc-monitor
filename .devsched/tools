@@ -1,13 +1,233 @@
-# cc-monitor 要编译机上有的工具：`devsched --prepare <台>` 照这份装进那台的 `<根>/toolchains/<工具名>/`
-#（本机下载、核 sha256、解包、换前缀，那台只收 rsync 送的文件；不要 root、不碰系统与那台的家目录；撤 ＝ 删那个目录）。
-# 一行一份档：<工具名> <url> <sha256> [strip=N]；同名的几行装进同一个目录。格式见 src/devsched/sched/CONFIG.md「工具清单」。
-# Rust 工具链不在这里（根下 toolchains/cargo，照仓里的 rust-toolchain）；gui（webkit2gtk-4.1）无 root 装不了，不列。
+# cc-monitor 的环境声明：编译机上该有什么。调度与节点不认任何具体工具，全写在这里（格式见 src/devsched/sched/CONFIG.md「环境声明」）。
+# 一项一块：fetch 的档在本机下载 · 核 sha256 · 解包 · 换前缀，送进那台 <根>/env/<名>-<摘要>/，再在那台跑 setup；
+# 不要 root、不碰那台的系统与家目录；从这里删掉一项，那台下一趟就删干净。{dir} ＝ 这一项在那台的目录，{cache} ＝ <根>/cache/<名>，
+# {tree} ＝ 这一趟这棵树在那台的根（只 env · serve 里展开）。
+# cap 的正则里写一回 {v} ⇒ 那项能力带值（合点分数字），申请写 need=<能力>>=<版本>（运算 >= > = < <=）；带 -ver 的那几行是报值的，旧版 devsched 不认 {v}，只是它们不报。
 
-# tmux ≥ 3.2（节点报 tmuxnew；cargo test 与快检要它）：conda-forge 的 tmux 3.5a 及它运行要的两份库
-# sha256 取自 api.anaconda.org/package/conda-forge/<包>/files
-tmux https://conda.anaconda.org/conda-forge/linux-64/tmux-3.5a-hb764a82_3.conda da53da9cb71866b8ff4a5ba6f062f2ef9f6b5a8c5dcc8ae6acb634d54c4d61d7
-tmux https://conda.anaconda.org/conda-forge/linux-64/libevent-2.1.12-h5348a74_2.conda f874779772878f3b509c607de9089c282f71232fde4cac876fc660d29670f28d
-tmux https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.5-h2d0b736_3.conda 3fde293232fa3fca98635e1167de6b7c7fda83caf24b9d6c91ec9eefb4f4d586
+# Rust 1.98.1：官方单机安装包（sha256 取自同目录的 .sha256），只装本机目标 · clippy · rustfmt，另装 Windows gnu 与安卓（x86_64 · aarch64，手机 core-rs 的 debug · release 两个 ABI）目标的 std
+# （快检 win-check 在编译机上 `cargo check --target x86_64-pc-windows-gnu`；同版官方档，解在自己那一层目录里）；装完删掉安装包本身。
+# 预热：三个 cargo 工作区的锁变了 ⇒ 全平台 cargo fetch（断网也编得过）。预热那一趟不带服务的套接字：不经 sccache（不然它自己在回环端口上起一份）。
+[rust]
+fetch = https://static.rust-lang.org/dist/rust-1.98.1-x86_64-unknown-linux-gnu.tar.xz 5326b36c53de11d148c8f8dab6553a3d1006c2cfd32123683073fad3c302605b strip=1
+fetch = https://static.rust-lang.org/dist/rust-std-1.98.1-x86_64-pc-windows-gnu.tar.xz 5bb599a541fcb9c0edc00e512570f60d2262623f1e2a19a44cce3a7a97208788
+fetch = https://static.rust-lang.org/dist/rust-std-1.98.1-x86_64-linux-android.tar.xz fe51f7fd73553b197b5c4be776df681958a23ff65bc8c95dd2e176d14443a506
+fetch = https://static.rust-lang.org/dist/rust-std-1.98.1-aarch64-linux-android.tar.xz d7c4949bb77b007bed188c9b15b8267a3222dc9b9c517f05d1899f9e885fb79e
+fetch = https://static.rust-lang.org/dist/rust-std-1.98.1-x86_64-unknown-linux-musl.tar.xz bd9f35880de21dab0e387e84009c00001ae7836a4ba565cb16823f13f75f325f
+setup = sh install.sh --prefix={dir}/rt --disable-ldconfig --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu,clippy-preview,rustfmt-preview >/dev/null && for t in x86_64-pc-windows-gnu x86_64-linux-android aarch64-linux-android x86_64-unknown-linux-musl; do sh rust-std-1.98.1-$t/install.sh --prefix={dir}/rt --disable-ldconfig >/dev/null || exit 1; done && find . -mindepth 1 -maxdepth 1 ! -name rt -exec rm -rf {} +
+path = rt/bin
+env = CARGO_HOME={cache}
+probe = cargo --version && rustc --version
+cap cargo = ^cargo 1\.
+warm = export RUSTC_WRAPPER=; for m in src/backend src/devsched src/frontend/shell; do cargo fetch --manifest-path "$m/Cargo.toml" || exit 1; done
+when = src/backend/Cargo.lock src/devsched/Cargo.lock src/frontend/shell/Cargo.lock
 
-# node 22（package.json 要 ≥ 22.18；节点报 node，快检的 vitest 要它）：nodejs.org 官方档，sha256 取自同目录的 SHASUMS256.txt
-node https://nodejs.org/dist/v22.22.1/node-v22.22.1-linux-x64.tar.xz 9a6bc82f9b491279147219f6a18add1e18424dce90d41d2a5fcd69d4924ba3aa strip=1
+# sccache 0.20.1（Rust 认 basedirs 的头一版之后那一版；sha256 取自发布页该档的 digest）：musl 静态单文件；作业经它编（RUSTC_WRAPPER）。
+# 同一台各树共用一份缓存目录：basedirs 剥掉树根，别的树编过的依赖照中。basedirs 是 server 起来时读的 ⇒ 值里带 {tree}，一棵树一份 server
+# （前台跑，空闲 15 分钟自己退，下一趟带它的作业再起），只给自己的 Unix 套接字路径经变量给它与作业（不开回环 TCP 端口）。
+# 正确性：编进 env!("CARGO_MANIFEST_DIR") 的 crate 照原样进键，跨树不中、不把别的树的路径给出去（判据 environ.rs this_repo_sccache_…）。
+[sccache]
+fetch = https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9 strip=1
+path = .
+env = SCCACHE_DIR={cache}
+env = RUSTC_WRAPPER=sccache
+env = SCCACHE_BASEDIRS={tree}
+env = SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH
+# 调用方带着 CARGO_INCREMENTAL=1 时 sccache 不报错退出，增量的 crate 照编不缓存（缺省 profile 的增量本来就这样）
+env = SCCACHE_ALLOW_INCREMENTAL=1
+# 过渡：不认 {tree} 的旧版调度原样留下字面的 {tree}，sccache 见相对路径起不来、整趟编译失败 ⇒ 那时这一项当不装（作业不经 sccache）。
+# 删于 5.3.0（各开发机那时都已装上认 {tree} 的调度）
+only = case "$SCCACHE_BASEDIRS" in /*) ;; *) exit 1 ;; esac
+serve = SCCACHE_IDLE_TIMEOUT=900 SCCACHE_START_SERVER=1 SCCACHE_NO_DAEMON=1 exec sccache
+sock = SCCACHE_SERVER_UDS
+
+# tmux ≥ 3.2（能力 tmuxnew，另报版本 tmux-ver；cargo test 与快检要它）：conda-forge 的 tmux 3.5a 及它运行要的两份库（sha256 取自 api.anaconda.org/package/conda-forge/<包>/files）
+[tmux]
+fetch = https://conda.anaconda.org/conda-forge/linux-64/tmux-3.5a-hb764a82_3.conda da53da9cb71866b8ff4a5ba6f062f2ef9f6b5a8c5dcc8ae6acb634d54c4d61d7
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libevent-2.1.12-h5348a74_2.conda f874779772878f3b509c607de9089c282f71232fde4cac876fc660d29670f28d
+fetch = https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.5-h2d0b736_3.conda 3fde293232fa3fca98635e1167de6b7c7fda83caf24b9d6c91ec9eefb4f4d586
+path = bin
+probe = tmux -V
+cap tmux = ^tmux
+cap tmuxnew = ^tmux (next-)?(3\.([2-9]|[1-9][0-9])|([4-9]|[1-9][0-9])\.)
+cap tmux-ver = ^tmux (next-)?{v}
+
+# node 22（package.json 要 ≥ 22.18；快检的 vitest 要它）：nodejs.org 官方档，sha256 取自同目录的 SHASUMS256.txt
+[nodejs]
+fetch = https://nodejs.org/dist/v22.22.1/node-v22.22.1-linux-x64.tar.xz 9a6bc82f9b491279147219f6a18add1e18424dce90d41d2a5fcd69d4924ba3aa strip=1
+path = bin
+env = npm_config_cache={cache}
+probe = node --version
+cap nodejs = ^v(2[2-9]|[3-9][0-9])\.
+cap node-ver = ^v{v}
+
+# Windows gnu 目标真链接（门禁 winlink：`cargo build --bins --target x86_64-pc-windows-gnu` ＋ llvm-readobj 读导入表与资源表；能力 winlink）：
+# llvm-mingw 20261117 的 msvcrt 变体（sha256 取自发布页该档的 digest）。Rust 的 windows-gnu 目标链 msvcrt，zig 链的是 UCRT（api-ms-win-crt-*，
+# pe-imports.mjs 判红），ucrt 变体同理 ⇒ 只能是 msvcrt 变体；它自带 ld.lld 与 llvm-readobj。Rust 照 gcc 的习惯要 libgcc · libgcc_eh · libgcc_s，
+# llvm-mingw 没有 ⇒ setup 用它自己的 libunwind 顶 libgcc_eh · libgcc_s，用 compiler-rt 的 builtins 顶 libgcc。
+# 它的 Linux 程序要 glibc ≥ 2.34（`only` 挡掉老系统：那台不装、不报 winlink）与 GLIBCXX_3.4.30 · libz · libzstd：conda-forge 的 libstdcxx · libgcc · zstd · libzlib
+# 解进同一目录的 lib/（它的 RUNPATH 是 $ORIGIN/../lib），不靠那台系统里的版本（sha256 取自 api.anaconda.org/package/conda-forge/<包>/files）。
+# 只把 x86_64 那几个编译器名与 llvm-readobj 排进 PATH（lbin）；这一项写在 [zig] 之前 ⇒ 装着它的台上 x86_64-w64-mingw32-gcc 是它（win-check 与 ring 的 C 编译同用），
+# windres · ar · dlltool（rustc 编 raw-dylib 要它）照用 [winbinutils]。删去别的目标与 lldb，省盘。
+[llvm-mingw]
+only = getconf GNU_LIBC_VERSION | awk '{split($2,v,"."); exit !(v[1]>2 || v[2]>=34)}'
+fetch = https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-msvcrt-ubuntu-22.04-x86_64.tar.xz 4966284839f53d1f11dfbb73f0c30f8a390e6114355b727d858043c1232b649c strip=1
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-15.3.0-h934c35e_7.conda 0c3dc08bf43357a77297b4449abd0ce1d40a140989f004071e69c04ed13e36bb
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libgcc-15.3.0-h3363355_7.conda 0bb57ee8557aad33317eeb881e3957b6fab776dd75473311c25789fa3a29f792
+fetch = https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_7.conda 47d682b9f6d6ec9eb1a6e6c3e75ea6273e899e78fb7fc59f81d39745009fbc60
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-h25fd6f3_3.conda eb8a0db0aa570124f7d2a93d7c7f596e3390df5e047818d873baad32985fc736
+setup = rm -rf aarch64-w64-mingw32 armv7-w64-mingw32 i686-w64-mingw32 lib/liblldb* && l=x86_64-w64-mingw32/lib && cp $l/libunwind.a $l/libgcc_eh.a && cp $l/libunwind.a $l/libgcc_s.a && cp lib/clang/*/lib/windows/libclang_rt.builtins-x86_64.a $l/libgcc.a && mkdir -p lbin && for t in gcc g++ clang clang++; do ln -sf ../bin/x86_64-w64-mingw32-$t lbin/x86_64-w64-mingw32-$t || exit 1; done && ln -sf ../bin/llvm-readobj lbin/llvm-readobj
+path = lbin
+# Windows 目标的 C 编译器显式交给 cc 那个 crate（ring 的构建脚本盯着这个变量）：值里带这一项的目录（随档的摘要变），换了工具链（含先前 zig 那层壳 · 别的版本）这个值就变、ring 就重编，不复用旧编译器出的目标文件（zig cc 默认插 UBSan 检查，llvm-mingw 链不上）。
+env = CC_x86_64_pc_windows_gnu={dir}/lbin/x86_64-w64-mingw32-gcc
+probe = llvm-readobj --version >/dev/null && d=$(dirname "$(readlink -f "$(command -v llvm-readobj)")") && test "$(dirname "$(readlink -f "$(command -v x86_64-w64-mingw32-gcc)")")" = "$d" && x86_64-w64-mingw32-gcc --version >/dev/null && "$d/ld.lld" --version >/dev/null && test -f "$d/../x86_64-w64-mingw32/lib/libgcc_eh.a" && test -d "$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-gnu" && echo winlink-ok
+cap winlink = winlink-ok
+
+# Windows gnu 目标的交叉工具（快检 win-check 在编译机上 `cargo check --target x86_64-pc-windows-gnu`）：构建脚本也要编 C（ring）、
+# 编清单资源（文件窗口的 windres）。C 编译器用 zig 0.14.0（与 release.yml 钉的同一版，sha256 取自 ziglang.org/download/index.json）：
+# setup 写一个包一层的程序，名字就是 cc 那个 crate 找的 x86_64-w64-mingw32-gcc，不用另设变量（cc 带的 `--target=x86_64-pc-windows-gnu`
+# zig 不认，包的那一层去掉它、换成 zig 的 `-target`）；windres 也照这个名字找它做预处理。装着 [llvm-mingw] 的台上那个名字先找到它，这一层壳不起作用。
+# zig 本体也进 PATH（目录根）：cargo-zigbuild 照 PATH 找它，门禁 muslbuild 也印它的版本。zig 的缓存落 {cache}，不碰那台的家目录。
+# 探到 rust 那一项里有 Windows gnu 目标、编译器与 windres 都起得来 ⇒ 能力 wingnu。
+[zig]
+fetch = https://ziglang.org/download/0.14.0/zig-linux-x86_64-0.14.0.tar.xz 473ec26806133cf4d1918caf1a410f8403a13d979726a9045b421b685031a982 strip=1
+setup = mkdir -p wbin && printf '%s\n' '#!/bin/sh' 'for a; do shift; case $a in --target=*) ;; *) set -- "$@" "$a" ;; esac; done' 'exec {dir}/zig cc -target x86_64-windows-gnu "$@"' > wbin/x86_64-w64-mingw32-gcc && chmod +x wbin/x86_64-w64-mingw32-gcc
+path = wbin
+path = .
+env = ZIG_GLOBAL_CACHE_DIR={cache}
+probe = x86_64-w64-mingw32-gcc --version >/dev/null && x86_64-w64-mingw32-windres --version >/dev/null && x86_64-w64-mingw32-ar --version >/dev/null && test -d "$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-gnu" && echo wingnu-ok
+cap wingnu = wingnu-ok
+
+# cargo-zigbuild 0.23.0（与 release.yml 钉的同一版；sha256 取自发布页该档的 digest）：musl 静态单文件。门禁 muslbuild 经 re-embed.sh --build-only
+# 用它编远端后端的 x86_64 · aarch64 两个 musl 目标（zig 见 [zig]，x86_64 musl 的 std 在 [rust]）；它的缓存（包一层的 zig cc 等）落 {cache}，不碰那台的家目录。
+# aarch64 musl 的 std（同版官方档，sha256 取自同目录的 .sha256）解在这一项自己的目录里，只给那一个目标经 -L 指过去：
+# 不进 [rust]（那一项的档一改就整份重装，大档经连接传输在编译机上会断）。cargo 的规矩：作业里设了 RUSTFLAGS 或 CARGO_ENCODED_RUSTFLAGS
+# ⇒ 这个按目标的变量整条不生效、aarch64 找不到 std；门禁与 re-embed.sh 都不设，要设的那一处得把这两个 -L 带上。setup 删掉 std 档的安装脚本（不进 PATH）。
+# 程序 · zig · aarch64 musl 的 std 都在 ⇒ 能力 zigbuild。
+[zigbuild]
+fetch = https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.23.0/cargo-zigbuild-x86_64-unknown-linux-musl.tar.xz f0aa9cc8220a84788c6e4a9b6d80422f041659227b680fdef982d5a8ddffddb4 strip=1
+fetch = https://static.rust-lang.org/dist/rust-std-1.98.1-aarch64-unknown-linux-musl.tar.xz 7e0ad2e67817f224b7a6331e48d6397303fc050edaccf81784ed786ffddc884a strip=1
+setup = rm -f install.sh components rust-installer-version
+path = .
+env = CARGO_ZIGBUILD_CACHE_DIR={cache}
+env = CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-L {dir}/rust-std-aarch64-unknown-linux-musl/lib/rustlib/aarch64-unknown-linux-musl/lib -L {dir}/rust-std-aarch64-unknown-linux-musl/lib/rustlib/aarch64-unknown-linux-musl/lib/self-contained
+probe = d=$(dirname "$(command -v cargo-zigbuild)") && cargo-zigbuild --version && zig version && test -d "$d/rust-std-aarch64-unknown-linux-musl/lib/rustlib/aarch64-unknown-linux-musl/lib/self-contained" && echo zigbuild-ok
+cap zigbuild = zigbuild-ok
+
+# Windows 目标的 binutils（windres · ar 等，x86_64-w64-mingw32- 打头）：conda-forge 的 binutils_impl_win-64 2.46.1（linux 上跑、出 Windows 目标；
+# sha256 取自 api.anaconda.org/package/conda-forge/binutils_impl_win-64/files）。
+[winbinutils]
+fetch = https://conda.anaconda.org/conda-forge/linux-64/binutils_impl_win-64-2.46.1-default_h4f5feae_103.conda 9f0a305e27efb9c55facaec277e2fa4f35fab02b96e9c19b96c08835e9434d40
+path = bin
+probe = x86_64-w64-mingw32-windres --version
+
+# shellcheck（快检 static 那一段：shell 脚本的 error 一档）：conda-forge 的 0.11.0，与开发机同一版（sha256 取自 api.anaconda.org/package/conda-forge/shellcheck/files）
+[shellcheck]
+fetch = https://conda.anaconda.org/conda-forge/linux-64/shellcheck-0.11.0-ha770c72_2.conda cae8d3c46451ee64c61f1266fbe775807192fc98b9fb5027434d25e57d6c83d8
+path = bin
+probe = shellcheck --version
+cap shellcheck = ^version: 0\.11\.
+
+# 壳的界面库（webkit2gtk-4.1）只探那台系统里有没有。不经声明装：conda-forge 的 webkit2gtk4.1 各版都要 glibc ≥ 2.34
+# （库里用到 GLIBC_2.34 的符号），比它老的系统（Ubuntu 20.04 是 2.31）只能升系统或用容器
+[gui]
+probe = pkg-config --modversion webkit2gtk-4.1
+cap gui = ^[0-9]
+cap gui-ver = ^{v}
+
+# docker（门禁 weak-net 在容器里自建网络造网况）：只探那台的 docker 这个账号用不用得了（守护进程在、有权限），不经声明装。
+[docker]
+probe = docker info >/dev/null 2>&1 && echo docker-ok
+cap docker = ^docker-ok
+
+# 无网沙箱（门禁要它包 e2e · cargo · backend，并把缺省 tmux 目录换掉；截图台架与 vitest 起沙箱）：只探那台起不起得来，
+# 带上仓里起沙箱用到的那几样选项（老版本不认 --clearenv 之类 ⇒ 不报）。
+# 系统的 bwrap 起得来就用系统的（开了 AppArmor 限非特权用户命名空间的系统只放行 /usr/bin/bwrap，别处的一份起不来）；
+# 起不来（太老）⇒ 用 conda-forge 的 bubblewrap 0.13.1 及它要的 libcap（sha256 取自 api.anaconda.org/package/conda-forge/<包>/files）
+[bwrap]
+fetch = https://conda.anaconda.org/conda-forge/linux-64/bubblewrap-0.13.1-haf0a511_0.conda 32ceb8953a90ef961d6111a097ef23b5c9fda051c2e03e2735f40ced2fde7357
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libcap-2.78-h084b8d7_1.conda 8cb25174d6b6fac95d31e86cfe41faffc8ee9dacbf2bfd22e6c23377e8f338c1
+setup = if PATH=/usr/bin:/bin bwrap --dev-bind / / --tmpfs /tmp --unshare-pid --proc /proc --unshare-net --unshare-uts --hostname probe --die-with-parent --chdir / --clearenv --setenv PATH /usr/bin:/bin -- true 2>/dev/null; then rm -f bin/bwrap; fi
+path = bin
+probe =bwrap --dev-bind / / --tmpfs /tmp --unshare-pid --proc /proc --unshare-net --unshare-uts --hostname probe --die-with-parent --chdir / --clearenv --setenv PATH /usr/bin:/bin -- true && echo bwrap-ok
+cap bwrap = bwrap-ok
+
+# strace（测试不往仓工作树写的那一段：worktree-ro.sh 在 strace 底下跑测试）：只探那台起不起得来，参数跟脚本用的同一组
+[strace]
+probe = strace -f -qq --seccomp-bpf -e trace=%file -e status=failed -o /dev/null true && echo strace-ok
+cap strace = strace-ok
+
+# 远端屏幕（屏一生的判据要起虚拟屏、窗口管理器、VNC 与模拟输入）：只探那台系统里装全了没有，不经声明装
+[screen]
+probe = command -v Xvfb && command -v x11vnc && command -v openbox && command -v xdotool && command -v xev && echo screen-ok
+cap screen = screen-ok
+
+# python ≥ 3.11（gate-affected/plan.py 要 tomllib；快检的 backend · vitest 段跑到它）：各台一样用 python-build-standalone 的
+# 3.12 独立构建（install_only 档，glibc ≥ 2.17 就跑；sha256 取自同一发布的 SHA256SUMS）
+[python]
+fetch = https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-unknown-linux-gnu-install_only.tar.gz 6a79e922e50006b601f29e688407659da1c2b86ebcd4e9c7254cf234be8b89de strip=1
+path = bin
+probe = python3 --version
+cap python311 = ^Python (3\.(1[1-9]|[2-9][0-9])|[4-9])\.
+cap python-ver = ^Python {v}
+
+# 新版 git（作业里起假仓要 `git init -b`，老系统的 git 不认）：conda-forge 的 git 与它主程序要的四个库；只把 git 一个排进 PATH（包里的 openssl 等不排）。
+# 项名不叫 git：调度源码里有这个词，判据不许声明的名字出现在调度里
+[git-tool]
+fetch = https://conda.anaconda.org/conda-forge/linux-64/git-2.56.1-pl5440hd619e0c_0.conda ecbc5f94200bf8548e7248690ed1b4154025ba9f54c4ee0ccbc399c86b89a927
+fetch = https://conda.anaconda.org/conda-forge/linux-64/pcre2-10.49-h8b3dc9c_0.conda 63784a2dd0231cf8944b31a781b4ebab48954a94cd455d13585874370e46b658
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-h25fd6f3_3.conda eb8a0db0aa570124f7d2a93d7c7f596e3390df5e047818d873baad32985fc736
+fetch = https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6
+fetch = https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda 9c1533f1cf784f0e250919c0c9762d0b0e6bc727a79290ffb7cea1ceca1d038c
+setup = mkdir -p gitbin && ln -sf ../bin/git gitbin/git
+path = gitbin
+probe = d=$(mktemp -d) && git init -q -b main "$d" && rm -rf "$d" && git --version
+cap gitinitb = ^git version
+
+# bash ≥ 5（仓里的 bash 脚本要它：gate.sh 量墙钟用 EPOCHREALTIME；系统 bash 4.4 的台如 Rocky 8 作业里照样是 5）：conda-forge 的 bash 5.2.37
+# 与它要的 readline · ncurses（sha256 取自 api.anaconda.org/package/conda-forge/<包>/files）；只把 bash 一个排进 PATH（包里别的程序不排）
+[bash]
+fetch = https://conda.anaconda.org/conda-forge/linux-64/bash-5.2.37-h4be8908_0.conda a0ce6ed2b346501be1fcae415e4df04618f822834902dc22174a350ae39c791e
+fetch = https://conda.anaconda.org/conda-forge/linux-64/readline-8.2-h8c095d6_2.conda 2d6d0c026902561ed77cd646b5021aef2d4db22e57a5b0178dfc669231e06d2c
+fetch = https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.5-h2d0b736_3.conda 3fde293232fa3fca98635e1167de6b7c7fda83caf24b9d6c91ec9eefb4f4d586
+setup = mkdir -p bashbin && ln -sf ../bin/bash bashbin/bash
+path = bashbin
+probe = bash -c 'echo "bash ${BASH_VERSINFO[0]}"; : "${EPOCHREALTIME:?}"'
+cap bash5 = ^bash ([5-9]|[1-9][0-9])$
+cap bash-ver = ^bash {v}$
+
+# JDK 21（手机构建要它；能力 jdk）：Adoptium Temurin 的 linux x64 官方档，取自清华的 Adoptium 镜像（各台都下得到；github 有的台访问不了），
+# 跟 github 发布页那一份同一个档（sha256 取自 api.adoptium.net 给的 checksum）。镜像只留每个大版本最新的一版：21 出了新版这个地址就没了，
+# 那时把地址与 sha256 一起换成新版的（装不上时对账照实报「下不来」）
+[jdk]
+fetch = https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/linux/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c strip=1
+path = bin
+env = JAVA_HOME={dir}
+# 作业里没有 locale ⇒ JVM 按 ASCII 编文件名，测试类名里的中文落盘就崩（Kotlin 增量编译 InvalidPathException）：字符编码给 UTF-8（只 LC_CTYPE，不动排序）
+env = LC_CTYPE=C.UTF-8
+probe = java -version
+cap jdk = version "(2[1-9]|[3-9][0-9])
+cap java-ver = version "{v}
+
+# 安卓 SDK（手机构建与模拟器要它；能力 android：装着模拟器与 android-36 google_apis x86_64 系统镜像，约 2 GB）：官方 cmdline-tools 23.0 的 zip（sha1 对过 dl.google.com 的 repository2-3.xml，sha256 本机算）；
+# setup 在那台用它的 sdkmanager 装手机构建要的几样进 {dir}/sdk（用上面 jdk 那一项的 java，那台要连得上 dl.google.com）。
+# NDK 的版本跟 src/mobile/gradle.properties 的 ccm.ndkVersion 是同一个数（装法只认这里、改了这里才重装；判据核两处一样）。
+[android]
+fetch = https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip 0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8
+setup = s=cmdline-tools/bin/sdkmanager; yes | $s --sdk_root={dir}/sdk --licenses >/dev/null 2>&1; $s --sdk_root={dir}/sdk --install platform-tools 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;27.3.13750724' emulator 'system-images;android-36;google_apis;x86_64' >/dev/null
+env = ANDROID_HOME={dir}/sdk
+env = ANDROID_SDK_ROOT={dir}/sdk
+env = ANDROID_USER_HOME={cache}/user
+probe = test -x "$ANDROID_HOME/emulator/emulator" && test -d "$ANDROID_HOME/system-images/android-36/google_apis/x86_64" && ls "$ANDROID_HOME/platforms"
+cap android = ^android-36$
+
+# kvm（安卓模拟器要它）：只探那台的 /dev/kvm 本账号可不可写，不经声明装。要起模拟器的作业申请 need=kvm,android
+[kvm]
+probe = test -w /dev/kvm && echo kvm-ok
+cap kvm = kvm-ok
+
+# gradle：发行包与依赖缓存都落 <根>/cache/gradle（各版共用）；不装东西，gradlew 自己下发行包。
+# setup 在 <根>/cache/gradle/init.d/ 写一份 init 脚本：插件与依赖两处的仓列表最前面排官方源（google · mavenCentral · gradlePluginPortal），
+# 项目 settings 里的镜像只在官方源没有时才问到（镜像对没缓存过的插件会回 5xx，gradle 碰上 5xx 不往下找）。只管编译机上经这一项的 gradle。
+[gradle]
+setup = mkdir -p {cache}/init.d && printf '%s\n' 'beforeSettings { s ->' '  s.pluginManagement.repositories { google(); mavenCentral(); gradlePluginPortal() }' '  s.dependencyResolutionManagement.repositories { google(); mavenCentral() }' '}' > {cache}/init.d/official-first.gradle
+env = GRADLE_USER_HOME={cache}

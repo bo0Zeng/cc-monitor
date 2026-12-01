@@ -1,9 +1,9 @@
 /**
  * 「无人答时自动答 ▸」那一组（`tab-menu.ts::autoAnswerItems`）：照会话事实 `autoAnswerChoices` 列档、字照抄，勾在 `min == autoAnswer` 那一项上；
- * 点一档交那一档（`0` ＝ 关），点着勾的那一档不交。几档与字都是核心给的（`control::asks::auto_choices`），界面不自带表。
+ * 点一档交那一档（`0` ＝ 关），点着勾的那一档不交。几档与字都是核心给的（`control::sessions::asks::auto_choices`），界面不自带表。
  */
 import { describe, it, expect, vi } from "vitest";
-import { autoAnswerItems } from "../../../src/frontend/ui/tab-menu";
+import { autoAnswerItems } from "../../../src/frontend/ui/features/sessions/tab-menu";
 
 const choice = (min: number) => ({ min, text: `核心·${min}` });
 

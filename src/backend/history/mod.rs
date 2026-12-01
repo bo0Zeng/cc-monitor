@@ -34,7 +34,8 @@ static TEST_HOME: fn() = test_home::linked;
 #[cfg(test)]
 use test_meters::{alloc_probe, golden};
 
-pub mod groups; // 组（一群会话 ＋ 一个名字）：帧面 `groups-here`（这台那一片）· `groups-read`（发问那台问到各台合一次）· `groups-write`（起组 · 进出组写组员那台 · 改名解散发给各片）
+pub mod ask_once; // 问一句：用某一家的某个号起一次性会话问一句、回它答的字（不出记录 · 不轮换 · 不进历史 · 中转在跑时照常记账）
+pub mod groups; // 组（一群会话 ＋ 一个名字）：帧面 `groups-here`（这台那一片）· `groups-read`（发问那台问到各台合一次）· `groups-write`（起组 · 改名解散发给各片）· 进出组的本体 `move_at`（`sessions-batch move` 每台调它；隐藏组是常驻的那一组）
 pub mod groups_owed; // 组的待补：改名 · 解散没送到的那几台，这一端欠它们的那几句（那台再答 `groups-here` 时补发）
 pub mod history_annotations; // 历史注解（星标 / 改名 / 隐藏 / 上次账号 / 在哪几组 · 固定 ＋ 这台那一片组）：帧面 `history-annotate` · 删会话连带的 `forget_at`（自家状态，经 `Own`；路径由 monitor 交）
 pub mod history_browse; // 历史页那一列：帧面 `history-browse`（几台的清单在本机后端并成一列，按看得见的那一窗答）

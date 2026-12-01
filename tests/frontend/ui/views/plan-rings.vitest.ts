@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { ringLanes, ringsOf, ringRules } from "../../../../src/frontend/ui/views/plan-model.ts";
-import type { PlanCell, PlanSlice } from "../../../../src/frontend/ui/plan-reads.ts";
+import { ringLanes, ringsOf, ringRules } from "../../../../src/frontend/ui/features/plan/views/plan-model.ts";
+import type { PlanCell, PlanSlice } from "../../../../src/frontend/ui/features/plan/plan-reads.ts";
 
 const cell = (id: string, extra: Partial<PlanCell> = {}): PlanCell => ({ id, children: [], covers: [], coveredBy: [], ...extra }) as unknown as PlanCell;
 

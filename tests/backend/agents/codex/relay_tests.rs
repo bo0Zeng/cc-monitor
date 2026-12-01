@@ -107,8 +107,11 @@ fn switching_accounts_writes_the_bearer_and_the_account_id_and_binds_by_origin()
         ]
     );
     assert_eq!(UPSTREAM.bind, Bind::Origin);
-    // 换号时读哪份登录：就是账号面那一份（同一个凭据文件 · 同一段 · 账号 0 不续不写）。
-    let login = UPSTREAM.login.expect("默认上游接上账号面那份登录");
+    // 换号时读哪份登录：注册表里 Codex 那一行账号面的那一份（同一个凭据文件 · 同一段 · 账号 0 不续不写）。
+    let login =
+        crate::agents::accounts_face_among(crate::agents::REGISTRY, super::super::AGENT_KIND)
+            .and_then(|f| f.login)
+            .expect("Codex 的账号面声明了登录");
     let face = super::super::accounts::LOGIN;
     assert_eq!(
         (login.creds_file, login.section, login.access),
@@ -141,4 +144,17 @@ fn the_limit_reply_is_the_429_codex_reads_as_usage_limit_reached() {
     assert_eq!(body(Some("7d"), now + 600), Some(10080));
     assert_eq!(body(None, now + 600), Some(300), "说不出 ⇒ 近的标 5 小时");
     assert_eq!(body(None, now + 2 * 86_400), Some(10080), "远的标一周");
+}
+
+/// key 表号的模型名映射：Codex 只有主模型一档，拼成 `-c model="<名>"`（值按 TOML 串）；小快 · 子 agent 两档没有。
+#[test]
+fn the_model_map_is_one_main_slot_written_as_a_config_override() {
+    let face = UPSTREAM.models.expect("Codex 收映射");
+    assert!(face.small.is_none() && face.subagent.is_none());
+    match face.main {
+        Some(crate::agents::ModelWrite::Args(f)) => {
+            assert_eq!(f("gpt-x"), ["-c", "model=\"gpt-x\""]);
+        }
+        other => panic!("主模型那一档该是参数：{other:?}"),
+    }
 }

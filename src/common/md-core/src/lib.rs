@@ -14,7 +14,7 @@
 //!
 //! 正在长的正文（活卡）见 [`Growing`]：每接上一截只重解析最后一个顶层块，交「前几块不变 ＋ 尾巴」。
 
-pub use cmd_wire::md;
+pub use cmd_wire::sessions::record::md;
 
 mod growing;
 mod highlight;

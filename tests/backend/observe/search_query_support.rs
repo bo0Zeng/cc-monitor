@@ -94,7 +94,7 @@ pub fn resident_reads(home: &std::path::Path) -> Option<(usize, usize, usize)> {
 }
 
 /// 判据用：照那几个选项词（`--include-tools` · `--scope X` · `--after-ms N` · `--limit N`）造一份选项。
-/// 冻结金样里的查询是按这几个词记的；帧面直接从类型收（`faces/search_face.rs`），生产里没有这一层。
+/// 冻结金样里的查询是按这几个词记的；帧面直接从类型收（`faces/sessions/history/search_face.rs`），生产里没有这一层。
 pub fn opts_from_words(rest: &[String]) -> SearchOpts {
     let mut opts = SearchOpts {
         include_tools: false,
@@ -124,8 +124,10 @@ pub fn opts_from_words(rest: &[String]) -> SearchOpts {
 }
 
 /// 判据用：每命中会话一行写进 `buf`（键按字母排的那一份 JSON，一行一份；金样逐字节比的就是它）。
-pub fn lines_into(buf: &mut Vec<u8>) -> impl FnMut(SessionHits) -> Result<(), String> + '_ {
-    move |row| {
+pub fn lines_into(
+    buf: &mut Vec<u8>,
+) -> impl FnMut(SessionHits, crate::history::session_hidden::Own) -> Result<(), String> + '_ {
+    move |row, _own| {
         use std::io::Write as _;
         let v = serde_json::to_value(&row).map_err(|e| e.to_string())?;
         writeln!(buf, "{v}").map_err(|e| e.to_string())

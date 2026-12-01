@@ -1,0 +1,1272 @@
+{
+  "entries": {
+    "beAssetCatalog.digest.walkFailed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "有一处无法读取：{why}",
+      "args": ["why"]
+    },
+    "beAssetCatalog.digest.tooMany": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "文件数超过 {max} · 其余未计入",
+      "args": ["max"]
+    },
+    "beAssetCatalog.digest.notRegular": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{rel} 不是普通文件 · 未计入",
+      "args": ["rel"]
+    },
+    "beAssetCatalog.digest.lenOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{rel} 无法读取内容 · 仅按长度计算 · {why}",
+      "args": ["rel", "why"]
+    },
+    "beAssetCatalog.write.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · 资产目录 · 主目录不存在",
+      "args": []
+    },
+    "beSkillInstall.read.badName": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "skill 名无效 · 「{name}」",
+      "args": ["name"]
+    },
+    "beSkillInstall.read.noRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到该机器存放 skill 的目录",
+      "args": []
+    },
+    "beSkillInstall.text.notUtf8": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不是 UTF-8 文本",
+      "args": []
+    },
+    "beSkillInstall.read.walkFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · {dir} · {why}",
+      "args": ["dir", "why"]
+    },
+    "beSkillInstall.read.tooMany": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 文件超过 {max} · 未读取",
+      "args": ["dir", "max"]
+    },
+    "beSkillInstall.read.notFound": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无 skill「{name}」 · {dir}",
+      "args": ["name", "dir"]
+    },
+    "beSkillInstall.install.tooMany": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件超过 {max} · 未安装",
+      "args": ["max"]
+    },
+    "beSkillInstall.install.sourceUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "来源机器无法读取「{p}」原文 · 全部未安装",
+      "args": ["p"]
+    },
+    "beSkillInstall.install.targetNotText": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{p}」非文本 · 不可覆盖 · 全部未安装",
+      "args": ["p"]
+    },
+    "beSkillInstall.install.noRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 及其上级目录均不存在 · 无法存放 skill",
+      "args": ["dir"]
+    },
+    "beSkillInstall.uninstall.notRecorded": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 无 cc-monitor 安装记录 · 仅能卸载 cc-monitor 安装的文件",
+      "args": ["dir"]
+    },
+    "beSkillInstall.uninstall.notInLedger": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{p}」不在该 skill 安装记录中 · 全部未删除",
+      "args": ["p"]
+    },
+    "beSkillInstall.uninstall.badState": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{p}」当前{state} · 无法删除 · 均未删除",
+      "args": ["p", "state"]
+    },
+    "beSkillInstall.uninstall.needsConsent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{p}」安装后被修改或安装前已存在 · 需手动确认 · 全部未删除",
+      "args": ["p"]
+    },
+    "ccBusHooks.snippet.activation": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "新会话生效 · 当前会话不重新加载",
+      "args": []
+    },
+    "ccBusHooks.snippet.merge": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "合并到现有文件 · 勿整体覆盖 · 保留其中其他工具的钩子",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "ccBusHooks.trust.merge": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "合并到现有文件 · 同名键已存在时仅替换其值",
+      "args": []
+    },
+    "beAssetSync.syncOne.unparsable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程机器返回的目录无法解析",
+      "args": []
+    },
+    "beAssetSync.foldBlocking.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "本机目录 {c} · {m}",
+      "args": ["c", "m"]
+    },
+    "beAssetSync.foldBlocking.unfinished": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "本机目录未处理完 · 内部错误",
+      "args": []
+    },
+    "beAssetSync.pushPlan.tooLarge": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "机器 {id} 的目录过大 · {len} 字节 · 单次上限 {max} · 未推送",
+      "args": ["id", "len", "max"]
+    },
+    "beMcpSync.answerWith.targetSide": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "目标配置",
+      "args": []
+    },
+    "beMcpSync.answerWith.sourceSide": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "来源配置",
+      "args": []
+    },
+    "beMcpSync.plan.conflictUnconfirmed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{n}」两边不同 · 未确认覆盖 · 未改动",
+      "args": ["n"]
+    },
+    "beMcpSync.plan.notInSource": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "来源里无「{n}」 · 未改动",
+      "args": ["n"]
+    },
+    "beMcpSync.plan.overwriteUnchecked": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{n}」标为覆盖却未勾选 · 两份清单不一致 · 均未写入",
+      "args": ["n"]
+    },
+    "beMcpSync.serversOf.serversNotObject": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{side}的 MCP 服务器段不是对象 · 未比对 · 未改动",
+      "args": ["side"]
+    },
+    "beMcpSync.serversOf.notObject": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{side}最外层不是对象 · 未比对 · 未改动",
+      "args": ["side"]
+    },
+    "beMcpSync.serversOf.badJson": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{side}内容无法解析 · 未比对 · 未改动",
+      "args": ["side"]
+    },
+    "beMcpEdit.path.emptyDir": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "项目目录为空 · 拒绝写入",
+      "args": []
+    },
+    "beMcpEdit.path.notAbsolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "项目目录「{dir}」不是绝对路径 · 需从根目录或盘符开始 · 不含 ..",
+      "args": ["dir"]
+    },
+    "beMcpEdit.upsert.emptyName": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "MCP 名为空",
+      "args": []
+    },
+    "beMcpEdit.plan.parseFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {what} 失败 · 内容无法解析 · 未改动",
+      "args": ["what"]
+    },
+    "beMcpSyncFlow.apply.stale": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目标配置 · 已被其他程序修改 · 未改动 · 重新查看差异",
+      "args": []
+    },
+    "beMcpSyncFlow.source.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "来源机器无 {path} · 无可复制的条目",
+      "args": ["path"]
+    },
+    "beSkillFlow.install.noOriginal": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "「{path}」无原文 · 已停止",
+      "args": ["path"]
+    },
+    "beSkillFlow.install.stale": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该文件 · 已被其他程序修改 · 未写入 · 重新查看差异",
+      "args": []
+    },
+    "beSkillFlow.install.noneWritten": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "未写入任何文件",
+      "args": []
+    },
+    "beSkillFlow.install.recordFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已安装 · 安装记录未写入（{why}） · 卸载时先完整备份再删除",
+      "args": ["why"]
+    },
+    "beSkillFlow.uninstall.noSeen": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{path}」查看时无原文 · 已停止",
+      "args": ["path"]
+    },
+    "beSkillFlow.uninstall.stale": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该文件 · 已被其他程序修改或已不存在 · 未删除 · 重新查看",
+      "args": []
+    },
+    "beSkillFlow.uninstall.dropFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已删除的项未从安装记录中移除 · {why} · 下次将显示为不存在",
+      "args": ["why"]
+    },
+    "beSkillFlow.uninstall.noneDeleted": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "未删除任何文件",
+      "args": []
+    },
+    "beSkillFlow.uninstall.dirFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件已删除 · 空目录 {path} 未删除 · {why}",
+      "args": ["path", "why"]
+    },
+    "beSkillFlow.install.someWritten": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已写入 {list}",
+      "args": ["list"]
+    },
+    "beSkillFlow.uninstall.someDeleted": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已删除 {list}",
+      "args": ["list"]
+    },
+    "beSkillFlow.install.stoppedAt": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入「{at}」时停止 · {why} · {done}",
+      "args": ["at", "why", "done"]
+    },
+    "beSkillFlow.uninstall.stoppedAt": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除「{at}」时停止 · {why} · {done}",
+      "args": ["at", "why", "done"]
+    },
+    "beExt.suspect.commandMissing": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 后端的 PATH 上未找到 {value} · 登录 shell 或能找到",
+      "args": ["machine", "value"]
+    },
+    "beExt.suspect.absForeign": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{field} 里有绝对路径 {value} · {machine} 的系统不支持此写法",
+      "args": ["field", "value", "machine"]
+    },
+    "beExt.card.binary": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 非文本 · 无法安装 · 此 skill 不安装 · 可在文件窗口中复制过去",
+      "args": ["path"]
+    },
+    "extPage.card.loading": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "检查改动中",
+      "args": []
+    },
+    "beExt.suspect.absUnknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{field} 里有绝对路径 {value} · 无法查明 {machine} 上是否存在",
+      "args": ["field", "value", "machine"]
+    },
+    "beExt.uninstall.backupFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份失败 · {why} · 未删除",
+      "args": ["why"]
+    },
+    "beExt.suspect.commandUnknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法查询 {machine} 上是否有 {value} · 该机器后端无 PATH",
+      "args": ["machine", "value"]
+    },
+    "beExt.note.noProject": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器无打开过会话的项目 · MCP 只能安装到项目\n需先在该机器新建一次会话",
+      "args": []
+    },
+    "beExt.uninstall.ownedAsk": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 安装 · 删除安装的文件 ×{n}\n含安装后修改过或覆盖过原文件的 · 删除后不可恢复",
+      "args": ["n"]
+    },
+    "extPage.status.syncRow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {machine} 失败 · {said} · 该列为上次结果",
+      "args": ["machine", "said"]
+    },
+    "beAssetSync.push.unsure": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "同步到 {machine} · {said} · 下次同步时会重新核对",
+      "args": ["machine", "said"]
+    },
+    "beExt.many.unsure": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安装到 {machine} · {said} · 已刷新该机器",
+      "args": ["machine", "said"]
+    },
+    "beExt.done.chmodFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已安装 · 以下文件未设为可执行 · {list}",
+      "args": ["list"]
+    },
+    "beExt.suspect.absAbsent": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{field} 里有绝对路径 {value} · {machine} 上无此路径",
+      "args": ["field", "value", "machine"]
+    },
+    "beExt.uninstall.mcpModified": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 安装 · 安装后修改过 · 卸载时连同改动一起删除",
+      "args": []
+    },
+    "beExt.uninstall.mcpForeign": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "非 cc-monitor 安装 · 卸载后可在「改过的用户文件」中撤回",
+      "args": []
+    },
+    "extPage.search.placeholder": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "按名称或简介搜索",
+      "args": []
+    },
+    "beExt.state.differs": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "内容不同",
+      "args": []
+    },
+    "extPage.error.install": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安装失败 · {machine} · {said}",
+      "args": ["machine", "said"]
+    },
+    "extPage.error.uninstall": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "卸载失败 · {machine} · {said}",
+      "args": ["machine", "said"]
+    },
+    "beExt.card.sameMachine": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "来源与目标相同",
+      "args": []
+    },
+    "extPage.card.slot": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "{field} 里的 {key}",
+      "args": ["field", "key"]
+    },
+    "beExt.uninstall.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "该机器的后端未找到主目录 · 无法卸载",
+      "args": []
+    },
+    "beExt.uninstall.changed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "查看后又有变动 · 未改动 · 重新查看后再卸载",
+      "args": []
+    },
+    "beExt.path.notUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 的名字非合法 UTF-8 · 无法读写",
+      "args": ["path"]
+    },
+    "beExt.note.userMcpReadOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器未创建账号库 · 全局 MCP 由 Claude 自行管理 · 此处只读",
+      "args": []
+    },
+    "beExt.note.userMcpFamily": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该 agent 类型的全局 MCP 不经此处安装或卸载 · 需在该机器上手动改",
+      "args": []
+    },
+    "beExt.note.pluginReadOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{family} 插件只读 · 安装与卸载按其自身方式进行",
+      "args": ["family"]
+    },
+    "beExt.plugin.spawnFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动 {family} 插件命令失败 · {why} · {cmd}",
+      "args": ["family", "why", "cmd"]
+    },
+    "beExt.plugin.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{family} 插件命令失败 · 内部错误 · {cmd}",
+      "args": ["family", "cmd"]
+    },
+    "beExt.plugin.stopped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{family} 插件命令已中止 · {cmd}",
+      "args": ["family", "cmd"]
+    },
+    "beExt.plugin.listUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {family} 插件列表失败 · 内容无法解析 · {cmd}",
+      "args": ["family", "cmd"]
+    },
+    "beExt.plugin.badKey": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未运行 {family} 插件命令 · 目标无效 · {name}",
+      "args": ["family", "name"]
+    },
+    "beExt.plugin.notListed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "命令已运行完毕 · 该 agent 的插件列表中仍无 {name}",
+      "args": ["name"]
+    },
+    "beExt.plugin.stillListed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "命令已运行完毕 · 该 agent 的插件列表中仍有 {name}",
+      "args": ["name"]
+    },
+    "beExt.uninstall.pluginByCommand": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "经该 agent 的插件命令卸载：{cmd}",
+      "args": ["cmd"]
+    },
+    "beExt.uninstall.releasePlugin": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "随 cc-monitor 发布的该 agent 插件位于 skills 目录 · 不经该 agent 的插件命令卸载",
+      "args": []
+    },
+    "beExt.plugin.notByCommand": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不经该 agent 的插件命令管理 · 不提供卸载与安装到",
+      "args": []
+    },
+    "beExt.plugin.unlisted": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法列出该 agent 的插件 · 不提供卸载与安装到",
+      "args": []
+    },
+    "beExt.kind.plugin": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "各 agent 的插件",
+      "args": [],
+      "waive": {
+        "C-W15": "扩展页种类筛选按钮，正名「各 agent 的插件」本身超 6；单写「插件」指的是 cc-monitor 自己的插件"
+      }
+    },
+    "beExt.state.off": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已安装 · 已停用",
+      "args": []
+    },
+    "beExt.detail.market": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "市场",
+      "args": []
+    },
+    "beExt.row.source": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "来自 {market}",
+      "args": ["market"]
+    },
+    "beExt.detail.version": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "版本",
+      "args": []
+    },
+    "beExt.detail.partValue": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} · {names}",
+      "args": ["n", "names"]
+    },
+    "beExt.part.skills": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "skill",
+      "args": []
+    },
+    "beExt.part.hooks": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "钩子",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "beExt.plugin.on": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已启用",
+      "args": []
+    },
+    "beExt.plugin.fromManaged": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "托管设置",
+      "args": []
+    },
+    "beExt.plugin.fromLocal": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本机项目设置",
+      "args": []
+    },
+    "beExt.plugin.fromProject": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "项目设置",
+      "args": []
+    },
+    "beExt.plugin.fromUser": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "用户设置",
+      "args": []
+    },
+    "beExt.plugin.fromManifest": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "清单默认",
+      "args": []
+    },
+    "beExt.plugin.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{version} · {on} · {from}",
+      "args": ["version", "on", "from"]
+    },
+    "beExt.plugin.lineNoVersion": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{on} · {from}",
+      "args": ["on", "from"]
+    },
+    "beExt.card.blocked": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器的 {path} 无法覆盖 · {why} · 此 skill 不安装",
+      "args": ["path", "why"]
+    },
+    "beExt.state.project": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "仅项目 {dirs}",
+      "args": ["dirs"]
+    },
+    "extPage.dot.title": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{machine} · {state}",
+      "args": ["machine", "state"]
+    },
+    "extPage.dot.titleMark": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{machine} · {state} · {mark}",
+      "args": ["machine", "state", "mark"]
+    },
+    "beExt.apply.changed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "来源或该机器上的文件又有变动 · 未写入 · 重新查看后安装",
+      "args": []
+    },
+    "beExt.detail.binaryValue": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "有 · 不可安装到其他机器",
+      "args": []
+    },
+    "beExt.uninstall.owned": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 安装 · 删除安装的文件 ×{n} · 保留后加的文件",
+      "args": ["n"]
+    },
+    "extPage.filter.mcp": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "MCP",
+      "args": []
+    },
+    "beExt.note.noSource": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "来源机器均离线",
+      "args": []
+    },
+    "extPage.status.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取扩展失败",
+      "args": []
+    },
+    "beExt.suspect.other": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "留意 {field} · {value}",
+      "args": ["field", "value"]
+    },
+    "beExt.uninstall.movedTo": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "原目录已移到 {path}",
+      "args": ["path"]
+    },
+    "extPage.status.problems": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} 项不可读 · {list}",
+      "args": ["list", "n"]
+    },
+    "extPage.done.removed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已卸载 · 删除 {n} 项",
+      "args": ["n"]
+    },
+    "beExt.detail.binary": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "非文本文件",
+      "args": []
+    },
+    "beExt.uninstall.foreign": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "非 cc-monitor 安装 · 先备份到 {backup} 再卸载",
+      "args": ["backup"]
+    },
+    "beExt.uninstall.noEntry": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 里无 {name}",
+      "args": ["path", "name"]
+    },
+    "beExt.uninstall.mcpOwned": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 安装 · 仅删除此条",
+      "args": []
+    },
+    "beExt.legend.same": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已安装",
+      "args": []
+    },
+    "beExt.legend.differs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已安装 · 内容不同",
+      "args": []
+    },
+    "beExt.legend.project": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "仅项目内",
+      "args": []
+    },
+    "extPage.table.headAbout": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "用途",
+      "args": []
+    },
+    "extPage.install.offline": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "离线 · 上次同步 {state}",
+      "args": ["state"]
+    },
+    "beExt.machine.offline": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "{machine} 离线 · 记于 {time}",
+      "args": ["machine", "time"]
+    },
+    "beExt.row.sourceUnknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "来源不明 · 远程后端未报告来源",
+      "args": []
+    },
+    "extPage.install.where": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "安装位置",
+      "args": []
+    },
+    "extPage.install.differsPick": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{state} · 勾选后换成此版本",
+      "args": ["state"]
+    },
+    "extPage.install.kept": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "勾选的机器共用此值 · {machines} 已有 {key} · 留空则沿用",
+      "args": ["machines", "key"]
+    },
+    "extPage.install.shared": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "勾选的机器共用此值",
+      "args": []
+    },
+    "extPage.install.files": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "将写入的文件",
+      "args": []
+    },
+    "extPage.install.filesSame": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} · 与现有相同 · 无须写入",
+      "args": ["machine"]
+    },
+    "extPage.install.filesLine": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} · {files}",
+      "args": ["machine", "files"]
+    },
+    "extPage.install.confirm": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "安装 {n} 台",
+      "args": ["n"],
+      "waive": {
+        "C-W11": "按钮写「安装 N 台」，要能当一句话读"
+      }
+    },
+    "extPage.install.noneChecked": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "先勾选要安装的机器",
+      "args": []
+    },
+    "extPage.install.doneOne": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已安装 · {machine} · {said}",
+      "args": ["machine", "said"]
+    },
+    "beExt.suspect.commandRelative": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "命令 {value} 是相对路径 · 需确认 {machine} 上该项目中是否有此文件",
+      "args": ["value", "machine"]
+    },
+    "extPage.row.new": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "新",
+      "args": []
+    },
+    "extPage.table.noMatch": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无匹配 · 换用其他关键词或将种类改为「全部」",
+      "args": []
+    },
+    "extPage.search.aria": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "搜索扩展",
+      "args": []
+    },
+    "extPage.status.syncFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取其他机器失败 · {said} · 表里为上次结果",
+      "args": ["said"]
+    },
+    "beExt.card.fileLead": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path}",
+      "args": ["path"]
+    },
+    "beExt.suspect.executable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可执行文件",
+      "args": []
+    },
+    "extPage.card.removeTitle": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "从 {machine} 卸载 {path}",
+      "args": ["machine", "path"]
+    },
+    "beExt.uninstall.backupOutsideHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不在主目录下 · 无法备份 · 未删除 · 可在文件窗口里自行处理",
+      "args": ["path"]
+    },
+    "beExt.suspect.absPresent": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{field} 里有绝对路径 {value} · {machine} 上也有此路径",
+      "args": ["field", "value", "machine"]
+    },
+    "extPage.drawer.detailLine": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{label} · {value}",
+      "args": ["label", "value"]
+    },
+    "beExt.apply.needsValue": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{field} 的 {key} 未填值 · 该机器原无 · 不复制来源值 · 在确认卡填写后安装",
+      "args": ["field", "key"]
+    },
+    "beExt.detail.filesValue": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "文件 {files} · {bytes} 字节",
+      "args": ["files", "bytes"]
+    },
+    "extPage.done.written": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已安装 · 写入 {n} 项",
+      "args": ["n"]
+    },
+    "beExt.suspect.binary": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "来源机器无法读取原文 · 未安装",
+      "args": []
+    },
+    "extPage.table.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无 skill 或 MCP",
+      "args": []
+    },
+    "extPage.row.noteMarkTitle": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "有备注",
+      "args": []
+    },
+    "extPage.loc.user": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "全局 · 该机器所有项目可用",
+      "args": []
+    },
+    "extPage.loc.project": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "项目 {dir}",
+      "args": ["dir"]
+    },
+    "extPage.card.where": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "安装到",
+      "args": []
+    },
+    "extPage.note.aria": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "备注",
+      "args": []
+    },
+    "extPage.note.save": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "保存备注",
+      "args": []
+    },
+    "extPage.note.write": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "写备注",
+      "args": []
+    },
+    "extPage.note.edit": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改备注",
+      "args": []
+    },
+    "extPage.note.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存备注失败 · {said}",
+      "args": ["said"]
+    },
+    "extPage.hooks.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "各机器的钩子",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "extPage.hooks.loading": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "读取钩子中",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "extPage.hooks.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取钩子失败 · {said}",
+      "args": ["said"],
+      "limited": ["hook"]
+    },
+    "extPage.hooks.stop": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "Stop → cc-bus stop-hook",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "extPage.hooks.familyLine": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{agent} · {hook} · {state}",
+      "args": ["agent", "hook", "state"]
+    },
+    "extPage.hooks.copyTrust": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制信任配置",
+      "args": []
+    },
+    "extPage.hooks.installFirst": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未安装 cc-bus · 先在下方该机器所在行点「安装到」再添加钩子",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "extPage.hooks.copy": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制钩子配置",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "extPage.hooks.target": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{source} 的 hooks 段",
+      "args": ["source"]
+    },
+    "beExt.target.builtinUserOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "ccm 套件仅安装到全局 · cc-bus 的钩子需指向该机器的全局安装",
+      "args": [],
+      "limited": ["ccm", "hook"]
+    },
+    "beExt.target.pluginUserOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该 agent 的插件仅安装到全局 · 该机器各账号共用一份",
+      "args": []
+    },
+    "beExt.from.builtin": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 自带",
+      "args": []
+    },
+    "beExt.from.release": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "发布处 · 取各机器中最新的版本",
+      "args": []
+    },
+    "beExt.state.recommended": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "推荐 · 未安装",
+      "args": []
+    },
+    "beExt.state.sameVersion": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已安装 · {version}",
+      "args": ["version"]
+    },
+    "beExt.list.known": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-monitor 已收录",
+      "args": []
+    },
+    "beExt.builtin.ccm": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "ccm 套件 skill：ccm（能做的事的地图） · ccm-rotation · ccm-quota · ccm-screens · cc-bus\ncc-bus 让几个 Claude Code 实例互发消息、接力协作\n安装后需在该机器的 ~/.claude/settings.json 中添加两条钩子才能自动收信 · cc-monitor 不代为修改\n下方每台机器一行 · 列出钩子是否已安装及需添加的内容",
+      "args": [],
+      "limited": ["Claude Code", "ccm", "hook"]
+    },
+    "beExt.card.builtinBackup": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器现有的 {names} 目录先整体重命名备份 · 再写入本版本",
+      "args": ["names"]
+    },
+    "beExt.card.retiredSkills": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器上还有手动复制的 {paths} · 需手动删除",
+      "args": ["paths"]
+    },
+    "beExt.done.builtinBackup": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "原目录已备份 · {path}",
+      "args": ["path"]
+    },
+    "beExt.note.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备注最长 {max} 字 · 删减后再保存",
+      "args": ["max"]
+    },
+    "beExt.card.sharedDeleteHere": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "安装到全局 = 写入该机器各账号共用文件 · 同步到所有账号\n只能在 cc-monitor 中删除 · 在账号中删除会被恢复",
+      "args": []
+    },
+    "beExt.card.sharedNewSessions": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "新会话生效 · 运行中的会话不重新加载",
+      "args": []
+    },
+    "beExt.uninstall.mcpShared": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "删除  {name} · 该机器全部账号 · 只在 cc-monitor 中删除\n保留  运行中的会话不受影响 · 新会话里不再有它",
+      "args": ["name"]
+    },
+    "extPage.hooks.unsupported": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-bus 不支持自动收信 · 该机器无 tmux",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "beExt.many.noRow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "扩展页的表中无 {name}",
+      "args": ["name"]
+    },
+    "beExt.many.notThere": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 无此位置",
+      "args": ["machine"]
+    },
+    "beExt.many.noBring": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 无可安装的位置",
+      "args": ["machine"]
+    },
+    "beExt.many.noPlace": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "勾选的机器无共同的可安装位置",
+      "args": []
+    },
+    "kit.offline.later": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "离线 · 连接后显示",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "settingsPanel.nav.ext": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "扩展",
+      "args": []
+    },
+    "beMcp.mark.login": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需登录 · {accounts} · {time} 记下",
+      "args": ["accounts", "time"]
+    },
+    "beMcp.mark.loginBare": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需登录 · {time} 记下",
+      "args": ["time"]
+    },
+    "beMcp.mark.loginTip": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需登录（{accounts}）",
+      "args": ["accounts"]
+    },
+    "beMcp.mark.accounts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "在 {accounts} 里",
+      "args": ["accounts"]
+    },
+    "beMcp.mark.mismatch": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "在 {accounts} 里 · 与其他账号的同名配置不一致",
+      "args": ["accounts"]
+    },
+    "beMcp.mark.mismatchBare": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "与其他账号的同名配置不一致",
+      "args": []
+    },
+    "beMcp.mark.mismatchTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "同名条目在各账号中配置不同 · 分开列出",
+      "args": []
+    },
+    "beMcp.mark.failed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话「{title}」里连接失败 · {time}",
+      "args": ["title", "time"],
+      "limited": ["连接"]
+    },
+    "beMcp.mark.failedUntimed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话「{title}」里连接失败",
+      "args": ["title"],
+      "limited": ["连接"]
+    }
+  }
+}

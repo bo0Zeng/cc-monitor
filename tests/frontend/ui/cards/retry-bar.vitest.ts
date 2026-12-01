@@ -3,12 +3,12 @@
  * 来话条抬头（`peerSession.title`）。夹具里的字都是占位：界面若还在自己映原因、自己拼次数与钟面，这几条就红。
  */
 import { describe, it, expect } from "vitest";
-import { applyRetries, buildApiErrorCard, buildApiRetryCard } from "../../../../src/frontend/ui/cards/api-error";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
+import { applyRetries, buildApiErrorCard, buildApiRetryCard } from "../../../../src/frontend/ui/features/sessions/record/cards/api-error";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
-import type { RetryRun } from "../../../../src/frontend/ui/generated/RetryRun";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
+import type { RetryRun } from "../../../../src/frontend/ui/generated/sessions/RetryRun";
 
 const stream = (...els: HTMLElement[]) => {
   const root = document.createElement("div");

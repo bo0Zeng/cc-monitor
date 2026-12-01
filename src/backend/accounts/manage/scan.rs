@@ -8,11 +8,8 @@ use cap_core::{Cap, Over};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// 清单读取上限（账号数有限，几 MB 足矣）：读的是这台自己的账号库，超了就读不动、如实报。
-const MAX_MANIFEST_BYTES: Cap = Cap {
-    bytes: 8 * 1024 * 1024,
-    over: Over::HardError,
-};
+/// 清单读取上限：只住声明表那一行（`relay_route_core::ACCOUNTS_MANIFEST_FILE`）。
+const MAX_MANIFEST_BYTES: Cap = relay_route_core::ACCOUNTS_MANIFEST_FILE.row.cap;
 /// 一份撤销清单的读取上限：超了这一份备份不能用来回滚，照实记一行、跳过。
 const MAX_UNDO_BYTES: Cap = Cap {
     bytes: 4 * 1024 * 1024,
@@ -23,15 +20,15 @@ const MAX_UNDO_BYTES: Cap = Cap {
 pub(crate) const BACKUP_PREFIX: &str = ".backup-";
 /// 备份目录里记「这一趟改了什么」的那份（每行 `RESTORE\t<路径>` 或 `DELETE\t<路径>`）。
 pub(crate) const UNDO_NAME: &str = "undo.tsv";
-/// 还原过之后留的标记（最近一份的挑法跳过它）。
+/// 还原过之后留的标记：同一编号再交时照它判重放、不再动盘。
 pub(crate) const ROLLED_BACK_NAME: &str = ".rolled-back";
 
 /// 清单的文件名（账号库目录下；住址只在契约 crate）。
 pub(crate) const MANIFEST_FILE: &str = relay_route_core::ACCOUNTS_MANIFEST_NAME;
 
 /// 这台的家目录（经文件管理面问），照这一族的写法交出（`/` 分隔：Windows 上 `C:/Users/…`，[`acct_view::slash_form`]）。
-/// 账号库这一族拿家目录只经这里，拼接与比较（[`join`] · [`is_under`]）才只有一种写法。
-pub(crate) fn home(d: &dyn crate::common::door::Door) -> Result<String, String> {
+/// 账号库这一族拿家目录只经这里，拼接与比较（[`join`] · [`is_under`]）才只有一种写法。门拒了 ⇒ 门那一侧的那一份整份交回（码 · 那一句 · 原话）。
+pub(crate) fn home(d: &dyn crate::common::door::Door) -> Result<String, crate::common::said::Said> {
     crate::common::door::home(d).map(|h| acct_view::slash_form(&h))
 }
 

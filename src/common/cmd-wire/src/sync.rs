@@ -1,10 +1,10 @@
-//! 带键集合的同步形：客户端带着手上那份的记号来问，后端答「没变 / 只给变了的 / 整份」。
-//! 比在后端（`backend/common/views.rs`）；这里只放线上形与客户端那一步机械的 [`Hand::apply`]（Rust 消费方共用；手机那一份照同一份金样）。
+//! 带键集合的同步格式：客户端带上本地副本的版本标记发起查询，后端响应「未变化 / 只返回变化项 / 全量」。
+//! 比较在后端进行（`backend/common/views.rs`）；此处只有线上格式与客户端的机械更新步骤 [`Hand::apply`]（Rust 消费方共用；手机端按同一份金样实现）。
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// 手上那份的记号：不透明，客户端只存、原样交回。
+/// 本地副本的版本标记：不透明，客户端只保存并原样传回。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 #[serde(transparent)]
 pub struct Held(pub String);
 
-/// 只要一窗：排好的第 `from` 项起、至多 `limit` 项。
+/// 只请求一个窗口：排序后从第 `from` 项起、至多 `limit` 项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -27,7 +27,7 @@ pub struct Range {
     pub limit: u32,
 }
 
-/// 这一问的「头」：整份有几项（不止这一窗）＋ 业务自己的那一格（分组 · 截没截 · 面包屑 …）。
+/// 本次查询的「头部」：全量的项数（不限于当前窗口）＋ 业务自定义字段（分组 · 是否截断 · 面包屑 …）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -39,8 +39,8 @@ pub struct Head<H> {
     pub info: H,
 }
 
-/// 一次答：`same` ⇒ 什么都没变（`order` `head` 为 null、`up` 空）；`whole` ⇒ 手上那份作废、`up` 就是这一窗的全部；
-/// 否则 `up` 是变了 / 新进来的那几项，`order`（这一窗的键，先后照排）· `head` 变了才带。
+/// 单次响应：`same` ⇒ 无变化（`order` `head` 为 null、`up` 为空）；`whole` ⇒ 本地副本作废、`up` 即当前窗口的全部；
+/// 否则 `up` 是变化或新增的项，`order`（当前窗口的键，按排序）· `head` 只在变化时携带。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -54,9 +54,14 @@ pub struct Patch<H, T> {
     pub order: Option<Vec<String>>,
     pub up: BTreeMap<String, T>,
     pub head: Option<Head<H>>,
+    /// 该响应在目标机器上的采样时间（时刻 ＋ 已生成的「采样于 …」）：不计入摘要（每次查询都是当前时刻，计入后就永远无法返回 `same`），`same` 响应也携带；
+    /// 离线时客户端原样显示。只有填写它的集合携带（目前是 `files-ls`，由文件窗口的断线提示条读取），其他集合省略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub seen: Option<crate::cells::SeenAt>,
 }
 
-/// 客户端手上那一份：记号 ＋ 这一窗的先后 ＋ 各项 ＋ 头。空的那一份 ＝ 没问过（不带记号问 ⇒ 整份）。
+/// 客户端的本地副本：版本标记 ＋ 当前窗口的顺序 ＋ 各项 ＋ 头部。空副本 ＝ 从未查询（不带版本标记查询 ⇒ 全量）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hand<H, T> {
     pub held: Option<Held>,
@@ -77,7 +82,7 @@ impl<H, T> Default for Hand<H, T> {
 }
 
 impl<H, T> Hand<H, T> {
-    /// 照答换，没有判断：`same` ⇒ 只换记号；`whole` ⇒ 先清空；带了 `order` / `head` 就换；`up` 盖上；只留键在 `order` 里的。
+    /// 按响应更新，不含判断逻辑：`same` ⇒ 只更新版本标记；`whole` ⇒ 先清空；携带 `order` / `head` 则替换；`up` 覆盖写入；只保留键在 `order` 中的项。
     pub fn apply(&mut self, p: Patch<H, T>) {
         self.held = Some(p.held);
         if p.same {
@@ -99,7 +104,7 @@ impl<H, T> Hand<H, T> {
         self.items.retain(|k, _| keep.contains(k));
     }
 
-    /// 照先后摊开（键在 `order` 里、`items` 里却没有的那几个不出）。
+    /// 按顺序展开（键在 `order` 中但 `items` 中不存在的项不输出）。
     pub fn in_order(&self) -> impl Iterator<Item = &T> + '_ {
         self.order.iter().filter_map(|k| self.items.get(k))
     }

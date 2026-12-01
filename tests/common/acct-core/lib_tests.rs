@@ -83,6 +83,18 @@ fn unknown_and_absent_auth_kinds_fall_back_to_subscription_not_api_key() {
     );
 }
 
+/// 第二个输入 `has_key` 真 ⇒ 按量号（不管清单那一格写什么）；假 ⇒ 原样照清单那一格。
+#[test]
+fn has_key_makes_a_key_account_and_otherwise_the_manifest_kind_stands() {
+    for manifest in AUTH_KINDS {
+        assert_eq!(
+            auth_kind_with_apikey_table(manifest, true),
+            AUTH_KIND_API_KEY
+        );
+        assert_eq!(auth_kind_with_apikey_table(manifest, false), manifest);
+    }
+}
+
 /// 订阅那一支**逐字节旧行为**：就绪 == 凭据文件在。
 #[test]
 fn subscription_readiness_is_still_exactly_the_credential_file() {
@@ -120,15 +132,11 @@ fn the_account_id_is_the_last_path_segment_and_the_subset_is_per_agent() {
         "/home/u/.claude-alt/acct-b".to_string(),
     ];
     assert_eq!(
-        apikey_routed_subset(&dirs, &rows, "claude-code", "claude-code"),
+        apikey_routed_subset(&dirs, &rows),
         vec!["/home/u/.claude-alt/acct-a".to_string()],
         "表里有行的那一个没被挑出来"
     );
-    assert!(
-        apikey_routed_subset(&dirs, &rows, "codex", "claude-code").is_empty(),
-        "别家的号不许借这张表（有行说的是 (agent, 账号) 这一对）"
-    );
-    assert!(apikey_routed_subset(&dirs, &[], "claude-code", "claude-code").is_empty());
+    assert!(apikey_routed_subset(&dirs, &[]).is_empty());
 }
 
 /// 〔`INVARIANTS §47` ②〕账号配置目录的全表（全仓唯一一份）：POSIX 形与任一平台形，**正反各一格**。

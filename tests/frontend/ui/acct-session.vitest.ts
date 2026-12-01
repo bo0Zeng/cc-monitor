@@ -5,11 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
-import { __resetSeenLogForTests, onSessionEntry } from "../../../src/frontend/ui/acct-session";
-import { holdOf } from "../../../src/frontend/ui/rot-words";
+import { __resetSeenLogForTests, onSessionEntry } from "../../../src/frontend/ui/features/accounts/acct-session";
+import { holdOf } from "../../../src/frontend/ui/app-store";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import type { SessionRotationEntry } from "../../../src/frontend/ui/app-store";
-import type { RotationViewReply } from "../../../src/frontend/ui/generated/RotationViewReply";
+import type { RotationViewReply } from "../../../src/frontend/ui/generated/accounts/RotationViewReply";
 
 const NOW = 1_800_000_000;
 const read = (over: Partial<RotationViewReply> = {}): RotationViewReply => ({
@@ -79,7 +79,7 @@ describe("停发提示", () => {
 describe("换号条长字截断", () => {
   const css = (sel: string): Map<string, string> => {
     const out = new Map<string, string>();
-    postcss.parse(readFileSync(resolve(__dirname, "../../../src/frontend/ui/acct-session.module.css"), "utf8")).walkRules((r: Rule) => {
+    postcss.parse(readFileSync(resolve(__dirname, "../../../src/frontend/ui/features/accounts/acct-session.module.css"), "utf8")).walkRules((r: Rule) => {
       if (r.selectors.map((x) => x.trim()).includes(sel)) r.walkDecls((d) => void out.set(d.prop, d.value));
     });
     return out;

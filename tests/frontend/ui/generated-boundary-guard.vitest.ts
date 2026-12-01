@@ -34,7 +34,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, relative, resolve, sep } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 
 const ROOT = REPO_ROOT;
 const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
@@ -161,8 +161,55 @@ function tsTypesIn(filePath: string, src: string): { name: string; exported: boo
 
 const TS_DERIVING_SOURCES = tsDerivingSources();
 
-/** 登记的生成物目录（仓根相对）。与 `tests/backend/ts_export_guard.rs::REGISTERED` 保持一致。 */
-const REGISTERED_GENERATED_DIRS = ["src/frontend/ui/generated"] as const;
+/** 派生 `ts_rs::TS` 的类型里的一个字段（结构体字段 · enum 变体字段）：`own` ＝ 它自己的属性块，`typeAttrs` ＝ 类型头上的属性。 */
+interface TsField {
+  file: string;
+  /** `类型.字段`（正控按它点名）。 */
+  name: string;
+  typeAttrs: string;
+  /** 字段声明那一行。 */
+  line: string;
+  own: string;
+}
+
+/**
+ * 照字段判的几条扫描共用这一份切法：
+ * - 类型头（`struct` · `enum`，`pub` 可选、`pub(crate)` 也认）为锚，**往上收全部连续属性行**（与 `cfg_attr` · `derive` 的先后无关），往下收到列 0 的 `}`；
+ * - 字段的属性块 ＝ 从字段声明行**往上**收到上一个字段声明（或类型头）为止：只看它自己的、与 serde · ts 属性的先后无关，
+ *   不会被隔壁相邻同构字段的属性喂饱（`TaskEntry.description` / `active_form` 那一回就是这样漏的）。
+ */
+function tsFields(): TsField[] {
+  const out: TsField[] = [];
+  for (const f of TS_DERIVING_SOURCES) {
+    const lines = rustCode(read(f)).split("\n");
+    for (let k = 0; k < lines.length; k += 1) {
+      if (!TYPE_HEAD.test(lines[k])) continue;
+      const typeAttrs = lines.slice(attrTop(lines, k), k).join("\n");
+      if (!/\bts_rs::TS\b/.test(typeAttrs)) continue;
+      let bottom = k;
+      while (bottom < lines.length && lines[bottom] !== "}") bottom += 1;
+      const body = lines.slice(k, bottom + 1);
+      const type = /(?:struct|enum)\s+(\w+)/.exec(lines[k])?.[1];
+      for (let q = 0; q < body.length; q += 1) {
+        if (!FIELD_HEAD.test(body[q])) continue;
+        let top = q;
+        while (top > 1 && !FIELD_HEAD.test(body[top - 1])) top -= 1;
+        out.push({ file: f, name: `${type}.${/(\w+)\s*:/.exec(body[q])?.[1]}`, typeAttrs, line: body[q], own: body.slice(top, q).join("\n") });
+      }
+    }
+  }
+  return out;
+}
+
+/** 登记的生成物根目录（仓根相对）。与 `tests/backend/ts_export_guard.rs::REGISTERED` 保持一致。 */
+const GENERATED_ROOT = "src/frontend/ui/generated";
+/**
+ * 逐个核的生成物目录：根 ＋ 它底下的每个功能子目录（功能的类型落 `generated/<功能>/`；
+ * 子目录名只许是功能名、每份只含住在那个功能里的类型，由 `ts_export_guard` 钉）。
+ */
+const REGISTERED_GENERATED_DIRS: readonly string[] = [
+  ...new Set([GENERATED_ROOT, ...filePaths(GENERATED_ROOT, { ext: ".ts", generated: true }).map((f) => dirname(f))]),
+].sort();
 
 describe("C01 边界生成物", () => {
   /** 不是 ts-rs 生成的那两份**值表**（ts-rs 只生成类型）：生成物名 → 写它的那个 `export_bindings_*` 所在的文件。 */
@@ -171,10 +218,14 @@ describe("C01 边界生成物", () => {
     "judgment-rules": "tests/frontend/shell/payload_judgment_rules.rs",
     // typed 帧命令那张表（命令名 ⇒ 入参 · 回包 · 码）：后端判据从登记表与类型现算（第 8 批）。
     TypedCommands: "tests/backend/wire/typed_tests.rs",
+    // 登记处的插件表（名字 · 档，次序照 `FEATURES`）：同一条判据照登记处现算，手机的 `Plugin` · `OptionalPlugin` 照它生成。
+    Plugins: "tests/backend/wire/typed_tests.rs",
     // 壳里过界的那几个串（流名 · 事件名 · 日志目录那一行的名字）。
     "shell-names": "tests/frontend/shell/shell_names_export.rs",
     // 文件窗口那几格设计令牌的名单（契约 `filewin_contract::THEME_TOKENS`）。
     "filewin-theme-tokens": "tests/frontend/filewin/theme_tokens_export.rs",
+    // 状态点的形色表（契约 `cmd_wire::dot_look`；手机那一份 `DotLooks.kt` 同一个生成器出）。
+    "dot-looks": "tests/frontend/shell/dot_looks_export.rs",
   };
 
   it("每个生成物都有产出者、每个导出的类型都有它那一份（两向；自动发现的范围自检）", () => {
@@ -209,7 +260,9 @@ describe("C01 边界生成物", () => {
     for (const dir of REGISTERED_GENERATED_DIRS) {
       const files = generatedNames(dir).map((f) => f.slice(0, -3));
       const orphans = files.filter((n) => {
-        if (dir === "src/frontend/ui/generated" && n in VALUE_TABLES) return false;
+        if (dir === GENERATED_ROOT && n in VALUE_TABLES) return false;
+        // 功能子目录里的值表只有各功能那一份命令表。
+        if (dir !== GENERATED_ROOT && n === "TypedCommands") return false;
         return !producedByDir.get(dir)?.has(n);
       });
       expect(
@@ -225,7 +278,7 @@ describe("C01 边界生成物", () => {
       .sort();
     expect(
       missing,
-      "这几个类型标了 `ts(export)`，真实产出目录里却没有它那一份 —— 跑一遍 `npm run gen:types`",
+      "这几个类型标了 `ts(export)`，真实产出目录里却没有它那一份 —— 生成物只在合并树重打（`tests/scripts/generated-drift.sh --write`，合并分支名登在 `tests/scripts/tree-facts.sh`），开发分支不提交生成物",
     ).toEqual([]);
 
     // 值表自检
@@ -243,10 +296,11 @@ describe("C01 边界生成物", () => {
     const GENERATED_BY = [
       TS_RS_HEADER,
       "src/backend/agents/mod.rs", // `agent-profile-table.ts` 的生成器跟着值的家住后端注册表
-      "src/frontend/shell/src/payload.rs", // `judgment-rules.ts`
+      "tests/frontend/shell/payload_judgment_rules.rs", // `judgment-rules.ts`
       "src/backend/wire/typed.rs", // `TypedCommands.ts`
       "src/frontend/shell/src/event_replay.rs", // `shell-names.ts`
       "src/frontend/filewin/src/theme.rs", // `filewin-theme-tokens.ts`
+      "tests/frontend/shell/dot_looks_export.rs", // `dot-looks.ts`
     ];
     for (const dir of REGISTERED_GENERATED_DIRS) {
       const files = generatedNames(dir);
@@ -300,59 +354,40 @@ describe("C01 边界生成物", () => {
     // 写在 `#[derive]` **之前**，struct 体会落进不含 `ts_rs::TS` 的块而被跳过。
     // → 修法：以 `pub struct` 为锚**往上收全部连续属性行**，与顺序无关。
     //   C04 要把这个形状复制 127 次，现在治比那时治便宜。
+    // 切类型 · 切字段那一份住 `tsFields`（反方向那一条共用）。
+    for (const f of TS_DERIVING_SOURCES) expect(rustCode(read(f)), `${f}: 剥过头了`).toMatch(/(pub )?(struct|enum)\s/);
     const seen: string[] = [];
-    for (const f of TS_DERIVING_SOURCES) {
-      const src = rustCode(read(f));
-      expect(src, `${f}: 剥过头了`).toMatch(/(pub )?(struct|enum)\s/);
-      const lines = src.split("\n");
-      // 以 `pub struct` 为锚：往上收连续属性行（与顺序无关），往下收到列 0 的 `}`
-      for (let k = 0; k < lines.length; k += 1) {
-        // C04c：`pub enum` 也算（variant 字段同样跨边界，且它们没有 `pub ` 前缀）。
-        // **C04d 批 5 再放宽 `pub` 为可选**：`lib.rs` 里 `CcStatusResponse` /
-        // `LegacyProfileEntry` / `CcPreviewResponse` 三个是**非 pub** 的（模块内可见即可，
-        // 它们只作命令返回类型），但一样跨边界、一样该受这两条性质约束。
-        // 那三个今天随「终端集成」命令删了；放宽照留 —— 非 pub 的跨边界类型哪天再出现，这条仍接得住。
-        // 范围必须等于性质的范围——「是不是 pub」与「会不会跨边界」无关（`pub(crate)` · `pub(super)` 也认）。
-        if (!TYPE_HEAD.test(lines[k])) continue;
-        let top = k;
-        // **往上走时必须跳过空行**：`code()` 把注释行变成**空行**而不是删掉，
-        // 而本仓的属性与 `pub struct` 之间常有解释性注释（`data_paths.rs` 就有一整段）。
-        // 第一版只跳 `#[` 行，于是在空行处停住 ⇒ `attrs` 为空 ⇒ 整个 struct 被跳过。
-        // **是计数自检 `toBe(3)` 当场抓到的**（实得 2）——这条自检不是装饰。
-        top = attrTop(lines, k);
-        let bottom = k;
-        while (bottom < lines.length && lines[bottom] !== "}") bottom += 1;
-        const attrs = lines.slice(top, k).join("\n");
-        if (!attrs.includes("ts_rs::TS")) continue;
-        const body = lines.slice(k, bottom + 1);
-        // 逐**字段**判（不是逐 `skip_serializing_if` 判）：从字段声明行**往上**收它自己的
-        // 属性块。**C04c 订正**：第一版的窗口是 `slice(skip_serializing_if 那行, 字段行)`
-        // ——只看得见写在 serde 属性**之后**的属性，于是
-        // `#[cfg_attr(test, ts(optional))]` + `#[serde(skip_serializing_if)]` 这个顺序
-        // （与 `data_paths.rs` 的 serde-在前 语义完全相同）会**假红**。写 `origin`
-        // 时就撞上了，而生成物明明已经是 `origin?: string`。
-        // C02 审计的 S2 只修了 **struct 层**的顺序敏感，**字段层**这个窗口漏了。
-        // 现在与 u64 那条扫描同一个形状：往上收 ⇒ 顺序无关。
-        for (let q = 0; q < body.length; q += 1) {
-          if (!FIELD_HEAD.test(body[q])) continue;
-          let attrTop = q;
-          while (attrTop > 1 && !FIELD_HEAD.test(body[attrTop - 1])) attrTop -= 1;
-          const own = body.slice(attrTop, q).join("\n");
-          if (!own.includes("skip_serializing_if")) continue;
-          const fieldLine = q;
-          expect(
-            own,
-            `${f}: 字段 ${body[fieldLine]?.trim()} 有 skip_serializing_if 却没配 ts(optional)` +
-              `——生成的类型会多一个永不出现的 \`| null\``,
-          ).toMatch(/ts\(optional/);
-          seen.push(`${/(?:struct|enum)\s+(\w+)/.exec(lines[k])?.[1]}.${/(\w+)\s*:/.exec(body[fieldLine])?.[1]}`);
-        }
-      }
+    for (const x of tsFields()) {
+      if (!x.own.includes("skip_serializing_if")) continue;
+      expect(
+        x.own,
+        `${x.file}: 字段 ${x.line.trim()} 有 skip_serializing_if 却没配 ts(optional)` + `——生成的类型会多一个永不出现的 \`| null\``,
+      ).toMatch(/ts\(optional/);
+      seen.push(x.name);
     }
     // 正控（按符号认，不数个数）：三种写法各点名一处 —— 结构体字段 · enum 变体字段 · `cfg_attr` 写在 serde 之前。
     //   扫描瞎了（某种写法整块被跳过），上面逐字段的断言会零命中地绿。
     for (const anchor of ["SlotShow.full", "Speaker.body", "UiErrorPayload.reconnect"])
       expect(seen, `正控：没扫到 \`${anchor}\` 的 skip_serializing_if —— 扫描瞎了（或那个字段真删了：换一处点名）`).toContain(anchor);
+  });
+
+  it("反过来：会序列化的类型上，生成类型说可缺不可空（`ts(optional)`）的 Option 格都带 skip_serializing_if", () => {
+    // 性质：`ts(optional)`（不带 `= nullable`）生成 `x?: T` —— 可缺、不可为 null；
+    // `Option` 格没有 `skip_serializing_if` ⇒ serde 照写 `"x": null`，线上形与生成类型对不上。
+    // 上一条钉 `skip_serializing_if` ⇒ `ts(optional)`，这一条钉回来，两条合起来：可缺 ⇔ 缺就不写键。
+    // 只管派生 `Serialize` 的类型（只收不发的不往外写）；可空的（`ts(optional = nullable)`）照写 null，不在此列。
+    const seen: string[] = [];
+    const bad: string[] = [];
+    for (const x of tsFields()) {
+      if (!/derive\([^)]*\bSerialize\b/.test(x.typeAttrs) || !/:\s*Option</.test(x.line)) continue;
+      if (!/\bts\([^)]*\boptional\b(?!\s*=)/.test(x.own)) continue;
+      seen.push(x.name);
+      if (!/\bskip_serializing_if\s*=/.test(x.own)) bad.push(`${x.file}: ${x.name}`);
+    }
+    expect(bad, "这几格生成类型说可缺不可空，线上却会写 null：补 `skip_serializing_if = \"Option::is_none\"`").toEqual([]);
+    // 正控（按符号认，不数个数）：结构体字段 · enum 变体字段 · `pub(crate)` 字段带 `ts(optional, as = …)` · `ts(optional, type = …)` 各点名一处。
+    for (const anchor of ["SessionsBatchReq.client", "Speaker.stdout_fold", "PrefsSet.context_limits", "PrefsSet.status_line"])
+      expect(seen, `正控：没扫到 \`${anchor}\` —— 扫描瞎了（或那个字段真删了：换一处点名）`).toContain(anchor);
   });
 
   it("每一个 u64/i64 字段都配了 ts(type = …)——C03 的大整数策略，打在源上", () => {
@@ -452,7 +487,7 @@ describe("C01 边界生成物", () => {
       }
     }
     // 正控（按符号认，不数个数）：两个分支各点名一处（省略语义 · 线上是 null）。
-    for (const anchor of ["src/frontend/shell/src/ui_contract.rs::skipped_from", "src/common/cmd-wire/src/diagnostics.rs::records"])
+    for (const anchor of ["src/frontend/shell/src/ui_contract.rs::skipped_from", "src/common/cmd-wire/src/phone.rs::total"])
       expect(seen, `正控：没扫到 \`${anchor}\` —— 扫描瞎了（或那个字段真删了：换一处点名）`).toContain(anchor);
   });
 
@@ -478,11 +513,11 @@ describe("C01 边界生成物", () => {
   });
 
   it("data-section.ts 的类型来自生成物，本地手写 interface 不许回来", () => {
-    const src = code(read("src/frontend/ui/settings/data-section.ts"));
+    const src = code(read("src/frontend/ui/features/machines/footprint/settings/data-section.ts"));
     expect(src, "没读到 data-section.ts 的真实内容 / 剥过头了").toContain("class DataSection");
 
     // 「删了会怎样」那一格的值域是后端 `footprint/data.rs::OwnClass` 生成过来的。
-    expect(src).toContain('from "../generated/OwnClass"');
+    expect(src).toContain('from "../../../../generated/machines/OwnClass"');
 
     // 性质：本地手写 interface 不许回来——**这才是要禁的东西**。
     // 审计正向对照：把手写的类型加回来并删掉 import → **本条红而 `tsc` 0 错**
@@ -503,12 +538,12 @@ describe("C01 边界生成物", () => {
     // 正控：两种写法各造一处，尺子认得出。
     expect(hits("export function decodeRunsPayload(v: unknown) {}\nconst f = v as Record<string, unknown>;")).toHaveLength(2);
     expect(hits(read("src/frontend/ui/events.ts")), "events.ts 又手解会话流的格了").toEqual([]);
-    expect(hits(read("src/frontend/ui/runs.ts")), "runs.ts 又手解运行表了").toEqual([]);
+    expect(hits(read("src/frontend/ui/features/sessions/record/runs.ts")), "runs.ts 又手解运行表了").toEqual([]);
   });
 
   it("`history-turns` 的一轮与过程段（`observe/recognize/turns.rs`）来自生成物，界面不再手写那一形", () => {
     // 复审五：`Fold` 只有 `Serialize`、界面手写了一份（新加的线上形状必须出生成类型）。
-    const files = generatedNames("src/frontend/ui/generated");
+    const files = REGISTERED_GENERATED_DIRS.flatMap(generatedNames);
     const want = ["TurnRow", "FoldSegment", "TurnPart", "TurnSpan", "TurnPhase", "Tone"];
     expect(want.filter((n) => !files.includes(`${n}.ts`)), "生成目录里缺这几形").toEqual([]);
     const turns = rustCode(read("src/backend/observe/recognize/turns.rs"));
@@ -518,13 +553,13 @@ describe("C01 边界生成物", () => {
       );
     }
     // 第 8 批第 3 刀：history-turns 走 `callTyped`，回包类型由生成的命令表给（`TypedCommands.ts` → `HistoryTurns` → `TurnRow`）。
-    const src = code(read("src/frontend/ui/session-reads.ts"));
+    const src = code(read("src/frontend/ui/features/sessions/session-reads.ts"));
     expect(src, "没读到 session-reads.ts / 剥过头了").toContain("export async function readTurns");
     expect(src, "session-reads.ts 问 history-turns 不是按类型问的").toMatch(/callTyped\(\s*origin,\s*"history-turns"/);
-    expect(src, "session-reads.ts 没从生成物取 TurnRow").toContain(`"./generated/TurnRow"`);
-    const table = code(read("src/frontend/ui/generated/TypedCommands.ts"));
+    expect(src, "session-reads.ts 没从生成物取 TurnRow").toContain(`"../../generated/sessions/TurnRow"`);
+    const table = code(read("src/frontend/ui/generated/sessions/TypedCommands.ts"));
     expect(table, "生成的命令表里 history-turns 的回包不是 HistoryTurns").toMatch(/"history-turns":\s*\{[^}]*reply:\s*HistoryTurns;/);
-    expect(code(read("src/frontend/ui/generated/HistoryTurns.ts")), "HistoryTurns 不是由 TurnRow 组成").toContain("TurnRow");
+    expect(code(read("src/frontend/ui/generated/sessions/HistoryTurns.ts")), "HistoryTurns 不是由 TurnRow 组成").toContain("TurnRow");
     const handWritten = productionTsFiles("src/frontend").filter(
       (f) =>
         !f.includes("/generated/") &&
@@ -579,15 +614,17 @@ describe("C01 边界生成物", () => {
  * `changed-stream.vitest.ts`（纯函数）；Rust 句柄那一半在 `event_replay_tests::the_changed_accounts_stream_…`。
  */
 describe("〔DL1〕changed/accounts：零裸事件", () => {
-  it("★ 生产段零处再听裸事件 `remote-backend-ready`；main.ts 恰好一处经 `bindEvents` 订它（零命中带正控）", () => {
+  it("★ 生产段零处再听裸事件 `remote-backend-ready`；main.ts 恰好一处经 `bindEvents` 订功能登的主题，accounts 登了 `accounts` 那一主题（零命中带正控）", () => {
     const strip = code;
     const main = strip(read("src/frontend/ui/main.ts"));
+    const acct = strip(read("src/frontend/ui/features/accounts/acct-wiring.ts"));
     // 按处数比（相等），不用裸 `.includes`（`scanning-guard-registry` 那条棘轮只许降）。
     const count = (hay: string, needle: string): number => hay.split(needle).length - 1;
     const dead = ["remote", "backend", "ready"].join("-");
     expect(count(main, `"${dead}"`), "main.ts 又在听那个裸事件").toBe(0);
-    expect(count(main, `(["accounts", "tasks", "quota", "rotation", "rotation_strategies", "plan", "needs", "session_hidden", "history_list", "groups"] as const)`), "main.ts 不是恰好一处订 changed/accounts（`bindEvents` 的 `changed`）").toBe(1);
-    expect(count(main, `case "accounts":\n          onAccountsChanged(origin);`), "main.ts 没把账号那一主题交给刷账号那一处").toBe(1);
+    expect(count(acct, `"${dead}"`), "acct-wiring.ts 又在听那个裸事件").toBe(0);
+    expect(count(main, "changed: [...changedHandlers.keys()].map((topic) => ({ origin, topic })),"), "main.ts 不是恰好一处订功能登的主题（`bindEvents` 的 `changed`）").toBe(1);
+    expect(count(acct, `host.onChanged("accounts", (origin) => onAccountsChanged(origin));`), "accounts 没把账号那一主题登给刷账号那一处").toBe(1);
     // 正控：同一个剥法与数法认得出一处真在的裸 listen、认得出一处现造的死事件。
     // 正控换锚：`remote-session-added` 那一处裸 listen 随会话起停并进会话流删了 ⇒ 认今天真在的那一处（设置已应用）。
     expect(count(main, "listen(SETTINGS_APPLIED_EVENT"), "正控失败：数法认不出一处真在的 listen").toBe(1);

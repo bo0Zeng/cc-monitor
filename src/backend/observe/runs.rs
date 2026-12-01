@@ -370,6 +370,24 @@ impl Sess {
                 Self::end(r, l.end, l.error, when);
                 r.snap() != before
             }
+            // 子运行那一侧落盘的、说不出派它的那次调用（Workflow 起的那一类）：照它自己带的标签 · 类别落到那一行。
+            (Some(run), None) if l.label.is_some() || l.kind.is_some() || l.from.is_some() => {
+                if self.gone.contains_key(&run) {
+                    return false;
+                }
+                let sp = Spawn {
+                    label: l.label,
+                    kind: l.kind,
+                    parent: l.from,
+                    at: None,
+                };
+                let r = self.slot(&run, at);
+                let before = r.snap();
+                r.info.background |= l.background;
+                Self::spawned(r, &sp);
+                Self::end(r, l.end, l.error, when);
+                r.snap() != before
+            }
             // 只说收场：认识的运行才算（同一种通知也说别的后台任务，那些不是子运行）。
             (Some(run), None) => match self.find(&run) {
                 Some(r) => {
@@ -634,6 +652,7 @@ impl RunBook {
             ended,
             groups,
             summary,
+            sent_at: None,
         })
     }
 

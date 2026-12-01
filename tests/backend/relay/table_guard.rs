@@ -195,7 +195,7 @@ mod tests {
 
     fn table_production() -> String {
         let files = crate_production();
-        production_at(&files, "src/backend/accounts/upstream_select/table.rs").to_string()
+        production_at(&files, "src/backend/accounts/relay/table.rs").to_string()
     }
 
     /// ★★★ **㈠ 焊接那一步只有一处**：把「一个上游」与「一把 key」焊成同一个值，
@@ -268,23 +268,20 @@ mod tests {
             welds.len()
         );
         assert!(
-            same_file(&welds[0], "src/backend/accounts/upstream_select/table.rs"),
-            "唯一那一处不在 `accounts/upstream_select/table.rs` 而在 {} —— 靶子挪了",
+            same_file(&welds[0], "src/backend/accounts/relay/table.rs"),
+            "唯一那一处不在 `accounts/relay/table.rs` 而在 {} —— 靶子挪了",
             welds[0]
         );
 
         // ★ 它必须落在**上游选择里面**。访问器收成 `pub(super)`
-        //   （理由住 `accounts/upstream_select/table.rs` 里那条 `★★ 🔴` 注释）—— 那是编译器买的，不是本条买的。
+        //   （理由住 `accounts/relay/table.rs` 里那条 `★★ 🔴` 注释）—— 那是编译器买的，不是本条买的。
         //   本条断的是「焊接点没有溜出上游选择」。
         let table = table_production();
-        let inside = sites_layout_blind(
-            &[("accounts/upstream_select/table.rs".to_string(), table)],
-            WELD,
-        );
+        let inside = sites_layout_blind(&[("accounts/relay/table.rs".to_string(), table)], WELD);
         assert_eq!(
             inside.len(),
             1,
-            "`accounts/upstream_select/table.rs` 里的焊接点不是恰好一处（实得 {} 处）。",
+            "`accounts/relay/table.rs` 里的焊接点不是恰好一处（实得 {} 处）。",
             inside.len()
         );
     }
@@ -388,7 +385,7 @@ mod tests {
     #[test]
     fn the_relay_has_no_default_upstream_to_fall_back_to() {
         let files = crate_production();
-        // 上游选择的人群：`accounts/upstream_select/` 底下那几份。中转 = `relay/` 里**除它之外**的。
+        // 上游选择的人群：`accounts/relay/` 底下那几份。中转 = `relay/` 里**除它之外**的。
         // 适配层（`agents/`）是默认上游那一格今天的住址（用户「写死, 跟着适配层」）。
         // 按 crate 根之后的相对路径判：工作树目录名里可能正好带 `relay`（`w4-relay/` 让下面每份文件都「在中转里」）。
         let rel = |p: &str| {
@@ -396,7 +393,7 @@ mod tests {
             q.rsplit_once("src/backend/")
                 .map_or(q.clone(), |(_, r)| r.to_string())
         };
-        let is_upstream_selection = |p: &str| rel(p).starts_with("accounts/upstream_select/"); // 上游选择收窄到 `accounts/upstream_select/`（`accounts/iso.rs` 不是上游选择）
+        let is_upstream_selection = |p: &str| rel(p).starts_with("accounts/relay/"); // 上游选择收窄到 `accounts/relay/`（`accounts/iso.rs` 不是上游选择）
         let in_adapter = |p: &str| rel(p).starts_with("agents/");
         let in_relay = |p: &str| rel(p).starts_with("relay/");
 
@@ -474,7 +471,7 @@ mod tests {
     ///
     /// # 它钉的是什么
     ///
-    /// 那把锁归上游选择，由 `accounts::upstream_select::Accounts::resolve` 自己持有，活到它返回为止
+    /// 那把锁归上游选择，由 `accounts::relay::Accounts::resolve` 自己持有，活到它返回为止
     /// ⇒ 「读锁不跨 `pump`」 ⇔ **中转交给 `resolve` 的那个闭包里不许出现 `pump(`**
     /// （锁在 `resolve` 返回时就放了，而 `pump` 在它之后）。
     /// 本条因此**切窗口**：把 `relay.dest.resolve(` 那一整个实参块切出来，断它不含 `pump(`。
@@ -545,7 +542,7 @@ mod tests {
         );
 
         // ★ 另一半在上游选择：那把读锁**恰好一处**取，而且就在 `resolve` 里。
-        let accounts = production_at(&files, "src/backend/accounts/upstream_select/mod.rs");
+        let accounts = production_at(&files, "src/backend/accounts/relay/mod.rs");
         assert_eq!(
             accounts.matches("self.table.read()").count(),
             1,

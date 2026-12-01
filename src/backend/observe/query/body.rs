@@ -22,8 +22,9 @@ use crate::common::said::Said;
 use crate::observe::recognize::step_clock::StepClock;
 use crate::platform::fs::Ro;
 use crate::wire::stamp::RecordExt as _;
+use cmd_wire::sessions::record::cells::RecordCell;
 /// 行摘要 · 记录行的线上形住 `cmd-wire`（手机按同一份解）；记录那一格后端照原样的一团写（缺省 `Value`）。
-pub use cmd_wire::record::{ReadRow, RecordLine};
+pub use cmd_wire::sessions::record::{ReadRow, RecordLine};
 use copy_core::copy_text;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet};
@@ -255,6 +256,7 @@ pub fn rows_of(reader: &mut Reader<'_>, offset: u64, bytes: &[u8]) -> Vec<ReadRo
             hash: line_hash(body),
             record,
             cwd,
+            cells: Vec::new(),
         });
     }
     out
@@ -294,15 +296,22 @@ pub fn fold_unread(into: &mut Value, next: &Value) -> bool {
 /// 子运行那一页的一条（`history-run.rows[]`）。
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct RunRow {
     /// 通用记录（同 [`RecordLine::record`]）。
     #[cfg_attr(any(test, feature = "ts"), ts(as = "crate::agents::record::Record"))]
-    pub(crate) record: Value,
+    pub record: Value,
     /// 它的对账键（界面拿它撤那个子运行的活卡）；没有 ⇒ 这一格不出现。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-    pub(crate) rid: Option<String>,
+    pub rid: Option<String>,
+    /// 开着的插件读记录时给这一行附的格（同 `ReadRow::cells`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        any(test, feature = "ts"),
+        ts(optional, as = "Option<Vec<RecordCell>>")
+    )]
+    pub cells: Vec<RecordCell>,
 }
 
 /// **记录行**：`lines` 里第 k 个可计行的行号是 `seq + k`；只出进界面的那些；相邻的认不出那几条并进前一条（[`fold_unread`]，行号是前一条的）。`lines` 每条带它的起点字节偏移。回 `(成品, 下一个行号)`。
@@ -338,6 +347,7 @@ pub fn record_lines<'b>(
                 end,
                 cwd,
                 record,
+                cells: Vec::new(),
             });
         }
     }
@@ -372,9 +382,21 @@ pub fn run_rows(reader: &mut Reader<'_>, offset: u64, bytes: &[u8]) -> Vec<RunRo
             }
         }
         let rid = super::super::lines::parse(body).and_then(|v| faces.response_id(&v));
-        out.push(RunRow { record, rid });
+        out.push(RunRow {
+            record,
+            rid,
+            cells: Vec::new(),
+        });
     }
     out
+}
+
+use super::locate::path_read_failed;
+
+/// 读记录那几步（open · stat · seek · read）读不动 ⇒ `failed`：那一句与原话见 [`super::locate::unreadable`]。
+fn read_failed<'p>(path: &'p Path, step: &'static str) -> impl Fn(std::io::Error) -> Said + 'p {
+    let said = super::locate::unreadable(path, step);
+    move |e| Said::new("failed", said(e))
 }
 
 /// 帧面按字节区间分页读一份会话的**一页**（`history-read`）。
@@ -393,7 +415,7 @@ pub fn run_rows(reader: &mut Reader<'_>, offset: u64, bytes: &[u8]) -> Vec<RunRo
 ///   但**不超过 `line_cap`** —— 超了回 `oversized_line`（不许截半行冒充整行）；
 /// - 区间到头（`until` 或读时的文件长度）⇒ 余下的全给，含 torn 残尾（残尾怎么处置由调用方定）。
 ///
-/// 错误是 `(code, message)`：`refused`（围栏拒）· `failed`（读失败）· `oversized_line`
+/// 错误是整份 `Said`（码 ＋ 那一句 ＋ 原话）：`refused`（围栏拒）· `failed`（读失败，那一句见 [`read_failed`]）· `oversized_line`
 /// （不叫 `line_too_long`：那是入方向信封的**协议级** code，命令级不许撞名）。
 pub fn read_page(
     agent_home: impl crate::agents::IntoHomes,
@@ -408,11 +430,8 @@ pub fn read_page(
     use std::io::{Read, Seek, SeekFrom};
     let target =
         validate_session_path(agent_home, jsonl_path).map_err(|e| Said::new("refused", e))?;
-    let mut f = Ro::open(&target).map_err(|e| Said::new("failed", format!("open failed: {e}")))?;
-    let len = f
-        .metadata()
-        .map_err(|e| Said::new("failed", format!("stat failed: {e}")))?
-        .len();
+    let mut f = Ro::open(&target).map_err(read_failed(&target, "open"))?;
+    let len = f.metadata().map_err(read_failed(&target, "stat"))?.len();
     let limit = until.map_or(len, |u| u.min(len));
     if offset >= limit {
         return Ok(ReadPage {
@@ -422,10 +441,10 @@ pub fn read_page(
         });
     }
     f.seek(SeekFrom::Start(offset))
-        .map_err(|e| Said::new("failed", format!("seek failed: {e}")))?;
+        .map_err(read_failed(&target, "seek"))?;
     let mut src = f.take(limit - offset);
-    let mut bytes = cap_core::read_window(&mut src, page as u64)
-        .map_err(|e| Said::new("failed", format!("read failed: {e}")))?;
+    let mut bytes =
+        cap_core::read_window(&mut src, page as u64).map_err(read_failed(&target, "read"))?;
     let reached_limit = offset + bytes.len() as u64 >= limit;
     if !reached_limit {
         match bytes.iter().rposition(|&b| b == b'\n') {
@@ -434,9 +453,7 @@ pub fn read_page(
                 // 单行比一页还长：续读到它的行尾，但不超过 `line_cap`。
                 let mut more = [0u8; 64 * 1024];
                 loop {
-                    let k = src
-                        .read(&mut more)
-                        .map_err(|e| Said::new("failed", format!("read failed: {e}")))?;
+                    let k = src.read(&mut more).map_err(read_failed(&target, "read"))?;
                     if k == 0 {
                         break;
                     }
@@ -494,18 +511,15 @@ pub fn read_back(
     use std::io::{Read, Seek, SeekFrom};
     let target =
         validate_session_path(agent_home, jsonl_path).map_err(|e| Said::new("refused", e))?;
-    let mut f = Ro::open(&target).map_err(|e| Said::new("failed", format!("open failed: {e}")))?;
-    let len = f
-        .metadata()
-        .map_err(|e| Said::new("failed", format!("stat failed: {e}")))?
-        .len();
+    let mut f = Ro::open(&target).map_err(read_failed(&target, "open"))?;
+    let len = f.metadata().map_err(read_failed(&target, "stat"))?.len();
     // 读的都是文件长度以内、已知两头的一整段（多大由调用方的 `page` / `line_cap` 管）：读不满 ⇒ 文件在读的时候变短了，算读失败。
     let mut grab = |from: u64, to: u64| -> Result<Vec<u8>, Said> {
         let mut buf = vec![0u8; (to - from) as usize];
         f.seek(SeekFrom::Start(from))
-            .map_err(|e| Said::new("failed", format!("seek failed: {e}")))?;
+            .map_err(read_failed(&target, "seek"))?;
         f.read_exact(&mut buf)
-            .map_err(|e| Said::new("failed", format!("read failed: {e}")))?;
+            .map_err(read_failed(&target, "read"))?;
         Ok(buf)
     };
     let too_long = |at: u64| {
@@ -671,19 +685,24 @@ fn read_lines_after(
     page: usize,
     line_cap: usize,
 ) -> Result<(LinesPage, u64), Said> {
-    let mut f = Ro::open(target).map_err(|e| Said::new("failed", format!("open failed: {e}")))?;
-    let (at, n0) = if at_line_start(&mut f, at)
-        .map_err(|e| Said::new("failed", format!("read failed: {e}")))?
-    {
+    let mut f = Ro::open(target).map_err(read_failed(target, "open"))?;
+    let (at, n0) = if at_line_start(&mut f, at).map_err(read_failed(target, "read"))? {
         (at, n0)
     } else {
         (0, 0)
     };
     std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(at))
-        .map_err(|e| Said::new("failed", format!("seek failed: {e}")))?;
+        .map_err(read_failed(target, "seek"))?;
     let mut counted = Counted { inner: f, read: 0 };
     let r = std::io::BufReader::new(&mut counted);
-    let got = read_lines_at(r, (at, n0), from, until, page, line_cap)?;
+    // 扫描读坏了（`failed`）那一句只有原因词：这里补上是哪一份。
+    let got = read_lines_at(r, (at, n0), from, until, page, line_cap).map_err(|s| {
+        if s.code.as_deref() == Some("failed") {
+            s.wrap(|why| path_read_failed(target, why))
+        } else {
+            s
+        }
+    })?;
     Ok((got, counted.read))
 }
 
@@ -717,7 +736,8 @@ impl<R: std::io::Read> std::io::Read for Counted<R> {
 }
 
 /// [`read_lines`] 的内核：`r` 已定位在字节 `at`，那里起的头一个可计行是第 `n0` 行（`n0 <= from`；从文件头读 ＝ `(0, 0)`）。
-/// **纯 I/O 泛型**，单测直接喂字节。
+/// **纯 I/O 泛型**，单测直接喂字节。读端读坏了 ⇒ `failed`，那一句只有原因词（这里不知道读的是哪一份），
+/// 由手上有路径的调用方补成整句（[`read_lines_after`]）。
 pub fn read_lines_at<R: std::io::BufRead>(
     r: R,
     (at, n0): (u64, u64),
@@ -738,9 +758,12 @@ pub fn read_lines_at<R: std::io::BufRead>(
         if n >= until {
             break false;
         }
-        let Some(row) = rows
-            .next()
-            .map_err(|e| Said::new("failed", format!("scan failed: {e}")))?
+        let Some(row) = rows.next().map_err(|e| {
+            Said::new(
+                "failed",
+                Said::with_raw(copy_core::io_reason(e.kind()), format!("scan failed: {e}")),
+            )
+        })?
         else {
             break true; // 文件到头；torn 残尾不计（同 `tail_plan`）
         };

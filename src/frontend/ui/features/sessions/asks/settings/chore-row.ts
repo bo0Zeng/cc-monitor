@@ -1,0 +1,128 @@
+/**
+ * 「待办」里的一件：收着时一行（状态点 · 名字 · 类 / 态的小标签 · 下一行 位置小标签 ＋ 一句现状 · 主按钮 · 展开钮），
+ * 点开依次 为什么 · 怎么做（编号步骤）· diff（上下各一行原文，删红加绿）· 按钮（复制这几行 · 复制改好的整份文件 · 打开 · 不用了）·
+ * 一句「存盘后这里自己认出」＋［再查一遍］。
+ * 每一格都照那台后端的成品画（小标签的字与类 · 点色 · 字 · 行号 · diff · 要复制的原文），界面只多记一个「已复制」。
+ */
+import { el } from "../../../../kit/el";
+import { button } from "../../../../kit/button";
+import { foldCaret } from "../../../../kit/fold";
+import { tag } from "../../../../kit/badge";
+import { copyText } from "../../../../copy-table";
+import type { Chore } from "../../../machines/footprint/public";
+
+export interface ChoreRowHost {
+  open: boolean;
+  copied: boolean;
+  onToggle: (open: boolean) => void;
+  /** 复制了 `ids` 那几件的东西（整份文件可能盖住两件）。 */
+  onCopied: (text: string, ids: string[]) => void;
+  /** 主按钮里不是复制的那几样（去定… · 安装方法 · 先装 cc-bus）。 */
+  onGo: (c: Chore) => void;
+  onOpenFile: ((path: string) => void) | null;
+  onDecline: (c: Chore, decline: boolean) => void;
+  onRecheck: () => void;
+}
+
+/** 小标签照后端写好的字与类摆；只有「已复制」是界面自己记的（点了复制的那一刻）。 */
+function stateTag(c: Chore, copied: boolean): HTMLElement {
+  const t = tag(copied && c.state === "todo" ? copyText("dataPage.state.copied") : c.tag.text);
+  t.dataset.kind = c.tag.kind;
+  return t;
+}
+
+function mainButton(c: Chore, host: ChoreRowHost): HTMLButtonElement | null {
+  if (c.state === "done" || c.state === "declined") return null;
+  const copy = (label: string, primary: boolean): HTMLButtonElement | null =>
+    c.copy === null ? null : button({ label, size: "compact", kind: primary ? "primary" : "secondary", onClick: () => host.onCopied(c.copy ?? "", [c.id]) });
+  switch (c.action) {
+    case "copyCommand":
+      return copy(copyText("terminalOpen.noTerminal.copy"), true);
+    case "copySnippet":
+      return c.state === "blocked" ? null : copy(copyText("dataPage.chore.copySnippet"), c.kind === "must");
+    case "locate":
+      return button({ label: copyText("dataPage.chore.locate"), size: "compact", onClick: () => host.onToggle(!host.open) });
+    case "decide":
+      return button({ label: copyText("dataPage.chore.decide"), size: "compact", onClick: () => host.onGo(c) });
+    case "how":
+      return c.howUrl ? button({ label: copyText("dataPage.install.how"), size: "compact", onClick: () => host.onGo(c) }) : null;
+    case "installFirst":
+      return button({ label: copyText("beChore.hooks.saidBlocked"), size: "compact", onClick: () => host.onGo(c) });
+  }
+}
+
+/** 一件。 */
+export function choreRow(c: Chore, host: ChoreRowHost): HTMLElement {
+  const row = el("div", "data-item chore-item");
+  row.dataset.chore = c.id;
+  row.dataset.state = c.state;
+  const top = el("div", "chore-top");
+  const dot = el("span", "data-dot");
+  dot.dataset.tone = c.tone;
+  const body = el("div", "data-item-body");
+  const title = el("div", "data-item-title", c.name);
+  title.appendChild(stateTag(c, host.copied));
+  const sub = el("div", "data-item-sub");
+  if (c.loc) sub.appendChild(el("code", "data-loc", c.loc));
+  sub.appendChild(el("span", "", c.said));
+  body.append(title, sub);
+  top.append(dot, body);
+  const main = mainButton(c, host);
+  if (main) top.appendChild(main);
+  if (c.state === "declined") top.appendChild(button({ label: copyText("dataPage.chore.undecline"), size: "compact", onClick: () => host.onDecline(c, false) }));
+  const hasDetail = c.why !== "" || c.steps.length > 0 || (c.diff?.rows.length ?? 0) > 0;
+  if (hasDetail && c.state !== "declined") {
+    const caret = button({ label: host.open ? copyText("kit.dock.close") : copyText("askBlock.fold.expand"), kind: "icon", size: "compact", onClick: () => host.onToggle(!host.open) });
+    caret.prepend(foldCaret());
+    caret.setAttribute("aria-expanded", String(host.open));
+    top.appendChild(caret);
+  }
+  row.appendChild(top);
+  if (host.open && hasDetail) row.appendChild(detail(c, host));
+  return row;
+}
+
+function detail(c: Chore, host: ChoreRowHost): HTMLElement {
+  const box = el("div", "chore-detail");
+  if (c.why) box.appendChild(el("div", "chore-why", c.why));
+  if (c.steps.length) {
+    const ol = el("ol", "chore-steps");
+    for (const s of c.steps) ol.appendChild(el("li", "", s));
+    box.appendChild(ol);
+  }
+  if (c.diff?.rows.length) {
+    const pre = el("div", "chore-diff");
+    pre.setAttribute("role", "group");
+    pre.setAttribute("aria-label", copyText("dataPage.chore.diff"));
+    if (c.diff.notice) pre.appendChild(el("div", "chore-diff-line", c.diff.notice));
+    // 行号照改前那一份（要去第几行找）；加的那几行改前没有 ⇒ 「+」。
+    for (const d of c.diff.rows) {
+      const line = el("div", "chore-diff-line");
+      line.dataset.op = d.kind;
+      line.append(el("span", "chore-diff-n", d.oldNo === undefined ? "+" : String(d.oldNo)), el("span", "chore-diff-text", d.text));
+      pre.appendChild(line);
+    }
+    box.appendChild(pre);
+  }
+  const acts = el("div", "chore-acts");
+  if (c.state !== "done" && c.state !== "blocked") {
+    if (c.copy !== null && c.action !== "copyCommand") acts.appendChild(button({ label: c.action === "locate" || c.action === "decide" ? copyText("dataPage.chore.copyPosition") : copyText("dataPage.chore.copyLines"), size: "compact", kind: "primary", onClick: () => host.onCopied(c.copy ?? "", [c.id]) }));
+    if (c.whole !== null) {
+      const label = c.wholeCovers.length > 1 ? copyText("dataPage.chore.copyWholeN", { n: c.wholeCovers.length }) : copyText("dataPage.chore.copyWhole");
+      acts.appendChild(button({ label, size: "compact", onClick: () => host.onCopied(c.whole ?? "", c.wholeCovers) }));
+    }
+  }
+  if (c.file && host.onOpenFile) {
+    const file = c.file;
+    const open = host.onOpenFile;
+    acts.appendChild(button({ label: copyText("machineAliases.rc.open"), size: "compact", kind: "ghost", onClick: () => open(file) }));
+  }
+  if (c.kind === "optional" && c.state === "todo") acts.appendChild(button({ label: copyText("dataPage.chore.decline"), size: "compact", kind: "ghost", onClick: () => host.onDecline(c, true) }));
+  if (acts.childElementCount) box.appendChild(acts);
+  if (c.state !== "done") {
+    const foot = el("div", "chore-foot");
+    foot.append(el("span", "settings-hint", copyText("dataPage.chore.autoDetect")), button({ label: copyText("dataPage.chore.recheck"), size: "compact", kind: "ghost", onClick: () => host.onRecheck() }));
+    box.appendChild(foot);
+  }
+  return box;
+}

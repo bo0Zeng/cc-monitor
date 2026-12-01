@@ -1,12 +1,7 @@
-//! 种类怎么画：后端判好的那一种（`files-ls` · `files-find` 每行的 `class`）→ 图标；名字以点起头 ⇒ 隐藏文件。
+//! 种类怎么画：后端判好的那一种（`files-ls` · `files-find` 每行的 `class`）→ 图标。隐藏也由后端判（每行的 `hidden`），这里不判。
 
 use cmd_wire::files::FileClass;
 use egui_phosphor::regular as ph;
-
-/// 名字以 `.` 起头 ⇒ 隐藏文件（列表里淡一级，可以切成不显示）。
-pub fn is_hidden(name: &str) -> bool {
-    name.starts_with('.') && name != "." && name != ".."
-}
 
 /// 种类 → 图标。
 pub fn icon(k: FileClass) -> &'static str {

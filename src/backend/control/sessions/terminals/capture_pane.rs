@@ -1,0 +1,182 @@
+//! 抓一屏的只读原语（tmux 的 `capture-pane`）：把某个窗格此刻那一屏的文本抓回来，抓完就返回。
+//! 调用方是终端管理那几条（`control/sessions/terminals/mod.rs`：`terminal-preview` 抓屏 · `terminal-input` 送之前比指纹）；
+//! 本模块自己不上帧面、不上 CLI 面（目标只认名单里的终端，不收 tmux 目标串）。
+//!
+//! # 只出原语，不出轮询
+//!
+//! 抓一次、立刻返回；抓几次 / 隔多久由调用方决定。`no_timer_guard` 的人群包含本文件，
+//! `readonly_guard::capture_is_read_only::the_capture_site_is_one_shot` 钉住「这一处恰好起一次进程、零循环构件」。
+//!
+//! # 住 `control/`
+//!
+//! 它只读，但对 tmux 下命令的那几处都在 `control/`（起进程经 `host::tmux::child`），
+//! 而 `common/` 要 ≥2 个上层用、本模块只有一个调用方。它不参与「能不能改这个会话」的决策（与 `gate` 不同）。
+//!
+//! # 三态分得开：抓不到时说得出真实原因
+//!
+//! | 结局 | 判据来自哪儿 | 码 |
+//! |---|---|---|
+//! | tmux 这个程序起不来 | `Command::output()` 自己的 `Err`（内核级，不猜） | `no_tmux` |
+//! | tmux 在、但一个 server 都没有 | 退出码非零 ＋ stderr 命中 [`NO_SERVER_NEEDLES`] | `no_server` |
+//! | server 在、这个目标不存在 | 退出码非零 ＋ stderr 命中 [`NO_TARGET_NEEDLES`] | `no_such_session` |
+//! | 其它失败 | 退出码非零、两张针都不命中 | `capture_failed`（stderr ＋ 退出码原样进复制详情） |
+//! | 成功 | 退出码 0 | `Ok(那一屏)` |
+//!
+//! 空屏是合法的成功（刚建起来的 pane 抓回来就是空串、退出码 0）⇒ 「抓不到」靠退出码判，不靠输出空不空
+//! （与 [`super::gate::probe_with`] 相反：`display-message` 对不存在的目标是 rc=0 + 空输出）。
+//! tmux 换了措辞 ⇒ 两张针都不命中 ⇒ 落 `capture_failed` 并带 stderr 原样：说不清，但不拿一个具体而错误的答案冒充。
+//! 句子里只留原因词；stderr 与退出码三档都不上句子，跟着失败走进复制详情（原话那一项）。
+//!
+//! # 只读
+//!
+//! 这一处起进程在调用点放行（后端 `clippy.toml` 起进程那一组），但放行认不出被调的是哪条 tmux 子命令 ⇒
+//! 真正钉住「只读」的是 `readonly_guard::capture_is_read_only`：值级（发出去的 argv 逐元素就是那条只读形）＋
+//! 文本级（生产段里不出现任何会改 tmux 状态的动词）＋ 反向自检（合成样本必须被逮到）。
+
+use crate::common::tmux_utf8::UTF8_CLIENT_FLAG;
+use copy_core::copy_text;
+
+/// 命令级错误：码 ＋ 那一句（只带原因词）＋ tmux 的原话（stderr · 退出码，进复制详情）。
+use crate::common::said::Said;
+
+/// tmux 的「把这一屏打到 stdout」子命令。
+pub(crate) const CAPTURE_SUBCOMMAND: &str = "capture-pane";
+
+/// `-p` = 打到 stdout（而不是存进 tmux 自己的 buffer —— 存 buffer 会**改 tmux 状态**）。
+pub(crate) const PRINT_TO_STDOUT: &str = "-p";
+
+/// `-t` = 目标。
+pub(crate) const TARGET_FLAG: &str = "-t";
+
+/// `-e` = 带上颜色等属性（SGR 转义）。只影响打到 stdout 的样子，不改 tmux 状态。
+pub(crate) const WITH_ESCAPES: &str = "-e";
+
+/// `-S <起始行>`：负数 = 往回多要几行历史。只读。
+pub(crate) const START_LINE: &str = "-S";
+
+/// 这一处只许发的 argv：要不要颜色、往回几行。顺序有两条硬约束：
+/// - [`UTF8_CLIENT_FLAG`] 必须排在子命令之前（放后面是 `rc=1 + unknown flag -u`，会被下面的判法读成「抓不到」）；
+/// - [`PRINT_TO_STDOUT`] 不许换成落 buffer 的写法 —— 那就不再是只读。
+///
+/// 逐元素由 `readonly_guard::capture_is_read_only` 钉死。
+pub fn capture_argv_with(target: &str, color: bool, back: u32) -> Vec<String> {
+    let mut v: Vec<String> = vec![
+        UTF8_CLIENT_FLAG.into(),
+        CAPTURE_SUBCOMMAND.into(),
+        PRINT_TO_STDOUT.into(),
+    ];
+    if color {
+        v.push(WITH_ESCAPES.into());
+    }
+    if back > 0 {
+        v.push(START_LINE.into());
+        v.push(format!("-{back}"));
+    }
+    v.push(TARGET_FLAG.into());
+    v.push(target.into());
+    v
+}
+
+/// 抓一次那一屏（终端预览用：要不要颜色、往回几行）。`target` 由调用方从名单里取（窗格 / 会话的 tmux ID）。
+pub(crate) fn capture_with_on(
+    socket: Option<&str>,
+    target: &str,
+    color: bool,
+    back: u32,
+) -> Result<String, Said> {
+    let argv = capture_argv_with(target, color, back);
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    classify(&spawn_tmux(socket, &argv)?)
+}
+
+/// stderr 里「这台机上一个 tmux server 都没有」的形状（家在宿主口 tmux 那一形，名单那一发同用）。
+pub(crate) use crate::host::tmux::NO_SERVER_NEEDLES;
+
+/// stderr 里「server 在，而这个目标不存在」的形状。
+///
+/// `(针, 为什么它算这一档)`。
+pub(crate) const NO_TARGET_NEEDLES: &[(&str, &str)] = &[
+    (
+        "can't find pane",
+        "tmux 对 target-pane 解析失败时的原话。`=名:` 收的正是 target-pane",
+    ),
+    (
+        "can't find session",
+        "同上，只是解析走到了 target-session 那一支（旧版 tmux / 别的目标形）",
+    ),
+    (
+        "no such session",
+        "另一种措辞，一并收 —— 多认一种不会把别的失败误判成它（默认档是 `capture_failed`）",
+    ),
+];
+
+/// 一次 `capture-pane` 的**原始读数**：退出码 ＋ 两条流。
+///
+/// 判法与取数分开，是为了让三态**各自测得到**：`no_server` / `no_such_session` /
+/// 成功那三档由真 tmux 在隔离 socket 上打出来，而判法本身是纯函数、可以单独喂样本。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RawCapture {
+    /// 退出码。`None` = 被信号打断（`ExitStatus::code()` 在 unix 上那一档）。
+    pub(crate) code: Option<i32>,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+/// 「tmux 这个程序起不来」那一档的造句（家在宿主口 tmux 那一形）。
+use crate::host::tmux::tmux_unavailable;
+
+/// 把一次原始读数判成结局。**纯函数。**
+///
+/// 判「抓没抓到」看**退出码**，不看输出是不是空 —— 空屏是合法的成功（模块头注那一段）。
+pub(crate) fn classify(raw: &RawCapture) -> Result<String, Said> {
+    if raw.code == Some(0) {
+        return Ok(raw.stdout.clone());
+    }
+    let said = raw.stderr.to_ascii_lowercase();
+    let hit = |table: &[(&str, &str)]| table.iter().any(|(n, _)| said.contains(n));
+    // tmux 的原话：stderr ＋ 退出码（被信号打断 ⇒ `signal`）。只进复制详情。
+    let rc = raw
+        .code
+        .map_or_else(|| "signal".to_string(), |c| c.to_string());
+    let words = format!("tmux rc={rc}: {}", raw.stderr.trim());
+    let (code, said) = if hit(NO_SERVER_NEEDLES) {
+        (
+            "no_server",
+            copy_text("beCapturePane.classify.noServer", &[]),
+        )
+    } else if hit(NO_TARGET_NEEDLES) {
+        (
+            "no_such_session",
+            copy_text("beCapturePane.classify.noTarget", &[]),
+        )
+    } else {
+        (
+            "capture_failed",
+            copy_text("beCapturePane.classify.failed", &[]),
+        )
+    };
+    Err(crate::common::said::Said::new(code, said).and_raw(Some(&words)))
+}
+
+/// 本模块唯一起进程的那一处，也是全 crate 唯一一处 `capture-pane`：跑一条只读的抓屏命令，读回退出码与两条流。
+///
+/// `socket`：`None` = 让 tmux 按环境解析默认 socket（生产恒 `None`）；`Some(p)` = 显式 `-S <p>`，只为在隔离的 tmux server 上测得出内容。
+fn spawn_tmux(socket: Option<&str>, argv: &[&str]) -> Result<RawCapture, Said> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "全 crate 唯一一处 `capture-pane -p`：把那个终端此刻那一屏打到 stdout，只读 tmux（不落 buffer、不写文件），只抓一次"
+    )]
+    let out = crate::host::tmux::child(socket)
+        .args(argv)
+        .run(crate::host::tmux::TMUX_WITHIN)
+        .map_err(tmux_unavailable)?;
+    Ok(RawCapture {
+        code: out.status.code(),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    })
+}
+
+#[cfg(test)]
+#[path = "../../../../../tests/backend/control/sessions/terminals/capture_pane_tests.rs"]
+mod tests;

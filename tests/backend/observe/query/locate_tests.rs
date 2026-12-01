@@ -156,16 +156,43 @@ fn the_live_line_is_written_from_the_need_dressed_with_the_hung_ask() {
         .expect("在等人就有那一句")
     };
     let answerable = line(at(false));
-    assert!(answerable.asks);
+    assert!(answerable.asks());
     assert_eq!(
         answerable.text.0,
         copy_core::copy_text("beSession.needs.answer", &[])
     );
-    assert!(!line(at(true)).asks);
+    assert!(!line(at(true)).asks());
     let none = line(None);
-    assert!(!none.asks);
+    assert!(!none.asks());
     assert_eq!(
         none.text.0,
         copy_core::copy_text("beSession.needs.unknown", &[])
+    );
+}
+
+/// 会话 id 形状不对 · `configDir` 不是查得了的账号目录（契约错）交整份：那一句只有「请求格式不对」，诊断进原话；一次 IO 都不做。
+#[test]
+fn record_probe_refusals_keep_their_diagnostic_as_raw() {
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let homes: Vec<crate::agents::AgentHome> = Vec::new();
+    let bad_sid = record_in(&homes, "a b").unwrap_err();
+    assert_eq!(bad_sid.said, say);
+    assert!(
+        bad_sid
+            .raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("session id"),
+        "{bad_sid:?}"
+    );
+    let bad_dir = record_for(&homes, Some("rel/../x"), "abc").unwrap_err();
+    assert_eq!(bad_dir.said, say);
+    assert!(
+        bad_dir
+            .raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("configDir"),
+        "{bad_dir:?}"
     );
 }

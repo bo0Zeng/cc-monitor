@@ -9,6 +9,7 @@
 //! | `said.rs` | 两端共用 | ✅ | 这一跳没成时给人看的那一句（全产品一份） |
 //! | `host.rs` | monitor 进程 | ❌ 刻意不是 | 起窗口进程、接上它那对父子管道 · 生产句柄（`C4`/`C5` 不许成员做的那几件） |
 //! | `webview.rs` | monitor 进程 | ❌ 刻意不是 | 主界面（webview）说 `call` 的那一跳：Tauri 命令 `chan_call` ＋ 注入生产句柄 |
+//! | `stream.rs` | monitor 进程 | ❌ 刻意不是 | 「流」交给本机后端：一条流一条连接（常驻套接字上的第三档），自己那一端与套接字两向对拷 |
 //!
 //! 成员（线上词汇 · 路由器 · 客户端）住通信层 crate `comms-inward`，宿主住本目录 ——「接管子在外、`serve` 在内」这条分界就是 crate 的边界。
 //! 没有监听口、没有钥匙：窗口进程总是 monitor 起的子进程，通道就是它的 stdin / stdout（父子管道，只有起它的那一方连得上）。
@@ -20,6 +21,7 @@
 //   壳里只留 monitor 自己的宿主那两份（host 的接管子 · 生产句柄 · webview 那一跳），其余经再导出、模块路径不变。
 pub use comms_inward::chan::{router, said, wire};
 pub mod host;
+pub mod stream;
 pub mod webview;
 
 #[cfg(test)]

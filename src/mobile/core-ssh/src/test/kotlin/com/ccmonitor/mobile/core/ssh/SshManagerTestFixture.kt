@@ -44,6 +44,7 @@ internal fun testCfgP(
             probe = false,
             agentSock = null,
             progress = false,
+            confirmedHostKey = null,
         ),
     auths = mapOf(host to AuthMethod.Password("p")),
     reconnect = policy,

@@ -6,12 +6,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), Channel: class {} }));
-// 读面拆去了 `account-reads.ts`，规则留在 `accounts.ts`：两处各桩各的。
-vi.mock("../../../../src/frontend/ui/account-reads", () => ({
+// 账号经 `account-reads.ts` 问那台：换替身，回空清单。
+vi.mock("../../../../src/frontend/ui/features/accounts/account-reads", () => ({
   fetchAccounts: vi.fn().mockResolvedValue({ accounts: [] }),
-}));
-vi.mock("../../../../src/frontend/ui/accounts", () => ({
-  selectableAccounts: () => [],
 }));
 const { pushed, popped } = vi.hoisted(() => ({
   pushed: [] as unknown[],
@@ -25,7 +22,7 @@ vi.mock("../../../../src/frontend/ui/keybindings/registry", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { CcBusView } from "../../../../src/frontend/ui/views/cc-bus-view";
+import { CcBusView } from "../../../../src/frontend/ui/features/bus/views/cc-bus-view";
 
 const mockInvoke = invoke as unknown as ReturnType<typeof vi.fn>;
 

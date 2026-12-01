@@ -197,10 +197,13 @@ pub fn parse_looks(out: &str) -> HashMap<u32, ConsoleLook> {
         .collect()
 }
 
+/// 挑标签页的那条规则（读法 ＋ 读几次 ⇒ 结局）：壳交给 [`helper_main`]（生产是 `bind::tab_rule`），小助手照它跑、自己不认识它。
+pub type TabRule = fn(&mut dyn crate::bind::TabReader, usize) -> crate::bind::TabPick;
+
 /// 本进程是不是被当成小助手起的：是 ⇒ 做完那件事、回退出码（调用方立刻退出，不起 monitor）；不是 ⇒ `None`。
-/// 进程入口（`lib.rs::run`）第一件事就问它。
+/// 进程入口（`lib.rs::run`）第一件事就问它，连同切标签页那一件要跑的规则（`rule`）。
 #[cfg(windows)]
-pub fn helper_main() -> Option<i32> {
+pub fn helper_main(rule: TabRule) -> Option<i32> {
     let req = helper_request(&std::env::args().collect::<Vec<_>>())?;
     // 摘掉自己的控制台（开发构建是控制台程序，起它时带的 `CREATE_NO_WINDOW` 给了它一个隐藏的）：
     // 自己挂着控制台时借别人的恒被拒。
@@ -210,14 +213,14 @@ pub fn helper_main() -> Option<i32> {
     }
     match req {
         HelperRequest::Windows(pids) => helper_windows(&pids),
-        HelperRequest::Tab { pid, hwnd } => helper_tab(pid, hwnd),
+        HelperRequest::Tab { pid, hwnd } => helper_tab(pid, hwnd, rule),
     }
     Some(0)
 }
 
 /// 别处没有小助手这回事（照常起 monitor）。
 #[cfg(not(windows))]
-pub fn helper_main() -> Option<i32> {
+pub fn helper_main(_rule: TabRule) -> Option<i32> {
     None
 }
 
@@ -249,14 +252,13 @@ fn helper_windows(pids: &[u32]) {
         .discard(Why::DeadLink);
 }
 
-/// 小助手的 tab 那一件：打开窗口的标签页，借 `pid` 的控制台挂记号、切过去、写回（规则在 `bind.rs::pick_tab`），印一行。
+/// 小助手的 tab 那一件：打开窗口的标签页，借 `pid` 的控制台照壳交来的规则（`rule`）挂记号、切过去、写回，印一行。
 #[cfg(windows)]
-fn helper_tab(pid: u32, hwnd: isize) {
+fn helper_tab(pid: u32, hwnd: isize, rule: TabRule) {
     use crate::bind::TabMiss;
     use crate::bind::TabPick;
     use copy_core::{Discard, Why};
     use std::io::Write;
-    let marker = crate::bind::front_marker();
     let deadline = std::time::Instant::now() + TAB_BUDGET;
     // 答一句就退：答完不等 UI Automation 那几个对象逐个放回（真机上放回要等终端那边，整趟从两百多毫秒拖到一两秒；
     // 标题此时已经写回、进程一退控制台跟着摘下）。到点（主线程卡在 UI Automation 里）由看门那一支先写回标题再答。
@@ -277,8 +279,7 @@ fn helper_tab(pid: u32, hwnd: isize) {
                 tabs: &mut tabs,
                 deadline,
             },
-            &marker,
-            TAB_READS,
+            |r| rule(r, TAB_READS),
             deadline.saturating_duration_since(std::time::Instant::now()),
             std::sync::Arc::new(|old: &str| {
                 set_title(old);
@@ -403,53 +404,30 @@ pub fn console_looks(_pids: &[u32]) -> ConsoleLooks {
 
 /// 起一趟小助手（本二进制 `--ccm-console tab <pid> <窗口>`）切到窗口里那个会话的标签页。
 #[cfg(windows)]
-pub fn pick_tab(pid: u32, hwnd: isize) -> crate::bind::TabPick {
+pub fn ask_tab(pid: u32, hwnd: isize) -> crate::bind::TabPick {
     parse_tab(&run_helper(&HelperRequest::Tab { pid, hwnd }).unwrap_or_default())
 }
 
-/// 别处没有 Windows Terminal 的标签页（调用方只在它的窗口上问）：同一条规则（`bind.rs::pick_tab`）配一个什么都读不到的读法 ⇒ 读不到标签页。
+/// 别处没有 Windows Terminal 的标签页（调用方只在它的窗口上问）⇒ 读不到标签页。
 #[cfg(not(windows))]
-pub fn pick_tab(_pid: u32, _hwnd: isize) -> crate::bind::TabPick {
-    crate::bind::pick_tab(&mut NoTabs, &crate::bind::front_marker(), 1)
+pub fn ask_tab(_pid: u32, _hwnd: isize) -> crate::bind::TabPick {
+    crate::bind::TabPick::Miss(crate::bind::TabMiss::NoUia)
 }
 
-/// 没有标签页可读的读法（非 Windows）。
-#[cfg(not(windows))]
-struct NoTabs;
-
-#[cfg(not(windows))]
-impl crate::bind::TabReader for NoTabs {
-    fn names(&mut self) -> Option<Vec<String>> {
-        None
-    }
-    fn mark(&mut self, _title: &str) -> Option<String> {
-        None
-    }
-    fn restore(&mut self, _old: &str) {}
-    fn select(&mut self, _i: usize) -> bool {
-        false
-    }
-    fn wait(&mut self) {}
-    fn time_left(&self) -> bool {
-        false
-    }
-}
-
-/// 切标签页一趟，最多 `budget`（小助手里调）：主线程做 [`crate::bind::pick_tab`]（规则在那里）；到点还没做完 ⇒ 看门那一支替它把标题写回
+/// 切标签页一趟，最多 `budget`（小助手里调）：主线程照壳交来的规则（`rule`）做；到点还没做完 ⇒ 看门那一支替它把标题写回
 /// （`put_back`，借着的控制台是整个进程的，哪条线程写都一样）、按「读不到标签页」答话 —— 主线程卡在 UI Automation
 /// 哪一个调用里都不等它（生产的 `answer` 答完就退出进程）。答话只一次、标题只写回一次（谁先到谁做）；
 /// 到点之后主线程才走到挂记号那一步 ⇒ 不挂。monitor 不掐小助手，记号就不会因为被掐断留在标题上。
 #[cfg(any(windows, test))]
 pub(crate) fn pick_tab_in_budget(
     r: &mut impl crate::bind::TabReader,
-    marker: &str,
-    tries: usize,
+    rule: impl FnOnce(&mut dyn crate::bind::TabReader) -> crate::bind::TabPick,
     budget: std::time::Duration,
     put_back: std::sync::Arc<dyn Fn(&str) + Send + Sync>,
     answer: std::sync::Arc<dyn Fn(crate::bind::TabPick) + Send + Sync>,
 ) {
     use crate::bind::TabMiss;
-    use crate::bind::{pick_tab, TabPick, TabReader};
+    use crate::bind::{TabPick, TabReader};
     use copy_core::{Discard, Why};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -516,7 +494,7 @@ pub(crate) fn pick_tab_in_budget(
             }
         })
     };
-    let pick = pick_tab(&mut Leased { r, lease: &lease }, marker, tries);
+    let pick = rule(&mut Leased { r, lease: &lease });
     // 看门那一支到点已经自己收场、不再收，就没人要这一声。
     done.send(()).discard(Why::PeerGone);
     // 它只写回标题、答话，自己出错（panic）也没有更好的补救，答话那一格由下面的 `answered` 兜住。

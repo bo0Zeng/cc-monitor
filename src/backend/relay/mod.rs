@@ -25,22 +25,22 @@ use backend_platform as platform;
 mod key; // 中转口的钥匙：住哪 · 谁铸 · 落盘（读好交给中转）
 mod listen; // 绑口 · accept · 在途上界 · 两个期限值 · 起监听之前的接线
 
-/// 中转的入口（常驻后端进程内起）。**上游选择那只手由调用方递进来**（`accounts::upstream_select::host_relay`）。
+/// 中转的入口（常驻后端进程内起）。**上游选择那只手由调用方递进来**（`accounts::relay::host_relay`）。
 pub use listen::{host, our_relay_listening, Hosted};
 
 /// 本进程起的那个中转去上游那一跳此刻的读数（没起中转 ⇒ `None`）；拨号层把它归到本机那台。
 pub use listen::hop_now;
 
 /// 「把这台的钥匙插进这条地址」—— 上游选择出「直接敲的也走中转」那一段与 `ccm` exec 时用。只交插好的地址，不交钥匙本身。
-pub use key::{keyed_with_key_on_disk, pass_key_on_disk, KeyKind};
+pub use key::{keyed_with_key_on_disk, pass_key_on_disk, route_key_on_disk, KeyKind};
 
 /// 钥匙文件的住址（需手动清单照它显示权限那一项）。
 pub use key::key_path;
 
 /// 中转与上游选择之间的契约件 · tee 的第二个落点 · 一问一答的传输原语（都住 `comms_outward`）。
 pub use comms_outward::{
-    fetch, segment_is_safe, Ask, AuthSwap, Base, Destination, Destinations, Heard, HopFacts, Last,
-    Mode, Opened, Ready, RouteKey, Startup, TapBody, TapEvent, TapPort,
+    fetch, segment_is_safe, Ask, AuthSwap, Base, Credentials, Destination, Destinations, Heard,
+    HopFacts, Last, Mode, Opened, Ready, RouteKey, Startup, TapBody, TapEvent, TapPort,
 };
 
 /// 一条 `base_url` 的形状 ⇒ 中转要的 `Base`；形状不对 ⇒ 那一句（不问明文许不许：那是宿主装表时的事）。

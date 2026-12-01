@@ -5,14 +5,14 @@
  * 夹具每轮：开头 · 几行过程 · 结尾 · 结尾之后又来的两行（收场通知那种，也是过程）。
  */
 import { describe, expect, it, vi } from "vitest";
-import type { SkeletonFacts } from "../../../src/frontend/ui/height-estimate";
-import { SkeletonLedger } from "../../../src/frontend/ui/live-window";
-import { RecordTimeline } from "../../../src/frontend/ui/record-timeline";
-import { SKELETON_GAP_CLASS, SkeletonView } from "../../../src/frontend/ui/skeleton-view";
-import { MessageStream } from "../../../src/frontend/ui/stream";
-import { TurnFold, PROC_LINE_CLASS } from "../../../src/frontend/ui/turn-fold";
-import type { TurnsResult } from "../../../src/frontend/ui/session-reads";
-import type { TurnRow } from "../../../src/frontend/ui/generated/TurnRow";
+import type { SkeletonFacts } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
+import { SkeletonLedger } from "../../../src/frontend/ui/features/sessions/record/live-window";
+import { RecordTimeline } from "../../../src/frontend/ui/features/sessions/record/record-timeline";
+import { SKELETON_GAP_CLASS, SkeletonView } from "../../../src/frontend/ui/features/sessions/record/skeleton-view";
+import { MessageStream } from "../../../src/frontend/ui/features/sessions/record/stream";
+import { TurnFold, PROC_LINE_CLASS } from "../../../src/frontend/ui/features/sessions/record/turn-fold";
+import type { TurnsResult } from "../../../src/frontend/ui/features/sessions/session-reads";
+import type { TurnRow } from "../../../src/frontend/ui/generated/sessions/TurnRow";
 import { nonEmpty } from "../../test-support/non-empty";
 import { indexPages } from "../../test-support/pack-index";
 
@@ -78,7 +78,7 @@ const turn = (k: number): TurnRow => ({
   reply: "",
   done: true,
   phase: "idle",
-  folds: [{ after: `u${k * PER_TURN}`, afterLine: k * PER_TURN, until: `u${k * PER_TURN + ENDING_AT}`, untilLine: k * PER_TURN + ENDING_AT, parts: [{ text: "p", tone: "plain" }], span: { text: "", from: null, to: null }, phase: "idle", firstFail: null }],
+  folds: [{ after: `u${k * PER_TURN}`, afterLine: k * PER_TURN, until: `u${k * PER_TURN + ENDING_AT}`, untilLine: k * PER_TURN + ENDING_AT, parts: [{ text: "p", tone: "plain" }], span: { text: "", from: null, to: null }, phase: "idle", firstFail: null, ids: Array.from({ length: ENDING_AT - 1 }, (_, i) => `u${k * PER_TURN + 1 + i}`) }],
 });
 
 async function rig() {

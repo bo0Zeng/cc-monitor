@@ -3,7 +3,7 @@
  *
  * # 为什么这条与 `tests/frontend/ui/config-unknown-keys.vitest.ts` 不能合成一条
  *
- * 那条证明的是「数得出来」（`unknownKeysIn` / `loadConfig` 那格快照）。
+ * 认不出哪几个由本机后端判（诊断回包 `configUnknownKeys`，后端 `diagnostics_face_tests.rs` 钉着数法）；本条只管「照它出声」。
  * 但「数出来了」与「用户看见了」是两件事 —— 本仓已经在这上面栽过：
  * 一条只写进 `console.warn` 的告知，与根本没告知，在终端上一模一样
  *（`config.ts` 里那句 `console.warn` 的旁注逐字说的就是这件事）。
@@ -13,7 +13,7 @@
  *
  * # 死值验切在哪
  *
- * 切点是**语义**不是拼写：往 mock 的 config.json 里真放一个未知键，看用户那一侧
+ * 切点是**语义**不是拼写：让 mock 的诊断回包真带一个认不出的键，看用户那一侧
  * 到底出没出声。把 `panel.ts` 里那行 `appendChild(createUnknownKeysBar())` 摘掉
  *（组件还在、函数还在、编译照过）⇒ 下面「面板上真有那句话」当场红。
  *
@@ -25,7 +25,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const store = vi.hoisted(() => ({ cfg: {} as Record<string, unknown>, readFails: false }));
+const store = vi.hoisted(() => ({ cfg: {} as Record<string, unknown>, readFails: false, unknown: [] as string[], reportFails: false }));
 
 // 只 mock 最外面那层 IPC —— `config.ts` / `behavior.ts` 走生产那条真链。
 vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
@@ -40,12 +40,19 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
               : Promise.resolve(store.cfg);
         }
         if (name === "patch_config") return () => Promise.resolve(); // 写口换成按键补丁
+        // 认不出哪几个由本机后端判：诊断回包那一格照 `store.unknown`。
+        if (name === "diagnostics_report") {
+          return () =>
+            store.reportFails
+              ? Promise.reject(new Error("本机后端答不了"))
+              : Promise.resolve({ text: "", unknownSaid: "", configUnknownKeys: [...store.unknown] });
+        }
         return () => Promise.reject(new Error(`[录音机] ${name} 没有真后端`));
       },
     },
   ),
 }));
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -60,7 +67,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
     refresh = vi.fn().mockResolvedValue(undefined);
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class { element = document.createElement("div"); },
 }));
 vi.mock("../../../../src/frontend/ui/settings/mcp-section", () => ({
@@ -89,11 +96,11 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.
 
 import {
   createUnknownKeysBar,
+  rerenderUnknownKeys,
   unknownKeysMessage,
 } from "../../../../src/frontend/ui/settings/unknown-keys-notice";
-import { __resetUnknownConfigKeysForTests } from "../../../../src/frontend/ui/config";
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { factsOn } from "../../../test-support/host-facts";
 import { nonEmpty } from "../../../test-support/non-empty";
@@ -106,7 +113,8 @@ const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   store.cfg = {};
   store.readFails = false;
-  __resetUnknownConfigKeysForTests();
+  store.unknown = [];
+  store.reportFails = false;
   document.body.innerHTML = "";
   __setHostFactsForTests(factsOn("linux"));
   __resetMachineContextForTests();
@@ -134,19 +142,19 @@ describe("P12：那句话本身（`unknownKeysMessage` 纯函数）", () => {
 });
 
 describe("P12：那条常驻条（`createUnknownKeysBar`）", () => {
-  it("★ 配置里真放一个未知键 ⇒ 条亮起来、并把键名写在上面", async () => {
-    store.cfg = { theme: {}, [RETIRED_KEY]: true };
+  it("★ 回包带一个认不出的键 ⇒ 条亮起来、并把键名写在上面", async () => {
+    store.unknown = [RETIRED_KEY];
     const bar = createUnknownKeysBar();
     await tick();
     expect(bar.hidden, "条还是藏着的 —— 用户什么都看不到").toBe(false);
     expect(
       bar.textContent,
-      `盘上有退役键 \`${RETIRED_KEY}\`，而条上一个字都没提它`,
+      `后端说退役键 \`${RETIRED_KEY}\` 认不出，而条上一个字都没提它`,
     ).toContain(RETIRED_KEY);
   });
 
-  it("★ 反空真：配置干净 ⇒ 条是藏着的、正文是空的（不是「永远亮着」）", async () => {
-    store.cfg = { theme: {}, bringMonitorToFrontOnUserActive: true, autoFollowUserActive: false };
+  it("★ 反空真：回包说没有 ⇒ 条是藏着的、正文是空的（不是「永远亮着」）", async () => {
+    store.unknown = [];
     const bar = createUnknownKeysBar();
     await tick();
     expect(
@@ -157,7 +165,7 @@ describe("P12：那条常驻条（`createUnknownKeysBar`）", () => {
   });
 
   it("★ 刻意**没有关闭按钮** —— 点一下不会让那个键变得生效", async () => {
-    store.cfg = { [RETIRED_KEY]: true };
+    store.unknown = [RETIRED_KEY];
     const bar = createUnknownKeysBar();
     await tick();
     expect(
@@ -166,21 +174,33 @@ describe("P12：那条常驻条（`createUnknownKeysBar`）", () => {
     ).toBe(0);
   });
 
-  it("读盘失败**不清空**已经显示的那句（读不到不等于键消失了）", async () => {
-    store.cfg = { [RETIRED_KEY]: true };
-    // 先让 `config.ts` 那格快照装上东西（app 启动时早就读过了），再让刷新那一发失败。
-    const { loadConfig } = await import("../../../../src/frontend/ui/config");
-    await loadConfig();
-    store.readFails = true;
+  it("问不到后端**不清空**已经显示的那句（问不到不等于键消失了）", async () => {
+    store.unknown = [RETIRED_KEY];
     const bar = createUnknownKeysBar();
     await tick();
+    store.reportFails = true;
+    rerenderUnknownKeys();
+    await tick();
     expect(bar.textContent).toContain(RETIRED_KEY);
+  });
+
+  it("★ 界面不自己判：盘上有认不出的键、后端说没有 ⇒ 条不亮；盘上干净、后端说有 ⇒ 照后端摆", async () => {
+    store.cfg = { theme: {}, [RETIRED_KEY]: true };
+    store.unknown = [];
+    const quiet = createUnknownKeysBar();
+    await tick();
+    expect(quiet.hidden, "照盘上那份自己数了").toBe(true);
+    store.cfg = { theme: {} };
+    store.unknown = ["某个错字"];
+    const loud = createUnknownKeysBar();
+    await tick();
+    expect(loud.textContent).toContain("某个错字");
   });
 });
 
 describe("🔴 P12：真·用户那一侧 —— 打开设置就看得见", () => {
-  it("★★ 配置里放一个未知键 ⇒ **设置面板的 DOM 上真有那句话**", async () => {
-    store.cfg = { theme: {}, [RETIRED_KEY]: true };
+  it("★★ 回包带一个认不出的键 ⇒ **设置面板的 DOM 上真有那句话**", async () => {
+    store.unknown = [RETIRED_KEY];
     const panel = new SettingsPanel();
     await panel.open();
     await tick();
@@ -193,15 +213,15 @@ describe("🔴 P12：真·用户那一侧 —— 打开设置就看得见", () =
     expect(
       text,
       "面板上找不到那个键名。\n" +
-        "⇒ 「未知键出声」这件事今天只活在函数里：`unknownKeysIn` 数得出来，\n" +
+        "⇒ 「未知键出声」这件事今天只活在回包里：后端数得出来，\n" +
         "   但用户打开设置**什么都看不到** —— 而那正是 `P12` 要治的那个病\n" +
         "   （「关掉了」与「过了」在终端上一模一样）。\n" +
         "最可能的原因：`settings/panel.ts` 的 `build()` 里那行 `createUnknownKeysBar()` 没挂上去。",
     ).toContain(RETIRED_KEY);
   });
 
-  it("★★ 反空真对照：配置干净 ⇒ 面板上**没有**那句话", async () => {
-    store.cfg = { theme: {}, bringMonitorToFrontOnUserActive: true };
+  it("★★ 反空真对照：回包说没有 ⇒ 面板上**没有**那句话", async () => {
+    store.unknown = [];
     const panel = new SettingsPanel();
     await panel.open();
     await tick();
@@ -213,27 +233,27 @@ describe("🔴 P12：真·用户那一侧 —— 打开设置就看得见", () =
     nonEmpty(text);
     expect(
       text,
-      "配置里没有任何未知键，面板上却挂着那句话 —— 上面那条于是与被测的性质无关，恒绿",
+      "后端说没有认不出的键，面板上却挂着那句话 —— 上面那条于是与被测的性质无关，恒绿",
     ).not.toContain("认不出来");
   });
 });
 
-// 设置窗关了是藏起来，那条不会重建：每次打开都拿那一趟读回的配置重算 —— 改对了就消，新出现的就出。
-describe("重开设置窗：那条跟着配置重算", () => {
+// 设置窗关了是藏起来，那条不会重建：每次打开都再问后端一次 —— 改对了就消，新出现的就出。
+describe("重开设置窗：那条跟着后端重算", () => {
   it("★ 改对了 config.json 再打开 ⇒ 条消失；又写进一个认不出的 ⇒ 条出现", async () => {
-    store.cfg = { theme: {}, [RETIRED_KEY]: true };
+    store.unknown = [RETIRED_KEY];
     const panel = new SettingsPanel();
     await panel.open();
     await tick();
     const bar = document.querySelector<HTMLElement>(".settings-panel .settings-unknown-keys-bar")!;
     expect(bar.textContent, "前提：第一次打开时条亮着").toContain(RETIRED_KEY);
     panel.close();
-    store.cfg = { theme: {} };
+    store.unknown = [];
     await panel.open();
     await tick();
     expect(bar.hidden, "改对了还亮着").toBe(true);
     panel.close();
-    store.cfg = { theme: {}, 某个错字: 1 };
+    store.unknown = ["某个错字"];
     await panel.open();
     await tick();
     expect(bar.hidden).toBe(false);

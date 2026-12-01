@@ -3,7 +3,7 @@
  * 行的几何是夹具（每行高 40、行距 8）；可不可挪照回包那一格（夹具里写好）。期望手写。
  */
 import { describe, expect, it } from "vitest";
-import { OrderDrag, type DragRow } from "../../../src/frontend/ui/rot-drag";
+import { OrderDrag, type DragRow } from "../../../src/frontend/ui/features/accounts/rotation/rot-drag";
 
 /** 第 0 行在用 · 1–3 可挪 · 4 用不了。 */
 const ROWS: DragRow[] = ["team", "lab", "personal", "api", "work"].map((account, k) => ({

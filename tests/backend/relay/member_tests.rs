@@ -71,15 +71,15 @@ fn an_oversized_content_length_is_refused_without_allocating_it() {
     assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof);
 }
 
-/// ★★★ **上游选择拼给起会话那一发的 `/t/` 地址**（`accounts::upstream_select::endpoint::relay_with`，
+/// ★★★ **上游选择拼给起会话那一发的 `/t/` 地址**（`accounts::relay::endpoint::relay_with`，
 /// 路由语法住共享 crate `relay_route_core`）本解析器读成**直通模式**、各段各落各位；再交给**生产段那张决策表**
-/// （`accounts::upstream_select::decide`）：那一家（登记过）⇒ 发到它自己的默认上游；同一条路由把第 1 段换成一个未登记的名字（手写）⇒ 拒（404 ＋ 原因头）。
+/// （`accounts::relay::decide`）：那一家（登记过）⇒ 发到它自己的默认上游；同一条路由把第 1 段换成一个未登记的名字（手写）⇒ 拒（404 ＋ 原因头）。
 ///
 #[test]
 fn the_passthrough_url_the_launch_answer_builds_parses_as_passthrough() {
-    let answer = crate::accounts::upstream_select::endpoint::relay_with(
+    let answer = crate::accounts::relay::endpoint::relay_with(
         "claude-code",
-        &crate::accounts::upstream_select::endpoint::LaunchAccount::Named {
+        &crate::accounts::relay::endpoint::LaunchAccount::Named {
             config_dir: "/h/.claude-alt/acct-a".to_string(),
         },
         false,
@@ -102,11 +102,11 @@ fn the_passthrough_url_the_launch_answer_builds_parses_as_passthrough() {
     assert_eq!(r.rest, "/v1/messages");
 
     // 交给生产段那张决策表（空表 = 这个号在 apikey 表里没有行，即订阅号）。
-    let table = crate::accounts::upstream_select::table::RoutingTable::build(std::iter::empty());
-    let ups = crate::accounts::upstream_select::Upstreams::from_env(&|_| None).expect("内置默认");
+    let table = crate::accounts::relay::table::RoutingTable::build(std::iter::empty());
+    let ups = crate::accounts::relay::Upstreams::from_env(&|_| None).expect("内置默认");
     let said = |k: &RouteKey| {
         let mut out = String::new();
-        crate::accounts::upstream_select::decide(&table, &ups, r.mode, k, &[], &mut |d| {
+        crate::accounts::relay::decide(&table, &ups, r.mode, k, &[], &mut |d| {
             out = match d {
                 Destination::Passthrough { upstream, .. } => {
                     format!("pass {}", upstream.host)

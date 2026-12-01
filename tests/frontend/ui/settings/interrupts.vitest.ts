@@ -1,5 +1,5 @@
 /**
- * 「会打断什么」：界面只问本机后端一条 `machine-interrupts`（带 `act`），画的就是回包里排好的两行（字由后端 `faces/read_face.rs::rows_of` 写），
+ * 「会打断什么」：界面只问本机后端一条 `machine-interrupts`（带 `act`），画的就是回包里排好的两行（字由后端 `faces/sessions/record/read_face.rs::rows_of` 写），
  * 不另拼。各形怎么排由 Rust 那一侧的判据管。
  */
 import { describe, expect, it, vi } from "vitest";
@@ -19,7 +19,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
   commands: { filewin_interrupts: () => Promise.resolve({ windows: 1, unsaved: 1, running: 0 }) },
 }));
 
-import { askForwards, askInterruptRows } from "../../../../src/frontend/ui/settings/interrupts";
+import { askForwards, askInterruptRows } from "../../../../src/frontend/ui/features/sessions/asks/settings/interrupts";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 /** 后端排好的两行（字由后端写）。 */

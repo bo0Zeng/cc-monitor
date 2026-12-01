@@ -11,7 +11,7 @@
   - 状态快照:`Ctrl+Alt+F9` **或中键点状态栏**(headless 用——xdotool 的 XTEST
     合成键盘进不了 WebKitGTK webview,鼠标事件畅通)→ `[e2e] snapshot
     {sid,scrollTop,distBottom,pending,midBuffer,timeline,foldWraps,sentinel,err}`。
-- 日志:`~/.cc-monitor/logs/monitor/monitor.<日期>.log`,grep `fe_perf`。
+- 日志:`$HOME/.cc-monitor/logs/monitor/monitor.<日期>.log`(台架里 HOME 是 `.build/tier2/h`),grep `fe_perf`。
 - 抖动指标 = **密度绊线**(反转/帧):守卫 snap 的整数 scrollTop 对分数行高布局有
   ±亚像素合法舍入摆动,幅度与 §21 病态同级、密度差一个量级——健康 ≈0.12-0.16,
   病态 ≈1.0,断言 ≤0.4(标定 2026-07-08,详 src/frontend/ui/e2e-probe.ts 头注释)。
@@ -107,13 +107,10 @@ fixture 的 pidfile 没落 · **app 里等不到这个会话的 tab**（`E2E_TAB
 
 ## 跑法
 
-```bash
-# 前置:Xvfb + dev 实例(探针随 debug 构建自动就绪)
-Xvfb :80 -screen 0 1920x1080x24 &
-DISPLAY=:80 CCM_NO_DEVTOOLS=1 npx tauri dev &   # 等编译完、窗口出现
-
-./tests/e2e/f40-suite.sh          # 环境变量:E2E_DISPLAY / E2E_LOG / E2E_DRAIN_MAX_MS
-```
+`f40-suite` 往 `$HOME/.claude/` 落 fixture(宿主 pidfile · 一条 fork 会话),只在沙箱 HOME 里跑:台架照上面「全链套件的台架」搭,
+`bash tests/e2e/tier2-rig.sh run` 把 HOME 换成台架的 `h/` 再起它(Xvfb · dev 实例都是台架起的,探针随 debug 构建自动就绪)。
+套件开头判 `HOME` 是这个账号的真家(`getent passwd` 那一格)⇒ 退 2、一个字节不写,所以直接敲 `./tests/e2e/f40-suite.sh` 或 `npm run test:f40` 跑不起来。
+环境变量:`E2E_DISPLAY` / `E2E_LOG` / `E2E_DRAIN_MAX_MS`(台架交前两个)。
 
 `f40-suite` 点哪儿的两条坑（找主窗 · 取 tab 行点击点都在 `f40-lib.sh`，单测 `f40-pick.test.sh` 用假 xdotool 钉住）：
 
@@ -157,7 +154,7 @@ CI 的 e2e job 就是调门禁（`GATE_ONLY=e2e`），不另记一份名单。
 与 `graylight-suite` 是同一笔账。
 > 它的断言数随环境分支变（多组 `ok`/`bad` 互斥），**所以这里刻意不写一个具体条数**。
 
-> 手跑：`npm run test:f40`（手动套件，不进 CI；`src/doc/RELEASING.md` 发版清单里「动过滚动 / 渲染管线就跑一遍」指的就是它）。
+> 手跑：经台架 `bash tests/e2e/tier2-rig.sh run`（手动套件，不进 CI；`src/doc/RELEASING.md` § 1「需要人手跑的 e2e 套件」写着哪种改动发版前要跑、怎么跑）。
 
 **单实例串行**:fixture 目录/cwd 固定名(`-tmp-e2e-fork`)且 `touch src/frontend/ui/main.ts` 会触发
 全窗口 reload——并发跑两个套件会互删 fixture、互触发重放,结果不可信。
@@ -166,7 +163,7 @@ CI 的 e2e job 就是调门禁（`GATE_ONLY=e2e`），不另记一份名单。
 (尾部优先归 `skeleton-view.vitest.ts`);②贴底快照;
 ③上翻补批(active + 厚账 tab 两处,pending 下降断言);④逐 tab 点击切换贴底;
 ⑤合成 fork 会话折叠段断言——**fixture 必须伴生活进程 pidfile 且 pidfile 先落**
-(watcher 只 emit 活跃会话,Batch5-F20;jsonl 先落会被 process_file 抢跑跳过,实测);
+(watcher 只 emit 活跃会话;jsonl 先落会被 process_file 抢跑跳过,实测);
 ⑥trap 清理(pidfile/宿主进程/项目目录)。
 无 WM 注意:主窗必须先 `xdotool windowraise`(tear-off 浮窗会按 z 序吃掉指针事件)。
 
@@ -233,30 +230,27 @@ fixtures / 驱动:
 
 ## 人工场景(未脚本化,原因与流程)
 
-**F47+F48 SFTP 文件面板(Windows 真机)**:传输/拖入/打开终端是平台交互,Linux e2e 无法覆盖。
-1. 设置卡某台远端点「文件」→ 面板列出该 host 文件(面包屑可点、目录在前);
-2. 下载(文件行「下载」→ 选本地落点,进度条走完)/上传(头「上传」选本地文件,覆盖前确认);
-3. 从资源管理器拖文件进面板 → 上传到当前目录(dragover 虚线);
-4. 新建目录/改名/删除(删除二次确认回显真名);目录 Pin 书签点跳;
-4b. **新建文件(P6a)**:头「新建文件」→ 输入新名字 → 目录里出现一个 0 字节文件;
-    **再点一次、输入同一个名字 → 必须被拒(toast「同名已存在」),那份文件的内容不许变** ——
+**文件窗口(Windows 真机)**:文件窗口是一个独立进程里的原生窗口,传输 / 拖入 / 开终端是平台交互,Linux e2e 无法覆盖。
+1. 机器页某台远端点「文件」(或顶栏的文件按钮 · 命令面板)→ 弹出那台的文件窗口,落在那台的主目录,目录在前;
+2. 下载(选中文件 →「下载到本机」→ 选本地落点,进度走完)/ 上传(「上传文件」选本地文件,覆盖前确认);
+3. 从资源管理器拖文件进窗口 → 上传到当前目录(悬停时提示「松开上传 → <目录> · 文件 ×<n>」);
+4. 新建目录 / 改名 / 删除(删除二次确认回显真名);当前目录加入书签,点书签跳过去;
+4b. **新建空文件**:右键菜单「新建空文件」→ 输入新名字 → 目录里出现一个 0 字节文件;
+    **再建一次、输入同一个名字 → 必须被拒(提示「新建失败 · <路径> · 已存在」),那份文件的内容不许变** ——
     机检只钉到「写命令没发出去」,「远端真的没被改」只有真机看得见;
-5. 「在此打开终端」→ wt.exe 起 ssh 落到当前目录;非 UTF-8 名文件行写按钮灰置;
-6. 拒写验证:导航到 ~/.claude/projects 试删/传 jsonl → 应被守卫拒(提示用历史浏览器)。
+5. 「在此目录开终端」→ 起一个 ssh 落到当前目录的终端窗口;名字无法识别的行,写操作不可用。
 
-**F41 远端一键 resume(Windows 真机)**:触发面 = wt.exe/PowerShell 拉起 + Windows OpenSSH,
-本仓 e2e 跑在 Linux 无法覆盖。人工验证流程(装含 F41 的版本后):
-1. 远端某会话结束(tab 变灰)→ tab 右键「Resume」→ 应弹出新终端窗口自动 ssh 并 resume,
-   cwd 正确、cc-monitor 阅读器随之点亮同一 tab;历史浏览器远端条目 ↺ 同理;
-2. 变体 a(回退路径):临时把该主机配置改错(如 label 拼错的 origin 不存在)→ 右键 Resume
-   应 toast「拉起失败,已复制 resume 命令」且剪贴板有裸命令;
-3. 变体 b(双引号 launcher):设置「远端 resume 命令」为 `cc --allowedTools "Bash(*)"` →
-   一键应主动回退复制(校验拒绝),改成单引号写法后应正常拉起。
+**远端会话在终端里打开(Windows 真机)**:触发面 = Windows Terminal / PowerShell 拉起 + Windows OpenSSH,
+本仓 e2e 跑在 Linux 无法覆盖。人工验证流程:
+1. 远端某会话结束(tab 变灰)→ tab 右键恢复 → 弹出新终端窗口自动 ssh 并 resume,
+   目录正确、cc-monitor 阅读器随之点亮同一 tab;历史浏览器里远端条目的恢复同理;
+2. 开不了窗:设置里把终端指到一个不存在的程序 → 再恢复一次 → 提示「未找到设置里指定的终端」,带［设置］与［复制命令］两个按钮;
+   剪贴板不自动改,点［复制命令］后剪贴板里是那一整行命令;改回自动后照第 1 步拉得起来。
 
 **chunked 大增量批(R-1 缓冲)**:触发面 = 远端 SSH 重连 chunked 重放(末块先发)+
 离线期 >600 行增量——本地 watcher 追加是升序到达,按构造不产生中部插入,无法本地
 合成;脚本化需可控地断开/重连后端且不污染真实会话镜像。已由单测钉住路由与
-批末排序挂载(`tabs.vitest.ts`「R-1」用例);人工验证流程:
+批末排序挂载(`tabs-resume.vitest.ts`「R-1」用例);人工验证流程:
 1. 远端机器上对某会话 tmux 挂起 monitor 连接(断网/杀后端进程);
 2. 该会话继续产出 >600 行;
 3. 恢复连接 → 观察该 tab:内容一次性补齐、贴底不逐帧抖、无 NotFoundError。

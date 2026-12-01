@@ -1,10 +1,10 @@
 /**
  * 要求：「启动时记住的那一格只在那个会话出现时恢复、就绪前不许被覆盖、超时仍没出现就明说一句、不静默换」——
- * `src/frontend/ui/startup-active.ts` 的真值表（按事件判：`live` 到了 · 每台报完清单 · 用户手动切）。
+ * `src/frontend/ui/features/sessions/startup-active.ts` 的真值表（按事件判：`live` 到了 · 每台报完清单 · 用户手动切）。
  */
 import { describe, it, expect } from "vitest";
-import { StartupActive, type StartupIo } from "../../../src/frontend/ui/startup-active";
-import { AllListed } from "../../../src/frontend/ui/tab-store";
+import { StartupActive, type StartupIo } from "../../../src/frontend/ui/features/sessions/startup-active";
+import { AllListed } from "../../../src/frontend/ui/features/sessions/tab-store";
 
 function rig() {
   const log: string[] = [];

@@ -71,7 +71,7 @@ class AsksTest {
     fun `sessions-needs 一条带 ask · head · headCode；ask 为空时带 manualText`() {
         val data =
             mapOf(
-                "ended" to listOf(mapOf("sid" to "s9", "end" to mapOf("said" to "10m 无人答 · 已自动答：继续", "stays" to true))),
+                "ended" to listOf(mapOf("sid" to "s9", "end" to mapOf("id" to "ask-0", "said" to "10m 无人答 · 已自动答：继续", "stays" to true))),
                 "items" to
                     sessionItems(
                         listOf(
@@ -87,7 +87,7 @@ class AsksTest {
                                         "headCode" to "touch a.txt",
                                         "tone" to "need",
                                         "rank" to 0.0,
-                                        "waitedMs" to 12_000.0,
+                                        "sinceMs" to 12_000.0,
                                         "waitedText" to "12s",
                                         "ask" to golden["approve"],
                                         "manualText" to null,
@@ -113,7 +113,7 @@ class AsksTest {
                     ),
             )
         val rows = sessionRows(data)!!
-        assertEquals(listOf(AskEndRow("s9", AskEnd("10m 无人答 · 已自动答：继续", stays = true))), Wire.bind<NeedsList>(data)!!.ended)
+        assertEquals(listOf(AskEndRow("s9", AskEnd("ask-0", "10m 无人答 · 已自动答：继续", stays = true))), Wire.bind<NeedsList>(data)!!.ended)
         assertEquals("等批准 · Bash", rows[0].needs.head)
         assertEquals("touch a.txt", rows[0].needs.headCode)
         assertEquals("ask-1", rows[0].needs.ask?.id)

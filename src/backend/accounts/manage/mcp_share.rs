@@ -20,8 +20,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// 一份服务器表（名 → 那一条原样的定义）。
 pub(crate) type Servers = Map<String, Value>;
 
-/// 存的格式版本。
-const VERSION: u64 = 1;
+/// 这一份的声明（落点 · 读上限 · 版本只住声明表那一行 `relay_route_core::ACCOUNTS_MCP_FILE`）。
+const STORE_DOC: crate::common::own_state::Doc<Value> =
+    crate::common::own_state::Doc::of(&relay_route_core::ACCOUNTS_MCP_FILE);
+/// 存的格式版本：从声明取。
+const VERSION: u64 = STORE_DOC.version() as u64;
 /// 底那一格的键。
 const BASE_KEY: &str = "base";
 /// 「停止同步」那一格的键（停着 ⇒ `false`；开着时这一格不写）。

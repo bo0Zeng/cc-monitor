@@ -1,4 +1,4 @@
-//! `shell_dialect.rs`（后端 `assets/aliases/dialect.rs`；今天是 `platform/shell/dialect.rs`）的判据：那组接口在两种方言上逐项的**读法**。
+//! `shell_dialect.rs`（后端 `platform/shell/dialect.rs`）的判据：那组接口在两种方言上逐项的**读法**。
 //!
 //! 规则（合不合格）不在这里判 —— 那一份住 `account_aliases`，判据在 `account_aliases_tests.rs`。
 //! 🔴 PowerShell 那一臂**一次都没被 PowerShell 解析过**（本机无 `pwsh`，Win11 虚拟机不许碰）：

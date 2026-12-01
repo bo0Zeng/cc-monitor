@@ -18,6 +18,12 @@
 登记例外（console / tracing 非 error / panic / 预备队 `tracing::error!` / cc-bus 注入 / 台账 `[不对外]`）不另起表，归普查与台账的口径。
 契约错只有一句进表（`beContract.malformed.say`），细节是英文诊断 —— 细节里一旦出现汉字，普查照旧数进来 ⇒ CP2 红。
 
+# CP2 · 英文 said（另一格，普查只数带汉字的、看不见它）
+
+`english_said`：生产 Rust 里 `Said::new(<码>, format!("…"))` 且格式串不含汉字的每一处（`文件\t格式串`，去重）。
+欠账 `ENGLISH_SAID_DEBT` 只许删：`english_said_extra`（欠账外多出的）· `english_said_gone`（欠账里已不在的）任一非空 ⇒ CP2 不齐。
+正控 `english_said_probe`：临时树里一句英文 said ＋ 一句带汉字的 ＋ 一句经 `malformed_said` 的 ＋ 注释里的一句，恰好认出头一句。
+
 # CP2 的反空真（终态是零条，所以「零命中」本身证明不了尺子切到了东西）
 
 - `via_table`：普查同一趟认出的出口取文口调用条数 > 0；
@@ -38,9 +44,16 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+# 印出去的 JSON 带汉字（`ensure_ascii=False`）。Windows 上 python 的标准输入输出默认不是 UTF-8（cp1252 一类）⇒ 不钉住就当场
+# UnicodeEncodeError。调用方一律按 UTF-8 收，钉在这一处（同 tests/scripts/gate-affected/plan.py），不靠各调用方设环境。
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
 
 HERE = Path(__file__).resolve().parent
 
@@ -58,6 +71,50 @@ PROBE_SRC = (
     "}\n"
 )
 PROBE_WANT = ["探针：这一句是对外字面量 {}"]
+
+# 英文 said：`Said::new(<码>, format!("…"))` 且格式串不含汉字 —— 给人的那一句是英文、不从文案表来（普查只数带汉字的，看不见它）。
+#   经 `malformed_said(&format!(…))` 的契约错不是这一形（调用方是我们自己的代码，英文诊断是定了的）。
+#   按（文件 · 格式串）认，不按次数、不带行号。射程同普查（`production_files`，遮注释、剥测块），只看 `.rs`。
+ENGLISH_SAID = re.compile(r'\bSaid::new\(\s*"[^"\\]*"\s*,\s*format!\(\s*"((?:[^"\\]|\\.)*)"')
+HAN = re.compile(r"[\u3400-\u9fff]")
+# 欠账：今天还这样写着、要改成从文案表取的那几处（`文件\t格式串`）。只许删：改好一处删一行；多出一处 CP2 当场红。
+ENGLISH_SAID_DEBT: tuple[str, ...] = (
+    "src/backend/control/bus/envelope.rs\t`act` {:?} needs `re` (the message id it follows)",
+    "src/backend/control/bus/envelope.rs\t`from` is not a session id: {:?}",
+    "src/backend/control/bus/envelope.rs\t`re` is not a message id: {r:?}",
+    "src/backend/control/bus/envelope.rs\t`refs` item has no known shape (path · pb:<slice>/<cell> · msg:<id> · commit:<hash> · URL): {bad:?}",
+    "src/backend/control/bus/envelope.rs\t`tier` must be 1 or 2, got {tier}",
+    "src/backend/control/bus/envelope.rs\t`title` must be one non-empty line of at most {TITLE_MAX_CHARS} chars, got {chars} chars: {title:?}",
+    "src/backend/control/bus/envelope.rs\t`to` is not a session id: {:?}",
+    "src/backend/control/bus/envelope.rs\tbody is {} bytes, limit {}",
+    "src/backend/control/bus/rules.rs\tsame letter as {} sent {} ms ago to {:?}",
+    "src/backend/control/bus/rules.rs\t{RATE_GLOBAL} letters on this machine within {RATE_WINDOW_MS} ms",
+    "src/backend/control/bus/rules.rs\t{RATE_PAIR} letters from {:?} to {:?} within {RATE_WINDOW_MS} ms",
+    "src/backend/control/bus/scope.rs\t`to` {to:?} is in none of the sender's groups: {names:?}",
+    "src/backend/control/bus/scope.rs\tgroup roster not read: {why}",
+    "src/backend/control/bus/store.rs\tline {to} is not the one the token saw (inbox has {total} lines)",
+    "src/backend/control/bus/store.rs\tnot a peek token: {token:?}",
+    "src/backend/control/bus/store.rs\tto={to} is not past from={cur} and the inbox ({total} lines) was not cut",
+    "src/backend/control/bus/store.rs\ttoken says from={from}, the position is already {cur}",
+    "src/backend/observe/session_terminals.rs\tmanaged terminal: {e}",
+    "src/backend/observe/session_terminals.rs\ttmux list-clients: {}",
+    "src/backend/wire/outcome/mod.rs\toutcome of {cmd} {key} does not read as this command's reply: {e}",
+    "src/backend/wire/outcome/mod.rs\tthe reply of {} {} does not serialize: {e}",
+    "src/backend/wire/outcome/mod.rs\tthe request does not serialize: {e}",
+)
+ENGLISH_SAID_PROBE_SRC = (
+    "pub fn a(e: E) -> Said {\n"
+    '    Said::new("failed", format!("probe failed: {e}"))\n'
+    "}\n"
+    "pub fn b(e: E) -> Said {\n"
+    '    Said::new("failed", format!("探针失败 {e}"))\n'
+    "}\n"
+    "pub fn c(e: E) -> Said {\n"
+    '    Said::new("bad_args", malformed_said(&format!("args: {e}")))\n'
+    "}\n"
+    "// Said::new(\"x\", format!(\"in a comment\"))\n"
+)
+ENGLISH_SAID_PROBE_WANT = ["src/backend/probe.rs\tprobe failed: {e}"]
 
 
 def _load(name: str, file: str):
@@ -91,11 +148,39 @@ def _json_of(fn) -> tuple[int, dict]:
     return rc, json.loads(buf.getvalue().strip().split("\n")[-1])
 
 
-def in_backend_scope(rel: str) -> bool:
-    # 普查对仓外临时树给绝对路径（POSIX `/tmp/…` 与 Windows `C:/…/Temp/…`）⇒ 取 `/src/` 之后那一截再判。
+def repo_rel(rel: str) -> str:
+    # 普查对仓外临时树给绝对路径（POSIX `/tmp/…` 与 Windows `C:/…/Temp/…`）⇒ 取 `/src/` 之后那一截。
     if (PurePosixPath(rel).is_absolute() or PureWindowsPath(rel).is_absolute()) and "/src/" in rel:
         rel = "src/" + rel.split("/src/", 1)[1]
-    return rel.startswith(BACKEND_SCOPE)
+    return rel
+
+
+def in_backend_scope(rel: str) -> bool:
+    return repo_rel(rel).startswith(BACKEND_SCOPE)
+
+
+def english_said(census, root) -> list:
+    """→ 排好序的 `文件\t格式串`（去重）：`root` 底下生产 Rust 里格式串不含汉字的 `Said::new(码, format!(…))`。"""
+    got = set()
+    for path, rel in census.production_files(Path(root)):
+        if path.suffix != ".rs":
+            continue
+        try:
+            masked = census.drop_cfg_test_items(census.masked_source(path, "rs"))
+        except (UnicodeDecodeError, OSError):
+            continue
+        for m in ENGLISH_SAID.finditer(masked):
+            if not HAN.search(m.group(1)):
+                got.add(f"{repo_rel(rel)}\t{m.group(1)}")
+    return sorted(got)
+
+
+def english_said_probe(census) -> list:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td) / "src"
+        (root / "backend").mkdir(parents=True)
+        (root / "backend" / "probe.rs").write_text(ENGLISH_SAID_PROBE_SRC, encoding="utf-8")
+        return english_said(census, root)
 
 
 def outward_literals(cp1, census, band) -> list:
@@ -153,9 +238,23 @@ def cp2_report(cp1, census, band) -> tuple[int, dict]:
         scope_files=sum(1 for _p, rel in scanned[0] if in_backend_scope(rel)),
         scope_files_floor=SCOPE_FILES_FLOOR,
     )
-    rep["empty"] = rep["via_table"] == 0 or rep["scope_files"] < SCOPE_FILES_FLOOR or rep["probe"] != PROBE_WANT
-    rep["ok"] = not rep["empty"] and not lits
-    return (3 if rep["empty"] else 0 if not lits else 1), rep
+    eng = english_said(census, census.SRC_ROOT)
+    debt = set(ENGLISH_SAID_DEBT)
+    rep.update(
+        english_said=eng,
+        english_said_extra=[x for x in eng if x not in debt],
+        english_said_gone=sorted(debt - set(eng)),
+        english_said_probe=english_said_probe(census),
+    )
+    rep["empty"] = (
+        rep["via_table"] == 0
+        or rep["scope_files"] < SCOPE_FILES_FLOOR
+        or rep["probe"] != PROBE_WANT
+        or rep["english_said_probe"] != ENGLISH_SAID_PROBE_WANT
+    )
+    bad = bool(lits or rep["english_said_extra"] or rep["english_said_gone"])
+    rep["ok"] = not rep["empty"] and not bad
+    return (3 if rep["empty"] else 1 if bad else 0), rep
 
 
 def main() -> int:

@@ -15,15 +15,54 @@
 //! - 参数是 `&[("名", 值)]` 的数组字面量，名的集合 == 表里那一条的 `args`；
 //! - 占位符只许具名 `{name}`。
 //!
-//! 表是**编译期内嵌**的：改一句话要重编才生效；远端那台后端说的是它自己那一版的话（与它的行为同版）。
+//! # 表从哪来
+//!
+//! 表的内容由叶子交进来（[`install`]）：编译期内嵌只在 `copy-table` 那一包，叶子（后端二进制 · monitor · 文件窗口 ·
+//! 手机核心）入口头一件事 `copy_table::install()`。本包与链它的几十个包不读表的内容 ⇒ 改一句文案只重编 copy-table 与那几个叶子。
+//! 远端那台后端说的是它自己那一版的话（与它的行为同版）。
+//! 没装（各包的测试 · 例子）⇒ 运行时读盘上那几份（[`table_on_disk`]，目录路径编译期定、内容不进编译），读不到 ⇒ 空表、每句 `〔键〕`。
 //!
 //! 另住失败时不说话的那一类理由（[`Why`]，经 [`Discard`] 丢掉一个 `Result`），与 [`said::Said`] 是一对：
 //! 失败了说什么 / 为什么不说。
 
 use std::sync::OnceLock;
 
-/// 同一份表（前端 `copy-table.ts` 经 Vite 读它；这里编译期内嵌）。
-pub const TABLE_JSON: &str = include_str!("../../../shared/copy/table.json");
+/// 过渡：还没改成装表的叶子（后端二进制 · 手机核心）照旧取本包内嵌的那一张，读它的那份测试（`read_face_tests.rs`）还没换成 [`table`]；
+/// 那几处改好之后连同 `build.rs` 一起删。判据 `tests/common/copy-table/lib_tests.rs` 的 `NOT_YET_*` 名单钉着它只许减。
+pub const TABLE_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/table.json"));
+
+/// 文案表那几份住的目录（编译期定的是路径，不是内容）：没装表时 [`table_on_disk`] 读它。
+const TABLE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/copy/table");
+
+static INSTALLED: OnceLock<&'static str> = OnceLock::new();
+
+/// 叶子把内嵌的那一张（形状 `{"entries": {键: 条目}}`）交进来，之后取文都取它（装得比第一次取文晚也照样换过来）。
+/// 再调一次不换（头一次交的那一张作数）。
+pub fn install(table_json: &'static str) {
+    let _first = INSTALLED.set(table_json);
+}
+
+/// 叶子交进来的那一张原文；没装 ⇒ `None`。判据核「装上的就是内嵌的那一份」用它。
+pub fn installed() -> Option<&'static str> {
+    INSTALLED.get().copied()
+}
+
+/// 盘上 [`TABLE_DIR`] 底下那几份并成的一张（并法 [`merge::merge_parts`]）；读不成 · 并不成 ⇒ 那一句错。
+pub fn table_on_disk() -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    merge::merge_parts(&merge::read_parts(std::path::Path::new(TABLE_DIR))?)
+}
+
+/// 取文用的那一张：装了 ⇒ 叶子交来的；没装 ⇒ 盘上读的（过渡期：本包内嵌的）。判据对拍键集合用它。
+pub fn table() -> &'static serde_json::Map<String, serde_json::Value> {
+    entries()
+}
+
+fn parse_table(json: &str) -> serde_json::Map<String, serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("entries").and_then(|e| e.as_object()).cloned())
+        .unwrap_or_default()
+}
 
 mod civil;
 mod count;
@@ -35,7 +74,7 @@ mod text;
 pub use civil::civil_from_days;
 pub use count::{count_short, count_text};
 pub use discard::{Discard, Why};
-pub use duration::{format_duration, format_elapsed, rel_duration, short_duration};
+pub use duration::{clock, format_duration, format_elapsed, rel_duration, short_duration};
 pub use path::{home_short, home_short_bytes};
 pub use peer::{
     backend_differs, backend_old, local_machine, machine_word, offline, peer_machine,
@@ -47,17 +86,19 @@ pub use text::{clip, clip_flat, collapse_ws, first_line};
 pub mod detail;
 pub mod discard;
 pub mod machine;
+mod merge;
 pub mod reason;
 pub mod said;
 
+/// 装了 ⇒ 装进来的那一张（解析一次）；没装 ⇒ 没装时那一张（解析一次）。每次先看装没装，
+/// 所以第一次取文早于 `install` 也不会把没装时那一张定死。
 fn entries() -> &'static serde_json::Map<String, serde_json::Value> {
-    static TABLE: OnceLock<serde_json::Map<String, serde_json::Value>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        serde_json::from_str::<serde_json::Value>(TABLE_JSON)
-            .ok()
-            .and_then(|v| v.get("entries").and_then(|e| e.as_object()).cloned())
-            .unwrap_or_default()
-    })
+    static FROM_LEAF: OnceLock<serde_json::Map<String, serde_json::Value>> = OnceLock::new();
+    static UNINSTALLED: OnceLock<serde_json::Map<String, serde_json::Value>> = OnceLock::new();
+    match INSTALLED.get() {
+        Some(json) => FROM_LEAF.get_or_init(|| parse_table(json)),
+        None => UNINSTALLED.get_or_init(|| parse_table(TABLE_JSON)),
+    }
 }
 
 /// 取一条文案并填上具名占位符。
@@ -70,7 +111,7 @@ fn entries() -> &'static serde_json::Map<String, serde_json::Value> {
 ///
 /// **单趟**：从左到右扫一遍模板，`{名}` 且这个名给了值 ⇒ 换成值，**值本身不再被扫**。
 /// 不逐个参数对整串 `replace`：那样前一个参数的值里若含 `{后一个参数名}`，会被后一个再换一遍：插值重新解释了值。
-/// 与前端读口 `copy-table.ts::copyText` 那一趟同形（金样 `tests/__fixtures__/copy-interpolation.golden.json` 两侧各对）。
+/// 与前端填插值那一趟 `copy-fill.ts::fillCopy` 同形（金样 `tests/__fixtures__/copy-interpolation.golden.json` 两侧各对）。
 ///
 /// 〔`rules.json` C-L5〕值与相邻汉字之间的空格随值定（[`join_seams`]）：「{machine}上」与「{machine} 上」同一个意思。
 pub fn copy_text(key: &str, args: &[(&str, &str)]) -> String {
@@ -156,7 +197,7 @@ fn seam_wants(a: char, b: char) -> Option<bool> {
 
 /// 拼回一句：`parts` 是「字面 · 值 · 字面 · 值 … 字面」交替（字面可为空）。每个非空的值与它两边的**模板字**之间
 /// 按 [`seam_wants`] 补上或拿掉**一个**空格；接缝上两个以上空格是排版，照留；两个值之间只隔空格的那一段不动。
-/// 与前端 `copy-table.ts::joinSeams` 同形（两侧各对插值金样）。
+/// 与前端 `copy-fill.ts::joinSeams` 同形（两侧各对插值金样）。
 fn join_seams(parts: &[String]) -> String {
     let mut lit: Vec<String> = parts
         .iter()
@@ -219,7 +260,7 @@ fn join_seams(parts: &[String]) -> String {
 
 /// 同一条文案，但要一个 `&'static str`（**没有参数**的那种）。
 ///
-/// 后端有几处的类型刻意是 `&'static str`（例：`accounts::upstream_select::table::Rejected::why` ——
+/// 后端有几处的类型刻意是 `&'static str`（例：`accounts::relay::table::Rejected::why` ——
 /// 「进日志是安全的由类型兜着，不是由记得别把文件内容塞进来兜着」）。句子进表之后不许为了它
 /// 把类型放宽成 `String`：每个调用点展开成一个自己的 `static LazyLock<String>`，取一次、住一辈子。
 ///
@@ -232,6 +273,19 @@ macro_rules! copy_static {
             ::std::sync::LazyLock::new(|| $crate::copy_text($key, &[]));
         TEXT.as_str()
     }};
+}
+
+/// 带上限整读一份超了上限那一句（唯一一处）：`cap` 是上限的字节数；量得出实际大小（`size`）⇒ 一并说，量不出（读的途中长过上限）⇒ 只说上限。
+/// 后端碰盘那一口与手机核心读本机文件都调它，不各拼一份。
+pub fn over_cap_text(cap: u64, size: Option<u64>) -> String {
+    let c = cap.to_string();
+    match size {
+        Some(n) => copy_text(
+            "beFs.readRegularCapped.tooBigSized",
+            &[("cap", &c), ("size", &n.to_string())],
+        ),
+        None => copy_text("beFs.readRegularCapped.tooBig", &[("cap", &c)]),
+    }
 }
 
 /// 一段文字里有没有表里那一条（占位处任意值；取文口在接缝上补 / 删的那一个空格可有可无）。

@@ -36,7 +36,11 @@ fn identity_is_the_thread_id_and_the_four_nested_markers_are_cleared() {
             "CODEX_VERSION"
         ]
     );
-    assert_eq!(LAUNCH.preset_sid, None);
+    // 起之前定不了会话号：按来处绑号（不轮换也记在来处那份描述里）。
+    assert_eq!(
+        crate::agents::preset_flag_among(crate::agents::REGISTRY, crate::agents::codex::AGENT_KIND),
+        None
+    );
     assert!(LAUNCH.rewind.is_none());
 }
 

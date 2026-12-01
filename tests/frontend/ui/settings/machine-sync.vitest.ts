@@ -11,22 +11,21 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), Channel: class {} }));
 // 本机后端机器表里「连接这台」开着的那几台远端（驾驶舱的下拉照它）。
 vi.mock("../../../../src/frontend/ui/machine-feed", async (orig) => ({ ...(await orig<object>()), readRemoteNames: () => Promise.resolve(["devbox", "nano"]) }));
-// 读面拆去了 `account-reads.ts`，规则留在 `accounts.ts`：两处各桩各的。
-vi.mock("../../../../src/frontend/ui/account-reads", () => ({
+// 账号经 `account-reads.ts` 问那台：换替身，回空清单。
+vi.mock("../../../../src/frontend/ui/features/accounts/account-reads", () => ({
   fetchAccounts: vi.fn().mockResolvedValue({ accounts: [] }),
-}));
-vi.mock("../../../../src/frontend/ui/accounts", () => ({
-  selectableAccounts: () => [],
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { CcBusSection } from "../../../../src/frontend/ui/views/cc-bus-section";
+import { CcBusSection } from "../../../../src/frontend/ui/features/bus/views/cc-bus-section";
 import {
   getCurrentMachine,
   setCurrentMachine,
   __resetMachineContextForTests,
 } from "../../../../src/frontend/ui/machine-context";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
+import { machineName } from "../../../../src/frontend/ui/ipc/chan-caller";
+import { closeMenu } from "../../../../src/frontend/ui/kit/menu";
 
 const mockInvoke = invoke as unknown as ReturnType<typeof vi.fn>;
 
@@ -47,10 +46,35 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-function selOf(el: HTMLElement, cls: string): HTMLSelectElement {
-  const s = el.querySelector<HTMLSelectElement>(`.${cls}`);
+/** 驾驶舱的机器下拉（kit 的下拉）：此刻是哪台 · 面板里列的那几项的字 · 点一项（照字）。 */
+interface BusPick {
+  value: string;
+  labels(): string[];
+  pick(label: string): void;
+}
+
+function selOf(el: HTMLElement, cls: string): BusPick {
+  const s = el.querySelector<HTMLButtonElement>(`.${cls}`);
   if (!s) throw new Error(`select not found: ${cls}`);
-  return s;
+  const items = (): HTMLElement[] => {
+    s.click();
+    return [...document.querySelectorAll<HTMLElement>('body > [role="menu"] [role^="menuitem"]')];
+  };
+  return {
+    get value() {
+      return s.dataset.value ?? "";
+    },
+    labels: () => {
+      const got = items().map((b) => b.textContent ?? "");
+      closeMenu();
+      return got;
+    },
+    pick: (label) => {
+      const hit = items().find((b) => b.textContent === label);
+      if (!hit) throw new Error(`下拉里没有「${label}」`);
+      hit.click();
+    },
+  };
 }
 
 beforeEach(() => {
@@ -67,9 +91,8 @@ describe("S4a 跨分节机器同步", () => {
     await settle();
     const busSel = selOf(bus.element, "cc-bus-origin");
     // P4a：驾驶舱的清单 = 远端们 + **末尾一项「本机」**（追加在末尾：`select` 默认取第一项）。
-    expect([...busSel.options].map((o) => o.value)).toEqual([...ORIGINS, "<local>"]);
-    busSel.value = "nano";
-    busSel.dispatchEvent(new Event("change"));
+    expect(busSel.labels()).toEqual([...ORIGINS, machineName(LOCAL)]);
+    busSel.pick("nano");
     await settle();
     expect(getCurrentMachine()).toBe("nano");
   });
@@ -92,8 +115,7 @@ describe("S4a 跨分节机器同步", () => {
     const bus = new CcBusSection();
     await settle();
     const busSel = selOf(bus.element, "cc-bus-origin");
-    busSel.value = "nano";
-    busSel.dispatchEvent(new Event("change"));
+    busSel.pick("nano");
     await settle();
 
     setCurrentMachine(LOCAL);
@@ -118,14 +140,13 @@ describe("S4a 跨分节机器同步", () => {
     await settle();
     const busSel = selOf(bus.element, "cc-bus-origin");
 
-    busSel.value = "nano";
-    busSel.dispatchEvent(new Event("change"));
+    busSel.pick("nano");
     await settle();
     const after1 = mockInvoke.mock.calls.length;
 
     // 再切同一台三次
     for (let i = 0; i < 3; i++) {
-      busSel.dispatchEvent(new Event("change"));
+      busSel.pick("nano");
       await settle();
     }
     expect(mockInvoke.mock.calls.length).toBe(after1);

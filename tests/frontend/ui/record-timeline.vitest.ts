@@ -8,8 +8,8 @@ globalThis.ResizeObserver = class {
   disconnect(): void {}
 } as unknown as typeof ResizeObserver;
 
-import { MessageStream } from "../../../src/frontend/ui/stream";
-import { RecordTimeline } from "../../../src/frontend/ui/record-timeline";
+import { MessageStream } from "../../../src/frontend/ui/features/sessions/record/stream";
+import { RecordTimeline } from "../../../src/frontend/ui/features/sessions/record/record-timeline";
 
 function setup() {
   const root = document.createElement("div");

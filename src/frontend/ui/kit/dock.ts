@@ -35,8 +35,6 @@ export interface DockSpec<K extends string> {
   max: () => number;
   onChange: (page: K | null) => void;
   onResize: (height: number) => void;
-  /** Esc 落到抽屉上时先问一句：页里自己接走了（例如输入框里的 Esc 只交还焦点）⇒ 回 `true`，抽屉不收。 */
-  escInside?: () => boolean;
 }
 
 /** 键盘调高一步多少 px。 */
@@ -53,10 +51,7 @@ export class Dock<K extends string> {
   private height: number;
   private stacked = false;
   private readonly layer: OverlayHandle & { passes: "all" } = {
-    handleEsc: () => {
-      if (this.spec.escInside?.() !== true) this.close();
-      return true;
-    },
+    handleEsc: () => this.close(),
     passes: "all",
   };
 

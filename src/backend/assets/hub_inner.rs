@@ -1,20 +1,21 @@
-//! 枢纽问各台的那 9 条内层命令（typed）：每条 `impl Command`（线上名只写这一处，枢纽问的那一侧也照它），
-//! 本体在 `skill_install` · `skill_flow` · `mcp_sync_flow` · `cc_bus_install` · `plugin_exec`。写的那三条（两条装 · cc-bus 装）走「文件管理面 ＋ 写句柄」那一档：
+//! 枢纽问各台的那 9 条内层命令（typed）：7 条的 `impl Command` 在这份文件里（线上名只写这一处，枢纽问的那一侧也照它），
+//! 本体在 `skill_install` · `skill_flow` · `mcp_sync_flow` · `plugin_exec`；装整套 ccm skill 那两条（`ccm-skill-state` · `ccm-skill-install`）住 machines（`control::machines::ccm_skill`），枢纽照样问。写的那几条（两条装 · 装整套 ccm skill）走「文件管理面 ＋ 写句柄」那一档：
 //! 写用户的文件经文件管理面、写装记录经写句柄；装插件那一条不经这台写文件，跑那一家自己的命令；其余几条只读（要读 MCP 配置的那两条经文件管理面读）。
 
 use crate::assets::hub_wire as wire;
 // 标记类型住 `assets::hub_wire`（枢纽按它们问）；命令表从这里认它们（`impl Command` 在这份文件里）。
 pub use crate::assets::hub_wire::{
-    CcBusInstallCmd, CcBusStateCmd, McpApplyCmd, McpPreviewCmd, McpSourceCmd, PluginInstallCmd,
-    SkillApplyCmd, SkillPlanCmd, SkillReadCmd,
+    McpApplyCmd, McpPreviewCmd, McpSourceCmd, PluginInstallCmd, SkillApplyCmd, SkillPlanCmd,
+    SkillReadCmd,
 };
 use crate::common::said::Said;
+use crate::control::machines::public::{CcmSkillInstallCmd, CcmSkillStateCmd};
 use crate::wire::typed::{self, codes, Codes, Command};
 
-/// 枢纽问得到的内层命令（来源那台读 · 被写那台判 / 写）：就是本文件那 9 条，枢纽问这台自己那一跳只放它们（`stream::inbound::doors::LocalFrames`）。
+/// 枢纽问得到的内层命令（来源那台读 · 被写那台判 / 写）：就是那 9 条，枢纽问这台自己那一跳只放它们（`stream::inbound::doors::LocalFrames`）。
 pub const NAMES: &[&str] = &[
-    CcBusStateCmd::NAME,
-    CcBusInstallCmd::NAME,
+    CcmSkillStateCmd::NAME,
+    CcmSkillInstallCmd::NAME,
     McpSourceCmd::NAME,
     McpPreviewCmd::NAME,
     McpApplyCmd::NAME,
@@ -25,7 +26,7 @@ pub const NAMES: &[&str] = &[
 ];
 
 /// 下层那一份失败收进这一条的码表（码不在表里 ⇒ `fallback`）。
-fn own_err<E: Codes>(fallback: fn(String) -> E) -> impl Fn(Said) -> E {
+fn own_err<E: Codes>(fallback: fn(Said) -> E) -> impl Fn(Said) -> E {
     move |f| typed::of_fail(f, fallback)
 }
 
@@ -33,10 +34,22 @@ fn own_err<E: Codes>(fallback: fn(String) -> E) -> impl Fn(Said) -> E {
 fn record(
     own: &crate::platform::Own,
 ) -> impl Fn(
-    &crate::assets::skill_ledger::RecordReq,
-) -> Result<crate::assets::skill_ledger::RecordReply, Said>
+    &crate::control::machines::public::RecordReq,
+) -> Result<crate::control::machines::public::RecordReply, Said>
        + '_ {
-    move |a| crate::assets::skill_ledger::answer_record(a, own)
+    move |a| record_here(a, own)
+}
+
+/// 资产那几处记装记录：写句柄由分派那一层递，skill 根照这台生产那一份现算（[`skill_install::skill_root_of`](crate::assets::skill_install::skill_root_of)）。
+pub fn record_here(
+    a: &crate::control::machines::public::RecordReq,
+    own: &crate::platform::Own,
+) -> Result<crate::control::machines::public::RecordReply, Said> {
+    crate::control::machines::public::record_at(
+        own,
+        &crate::assets::skill_install::Roots::HERE.finder(),
+        a,
+    )
 }
 
 codes! {
@@ -269,67 +282,6 @@ impl crate::wire::typed::Handle for McpApplyCmd {
 
             crate::assets::mcp_sync_flow::answer_apply(files, &record(own), &req)
                 .map_err(own_err(McpApplyErr::Refused))
-        }
-    }
-}
-
-codes! {
-    /// `cc-bus-install-state` 的码。
-    pub enum CcBusStateErr {
-        /// 这台找不到 skill 的根。
-        Refused = "refused",
-    }
-}
-
-impl Command for CcBusStateCmd {
-    const NAME: &'static str = "cc-bus-install-state";
-    const TAKES_INPUT: bool = false;
-    type Req = wire::NoReq;
-    type Reply = wire::CcBusState;
-    type Err = CcBusStateErr;
-}
-
-impl crate::wire::typed::Handle for CcBusStateCmd {
-    type Needs = crate::wire::typed::needs::Nothing;
-    async fn run(
-        _req: wire::NoReq,
-        _cx: crate::wire::typed::Cx<Self::Needs>,
-    ) -> Result<wire::CcBusState, CcBusStateErr> {
-        crate::assets::cc_bus_install::answer_state().map_err(own_err(CcBusStateErr::Refused))
-    }
-}
-
-codes! {
-    /// `cc-bus-install` 的码。
-    pub enum CcBusInstallErr {
-        /// 内嵌那一份不是 UTF-8。
-        BadFile = "bad_file",
-        /// 找不到根 · 围栏不过 · 写没成。
-        Refused = "refused",
-    }
-}
-
-impl Command for CcBusInstallCmd {
-    const NAME: &'static str = "cc-bus-install";
-    const TAKES_INPUT: bool = false;
-    type Req = wire::NoReq;
-    type Reply = wire::CcBusInstalled;
-    type Err = CcBusInstallErr;
-}
-
-impl crate::wire::typed::Handle for CcBusInstallCmd {
-    type Needs = crate::wire::typed::needs::FilesOwn;
-    fn run(
-        _req: wire::NoReq,
-        cx: crate::wire::typed::Cx<Self::Needs>,
-    ) -> impl std::future::Future<Output = Result<wire::CcBusInstalled, CcBusInstallErr>> + Send + 'static
-    {
-        let (_cx, needs) = cx.split();
-        async move {
-            let (files, own) = (needs.0, &needs.1);
-
-            crate::assets::cc_bus_install::answer_install(files, &record(own))
-                .map_err(own_err(CcBusInstallErr::Refused))
         }
     }
 }

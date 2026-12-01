@@ -164,6 +164,7 @@ fn d2_child_harness() {
                 tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
             }),
             crate::platform::fs::Own::for_tests(),
+            false,
             crate::wire::HelloFlushed::for_tests(),
         );
         let mode = std::env::var(CHILD_MODE).unwrap_or_default();
@@ -186,7 +187,7 @@ fn d2_child_harness() {
             drop(tx);
             crate::stream::entry::stream_ends(
                 crate::stream::writer::writer_task(
-                    out,
+                    crate::wire::listen::Down::new(out, false),
                     line_rx,
                     rx,
                     NoTap,
@@ -201,8 +202,15 @@ fn d2_child_harness() {
         }
         drop(tx);
         let writer = async move {
-            crate::stream::writer::writer_task(out, line_rx, rx, NoTap, Default::default(), None)
-                .await;
+            crate::stream::writer::writer_task(
+                crate::wire::listen::Down::new(out, false),
+                line_rx,
+                rx,
+                NoTap,
+                Default::default(),
+                None,
+            )
+            .await;
         };
         tokio::pin!(writer);
         // 期限：生产那一个（`DRAIN_DEADLINE`）；D4 那一趟交一个短的（量「到点就退」）。
@@ -659,20 +667,21 @@ fn d9_ask(sid: &str) -> crate::agents::AskIn {
     }
 }
 
-/// **连接撤了之后才挂上的请求：不挂，等答的那一头当场收到「撤了」**（`control::asks` 的登记表）。
+/// **连接撤了之后才挂上的请求：不挂，等答的那一头当场收到「撤了」**（`control::sessions::asks` 的登记表）。
 #[test]
 fn d9_an_ask_hung_after_its_connection_withdrew_is_not_kept() {
     let sid = "d9-late";
-    let desk = crate::control::asks::Desk::new();
+    let desk = crate::control::sessions::asks::Desk::new();
     let conn = desk.conn();
     drop(desk); // 读循环读到 EOF、先撤了
-    let (_id, mut rx) = crate::control::asks::open_id(crate::agents::fake::ASK, d9_ask(sid), conn);
+    let (_id, mut rx) =
+        crate::control::sessions::asks::open_id(crate::agents::fake::ASK, d9_ask(sid), conn);
     assert!(
-        crate::control::asks::pending(sid).is_empty(),
+        crate::control::sessions::asks::pending(sid).is_empty(),
         "连接撤了之后挂上的那一条留在了登记表里"
     );
     assert_eq!(
-        crate::control::asks::ended(sid),
+        crate::control::sessions::asks::ended(sid),
         None,
         "界面从没见过的那一条，不该改这条会话「上一条请求怎么了」那一格"
     );
@@ -700,7 +709,7 @@ fn d10_a_login_started_after_its_connection_withdrew_is_not_kept() {
     ));
     std::fs::create_dir_all(root.join("bin")).expect("台架目录");
     test_home::write_exe(&root.join("bin").join(face.program), "#!/bin/sh\nexit 0\n");
-    let conn = crate::control::asks::Desk::new().conn();
+    let conn = crate::control::sessions::asks::Desk::new().conn();
     drop(crate::accounts::sign_in::Desk::of(conn)); // 读循环读到 EOF、先撤了
     let got = crate::accounts::sign_in::start(
         &crate::accounts::sign_in::SignInAsk {

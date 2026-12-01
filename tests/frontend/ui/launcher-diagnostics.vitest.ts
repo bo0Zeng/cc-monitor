@@ -4,7 +4,7 @@
 // 随那两块一起搬走了：别名的行为归 `tests/frontend/ui/settings/machine-aliases.vitest.ts`，
 // shell 文本归后端 `tests/frontend/shell/account_aliases_tests.rs`（真 bash 执行那一条在那边）。
 import { describe, it, expect } from "vitest";
-import { diagnoseRemoteLauncher } from "../../../src/frontend/ui/launcher-diagnostics";
+import { diagnoseRemoteLauncher } from "../../../src/frontend/ui/features/sessions/launch/launcher-diagnostics";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 
 describe("diagnoseRemoteLauncher", () => {

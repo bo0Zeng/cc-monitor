@@ -1,14 +1,14 @@
 //! 账号库的只读那一面：账号清单成品 · 会话归属哪个号（写侧是本目录的 `exec` · `wire` 那几块）。
 //!
-//! 帧面那几条（宿主 `faces/read_face.rs` · `faces/session_account_face.rs` …）：
-//! - `accounts-list` → `{meta, accounts, notice}`（[`list_product_with`]）；
+//! 帧面那几条（宿主 `faces/sessions/record/read_face.rs` · `faces/accounts/session_account_face.rs` …）：
+//! - `accounts-list` → `{meta, accounts, notice}`（[`list_product_among`]）；
 //! - 正在跑的会话各属哪个号（[`session_accounts`]）· 停这台之前会打断什么（[`machine_product`]）。
 //! 会话宣告时判号（[`account_of_process_here`]）由进程入口接进观测侧那一格（观测侧不认识账号库）。
 //!
 //! # 账号 0
 //!
 //! manifest 里 `configDir` 键缺席的那一条 = 账号 0 =「不设 `CLAUDE_CONFIG_DIR`」这个状态本身。结构性地认它（看键在不在），
-//! 不认名字（不硬编码 "0"）—— 认法住读口那一面（`acct_core::ManifestAccount`）。它的 config dir 是共享库（`sharedStore`）、`.claude.json` 在 `$HOME`。
+//! 不认名字（不硬编码 "0"）—— 认法住读口那一面（`acct_core::ManifestAccount`）。它的号目录照那一家账号面的共享根按家推（`oauth::store::kind_of`；清单的 `sharedStore` 不算）。
 //! 空串不算缺席：`configDir: ""` 过不了配置目录那一关，那一条不列（空值 ≠ 未设）。
 //!
 //! # 读清单
@@ -28,15 +28,17 @@
 //!
 //! # 凭据边界
 //!
-//! - 凭据文件（那个号那一家声明的 `LoginFace.creds_file`）只 stat 存在性，绝不读内容。
+//! - 凭据文件（那个号那一家声明的 `LoginFace.creds_file`）本模块自己只 stat 存在性；号目录 · 是不是目录 key 号 · 是不是按量号只问 `oauth::store::kind_of`（目录 key 号经 `store::holds_key_at`，不解出 key；掩码经 `store::key_masked`）。
 //! - `/proc/<pid>/environ` 只抠两个写死的键（账号配置目录 · `ANTHROPIC_BASE_URL`，键名由适配层给），不回传整个环境快照。
 //!   `ANTHROPIC_BASE_URL` 的值带中转钥匙 ⇒ 只折成一个布尔（`viaRelay`），值本身不出参、不进日志。键名不接受调用方传进来
 //!   （否则就退化成「任意环境变量读」原语）；判据数着本文件生产段里读环境的调用点，多一处 ⇒ 红。
 
 use crate::common::cells::Words;
 use crate::history::live_table::LiveTable;
-use acct_core::{auth_kind_from_manifest, auth_kind_with_apikey_table, auth_ready};
-pub use cmd_wire::accounts::{AccountRow, AccountsList, Badge, ListMeta, ScannedAccount};
+use acct_core::auth_ready;
+pub use cmd_wire::accounts::{
+    AccountRow, AccountsFace, AccountsList, Badge, ListMeta, RemoveAsk, ScannedAccount,
+};
 use copy_core::copy_text;
 use relay_route_core::{ACCOUNTS_DIR_REL, ACCOUNTS_MANIFEST_NAME};
 use std::path::{Path, PathBuf};
@@ -74,37 +76,17 @@ fn manifest_path(accts_dir: &Path) -> PathBuf {
     accts_dir.join(ACCOUNTS_MANIFEST_NAME)
 }
 
-/// 账号库清单在、却读不懂（读不出 · 不是 JSON · 版本不认）⇒ 为什么（同账号清单 `meta.error` 那一句）；读得懂 · 没有清单
-/// （没启用多账号，正常状态）⇒ `None`。需手动清单据此回 `unreadable`，不把读不懂当成「没有需登录的号」。
-pub fn library_unreadable(accts_dir: &Path) -> Option<String> {
+/// 这台的清单（经 `accounts/manage` 那一个读口；剥 BOM · 上限 · 版本闸都在那里）。没有清单 ⇒ `Ok(None)`（没启用多账号，正常状态，
+/// 不给那一句、不记日志）；在却读不懂 ⇒ `Err(人话原因)`（账号清单 `meta.error` 那一句：屏上只带原因词，系统原话记一行日志）。
+/// 调用方据此输出 `enabled:false` 而**不是**失败退出。形状不合规矩的号原样留在清单里、不列（写侧也不动它）。
+fn manifest_read(accts_dir: &Path) -> Result<Option<Manifest>, String> {
     crate::accounts::manage::scan::manifest_at(&manifest_path(accts_dir))
-        .err()
-        .map(crate::accounts::manage::scan::Unread::into_said)
+        .map_err(crate::accounts::manage::scan::Unread::into_said)
 }
 
-/// [`library_unreadable`]，这台的账号库。
-/// 家说不出 ⇒ 那一句（照实说，不当成「没有需登录的号」）。
-pub fn library_unreadable_here() -> Option<String> {
-    resolve_accts_dir().map_or_else(Some, |d| library_unreadable(&d))
-}
-
-/// 这台的清单（经 `accounts/manage` 那一个读口；剥 BOM · 上限 · 版本闸都在那里）。没有清单 / 在却读不懂都是 `Err(人话原因)`——
-/// 调用方据此输出 `enabled:false` 而**不是**失败退出（"没启用多账号"是正常状态）。形状不合规矩的号原样留在清单里、不列（写侧也不动它）。
-fn manifest_or_why(accts_dir: &Path) -> Result<Manifest, String> {
-    let p = manifest_path(accts_dir);
-    match crate::accounts::manage::scan::manifest_at(&p) {
-        Ok(Some(m)) => Ok(m),
-        // 没有清单 ＝ 没启用多账号（正常状态）：只回那一句，不记日志（记了就是每次列账号都多一行 WARN，CLI 的 stderr 也跟着脏）。
-        Ok(None) => Err(copy_text(
-            "beAccountsQuery.loadManifest.unreadable",
-            &[
-                ("path", &(p.display()).to_string()),
-                ("why", &copy_core::io_reason(std::io::ErrorKind::NotFound)),
-            ],
-        )),
-        // 屏上那一句只带原因词；系统原话记一行日志（这一形的失败是给账号页一句话，没有原话位）。
-        Err(e) => Err(e.into_said()),
-    }
+/// [`manifest_read`] 读得懂才有：只要号、不说为什么的那几处用（号色 · 按家列号目录 · 额度回填）。
+fn manifest_here(accts_dir: &Path) -> Option<Manifest> {
+    manifest_read(accts_dir).ok().flatten()
 }
 
 // ---------------------------------------------------------------- /proc
@@ -137,111 +119,131 @@ pub struct SessionAccount {
 
 // ---------------------------------------------------------------- 命令
 
-/// 清单的**扫描本体**：`(meta, 账号们)`，帧面成品（[`list_product_with`]）经它读 manifest / 判安全 / 判鉴权方式；
+/// 清单的**扫描本体**：`(meta, [(账号, 它是不是目录 key 号)])`（后一格只给徽标，不上线），帧面成品（[`list_product_among`]）经它读 manifest / 判安全 / 判鉴权方式；
 /// 每个号是哪一家 · 那一家的凭据文件叫什么都问 `registry`（生产交 `REGISTRY`，判据喂合成注册表）。
 ///
-/// `in_table(configDir, 那个号的家)`：这个号在**这台机器**的 apikey 表里有没有行（调用方按 `acct_core::apikey_routed_subset` 答，家照号自己的那一家：表的行只属于它挂的那一家）。它是鉴权方式的**第二个输入**，
-/// 进的是同一条计算路径（`auth_kind_with_apikey_table` → `auth_ready`，各只一处）。
+/// `home` ＝ 这台的家目录（账号 0 的号目录照它推，`oauth::store::kind_of`；说不出 ⇒ 账号 0 的登录态不知道）。
+/// `in_table(configDir)`：这个号在**这台机器**的 apikey 表里有没有行（调用方按 `acct_core::apikey_routed_subset` 答）。
+/// 号的种类只问 `oauth::store::kind_of`（就绪照 `auth_ready`，各只一处）。
 fn scan_accounts_among(
     registry: &[crate::agents::Adapter],
     accts_dir: &Path,
-    in_table: &dyn Fn(&str, Option<&str>) -> bool,
-) -> (ListMeta, Vec<ScannedAccount>) {
+    home: Option<&Path>,
+    in_table: &dyn Fn(&str) -> bool,
+) -> (ListMeta, Vec<(ScannedAccount, bool)>) {
     // 这一趟只读一次清单：号色 · 删掉默认号之后默认谁都从这一份算。
-    let read = manifest_or_why(accts_dir);
-    let next = read.as_ref().ok().and_then(next_default);
+    let read = manifest_read(accts_dir);
+    let next = read
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .and_then(next_default);
     let meta = |enabled: bool,
                 updated_at: Option<String>,
                 count: usize,
                 error: Option<String>,
-                effective_default: Option<String>| ListMeta {
-        enabled,
-        manifest_path: manifest_path(accts_dir).to_string_lossy().into_owned(),
-        updated_at,
-        count,
-        error,
-        unsupported: crate::platform::acct_view::unsupported_said(),
-        next_default: next.clone(),
-        // 这台的默认号是谁（标了的第一个，没标 ⇒ 第一个）：规则只住 `acct_core::effective_default`，界面与起会话都读这一格。
-        effective_default,
+                effective_default: Option<String>,
+                selectable: &[bool]| {
+        let mut out = ListMeta {
+            enabled,
+            manifest_path: manifest_path(accts_dir).to_string_lossy().into_owned(),
+            updated_at,
+            count,
+            error,
+            unsupported: crate::platform::acct_view::unsupported_said(),
+            next_default: next.clone(),
+            // 这台的默认号是谁（标了的第一个，没标 ⇒ 第一个）：规则只住 `acct_core::effective_default`，界面与起会话都读这一格。
+            effective_default,
+            // 新号是缺省那一家（`accounts-add` 不说是哪一家时）：它那几档映射，建号表单照画。
+            new_slots: crate::agents::model_slots(crate::agents::default_kind()),
+            // 那三格由 [`list_faces`] 一处填。
+            face: AccountsFace::NotEnabled,
+            colors_active: false,
+            summary: String::new(),
+        };
+        list_faces(&mut out, selectable);
+        out
     };
     match read {
-        Err(e) => (meta(false, None, 0, Some(e), None), Vec::new()),
-        Ok(m) => {
+        // 读不懂 ⇒ 那一句（这台的账号库说不清）；没有清单 ⇒ 没启用，没有那一句。
+        Err(e) => (meta(false, None, 0, Some(e), None, &[]), Vec::new()),
+        Ok(None) => (meta(false, None, 0, None, None, &[]), Vec::new()),
+        Ok(Some(m)) => {
             let colors = colors_of(&m);
             let mut lines = Vec::new();
             for a in listed(&m) {
-                // configDir 缺席 = 账号 0：它的 config dir 就是共享库 ⇒ 登录态查那儿，`configDir` 在帧里出 null（下游据此不注入 CLAUDE_CONFIG_DIR）。
-                let (cfg_out, probe_dir) = match a.config_dir.as_deref() {
-                    None => (None, m.shared_store.as_deref().map(PathBuf::from)),
-                    // 配置目录过不了那一关的那条读口不列（[`listed`]）。
-                    Some(c) => {
-                        let n = norm_dir(c);
-                        (Some(n.to_string()), Some(PathBuf::from(n)))
-                    }
-                };
-                // 只 stat 存在性，绝不读内容。文件名只问这个号那一家声明的那一份（`agents::creds_file_among`）。
-                // 探不到 config dir（账号 0 且 manifest 没写 sharedStore）· 认不出家 · 那一家没声明凭据文件 ⇒ false，
-                // 那是「不知道」，不假装已登录。
-                let creds_file = family_of(registry, a)
-                    .and_then(|k| crate::agents::creds_file_among(registry, k));
+                // 这个号是哪一家的号（清单那一格，缺席归缺省那一家；认不出 ⇒ 缺）。
+                let family = crate::agents::account_kind_among(registry, a.agent.as_deref());
+                // configDir 缺席 = 账号 0：`configDir` 在帧里出 null（下游据此不注入 CLAUDE_CONFIG_DIR）。配置目录过不了那一关的那条读口不列（[`listed`]）。
+                let cfg_out = a.config_dir.as_deref().map(|c| norm_dir(c).to_string());
+                // 这台 key 表里有没有它那一行（表的行按号目录认 ⇒ 账号 0 没有）。
+                let in_apikey_table = cfg_out.as_deref().is_some_and(in_table);
+                // 号目录 · 是不是目录 key 号 · 是不是按量号只问 `oauth::store::kind_of`（同换号 · 额度探测）：问的那一家 ＝ 这个号自己的那一家
+                // （认不出 ⇒ 问空名，哪一家的账号面都对不上，只认清单写的号目录）；账号 0 的号目录照那一家的共享根按家推，清单的 `sharedStore` 不算。
+                let said = crate::accounts::oauth::store::kind_of(
+                    registry,
+                    family.unwrap_or_default(),
+                    a,
+                    home,
+                    in_apikey_table,
+                );
+                let probe_dir = said.dir;
+                // 登没登只 stat 存在性。文件名只问这个号那一家声明的那一份（`agents::creds_file_among`）。
+                // 号目录说不出（账号 0 而家说不出）· 认不出家 · 那一家没声明凭据文件 ⇒ false，那是「不知道」，不假装已登录。
+                let creds_file = family.and_then(|k| crate::agents::creds_file_among(registry, k));
                 let credentials_present = probe_dir
                     .as_ref()
                     .zip(creds_file)
                     .is_some_and(|(d, f)| d.join(f).exists());
-                // 鉴权方式这一维：分类与就绪各只有一处实现，都住 `acct-core`（本文件与 `local_accounts.rs` 都调它）。
-                // 第二个输入：这台机器的 apikey 表里有没有它。
-                let in_apikey_table = cfg_out
-                    .as_deref()
-                    .is_some_and(|d| in_table(d, family_of(registry, a)));
-                let auth_kind = auth_kind_with_apikey_table(
-                    auth_kind_from_manifest(a.auth_kind.as_deref()),
-                    in_apikey_table,
-                );
+                // 鉴权方式这一维：分类 `kind_of` 并好（经 `acct_core::auth_kind_with_apikey_table`），就绪照 `acct_core::auth_ready`。
+                let dir_key = said.dir_key;
+                let auth_kind = said.auth_kind;
                 let mode = a.mode.clone().unwrap_or_else(|| "isolated".into());
                 let exists = match &probe_dir {
                     Some(d) if a.config_dir.is_some() => d.is_dir(),
                     _ => a.config_dir.is_none(),
                 };
                 let ready = auth_ready(auth_kind, credentials_present);
-                lines.push(ScannedAccount {
-                    name: a.name.clone(),
-                    // 号在人眼里叫什么（账号 0 ⇒ 这个号那一家默认家目录的短形，其余照原名）：唯一一处 `name_words::account_text_among`（照账号库手里那张注册表问），界面 · 手机照抄。
-                    // 认不出是哪一家的号照缺交，号名怎么说只在那一处判。
-                    label: crate::accounts::quota::name_words::account_text_among(
-                        registry,
-                        family_of(registry, a),
-                        &a.name,
-                    ),
-                    email: a.email.clone().unwrap_or_default(),
-                    config_dir: cfg_out,
-                    is_default: a.is_default,
-                    // 能拿来起会话 / 选为默认：规则只住 `acct_core::account_selectable`，界面与起会话都读这一格。
-                    selectable: acct_core::account_selectable(
-                        &mode,
-                        ready,
+                lines.push((
+                    ScannedAccount {
+                        name: a.name.clone(),
+                        // 号在人眼里叫什么（账号 0 ⇒ 这个号那一家默认家目录的短形，其余照原名）：唯一一处 `name_words::account_text_among`（照账号库手里那张注册表问），界面 · 手机照抄。
+                        // 认不出是哪一家的号照缺交，号名怎么说只在那一处判。
+                        label: crate::accounts::quota::name_words::account_text_among(
+                            registry, family, &a.name,
+                        ),
+                        email: a.email.clone().unwrap_or_default(),
+                        config_dir: cfg_out,
+                        is_default: a.is_default,
+                        // 能拿来起会话 / 选为默认：规则只住 `acct_core::account_selectable`，界面与起会话都读这一格。
+                        selectable: acct_core::account_selectable(
+                            &mode,
+                            ready,
+                            exists,
+                            a.config_dir.is_some(),
+                        ),
+                        mode,
+                        // 账号 0 恒 exists（「裸起」这个状态永远可达）；有 configDir 的看目录在不在。
                         exists,
-                        a.config_dir.is_some(),
-                    ),
-                    mode,
-                    // 账号 0 恒 exists（「裸起」这个状态永远可达）；有 configDir 的看目录在不在。
-                    exists,
-                    // 仅 stat 那一家的凭据文件存在性，不代表凭据有效；可用性走 `authReady`。
-                    logged_in: credentials_present,
-                    // 订阅 / api-key。manifest 缺这个键 ⇒ 订阅。
-                    auth_kind: auth_kind.to_string(),
-                    // 鉴权方式这一维不阻塞它被选中；不等于真能连上（界面要把这个状态说出来）。
-                    auth_ready: ready,
-                    // 号色（`--acct-c0..c7` 第几格）：账号库里的事实，界面只画它（[`colors_of`]；库里没给 ⇒ 缺，画中性）。
-                    color: colors.get(&a.name).copied(),
-                    // 这个号是哪一家的号（清单里没写的照缺省那一家给出；认不出 ⇒ 缺）：界面 · 起会话照它，不另判。
-                    agent: family_of(registry, a).map(cmd_wire::AgentKind::new),
-                    // 写了、认不出 ⇒ 原样留着（不当成没写、不归缺省那一家）：需手动清单照它说认不出是哪一家的号。
-                    unknown_agent: a.agent.clone().filter(|_| family_of(registry, a).is_none()),
-                });
+                        // 仅 stat 那一家的凭据文件存在性，不代表凭据有效；可用性走 `authReady`。
+                        logged_in: credentials_present,
+                        // 订阅 / api-key。manifest 缺这个键 ⇒ 订阅。
+                        auth_kind: auth_kind.to_string(),
+                        // 鉴权方式这一维不阻塞它被选中；不等于真能连上（界面要把这个状态说出来）。
+                        auth_ready: ready,
+                        // 号色（`--acct-c0..c7` 第几格）：账号库里的事实，界面只画它（[`colors_of`]；库里没给 ⇒ 缺，画中性）。
+                        color: colors.get(&a.name).copied(),
+                        // 这个号是哪一家的号（清单里没写的照缺省那一家给出；认不出 ⇒ 缺）：界面 · 起会话照它，不另判。
+                        agent: family.map(cmd_wire::AgentKind::new),
+                        // 写了、认不出 ⇒ 原样留着（不当成没写、不归缺省那一家）：需手动清单照它说认不出是哪一家的号。
+                        unknown_agent: a.agent.clone().filter(|_| family.is_none()),
+                    },
+                    dir_key,
+                ));
             }
             let effective_default =
-                acct_core::effective_default(&lines, |a| a.is_default).map(|a| a.name.clone());
+                acct_core::effective_default(&lines, |a| a.0.is_default).map(|a| a.0.name.clone());
+            let selectable: Vec<bool> = lines.iter().map(|(a, _)| a.selectable).collect();
             (
                 meta(
                     true,
@@ -249,11 +251,41 @@ fn scan_accounts_among(
                     lines.len(),
                     None,
                     effective_default,
+                    &selectable,
                 ),
                 lines,
             )
         }
     }
+}
+
+/// ★ `meta` 的三格（唯一一处判；扫描末尾与 [`with_relogin`] 改过能不能选之后各过一次）：账号块那一形 · 号色开不开 · 机器行那一句。
+/// `selectable` ＝ 每个号能不能选（清单次序）；号数照 `meta.count`（清单里认得的号）。系统名照这台后端自己的。
+fn list_faces(meta: &mut ListMeta, selectable: &[bool]) {
+    list_faces_on(meta, selectable, std::env::consts::OS);
+}
+
+/// [`list_faces`] 的本体，系统名是参数（判据拿别的系统喂它）。
+fn list_faces_on(meta: &mut ListMeta, selectable: &[bool], os: &str) {
+    meta.face = if meta.enabled && meta.count > 0 && meta.unsupported.is_none() {
+        AccountsFace::Ready
+    } else {
+        AccountsFace::NotEnabled
+    };
+    meta.colors_active = selectable.iter().filter(|s| **s).count() >= 2;
+    let n = meta.count.to_string();
+    meta.summary = if meta.unsupported.is_some() {
+        copy_text(
+            "machineList.summary.single",
+            &[("os", copy_core::detail::os_word(os))],
+        )
+    } else if meta.face == AccountsFace::NotEnabled {
+        copy_text("accountChip.label.disabled", &[])
+    } else if let Some(d) = &meta.effective_default {
+        copy_text("machineList.summary.accounts", &[("n", &n), ("name", d)])
+    } else {
+        copy_text("machineList.summary.count", &[("n", &n)])
+    };
 }
 
 /// `accounts-list` 的入参住 `cmd-wire::accounts`（名字与回包挂在 `cmd_wire::Call` 上）。
@@ -286,8 +318,38 @@ pub fn row_of_family(a: &ScannedAccount, agent: &cmd_wire::AgentKind) -> bool {
     a.agent.as_ref() == Some(agent)
 }
 
-/// 选不了只差登录（四条里只有「需登录」那一条没过）。
-fn needs_login(a: &ScannedAccount) -> bool {
+/// ★ 上游说令牌不认的号并成没登录（唯一一处；哪几个号由调用方照 `Hop::needs_relogin` 交进来，账号库不认识上游选择）：
+/// 订阅号 ⇒ 没就绪 · 徽章需登录 · 选不了 · 为什么写需登录；盘上那一份登录照旧在（`loggedIn` 不动）。按量号不归这一判。
+/// 先于 [`with_sign_in`] 调（登录键照并好之后的这几格给）。
+pub fn with_relogin(list: &mut AccountsList, refused: impl Fn(&ScannedAccount) -> bool) {
+    for r in &mut list.accounts {
+        let a = &mut r.scanned;
+        if a.auth_kind == acct_core::AUTH_KIND_API_KEY || !a.auth_ready || !refused(a) {
+            continue;
+        }
+        a.auth_ready = false;
+        a.selectable =
+            acct_core::account_selectable(&a.mode, false, a.exists, a.config_dir.is_some());
+        r.badge = badge_of(a.mode == "in-place", false, false, None, false, false);
+        r.unselectable = unselectable_of(a, false).map(Words);
+    }
+    let selectable: Vec<bool> = list.accounts.iter().map(|r| r.scanned.selectable).collect();
+    list_faces(&mut list.meta, &selectable);
+}
+
+/// ★ 要的号只差登录、不起那一句（唯一写法：界面 · ccm 的中止句都照它）：「{号} 需登录 · 未启动」＋ 有替代 ⇒ 改用默认账号 {替代}，没有 ⇒ 改用「不指定账号」。
+pub fn needs_login_said(name: &str, alt: Option<&str>) -> String {
+    match alt {
+        Some(alt) => copy_text(
+            "beLibrary.needsLogin.toDefault",
+            &[("name", name), ("alt", alt)],
+        ),
+        None => copy_text("beLibrary.needsLogin.toBase", &[("name", name)]),
+    }
+}
+
+/// ★ 选不了只差登录（四条里只有「需登录」那一条没过；唯一一处：登录键 · 起会话拒的那一句都问它）。
+pub fn needs_login(a: &ScannedAccount) -> bool {
     !a.selectable
         && a.config_dir.is_some()
         && a.mode == "isolated"
@@ -328,7 +390,8 @@ fn next_default(m: &Manifest) -> Option<String> {
 /// 不在表里的号不给（同清单那一行：画中性）。
 pub fn account_colors() -> std::collections::BTreeMap<String, u8> {
     resolve_accts_dir()
-        .and_then(|d| manifest_or_why(&d))
+        .ok()
+        .and_then(|d| manifest_here(&d))
         .map(|m| colors_of(&m))
         .unwrap_or_default()
 }
@@ -346,17 +409,18 @@ fn colors_of(m: &Manifest) -> std::collections::BTreeMap<String, u8> {
         .collect()
 }
 
-/// 这台 API key 表里一个号那一行给清单的两格：（掩码，端点地址）。调用方照账号 id 从那张表里找来（账号库不认识那张表）；
-/// 表里没有它那一行 ⇒ `None`。
-pub type KeyOf<'a> = &'a dyn Fn(&str) -> Option<(Option<String>, Option<String>)>;
+/// 这台 API key 表里一个号那一行的端点地址。调用方照账号 id 从那张表里找来（账号库不认识那张表）；表里没有它那一行 · 没写端点 ⇒ `None`。
+pub type KeyOf<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// ★ 徽章一处判（每一态只出自这里）：原地模式 ⇒ 不隔离；API key 号 ⇒ 这台 key 表里有没有它那一行 · 这台的中转在不在
-/// （两格都成立才「经中转」）；订阅号 ⇒ 登录了没有。`routed` ＝ 表里有它那一行（账号 0 没有目录名 ⇒ `None`：说不出，不替它下判断）。
+/// （两格都成立才「经中转」），表里没有那一行而它是目录 key 号（`dir_key`，扫号时问过）⇒ key 在号目录（不警示：那一家自己读那把 key）；
+/// 订阅号 ⇒ 登录了没有。`routed` ＝ 表里有它那一行（账号 0 没有目录名 ⇒ `None`：说不出，不替它下判断）。
 pub(crate) fn badge_of(
     in_place: bool,
     api_key: bool,
     auth_ready: bool,
     routed: Option<bool>,
+    dir_key: bool,
     relay_running: bool,
 ) -> Badge {
     let b = |text: String, warn: bool| Badge {
@@ -370,6 +434,7 @@ pub(crate) fn badge_of(
         return match routed {
             Some(true) if relay_running => b(copy_text("accounts.badge.apikeyRelayed", &[]), false),
             Some(true) => b(copy_text("accounts.badge.apikeyRelayDown", &[]), true),
+            Some(false) | None if dir_key => b(copy_text("accounts.badge.apikeyInDir", &[]), false),
             Some(false) | None => b(copy_text("accounts.badge.apikeyNoEndpoint", &[]), true),
         };
     }
@@ -381,7 +446,7 @@ pub(crate) fn badge_of(
 
 /// 账号库落点推不出（家目录说不出）时的成品：没启用、清单路径空着、`meta.error` 就是拒的那一句，一行都没有、一处不读。
 pub fn refused_list(why: String) -> AccountsList {
-    AccountsList {
+    let mut out = AccountsList {
         meta: ListMeta {
             enabled: false,
             manifest_path: String::new(),
@@ -391,54 +456,36 @@ pub fn refused_list(why: String) -> AccountsList {
             unsupported: crate::platform::acct_view::unsupported_said(),
             next_default: None,
             effective_default: None,
+            // 账号库落点推不出 ⇒ 建不了号，不给档位。
+            new_slots: Vec::new(),
+            face: AccountsFace::NotEnabled,
+            colors_active: false,
+            summary: String::new(),
         },
         accounts: Vec::new(),
         notice: None,
-    }
+    };
+    list_faces(&mut out.meta, &[]);
+    out
 }
 
 /// 帧面 `accounts-list` 的成品（账号库目录是参数：判据拿夹具喂它，不碰真家目录；apikey 表那两样由调用方交进来，agent 随请求带）。
 ///
 /// `{meta, accounts, notice}`：清单经 [`scan_accounts_among`] 扫，并上这台机器自己那份 apikey 表
-/// （`rows`：表里有哪几条账号 id；`key_of`：一个号那一行的掩码与端点 —— 调用方从中转那一侧的上游选择读来，同一个出处）；
-/// 「哪几个号在表里有行」只问 `acct_core::apikey_routed_subset`（`table_agent`：这台机器上那份文件属于哪一家）。
+/// （`rows`：表里有哪几条账号 id；`key_of`：一个号那一行的端点（掩码照号目录那一格，`oauth::store::key_masked`） —— 调用方从中转那一侧的上游选择读来，同一个出处）；
+/// 「哪几个号在表里有行」只问 `acct_core::apikey_routed_subset`。
 /// `notice`：「能用但有缺」—— manifest 启用了、却一个账号 0 都没有（写它的那一侧旧到不认账号 0）。措辞不说「远端」：本机远端同一条路。
 /// `relay_running` ＝ 这台的中转在不在（徽章要它；调用方读本进程的监听状态 ⇒
 /// 只有常驻进程答得出真话，`accounts-list` 在 `STREAM_ONLY`）。
 ///
 /// - 每个号 `configDirShown`：号目录的显示形，按 `home`（这台的家目录）写（[`crate::platform::paths::home_short`]），界面照抄。
-/// - 每个号 `keyMasked` · `endpointHost`：API 号在这台 apikey 表里那一行的掩码（只留末四位）与端点的主机（`name_words::endpoint_host` 写）；
+/// - 每个号 `keyMasked` · `endpointHost`：API 号号目录里那一格 key 的掩码（只留末四位）与这台 apikey 表里那一行端点的主机（`name_words::endpoint_host` 写）；
 ///   订阅号 / 表里没有它那一行 / 没配 key ⇒ `null`。key 本体从不出后端。
-pub fn list_product_with(
-    accts_dir: &Path,
-    home: Option<&Path>,
-    rows: &[String],
-    key_of: KeyOf,
-    agent: &str,
-    table_agent: &str,
-    relay_running: bool,
-) -> AccountsList {
-    list_product_among(
-        crate::agents::REGISTRY,
-        accts_dir,
-        home,
-        rows,
-        key_of,
-        Some(agent),
-        table_agent,
-        relay_running,
-    )
-}
-
-/// [`list_product_with`]，注册表是参数（判据拿替身家喂它）。
-/// 每个号 `mcpLogins`：它那一家的 MCP 登录不在号之间同步（判定只一处 `mcp_logins_exec::logins_shared`）⇒ 那一句；
+///
+/// 注册表是参数（生产交 `crate::agents::REGISTRY`，判据拿替身家喂它）。每个号 `mcpLogins`：它那一家的 MCP 登录不在号之间同步（判定只一处 `mcp_logins_exec::logins_shared`）⇒ 那一句；
 /// 同步 · 认不出那一家 ⇒ 缺。
-/// 账号库几家混列：「key 表里有没有它那一行」照每个号自己的那一家判（表的行只属于 `table_agent` 那一家），不照起的那一家。
+/// 账号库几家混列：「key 表里有没有它那一行」照号的 id 问（id 一台上只认一个号；那一行归哪一家照账号库认，只中转装表那一侧要）。
 /// `launching` ＝ 起的那一家（新建会话的选号表只列它的号）；`None` ＝ 不按起的那一家过滤（登录那一面），`newSession` 照每个号自己的家给。
-#[expect(
-    clippy::too_many_arguments,
-    reason = "同 list_product_with 那几样，多一格注册表；收成结构只多一层拆装"
-)]
 pub fn list_product_among(
     registry: &[crate::agents::Adapter],
     accts_dir: &Path,
@@ -446,40 +493,43 @@ pub fn list_product_among(
     rows: &[String],
     key_of: KeyOf,
     launching: Option<&str>,
-    table_agent: &str,
     relay_running: bool,
 ) -> AccountsList {
-    // key 表挂的那一家给的是路由名，号带的是 kind：换成 kind 再比。
-    let table_kind = crate::agents::kind_of_route_among(registry, table_agent);
-    let routed = |dir: &str, family: Option<&str>| {
-        family.is_some_and(|k| {
-            !acct_core::apikey_routed_subset(&[dir.to_string()], rows, k, table_kind).is_empty()
-        })
-    };
-    let (meta, scanned) = scan_accounts_among(registry, accts_dir, &routed);
+    let routed = |dir: &str| !acct_core::apikey_routed_subset(&[dir.to_string()], rows).is_empty();
+    let (meta, scanned) = scan_accounts_among(registry, accts_dir, home, &routed);
     // 起的那一家（请求给的是路由名或 kind，都换成 kind）。
     let launching = launching
         .map(|agent| cmd_wire::AgentKind::new(crate::agents::kind_of_route_among(registry, agent)));
     let accounts: Vec<AccountRow> = scanned
         .into_iter()
-        .map(|a| {
+        .map(|(a, dir_key)| {
             let api_key = a.auth_kind == acct_core::AUTH_KIND_API_KEY;
-            let (key_masked, base_url) = api_key
+            // 端点照 key 表那一行；掩码照号目录里那一家存 key 的那一格（key 只住那里，`oauth::store::key_masked`）。
+            let base_url = api_key
                 .then(|| {
                     a.config_dir
                         .as_deref()
                         .and_then(acct_core::apikey_account_id_of_dir)
                 })
                 .flatten()
-                .and_then(|id| key_of(&id))
-                .unwrap_or_default();
+                .and_then(|id| key_of(&id));
+            let key_masked = api_key
+                .then(|| {
+                    let m = acct_core::ManifestAccount {
+                        name: a.name.clone(),
+                        config_dir: a.config_dir.clone(),
+                        ..Default::default()
+                    };
+                    let kind = a.agent.as_ref().map_or("", |k| k.as_str());
+                    crate::accounts::oauth::store::key_masked(registry, kind, &m, home)
+                })
+                .flatten();
             let badge = badge_of(
                 a.mode == "in-place",
                 api_key,
                 a.auth_ready,
-                a.config_dir
-                    .as_deref()
-                    .map(|d| routed(d, a.agent.as_ref().map(cmd_wire::AgentKind::as_str))),
+                a.config_dir.as_deref().map(routed),
+                dir_key,
                 relay_running,
             );
             let endpoint_host = base_url
@@ -488,9 +538,9 @@ pub fn list_product_among(
             AccountRow {
                 kind_line: crate::accounts::quota::name_words::kind_line(
                     if api_key {
-                        cmd_wire::quota::Kind::Api
+                        cmd_wire::accounts::quota::Kind::Api
                     } else {
-                        cmd_wire::quota::Kind::Sub
+                        cmd_wire::accounts::quota::Kind::Sub
                     },
                     a.logged_in,
                     &a.email,
@@ -502,6 +552,10 @@ pub fn list_product_among(
                     .map(|d| crate::platform::paths::home_short(d, home)),
                 key_masked,
                 endpoint_host,
+                // key 表那一行的鉴权式 · 模型映射与那一家有哪几档由帧面宿主并（`launch_account_face::list_in`）：账号库不认识 key 表。
+                auth_style: None,
+                models: None,
+                model_slots: Vec::new(),
                 badge,
                 plate: Words(crate::accounts::quota::name_words::plate_text(&a.name)),
                 slots: Vec::new(),
@@ -522,6 +576,9 @@ pub fn list_product_among(
                     && launching
                         .as_ref()
                         .map_or(a.agent.is_some(), |k| row_of_family(&a, k)),
+                // 命令名由帧面宿主读配置文件填（[`with_commands`]，账号库不认识配置文件）；确认框先照没有命令名的写。
+                commands: Vec::new(),
+                remove_ask: remove_ask(&a, meta.next_default.as_deref(), &[]),
                 scanned: a,
             }
         })
@@ -532,6 +589,53 @@ pub fn list_product_among(
         meta,
         accounts,
         notice,
+    }
+}
+
+/// ★ 删号确认框那一份（唯一一处判与写，两端照摆）：`next_default` 是清单里删掉默认号之后接班的（`meta.nextDefault`）；
+/// `commands` 是配置文件里认作这个号的那几条（没有 ⇒ 空）。标题与动作名带机器名，不在这里。
+/// - 正文：删的是默认号、有接班的 ⇒「之后新会话默认 X」；别的 ⇒ 没有。
+/// - 「删除」那一行 ＝ 登录信息 · 设置，有命令名 ⇒ 再加「命令 a b」；「保留」那一行 ＝ 运行中的会话。
+pub fn remove_ask(
+    a: &ScannedAccount,
+    next_default: Option<&str>,
+    commands: &[String],
+) -> RemoveAsk {
+    use cmd_wire::machine::InterruptRow;
+    let body = next_default
+        .filter(|_| a.is_default)
+        .map(|n| copy_text("acctPage.remove.next", &[("name", n)]));
+    let mut goes = vec![
+        copy_text("acctPage.remove.login", &[]),
+        copy_text("mobDrawer.settings.aria", &[]),
+    ];
+    if !commands.is_empty() {
+        goes.push(copy_text(
+            "acctPage.remove.commands",
+            &[("names", &commands.join(" "))],
+        ));
+    }
+    RemoveAsk {
+        body,
+        rows: vec![
+            InterruptRow {
+                label: copy_text("rsFilewinWriteops.label.delete", &[]),
+                items: goes,
+            },
+            InterruptRow {
+                label: copy_text("kit.interrupts.keep", &[]),
+                items: vec![copy_text("acctPage.remove.sessions", &[])],
+            },
+        ],
+    }
+}
+
+/// 帧面宿主读过配置文件之后给每号填命令名（`commands_of(号名)`，没有 ⇒ 空），同一趟照 [`remove_ask`] 重写那一号的确认框。
+pub fn with_commands(list: &mut AccountsList, commands_of: impl Fn(&str) -> Vec<String>) {
+    let next = list.meta.next_default.clone();
+    for r in &mut list.accounts {
+        r.commands = commands_of(&r.scanned.name);
+        r.remove_ask = remove_ask(&r.scanned, next.as_deref(), &r.commands);
     }
 }
 
@@ -578,27 +682,19 @@ pub fn shared_with_other_accounts_in(accts_dir: &Path, home: &Path, rel: &str) -
         })
 }
 
-/// 号表里一行是哪一家的号：清单那一格（缺席归缺省那一家，`agents::account_kind_among`）；认不出 ⇒ `None`。
-fn family_of(
-    registry: &[crate::agents::Adapter],
-    a: &acct_core::ManifestAccount,
-) -> Option<&'static str> {
-    crate::agents::account_kind_among(registry, a.agent.as_deref())
-}
-
-/// [`dirs_of`] 里 `kind` 那一家的号（[`family_of`]）· 账号 0（没设号载体 ＝ 每一家各自的默认家，哪一家都算）。
+/// [`dirs_of`] 里 `kind` 那一家的号 · 账号 0（没设号载体 ＝ 每一家各自的默认家，哪一家都算）：照 `decide::of_kind`。
 /// 会话归号只在它那一家的号里对。
 fn dirs_of_kind(
     registry: &[crate::agents::Adapter],
     accts_dir: &Path,
     kind: &str,
 ) -> Vec<(Option<String>, String)> {
-    let Ok(m) = manifest_or_why(accts_dir) else {
+    let Some(m) = manifest_here(accts_dir) else {
         return Vec::new();
     };
     listed(&m)
         .iter()
-        .filter(|a| a.config_dir.is_none() || family_of(registry, a) == Some(kind))
+        .filter(|a| crate::accounts::rotation::rules::decide::of_kind(registry, a, kind))
         .map(|a| {
             let dir = a.config_dir.as_deref().map(|c| norm_dir(c).to_string());
             (dir, a.name.clone())
@@ -613,7 +709,7 @@ type HomesBook = std::collections::HashMap<PathBuf, (crate::platform::fs::Stamp,
 static HOMES_BOOK: std::sync::LazyLock<std::sync::Mutex<HomesBook>> =
     std::sync::LazyLock::new(Default::default);
 
-/// `kind` 那一家各具名号的家（号名 · 号目录，照清单顺序；号归哪一家照 [`family_of`]）。账号 0 不在里面（它的家是那一家的默认家，
+/// `kind` 那一家各具名号的家（号名 · 号目录，照清单顺序；号归哪一家照 `decide::of_kind`）。账号 0 不在里面（它的家是那一家的默认家，
 /// 根表那一侧自己补）。号表取 [`HOMES_BOOK`] 那一份缓存：清单文件没变不重读。
 pub fn account_homes_among(
     registry: &[crate::agents::Adapter],
@@ -627,14 +723,17 @@ pub fn account_homes_among(
         return Vec::new();
     };
     if g.get(&p).is_none_or(|(s, _)| *s != stamp) {
-        g.insert(p.clone(), (stamp, manifest_or_why(accts_dir).ok()));
+        g.insert(p.clone(), (stamp, manifest_here(accts_dir)));
     }
     let Some((_, Some(m))) = g.get(&p) else {
         return Vec::new();
     };
     listed(m)
         .iter()
-        .filter(|a| family_of(registry, a) == Some(kind))
+        .filter(|a| {
+            a.config_dir.is_some()
+                && crate::accounts::rotation::rules::decide::of_kind(registry, a, kind)
+        })
         .filter_map(|a| {
             Some(crate::agents::AccountHome {
                 account: Some(a.name.clone()),
@@ -692,11 +791,11 @@ pub(crate) fn quota_said_among(
         return;
     };
     let base = crate::agents::adapter_among(registry, kind).and_then(|a| (a.home)());
-    let accounts: Vec<(String, PathBuf)> = manifest_or_why(accts_dir)
+    let accounts: Vec<(String, PathBuf)> = manifest_here(accts_dir)
         .map(|m| {
             listed(&m)
                 .iter()
-                .filter(|a| a.config_dir.is_none() || family_of(registry, a) == Some(kind))
+                .filter(|a| crate::accounts::rotation::rules::decide::of_kind(registry, a, kind))
                 .filter_map(|a| {
                     let dir = match a.config_dir.as_deref() {
                         Some(d) => PathBuf::from(norm_dir(d)),
@@ -942,7 +1041,7 @@ pub fn machine_product(rows: &[SessionAccount], forwards: u32) -> Interrupts {
 }
 
 /// 这台的那几格（[`machine_product`]）：停 / 重启 / 更新 / 卸载这台的 cc-monitor 之前会打断什么。不上线：`machine-interrupts` 的回包照它填
-/// （`faces/read_face.rs::reply_of`）。
+/// （`faces/sessions/record/read_face.rs::reply_of`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Interrupts {

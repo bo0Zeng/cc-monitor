@@ -1,7 +1,7 @@
 //! **通用投影** `project(成品, 声明)`：出口交的声明（`view`）挑格、去格，核心只这一处做。
 //!
 //! 声明是数据（`src/doc/ARCHITECTURE.md` §「核心与适配层」）：出口在请求信封里交 `view`，核心照它把成品裁好再装运；
-//! 各命令不再自己认「要不要正文」一类的开关。词表今天只两个：
+//! 各命令不自己认「要不要正文」一类的开关。词表只两个：
 //!
 //! - `cells: {<成品>: [<路径>…]}` —— 只要这几格（连同通往它们的那几层）；别的格不发。
 //! - `omit:  {<成品>: [<路径>…]}` —— 这几格不要；别的照发。同一件成品两个都给 ⇒ 先挑后去。
@@ -9,6 +9,9 @@
 //! 路径写法与格目录（[`super::cells_catalog`]）同一种：`a.b` 嵌套 · `a[]` 列表每项 · `a.*` 以 id 为键的表每项 ·
 //! `a[k=v]` 列表里按判别格挑的那一种 · `a{k=v}` 非列表的那一种（根上写 `{k=v}`）。**不写挑法 ＝ 每一种都算**：
 //! `blocks[type=tool_use].input` 同时管说的与回的那两种记录里的 `blocks`。
+//!
+//! 声明也可以是一个**具名预设**（字符串；今天只有 `"agent"`）：每件成品照格目录旁的挑法表（`cells_catalog::AGENT`）去格。
+//! 预设不点名成品，命令带哪几件就投哪几件；只在预设下，投完还超 [`AGENT_BUDGET`] 才照挑法表截列表，截了在回包根上 `cut` 写明。
 //!
 //! # 校验：认不出的不静默放过
 //!
@@ -21,10 +24,9 @@
 //! 投影只是「这一次不发」：成品的格（与冻结成品的格目录金样）一格不动。去掉的格是**删掉**，不置 `null` / 空 ——
 //! 给个空值等于说「这一条没有这一格」，那是假话。
 
-use super::cells_catalog::{cells_of, PRODUCTS};
+use super::cells_catalog::{cells_of, join, Product, Resume, AGENT};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
 
 /// 路径里的一步。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,34 +109,41 @@ pub fn parse_path(s: &str) -> Option<Path> {
 }
 
 /// 一件成品在目录里的样子：每格的路径（解析过）＋ 目录里见过的挑法 `(k, v)`。
-struct Known {
+struct Shape {
     cells: Vec<Path>,
     picks: BTreeSet<(String, String)>,
 }
 
-fn known() -> &'static BTreeMap<&'static str, Known> {
-    static K: OnceLock<BTreeMap<&'static str, Known>> = OnceLock::new();
-    K.get_or_init(|| {
-        PRODUCTS
-            .iter()
-            .map(|p| {
-                let cells: Vec<Path> = cells_of(p)
-                    .0
-                    .iter()
-                    .filter_map(|c| parse_path(&c.path))
-                    .collect();
-                let picks = cells
-                    .iter()
-                    .flatten()
-                    .filter_map(|s| match s {
-                        Step::EachWhere(k, v) | Step::Where(k, v) => Some((k.clone(), v.clone())),
-                        _ => None,
-                    })
-                    .collect();
-                (p.name, Known { cells, picks })
-            })
-            .collect()
-    })
+/// 声明认得的成品与格：调用方交进来的那几件成品走一遍格目录（全集在登记处，本层够不着；进后端的口照开着的插件拼一次存着）。
+pub struct Known(BTreeMap<&'static str, Shape>);
+
+impl Known {
+    /// 这几件成品的格目录。
+    pub fn of<'a>(products: impl IntoIterator<Item = &'a Product>) -> Known {
+        Known(
+            products
+                .into_iter()
+                .map(|p| {
+                    let cells: Vec<Path> = cells_of(p)
+                        .0
+                        .iter()
+                        .filter_map(|c| parse_path(&c.path))
+                        .collect();
+                    let picks = cells
+                        .iter()
+                        .flatten()
+                        .filter_map(|s| match s {
+                            Step::EachWhere(k, v) | Step::Where(k, v) => {
+                                Some((k.clone(), v.clone()))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    (p.name, Shape { cells, picks })
+                })
+                .collect(),
+        )
+    }
 }
 
 /// 声明里的这条路径落在目录这一格（`c`）上吗：是它本身，或它的上一层。
@@ -159,15 +168,25 @@ fn covers(p: &[Step], c: &[Step]) -> bool {
     }
 }
 
-/// 一份声明（解析、校验过）：成品名 → 那几条路径。
+/// 一份声明（解析、校验过）：成品名 → 那几条路径；具名预设另放（[`Preset`]）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct View {
     pub(crate) cells: BTreeMap<String, Vec<Path>>,
     pub(crate) omit: BTreeMap<String, Vec<Path>>,
+    pub(crate) preset: Option<Preset>,
+}
+
+/// 一份具名预设（今天只有 `agent`）：照格目录旁的挑法表（[`AGENT`]）每件成品去哪几格、超预算截哪几处。
+/// 预设不点名成品：命令带哪几件就投哪几件，没登挑法的成品原样。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preset {
+    omit: BTreeMap<String, Vec<Path>>,
+    /// 成品 → （列表的路径 · 照目录写法的那一串 · 怎么续），按挑法表里的先后。
+    cut: BTreeMap<String, Vec<(Path, &'static str, Resume)>>,
 }
 
 impl View {
-    /// 声明里点到的成品（`cells` 与 `omit` 合起来）。
+    /// 声明里点名的成品（`cells` 与 `omit` 合起来；预设不点名，不在内）。
     pub fn products(&self) -> BTreeSet<&str> {
         self.cells
             .keys()
@@ -175,17 +194,83 @@ impl View {
             .map(String::as_str)
             .collect()
     }
+
+    /// 这是不是一份具名预设（`agent`）：不点名成品，命令不出成品时照样拒（`stream::inbound::views::plan_for`）。
+    pub fn is_preset(&self) -> bool {
+        self.preset.is_some()
+    }
+
+    /// 这份声明管不管这件成品：点名了，或预设里登了它的挑法。
+    pub fn touches(&self, product: &str) -> bool {
+        self.products().contains(product)
+            || self
+                .preset
+                .as_ref()
+                .is_some_and(|p| p.omit.contains_key(product))
+    }
+}
+
+/// 认得的具名预设。
+pub const PRESETS: &[&str] = &["agent"];
+
+/// 具名预设下一份回包的上限（字节）：约 24k token，按 字节 ÷ 3 估；超了照挑法表截（[`project_reply`]）。
+pub const AGENT_BUDGET: usize = 72_000;
+
+/// 截了往回包根上写的那几行自己也占地方：截到上限再往下留这么多。
+const CUT_ROOM: usize = 1_024;
+
+/// 具名预设：照 `known` 里开着的成品取挑法表那几行。认不出的名字 ⇒ 拒。
+fn preset_of(name: &str, known: &Known) -> Result<View, String> {
+    if !PRESETS.contains(&name) {
+        return Err(format!(
+            "view: unknown preset `{name}` (known: {})",
+            PRESETS.join(", ")
+        ));
+    }
+    let mut p = Preset {
+        omit: BTreeMap::new(),
+        cut: BTreeMap::new(),
+    };
+    let mut bad = Vec::new();
+    for pick in AGENT.iter().filter(|a| known.0.contains_key(a.product)) {
+        let mut parse = |s: &str| {
+            let got = parse_path(s);
+            if got.is_none() {
+                bad.push(format!(
+                    "view `{name}`: {}: malformed path `{s}`",
+                    pick.product
+                ));
+            }
+            got
+        };
+        let omit: Vec<Path> = pick.omit.iter().filter_map(|s| parse(s)).collect();
+        let cut: Vec<(Path, &'static str, Resume)> = pick
+            .cut
+            .iter()
+            .filter_map(|(s, r)| parse(s).map(|path| (path, *s, *r)))
+            .collect();
+        p.omit.insert(pick.product.to_string(), omit);
+        p.cut.insert(pick.product.to_string(), cut);
+    }
+    if !bad.is_empty() {
+        return Err(bad.join("\n"));
+    }
+    Ok(View {
+        preset: Some(p),
+        ..View::default()
+    })
 }
 
 /// 声明的词表（核心只认这几个）。
 pub(crate) const WORDS: &[&str] = &["cells", "omit"];
 
-/// 解析、校验一份声明。缺 / `null` ⇒ `Ok(None)`（全量）。认不出的一处 ⇒ `Err(那几处，一行一处)`。
-pub fn parse_view(v: &Value) -> Result<Option<View>, String> {
+/// 解析、校验一份声明（照 `known` 认成品与格）。缺 / `null` ⇒ `Ok(None)`（全量）。认不出的一处 ⇒ `Err(那几处，一行一处)`。
+pub fn parse_view(v: &Value, known: &Known) -> Result<Option<View>, String> {
     let o = match v {
         Value::Null => return Ok(None),
         Value::Object(o) => o,
-        _ => return Err("view: not an object".to_string()),
+        Value::String(name) => return preset_of(name, known).map(Some),
+        _ => return Err("view: neither an object nor a preset name".to_string()),
     };
     let mut bad = Vec::new();
     let mut view = View::default();
@@ -206,7 +291,7 @@ pub fn parse_view(v: &Value) -> Result<Option<View>, String> {
             continue;
         };
         for (product, paths) in by {
-            let Some(k) = known().get(product.as_str()) else {
+            let Some(k) = known.0.get(product.as_str()) else {
                 bad.push(format!("view.{word}: unknown product `{product}`"));
                 continue;
             };
@@ -372,26 +457,112 @@ pub fn project(product: &str, v: &mut Value, view: &View) {
         let refs: Vec<&[Step]> = paths.iter().map(Vec::as_slice).collect();
         *v = keep_at(v, &refs).unwrap_or_else(|| Value::Object(Default::default()));
     }
-    if let Some(paths) = view.omit.get(product) {
-        for p in paths {
-            omit_at(v, p);
-        }
+    let preset = view.preset.as_ref().and_then(|p| p.omit.get(product));
+    for p in view.omit.get(product).into_iter().chain(preset).flatten() {
+        omit_at(v, p);
+    }
+}
+
+fn place_path(at: &str) -> Path {
+    if at.is_empty() {
+        Vec::new()
+    } else {
+        parse_path(at).unwrap_or_default()
     }
 }
 
 /// 应答里成品住的那几处，逐处投影。`places` ＝ `(在应答里的路径, 成品名)`，按登记次序（外层的成品排在它里面那件之前）。
 /// 路径写法同上，只用 `a.b` 与 `a[]`；空串 ＝ 整份应答就是那件成品。
+/// 具名预设下投完还超 [`AGENT_BUDGET`] ⇒ 照挑法表截（[`fit`]）；显式的声明不截。
 pub fn project_reply(reply: &mut Value, places: &[(&str, &str)], view: &View) {
     for (at, product) in places {
-        if !view.products().contains(product) {
+        if !view.touches(product) {
             continue;
         }
-        let path = if at.is_empty() {
-            Vec::new()
-        } else {
-            parse_path(at).unwrap_or_default()
+        visit(reply, &place_path(at), &mut |v| project(product, v, view));
+    }
+    if let Some(p) = &view.preset {
+        fit(reply, places, p, AGENT_BUDGET);
+    }
+}
+
+fn bytes(v: &Value) -> usize {
+    serde_json::to_string(v).map_or(0, |s| s.len())
+}
+
+/// **超预算截**：整份回包超过 `budget` ⇒ 照挑法表登的那几处列表（按登记先后）从末尾往前去项，直到放得下；
+/// 截过的每一处在回包根上 `cut` 写一行 `{at, kept, of, resume}`（截在哪 · 留几项 · 原有几项 · 怎么续），不静默截。
+/// 回包根不是一团、或根上已有 `cut` ⇒ 没处说，不截（整份照发）。都截完还超 ⇒ 截到那里为止，照样写明。
+fn fit(reply: &mut Value, places: &[(&str, &str)], preset: &Preset, budget: usize) {
+    let mut size = bytes(reply);
+    if size <= budget || !reply.as_object().is_some_and(|o| !o.contains_key("cut")) {
+        return;
+    }
+    let target = budget.saturating_sub(CUT_ROOM);
+    let mut notes = Vec::new();
+    for (at, product) in places {
+        let Some(cuts) = preset.cut.get(*product) else {
+            continue;
         };
-        visit(reply, &path, &mut |v| project(product, v, view));
+        for (list, spelled, resume) in cuts {
+            if size <= target {
+                break;
+            }
+            // 列表那一格本身（去掉末尾的 `[]`）。只截列表：以 id 为键的表没有先后，截掉哪几项说不清、也续不上。
+            // 走到列表所在的那一团：截完照同一团里的 `pages.<列表名>` 改续页（[`next_after_cut`]）。
+            let Some((Step::Key(name), parent)) = list[..list.len().saturating_sub(1)].split_last()
+            else {
+                continue;
+            };
+            let mut path = place_path(at);
+            path.extend(parent.iter().cloned());
+            let mut over = size - target;
+            let (mut kept, mut of) = (0usize, 0usize);
+            visit(reply, &path, &mut |o| {
+                let Some(Value::Array(a)) = o.get_mut(name.as_str()) else {
+                    return;
+                };
+                let had = a.len();
+                while over > 0 {
+                    let Some(x) = a.pop() else { break };
+                    over = over.saturating_sub(bytes(&x) + 1);
+                }
+                let left = a.len();
+                of += had;
+                kept += left;
+                if left < had {
+                    next_after_cut(o, name, had, left);
+                }
+            });
+            if kept < of {
+                notes.push(serde_json::json!({
+                    "at": join(at, spelled),
+                    "kept": kept,
+                    "of": of,
+                    "resume": resume.word(),
+                }));
+                size = bytes(reply);
+            }
+        }
+    }
+    if let (false, Some(o)) = (notes.is_empty(), reply.as_object_mut()) {
+        o.insert("cut".to_string(), Value::Array(notes));
+    }
+}
+
+/// 截了一张分过页的列表（原有 `had` 项、留下 `left` 项）⇒ 同一团里 `pages.<列表名>.next` 改成这一页的起点 ＋ `left`：
+/// 照它续，截掉的头一项就是下一页的头一项。起点照原 `next − had` 推；原来是最后一页（`next` 为空）⇒ `total − had`。没带 `pages` 的不加。
+fn next_after_cut(o: &mut Value, list: &str, had: usize, left: usize) {
+    let Some(page) = o.get_mut("pages").and_then(|p| p.get_mut(list)) else {
+        return;
+    };
+    let end = page
+        .get("next")
+        .and_then(Value::as_u64)
+        .or_else(|| page.get("total").and_then(Value::as_u64));
+    if let (Some(end), Some(p)) = (end, page.as_object_mut()) {
+        let from = end.saturating_sub(had as u64);
+        p.insert("next".to_string(), Value::from(from + left as u64));
     }
 }
 
@@ -425,6 +596,4 @@ pub(crate) fn visit(v: &mut Value, path: &[Step], f: &mut dyn FnMut(&mut Value))
     }
 }
 
-#[cfg(test)]
-#[path = "../../../tests/backend/faces/project_tests.rs"]
-mod tests;
+// 判据要成品的全集（在登记处）⇒ 挂在主 crate（`cross/faces.rs`）。

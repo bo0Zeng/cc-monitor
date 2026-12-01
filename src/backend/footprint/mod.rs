@@ -26,7 +26,7 @@
 )]
 
 // 包里照旧写 `crate::footprint::…` · `crate::host::…` · `crate::assets::…` · `crate::accounts::…` ·
-// `crate::agents::…` · `crate::history::…` · `crate::wire::…` · `crate::common::…` · `crate::platform::…`。
+// `crate::agents::…` · `crate::history::…` · `crate::wire::…`（只在判据）· `crate::common::…` · `crate::platform::…`。
 extern crate self as footprint;
 use backend_accounts as accounts;
 use backend_agents as agents;
@@ -35,6 +35,8 @@ use backend_common as common;
 use backend_history as history;
 use backend_host as host;
 use backend_platform as platform;
+// 判据里写 `crate::wire::…`（生产段不用）。
+#[cfg(test)]
 use backend_wire as wire;
 
 // 测试档的家一开始就是沙箱（`src/common/test-home`）：这一行让链接器把它的启动段带进本包的测试二进制。
@@ -46,6 +48,7 @@ pub mod agent_home_check;
 pub mod chores;
 pub mod data;
 pub mod last_seen;
+pub mod own_io;
 pub mod readiness;
 pub(crate) mod registry;
 pub mod rows;
@@ -63,7 +66,7 @@ pub(crate) const MAX_ENTRIES: usize = 4096;
 /// `data-report` 的入参：远端那一栏 `{}`；本机那一栏带 `client`（monitor 自己进程的那几条，原样）。
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct FootprintReq {
     #[serde(default)]
@@ -71,20 +74,8 @@ pub struct FootprintReq {
     pub client: Option<FootprintClient>,
 }
 
-/// monitor 交来的它自己那台独有的事实：家目录（绝对路径）· `PATH`（取不到 ⇒ `null`）· 网页引擎的数据目录（monitor 照它的运行时推，推不出 ⇒ `null`）。
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
-#[serde(deny_unknown_fields)]
-pub struct FootprintClient {
-    pub(crate) home: String,
-    #[serde(default)]
-    #[cfg_attr(any(test, feature = "ts"), ts(optional = nullable))]
-    pub(crate) path: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(any(test, feature = "ts"), ts(optional = nullable))]
-    pub(crate) webview: Option<String>,
-}
+/// monitor 交来的它自己那台独有的事实（家目录 · `PATH` · 网页引擎的数据目录）：形状住 cmd-wire，壳照同一份交。
+pub use cmd_wire::machines::footprint::FootprintClient;
 
 /// 这台的整份足迹（[`data_answer`] 的原料）：照 `registry` 那几家收。
 fn answer(
@@ -116,6 +107,10 @@ struct Client {
     path: Option<String>,
 }
 
+/// 这台后端记着的待办每件上一次的态（[`chores::recognize`] 手上那一份；进程里一份、不落盘）。
+static RECOGNIZED: std::sync::LazyLock<std::sync::Mutex<chores::Recognized>> =
+    std::sync::LazyLock::new(Default::default);
+
 /// 「文件与数据」那一份成品（帧面 `data-report`）：同一份足迹按「改过你的文件 · 待办 · 有没有 tmux」重排（[`data`] · [`chores`]）。
 /// `door` 是这台的文件管理面（别名块的候选经它读）。
 pub fn data_answer(
@@ -125,11 +120,19 @@ pub fn data_answer(
     // 足迹这一趟只取这一次注册表：整份足迹 · 要装的那几件 · 待办的原料都照同一份（判据拿替身家喂 [`answer_with`]）。
     let registry = crate::agents::REGISTRY;
     let report = answer(registry, req)?;
-    let todo = chores::chores(&chores::gather::facts(
+    let mut todo = chores::chores(&chores::gather::facts(
         door,
         registry,
         data::needs_install(&report, registry),
     ));
+    // 「新认出已做」：这台后端记着每件上一次答出的态（进程里一份，谁来问都过这一处）。
+    chores::recognize(
+        &mut RECOGNIZED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        &mut todo,
+        crate::common::time::now_secs(),
+    );
     let tmux = crate::host::tmux::tmux_here();
     let own = crate::platform::paths::home_dir()
         .map(|h| {
@@ -141,10 +144,13 @@ pub fn data_answer(
         })
         .unwrap_or_default();
     // cc-monitor 改过的项目级 MCP 配置记在装记录里；记录读不懂 ⇒ 清单那几行说不出，照拒（不当「没改过」）。
-    let touched = crate::assets::skill_ledger::touched_here()?;
+    let touched = backend_control::machines::skill_ledger::touched_now(
+        door,
+        backend_control::machines::skill_ledger::ledger_path().as_deref(),
+    )?;
     Ok(data::with_touched(
         data::shape(&report, todo, tmux, own),
-        &touched,
+        touched,
     ))
 }
 
@@ -250,13 +256,11 @@ fn list_of(p: &Path) -> Option<Vec<String>> {
 fn client_of(c: &FootprintClient) -> Result<Client, Said> {
     let home = PathBuf::from(&c.home);
     if !home.is_absolute() {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!(
-                "`client.home`: {:?} is not an absolute path",
-                c.home
-            )),
-        ));
+        return Err(crate::common::contract::malformed_said(&format!(
+            "`client.home`: {:?} is not an absolute path",
+            c.home
+        ))
+        .coded("bad_args"));
     }
     Ok(Client {
         home,

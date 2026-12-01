@@ -9,6 +9,7 @@ import { foldCaret } from "./kit/fold";
 import { openPopover } from "./kit/popover";
 import { markRecordsSeen, onToastRecords, recentToasts, recordDetail, runRecordAction, unseenErrors, TOAST_RECORD_MAX, type ToastLevel, type ToastRecord } from "./kit/toast";
 import { copyDetailButton } from "./kit/detail";
+import { morph } from "./kit/morph";
 import { copyText } from "./copy-table";
 import s from "./status-messages.module.css";
 
@@ -93,13 +94,14 @@ export class StatusMessages {
   }
 
   private fill(list: HTMLElement): void {
-    list.replaceChildren();
+    // 新提示是推送来的：换内容经 morph，按着里面一颗按钮时等松手再换。
+    const out: HTMLElement[] = [];
     const recs = recentToasts();
     if (recs.length === 0) {
       const e = document.createElement("div");
       e.className = s.smEmpty;
       e.textContent = copyText("statusBar.messages.empty");
-      list.appendChild(e);
+      morph(list, [e]);
       return;
     }
     for (const r of recs) {
@@ -173,7 +175,7 @@ export class StatusMessages {
         end.append(...acts);
         row.appendChild(end);
       }
-      list.appendChild(row);
+      out.push(row);
       if (showDetail) {
         // 合流 ×N：只显示最近一段 ＋「另 n 段」，复制出全部 N 段。
         const box = document.createElement("div");
@@ -187,7 +189,7 @@ export class StatusMessages {
           rest.textContent = copyText("messages.record.moreSegments", { n: r.copy.length - 1 });
           box.appendChild(rest);
         }
-        list.appendChild(box);
+        out.push(box);
       }
       if (open) {
         const more = document.createElement("div");
@@ -198,9 +200,10 @@ export class StatusMessages {
           l.textContent = line;
           more.appendChild(l);
         }
-        list.appendChild(more);
+        out.push(more);
       }
     }
+    morph(list, out);
   }
 }
 

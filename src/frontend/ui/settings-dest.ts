@@ -20,7 +20,7 @@
  *
  * 认不出的那一节设置窗会忽略（照常打开那一页、高亮页头）。
  */
-import type { FirstRunGo } from "./generated/FirstRunGo";
+import type { FirstRunGo } from "./generated/machines/FirstRunGo";
 import { LOCAL, type Machine } from "./ipc/origin";
 import type { SettingsTarget } from "./open-settings";
 

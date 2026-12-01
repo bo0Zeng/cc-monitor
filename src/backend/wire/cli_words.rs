@@ -3,7 +3,7 @@
 //! 哪几个词算选项、哪几个算流旗标那两张表（[`SUBCOMMAND_OPTIONS`] · [`STREAM_FLAGS`]）也住这里；哪几个词算子命令由闸门 `stream::cli::is_subcommand` 答。
 
 /// `--stream`：「我是流模式后端」的**显式词**。二进制叫 `ccm` 时零参数是「起会话」，
-/// 起流那几发（monitor 远端流 / 测试连接探针 / 本机宿主 / 远端常驻子进程）一律带它打头，由 `control::ccm::intercept` 按本表分流。
+/// 起流那几发（monitor 远端流 / 测试连接探针 / 本机宿主 / 远端常驻子进程）一律带它打头，由 `control::sessions::launch::ccm::intercept` 按本表分流。
 /// 它不对应任何能力（老后端不认 ⇒ 按未知旗标照常进流模式，同 U6b-2 的降级）。
 pub const STREAM_FLAG_EXPLICIT: &str = "--stream";
 

@@ -1,0 +1,11 @@
+{
+  "groups": [
+    {
+      "kind": "首登",
+      "cells": [
+        ["src/frontend/ui/features/bus/cc-bus-control.ts", "key", 1],
+        ["src/frontend/ui/features/bus/views/cc-bus-section.ts", "key", 3]
+      ]
+    }
+  ]
+}

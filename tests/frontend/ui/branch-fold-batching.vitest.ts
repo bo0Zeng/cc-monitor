@@ -7,7 +7,7 @@
  * - 差量重折 == 平铺容器上从零折（C1）。
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { BranchFolder, type BranchList } from "../../../src/frontend/ui/branch-fold";
+import { BranchFolder, type BranchList } from "../../../src/frontend/ui/features/sessions/record/branch-fold";
 
 /** 一份清单：每段写成它那几条 id；框头那一句是夹具字（后端写好的那一句在这里只当不透明的串摆）。 */
 function list(runs: string[][]): BranchList {

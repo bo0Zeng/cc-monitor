@@ -1,0 +1,28 @@
+{
+  "why": "一份文件属哪个功能的认法里那两张表（TS `tests/test-support/feature-of.ts` 与后端 `tests/backend/stream/feature_edges_guard.rs` 都读这一份）。folders：底下按功能分文件夹的层，`<层>/<功能>/…` 归那个功能；packages：整包归一个功能的（前缀 → 功能，null = 那一份是公共），先写的先认。",
+  "registry": "src/backend/stream/inbound/registry/",
+  "folders": [
+    "src/backend/control/",
+    "src/backend/faces/",
+    "src/frontend/ui/features/",
+    "src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/"
+  ],
+  "packages": [
+    ["src/backend/dial/remote_ask.rs", null],
+    ["src/backend/observe/", "sessions"],
+    ["src/backend/history/", "sessions"],
+    ["src/backend/host/", "sessions"],
+    ["src/backend/accounts/", "accounts"],
+    ["src/backend/relay/", "accounts"],
+    ["src/backend/files/", "files"],
+    ["src/frontend/filewin/", "files"],
+    ["src/common/filewin-contract/", "files"],
+    ["src/frontend/shell/src/filewin/", "files"],
+    ["src/backend/deploy/", "machines"],
+    ["src/backend/footprint/", "machines"],
+    ["src/backend/dial/", "machines"],
+    ["src/backend/assets/", "assets"],
+    ["src/backend/plan/", "plan"],
+    ["src/backend/screens/", "screens"]
+  ]
+}

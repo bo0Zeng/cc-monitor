@@ -10,12 +10,12 @@ const HOME: (&str, &str) = ("src/backend/host/tmux.rs", "TMUX_WITHIN");
 /// 起 tmux 的文件里另有的整条命令总预算：（文件 · 常量 · 为什么不是单发期限）。
 const BUDGETS: [(&str, &str, &str); 2] = [
     (
-        "src/backend/control/terminals.rs",
+        "src/backend/control/sessions/terminals/mod.rs",
         "TERMINALS_LIST_CAP",
         "终端名单整条命令的总预算（两种宿主各问一遍）",
     ),
     (
-        "src/backend/control/terminals.rs",
+        "src/backend/control/sessions/terminals/mod.rs",
         "TERMINAL_PREVIEW_CAP",
         "终端预览整条命令的总预算",
     ),

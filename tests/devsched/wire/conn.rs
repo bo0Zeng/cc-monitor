@@ -89,3 +89,38 @@ fn child_spawn_failure_is_an_error() {
     assert!(ChildConn::spawn(&["/nonexistent/devsched-xyz".to_string()]).is_err());
     assert!(ChildConn::spawn(&[]).is_err());
 }
+
+/// 读到断了之后认得出子进程是不是被信号停掉的：被 SIGKILL ⇒ 是；自己退 255（ssh 没连成的样子）⇒ 不是。
+#[test]
+fn killed_here_tells_a_signalled_child() {
+    let sh = |s: &str| vec!["sh".to_string(), "-c".to_string(), s.to_string()];
+    let mut c = ChildConn::spawn(&sh("kill -9 $$")).unwrap();
+    assert!(matches!(c.recv_timeout(T), Recv::Closed));
+    assert!(c.killed_here(), "被信号停掉的");
+    let mut c = ChildConn::spawn(&sh("exit 255")).unwrap();
+    assert!(matches!(c.recv_timeout(T), Recv::Closed));
+    assert!(!c.killed_here(), "自己退的");
+    let (mut a, b) = MemConn::pair();
+    drop(b);
+    assert!(matches!(a.recv_timeout(T), Recv::Closed));
+    assert!(!a.killed_here(), "不起子进程的连接一律不算");
+}
+
+/// 子进程起在自己的进程组里：终端的 Ctrl-C 只到起它的那一个（调度进程还来得及发 `cancel`），不先把 ssh 打死。
+#[test]
+fn child_runs_in_its_own_process_group() {
+    let c = ChildConn::spawn(&["cat".to_string()]).unwrap();
+    let pid = c.pid().to_string();
+    // /proc/<pid>/stat 第五项是进程组号（第二项命令名带括号，从最后一个 `)` 后数）
+    let pgrp = |who: &str| {
+        let s = std::fs::read_to_string(format!("/proc/{who}/stat")).unwrap();
+        s[s.rfind(')').unwrap() + 2..]
+            .split(' ')
+            .nth(2)
+            .unwrap()
+            .to_string()
+    };
+    let (mine, theirs) = (pgrp("self"), pgrp(&pid));
+    assert_eq!(theirs, pid, "子进程自成一组");
+    assert_ne!(theirs, mine);
+}

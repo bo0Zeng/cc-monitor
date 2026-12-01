@@ -1,19 +1,19 @@
 住址	原文	裁词	依据
 src/backend/host/tmux.rs:214	🔴 **真 tmux 打回来的那一句**（沙箱 tmux，显式 `-S <不存在的路径>`）：\n         逐字 `error connecting to /tmp/…/sock (No such file or directory)`。\n         ⚠ 它与下面那条**不是同一句话**：只登记下面那条的话，它落进兜底档 `capture_failed`。\n         「tmux 断开时会说 no server running」是个想当然，实测把它证伪了一半。	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
 src/backend/host/tmux.rs:222	tmux 在**默认 socket**（生产走的那条）上找不到 server 时的原话\n         （`no server running on /tmp/tmux-<uid>/default`）。\n         ⚠ **这一句没有在真 tmux 上打过**：本模块的判据只造得出显式 `-S` 那条路，\n         而默认 socket 在沙箱里没法造出「无 server」态（那台沙箱自己在用 tmux）。\n         ⇒ 它今天只由 `every_registered_needle_lands_in_its_own_bucket` \n         用合成样本证明「落对了档」，**不是**「见过它」。	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
-src/backend/control/capture_pane.rs:104	tmux 对 target-pane 解析失败时的原话。`=名:` 收的正是 target-pane	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
-src/backend/control/capture_pane.rs:108	同上，只是解析走到了 target-session 那一支（旧版 tmux / 别的目标形）	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
-src/backend/control/capture_pane.rs:112	另一种措辞，一并收 —— 多认一种不会把别的失败误判成它（默认档是 `capture_failed`）	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
-src/backend/control/identity_tag.rs:420	起不来 tmux：{e}	保留	[不对外] Outcome::Failed 的载荷；经 Outcome::failure_note 只进后端 tracing 日志
-src/backend/control/identity_tag.rs:142	打标的结局要经 `failure_note` 说出来（打不上 ⇒ 之后 kill / 送键被身份门拒）	保留	[不对外] #[must_use] 的编译器提示，只给写代码的人看
-src/backend/control/identity_tag.rs:73	sid 的形状不对（不是会话 id：字母或数字开头，只含字母、数字、`-`，长度 1–64），不往 tmux 里写	保留	[不对外] Outcome::failure_note 的原因半句，只进后端 tracing 日志
-src/backend/control/identity_tag.rs:192	会话身份标没打上（pid {pid} · sid {sid}）：{why} —— 之后对这个会话的 kill / 送键会被身份门拒（wrong_owner）	保留	[不对外] S2：watcher 里 tracing::warn! 打出去的那一行，只进后端日志
-src/backend/control/identity_tag.rs:416	tmux set-option 退出码 {}：{}	保留	[不对外] Outcome::Failed 的载荷（带 tmux 原话），经 failure_note 只进后端 tracing 日志
-src/backend/control/launch.rs:432	agent 标没打上，这个会话在列表里认不出是哪个 agent	保留	[不对外] S5：次要动作没做成时那一行 tracing::warn! 的后果半句，只进后端日志
-src/backend/control/launch.rs:448	谁起的没写上：这个会话按名字规则判身份	保留	[不对外] 同上，只进后端日志
-src/backend/control/launch.rs:443	打 agent 标	保留	[不对外] 同上（哪一步），只进后端日志
-src/backend/control/launch.rs:455	写谁起的	保留	[不对外] 同上（哪一步），只进后端日志
-src/backend/control/launch.rs:466	会话 {session:?} 建好了，但{}没做成：{why} —— {}	保留	[不对外] S5：secondary_note 拼出的那一行，只经 tracing::warn! 进后端日志
+src/backend/control/sessions/terminals/capture_pane.rs:104	tmux 对 target-pane 解析失败时的原话。`=名:` 收的正是 target-pane	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
+src/backend/control/sessions/terminals/capture_pane.rs:108	同上，只是解析走到了 target-session 那一支（旧版 tmux / 别的目标形）	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
+src/backend/control/sessions/terminals/capture_pane.rs:112	另一种措辞，一并收 —— 多认一种不会把别的失败误判成它（默认档是 `capture_failed`）	保留	[不对外] NO_*_NEEDLES 针表的理由列，classify() 只拿第 0 列（针）去匹配 stderr，理由列生产段无读者
+src/backend/control/sessions/terminals/identity_tag/mod.rs:420	起不来 tmux：{e}	保留	[不对外] Outcome::Failed 的载荷；经 Outcome::failure_note 只进后端 tracing 日志
+src/backend/control/sessions/terminals/identity_tag/mod.rs:142	打标的结局要经 `failure_note` 说出来（打不上 ⇒ 之后 kill / 送键被身份门拒）	保留	[不对外] #[must_use] 的编译器提示，只给写代码的人看
+src/backend/control/sessions/terminals/identity_tag/mod.rs:73	sid 的形状不对（不是会话 id：字母或数字开头，只含字母、数字、`-`，长度 1–64），不往 tmux 里写	保留	[不对外] Outcome::failure_note 的原因半句，只进后端 tracing 日志
+src/backend/control/sessions/terminals/identity_tag/mod.rs:192	会话身份标没打上（pid {pid} · sid {sid}）：{why} —— 之后对这个会话的 kill / 送键会被身份门拒（wrong_owner）	保留	[不对外] S2：watcher 里 tracing::warn! 打出去的那一行，只进后端日志
+src/backend/control/sessions/terminals/identity_tag/mod.rs:416	tmux set-option 退出码 {}：{}	保留	[不对外] Outcome::Failed 的载荷（带 tmux 原话），经 failure_note 只进后端 tracing 日志
+src/backend/control/sessions/launch/mod.rs:432	agent 标没打上，这个会话在列表里认不出是哪个 agent	保留	[不对外] S5：次要动作没做成时那一行 tracing::warn! 的后果半句，只进后端日志
+src/backend/control/sessions/launch/mod.rs:448	谁起的没写上：这个会话按名字规则判身份	保留	[不对外] 同上，只进后端日志
+src/backend/control/sessions/launch/mod.rs:443	打 agent 标	保留	[不对外] 同上（哪一步），只进后端日志
+src/backend/control/sessions/launch/mod.rs:455	写谁起的	保留	[不对外] 同上（哪一步），只进后端日志
+src/backend/control/sessions/launch/mod.rs:466	会话 {session:?} 建好了，但{}没做成：{why} —— {}	保留	[不对外] S5：secondary_note 拼出的那一行，只经 tracing::warn! 进后端日志
 src/backend/plugin/invoke.rs:96	被起的那个东西还要去找别的命令；本层找插件本体也走它	保留	[不对外] INHERITED_ENV_KEYS 的理由列，invoke.rs:203 以 `_why` 丢弃，只读第 0 列（环境变量名）
 src/backend/plugin/invoke.rs:98	插件按 ~ 定位自己的装机位与数据目录	保留	[不对外] INHERITED_ENV_KEYS 的理由列，invoke.rs:203 以 `_why` 丢弃，只读第 0 列（环境变量名）
 src/backend/plugin/invoke.rs:99	子进程写临时文件的落点；清掉它写面反而变大	保留	[不对外] INHERITED_ENV_KEYS 的理由列，invoke.rs:203 以 `_why` 丢弃，只读第 0 列（环境变量名）
@@ -35,24 +35,18 @@ src/frontend/filewin/src/fonts.rs:293	变收	保留	[不对外] 字体子集化�
 src/frontend/filewin/src/fonts.rs:277	×书加找移签	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（书签栏那几个字）
 src/frontend/filewin/src/fonts.rs:326	处	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（搬家那一跳两句的字；那两句随书签旧键退役删了，只剩别处还用的 `处`）
 src/frontend/filewin/src/fonts.rs:291	显示预	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（预览那几个字）
-src/frontend/ui/startup-perf.ts:77	[perf] === 启动管线 timeline (前端 performance.now ms · window={…}) ===	保留	[不对外] 启动管线 perf timeline 行，经 console.info / frontend_perf_log 进开发者日志
-src/frontend/ui/startup-perf.ts:81	[perf]   first jsonl-batch in   T+{…} (+{…}) ← 首批行到前端（重放批 · 冷起补读）	保留	[不对外] perf timeline 开发者日志行
-src/frontend/ui/startup-perf.ts:83	[perf]   batch payloads drained T+{…} (+{…}) ← drain 全部 {…} 条	保留	[不对外] perf timeline 开发者日志行
-src/frontend/ui/startup-perf.ts:84	[perf]   onBatchEnd fired       T+{…} (+{…}) ← 切 live（重放批：300ms grace 后；冷起补读：取完、当前 tab 物化之后）	保留	[不对外] perf timeline 开发者日志行
-src/frontend/ui/startup-perf.ts:86	[perf]   建卡 rendered={…} · 收纳 deferred={…} · drained={…}(累计)	保留	[不对外] perf timeline 开发者日志行
-src/frontend/ui/startup-perf.ts:87	[perf]   ── 总耗时（DOM → 加载完成）：{…}ms ──	保留	[不对外] perf timeline 开发者日志行
-src/comms/inward/chan/router.rs:171	读出错：{e}	保留	[不对外] 只进日志（host.rs 的 tracing::warn），连接结束原因
-src/comms/inward/chan/router.rs:182	编号 {id} 还在飞，又来了一次	保留	[不对外] 只进日志（host.rs 的 tracing::warn），客户端违约
-src/comms/inward/chan/router.rs:203	编号 {id} 还在飞，又来了一次	保留	[不对外] 只进日志（host.rs 的 tracing::warn），客户端违约
-src/comms/inward/chan/router.rs:232	客户端发来了一帧只该由路由器发的头	保留	[不对外] 只进日志（host.rs 的 tracing::warn），客户端违约
+src/frontend/ui/features/sessions/startup-perf.ts:77	[perf] === 启动管线 timeline (前端 performance.now ms · window={…}) ===	保留	[不对外] 启动管线 perf timeline 行，经 console.info / frontend_perf_log 进开发者日志
+src/frontend/ui/features/sessions/startup-perf.ts:81	[perf]   first jsonl-batch in   T+{…} (+{…}) ← 首批行到前端（重放批 · 冷起补读）	保留	[不对外] perf timeline 开发者日志行
+src/frontend/ui/features/sessions/startup-perf.ts:83	[perf]   batch payloads drained T+{…} (+{…}) ← drain 全部 {…} 条	保留	[不对外] perf timeline 开发者日志行
+src/frontend/ui/features/sessions/startup-perf.ts:84	[perf]   onBatchEnd fired       T+{…} (+{…}) ← 切 live（重放批：300ms grace 后；冷起补读：取完、当前 tab 物化之后）	保留	[不对外] perf timeline 开发者日志行
+src/frontend/ui/features/sessions/startup-perf.ts:86	[perf]   建卡 rendered={…} · 收纳 deferred={…} · drained={…}(累计)	保留	[不对外] perf timeline 开发者日志行
+src/frontend/ui/features/sessions/startup-perf.ts:87	[perf]   ── 总耗时（DOM → 加载完成）：{…}ms ──	保留	[不对外] perf timeline 开发者日志行
 src/backend/relay/listen.rs:315	[relay] 没被交中转端口 ⇒ 本进程不开中转	保留	[不对外] 常驻后端进程内中转的日志 / `Hosted` 的说法，只进后端 stderr（stdio 载体上转进 monitor 滚动日志），不上界面
 src/backend/relay/listen.rs:316	[relay] 中转住本进程，听 {a}	保留	[不对外] 常驻后端进程内中转的日志 / `Hosted` 的说法，只进后端 stderr（stdio 载体上转进 monitor 滚动日志），不上界面
 src/backend/relay/listen.rs:319	[relay] 被交了中转端口却起不来（后端照常服务）：{reason}	保留	[不对外] 常驻后端进程内中转的日志 / `Hosted` 的说法，只进后端 stderr（stdio 载体上转进 monitor 滚动日志），不上界面
 src/backend/relay/listen.rs:352	{RELAY_PORT}={raw:?} 不是端口号（{e}）	保留	[不对外] 常驻后端进程内中转的日志 / `Hosted` 的说法，只进后端 stderr（stdio 载体上转进 monitor 滚动日志），不上界面
 src/backend/relay/listen.rs:361	读不出绑到的地址：{e}	保留	[不对外] 常驻后端进程内中转的日志 / `Hosted` 的说法，只进后端 stderr（stdio 载体上转进 monitor 滚动日志），不上界面
 src/backend/relay/listen.rs:372	起不来接受线程：{e}	保留	[不对外] 常驻后端进程内中转的日志 / `Hosted` 的说法，只进后端 stderr（stdio 载体上转进 monitor 滚动日志），不上界面
-src/frontend/shell/src/event_replay.rs:512	没有叫 `{kind}` 的流	保留	[不对外] 会话流句柄对认不出的流标签原位回的 Closed{Peer} 体（`{code,message}` 信封）；前端只记进控制台（events.ts 的 closed 那一支），不上界面
-src/frontend/shell/src/event_replay.rs:520	会话内容流不支持从某一格续看（页面重载就是一条新的订阅）	保留	[不对外] 同上：给了 from 游标时原位回的 Closed{Peer(bad_args)} 体；生产调用方恒给 null，只进控制台
 src/backend/assets/skill_install.rs:363	来源那台读不出原文	保留	[不对外] skill-install-plan 内部比较用的占位值（进 JSON 值相等比较，不上线也不给人看）
 src/backend/stderr_log/mod.rs:61	[stderr-log] 上一份挪成 {}（每份上限 {} 字节）；再早的那一份丢了\n	保留	[不对外] 后端 stderr 诊断文件滚动时写进新那份第一行的日志行（丢了哪一份要带身份）；只进日志文件
 src/backend/stderr_log/mod.rs:166	[stderr] 没被交日志路径 ⇒ stderr 原样	保留	[不对外] 后端流模式起来时的一行 tracing 日志（没被交路径 ⇒ stderr 不动）
@@ -60,7 +54,7 @@ src/backend/stderr_log/mod.rs:168	[stderr] 本进程的输出落在 {}（每份�
 src/backend/stderr_log/mod.rs:172	[stderr] 被交了日志路径但接不上：{why}	保留	[不对外] 后端流模式起来时的一行 tracing 日志：接不上的原因
 src/frontend/filewin/src/fonts.rs:305	启格码	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（全量抽表时 ＋9 −3 之后的现文）〔通道那一句并成一份：探针 −`之 方 求 词 请`〕
 src/frontend/filewin/src/fonts.rs:154	·…→、「」一上下不与丢两个中为主了亮代以件份会传位作保做先全关内再写出列刚删别到制刷前动原发取口只可台合同名后含命器回在坏型复外多	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（全量抽表之后的现文）〔MG1 合并 FN1 × CP2b：探针再 −9 `住 历 史 场 弄 挡 浏 管 跑`〕〔窗口换骨架：探针 −⬆📁📄🔗（图标换成图标字）〕〔文案第四段 D 类：探针 −`⚠ 事 任 何 准 叫 和 哪 备 好 带 引 忙 掉 正 种 给 许 趟 都 面 ； ？`〕〔测试件挪出 src/：−`化 帧 物`，只在秤里印过〕
-src/frontend/filewin/src/fonts.rs:155	大失字存它完容对小就屏已并序建开当录径成或截打扫把拒拖按换排接搜撤操改数整文断新时是更最有本机权样根框次此段法消点	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（全量抽表之后的现文）〔MG1 合并 FN1 × CP2b：探针再 −9 `住 历 史 场 弄 挡 浏 管 跑`〕〔文案第四段 D 类：探针 −`⚠ 事 任 何 准 叫 和 哪 备 好 带 引 忙 掉 正 种 给 许 趟 都 面 ； ？`〕〔测试件挪出 src/：−`化 帧 物`，只在秤里印过〕〔书签归那台后端：−`据`，「找不到数据目录」那句删了〕
+src/frontend/filewin/src/fonts.rs:155	大失字存它完容对小就屏已并序建开当录径成或截打把拒拖按换排接搜撤操改数整文断新时是更最有本机权样根框次此法消点	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（全量抽表之后的现文）〔MG1 合并 FN1 × CP2b：探针再 −9 `住 历 史 场 弄 挡 浏 管 跑`〕〔文案第四段 D 类：探针 −`⚠ 事 任 何 准 叫 和 哪 备 好 带 引 忙 掉 正 种 给 许 趟 都 面 ； ？`〕〔测试件挪出 src/：−`化 帧 物`，只在秤里印过〕〔书签归那台后端：−`据`，「找不到数据目录」那句删了〕
 src/frontend/filewin/src/fonts.rs:156	用的盖目相看确称程空窗端符第答类索约级组终结绝编者能节行表被要覆览认读败起超路跳载辑输过这进远连部里重销错闭限除非须首高（），：	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（全量抽表之后的现文）〔MG1 合并 FN1 × CP2b：探针再 −9 `住 历 史 场 弄 挡 浏 管 跑`〕〔文案第四段 D 类：探针 −`⚠ 事 任 何 准 叫 和 哪 备 好 带 引 忙 掉 正 种 给 许 趟 都 面 ； ？`〕〔通道那一句并成一份：探针 −`之 方 求 词 请`〕
 src/frontend/filewin/src/fonts.rs:339	值择置间需	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（全量抽表之后的现文）〔文案第四段 D 类：探针 −`⚠ 事 任 何 准 叫 和 哪 备 好 带 引 忙 掉 正 种 给 许 趟 都 面 ； ？`〕
 src/backend/observe/search_query.rs:146	全文搜索：{n} 个会话文件读不动，这一趟没搜到它们（逐份原因见上面几行）	保留	[不对外] search_counting 扫完那一行总账，只经 tracing::warn! 进后端日志
@@ -85,7 +79,8 @@ src/frontend/filewin/src/fonts.rs:335	解压	保留	[不对外] 字体子集化�
 src/frontend/filewin/src/fonts.rs:339	执批果校验所	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（filewin 那几句去行话之后新进的字）〔开单两条换类型：探针 −`缺`〕〔通道那一句并成一份：探针 −`之 方 求 词 请`〕
 src/frontend/filewin/src/fonts.rs:346	从修图地址始子展属左性指片藏试退配隐他其包夹缩	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案〔窗口换骨架那一批新字〕〔文案第四段 D 类：探针 −`⚠ 事 任 何 准 叫 和 哪 备 好 带 引 忙 掉 正 种 给 许 趟 都 面 ； ？`〕
 src/frontend/filewin/src/fonts.rs:343	得	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（文件名搜索那几句新进的字）〔通道那一句并成一份：探针 −`之 方 求 词 请`〕
-src/frontend/filewin/src/fonts.rs:349	仅匹单度无未清	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（搜索结果状态行与表那几句新进的字）
+src/frontend/filewin/src/fonts.rs:176	匹单度无未清	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（搜索结果表那几句的字）
+src/frontend/filewin/src/fonts.rs:178	仅扫	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（后端写好、窗口照摆的搜索状态行 · 算大小结局那一句的字）
 src/frontend/filewin/src/fonts.rs:352	停击情详车达	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（窗口换样子那一批新进的字）
 src/frontend/filewin/src/fonts.rs:354	恢	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（删除那一问「不可恢复」）
 src/frontend/filewin/src/fonts.rs:356	止计	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（「进度」表「开始后不可停止」「计算大小」）
@@ -102,18 +97,18 @@ src/frontend/filewin/src/fonts.rs:201	如	保留	[不对外] 字体子集化的�
 src/backend/common/staging.rs:132	它有 {links} 个硬链接	保留	[不对外] in_place_reason 拼的原因只进 tracing::warn 那一行日志（覆盖写退回就地写时），不上界面
 src/backend/common/staging.rs:136	它的属主（uid {owner}）不是后端这个用户（uid {me}）	保留	[不对外] in_place_reason 拼的原因只进 tracing::warn 那一行日志（覆盖写退回就地写时），不上界面
 src/backend/common/staging.rs:139	、	保留	[不对外] in_place_reason 拼的原因只进 tracing::warn 那一行日志（覆盖写退回就地写时），不上界面
-src/backend/accounts/upstream_select/mod.rs:702	[quota] 被拒：号 {account} · 状态码 {status} · 代表窗 {} · retry-after {}	保留	[不对外] refusal_line：中转被拒时 tracing::warn! 打的那一行，只进后端日志
-src/backend/accounts/upstream_select/mod.rs:475	—	保留	[不对外] refusal_line：中转被拒时 tracing::warn! 打的那一行，只进后端日志
-src/backend/accounts/upstream_select/mod.rs:476	—	保留	[不对外] refusal_line：中转被拒时 tracing::warn! 打的那一行，只进后端日志
-src/backend/accounts/upstream_select/mod.rs:711	[quota] 短时限流：号 {account} · 状态码 {status} · retry-after {}	保留	[不对外] throttle_line：短时限流的 429 时 tracing::warn! 打的那一行，只进后端日志
-src/backend/accounts/upstream_select/mod.rs:712	—	保留	[不对外] throttle_line：短时限流的 429 时 tracing::warn! 打的那一行，只进后端日志
+src/backend/accounts/relay/mod.rs:702	[quota] 被拒：号 {account} · 状态码 {status} · 代表窗 {} · retry-after {}	保留	[不对外] refusal_line：中转被拒时 tracing::warn! 打的那一行，只进后端日志
+src/backend/accounts/relay/mod.rs:475	—	保留	[不对外] refusal_line：中转被拒时 tracing::warn! 打的那一行，只进后端日志
+src/backend/accounts/relay/mod.rs:476	—	保留	[不对外] refusal_line：中转被拒时 tracing::warn! 打的那一行，只进后端日志
+src/backend/accounts/relay/mod.rs:711	[quota] 短时限流：号 {account} · 状态码 {status} · retry-after {}	保留	[不对外] throttle_line：短时限流的 429 时 tracing::warn! 打的那一行，只进后端日志
+src/backend/accounts/relay/mod.rs:712	—	保留	[不对外] throttle_line：短时限流的 429 时 tracing::warn! 打的那一行，只进后端日志
 src/backend/accounts/oauth/mod.rs:205	让位	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因），只进后端日志
 src/backend/accounts/oauth/mod.rs:206	成	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因），只进后端日志
 src/backend/accounts/oauth/mod.rs:207	败	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因），只进后端日志
 src/backend/accounts/oauth/mod.rs:221	—	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因），只进后端日志
 src/backend/accounts/oauth/mod.rs:222	—	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因），只进后端日志
 src/backend/accounts/oauth/mod.rs:223	—	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因），只进后端日志
-src/backend/accounts/upstream_select/mod.rs:486	[auth] 被拒：号 {account} · 状态码 {status} · 令牌不被上游认	保留	[不对外] auth_refusal_line：上游 401 / 403 拒时 tracing::warn! 打的那一行，只进后端日志
+src/backend/accounts/relay/mod.rs:486	[auth] 被拒：号 {account} · 状态码 {status} · 令牌不被上游认	保留	[不对外] auth_refusal_line：上游 401 / 403 拒时 tracing::warn! 打的那一行，只进后端日志
 src/backend/accounts/oauth/mod.rs:232	[auth] 续期：号 {account} · {outcome} · 状态码 {} · 错误码 {} · 原因 {} · 收回过期锁 {}	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因 · 收回过期锁），只进后端日志
 src/backend/accounts/oauth/mod.rs:237	—	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因 · 收回过期锁），只进后端日志
 src/backend/accounts/oauth/mod.rs:239	、	保留	[不对外] renew_line：续访问令牌那一发 tracing 打的那一行（号 · 成败 · 状态码 · 错误码 · 原因 · 收回过期锁），只进后端日志
@@ -127,9 +122,12 @@ src/frontend/filewin/src/fonts.rs:424	力围范	保留	[不对外] 字体子集�
 src/frontend/filewin/src/fonts.rs:393	像寸尺张素	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（图片查看页那几句新进的字）
 src/frontend/filewin/src/fonts.rs:410	运	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（通道那一句「本机后端未运行 · 未执行」进来的字）
 src/frontend/filewin/src/fonts.rs:419	副	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（「复制为」缺省名「n1 副本.txt」进来的字）
-src/backend/control/cc_bus.rs:23	🔔 cc-bus: 你有来自 {from} 的新消息,运行 cc-bus recv 读取并按内容处理	保留	[不对外] cc-bus 敲门那一句：后端投进另一条 agent 会话输入队的那一句（对方那一轮的输入，不是给人看的话）
+src/backend/control/bus/mod.rs:23	🔔 cc-bus: 你有来自 {from} 的新消息,运行 cc-bus recv 读取并按内容处理	保留	[不对外] cc-bus 敲门那一句：后端投进另一条 agent 会话输入队的那一句（对方那一轮的输入，不是给人看的话）
 src/backend/platform/win_term.rs:112	输入	保留	[不对外] restore() 的 which 参数，只拼进「外层控制台的…模式没还原回去」那一行 tracing::warn!，只进后端日志
 src/backend/platform/win_term.rs:119	输入	保留	[不对外] 同上：leave_raw 还原输入那一下的 which 参数，只进后端日志
 src/backend/platform/win_term.rs:120	输出	保留	[不对外] 同上：leave_raw 还原输出那一下的 which 参数，只进后端日志
 src/frontend/filewin/src/fonts.rs:199	正询	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（命令栏等菜单成品时那一句「正在查询可用操作…」的字）
 src/frontend/filewin/src/fonts.rs:210	理令稍	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（通道那一句「待处理命令已达上限 · 未执行 · 稍后重试」进来的字）
+src/frontend/filewin/src/fonts.rs:216	段	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（后端写好、编辑页照摆的「存到段 N / M 时中断」进来的字）
+src/frontend/filewin/src/fonts.rs:224	创功磁误	保留	[不对外] 字体子集化的字形探针常量（PROBE），不是文案（窗口标签换词后新出的字）
+src/backend/host/managed/run.rs:662	收连接失败（{:?}）：{e}；停收，等有一端走了或 {ACCEPT_RETRY_MS} 毫秒后再收	保留	[不对外] AcceptPause::failed 交回的那一行，两处调用方（托管口 run.rs · 常驻口 stream/entry.rs）只经 tracing::warn! 进后端日志

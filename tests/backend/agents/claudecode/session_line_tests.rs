@@ -15,6 +15,7 @@ fn one_line_becomes_the_session_cells() {
             role: Some(LineRole::Said),
             title: None,
             bg: true,
+            once: false,
             at_ms: crate::common::time::parse_iso8601_ms("2026-10-01T08:00:00Z"),
             id: None,
             cwd: Some("/w/p".into()),
@@ -48,6 +49,26 @@ fn one_line_becomes_the_session_cells() {
         (None, None, None, None)
     );
     assert_eq!(line_of("{not json"), None);
+}
+
+/// 一次性会话：记录行的 `entrypoint` 与进程状态文件同一个口径（`claude -p` 写 `sdk-cli`）；整条解开那一条也一样。
+#[test]
+fn the_entrypoint_marks_a_one_off_session() {
+    for (l, once) in [
+        (r#"{"type":"user","entrypoint":"sdk-cli"}"#, true),
+        (r#"{"type":"user","entrypoint":"sdk-ts"}"#, true),
+        (r#"{"type":"user","entrypoint":"sdk-py"}"#, true),
+        (r#"{"type":"user","entrypoint":"cli"}"#, false),
+        (r#"{"type":"user"}"#, false),
+        (
+            r#"{"type":"user","entrypoint":"af2-line-entry-probe"}"#,
+            false,
+        ),
+    ] {
+        assert_eq!(line_of(l).unwrap().once, once, "{l}");
+        let v = serde_json::from_str::<Value>(l).unwrap();
+        assert_eq!(line_of_value(&v).once, once, "{l}");
+    }
 }
 
 /// 怪形状的口径与整条解成 `Value` 那一条相同：值不是串当没有 · 同名键取最后一个（快路解不出、退回那一条）。

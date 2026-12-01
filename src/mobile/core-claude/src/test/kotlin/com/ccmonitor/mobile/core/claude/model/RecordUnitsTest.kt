@@ -57,7 +57,7 @@ class RecordUnitsTest {
 
     @Test
     fun `带 error 的回复画成报错卡：卡头是那台写好的 error_title，正文进原文`() {
-        assertEquals(listOf(RenderUnit.ApiError("a-err", "本轮中断 · 额度满", "01:30", "API Error: 429 rate limited", "a-err")), units("reply-error"))
+        assertEquals(listOf(RenderUnit.ApiError("a-err", "本轮中断 · 额度已用尽", "01:30", "API Error: 429 rate limited", "a-err")), units("reply-error"))
     }
 
     @Test

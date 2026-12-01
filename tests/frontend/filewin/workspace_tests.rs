@@ -8,6 +8,7 @@
 //! | [`only_the_focused_side_takes_the_keyboard`] | 两栏开着按 ↓：焦点那栏的光标动、另一栏不动（相等）；点一下另一栏再按 ↓，反过来 | 光标读的是各栏自己的选中态 |
 //! | [`only_the_focused_side_takes_dropped_files`] | 拖一个本机文件进来：只有焦点那一栏接（相等） | 读的是两栏各自那一格错误 |
 //! | [`a_new_tab_and_the_right_side_inherit_the_line_and_the_shelf`] | 新标签 / 右栏接着同一条通道（线上真多两趟 `files-ls`）与同一份书签 | 实得是合成后端的那本账 |
+//! | [`new_tabs_the_right_side_and_editor_pages_carry_the_window_picker`] | 新标签 / 右栏 / 编辑页问的是来处那一扇的选框（计数逐次加一） | 计数住换进去的假选框里 |
 //! | [`tabs_open_switch_and_close`] | 开 / 切 / 关标签页之后，标签数与每个标签的目录逐格相等；最后一个关不掉 | 期望手写 |
 //! | [`a_busy_tab_refuses_to_close_and_says_why`] | 有一问摆着的标签关不掉、那句话画出来；收掉那一问就关得掉 | 那句话从这一帧的 galley 里读回 |
 //! | [`splitting_and_unsplitting`] | 开双栏 ⇒ 右栏落在焦点那栏的目录上、焦点给它；收 ⇒ 回一栏 | 期望手写 |
@@ -303,6 +304,42 @@ async fn a_new_tab_and_the_right_side_inherit_the_line_and_the_shelf() {
     }
 }
 
+/// 记下被问了几回的选框（只为认出「问到的是来处那一扇的这一个」）。
+struct Counted(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::picker::Picker for Counted {
+    fn pick(&self, _kind: crate::picker::PickKind) -> crate::picker::PickFuture {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async { None })
+    }
+}
+
+/// 选框由调用方交：建窗那一下缺省答没选，开窗那一处换真框；新标签页 · 右栏 · 编辑页**沿用来处那一扇的**，
+/// 不自己另取一份（另取 ⇒ 生产里新标签页上的「上传」弹不出框，或判据里换进去的假框管不到新标签页）。
+#[test]
+fn new_tabs_the_right_side_and_editor_pages_carry_the_window_picker() {
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut first = pane("/srv", &["a"]);
+    first.picker = std::sync::Arc::new(Counted(asked.clone()));
+    let mut ws = Workspace::new(first);
+    assert!(ws.open_tab(0));
+    assert!(ws.set_split(true));
+    let editor = Workspace::spawn_editor(ws.tab(0, 0));
+    let spawned = [
+        ("open_tab", ws.tab(0, 1)),
+        ("set_split", ws.tab(1, 0)),
+        ("spawn_editor", &editor),
+    ];
+    for (n, (who, p)) in spawned.into_iter().enumerate() {
+        drop(p.picker.pick(crate::picker::PickKind::OpenFiles));
+        assert_eq!(
+            asked.load(std::sync::atomic::Ordering::SeqCst),
+            n + 1,
+            "{who} 起的那一页问的不是来处那一扇的选框"
+        );
+    }
+}
+
 fn cwds_on(ws: &Workspace, side: usize) -> Vec<String> {
     (0..ws.tabs_on(side))
         .map(|i| ws.tab(side, i).cwd.clone())
@@ -410,7 +447,11 @@ fn closing_a_tab_with_a_transfer_running_closes_it_and_the_transfer_keeps_going(
         .listing
         .epoch
         .load(std::sync::atomic::Ordering::SeqCst);
-    crate::transfer::tests::land(&board, &[cmd_wire::batch::ItemState::Done], "已上传 1 项");
+    crate::transfer::tests::land(
+        &board,
+        &[cmd_wire::files::batch::ItemState::Done],
+        "已上传 1 项",
+    );
     ws.settle_progress();
     assert!(
         ws.pane_on(0)
@@ -525,11 +566,12 @@ fn a_gone_monitor_greys_save_and_the_close_ask_offers_no_save_all() {
 fn a_dropped_link_shows_the_strip_keeps_the_stale_listing_and_blocks_writes() {
     use crate::source::LinkSeen;
     let mut ws = Workspace::new(pane("/srv", &["a.txt", "b.txt"]));
-    let at = 1_700_000_000u64;
-    ws.pane_on(0)
-        .listing
-        .landed
-        .store(at, std::sync::atomic::Ordering::SeqCst);
+    // 那台写好的「采样于 …」（列目录回包的 `seen`）：窗口照摆，不按自己的钟写。
+    let sampled = "采样于 那台写的 13:40";
+    *ws.pane_on(0).listing.seen.lock().unwrap() = Some(cmd_wire::cells::SeenAt {
+        at_ms: 1_700_000_000_000,
+        said: cmd_wire::cells::Words(sampled.to_string()),
+    });
     let machine = ws.pane_on(0).source.label();
     let screen = egui::vec2(1280.0, 800.0);
     // 连着（流说了 Up）⇒ 没有条。
@@ -556,11 +598,8 @@ fn a_dropped_link_shows_the_strip_keeps_the_stale_listing_and_blocks_writes() {
     ws.gate.set(LinkSeen::Down);
     let painted = frames_at(&mut ws, screen, 3);
     let said = copy_text(
-        "rsFilewinChrome.link.offline",
-        &[
-            ("machine", &machine),
-            ("time", &crate::source::mtime_text(at).short),
-        ],
+        "dataPage.placed.stale",
+        &[("machine", &machine), ("seen", sampled)],
     );
     assert!(
         painted.iter().any(|(t, _)| *t == said),
@@ -693,7 +732,7 @@ async fn settle_copy(w: &FileWindow) -> crate::batch::BatchBoard {
             crate::progress::Trip::Batch { board, .. }
                 if matches!(
                     board.phase(),
-                    batch_core::Phase::Ended(_) | batch_core::Phase::Failed(_)
+                    crate::batch::Phase::Ended(_) | crate::batch::Phase::Refused(_)
                 ) =>
             {
                 Some(board)
@@ -925,7 +964,7 @@ async fn copy_across_takes_the_whole_selection_and_a_directory_goes_recursive() 
         ]})],
         "线上那一条与期望不等（一组一条）"
     );
-    let batch_core::Phase::Ended(r) = b.phase() else {
+    let crate::batch::Phase::Ended(r) = b.phase() else {
         panic!("{:?}", b.phase())
     };
     let verb = copy_core::copy_text("render.codeBlock.copy", &[]);
@@ -1118,7 +1157,7 @@ fn across_req_cuts_lossy_paths_by_their_bytes() {
     );
 }
 
-/// 今天本机时区的 `h:m` 那一刻（UNIX 秒；截图里「采样 13:40」那个时刻）。
+/// 今天本机时区的 `h:m` 那一刻（UNIX 秒；截图里「采样于 13:40」那个时刻）。
 fn chrono_like_today_at(h: i64, m: i64) -> u64 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1270,7 +1309,8 @@ async fn screenshot_for_the_shots_tool() {
         "files-home",
         "files-rename",
         "files-mkdir",
-        "files-read-chunk",
+        "files-pull",
+        "files-pull-part",
     ];
     offered.extend_from_slice(crate::find::COMMANDS);
     // 「n 个目录无权限［查看］」那一张：后端报 3 个、交 2 个名单。
@@ -1412,14 +1452,9 @@ async fn screenshot_for_the_shots_tool() {
         let (trip, down) = crate::transfer::tests::download_trip("logs-0930.zip");
         w.progress.add(trip, None, None);
         crate::transfer::tests::moved(&down, (0, 1), (58_000_000, 480_000_000), Some("约 3 分钟"));
-        let rm = crate::batch::BatchBoard::new(batch_core::Plan {
-            verb: batch_core::Verb::Delete,
-            cmd: "files-delete",
-            args: serde_json::json!({}),
-            names: vec!["node_modules".into(), "dist".into()],
-            into: None,
-            machine: "devbox".into(),
-        });
+        use crate::transfer::tests::{rig, rig_end, rig_frame};
+        use cmd_wire::files::batch::{BatchOutcome, ItemState};
+        let rm = rig(crate::batch::Kind::Delete, "删除 2 项");
         w.progress.add(
             Trip::Batch {
                 board: rm.clone(),
@@ -1428,42 +1463,24 @@ async fn screenshot_for_the_shots_tool() {
             Some(d.clone()),
             None,
         );
-        rm.progress(
-            batch_core::Tick {
-                done: 1,
-                total: 2,
-                bytes: None,
-            },
-            None,
-        );
+        rig_frame(&rm, None, None, (1, 2));
         let (trip, failed) = crate::transfer::tests::upload_trip(&releases, &d);
         w.progress.add(trip, Some(d.clone()), None);
-        let full = |k: &str, detail: Option<&str>| cmd_wire::batch::BatchOutcome {
-            code: Some("io_failed".into()),
+        let full = |k: &str| BatchOutcome {
             reason: Some(copy_core::copy_text("reason.io.full", &[])),
-            detail: detail.map(str::to_string),
-            ..cmd_wire::batch::BatchOutcome::bare(k, cmd_wire::batch::ItemState::Failed)
+            ..BatchOutcome::bare(k, ItemState::Failed)
         };
-        failed.set(batch_core::Phase::Ended(cmd_wire::batch::BatchReply {
-            outcomes: vec![
-                cmd_wire::batch::BatchOutcome::bare("0", cmd_wire::batch::ItemState::Done),
-                full("1", Some("时刻：2026-10-08 15:40:02 +08:00\n机器：Linux x86_64 · 后端 p13-shots\n命令：transfer-copy\n码：io_failed\n原话：No space left on device (os error 28)")),
-                full("2", None),
-            ],
-            said: "上传 3 项 · 完成 1 · 失败 ×2".into(),
-        }));
-        let cross = crate::batch::BatchBoard::new(batch_core::Plan {
-            verb: batch_core::Verb::Copy,
-            cmd: "transfer-copy",
-            args: serde_json::json!({"to": "gpu-01", "to_dir": "/home/user/inbox", "items": [
-                {"path": "report.pdf"}, {"path": "notes.md"}, {"path": "assets"}]}),
-            names: vec!["report.pdf".into(), "notes.md".into(), "assets".into()],
-            into: Some("gpu-01:/home/user/inbox".into()),
-            machine: "devbox".into(),
-        });
-        cross.set_route(
-            crate::source::Origin::named("devbox"),
-            crate::source::Origin::named("<local>"),
+        rig_end(
+            &failed,
+            vec![BatchOutcome::bare("0", ItemState::Done), full("1"), full("2")],
+            "上传 3 项 · 完成 1 · 失败 ×2",
+            &["release-2.tar.gz：磁盘满了", "release-3.tar.gz：磁盘满了"],
+            Some("上传 3 项 · 完成 1 · 失败 ×2\n\nrelease-2.tar.gz：磁盘满了\n时刻：2026-10-08 15:40:02 +08:00\n机器：Linux x86_64 · 后端 p13-shots\n命令：transfer-copy\n码：io_failed\n原话：No space left on device (os error 28)"),
+            true,
+        );
+        let cross = rig(
+            crate::batch::Kind::Copy,
+            "复制 3 项到 gpu-01:/home/user/inbox",
         );
         w.progress.add(
             Trip::Batch {
@@ -1473,44 +1490,33 @@ async fn screenshot_for_the_shots_tool() {
             None,
             None,
         );
-        cross.set(batch_core::Phase::Ended(cmd_wire::batch::BatchReply {
-            outcomes: vec![
-                cmd_wire::batch::BatchOutcome::bare("0", cmd_wire::batch::ItemState::Done),
-                cmd_wire::batch::BatchOutcome {
-                    reason: Some(copy_core::copy_text("reason.io.denied", &[])),
-                    detail: Some("那台说：Permission denied".into()),
-                    ..cmd_wire::batch::BatchOutcome::bare("1", cmd_wire::batch::ItemState::Failed)
-                },
-                cmd_wire::batch::BatchOutcome::bare("2", cmd_wire::batch::ItemState::Skipped),
+        rig_end(
+            &cross,
+            vec![
+                BatchOutcome::bare("0", ItemState::Done),
+                BatchOutcome::bare("1", ItemState::Failed),
+                BatchOutcome::bare("2", ItemState::Skipped),
             ],
-            said: "复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1".into(),
-        }));
-        let cut = crate::batch::BatchBoard::new(batch_core::Plan {
-            verb: batch_core::Verb::Copy,
-            cmd: "files-copy",
-            args: serde_json::json!({}),
-            names: (0..5).map(|i| format!("part-{i}.bin")).collect(),
-            into: Some("~/work/b".into()),
-            machine: "devbox".into(),
-        });
+            "复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1",
+            &["notes.md：没有权限"],
+            Some("复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1\n\nnotes.md：没有权限\n那台说：Permission denied"),
+            true,
+        );
+        let cutb = rig(crate::batch::Kind::Copy, "复制 5 项到 ~/work/b");
         w.progress.add(
             Trip::Batch {
-                board: cut.clone(),
+                board: cutb.clone(),
                 icon: egui_phosphor::regular::COPY,
             },
             Some(d.clone()),
             None,
         );
-        let t = batch_core::Tick {
-            done: 2,
-            total: 5,
-            bytes: None,
-        };
-        cut.progress(t, None);
-        cut.set(batch_core::Phase::Cut(batch_core::cut_line(
-            &cut.plan(),
-            &t,
-        )));
+        rig_frame(
+            &cutb,
+            None,
+            Some("与 devbox 断开了 · 已做 2/5 · 连回来接着做"),
+            (2, 5),
+        );
         w.progress.settle(chrono_like_today_at(13, 41));
     }
     // 结局行那两颗：上传一组停了（撤下的那几项回 `cancelled`）· 复制到另一台部分失败（［重试失败的］）；
@@ -1518,18 +1524,11 @@ async fn screenshot_for_the_shots_tool() {
     if scene == "batch-end" {
         use crate::progress::Trip;
         let releases = ["release-1.tar.gz", "release-2.tar.gz", "release-3.tar.gz"];
-        let cross = crate::batch::BatchBoard::new(batch_core::Plan {
-            verb: batch_core::Verb::Copy,
-            cmd: "transfer-copy",
-            args: serde_json::json!({"to": "gpu-01", "to_dir": "/home/user/inbox", "items": [
-                {"path": "report.pdf"}, {"path": "notes.md"}, {"path": "assets"}]}),
-            names: vec!["report.pdf".into(), "notes.md".into(), "assets".into()],
-            into: Some("gpu-01:/home/user/inbox".into()),
-            machine: "devbox".into(),
-        });
-        cross.set_route(
-            crate::source::Origin::named("devbox"),
-            crate::source::Origin::named("<local>"),
+        use crate::transfer::tests::{rig, rig_end};
+        use cmd_wire::files::batch::{BatchOutcome, ItemState};
+        let cross = rig(
+            crate::batch::Kind::Copy,
+            "复制 3 项到 gpu-01:/home/user/inbox",
         );
         w.progress.add(
             Trip::Batch {
@@ -1539,26 +1538,26 @@ async fn screenshot_for_the_shots_tool() {
             None,
             None,
         );
-        cross.set(batch_core::Phase::Ended(cmd_wire::batch::BatchReply {
-            outcomes: vec![
-                cmd_wire::batch::BatchOutcome::bare("0", cmd_wire::batch::ItemState::Done),
-                cmd_wire::batch::BatchOutcome {
-                    reason: Some(copy_core::copy_text("reason.io.denied", &[])),
-                    detail: Some("那台说：Permission denied".into()),
-                    ..cmd_wire::batch::BatchOutcome::bare("1", cmd_wire::batch::ItemState::Failed)
-                },
-                cmd_wire::batch::BatchOutcome::bare("2", cmd_wire::batch::ItemState::Skipped),
+        rig_end(
+            &cross,
+            vec![
+                BatchOutcome::bare("0", ItemState::Done),
+                BatchOutcome::bare("1", ItemState::Failed),
+                BatchOutcome::bare("2", ItemState::Skipped),
             ],
-            said: "复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1".into(),
-        }));
+            "复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1",
+            &["notes.md：没有权限"],
+            Some("复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1\n\nnotes.md：没有权限\n那台说：Permission denied"),
+            true,
+        );
         let (trip, up) = crate::transfer::tests::upload_trip(&releases, &d);
         w.progress.add(trip, Some(d.clone()), None);
         crate::transfer::tests::land(
             &up,
             &[
-                cmd_wire::batch::ItemState::Done,
-                cmd_wire::batch::ItemState::Cancelled,
-                cmd_wire::batch::ItemState::Cancelled,
+                cmd_wire::files::batch::ItemState::Done,
+                cmd_wire::files::batch::ItemState::Cancelled,
+                cmd_wire::files::batch::ItemState::Cancelled,
             ],
             "上传 3 项 · 完成 1 · 已停 2",
         );
@@ -1572,14 +1571,7 @@ async fn screenshot_for_the_shots_tool() {
     // 一组复制全成 ⇒ 右下角回执（后端那一行原样）；「进度」表收着（没有失败不自己摊开）。
     if scene == "batch-done" {
         use crate::progress::Trip;
-        let all = crate::batch::BatchBoard::new(batch_core::Plan {
-            verb: batch_core::Verb::Copy,
-            cmd: "files-copy",
-            args: serde_json::json!({}),
-            names: vec!["Cargo.toml".into(), "README.md".into()],
-            into: Some("~/work/b".into()),
-            machine: "devbox".into(),
-        });
+        let all = crate::transfer::tests::rig(crate::batch::Kind::Copy, "复制 2 项到 ~/work/b");
         w.adopt_trip(
             Trip::Batch {
                 board: all.clone(),
@@ -1588,25 +1580,33 @@ async fn screenshot_for_the_shots_tool() {
             Some(d.clone()),
             None,
         );
-        all.set(batch_core::Phase::Ended(cmd_wire::batch::BatchReply {
-            outcomes: (0..2)
+        crate::transfer::tests::rig_end(
+            &all,
+            (0..2)
                 .map(|i| {
-                    cmd_wire::batch::BatchOutcome::bare(
+                    cmd_wire::files::batch::BatchOutcome::bare(
                         i.to_string(),
-                        cmd_wire::batch::ItemState::Done,
+                        cmd_wire::files::batch::ItemState::Done,
                     )
                 })
                 .collect(),
-            said: "已复制 2 项 → ~/work/b".into(),
-        }));
+            "已复制 2 项 → ~/work/b",
+            &[],
+            None,
+            false,
+        );
     }
     // 断线 · 过期：那条流说「离线」；摆着的那一屏是 13:40 列到的。
     if scene == "stale" {
         w.gate.set(crate::source::LinkSeen::Down);
         let at = chrono_like_today_at(13, 40);
-        w.listing
-            .landed
-            .store(at, std::sync::atomic::Ordering::SeqCst);
+        *w.listing.seen.lock().unwrap() = Some(cmd_wire::cells::SeenAt {
+            at_ms: at * 1000,
+            said: cmd_wire::cells::Words(copy_text(
+                "beLastSeen.said.sampled",
+                &[("time", &crate::source::mtime_text(at).short)],
+            )),
+        });
     }
     let row_of = |w: &crate::shell::FileWindow, name: &str| {
         w.listing
@@ -1674,31 +1674,28 @@ async fn screenshot_for_the_shots_tool() {
             .map(|n| local.join(n).to_string_lossy().into_owned())
             .collect();
         let b = crate::batch::BatchBoard::new(
-            crate::transfer::upload_plan(&w.source.origin(), w.source.label(), &paths, &d, None)
-                .unwrap(),
+            crate::transfer::upload_job(&w.source.origin(), &paths, &d, None).unwrap(),
+            crate::batch::Kind::Upload,
         );
-        let c = |key: &str, name: &str, size: u64, at: &str, there: u64, there_at: &str| {
-            cmd_wire::batch::Conflict {
-                key: key.into(),
-                name: cmd_wire::files::WirePath::from(name),
-                kind: cmd_wire::files::FileKind::File,
-                size: Some(size),
-                size_text: Some(copy_core::size_text(size)),
-                mtime_text: Some(at.into()),
-                there: cmd_wire::files::FileKind::File,
-                there_size_text: Some(copy_core::size_text(there)),
-                there_mtime_text: Some(there_at.into()),
-                answers: vec![
-                    cmd_wire::batch::Decide::Overwrite,
-                    cmd_wire::batch::Decide::Skip,
-                    cmd_wire::batch::Decide::KeepBoth,
-                ],
-            }
-        };
-        std::mem::forget(b.ask(vec![
-            c("0", "main.rs", 2_380, "14:02", 1_940, "10-01 09:10"),
-            c("1", "README.md", 1_210, "11:47", 1_210, "09-28 18:03"),
-        ]));
+        crate::transfer::tests::dressed(&b, &format!("上传 3 项到 {d}"));
+        let ask = shot_ask(
+            &format!("上传 3 项到 {d}"),
+            &[
+                (
+                    "0",
+                    "main.rs",
+                    false,
+                    "这边 2.3 KB · 14:02 ｜ 那边 1.9 KB · 10-01 09:10",
+                ),
+                (
+                    "1",
+                    "README.md",
+                    false,
+                    "这边 1.2 KB · 11:47 ｜ 那边 1.2 KB · 09-28 18:03",
+                ),
+            ],
+        );
+        crate::transfer::tests::rig_frame(&b, Some(ask), None, (0, 3));
         w.adopt_trip(
             crate::progress::Trip::Batch {
                 board: b,
@@ -1713,7 +1710,13 @@ async fn screenshot_for_the_shots_tool() {
         let i = row_of(&w, "report.pdf");
         w.begin_cross_rows(&[i]);
     }
-    // 多选右键菜单（按两栏摆）：一个文件夹 ＋ 两个文件 ⇒「下载 3 项」灰着（有目录）·「复制 3 项到另一台…」·「复制 3 项到另一栏」；算大小 · 改权限；删除。
+    // 文件夹右键：docs ⇒ 打开 · 下载 · 复制到另一台 · 复制；算大小 · 改名 · 改权限 · 属性；删除（下载 · 跨台整棵搬）。
+    if scene == "dir-menu" {
+        let i = row_of(&w, "docs");
+        w.tally.menu_clicked = Some(i);
+        w.apply_menu_click(egui::pos2(440.0, 300.0));
+    }
+    // 多选右键菜单（按两栏摆）：一个文件夹 ＋ 两个文件 ⇒「下载 3 项」·「复制 3 项到另一台…」·「复制 3 项到另一栏」（目录整棵）；算大小 · 改权限；删除。
     if scene == "many-menu" {
         w.dual = true;
         // main.rs 开窗时已选着（光标那一行）⇒ 再 Ctrl 点上另两项。
@@ -1724,53 +1727,30 @@ async fn screenshot_for_the_shots_tool() {
     }
     // 冲突框：复制 3 项到另一栏、同名 3 项（两份文件 ＋ 一个目录：目录那一行写不合并）；默认「跳过同名」，「覆盖」危险样式。
     if scene == "batch-ask" || scene == "batch-each" {
-        let b = crate::batch::BatchBoard::new(batch_core::Plan {
-            verb: batch_core::Verb::Copy,
-            cmd: "files-copy",
-            args: serde_json::json!({}),
-            names: vec!["report.pdf".into(), "notes.md".into(), "assets".into()],
-            into: Some("~/work/b".into()),
-            machine: "devbox".into(),
-        });
-        let c = |key: &str, name: &str, dir: bool, size: Option<u64>, there: Option<u64>| {
-            let kind = if dir {
-                cmd_wire::files::FileKind::Dir
-            } else {
-                cmd_wire::files::FileKind::File
-            };
-            cmd_wire::batch::Conflict {
-                key: key.into(),
-                name: cmd_wire::files::WirePath::from(name),
-                kind,
-                size,
-                size_text: size.map(copy_core::size_text),
-                mtime_text: size.map(|_| "14:02".to_string()),
-                there: kind,
-                there_size_text: there.map(copy_core::size_text),
-                there_mtime_text: there.map(|_| "10-01 09:10".to_string()),
-                answers: if dir {
-                    vec![
-                        cmd_wire::batch::Decide::Skip,
-                        cmd_wire::batch::Decide::KeepBoth,
-                    ]
-                } else {
-                    vec![
-                        cmd_wire::batch::Decide::Overwrite,
-                        cmd_wire::batch::Decide::Skip,
-                        cmd_wire::batch::Decide::KeepBoth,
-                    ]
-                },
-            }
-        };
-        std::mem::forget(b.ask(vec![
-            c("0", "report.pdf", false, Some(2_100_000), Some(1_800_000)),
-            c("1", "notes.md", false, Some(4_096), Some(4_096)),
-            c("2", "assets", true, None, None),
-        ]));
+        let b = crate::transfer::tests::rig(crate::batch::Kind::Copy, "复制 3 项到 ~/work/b");
+        let ask = shot_ask(
+            "复制 3 项到 ~/work/b",
+            &[
+                (
+                    "0",
+                    "report.pdf",
+                    false,
+                    "这边 2.1 MB · 14:02 ｜ 那边 1.8 MB · 10-01 09:10",
+                ),
+                (
+                    "1",
+                    "notes.md",
+                    false,
+                    "这边 4.0 KB · 14:02 ｜ 那边 4.0 KB · 10-01 09:10",
+                ),
+                ("2", "assets", true, "文件夹不合并"),
+            ],
+        );
+        crate::transfer::tests::rig_frame(&b, Some(ask), None, (0, 3));
         if scene == "batch-each" {
             b.each(true);
-            b.pick("0", cmd_wire::batch::Decide::Overwrite);
-            b.pick("1", cmd_wire::batch::Decide::KeepBoth);
+            b.pick("0", cmd_wire::files::batch::Decide::Overwrite);
+            b.pick("1", cmd_wire::files::batch::Decide::KeepBoth);
         }
         w.adopt_trip(
             crate::progress::Trip::Batch {
@@ -2269,7 +2249,7 @@ fn closing_the_window_asks_once_listing_unsaved_pages_and_running_trips() {
         copy_text("rsFilewinWorkspace.closeAsk.unsaved", &[]),
         "t.txt".to_string(),
         copy_text("attach.chip.sending", &[]),
-        "logs.zip".to_string(),
+        "下载 logs.zip 到 ~/下载".to_string(),
         copy_text("rsFilewinWorkspace.closeAsk.down", &[("pct", "12")]),
         copy_text("kit.dialog.cancel", &[]),
         copy_text("rsFilewinWorkspace.closeAsk.saveAll", &[]),
@@ -2542,19 +2522,67 @@ fn opening_a_text_opens_an_edit_tab_beside_the_folder_and_again_switches_to_it()
     assert_eq!(ws.tabs_on(0), 2, "答了「不保存」那一页没关");
 }
 
+/// 截图台架那一问（判据替本机后端写的字）：`rows` ＝ (键, 名字, 是不是目录, 说明那一行)；目录只给跳过 · 都留。
+fn shot_ask(title: &str, rows: &[(&str, &str, bool, &str)]) -> cmd_wire::files::batch::BatchAsk {
+    use cmd_wire::files::batch::{AskRow, BatchAsk, ClashChoice, Decide};
+    let t = |k: &str| copy_core::copy_text(k, &[]);
+    let choice = |d: Decide, label: String, pick: String| ClashChoice {
+        decide: d,
+        label,
+        pick,
+    };
+    let over = || {
+        choice(
+            Decide::Overwrite,
+            t("rsFilewinBatch.btn.overwrite"),
+            t("rsFilewinBatch.btn.overwrite"),
+        )
+    };
+    let skip = || {
+        choice(
+            Decide::Skip,
+            t("rsFilewinBatch.btn.skip"),
+            t("rsFilewinBatch.pick.skip"),
+        )
+    };
+    let both = || {
+        choice(
+            Decide::KeepBoth,
+            t("rsFilewinBatch.btn.keepBoth"),
+            t("rsFilewinBatch.btn.keepBoth"),
+        )
+    };
+    let all = |dir: bool| {
+        let mut v = Vec::new();
+        if !dir {
+            v.push(over());
+        }
+        v.push(skip());
+        v.push(both());
+        v
+    };
+    BatchAsk {
+        title: title.into(),
+        count: format!("同名 {} 项", rows.len()),
+        rows: rows
+            .iter()
+            .map(|(k, n, dir, meta)| AskRow {
+                key: (*k).into(),
+                name: (*n).into(),
+                dir: *dir,
+                meta: (*meta).into(),
+                choices: all(*dir),
+            })
+            .collect(),
+        whole: vec![over(), both(), skip()],
+        act: t("render.codeBlock.copy"),
+    }
+}
+
 /// 「进度」表里该画全的那几行字：每组下载的标题（落点）＋ 失败那一组的两句原因。排好序。
 fn progress_rows_of(downloads: usize) -> Vec<String> {
     let mut want: Vec<String> = (0..downloads)
-        .map(|k| {
-            copy_text(
-                "rsFilewinBatch.ask.title",
-                &[
-                    ("action", &batch_core::Verb::Download.text()),
-                    ("n", "1"),
-                    ("dir", &format!("/tmp/big-{k}.iso")),
-                ],
-            )
-        })
+        .map(|k| format!("下载 big-{k}.iso 到 /tmp"))
         .chain([
             "r-2.tar.gz：磁盘满".to_string(),
             "r-3.tar.gz：没有权限".to_string(),
@@ -2568,14 +2596,15 @@ fn progress_rows_of(downloads: usize) -> Vec<String> {
 fn busy_table_with_a_failure(ws: &Workspace, dir: &str, n: usize) {
     for k in 0..n {
         let name = format!("big-{k}.iso");
-        let plan = crate::download::one_plan(
+        let job = crate::download::one_job(
             &crate::source::Origin::named("devbox"),
             cmd_wire::files::WirePath::from(format!("{dir}/{name}").as_str()),
             &name,
             &format!("/tmp/{name}"),
         )
         .unwrap();
-        let down = crate::batch::BatchBoard::new(plan);
+        let down = crate::batch::BatchBoard::new(job, crate::batch::Kind::Download);
+        crate::transfer::tests::dressed(&down, &format!("下载 {name} 到 /tmp"));
         ws.progress.add(
             crate::progress::Trip::Batch {
                 board: down.clone(),
@@ -2588,17 +2617,23 @@ fn busy_table_with_a_failure(ws: &Workspace, dir: &str, n: usize) {
     }
     let (trip, failed) = crate::transfer::tests::upload_trip(&["r-2.tar.gz", "r-3.tar.gz"], dir);
     ws.progress.add(trip, Some(dir.into()), None);
-    let why = |k: &str, reason: String| cmd_wire::batch::BatchOutcome {
-        reason: Some(reason),
-        ..cmd_wire::batch::BatchOutcome::bare(k, cmd_wire::batch::ItemState::Failed)
-    };
-    failed.set(batch_core::Phase::Ended(cmd_wire::batch::BatchReply {
-        outcomes: vec![
-            why("0", copy_core::copy_text("reason.io.full", &[])),
-            why("1", "没有权限".into()),
+    crate::transfer::tests::rig_end(
+        &failed,
+        vec![
+            cmd_wire::files::batch::BatchOutcome::bare(
+                "0",
+                cmd_wire::files::batch::ItemState::Failed,
+            ),
+            cmd_wire::files::batch::BatchOutcome::bare(
+                "1",
+                cmd_wire::files::batch::ItemState::Failed,
+            ),
         ],
-        said: "上传 2 项 · 失败 ×2".into(),
-    }));
+        "上传 2 项 · 失败 ×2",
+        &["r-2.tar.gz：磁盘满", "r-3.tar.gz：没有权限"],
+        None,
+        true,
+    );
 }
 
 /// 「进度」表照行数长高：四趟在跑 ＋ 一趟上传失败（两个没成，自动摊开）⇒ 失败那一行与它底下每一句原因都整个画在表里，

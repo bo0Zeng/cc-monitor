@@ -38,14 +38,9 @@ fn repo() -> PathBuf {
 }
 
 fn tracked_texts(root: &Path) -> Vec<(String, String)> {
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "-z"])
-        .current_dir(root)
-        .output()
-        .expect("跑不动 `git ls-files`");
-    assert!(out.status.success(), "`git ls-files` 非零退出");
+    // 跟踪着的读树况（`crate::tracked_files`），不问 git
     let mut texts = Vec::new();
-    for rel in String::from_utf8_lossy(&out.stdout).split('\0') {
+    for rel in crate::tracked_files(root).iter().map(String::as_str) {
         let name = rel.rsplit('/').next().unwrap_or(rel);
         if rel.is_empty()
             || LOCK_FILES.contains(&name)

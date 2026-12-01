@@ -77,54 +77,142 @@ fn the_handle_is_deregistered_before_the_reply_goes_out() {
 
 #[test]
 fn the_backend_runtime_keeps_more_than_one_worker() {
-    let src = include_str!("../../../src/backend/main.rs");
-    let prod = guard_core::production_code(src);
-    // 运行时拼：写成字面量会命中本条自己的诊断文案。
-    // ⚠ **两种单 worker 写法都要认**：只认 `current_thread` 的话，
-    //   `#[tokio::main(worker_threads = 1)]` 是等价的另一种 —— 变异当场证伪
-    //   （判据锚在**一种写法**上）。
-    //   能枚举是因为 tokio 的 runtime 属性是**封闭上游 API**：
-    //   限成单 worker 只有这两条路，版本升级才会变、变了编译期就报。
-    let single_forms = [
-        format!("current{}thread", "_"),
-        format!("worker_threads{}= 1", " "),
-    ];
-    // ⚠ 自检只问「有没有起 runtime 这件事」，**不问它是不是裸的** ——
-    //   后者是主断言的活。自检写成 `contains("#[tokio::main]")` 的话，
-    //   「改成单 worker」这个变异先撞上它，红出来的话是
-    //   「找不到裸 attr，抽取器可能坏了」 —— **红对了位置、讲错了成因**
-    //   （两条判据抢同一个变异，先响的讲错话）。
-    assert!(
-        prod.contains("tokio::main"),
-        "`main.rs` 生产段里找不到 `tokio::main` —— runtime 的起法整个变了，\
-             或者抽取器坏了。两种都要人来看一眼，本条此刻无效。"
-    );
-    let offenders: Vec<&str> = prod
-        .lines()
-        .filter(|l| {
-            l.contains("tokio::main") && single_forms.iter().any(|f| l.contains(f.as_str()))
-        })
-        .collect();
-    // 匹配器自检：**独立手写**的样本，不用 needle 自己拼。
-    for sample in [
-        "#[tokio::main(flavor = \"current_thread\")]",
-        "#[tokio::main(worker_threads = 1)]",
-    ] {
-        assert!(
-            single_forms.iter().any(|f| sample.contains(f.as_str())),
-            "单 worker 的匹配器漏了这种写法：{sample:?} —— 那条路照旧能把 writer_task 饿死"
-        );
+    // `SpawnBlocking` 那一档的整段论证前提是「工作线程不止一条」：单 worker 之下，一条在跑的阻塞命令就占住唯一的 worker，
+    // `writer_task`（出方向帧的唯一出口）随即饿死 —— 远端还活着但一句话不说，看起来像网络问题。
+    // 运行时照线程额度封顶（`host::managed::run::backend_caps`，`main.rs` 只经 `backend_runtime` 起）：额度再小、核再少都留两条。
+    use crate::host::managed::run::{backend_caps, runtime_with};
+    for cores in [1, 2, 64] {
+        for quota in [None, Some(1), Some(8), Some(250), Some(1 << 20)] {
+            let caps = backend_caps(cores, quota);
+            assert!(
+                caps.workers >= 2,
+                "{cores} 核 · 额度 {quota:?} 的台上后端运行时只剩 {} 条工作线程 ⇒ writer_task 会被一条阻塞命令饿死",
+                caps.workers
+            );
+        }
     }
+    let rt = runtime_with(backend_caps(1, Some(8))).expect("搭得起运行时");
     assert!(
-        offenders.is_empty(),
-        "backend 的 runtime 被改成了单 worker：{offenders:?}\n\
-             ⚠ `SpawnBlocking` 那一档的整段论证前提是「worker 数 = 可用核数」——\n\
-             单 worker 之下，**一条在跑的阻塞命令就占住唯一的 worker**，\n\
-             `writer_task`（出方向帧的唯一出口）随即饿死：远端还活着但一句话不说，\n\
-             而观测 watcher 在 `std::thread` 上照常工作 ⇒ 看起来像网络问题，极难排查。\n\
-             真要改 runtime 形态，先把 `Disposition::SpawnBlocking` 的头注一起改。"
+        rt.metrics().num_workers() >= 2,
+        "搭出来的运行时工作线程少于两条"
     );
 }
+
+/// 一份一直不来字节的输入（同一条开着、对端不写的 stdin）：读的那一下一直等着，`gate` 那一头丢了才读到头。
+struct Silent(std::sync::mpsc::Receiver<()>);
+
+impl std::io::Read for Silent {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        // 一直等着；发的那一头丢了 ⇒ 读到头。
+        let _ = self.0.recv();
+        Ok(0)
+    }
+}
+
+/// 阻塞池里没有长占的：stdio 载体读 stdin 在它自己的线程上（`entry::read_on_own_thread`，读一份一直不来字节的输入、已在读），
+/// 再加一条长的阻塞命令占着时，再来的 `spawn_blocking` 与 `tokio::fs` 照样排得上 —— 额度再小也一样（池子被占满 ⇒ 后端一句话不说）。
+#[test]
+fn the_backend_blocking_pool_has_room_while_stdin_is_being_read() {
+    use crate::host::managed::run::{backend_caps, runtime_with};
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::Duration;
+    for (cores, quota) in [
+        (1, Some(1)),
+        (2, Some(8)),
+        (64, Some(16)),
+        (64, Some(31)),
+        (64, Some(250)),
+    ] {
+        let caps = backend_caps(cores, quota);
+        let rt = runtime_with(caps).expect("搭得起运行时");
+        let (release, held) = mpsc::channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        let (gate, silent) = mpsc::channel::<()>();
+        let came_back = rt.block_on(async {
+            // stdin 那一路：已在读（读的那一下等着第一个字节）。
+            let mut stdin = crate::stream::entry::read_on_own_thread(Silent(silent));
+            let (started, reading) = tokio::sync::oneshot::channel::<()>();
+            let reader = tokio::spawn(async move {
+                let mut b = [0u8; 1];
+                let read = tokio::io::AsyncReadExt::read(&mut stdin, &mut b);
+                tokio::pin!(read);
+                // 先推一下、让读真开始，再报「在读了」。
+                let first = futures_poll_once(read.as_mut()).await;
+                drop(started.send(()));
+                if first.is_none() {
+                    drop(read.await);
+                }
+            });
+            drop(reading.await);
+            // 一条长命令占着阻塞池。
+            let h = Arc::clone(&held);
+            drop(tokio::task::spawn_blocking(move || {
+                let r = h.lock().map(|r| r.recv());
+                drop(r);
+            }));
+            // 等的是那两件回来；墙钟只当兜底（池子占满时永远排不上）。
+            let got = tokio::time::timeout(guard_core::wall::CEILING, async {
+                let n = tokio::task::spawn_blocking(|| 7).await.ok()?;
+                tokio::fs::metadata(env!("CARGO_MANIFEST_DIR")).await.ok()?;
+                Some(n)
+            })
+            .await;
+            reader.abort();
+            got
+        });
+        drop(release);
+        drop(gate);
+        rt.shutdown_timeout(Duration::from_secs(1));
+        assert_eq!(
+            came_back,
+            Ok(Some(7)),
+            "{cores} 核 · 额度 {quota:?}（阻塞池 {} 条）：stdin 在读、一条长命令占着时，再来的阻塞活排不上",
+            caps.blocking
+        );
+    }
+}
+
+/// 推一个 future 一下：好了 ⇒ `Some(结果)`，没好 ⇒ `None`（之后接着等它）。
+async fn futures_poll_once<F: std::future::Future + Unpin>(mut f: F) -> Option<F::Output> {
+    std::future::poll_fn(|cx| {
+        std::task::Poll::Ready(match std::pin::Pin::new(&mut f).poll(cx) {
+            std::task::Poll::Ready(v) => Some(v),
+            std::task::Poll::Pending => None,
+        })
+    })
+    .await
+}
+
+/// 后端那一形的运行时真照这台的额度搭：`backend_runtime` 只把这台的核数与线程额度交给 `backend_caps`、照算出来的上限经 `runtime_with` 搭，
+/// 不绕过它、不把额度丢掉；`runtime_with` 两样上限都交给 tokio（这台的真额度判据换不了、阻塞池上限 tokio 不对外报 ⇒ 照产品代码钉）。
+/// 工作线程数照行为钉：(64 核, 额度 250) 搭出来的就是算出来的那个数。
+#[test]
+fn the_backend_runtime_reads_this_machines_quota_into_the_caps() {
+    use crate::host::managed::run::{backend_caps, runtime_with};
+    let src = guard_core::production_code(include_str!("../../../src/backend/host/managed/run.rs"));
+    let body_of = |head: &str| -> String {
+        let at = src.find(head).unwrap_or_else(|| panic!("找得到 {head}"));
+        let body = &src[at..];
+        body[..body.find("\n}\n").expect("函数有收尾")].to_string()
+    };
+    let entry = body_of("pub fn backend_runtime(");
+    assert!(
+        entry.contains("runtime_with(backend_caps(")
+            && entry.contains("thread_quota()")
+            && !entry.contains("Builder"),
+        "`backend_runtime` 没照这台的额度经 `runtime_with(backend_caps(..))` 搭：{entry}"
+    );
+    let build = body_of("pub fn runtime_with(");
+    assert!(
+        build.contains(".worker_threads(caps.workers)")
+            && build.contains(".max_blocking_threads(caps.blocking)"),
+        "`runtime_with` 没把两样上限都交给 tokio：{build}"
+    );
+    let caps = backend_caps(64, Some(250));
+    let rt = runtime_with(caps).expect("搭得起运行时");
+    assert_eq!(rt.metrics().num_workers(), caps.workers);
+}
+
 use super::*;
 use crate::wire::spec::{invoke, Prepared};
 
@@ -133,6 +221,111 @@ fn given_for_tests(watch: WatchDesk) -> Given {
     Given {
         watch,
         own: crate::platform::fs::Own::for_tests(),
+        via_attach: false,
+    }
+}
+
+fn no_watch() -> WatchDesk {
+    crate::stream::inbound::WatchDesk::new(|_| {
+        tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
+    })
+}
+
+/// 只收本端的两向相等：标了 `.local_only()` 的命令 ＝ 要本端写句柄（`needs::End`：写这一端独有那几份 ④ 的写口只收它）的命令。
+/// 一边多一条都红：写 ④ 的命令没标 ⇒ 别台经小中继转来照写；标了却不写 ⇒ 白挡了别台。`machines-set` 必在其中（空集相等不算数）。
+#[test]
+fn local_only_marks_match_end_writers() {
+    let all = || {
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+    };
+    let marked: std::collections::BTreeSet<&str> =
+        all().filter(|s| s.local_only).map(|s| s.name).collect();
+    let writers: std::collections::BTreeSet<&str> =
+        all().filter(|s| s.run.end).map(|s| s.name).collect();
+    assert!(
+        writers.contains("machines-set"),
+        "`machines-set` 不要本端写句柄 —— 机器表的写口没收窄，本条在空转：{writers:?}"
+    );
+    assert_eq!(
+        marked, writers,
+        "左：标了 `.local_only()` 的；右：要 `needs::End`（写这一端独有的 ④）的"
+    );
+}
+
+/// 别台经小中继转来一条 `machines-set` ⇒ 回 `local_only`、处理器不起（机器表一个字节不动）；同一条从本端来 ⇒ 交给处理器。
+#[test]
+fn a_relayed_machines_set_is_refused_and_a_local_one_runs() {
+    let (tx, _rx) = mpsc::channel::<Frame>(4);
+    let running: Running = Arc::new(Mutex::new(HashMap::new()));
+    let follows = crate::control::sessions::terminals::terminal_follow::Desk::new(tx.clone());
+    let set = || Request {
+        id: "m".into(),
+        cmd: "machines-set".into(),
+        args: serde_json::json!({ "edits": [] }),
+        ..Default::default()
+    };
+    let relayed = Given {
+        via_attach: true,
+        ..given_for_tests(no_watch())
+    };
+    match dispatch(set(), &tx, &running, &follows, &relayed, 0) {
+        Disposition::Reply(Frame::Reply(crate::wire::Reply { code: Some(c), .. })) => {
+            assert_eq!(c, LOCAL_ONLY, "转来的 `machines-set` 回的码")
+        }
+        _ => panic!("转来的 `machines-set` 交给了处理器（会写机器表）"),
+    }
+    assert!(
+        matches!(
+            dispatch(
+                set(),
+                &tx,
+                &running,
+                &follows,
+                &given_for_tests(no_watch()),
+                0
+            ),
+            Disposition::SpawnBlocking(..)
+        ),
+        "本端来的 `machines-set` 该交阻塞档的处理器"
+    );
+}
+
+/// 扇出照收：别台转来的连接上（`via_attach`），本机后端扇出改名 · 解散的那一问 `groups-here-write` 交处理器；
+/// 记欠的那一条 `groups-write` 回 `local_only`。
+#[test]
+fn a_relayed_fan_out_write_runs_and_groups_write_is_refused() {
+    let (tx, _rx) = mpsc::channel::<Frame>(4);
+    let running: Running = Arc::new(Mutex::new(HashMap::new()));
+    let follows = crate::control::sessions::terminals::terminal_follow::Desk::new(tx.clone());
+    let relayed = Given {
+        via_attach: true,
+        ..given_for_tests(no_watch())
+    };
+    let ask = |cmd: &str| Request {
+        id: "g".into(),
+        cmd: cmd.into(),
+        args: serde_json::json!({ "op": "rename", "id": "g1", "name": "乙" }),
+        ..Default::default()
+    };
+    assert!(
+        matches!(
+            dispatch(
+                ask("groups-here-write"),
+                &tx,
+                &running,
+                &follows,
+                &relayed,
+                0
+            ),
+            Disposition::SpawnBlocking(..)
+        ),
+        "转来的 `groups-here-write` 该交阻塞档的处理器"
+    );
+    match dispatch(ask("groups-write"), &tx, &running, &follows, &relayed, 0) {
+        Disposition::Reply(Frame::Reply(crate::wire::Reply { code: Some(c), .. })) => {
+            assert_eq!(c, LOCAL_ONLY, "转来的 `groups-write` 回的码")
+        }
+        _ => panic!("转来的 `groups-write` 交给了处理器（会记欠）"),
     }
 }
 
@@ -149,6 +342,7 @@ async fn one_line(input: &str) -> Vec<String> {
             tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
         }),
         crate::platform::fs::Own::for_tests(),
+        false,
         crate::wire::HelloFlushed::for_tests(),
     );
     h.await.expect("reader task");
@@ -191,7 +385,17 @@ async fn a_request_naming_a_machine_is_forwarded_not_answered_here() {
     let v: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
     assert_eq!(v["id"], "f1");
     assert_eq!(v["ok"], false, "本后端自己答了：{v}");
-    assert_eq!(v["code"], crate::control::feeds::UNREACHABLE, "{v}");
+    // 机器列表里没有这个名字 ⇒ 报未知的机器，不报离线（列表里有、连接断开的才是 `unreachable`，判在 `remote_ask::Table` 一处）。
+    assert_eq!(v["code"], crate::dial::remote_ask::UNKNOWN_MACHINE, "{v}");
+    // 点名本机（`"<local>"`）⇒ 本后端就地答，不经拨号。
+    let local = format!(
+        "{{\"id\":\"f0\",\"cmd\":\"ping\",\"machine\":\"{}\",\"within_ms\":2000}}\n",
+        cmd_wire::LOCAL
+    );
+    assert_eq!(
+        one_line(&local).await,
+        vec![r#"{"kind":"reply","id":"f0","ok":true}"#]
+    );
     // 不带 `machine` 的照旧本后端自己答。
     let here = one_line("{\"id\":\"f2\",\"cmd\":\"ping\",\"machine\":null}\n").await;
     assert_eq!(here, vec![r#"{"kind":"reply","id":"f2","ok":true}"#]);
@@ -407,6 +611,7 @@ async fn an_oversized_line_does_not_grow_memory() {
                 tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
             }),
             crate::platform::fs::Own::for_tests(),
+            false,
             crate::wire::HelloFlushed::for_tests(),
         );
         h.await.expect("reader task");
@@ -470,7 +675,7 @@ fn req(id: &str, cmd: &str) -> Request {
 /// # 它买到什么，而上面那条买不到
 ///
 /// 上面那条按**手写清单**（`covered`）逐条表态，清单漏一条它就漏一条；
-/// 本条的发现机制是**遍历 `REGISTRY`** ⇒ 加一条命令，本条**自动**盖到它，
+/// 本条的发现机制是**遍历 `commands_in(FEATURES)`** ⇒ 加一条命令，本条**自动**盖到它，
 /// 不需要任何人来这里写名字。「要不要有一把总的」——
 /// 在帧面上答案是**要，而且很便宜**：注册表是数据，遍历一遍就是全集。
 ///
@@ -485,14 +690,16 @@ fn req(id: &str, cmd: &str) -> Request {
 fn every_registered_command_is_reachable_through_the_real_dispatch() {
     let (tx, _rx) = mpsc::channel::<Frame>(4);
     let running: Running = Arc::new(Mutex::new(HashMap::new()));
-    let follows = crate::control::terminal_follow::Desk::new(tx.clone());
+    let follows = crate::control::sessions::terminals::terminal_follow::Desk::new(tx.clone());
     assert!(
-        REGISTRY.len() >= 4,
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count()
+            >= 4,
         "注册表只有 {} 条 —— 本条在空转",
-        REGISTRY.len()
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count()
     );
-    let unreachable: Vec<&str> = REGISTRY
-        .iter()
+    let unreachable: Vec<&str> = crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
         .map(|spec| spec.name)
         .filter(|name| {
             matches!(
@@ -526,27 +733,27 @@ fn every_registered_command_is_reachable_through_the_real_dispatch() {
 fn the_uncancellable_list_is_exactly_what_dispatch_runs_blocking() {
     let (tx, _rx) = mpsc::channel::<Frame>(64);
     let running: Running = Arc::new(Mutex::new(HashMap::new()));
-    let follows = crate::control::terminal_follow::Desk::new(tx.clone());
-    let blocking: Vec<String> = REGISTRY
-        .iter()
-        .map(|spec| spec.name)
-        .filter(|name| {
-            matches!(
-                dispatch(
-                    req("x", name),
-                    &tx,
-                    &running,
-                    &follows,
-                    &given_for_tests(crate::stream::inbound::WatchDesk::new(|_| {
-                        tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
-                    })),
-                    0,
-                ),
-                Disposition::SpawnBlocking(..)
-            )
-        })
-        .map(str::to_string)
-        .collect();
+    let follows = crate::control::sessions::terminals::terminal_follow::Desk::new(tx.clone());
+    let blocking: Vec<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|spec| spec.name)
+            .filter(|name| {
+                matches!(
+                    dispatch(
+                        req("x", name),
+                        &tx,
+                        &running,
+                        &follows,
+                        &given_for_tests(crate::stream::inbound::WatchDesk::new(|_| {
+                            tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
+                        })),
+                        0,
+                    ),
+                    Disposition::SpawnBlocking(..)
+                )
+            })
+            .map(str::to_string)
+            .collect();
     assert!(!blocking.is_empty(), "一条阻塞档都没有 —— 本条在空转");
     // 指纹表那份「撤不动」名单（客户端读它本侧编进来的那一份）与分派那一侧两向相等。
     let mut all: Vec<String> = cmd_wire::shapes::UNCANCELLABLE
@@ -577,7 +784,7 @@ async fn cancelling_a_blocking_command_says_not_cancellable_instead_of_lying() {
         running.clone(),
         move |_r| async move {
             let _ = release_rx.await;
-            Ok(None)
+            Ok(Default::default())
         },
         // ← 握着退出票 ⇔ 不可取消（替身闸，不碰进程那一个）
         Some(Arc::new(
@@ -590,9 +797,10 @@ async fn cancelling_a_blocking_command_says_not_cancellable_instead_of_lying() {
     .await;
 
     // 对它发 cancel。
-    let follows = crate::control::terminal_follow::Desk::new(tx.clone());
+    let follows = crate::control::sessions::terminals::terminal_follow::Desk::new(tx.clone());
     handle_line(
         br#"{"id":"c1","cmd":"cancel","args":{"target":"blk"}}"#,
+        None,
         &tx,
         &running,
         &follows,
@@ -646,7 +854,7 @@ async fn the_running_table_never_leaks_finished_handles() {
             req(&format!("id-{i}"), "ping"),
             tx.clone(),
             running.clone(),
-            |_r| async move { Ok(None) },
+            |_r| async move { Ok(Default::default()) },
             None,
             views::Plan::default(),
         )
@@ -684,7 +892,7 @@ async fn a_duplicate_id_is_rejected_instead_of_silently_overwriting() {
         running.clone(),
         |_r| async move {
             let _ = held.await;
-            Ok(None)
+            Ok(Default::default())
         },
         None,
         views::Plan::default(),
@@ -695,7 +903,7 @@ async fn a_duplicate_id_is_rejected_instead_of_silently_overwriting() {
         req("dup", "ping"),
         tx.clone(),
         running.clone(),
-        |_r| async move { Ok(None) },
+        |_r| async move { Ok(Default::default()) },
         None,
         views::Plan::default(),
     )
@@ -926,6 +1134,7 @@ async fn stream_watch_hands_the_list_to_this_connections_watcher_and_returns_its
         tx,
         desk,
         crate::platform::fs::Own::for_tests(),
+        false,
         crate::wire::HelloFlushed::for_tests(),
     );
     h.await.expect("reader task");
@@ -997,7 +1206,10 @@ async fn needs_ask_blocks_until_answered_and_is_withdrawn_when_the_hook_side_lea
     };
     let until_pending = |sid: &'static str| async move {
         for _ in 0..10_000 {
-            if let Some(a) = crate::control::asks::pending(sid).pop().map(|a| a.ask) {
+            if let Some(a) = crate::control::sessions::asks::pending(sid)
+                .pop()
+                .map(|a| a.ask)
+            {
                 return a;
             }
             tokio::task::yield_now().await;
@@ -1013,6 +1225,7 @@ async fn needs_ask_blocks_until_answered_and_is_withdrawn_when_the_hook_side_lea
         tx,
         watch(),
         crate::platform::fs::Own::for_tests(),
+        false,
         crate::wire::HelloFlushed::for_tests(),
     );
     client
@@ -1020,7 +1233,7 @@ async fn needs_ask_blocks_until_answered_and_is_withdrawn_when_the_hook_side_lea
         .await
         .unwrap();
     let a = until_pending("t-inbound-1").await;
-    crate::control::asks::answer_needs(
+    crate::control::sessions::asks::answer_needs(
         crate::wire::typed::take(
             &serde_json::json!({"sid": "t-inbound-1", "ask": a.id, "choice": "allow"}),
         )
@@ -1052,6 +1265,7 @@ async fn needs_ask_blocks_until_answered_and_is_withdrawn_when_the_hook_side_lea
         tx,
         watch(),
         crate::platform::fs::Own::for_tests(),
+        false,
         crate::wire::HelloFlushed::for_tests(),
     );
     client
@@ -1061,9 +1275,9 @@ async fn needs_ask_blocks_until_answered_and_is_withdrawn_when_the_hook_side_lea
     let a = until_pending("t-inbound-2").await;
     drop(client);
     h.await.unwrap();
-    assert!(crate::control::asks::pending("t-inbound-2").is_empty());
+    assert!(crate::control::sessions::asks::pending("t-inbound-2").is_empty());
     assert_eq!(
-        crate::control::asks::answer_needs(
+        crate::control::sessions::asks::answer_needs(
             crate::wire::typed::take(
                 &serde_json::json!({"sid": "t-inbound-2", "ask": a.id, "choice": "allow"})
             )
@@ -1071,7 +1285,7 @@ async fn needs_ask_blocks_until_answered_and_is_withdrawn_when_the_hook_side_lea
         )
         .expect("撤掉之后再答是一种结局，不是错")
         .result,
-        cmd_wire::needs::AnswerResult::Gone
+        cmd_wire::sessions::asks::needs::AnswerResult::Gone
     );
 }
 
@@ -1086,7 +1300,7 @@ fn the_hub_local_hop_reaches_every_inner_command() {
     );
     let mut missed = Vec::new();
     for cmd in crate::assets::hub_inner::NAMES {
-        // 空入参：多数条按自己的码拒；`cc-bus-install` 不看入参，会装进测试档的沙箱家（`src/common/test-home`）。只看它到没到。
+        // 空入参：多数条按自己的码拒；`ccm-skill-install` 不看入参（进程入口没接上各功能那几份时照实拒）。只看它到没到。
         if let Err(f) = here.ask(cmd, serde_json::json!({})) {
             if f.code.as_deref() == Some("unknown_command") {
                 missed.push(format!("{cmd}（{}）", f.said));
@@ -1173,7 +1387,7 @@ fn history_search_options_are_not_subcommand_words() {
 #[test]
 fn the_account_reads_keep_their_wire_bytes() {
     let wire = |cmd: &str, args: serde_json::Value| {
-        serde_json::to_string(&run_any(cmd, args).unwrap()).unwrap()
+        serde_json::to_string(&run_any(cmd, args).unwrap().data).unwrap()
     };
     assert_eq!(
         wire("machine-interrupts", serde_json::json!({})),
@@ -1197,7 +1411,9 @@ fn the_replies_the_phone_reads_keep_their_wire_bytes() {
     let wire = |v: &dyn erased_wire::Wire| v.bytes();
     assert_eq!(
         serde_json::to_string(
-            &run_registered("terminals-list", serde_json::json!({ "client": "mobile" })).unwrap()
+            &run_registered("terminals-list", serde_json::json!({ "client": "mobile" }))
+                .unwrap()
+                .data
         )
         .unwrap(),
         r##"{"complete":true,"terminals":[]}"##
@@ -1219,12 +1435,13 @@ fn the_replies_the_phone_reads_keep_their_wire_bytes() {
                 serde_json::json!({ "sid": "sid-a", "text": "hi" })
             )
             .unwrap()
+            .data
         )
         .unwrap(),
         r#"{"acts":["retry","relist"],"note":"未送达 · 终端已不在 · 内容保留","result":"refused","said":"终端已不在","why":"not_known"}"#
     );
-    use crate::control::terminals as t;
-    use crate::control::terminals_wire::SentResult;
+    use crate::control::sessions::terminals as t;
+    use crate::control::sessions::terminals::terminals_wire::SentResult;
     use crate::host::tmux::{parse_clients, parse_rows};
     let g: serde_json::Value =
         serde_json::from_str(include_str!("../../__fixtures__/terminals.golden.json")).unwrap();
@@ -1261,7 +1478,7 @@ fn the_replies_the_phone_reads_keep_their_wire_bytes() {
     );
     assert_eq!(
         wire(&t::input_reply(SentResult::Unsure, None, None)),
-        r##"{"acts":["recapture"],"note":"送达未知 · 无应答 · 未重发 · 先看画面","result":"unsure"}"##
+        r##"{"acts":["recapture"],"note":"送达未知 · 无响应\n未重发 · 先查看画面","result":"unsure"}"##
     );
     assert_eq!(
         wire(&t::input_reply(
@@ -1278,7 +1495,7 @@ fn the_replies_the_phone_reads_keep_their_wire_bytes() {
             Some(t::Refused::HeldElsewhere),
             None
         )),
-        r#"{"note":"未送达 · 输入在另一端 · 未送出 · 内容保留","result":"refused","said":"输入在另一端 · 未送出","why":"held_elsewhere"}"#
+        r#"{"note":"未送达 · 输入由另一端占用 · 未发送 · 内容保留","result":"refused","said":"输入由另一端占用 · 未发送","why":"held_elsewhere"}"#
     );
     // terminal-end：手机那一份入参（`core-claude/.../link/Terminals.kt`）经登记表跑一趟（这台测试档的 tmux 是空 socket ⇒ 名单里没有它）。
     assert_eq!(
@@ -1509,7 +1726,10 @@ fn the_account_library_refuses_what_its_request_types_do_not_have() {
 /// - `resolve`（`ResumeSpec` → 恢复命令）手机与界面都不问了：恢复由 `session-open` 在那台渲好那一行 `ccm …`。
 #[test]
 fn the_dead_commands_are_not_registered() {
-    let names: Vec<&str> = REGISTRY.iter().map(|spec| spec.name).collect();
+    let names: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|spec| spec.name)
+            .collect();
     assert!(
         names.len() >= 4,
         "注册表只有 {} 条 —— 本条在空转",
@@ -1521,4 +1741,171 @@ fn the_dead_commands_are_not_registered() {
             "`{dead}` 还登记在帧命令表里：没有调用方的命令要撤"
         );
     }
+}
+
+/// 读循环吃一串字节（可以带体）⇒ 应答帧原样收回（体在 `Reply::body`）。
+async fn frames_of(input: Vec<u8>) -> Vec<Frame> {
+    let (tx, mut rx) = chan();
+    let h = spawn(
+        std::io::Cursor::new(input),
+        tx,
+        crate::stream::inbound::WatchDesk::new(|_| {
+            tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
+        }),
+        crate::platform::fs::Own::for_tests(),
+        false,
+        crate::wire::HelloFlushed::for_tests(),
+    );
+    h.await.expect("reader task");
+    let mut out = Vec::new();
+    while let Some(f) = rx.recv().await {
+        out.push(f);
+    }
+    out
+}
+
+fn reply_of<'a>(frames: &'a [Frame], id: &str) -> &'a crate::wire::Reply {
+    frames
+        .iter()
+        .find_map(|f| match f {
+            Frame::Reply(r) if r.id == id => Some(r),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("`{id}` 没有应答：{frames:?}"))
+}
+
+/// 文件内容走原样体：`files-stage-chunk` 那一块是命令那一行后面跟着的体，暂存块逐字节等于它；
+/// `files-read-chunk` 的应答带体、JSON 里没有 `content` 也没有 `b16`；不收体的命令带了体 · 收体的那条没带 ⇒ `bad_args`。
+#[tokio::test]
+async fn file_content_rides_as_the_raw_body_both_ways() {
+    let dir = std::env::temp_dir().join(format!("p132-body-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("data.bin");
+    let data: Vec<u8> = (0..=255u8).chain(b"\n\n{}\n".iter().copied()).collect();
+    std::fs::write(&file, &data).unwrap();
+    let key = "0123456789abcdef0123456789abcdef";
+    let block: Vec<u8> = b"chunk\nwith\nnewlines\x00\xff".to_vec();
+    let line = |json: serde_json::Value, body: Option<&[u8]>| {
+        resident_client::line::frame_bytes(&json.to_string(), body)
+    };
+    let mut input = Vec::new();
+    input.extend(line(
+        serde_json::json!({"id": "s", "cmd": "files-stage-chunk", "args": {"key": key, "seq": 0}}),
+        Some(&block),
+    ));
+    input.extend(line(
+        serde_json::json!({"id": "r", "cmd": "files-read-chunk", "args": {"path": file.to_str().unwrap(), "offset": 1, "len": 300}}),
+        None,
+    ));
+    input.extend(line(
+        serde_json::json!({"id": "nobody", "cmd": "files-stage-chunk", "args": {"key": key, "seq": 1}}),
+        None,
+    ));
+    input.extend(line(
+        serde_json::json!({"id": "stray", "cmd": "ping", "args": {}}),
+        Some(b"x"),
+    ));
+    let frames = frames_of(input).await;
+
+    let s = reply_of(&frames, "s");
+    assert!(s.ok, "{s:?}");
+    let home = crate::platform::paths::home_dir().unwrap();
+    let staged = home
+        .join(crate::files::commit::STAGING_DIR)
+        .join(crate::files::commit::chunk_name(key, 0));
+    assert_eq!(std::fs::read(&staged).unwrap(), block, "暂存块逐字节等于体");
+
+    let r = reply_of(&frames, "r");
+    assert!(r.ok, "{r:?}");
+    assert_eq!(
+        r.body.as_deref(),
+        Some(&data[1..]),
+        "体逐字节等于盘上那一段"
+    );
+    let json = serde_json::to_string(&Frame::Reply(r.clone())).unwrap();
+    assert!(!json.contains("b16") && !json.contains("content"), "{json}");
+
+    for id in ["nobody", "stray"] {
+        let f = reply_of(&frames, id);
+        assert_eq!(
+            (f.ok, f.code.as_deref()),
+            (false, Some("bad_args")),
+            "{id}: {f:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_file(&staged).ok();
+}
+
+/// 一行超长、行首带着体长头：那一行回 `line_too_long`，它的体（用户文件的内容）一起丢掉，不当后面的命令跑。
+#[tokio::test]
+async fn an_overlong_bodied_line_drops_its_body_instead_of_running_it() {
+    let body = br#"{"id":"smuggled","cmd":"ping","args":{}}
+"#
+    .to_vec();
+    let pad = "x".repeat(MAX_LINE_BYTES.as_len() + 10);
+    let mut input = resident_client::line::frame_bytes(
+        // `id` 写在最前（同客户端写信封的次序）：超长那一行回错时从行首抠得出它。
+        &format!(r#"{{"id":"big","cmd":"files-stage-chunk","args":{{"key":"{pad}","seq":0}}}}"#),
+        Some(&body),
+    );
+    input.extend(resident_client::line::frame_bytes(
+        &serde_json::json!({"id": "after", "cmd": "ping", "args": {}}).to_string(),
+        None,
+    ));
+    let frames = frames_of(input).await;
+    let ids: Vec<&str> = frames
+        .iter()
+        .filter_map(|f| match f {
+            Frame::Reply(r) => Some(r.id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(!ids.contains(&"smuggled"), "体被当成命令跑了：{ids:?}");
+    assert!(ids.contains(&"after"), "{ids:?}");
+    assert_eq!(
+        reply_of(&frames, "big").code.as_deref(),
+        Some("line_too_long")
+    );
+}
+
+/// 常驻读 attach 行有期限（`entry::handshake_within`，注入一个短期限）：hello 之后一直不发换行的连接，期限之前不关（下限），
+/// 最终以 EOF 关。走真钟（一对真套接字配暂停的 tokio 钟：慢机器上套接字还没醒、钟先被拨走，等的那一下就先超时了），
+/// 上限照墙钟总上限，不判几秒之内必关。（`own_chan::Stream::pair` 只在 unix 上有。）
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_that_never_sends_its_first_line_is_closed_after_the_deadline() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+    const WITHIN: std::time::Duration = std::time::Duration::from_millis(300);
+    let (ours, theirs) = own_chan::Stream::pair().expect("开一对套接字");
+    let (tx, _rx) = tokio::sync::mpsc::channel::<crate::stream::entry::Attached>(1);
+    let hello = Frame::Hello(crate::wire::Hello::default());
+    let started = tokio::time::Instant::now();
+    let task = tokio::spawn(crate::stream::entry::handshake_within(
+        ours,
+        hello,
+        tx,
+        crate::platform::fs::Own::for_tests(),
+        None,
+        WITHIN,
+    ));
+    let (r, mut w) = tokio::io::split(theirs);
+    let mut r = tokio::io::BufReader::new(r);
+    let mut first = String::new();
+    r.read_line(&mut first).await.expect("读 hello");
+    assert!(first.contains("hello"), "{first}");
+    // 写半截、不发换行。
+    w.write_all(b"{\"attach\":true").await.expect("写半截");
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(guard_core::wall::CEILING, r.read_to_end(&mut rest)).await;
+    assert!(
+        matches!(closed, Ok(Ok(0))),
+        "期限到了还没关这条连接：{closed:?}"
+    );
+    assert!(
+        started.elapsed() >= WITHIN,
+        "期限之前就关了：{:?}",
+        started.elapsed()
+    );
+    task.await.expect("握手那一下收尾");
 }

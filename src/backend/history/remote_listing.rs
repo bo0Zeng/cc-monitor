@@ -17,7 +17,7 @@
 //!   没带 ⇒ `bad_args`，这里不自己定一个。
 //! - 压缩照旧在 SSH 那一层，这里不另做。
 
-use cmd_wire::listing::{Listing, ListingHead, RawRow};
+use cmd_wire::sessions::history::listing::{Listing, ListingHead, RawRow};
 use cmd_wire::sync::{Hand, Held, Patch};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -33,7 +33,7 @@ use crate::platform::fs::{Own, OwnPath};
 /// `history-listing` 的入参：手上那份的记号（没问过 ⇒ 缺 ⇒ 整份）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields)]
 pub struct HistoryListingReq {
     #[serde(default)]
@@ -115,8 +115,8 @@ pub(crate) fn answer_with(
 //     问成了 ⇒ [`Copies::took`]（照答换 · 记下落下的那一刻 · 整份写进 [`Shelf`]）；没成 ⇒ [`Copies::missed`]（手上那份不动、记下那一句）
 //   只读不问 ⇒ [`Copies::kept_seen`]；副本表头一次碰那台 ⇒ 先从 [`Shelf`] 装回那台的那一份（读不懂 · 版本对不上 ⇒ 当没有）
 
-/// 落盘那一形的版本（形状变了就加一；对不上 ⇒ 当没有）。
-pub(crate) const VERSION: u32 = 1;
+/// 落盘那一形的版本（形状变了在声明表那一行加一；对不上 ⇒ 当没有）：只从声明取。
+pub(crate) const VERSION: u32 = COPY.doc.version();
 
 /// 副本的字节存哪：按机器取一份 · 存一份。取不到 ⇒ `None`；存不成由实现自己记，不往上报（缓存）。
 pub(crate) trait Shelf: Send + Sync {
@@ -381,13 +381,14 @@ impl Shelf for Installed {
 }
 
 /// 副本落盘那一份：缓存（读不懂 · 版本对不上 ⇒ 当没有，照那台再问一次整份）。一台一份，文件名照 [`file_stem`]。
-/// 落点 · 读上限照表；原样是那台交来的字节（不是我们的格式，版本在那份里头）。
-const COPY_DOC: crate::common::own_state::Doc<Vec<u8>> =
-    crate::common::own_state::Doc::of(&relay_route_core::REMOTE_LISTING_FILE);
+/// 落点 · 读上限 · 版本 · 去抖照表（顶层 `version` 由 [`encoded`] 写、[`decoded`] 核，字节整份交给 [`Shelf`]）；
+/// 落盘经缓存口（写回器去抖合写 · 正常退出冲刷 · 只在开着写回器的进程落）。
+const COPY: crate::common::own_state::Cached<Vec<u8>> =
+    crate::common::own_state::Cached::of(&relay_route_core::REMOTE_LISTING_FILE);
 
-/// 从数据目录往下的那几层目录，与那台的文件。
+/// 从数据目录往下的那几层目录，与那台的文件。落点常量从家目录那一层（数据目录本身）写起 ⇒ 摘掉打头那一段就是数据目录底下的那几层。
 fn copy_at(own: &Own, machine: &str) -> Option<(Vec<OwnPath>, OwnPath)> {
-    let rel = relay_route_core::REMOTE_LISTING_DIR_REL.strip_prefix(".cc-monitor/")?;
+    let (_, rel) = relay_route_core::REMOTE_LISTING_DIR_REL.split_once('/')?;
     let mut dirs = vec![own.root()?];
     for seg in rel.split('/') {
         let next = dirs.last()?.join(seg).ok()?;
@@ -398,29 +399,26 @@ fn copy_at(own: &Own, machine: &str) -> Option<(Vec<OwnPath>, OwnPath)> {
     Some((dirs, file))
 }
 
-/// 读那台落盘的那一份（不在 · 读不出来 ⇒ 当没有）。
+/// 读那台落盘的那一份（不在 · 读不出来 ⇒ 当没有）；读到的记下指纹（装回没变不重写）。
 fn load_at(own: &Own, machine: &str) -> Option<Vec<u8>> {
-    let (_, file) = copy_at(own, machine)?;
-    match COPY_DOC.read_with(file.as_path(), Ok) {
-        crate::common::own_state::Read::Present(b) => Some(b),
+    let (dirs, file) = copy_at(own, machine)?;
+    match COPY.doc.read_with(file.as_path(), Ok) {
+        crate::common::own_state::Read::Present(b) => {
+            COPY.loaded(own, &dirs, &file, &b);
+            Some(b)
+        }
         _ => None,
     }
 }
 
-/// 整份写那台的那一份。写不成只记一笔调试日志：缓存，下一次照那台整份重来。
+/// 那台的那一份变了：交缓存口（去抖合写、正常退出冲刷；写不成写回器只记一笔调试日志，下一次照那台整份重来）。
 fn store_at(own: &Own, machine: &str, body: &[u8]) {
-    let written = (|| -> Result<(), String> {
-        let (dirs, file) = copy_at(own, machine).ok_or("no data dir")?;
-        for d in &dirs {
-            own.ensure_dir(d).map_err(|e| e.to_string())?;
-        }
-        let dir = dirs.last().ok_or("no data dir")?;
-        let held = own.lock(dir).map_err(|e| format!("{e:?}"))?;
-        own.write(&file, &held, body).map_err(|e| e.said)
-    })();
-    if let Err(e) = written {
-        tracing::debug!("remote listing copy of {machine} not stored: {e}");
-    }
+    let Some((dirs, file)) = copy_at(own, machine) else {
+        tracing::debug!("remote listing copy of {machine} not stored: no data dir");
+        return;
+    };
+    let body = body.to_vec();
+    COPY.mark_dirty(own, &dirs, &file, move || Some(body.clone()));
 }
 
 /// 那一台的清单（生产：可达表 · 池里那条 SSH · 本进程的副本表）。`until` ＝ 发起方给的截止时刻（没给 ⇒ `bad_args`）。
@@ -431,12 +429,9 @@ pub(crate) async fn listing(
     until: Option<Until>,
 ) -> Result<Listing, crate::common::said::Said> {
     let Some(until) = until else {
-        return Err(crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed(
+        return Err(crate::common::contract::malformed_said(
                 "`within_ms` is required when asking another machine: how long to wait belongs to the asker",
-            ),
-        ));
+            ).coded("bad_args"));
     };
     listing_with(
         machine,
@@ -474,7 +469,10 @@ pub(crate) async fn listing_with(
         remote,
     )
     .await
-    .map_err(|s| crate::common::said::Said::new(code_of(s.code.as_deref()), s.said));
+    .map_err(|s| {
+        let code = code_of(s.code.as_deref());
+        s.recoded(code)
+    });
     match got {
         Ok(patch) => {
             let at_ms = crate::common::time::now_ms() as i64;
@@ -488,10 +486,14 @@ pub(crate) async fn listing_with(
 }
 
 /// 那台的码落到 `history-list` 的码表上（不在表里的落 `failed`，那一句照旧）。
+/// 读的时候链路中途断（`unsure`）⇒ `unreachable`：读不写，没读回来就是没够着，不当失败。
 fn code_of(code: Option<&str>) -> &'static str {
     match code {
-        Some("unreachable") | None => "unreachable",
+        Some(crate::dial::remote_ask::UNREACHABLE | crate::dial::remote_ask::UNSURE) | None => {
+            crate::dial::remote_ask::UNREACHABLE
+        }
         Some("resident_absent") => "resident_absent",
+        Some(crate::dial::remote_ask::UNKNOWN_MACHINE) => crate::dial::remote_ask::UNKNOWN_MACHINE,
         Some(_) => "failed",
     }
 }

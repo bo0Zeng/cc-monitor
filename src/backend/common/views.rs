@@ -109,6 +109,7 @@ impl Views {
                 order: Some(order),
                 up: window.into_iter().collect(),
                 head: Some(head),
+                seen: None,
             };
         };
         let newer = |&(_, rev): &(u64, u64)| rev > had;
@@ -125,6 +126,7 @@ impl Views {
             order,
             up,
             head,
+            seen: None,
         }
     }
 

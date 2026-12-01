@@ -1,20 +1,21 @@
-//! 聊天附件的提交：暂存区里传完的那一份落进会话工作目录下 `.ccm-attach/<编号>/<原名>`（形状住 [`crate::common::attachment_dir`]），
+//! 聊天附件的提交：暂存区里传完的那一份落进会话工作目录下 `.ccm-attach/<编号>/<原名>`（形状住 [`cmd_wire::sessions::record::attachment::layout`]），
 //! 连同开传前那一问（收不收）· 草稿上撤掉那一份 · 每落一份顺手清掉超过七天的。上传提交的一支：落那一下就是 [`super::commit_upload_at`]。
 //!
 //! - 上限是这里的常量（单份 · 一条的份数与总量 · 一个附件目录），只在这台判。
 //! - 工作目录不可写 ⇒ 拒（`not_writable`），不回落到别处：引用写的是相对工作目录的路径，换了地方 agent 就找不到。
 //! - 清理只靠事件：草稿上撤 ⇒ [`drop_one`]；每落一份 ⇒ [`sweep`]；会话结束不删（记录里还引着它）。后端零定时器。
-//! - 附件目录里只碰我们自己的形状（编号目录 · 那一份 `.gitignore`），别的名字一个不碰；删之前先过以附件目录为根的路径解析。
+//! - 附件目录里只碰我们自己的形状（编号目录 · 那一份 `.gitignore` · 提交的结局簿 [`KEYS`]），别的名字一个不碰；删之前先过以附件目录为根的路径解析。
+//! - 提交带键：入参的暂存键就是编号，同键再交原样回头一回的结局（[`KEYS`]），不另建编号目录。
 
-use crate::common::attachment_dir as layout;
 use crate::common::root_path::{walk_in_root, Last};
 use crate::common::said::Said;
+use cmd_wire::sessions::record::attachment::layout;
 use layout::{DIR, GITIGNORE, GITIGNORE_BODY};
 
 /// 这一支的失败（同上传提交那一形）。
 use crate::platform::fs::{Face, Ro};
 use cap_core::{Cap, Over};
-use cmd_wire::attachment::{
+use cmd_wire::sessions::record::attachment::{
     AttachItem, AttachRefused, AttachVerdict, SessionAttachmentCommitReply,
     SessionAttachmentCommitReq,
 };
@@ -42,6 +43,103 @@ pub const MAX_DIR_BYTES: Cap = Cap {
 pub const STALE_SECS: u64 = 7 * 24 * 3600;
 /// 编号撞了（同一分钟、同一个尾巴）换尾巴再试几次。
 const MINT_TRIES: u16 = 16;
+
+/// 提交的结局簿：附件目录里这一格，一个暂存键一份（文件名 ＝ 键，内容 ＝ 那一回的回包）。提交带键 ——
+/// 同键再交（头一回落好了、回执丢了，发起方照原键重交）⇒ 原样回那一份、不另建编号目录。随编号目录一样过 [`STALE_SECS`] 由 [`sweep`] 清，
+/// 发起方只在那一排还开着时重交，远短于此。
+pub const KEYS: &str = ".keys";
+
+/// 正在提交的那几个键：查结局簿 · 落 · 记结局簿对同一个键只一趟（同键两次同时到，后一次等前一次记好再查）；不同的键互不等。
+/// 只管这个进程：同键从两个进程同时到，后到的那一趟暂存件已被用掉、照没落成回。
+static IN_FLIGHT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static IN_FLIGHT_DONE: std::sync::Condvar = std::sync::Condvar::new();
+
+/// 占住一个键（已被占着 ⇒ 等它放）；放下时叫醒等着的。
+#[derive(Debug)]
+struct KeyHeld(String);
+
+impl KeyHeld {
+    fn take(key: &str) -> Self {
+        let mut held = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        while held.iter().any(|k| k == key) {
+            held = IN_FLIGHT_DONE.wait(held).unwrap_or_else(|e| e.into_inner());
+        }
+        held.push(key.to_string());
+        KeyHeld(key.to_string())
+    }
+}
+
+impl Drop for KeyHeld {
+    fn drop(&mut self) {
+        let mut held = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        held.retain(|k| *k != self.0);
+        IN_FLIGHT_DONE.notify_all();
+    }
+}
+
+/// 一条回包的上限（读结局簿那一份时）。
+const KEY_FILE_CAP: Cap = Cap {
+    bytes: 64 * 1024,
+    over: Over::Reject,
+};
+
+/// 结局簿里这个键记着的那一回回包：没记过 · 读不懂 · 摘要与这一趟对不上 · 记着的那一份已不在盘上（撤了 · 清了）⇒ `None`，照新的一趟落。
+/// 键不是暂存键的形状 ⇒ 不拿它当文件名。
+fn recorded(cwd: &Path, req: &SessionAttachmentCommitReq) -> Option<SessionAttachmentCommitReply> {
+    if !super::is_key(&req.key) {
+        return None;
+    }
+    let book = walk_in_root(Last::Link, &cwd.join(DIR), KEYS).ok()?;
+    let at = walk_in_root(Last::Link, &book, &req.key).ok()?;
+    let text = Ro::read_string_capped(&at, KEY_FILE_CAP).ok()?;
+    let done: SessionAttachmentCommitReply = serde_json::from_str(&text).ok()?;
+    let here = Ro::symlink_metadata(cwd.join(&done.rel)).is_ok_and(|m| m.is_file());
+    (done.sha256 == req.expect.sha256 && here).then_some(done)
+}
+
+/// 把这一回的回包记进结局簿。记不进只记一笔日志：落好的那一份照交；同键重交时认不出它，暂存件又已被这一回用掉 ⇒ 那一趟照没落成回，
+/// 发起方换新键从送块重来，这一份没人再引、过七天随 [`sweep`] 清。
+fn record(face: &Face, root: &Path, key: &str, reply: &SessionAttachmentCommitReply) {
+    use std::io::Write as _;
+    if !super::is_key(key) {
+        return;
+    }
+    // 结局簿那一格由 [`ensure_root`] 建好。先写旁名、落盘、再改名：半路没了只剩旁名，读那一格的照没记过（读不到半份）。
+    let written = (|| -> Result<(), String> {
+        let at = walk_in_root(Last::Link, &root.join(KEYS), key)?;
+        let side = at
+            .sibling(part_name(key))
+            .ok_or_else(|| format!("no side name for {key}"))?;
+        let body = serde_json::to_string(reply).map_err(|e| e.to_string())?;
+        // 上回半路留下的旁名先删（不在照常），再 `O_EXCL` 新建。
+        match face.delete_file(&side) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+        // 旁名是这一趟建的才在失败时删（撞上别人正写的那一份 ⇒ 不碰它）。
+        let mut f = face.create_new(&side).map_err(|e| e.to_string())?;
+        let written = f.write_all(body.as_bytes()).and_then(|()| f.sync_all());
+        drop(f);
+        let put = written.and_then(|()| face.move_file(&side, &at));
+        if put.is_ok() {
+            if let Err(e) = face.sync_dir(&at) {
+                tracing::debug!(
+                    "[session-attachment-commit] 结局簿那一层没落盘（{e}），断电可能丢这一格"
+                );
+            }
+        }
+        if put.is_err() && face.delete_file(&side).is_err() {
+            tracing::debug!(
+                "[session-attachment-commit] 旁名 {} 没删掉，过期时清",
+                side.display()
+            );
+        }
+        put.map_err(|e| e.to_string())
+    })();
+    if let Err(e) = written {
+        tracing::warn!("[session-attachment-commit] 结局簿没记上键 {key}：{e}");
+    }
+}
 
 /// 不收的那一种 ⇒ 码（命令级码与 [`AttachRefused`] 同一组词）。
 pub fn code_of(why: AttachRefused) -> &'static str {
@@ -171,28 +269,31 @@ fn path_fail(said: String) -> Said {
     Said::new("refused", said)
 }
 
-/// 附件目录在（不在就建）、里面那份 `.gitignore` 在（不在就写一行 `*`）。附件目录是一条链接或不是目录 ⇒ 拒，不往里写。
+/// 附件目录在（不在就建）、里面那份 `.gitignore` 在（不在就写一行 `*`）、结局簿那一格 [`KEYS`] 在（不在就建）。
+/// 附件目录或结局簿是一条链接或不是目录 ⇒ 拒，不往里写。
 fn ensure_root(face: &Face, cwd: &Path) -> Result<PathBuf, Said> {
-    let at = walk_in_root(Last::Link, cwd, DIR).map_err(path_fail)?;
-    match Ro::symlink_metadata(&at) {
-        Ok(m) if m.is_dir() => {}
-        Ok(_) => {
-            return Err(path_fail(copy_text(
-                "beAttach.commit.notDir",
-                &[("path", &at.display().to_string())],
-            )));
-        }
-        Err(_) => match face.make_dir(&at) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => {
-                return Err(io_fail(&at, &e, |at, why| {
-                    copy_text("beAttach.commit.mkdirFailed", &[("path", at), ("why", why)])
-                }));
-            }
-        },
-    }
     let root = cwd.join(DIR);
+    for (base, name) in [(cwd, DIR), (root.as_path(), KEYS)] {
+        let at = walk_in_root(Last::Link, base, name).map_err(path_fail)?;
+        match Ro::symlink_metadata(&at) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                return Err(path_fail(copy_text(
+                    "beAttach.commit.notDir",
+                    &[("path", &at.display().to_string())],
+                )));
+            }
+            Err(_) => match face.make_dir(&at) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => {
+                    return Err(io_fail(&at, &e, |at, why| {
+                        copy_text("beAttach.commit.mkdirFailed", &[("path", at), ("why", why)])
+                    }));
+                }
+            },
+        }
+    }
     let ignore = walk_in_root(Last::Link, &root, GITIGNORE).map_err(path_fail)?;
     if Ro::symlink_metadata(&ignore).is_err() {
         use std::io::Write as _;
@@ -264,6 +365,16 @@ pub fn commit(
     at_secs: i64,
     tz: &crate::common::time::Tz,
 ) -> Result<SessionAttachmentCommitReply, Said> {
+    let _held = KeyHeld::take(&req.key);
+    // 带键：这个暂存键落过 ⇒ 原样回那一回（暂存件已被那一回用掉，不再落）。
+    if let Some(done) = recorded(cwd, &req) {
+        tracing::info!(
+            "[session-attachment-commit] 键 {} 落过（{}），照原结局回",
+            req.key,
+            done.id
+        );
+        return Ok(done);
+    }
     if let Some(why) = cwd_state(cwd) {
         return Err(refused(why));
     }
@@ -307,7 +418,7 @@ pub fn commit(
     };
     sweep(face, cwd, u64::try_from(at_secs).unwrap_or(0), &id);
     let name = req.name;
-    Ok(SessionAttachmentCommitReply {
+    let reply = SessionAttachmentCommitReply {
         rel: layout::rel_of(&id, &name),
         path: crate::files::raw::to_path_buf(landed.path.bytes())
             .display()
@@ -317,7 +428,9 @@ pub fn commit(
         sha256: cmd_wire::files::Sha256Hex(sha),
         id,
         name,
-    })
+    };
+    record(face, &root, &req.key, &reply);
+    Ok(reply)
 }
 
 /// [`commit`] 的生产那一份：暂存区在这台后端的家底下，编号前半取这台此刻的钟。
@@ -341,10 +454,10 @@ pub fn commit_here(
 /// **撤一份**：删掉那个编号目录（里面的普通文件 · 链接各删掉那一项，再删空目录）。本来就不在 ⇒ `false`。编号不合形 ⇒ `bad_args`。
 pub fn drop_one(face: &Face, cwd: &Path, id: &str) -> Result<bool, Said> {
     if !layout::is_id(id) {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!("not an attachment id: {id:?}")),
-        ));
+        return Err(crate::common::contract::malformed_said(&format!(
+            "not an attachment id: {id:?}"
+        ))
+        .coded("bad_args"));
     }
     let root = cwd.join(DIR);
     if Ro::symlink_metadata(&root).is_err() {
@@ -406,9 +519,53 @@ pub fn sweep(face: &Face, cwd: &Path, now_secs: u64, keep: &str) -> Vec<String> 
             gone.push(id);
         }
     }
+    forget_stale_keys(face, &root, now_secs);
     gone
+}
+
+/// 结局簿里过了 [`STALE_SECS`] 的那几条删掉（只认暂存键形状的文件名，连同它没改名成的旁名 `.<键>.part`；尽力而为）。
+fn forget_stale_keys(face: &Face, root: &Path, now_secs: u64) {
+    let book = root.join(KEYS);
+    let Ok(rd) = Ro::read_dir(&book) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let Some(key) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let named = super::is_key(&key)
+            || key
+                .strip_prefix('.')
+                .and_then(|k| k.strip_suffix(".part"))
+                .is_some_and(super::is_key);
+        let stale = named
+            && Ro::symlink_metadata(entry.path())
+                .ok()
+                .filter(|m| m.is_file())
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .is_some_and(|t| now_secs.saturating_sub(t.as_secs()) > STALE_SECS);
+        if !stale {
+            continue;
+        }
+        if let Err(e) = walk_in_root(Last::Link, &book, &key)
+            .map_err(|e| e.to_string())
+            .and_then(|at| face.delete_file(&at).map_err(|e| e.to_string()))
+        {
+            tracing::debug!("[session-attachment] 结局簿过期那一条没删掉 {key}：{e}");
+        }
+    }
+}
+
+/// 结局簿里一个键落成之前的旁名（`.<键>.part`：点打头，不是键的形状，读那一格的认不到它）。
+fn part_name(key: &str) -> String {
+    format!(".{key}.part")
 }
 
 #[cfg(test)]
 #[path = "../../../../tests/backend/files/session_attachment_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/backend/files/session_attachment_book_tests.rs"]
+mod book_tests;

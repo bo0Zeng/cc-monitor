@@ -59,21 +59,23 @@ class LaunchLandingTest {
         val decl = Regex("""onDrawerAction: \(DrawerAction\) -> Unit(\s*=)?""").find(src)
         assertTrue("前提：onDrawerAction 得真是 ChatRoute 的参数", decl != null)
         assertFalse("onDrawerAction 不许有默认值", decl!!.value.contains("="))
-        assertFalse("导航层不许把它接成空动作", codeOnly(appNavHostSource()).contains("onDrawerAction = {}"))
+        val nav = codeOnly(sessionsRoutesSource())
+        assertTrue("前提：聊天那条路由得真接了 onDrawerAction", nav.contains("onDrawerAction = { action -> nav.followDrawer("))
+        assertFalse("导航层不许把它接成空动作", nav.contains("onDrawerAction = {}"))
     }
 
     private fun chatRouteSource(): String {
         val f =
-            java.io.File("src/main/kotlin/com/ccmonitor/mobile/ui/chat/ChatRoute.kt").takeIf { it.isFile }
-                ?: java.io.File("app/src/main/kotlin/com/ccmonitor/mobile/ui/chat/ChatRoute.kt")
+            java.io.File("src/main/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatRoute.kt").takeIf { it.isFile }
+                ?: java.io.File("app/src/main/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatRoute.kt")
         return f.readText()
     }
 
-    /** 读 `AppNavHost.kt` 本体 —— 采集点那一行住在这里。 */
-    private fun appNavHostSource(): String {
+    /** 读 sessions 登的路由 —— 聊天那条路由接抽屉回调的那一行住在这里。 */
+    private fun sessionsRoutesSource(): String {
         val f =
-            java.io.File("src/main/kotlin/com/ccmonitor/mobile/ui/nav/AppNavHost.kt").takeIf { it.isFile }
-                ?: java.io.File("app/src/main/kotlin/com/ccmonitor/mobile/ui/nav/AppNavHost.kt")
+            java.io.File("src/main/kotlin/com/ccmonitor/mobile/ui/sessions/SessionsRoutes.kt").takeIf { it.isFile }
+                ?: java.io.File("app/src/main/kotlin/com/ccmonitor/mobile/ui/sessions/SessionsRoutes.kt")
         return f.readText()
     }
 

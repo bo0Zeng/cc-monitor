@@ -1,21 +1,32 @@
 /**
  * CP2a（抽表 · `§5.2④` 术语表）：术语表与文案表的**读法**，两个判据文件共用一份。
  *
- * 只读 `src/shared/copy/` 下两份 JSON；不遍历目录（遍历住 `test-support/production-sources.ts`）。
+ * 术语表是 `src/shared/copy/terms.json` 一份；文案表是 `src/shared/copy/table/` 底下各份的并，读目录经 `test-support/copy-table-files.ts`。
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { copyTableEntries, copyTableParts, type CopyTablePart } from "../test-support/copy-table-files.ts";
 import { REPO_ROOT } from "../test-support/repo-root.ts";
 
 export const TERMS_PATH = resolve(REPO_ROOT, "src", "shared", "copy", "terms.json");
-export const TABLE_PATH = resolve(REPO_ROOT, "src", "shared", "copy", "table.json");
 
 export type Tier = "正名" | "限用" | "禁";
+
+/** 受众：ui ＝ 界面文案（桌面 · 手机屏上的字）· tech ＝ 技术读者（命令行输出 · skill · 协议 · devsched）· all ＝ 两边。 */
+export const AUDIENCES = ["ui", "tech", "all"] as const;
+export type Audience = (typeof AUDIENCES)[number];
+
+/** 一条文案的读者：命令行条目（ccm 的帮助与 stderr）是技术读者，其余是界面。 */
+export function audienceOf(e: { role?: string }): "ui" | "tech" {
+  return e.role === "命令行" ? "tech" : "ui";
+}
 
 export interface Term {
   word: string;
   tier: Tier;
+  /** 这一条管哪一档读者：禁档只扫它的受众，正名只对它的受众是对外词。 */
+  audience: Audience;
   meaning?: string;
   context?: string;
   say?: string;
@@ -44,11 +55,12 @@ export function scannerOf(t: Term): RegExp | null {
   return new RegExp(t.scan.re, t.scan.flags.replace(/g/g, ""));
 }
 
-/** R1：一段文本命中了哪些禁档词（只算有 scan 的那些）。 */
-export function r1Hits(text: string, terms: Term[]): string[] {
+/** R1：一段文本命中了哪些禁档词（只算有 scan 的那些）；给了读者就只算管这一档读者的（all 两边都算）。 */
+export function r1Hits(text: string, terms: Term[], audience?: "ui" | "tech"): string[] {
   const out: string[] = [];
   for (const t of terms) {
     if (t.tier !== "禁") continue;
+    if (audience !== undefined && t.audience !== "all" && t.audience !== audience) continue;
     const rx = scannerOf(t);
     if (rx && rx.test(text)) out.push(t.word);
   }
@@ -64,6 +76,15 @@ export function censusList(py: string, name: string): string[] {
   return [...body.matchAll(/^\s*\("([^"]+)",\s*re\.compile\(/gm)].map((m) => m[1]);
 }
 
+/** 普查量具里 `R1_AUDIENCE = { "名字": "受众", … }` 那一张：名字 → 受众。 */
+export function censusAudience(py: string): Map<string, string> {
+  const start = py.indexOf("\nR1_AUDIENCE = {");
+  if (start < 0) return new Map();
+  const end = py.indexOf("\n}", start);
+  const body = py.slice(start, end < 0 ? undefined : end);
+  return new Map([...body.matchAll(/^\s*"([^"]+)":\s*"([^"]+)",/gm)].map((m) => [m[1], m[2]]));
+}
+
 export interface Entry {
   kind: string;
   /** 界面角色（按钮 · 菜单项 · 标题 …），闭集与它许配的 kind 住 `copy-table.vitest.ts::ROLE_KINDS`。 */
@@ -76,12 +97,12 @@ export interface Entry {
 }
 export type Table = Record<string, Entry>;
 
-/** 生产代码里一处取文调用：在哪 · 哪条 · 给了哪几个参数（Rust 那一侧另记哪几个参数喂的是原话，见 `rust-refs.ts`）。 */
+/** 生产代码里一处取文调用：在哪 · 哪条 · 给了哪几个参数（Rust 与 TS 那两侧另记哪几个参数喂的是原话，见 `rust-refs.ts` · `ts-refs.ts`）。 */
 export interface Ref {
   file: string;
   key: string;
   args: string[];
-  /** 值是下层原话（`e.to_string()` · `format!("{e}")`）的那几个参数名（只 Rust 那一侧记）。 */
+  /** 值是下层原话（Rust `e.to_string()` · `format!("{e}")`；TS `String(e)` · `e.message`）的那几个参数名（Rust 与 TS 两侧记，Kotlin 不记）。 */
   raw?: string[];
 }
 
@@ -110,8 +131,14 @@ export function limitedMismatches(terms: Term[], table: Table): string[] {
   return out;
 }
 
-export function loadTable(path = TABLE_PATH): Table {
-  return (JSON.parse(readFileSync(path, "utf8")) as { entries?: Table }).entries ?? {};
+/** 整张表：各份的并。 */
+export function loadTable(): Table {
+  return copyTableEntries<Entry>();
+}
+
+/** 一份份的（文案小份判据用）。 */
+export function loadParts(): CopyTablePart<Entry>[] {
+  return copyTableParts<Entry>();
 }
 
 /** 具名占位符。 */

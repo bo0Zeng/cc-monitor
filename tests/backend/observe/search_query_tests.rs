@@ -476,7 +476,7 @@ fn a_search_held_open(
     let home = home.to_path_buf();
     let searcher = std::thread::spawn(move || {
         let opts = opts_from_words(&[]);
-        search_counting(&home, "docker", &opts, &mut |_row| {
+        search_counting(&home, "docker", &opts, &mut |_row, _own| {
             inside.send(()).ok();
             wait.recv().ok();
             Ok(())
@@ -542,24 +542,52 @@ fn lock_a_find_does_not_wait_for_a_search_in_flight() {
     );
 }
 
+/// 前一问全文搜索借着那一棵时，后到的全文搜索等它还回再借（不拿一棵空的整份冷读）：前一问停着时后一问在等；
+/// 放行后两问答案相同，后一问用的是还回的那一棵（这一份没变 ⇒ 一个字节不读）。
 #[test]
-fn lock_a_second_search_does_not_wait_and_the_index_comes_back() {
+fn lock_a_second_search_waits_for_the_lent_index_and_reuses_it() {
+    use std::sync::atomic::Ordering;
     let home = corpus("lock-second", &[("s1", 2000, 1)]);
     let alone = run_search(&home, "docker", 50);
     assert_eq!(alone.len(), 1, "夹具：独自问该命中一个会话");
 
     let (go, searcher) = a_search_held_open(&home);
     let h = home.clone();
-    let during = answers_in_time(move || run_search(&h, "docker", 50));
+    let (answered, done) = std::sync::mpsc::channel::<()>();
+    let second = std::thread::spawn(move || {
+        let r = run_search(&h, "docker", 50);
+        answered.send(()).ok();
+        r
+    });
+    // 后一问要么答回了（不等的那一形），要么排上了等还回的那一格。
+    let mut waited = false;
+    for () in guard_core::wall::rounds() {
+        if done.try_recv().is_ok() {
+            break;
+        }
+        if LEND_WAITING.load(Ordering::SeqCst) > 0 {
+            waited = true;
+            break;
+        }
+        std::thread::yield_now();
+    }
     go.send(()).ok();
     searcher.join().expect("前一问 panic").expect("前一问出错");
+    let during = second.join().expect("后一问 panic");
+    let root = home.join("projects").canonicalize().expect("规范化");
+    let reused = RESIDENT.lock().expect("锁").get(&root).map(|i| i.last);
+    assert!(
+        waited,
+        "前一问借着那一棵时，后一问没等就答了（拿空的整份冷读）"
+    );
+    assert_eq!(during, alone, "后一问答得不一样");
     assert_eq!(
-        during.as_ref(),
-        Some(&alone),
-        "第二问全文搜索排在前一问后面（或答得不一样）"
+        reused.map(|r| (r.full, r.reused, r.bytes)),
+        Some((0, 1, 0)),
+        "后一问用的不是还回的那一棵"
     );
 
-    // 前一问答完，那一棵回到常驻表上：会话内查找走索引（不退回现扫），且这一份没变 ⇒ 一个字节不读。
+    // 两问都答完，那一棵在常驻表上：会话内查找走索引（不退回现扫），且这一份没变 ⇒ 一个字节不读。
     let target = home.join("projects/p-s1/s1.jsonl");
     let page = FindPage { skip: 0, limit: 50 };
     let back = find_indexed(&home, &target, "docker", false, None, page, |_| Ok(()));
@@ -583,7 +611,9 @@ fn lock_a_search_that_panics_midway_does_not_leave_the_index_lent() {
     let h = home.clone();
     let died = std::thread::spawn(move || {
         let opts = opts_from_words(&[]);
-        search_counting(&h, "docker", &opts, &mut |_row| panic!("交行那一刻 panic"))
+        search_counting(&h, "docker", &opts, &mut |_row, _own| {
+            panic!("交行那一刻 panic")
+        })
     })
     .join();
     assert!(died.is_err(), "夹具：那一问该 panic");

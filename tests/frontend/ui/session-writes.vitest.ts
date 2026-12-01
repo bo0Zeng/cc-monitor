@@ -2,7 +2,7 @@
  * 要求：「删会话 · 分叉仍经 monitor 这一跳转 …… 要先像广播那样收进后端，界面才谈得上直问」·
  * `§14.3` C 组（读会话正文 · 子 agent · 删会话 · 分叉「本机远端同一条路问那台后端」）。
  *
- * 界面经通道直说那台后端：删 `files-delete-session`（`src/frontend/ui/session-writes.ts`）。
+ * 界面经通道直说那台后端：删 `files-delete-session`（`src/frontend/ui/features/sessions/session-writes.ts`）。
  * 删会话只交 sid。夹具只造结构，不含真会话。（入参 · 回包都是生成类型，形状由握手指纹核。）
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -21,8 +21,22 @@ vi.mock("../../../src/comms/inward/chan", async (importOriginal) => ({
   },
 }));
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import ts from "typescript";
+
 import { ChanError } from "../../../src/comms/inward/chan";
-import { archiveSession, deleteSession, switchModel, unarchiveSession } from "../../../src/frontend/ui/session-writes";
+import { archiveSession, deleteSession, switchModel, switchPermission, unarchiveSession } from "../../../src/frontend/ui/features/sessions/session-writes";
+
+describe("被用的不认识用的（R6）", () => {
+  it("会话写这一格不 import 会话头那两颗（`session-switch`）：结局的形 `Switched` 住本格，那两颗只收", () => {
+    const file = resolve(__dirname, "../../../src/frontend/ui/features/sessions/session-writes.ts");
+    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+    const from = sf.statements.filter(ts.isImportDeclaration).map((d) => (d.moduleSpecifier as ts.StringLiteral).text);
+    expect(from.length, "一条 import 都没读到 —— 下面恒绿").toBeGreaterThan(0);
+    expect(from.filter((m) => /session-switch$/.test(m))).toEqual([]);
+  });
+});
 
 beforeEach(() => {
   sent.length = 0;
@@ -34,6 +48,20 @@ describe("MIG-3b 删会话经通道直说那台后端", () => {
     reply = { path: "/p/s1.jsonl" };
     await deleteSession("<local>", "s1");
     expect(sent).toEqual([{ origin: "<local>", op: "files-delete-session", body: { sid: "s1" }, until: sent[0].until }]);
+  });
+
+  it("那台拒了 ⇒ 抛的错带那台那一句", async () => {
+    const body = new TextEncoder().encode(JSON.stringify({ code: "refused", said: "核心·不删" }));
+    refuse = new ChanError({ layer: "peer", why: "refused", body }, "核心·不删");
+    await expect(deleteSession("<local>", "s1")).rejects.toThrow("核心·不删");
+  });
+});
+
+describe("换权限档被那台拒", () => {
+  it("★ 不抛、算没成，照那台那一句", async () => {
+    const body = new TextEncoder().encode(JSON.stringify({ code: "refused", said: "核心·不换档" }));
+    refuse = new ChanError({ layer: "peer", why: "refused", body }, "核心·不换档");
+    expect(await switchPermission("<local>", "s1", "plan")).toEqual({ done: false, text: null, said: "核心·不换档" });
   });
 });
 

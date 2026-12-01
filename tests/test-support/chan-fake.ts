@@ -47,7 +47,7 @@ export function chanArgsJson(args: ChanCallArgs): unknown {
 //
 // 判据按三条命令名答话、按命令形参断言；这三问在线上是一发 `chan_call`（op = 帧命令名）⇒ 本节把一发 `chan_call`
 // 译回「哪一问 ＋ 那一问的参数」，把判据手里那份回包译成**后端的成品字节**（或通道的失败）。
-// ⚠ 译法逐格照生产：请求体的键名是 `src/frontend/ui/session-reads.ts` 发的那几个，成品的键名是后端 `read_face.rs` 出的那几个
+// ⚠ 译法逐格照生产：请求体的键名是 `src/frontend/ui/features/sessions/session-reads.ts` 发的那几个，成品的键名是后端 `read_face.rs` 出的那几个
 //   （跨语言金样 `tests/__fixtures__/session-reads.golden.json` 钉着两侧）。
 
 /** 三问各自的名字（判据里的叫法 = 旧命令名，只为让断言读起来是「哪一问」）。 */
@@ -109,28 +109,8 @@ export function refusedReply(code: string, said: string, data?: unknown): { err:
 // 这里只造「形状对的成品」（与后端 `cmd_wire::accounts` 导出的类型同一套键），不在 JS 里再写一份规划器：
 // 预演回一句「（预演）<命令> <名字>」、真做回一份备份名；别名名字是罐头里写死的 `<名>cc`，不是规则。
 
-/** 账号库那几条帧命令。 */
-export const ACCOUNT_OPS = [
-  "accounts-init",
-  "accounts-add",
-  "accounts-remove",
-  "accounts-set-default",
-  "accounts-repair",
-  "accounts-rollback",
-  "accounts-verify",
-  "accounts-login-cmd",
-  "accounts-mcp-read",
-  "accounts-mcp-remove",
-  "accounts-mcp-pick",
-] as const;
-
 /** 各号共用的用户级 MCP 那三条（账号页每次画都会问一次 `accounts-mcp-read`）。 */
 export const ACCOUNT_MCP_OPS: readonly string[] = ["accounts-mcp-read", "accounts-mcp-remove", "accounts-mcp-pick"];
-
-/** 这一发是不是账号库那几条之一。 */
-export function isAccountsOp(cmd: string, args: unknown): args is ChanCallArgs {
-  return cmd === "chan_call" && (ACCOUNT_OPS as readonly string[]).includes((args as ChanCallArgs | undefined)?.op ?? "");
-}
 
 /** 罐头里登录那一行（`accounts-add` 没导入凭据的订阅号 · `accounts-login-cmd` 都回它）。 */
 export const fakeLoginCmd = (name: string): string => `'/h/.cc-monitor/bin/ccm' -- --account '${name}'`;
@@ -218,7 +198,7 @@ export function withSessionReads(
 // ════════════════════════════════════════════════════════════════════════════
 //
 // 判据按四条命令名答话、回命令回包的形状（载荷数组 · `{from, next, eof, payloads}` · `{path, agent_id, records}`）；这四问在线上是一发
-// `chan_call`（op = `history-page` / `history-lines` / `history-subagent`，`src/frontend/ui/record-reads.ts` 发）⇒ 本节译回「哪一问 ＋ 旧形参」，
+// `chan_call`（op = `history-page` / `history-lines` / `history-subagent`，`src/frontend/ui/features/sessions/record/record-reads.ts` 发）⇒ 本节译回「哪一问 ＋ 旧形参」，
 // 把判据手里那份旧回包译成**后端的成品字节**（键名照后端 `observe/query/body.rs` 出的那几个）。
 
 /** 各问的名字（判据里的叫法 = 旧命令名）。查看器整份读那一问随查看器改成骨架 ＋ 按视口取删了。 */
@@ -240,7 +220,7 @@ export function recordReadOf(cmd: string, args: unknown): [RecordRead, Record<st
   if (a.op === "history-lines") {
     const b = chanArgsJson(a) as Record<string, unknown>;
     // `leftMs`：通道那一跳现算的「还剩多少」，原样译回。造期限到过线之间走的时间取决于真钟（负载下一次 GC / 调度停顿
-    //   就是好几毫秒）⇒ 要逐字比整份的判据先钉住钟面（`tabs.vitest.ts::pinClock`），这里不取整、不替它容差。
+    //   就是好几毫秒）⇒ 要逐字比整份的判据先钉住钟面（`tabs-rig.ts::pinClock`），这里不取整、不替它容差。
     const out: Record<string, unknown> = { origin, jsonlPath: b.path, from: b.from, leftMs: a.leftMs };
     if (b.until !== undefined) out.until = b.until;
     return ["read_session_lines", out];
@@ -304,7 +284,7 @@ export async function recordReadReply(
 // 判据按两条命令名答话、回命令回包的形状（`{available, error, meta, accounts, notice}`）。
 // 这一问在线上是一发 `chan_call`（op = `accounts-list`）⇒ 本节把一发 `chan_call` 译回「哪一问 ＋ 旧形参」，
 // 把判据手里那份旧回包译成**后端的成品字节**（或通道的失败）。
-// ⚠ 译法逐格照生产：请求体键名是 `src/frontend/ui/accounts.ts` 发的那几个，成品键名是后端 `accounts/manage/library.rs::list_product_with`
+// ⚠ 译法逐格照生产：请求体键名是 `src/frontend/ui/features/accounts/accounts.ts` 发的那几个，成品键名是后端 `accounts/manage/library.rs::list_product_among`
 //   出的那几个（生成类型 `AccountsList`）。
 // ⚠ 旧回包里「老后端」那几种缺格（账号缺 `authKind` / `authReady`、`meta: null`）在成品里不存在 ⇒ 按旧消费侧的回落补齐：
 //   `authKind` 缺 ⇒ 订阅 · `authReady` 缺 ⇒ `loggedIn`（`accountReady` 那条旧回落）· `meta: null` ⇒ 没启用（`deriveUi` 那一档）。
@@ -417,7 +397,7 @@ export function withAccountReads(
 //
 // 今天：改注解 = `history-annotate`（上次的号并进了 `session-account`）；删会话连带删注解在那台后端 `files-delete-session` 里一并做完。
 // ⇒ 本节把这几发译回「哪一问 ＋ 旧形参」，把判据手里那份旧回包译成**本机后端的成品字节**（或通道的失败）。
-// ⚠ 请求体键名是 `src/frontend/ui/history-reads.ts` 发的那几个；旧回包里缺的格按旧消费侧的读法补齐（缺 ⇒ `null` / 缺省）。
+// ⚠ 请求体键名是 `src/frontend/ui/features/sessions/history/history-reads.ts` 发的那几个；旧回包里缺的格按旧消费侧的读法补齐（缺 ⇒ `null` / 缺省）。
 
 /** 历史那几问各自的名字（判据里的叫法 = 旧命令名）。 */
 export type HistoryRead =
@@ -525,7 +505,7 @@ function wordsOf(e: unknown): string {
 // 开终端改成两步之后，判据那一侧的翻译
 // ════════════════════════════════════════════════════════════════════════════
 //
-// 今天开终端（`src/frontend/ui/terminal-open.ts`）：本机与远端都是两步 —— 先问本机后端 `terminal-ssh {machine, command}`
+// 今天开终端（`src/frontend/ui/features/sessions/terminals/terminal-open.ts`）：本机与远端都是两步 —— 先问本机后端 `terminal-ssh {machine, command}`
 // （只交名字，回要跑的那一行）→ 再 monitor `open_terminal_window {command}`。
 // 判据手里的替身按**旧的那一条**答话、断言（`launch_remote_terminal {origin, remoteCmd}`）⇒ 本节把这几步译回那一条：
 // - `terminal-ssh` **原样回**交进来的那串（ssh 外壳的字节归 Rust：`tests/backend/dial_terminal_tests.rs`，这里不重抄渲染）；
@@ -578,7 +558,7 @@ export function launchRenderShim(
 // 替身扮那台后端，从那份名单现算 `sessions-where` 的成品。
 /**
  * `sessions-where`（这几个会话各在哪个 tmux 会话里）：替身扮那台后端答 —— 从判据手里那份 tmux 名单（同上一节的旧名字）现算，
- * 规则照后端 `control/session_batch.rs::standing`（带着它的 sid、前台是不是 agent；在跑恰一个 / 多个 / 空 tmux / 没有），不是界面的判定。
+ * 规则照后端 `control/sessions/launch/session_batch.rs::standing`（带着它的 sid、前台是不是 agent；在跑恰一个 / 多个 / 空 tmux / 没有），不是界面的判定。
  * 名单答不出（`undefined` / 抛）⇒ 那台问不到；远端 `null` ⇒ 那台没装 tmux。
  */
 async function standingProduct(origin: string, sids: string[], got: Promise<unknown> | unknown): Promise<ArrayBuffer> {
@@ -618,15 +598,4 @@ function standingAsked(cmd: string, args: unknown, inner: (cmd: string, args: Re
   const { sids } = chanArgsJson(args) as { sids: string[] };
   const list = origin === "<local>" ? inner("list_local_tmux", {}) : inner("list_remote_tmux", { origin });
   return standingProduct(origin, sids, list);
-}
-
-/** 判据手里那个替身外面包一层：列 tmux 会话那一发译回旧名字（见本节头注）；别的原样交进去。 */
-export function withTmuxReads(
-  inner: (cmd: string, args?: unknown) => unknown,
-): (cmd: string, args?: unknown) => Promise<unknown> {
-  return async (cmd, args) => {
-    const st = standingAsked(cmd, args, inner);
-    if (st) return st;
-    return inner(cmd, args);
-  };
 }

@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undef
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
 // TabManager 的重协作者换成空壳（流 · 时间线 · 分支折叠）；流记着「贴没贴底」与被强制贴底了几次。
 const streams = vi.hoisted(() => ({ all: [] as { stuck: boolean; scrolled: number }[] }));
-vi.mock("../../../src/frontend/ui/stream", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/stream", () => ({
   MessageStream: class {
     contentElement = document.createElement("div");
     park(): void {}
@@ -32,7 +32,7 @@ vi.mock("../../../src/frontend/ui/stream", () => ({
     dispose(): void {}
   },
 }));
-vi.mock("../../../src/frontend/ui/record-timeline", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/record-timeline", () => ({
   RecordTimeline: class {
     _seqs = new Set<number>();
     _maxSeq = -Infinity;
@@ -50,14 +50,14 @@ vi.mock("../../../src/frontend/ui/record-timeline", () => ({
     }
   },
 }));
-vi.mock("../../../src/frontend/ui/tasks-panel", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/tasks-panel")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/record/tasks-panel")>()),
   fetchSessionTasks: vi.fn().mockResolvedValue([]),
 }));
 // 子运行的记录按页读：判据换成假的那一页（`pages.load(from)`）。
 const pages = vi.hoisted(() => ({ load: null as null | ((from: number) => Promise<unknown>), calls: 0 }));
-vi.mock("../../../src/frontend/ui/record-reads", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/record-reads")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/record/record-reads", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/record/record-reads")>()),
   loadRunPage: (_o: unknown, _p: unknown, _w: unknown, from = 0) => {
     pages.calls++;
     return pages.load!(from);
@@ -65,23 +65,26 @@ vi.mock("../../../src/frontend/ui/record-reads", async (orig) => ({
 }));
 
 import { CommandBarView } from "../../../src/frontend/ui/views/command-bar";
-import { SessionFindPanel } from "../../../src/frontend/ui/views/session-find";
+import { SessionFindPanel } from "../../../src/frontend/ui/features/sessions/history/views/session-find";
 import { dispatcher, type OverlayHandle } from "../../../src/frontend/ui/keybindings/registry";
 import { confirmDialog } from "../../../src/frontend/ui/kit/dialog";
-import { TabManager, type Tab } from "../../../src/frontend/ui/tabs";
+import { TabManager, type Tab } from "../../../src/frontend/ui/features/sessions/tabs";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { announced, goldenFace } from "../../test-support/session-faces";
 import { invoke } from "@tauri-apps/api/core";
-import type { TabStore } from "../../../src/frontend/ui/tab-store";
-import type { TabBarPrefs } from "../../../src/frontend/ui/tab-bar-prefs";
+import type { TabStore } from "../../../src/frontend/ui/features/sessions/tab-store";
+import type { TabBarPrefs } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { RunTimeline } from "../../../src/frontend/ui/run-timeline";
-import { buildAgentCard, markRunCard } from "../../../src/frontend/ui/cards/subagent";
-import { REVEAL_RUN_EVENT } from "../../../src/frontend/ui/cards/speaker-bar";
-import { AgentsPanel } from "../../../src/frontend/ui/agents-panel";
-import { applyFacts } from "../../../src/frontend/ui/tab-session-facts";
-import type { SessionFacts } from "../../../src/frontend/ui/session-reads";
+import { RunTimeline } from "../../../src/frontend/ui/features/sessions/record/run-timeline";
+import { buildAgentCard, markRunCard } from "../../../src/frontend/ui/features/sessions/record/cards/subagent";
+import { REVEAL_RUN_EVENT } from "../../../src/frontend/ui/features/sessions/record/cards/speaker-bar";
+import { AgentsPanel } from "../../../src/frontend/ui/features/sessions/agents-panel";
+import { applyFacts } from "../../../src/frontend/ui/features/sessions/tab-session-facts";
+import type { SessionFacts } from "../../../src/frontend/ui/features/sessions/session-reads";
 import type { RunInfo } from "../../../src/frontend/ui/generated/RunInfo";
+import type { BarRow } from "../../../src/frontend/ui/generated/sessions/BarRow";
+import type { GroupsRead } from "../../../src/frontend/ui/generated/sessions/GroupsRead";
+import { GroupBook } from "../../../src/frontend/ui/features/sessions/group-book";
 
 /** 读 TabManager 的几处内部状态（判据只读，不经它改）。 */
 type Inside = { store: TabStore; prefs: TabBarPrefs };
@@ -199,7 +202,7 @@ describe("弹层栈：上面有浮层 / 对话框时单键不落到底下的 tab
 });
 
 describe("W 关掉已结束的当前 tab：给 8 秒撤销，撤销 ⇒ 原位 · 原固定放回", () => {
-  it("撤销放回原位并切回它；不撤销 ⇒ 到点才真关（取消固定）", () => {
+  it("撤销放回原位并切回它；不撤销 ⇒ 到点才真关（交组的账「关掉」，取消固定由那台做）", () => {
     vi.useFakeTimers();
     try {
       const tm = makeTabs(["a", "b", "c"]);
@@ -222,8 +225,7 @@ describe("W 关掉已结束的当前 tab：给 8 秒撤销，撤销 ⇒ 原位 �
       tm.closeActiveIfArchived();
       expect(b.pinned, "撤销期里还没真关").toBe(true);
       vi.advanceTimersByTime(8000);
-      expect(st.tabs.has("b")).toBe(false);
-      expect(b.pinned, "到点 ⇒ 关闭做完（关掉 = 取消固定）").toBe(false);
+      expect(st.tabs.has("b"), "到点 ⇒ 关闭做完").toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -233,11 +235,17 @@ describe("W 关掉已结束的当前 tab：给 8 秒撤销，撤销 ⇒ 原位 �
 describe("有分组时数字键 / ] [ / 关掉当前 tab 后的落点都按条上看到的顺序", () => {
   function grouped(): TabManager {
     const tm = makeTabs(["a", "b", "c", "d", "e"]);
-    const { store, prefs } = inside(tm);
-    prefs.collections = [{ id: "g", name: "G", counts: [] }];
-    // 组员聚在第一个组员那一格 ⇒ 条上是 a e（组）b c d，不是到达的 a b c d e。
-    (store.tabs.get("a") as Tab).group = "g";
-    (store.tabs.get("e") as Tab).group = "g";
+    // 组的账那一份 `bar`：组落在第一个组员那一格 ⇒ 条上是 a e（组）b c d，不是到达的 a b c d e。
+    const line = (sid: string, group?: string): BarRow => ({ is: "tab", origin: LOCAL, sid, indent: group ? 1 : 0, ...(group ? { group } : {}), pinned: false, face: goldenFace("live-idle-tmux"), facts: { title: sid, cwd: null, record: null, account: null, bg: false, at: null } });
+    const read: GroupsRead = {
+      groups: [{ id: "g", kind: "user", can: { rename: { can: "yes" }, dissolve: { can: "yes" }, nest: { can: "yes" } }, name: "G", title: "G", made: 1, named: 1, known: { is: "now" }, depth: 1, into: [], members: [], counts: [] }],
+      pinned: [],
+      machines: [],
+      bar: [{ is: "group", id: "g", indent: 0, folded: false }, line("a", "g"), line("e", "g"), line("b"), line("c"), line("d")],
+    };
+    const book = new GroupBook(async () => read as never, 0);
+    (book as unknown as { last: GroupsRead }).last = read;
+    tm.attachGroups(book);
     return tm;
   }
 
@@ -264,21 +272,6 @@ describe("有分组时数字键 / ] [ / 关掉当前 tab 后的落点都按条�
     (st.tabs.get("a") as Tab).face = goldenFace("ended");
     tm.closeTab("a");
     expect(st.activeId).toBe("e");
-  });
-});
-
-describe("远端还没到时拖动顺序，没到的 tab 在盘上的位置留着", () => {
-  it("盘上 x a b c（x 还没到），拖成 b a c ⇒ 落盘 x b a c；关掉的 a 才从盘上摘掉", async () => {
-    const tm = makeTabs(["a", "b", "c"]);
-    const { store, prefs } = inside(tm);
-    store.savedOrder = ["x", "a", "y", "b", "c"];
-    store.orderedIds = ["b", "a", "c"];
-    await prefs.persistOrder();
-    expect(store.savedOrder).toEqual(["x", "b", "a", "y", "c"]);
-    (store.tabs.get("a") as Tab).face = goldenFace("ended");
-    tm.closeTab("a");
-    await prefs.persistOrder();
-    expect(store.savedOrder).toEqual(["x", "b", "y", "c"]);
   });
 });
 
@@ -467,7 +460,6 @@ describe("上下文那一格：状态栏与监控板照抄同一份核心成品"
     writers: [],
     pending: [],
     lastSay: null,
-    needs: null,
     retries: [],
     notices: [],
     permissionMode: null,

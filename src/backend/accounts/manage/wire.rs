@@ -1,5 +1,5 @@
 //! **命令那一层**：入参（`cmd_wire::accounts`，typed 那一处已严格收好）→ 读快照 → 算计划 → 预演就交出那几步、否则交执行器落盘。
-//! 帧面宿主（`faces/accounts_face.rs`）在这之上接 apikey 表与别名文件那两步。
+//! 帧面宿主（`faces/accounts/accounts_face.rs`）在这之上接 apikey 表与别名文件那两步。
 
 pub use super::exec::KeyTable;
 use super::exec::{self, Applied};
@@ -25,17 +25,17 @@ pub enum Request {
 }
 
 fn bad(detail: &str) -> Said {
-    crate::wire::spec::fail("bad_args", crate::common::contract::malformed(detail))
+    crate::common::said::Said::new("bad_args", crate::common::contract::malformed_said(detail))
 }
 
 /// 这台做不做得了多账号（不做 ⇒ `unsupported`）。
 fn supported() -> Result<(), Said> {
     if let Some(said) = crate::platform::acct_view::unsupported_said() {
-        return Err(crate::wire::spec::fail("unsupported", said));
+        return Err(crate::common::said::Said::new("unsupported", said));
     }
     match layout::face() {
         Some(_) => Ok(()),
-        None => Err(crate::wire::spec::fail(
+        None => Err(crate::common::said::Said::new(
             "unsupported",
             copy_text(
                 "beAcctWire.platform.unsupported",
@@ -46,7 +46,7 @@ fn supported() -> Result<(), Said> {
 }
 
 fn home_of(d: &dyn Door) -> Result<String, Said> {
-    scan::home(d).map_err(|e| crate::wire::spec::fail("io_failed", e))
+    scan::home(d).map_err(|e| e.recoded("io_failed"))
 }
 
 /// 账号库在就拿它那把锁（读 → 改 → 写这一整趟里别的后端进程进不来）；还没建 ⇒ 没东西可锁（写清单那一下的比对兜底）。
@@ -59,7 +59,7 @@ fn lock(home: &str) -> Result<Option<crate::platform::lock::DirLock>, Said> {
     if scan::item_at(&accts).exists() {
         crate::platform::lock::hold(std::path::Path::new(&accts))
             .map(Some)
-            .map_err(|e| crate::wire::spec::fail("io_failed", e))
+            .map_err(|e| crate::common::said::Said::new("io_failed", e))
     } else {
         Ok(None)
     }
@@ -131,7 +131,7 @@ fn cred_path(home: &str, raw: &str) -> Result<String, Said> {
     let t = raw.trim();
     let abs = crate::platform::acct_view::slash_form(
         &crate::platform::paths::expand_tilde_text(t, Some(std::path::Path::new(home)))
-            .map_err(|s| crate::wire::spec::fail("refused", s))?,
+            .map_err(|s| crate::common::said::Said::new("refused", s))?,
     );
     // 尾部 `/` 先去掉再判：`~/` · `<家>/` 就是家目录本身，不许当成「家目录底下」放过去。
     let abs = abs.trim_end_matches('/');
@@ -143,7 +143,7 @@ fn cred_path(home: &str, raw: &str) -> Result<String, Said> {
     if ok {
         Ok(abs.to_string())
     } else {
-        Err(crate::wire::spec::fail(
+        Err(crate::common::said::Said::new(
             "refused",
             copy_text(
                 "beAcctWire.cred.outsideHome",
@@ -344,7 +344,7 @@ pub fn colors_here(d: &dyn Door) {
 
 /// 这台的账号库对齐（[`layout::plan_align`]：按需才建的共用目录接上 · 各号缺的共享链接补上）：拿账号库那把锁、照计划做
 /// （留一份备份，同别的改动）；已经接好（空计划）· 没有账号库 · 做不了多账号 ⇒ 不动。
-/// 占着常驻的那一个进程起来时 · 核对之前（[`run_verify`]）· 经后端起会话之前调；写不成只出声（核对随后照实报补不上的那几条）。
+/// 占着常驻的那一个进程起来时 · 经后端起会话之前调（核对 [`run_verify`] 只读、不调它；人要补就点「修复」）；写不成只出声。
 pub fn align_here(d: &dyn Door) {
     if supported().is_err() {
         return;
@@ -385,33 +385,25 @@ fn rollback(
     a: &AccountRollbackArgs,
     keys: Option<&KeyTable>,
 ) -> Result<Done, Said> {
-    let pick = match &a.backup {
-        Some(id) => {
-            if !exec::backup_id_ok(id) {
-                return Err(crate::wire::spec::fail(
-                    "refused",
-                    copy_text("beAcctWire.rollback.badId", &[("id", id)]),
-                ));
-            }
-            snap.backups.iter().find(|b| b.id == *id)
-        }
-        None => snap
-            .backups
-            .iter()
-            .filter(|b| !b.rolled_back && b.undo.is_some())
-            .max_by(|x, y| x.id.cmp(&y.id)),
-    };
-    let Some(b) = pick else {
-        return Err(crate::wire::spec::fail(
+    // 条件写：编号是这台发的（修复 · 建号 · 删号回包里的那一份），只认它；已还原过的那一份不再动。
+    let id = &a.backup;
+    if !exec::backup_id_ok(id) {
+        return Err(crate::common::said::Said::new(
+            "refused",
+            copy_text("beAcctWire.rollback.badId", &[("id", id)]),
+        ));
+    }
+    let Some(b) = snap.backups.iter().find(|b| b.id == *id) else {
+        return Err(crate::common::said::Said::new(
             "refused",
             copy_text(
                 "beAcctWire.rollback.none",
-                &[("accts", &snap.roots().accts)],
+                &[("accts", &snap.roots().accts), ("id", id)],
             ),
         ));
     };
     let Some(undo) = &b.undo else {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "refused",
             copy_text("beAcctWire.rollback.noUndo", &[("path", &b.path)]),
         ));
@@ -425,6 +417,18 @@ fn rollback(
             .collect(),
         ..AccountChange::default()
     };
+    if b.rolled_back {
+        // 重放：上一回已经还原过（回执可能丢在路上），照那一份的步骤原样回、标明这一次没再动。
+        change.applied = a.dry_run != Some(true);
+        change.steps = steps.iter().map(exec::describe_undo).collect();
+        change
+            .notes
+            .push(copy_text("beAcctWire.rollback.again", &[("id", id)]));
+        return Ok(Done {
+            change,
+            alias_events: Vec::new(),
+        });
+    }
     if a.dry_run == Some(true) {
         change.steps = steps.iter().map(exec::describe_undo).collect();
         return Ok(Done {
@@ -434,7 +438,7 @@ fn rollback(
     }
     let (done, failed) = exec::rollback(d, snap.roots(), &b.path, &steps, keys);
     if !failed.is_empty() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "io_failed",
             copy_text(
                 "beAcctWire.rollback.partial",
@@ -457,11 +461,10 @@ fn rollback(
     })
 }
 
-/// `accounts-verify`：先对齐（[`align_here`]：缺的共享链接补上），再逐项核 —— 缺链接只在补不上时才报。
+/// `accounts-verify`：只读 —— 拍一份快照逐项核，盘上不动；缺的共享链接照实报，补链归「修复」（[`Request::Repair`]）。
 pub fn run_verify(d: &dyn Door) -> Result<VerifyReport, Said> {
     supported()?;
     let home = home_of(d)?;
-    align_here(d);
     Ok(super::verify::verify(&scan::scan(&home, &[], &[]), &[]))
 }
 
@@ -472,7 +475,7 @@ pub fn run_login_cmd(d: &dyn Door, a: &AccountNameArgs) -> Result<AccountLoginCm
     let snap = scan::scan(&home, &[], &[]);
     let known = snap.manifest().is_some_and(|m| m.find(&a.name).is_some());
     if !known {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "refused",
             copy_text("beAcctPlan.account.unknown", &[("name", &a.name)]),
         ));

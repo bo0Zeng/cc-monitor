@@ -13,7 +13,8 @@ vi.mock("../../../src/frontend/ui/kit/toast", () => ({
   toast: (...a: unknown[]) => toastMock(...a),
 }));
 
-import { buildPasteBlock, type PasteSpec } from "../../../src/frontend/ui/paste-block";
+import { buildPasteBlock, type PasteSpec } from "../../../src/frontend/ui/kit/paste-block";
+import pb from "../../../src/frontend/ui/kit/paste-block.module.css";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 
 function spec(over: Partial<PasteSpec> = {}): PasteSpec {
@@ -49,9 +50,9 @@ describe("三句话是这个组件存在的理由", () => {
   it("三句话必须真上屏，不是只在 toast 里出现一次就算说过了", () => {
     // T02 教训：纯函数被断言 ≠ 它上了屏（两个核心列删掉，15 条测试全绿）
     const b = buildPasteBlock(spec());
-    const t = b.element.querySelector(".paste-block-target");
-    const m = b.element.querySelector(".paste-block-merge");
-    const a = b.element.querySelector(".paste-block-activation");
+    const t = b.element.querySelector(`.${pb.pasteTarget}`);
+    const m = b.element.querySelector(`.${pb.pasteMerge}`);
+    const a = b.element.querySelector(`.${pb.pasteActivation}`);
     expect(t?.textContent).toContain("~/.bashrc");
     expect(m?.textContent).toBe("追加一行即可。");
     expect(a?.textContent).toContain("source 它。");
@@ -67,7 +68,7 @@ describe("校验门", () => {
           t.startsWith("（") ? "先填一个合法的别名名字。" : null,
       }),
     );
-    b.element.querySelector<HTMLButtonElement>(".paste-block-copy")!.click();
+    b.element.querySelector<HTMLButtonElement>(`.${pb.pasteActions} button`)!.click();
     expect(clip.written).toEqual([]);
     expect(toastMock).toHaveBeenCalledWith(
       copyText("pasteBlock.buildPasteBlock.notReady"),
@@ -78,7 +79,7 @@ describe("校验门", () => {
 
   it("通过时才写剪贴板，且写的是输出面上那份", async () => {
     const b = buildPasteBlock(spec({ invalidReason: () => null }));
-    b.element.querySelector<HTMLButtonElement>(".paste-block-copy")!.click();
+    b.element.querySelector<HTMLButtonElement>(`.${pb.pasteActions} button`)!.click();
     expect(clip.written).toEqual(["alias x=y"]);
     await new Promise((r) => setTimeout(r, 0));
     // 成功提示必须**同时**带三句话——否则复制完用户还是不知道该干什么
@@ -90,7 +91,7 @@ describe("校验门", () => {
 
   it("没有校验门时默认放行（A3 那种恒有效的固定文本）", () => {
     const b = buildPasteBlock(spec());
-    b.element.querySelector<HTMLButtonElement>(".paste-block-copy")!.click();
+    b.element.querySelector<HTMLButtonElement>(`.${pb.pasteActions} button`)!.click();
     expect(clip.written).toHaveLength(1);
   });
 });
@@ -99,7 +100,7 @@ describe("复制失败必须说出来（迁移前 A3 的真缺陷）", () => {
   it("写不进（壳回失败）→ error toast，不是 console.warn，也不说已复制", async () => {
     clip.refuse();
     const b = buildPasteBlock(spec());
-    b.element.querySelector<HTMLButtonElement>(".paste-block-copy")!.click();
+    b.element.querySelector<HTMLButtonElement>(`.${pb.pasteActions} button`)!.click();
     await new Promise((r) => setTimeout(r, 0));
     expect(toastMock).toHaveBeenCalledTimes(1);
     expect(toastMock).toHaveBeenCalledWith(
@@ -118,7 +119,7 @@ describe("走 textContent 的文案不许带 markdown 星号", () => {
     // 这条测试守的是**现实**：组件用 textContent，所以星号一定原样显示。
     // 它的价值是把这件事钉成已知事实——文案里带 ** 就是 bug，不是"以后会渲染"。
     expect(
-      b.element.querySelector(".paste-block-merge")?.textContent,
+      b.element.querySelector(`.${pb.pasteMerge}`)?.textContent,
     ).toContain("**");
   });
 
@@ -130,7 +131,7 @@ describe("走 textContent 的文案不许带 markdown 星号", () => {
     let checked = 0;
     for (const f of [
       // 别名那一行的「我自己贴」不再就地弹代码（去「待办」那一件），机器页别名那一块不再用组件。
-      "src/frontend/ui/settings/ext-section.ts", // cc-bus 那一行每台要加的钩子
+      "src/frontend/ui/features/assets/settings/ext-section.ts", // cc-bus 那一行每台要加的钩子
     ]) {
       const src = readFileSync(f, "utf8");
       const at = src.indexOf("buildPasteBlock({");
@@ -178,9 +179,9 @@ describe("实时求值", () => {
     const single = buildPasteBlock(spec());
     const multi = buildPasteBlock(spec({ multiline: true, rows: 3 }));
     const a =
-      single.element.querySelector<HTMLInputElement>(".paste-block-out")!;
+      single.element.querySelector<HTMLInputElement>(`.${pb.pasteOut}`)!;
     const b =
-      multi.element.querySelector<HTMLTextAreaElement>(".paste-block-out")!;
+      multi.element.querySelector<HTMLTextAreaElement>(`.${pb.pasteOut}`)!;
     expect(a.readOnly).toBe(true);
     expect(a.tagName).toBe("INPUT");
     expect(b.readOnly).toBe(true);

@@ -444,7 +444,9 @@ fn what_can_be_done_matches_a_hand_written_table() {
         (
             "一个目录",
             vec![&dir],
-            vec![Open, Copy, Size, Rename, Chmod, Properties, Delete],
+            vec![
+                Open, Download, CrossCopy, Copy, Size, Rename, Chmod, Properties, Delete,
+            ],
         ),
         (
             "一个超编辑上限的文件",
@@ -456,23 +458,30 @@ fn what_can_be_done_matches_a_hand_written_table() {
             vec![&broken],
             vec![Rename, Properties, Delete],
         ),
-        // 带着字节 ⇒ 编辑 / 复制 / 下载也放开（线上走字节；下载是一组 `transfer-copy`，源照原始字节）。
-        ("一个有损名文件", vec![&lossy], text.clone()),
+        // 带着字节 ⇒ 编辑 / 复制 / 下载也放开（线上走字节；下载是一组 `transfer-copy`，源照原始字节）；
+        //   复制到另一台按路径串寻址 ⇒ 单选也灰着。
+        (
+            "一个有损名文件",
+            vec![&lossy],
+            vec![Edit, Download, Copy, Rename, Chmod, Properties, Delete],
+        ),
         (
             "一个有损名目录",
             vec![&lossy_dir],
-            vec![Open, Copy, Size, Rename, Chmod, Properties, Delete],
+            vec![
+                Open, Download, Copy, Size, Rename, Chmod, Properties, Delete,
+            ],
         ),
-        // 有目录 ⇒ 下载灰着（下载只收文件）；跨机复制目录整棵逐个文件 ⇒ 给。
+        // 有目录 ⇒ 下载 · 跨机复制都给（目录整棵逐个文件）。
         (
             "两项全可写",
             vec![&file, &dir],
-            vec![CrossCopy, Across, Size, Chmod, Delete],
+            vec![Download, CrossCopy, Across, Size, Chmod, Delete],
         ),
         (
             "三项全可写",
             vec![&file, &dir, &huge],
-            vec![CrossCopy, Across, Size, Chmod, Delete],
+            vec![Download, CrossCopy, Across, Size, Chmod, Delete],
         ),
         // 名字只有原始字节的那一项 ⇒ 跨机灰着（那一条按路径串寻址）。
         (
@@ -528,7 +537,7 @@ fn each_kind_of_selection_gets_exactly_the_groups_in_the_table() {
             "一个目录",
             vec![&dir],
             vec![
-                vec![I(Open), I(Copy)],
+                vec![I(Open), I(Download), I(CrossCopy), I(Copy)],
                 vec![I(Size), I(Rename), I(Chmod), I(Properties)],
                 vec![I(Delete)],
             ],
@@ -706,7 +715,7 @@ fn two_lossy_names_that_look_the_same_are_still_two_picks() {
     assert_eq!(pick_key(&row("x\u{FFFD}", false, 1, true)), "x\u{FFFD}");
 }
 
-/// 指向目录的链接：给「打开」，不给编辑 / 解压 / 跨机复制 / 下载（那几件只对文件）；指向文件的链接照旧给编辑。
+/// 指向目录的链接：给「打开」，不给编辑 / 解压（只对文件）· 跨机复制 / 下载（搬运整棵不跟指向目录的链接）；指向文件的链接照旧给编辑。
 #[test]
 fn a_link_to_a_directory_opens_and_a_link_to_a_file_edits() {
     let link = |name: &str, to_dir: bool| Listed {
@@ -736,7 +745,7 @@ fn a_link_to_a_directory_opens_and_a_link_to_a_file_edits() {
     );
 }
 
-/// 多选那一种的菜单照表：头一组「下载 n 项 · 复制 n 项到另一台… · 复制 n 项到另一栏」，再「算大小 · 改权限」，危险那一组「删除」在最后。
+/// 多选那一种的菜单照表：头一组「下载 n 项 · 复制 n 项到其他机器… · 复制 n 项到另一栏」，再「算大小 · 改权限」，危险那一组「删除」在最后。
 #[test]
 fn the_many_menu_offers_download_cross_and_across_by_the_table() {
     let rows = five();
@@ -757,7 +766,7 @@ fn the_many_menu_offers_download_cross_and_across_by_the_table() {
     let first: Vec<&str> = m.groups[0].iter().map(|e| e.text.as_str()).collect();
     assert_eq!(
         first,
-        ["下载 3 项", "复制 3 项到另一台…", "复制 3 项到另一栏"]
+        ["下载 3 项", "复制 3 项到其他机器…", "复制 3 项到另一栏"]
     );
     let can = can_do(&picked);
     for a in [Action::Download, Action::CrossCopy, Action::Across] {
@@ -765,7 +774,7 @@ fn the_many_menu_offers_download_cross_and_across_by_the_table() {
     }
 }
 
-/// 某一项不行 ⇒ 那一行灰着、悬停说哪几项为什么：目录不能下载（跨机复制目录可以，整棵逐个文件）；名字读不出的不能复制到另一台。
+/// 某一项不行 ⇒ 那一行灰着、悬停说哪几项为什么：目录下载 · 跨机复制都行（整棵逐个文件）；名字读不出的不能复制到另一台。
 #[test]
 fn a_many_item_that_cannot_go_is_greyed_naming_which_ones() {
     let rows = five();
@@ -781,11 +790,8 @@ fn a_many_item_that_cannot_go_is_greyed_naming_which_ones() {
     let with_dir: Vec<&Listed> = vec![&rows[0], &rows[3]];
     assert_eq!(
         why(&with_dir, Action::Download),
-        Some(copy_core::copy_text(
-            "rsFilewinSelect.why.dirDownload",
-            &[("names", "dir")]
-        )),
-        "有目录 ⇒ 下载灰着、说是哪一项"
+        None,
+        "有目录 ⇒ 下载照做（整棵）"
     );
     assert_eq!(
         why(&with_dir, Action::CrossCopy),

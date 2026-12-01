@@ -1,4 +1,4 @@
-//! 跟读判据里引到上层的那几条：控制面真打标那一手（`control::identity_tag::tag_seen`）· 帧面宿主 · 进后端的口。
+//! 跟读判据里引到上层的那几条：控制面真打标那一手（`control::sessions::terminals::identity_tag::tag_seen`）· 帧面宿主 · 进后端的口。
 //! 观测面是独立的包（`backend-observe`）、够不到上层 ⇒ 挂在主 crate（经 `cross/observe.rs`）；读者经 `watcher::test_support` 驱动。
 //! 打标的口注入一个有状态的假 tmux 脚本（§48.3）；「claude」各自坐在私有 tmux server 的一个窗口里（[`Ttys`]），只为有个真终端。
 
@@ -102,7 +102,7 @@ exit 1
         ),
     )
     .unwrap();
-    let _iso = crate::control::identity_tag::door::isolate_with(&script);
+    let _iso = crate::control::sessions::terminals::identity_tag::door::isolate_with(&script);
     let ttys = Ttys::new("two-in-one");
     let kids: Vec<u32> = ["%1", "%2"].iter().map(|pane| ttys.claude(pane)).collect();
     let files: Vec<PathBuf> = kids
@@ -113,7 +113,7 @@ exit 1
     // 这几条要真打标（落假 tmux）。
     let mut reader = Reader::new(
         root.join("projects"),
-        crate::control::identity_tag::tag_seen,
+        crate::control::sessions::terminals::identity_tag::tag_seen,
     );
     let first: Vec<bool> = files.iter().map(|f| reader.session_added(f)).collect();
     let rounds = [reader.retag(None), reader.retag(None)];
@@ -159,12 +159,15 @@ fn an_externally_changed_identity_tag_is_put_back() {
     let dir = std::env::temp_dir().join(format!("ccm-resync-retag-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (script, label) = fake_tmux_world(&dir.join("tmux"));
-    let _iso = crate::control::identity_tag::door::isolate_with(&script);
+    let _iso = crate::control::sessions::terminals::identity_tag::door::isolate_with(&script);
     let sessions = dir.join("sessions");
     let ttys = Ttys::new("retag");
     let kid = ttys.claude_with_pidfile(&sessions, "%5", "resync-a", "busy");
     // 这几条要真打标（落假 tmux）。
-    let mut reader = Reader::new(dir.join("projects"), crate::control::identity_tag::tag_seen);
+    let mut reader = Reader::new(
+        dir.join("projects"),
+        crate::control::sessions::terminals::identity_tag::tag_seen,
+    );
     let pidfile = sessions.join(format!("{kid}.json"));
     reader.session_added(&pidfile);
     let read = || std::fs::read_to_string(&label).unwrap_or_default();
@@ -202,14 +205,17 @@ fn resync_reconciles_the_table_against_the_disk_and_emits_only_the_difference() 
     let dir = std::env::temp_dir().join(format!("ccm-resync-recon-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (script, label) = fake_tmux_world(&dir.join("tmux"));
-    let _iso = crate::control::identity_tag::door::isolate_with(&script);
+    let _iso = crate::control::sessions::terminals::identity_tag::door::isolate_with(&script);
     let sessions = dir.join("sessions");
     let ttys = Ttys::new("recon");
     let a = ttys.claude_with_pidfile(&sessions, "%1", "sid-a", "idle");
     let b = ttys.claude_with_pidfile(&sessions, "%2", "sid-b", "idle");
     let c = ttys.claude_with_pidfile(&sessions, "%5", "sid-c", "idle");
     // 这几条要真打标（落假 tmux）。
-    let mut reader = Reader::new(dir.join("projects"), crate::control::identity_tag::tag_seen);
+    let mut reader = Reader::new(
+        dir.join("projects"),
+        crate::control::sessions::terminals::identity_tag::tag_seen,
+    );
     for k in [a, b, c] {
         reader.session_added(&sessions.join(format!("{k}.json")));
     }
@@ -293,7 +299,7 @@ fn resuming_hands_whether_the_record_is_there_to_the_session_ledger() {
     std::fs::create_dir_all(&proj).unwrap();
     let sid = "7e1f0c2a-9b3d-4e5f-8a6b-0c1d2e3f4a5b";
     let ear = LiveEar::enter();
-    let open = crate::faces::session_open_face::resume_in;
+    let open = crate::faces::sessions::launch::session_open_face::resume_in;
 
     assert!(open(&home, sid).is_none(), "记录不在 ⇒ 不恢复");
     assert_eq!(ear.records_seen(sid), [false]);

@@ -22,8 +22,8 @@ const ts = productionTsFiles("src/frontend");
 describe("图标只有一个出处", () => {
   it("只有 kit/icon.ts 建 svg（md-view.ts 画公式那一处除外，且它不碰图标）", () => {
     const svgMakers = ts.filter((f) => /createElementNS\(|<svg[\s>]|www\.w3\.org\/2000\/svg/.test(f.text)).map((f) => f.file);
-    expect(svgMakers.filter((f) => !f.endsWith("kit/icon.ts") && !f.endsWith("frontend/ui/md-view.ts"))).toEqual([]);
-    const mdView = ts.find((f) => f.file.endsWith("frontend/ui/md-view.ts"));
+    expect(svgMakers.filter((f) => !f.endsWith("kit/icon.ts") && !f.endsWith("frontend/ui/features/sessions/record/md-view.ts"))).toEqual([]);
+    const mdView = ts.find((f) => f.file.endsWith("frontend/ui/features/sessions/record/md-view.ts"));
     expect(mdView, "md-view.ts 不在生产 TS 里 —— 本条在空转").toBeDefined();
     expect(/phosphor|<svg[\s>]/i.test(mdView?.text ?? ""), "md-view.ts 里出现了图标或手写的 svg 串").toBe(false);
   });
@@ -67,7 +67,7 @@ describe("图标只有一个出处", () => {
     const bad = ts.filter((f) => swap.test(f.text)).map((f) => f.file);
     expect(bad, "这几份按开合换折叠号的图（改用 foldCaret）").toEqual([]);
     const users = ts.filter((f) => /\bfoldCaret\(\)/.test(f.text)).map((f) => f.file.replace(/^.*src\/frontend\/ui\//, "")).sort();
-    expect(users).toEqual(["agents-panel.ts", "kit/fold.ts","settings/chore-row.ts", "status-messages.ts", "tab-bar-view.ts", "turn-fold.ts", "views/history-rows.ts", "views/plan-cell.ts", "views/plan.ts"]);
+    expect(users).toEqual(["features/plan/views/plan-cell.ts", "features/plan/views/plan.ts", "features/sessions/agents-panel.ts", "features/sessions/asks/settings/chore-row.ts", "features/sessions/history/views/history-rows.ts", "features/sessions/record/turn-fold.ts", "features/sessions/tab-bar-view.ts", "kit/fold.ts", "status-messages.ts"]);
   });
 
   it("--icon-… 只由 css-marks.ts 经登记表设", () => {

@@ -421,8 +421,8 @@ fn subagent_notice(text: &str) -> Speaker {
 }
 
 /// 这一家子 agent 的状态词 ⇒ 怎么收场的（只翻这一处）；还在跑 · 认不出 ⇒ `None`。
-fn subagent_end(status: &str) -> Option<cmd_wire::record::TaskEnd> {
-    use cmd_wire::record::TaskEnd;
+fn subagent_end(status: &str) -> Option<cmd_wire::sessions::record::TaskEnd> {
+    use cmd_wire::sessions::record::TaskEnd;
     match status {
         "completed" => Some(TaskEnd::Done),
         "errored" => Some(TaskEnd::Failed),
@@ -833,13 +833,7 @@ fn head_spawn(p: &Path) -> Option<(String, Option<String>, Option<String>)> {
     Some((parent, it.next().flatten(), it.next().flatten()))
 }
 
-/// 记录根下按日期放的一份 rollout（`<根>/YYYY/MM/DD/rollout-….jsonl`）⇒（根 · 那一天的相对目录）。
-fn dated(p: &Path) -> Option<(&Path, &Path)> {
-    let root = p.ancestors().nth(4)?;
-    Some((root, p.parent()?.strip_prefix(root).ok()?))
-}
-
-/// 子线程的记录住哪：子线程是记录根下自己的一份 rollout，开头 `session_meta` 写着父线程（注册表 `RecordFace.children` 那一格）。
+/// 子线程的记录住哪：子线程是同一个家的记录根（日期树 · 归档根）下自己的一份 rollout，开头 `session_meta` 写着父线程（注册表 `RecordFace.children` 那一格）。
 pub const CHILDREN: crate::agents::ChildFace = crate::agents::ChildFace {
     sources: child_sources,
     owner: child_owner,
@@ -849,46 +843,60 @@ pub const CHILDREN: crate::agents::ChildFace = crate::agents::ChildFace {
     spawned: child_spawned,
 };
 
-/// 父那一份 ⇒ 它派出的子线程那几份（按名字次序）。子线程不早于父线程起 ⇒ 只看父那一天及以后的日期目录。
+/// 父那一份 ⇒ 它派出的子线程那几份：同一个家的日期树（按名字次序）、再归档根（按名字次序）。
+/// 子线程不早于父线程起 ⇒ 父在日期树上时只看父那一天及以后的日期目录；父归档了 ⇒ 日期树整棵看。
 fn child_sources(parent: &Path) -> Vec<PathBuf> {
-    let (Some(sid), Some((root, day))) = (super::parse::codex_sid_from_path(parent), dated(parent))
-    else {
+    use super::history::DATED_DEPTH;
+    use super::parse::{archived_root, codex_sid_from_path, placed, sessions_root};
+    let (Some(sid), Some((home, day))) = (codex_sid_from_path(parent), placed(parent)) else {
         return Vec::new();
     };
-    walkdir::WalkDir::new(root)
-        .min_depth(4)
-        .max_depth(4)
-        .sort_by_file_name()
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .map(walkdir::DirEntry::into_path)
+    let files = |root: PathBuf, depth: usize| {
+        crate::platform::fs::walk(root)
+            .min_depth(depth)
+            .max_depth(depth)
+            .sort_by_file_name()
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .map(walkdir::DirEntry::into_path)
+    };
+    files(sessions_root(home), DATED_DEPTH)
+        .filter(|p| day.is_none_or(|day| p.parent().is_some_and(|d| d >= day)))
+        .chain(files(archived_root(home), 1))
         .filter(|p| {
             p != parent
                 && super::history::is_session_file(p)
-                && dated(p).is_some_and(|(_, d)| d >= day)
                 && parent_sid_of(p).as_deref() == Some(sid.as_str())
         })
         .collect()
 }
 
-/// 子线程那一份 ⇒ 父那一份（同一个记录根下按 sid 找）；不是子线程 · 父记录已删 ⇒ `None`。
+/// 子线程那一份 ⇒ 父那一份（同一个家的日期树与归档根里按 sid 找，[`owner_walk`]）；不是子线程 · 父记录已删 ⇒ `None`。
 fn child_owner(child: &Path) -> Option<PathBuf> {
     owner_walk(child, &mut |_| {})
 }
 
-/// [`child_owner`] 的本体：父子多在同一天起 ⇒ 先只读子线程那一天的目录，找不到再扫整个记录根（跳过已读的那一天）；
-/// 两步都调按 sid 找会话那一处找法（父 sid 不成形 ⇒ 它不读盘、答 `None`）。每读一个目录告诉 `seen` 一声（判据数它）。
+/// [`child_owner`] 的本体：先找子线程自己那个根，再找同一个家的另一个根（根照 [`super::parse::placed`] 认）。
+/// 子在日期树上 ⇒ 父子多在同一天起，先只读那一天的目录，再扫整个日期树（跳过已读的那一天），再找归档根；
+/// 子归档了 ⇒ 先找归档根（父一起归档的多），再扫日期树。都调按 sid 找会话那一处找法（父 sid 不成形 ⇒ 它不读盘、答 `None`）。
+/// 不在两种根底下 ⇒ 不读盘、答 `None`。每读一个目录告诉 `seen` 一声（判据数它）。
 fn owner_walk(child: &Path, seen: &mut dyn FnMut(&Path)) -> Option<PathBuf> {
     use super::history::{find_session_in, DATED_DEPTH};
-    let (root, _) = dated(child)?;
-    let day = child.parent()?;
+    use super::parse::{archived_root, placed, sessions_root};
+    let (home, day) = placed(child)?;
     let sid = parent_sid_of(child)?;
-    find_session_in(day, 1, None, &sid, seen)
-        .or_else(|| find_session_in(root, DATED_DEPTH, Some(day), &sid, seen))
+    let (dated, shelf) = (sessions_root(home), archived_root(home));
+    match day {
+        Some(day) => find_session_in(day, 1, None, &sid, seen)
+            .or_else(|| find_session_in(&dated, DATED_DEPTH, Some(day), &sid, seen))
+            .or_else(|| find_session_in(&shelf, 1, None, &sid, seen)),
+        None => find_session_in(&shelf, 1, None, &sid, seen)
+            .or_else(|| find_session_in(&dated, DATED_DEPTH, None, &sid, seen)),
+    }
 }
 
-/// 记录根下 id 为这个的子线程那一份；那一条不是子线程 ⇒ `None`。
+/// 通用层交来的一个记录根（日期树 · 归档根之一）下 id 为这个的子线程那一份；那一条不是子线程 ⇒ `None`。
 fn child_find(root: &Path, id: &str) -> Option<PathBuf> {
     super::history::find_session(root, id)
         .ok()

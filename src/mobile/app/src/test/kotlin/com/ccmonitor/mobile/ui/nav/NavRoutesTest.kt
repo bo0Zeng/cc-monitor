@@ -1,7 +1,6 @@
 package com.ccmonitor.mobile.ui.nav
 
-import com.ccmonitor.mobile.ui.chat.chatKey
-import com.ccmonitor.mobile.ui.chat.newConversationId
+import com.ccmonitor.mobile.ui.sessions.record.chatKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -20,6 +19,12 @@ class NavRoutesTest {
             Screen.Conversations.route.startsWith("sessions"),
         )
         assertFalse("聊天路由同理：${Screen.Chat.route}", Screen.Chat.route.startsWith("sessions"))
+        assertFalse("历史屏同理：${Screen.History.route}", Screen.History.route.startsWith("session"))
+        // 带台的那几屏两两比路径头一段：撞了 nav 会认成同一条。
+        val heads =
+            listOf(Screen.Conversations, Screen.History, Screen.Chat, Screen.Session, Screen.Terminals, Screen.Overview, Screen.Agents, Screen.Rotation, Screen.Plan)
+                .map { it.route.substringBefore('/').substringBefore('?') }
+        assertEquals("路径头一段两两不撞：$heads", heads.size, heads.toSet().size)
     }
 
     /**
@@ -43,6 +48,7 @@ class NavRoutesTest {
     @Test
     fun theBuiltPathsMatchTheirTemplates() {
         assertEquals(Screen.Conversations.route.replace("{hostId}", "h1"), Screen.Conversations.of("h1"))
+        assertEquals(Screen.History.route.replace("{hostId}", "h1"), Screen.History.of("h1"))
 
         // `cwd` 只在新建会话带了从哪进来的目录时才有；`at` · `tool` 只在从搜内容的一处命中打开时才有。
         fun String.without(arg: String) = replace("&$arg={$arg}", "")

@@ -30,7 +30,7 @@ class FilesRetryTest {
     fun `两处［重试］都经 CoreLink retry（一处实现）`() {
         val vm = bodyOf(code("src/main/kotlin/com/ccmonitor/mobile/ui/files/FilesViewModel.kt"), "fun retry(")
         assertTrue("文件页的 retry 没经 feed.retry(…)：$vm", calls(vm, "feed.retry"))
-        val chats = bodyOf(code("src/main/kotlin/com/ccmonitor/mobile/ui/chats/HostChats.kt"), "fun retry(")
+        val chats = bodyOf(code("src/main/kotlin/com/ccmonitor/mobile/ui/sessions/history/HostChats.kt"), "fun retry(")
         assertTrue("会话列表的 retry 没经 link.retry(…)：$chats", calls(chats, "link.retry"))
     }
 

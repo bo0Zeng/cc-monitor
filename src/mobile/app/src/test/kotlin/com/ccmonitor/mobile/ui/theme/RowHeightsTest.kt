@@ -20,17 +20,17 @@ class RowHeightsTest {
     /** 文件 → 画行的函数 → 那一档。 */
     private val rows =
         mapOf(
-            "chats/ChatsScreen.kt" to mapOf("DotRow" to "rowDouble"),
-            "host/HostScreens.kt" to mapOf("HostRow" to "rowDouble"),
+            "sessions/history/ChatsScreen.kt" to mapOf("DotRow" to "rowDouble"),
+            "machines/HostScreens.kt" to mapOf("HostRow" to "rowDouble"),
             "drawer/AppDrawer.kt" to mapOf("EntryRow" to "rowDrawer", "RecentSection" to "rowDrawer", "ServerRow" to "rowDrawer"),
             "files/FilesScreen.kt" to mapOf("EntryRow" to "rowFile"),
             "settings/SettingsScreen.kt" to mapOf("NavRow" to "rowSetting", "TabRow" to "rowDouble"),
-            "settings/AccountsScreen.kt" to mapOf("AccountLine" to "rowDouble"),
-            "session/SessionTabsSheet.kt" to mapOf("SessionTabRowItem" to "rowSingle"),
-            "session/CommandPalette.kt" to mapOf("PaletteRow" to "rowSingle"),
-            "session/TerminalManager.kt" to mapOf("TerminalRow" to "rowDouble"),
-            "session/keys/KeysEditorScreen.kt" to mapOf("KeyRow" to "rowDouble"),
-            "session/keys/KeySheets.kt" to mapOf("SheetRow" to "rowSingle"),
+            "accounts/AccountsScreen.kt" to mapOf("AccountLine" to "rowDouble"),
+            "sessions/terminals/SessionTabsSheet.kt" to mapOf("SessionTabRowItem" to "rowSingle"),
+            "sessions/terminals/CommandPalette.kt" to mapOf("PaletteRow" to "rowSingle"),
+            "sessions/terminals/TerminalManager.kt" to mapOf("TerminalRow" to "rowDouble"),
+            "sessions/terminals/keys/KeysEditorScreen.kt" to mapOf("KeyRow" to "rowDouble"),
+            "sessions/terminals/keys/KeySheets.kt" to mapOf("SheetRow" to "rowSingle"),
         )
 
     /** `fun name(` 起、到配对的那个 `}` 止（代码里，注释与字面量已去掉）。 */

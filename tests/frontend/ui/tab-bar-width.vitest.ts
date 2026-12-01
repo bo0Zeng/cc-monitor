@@ -47,10 +47,10 @@ describe("CFG1 · tab 栏宽度", () => {
     }
   });
 
-  it("`main.ts` 与 `tab-bar-width.ts` 里零处裸 `localStorage.get/setItem`（正控：`local-storage.ts` 里有）", () => {
+  it("`main.ts` · 主区 `sessions-wiring.ts` · `tab-bar-width.ts` 里零处裸 `localStorage.get/setItem`（正控：`local-storage.ts` 里有）", () => {
     const raw = /\blocalStorage\.(?:getItem|setItem|removeItem)\(/;
     expect(raw.test(readFileSync("src/frontend/ui/local-storage.ts", "utf8")), "正控没命中 —— 正则坏了").toBe(true);
-    for (const f of ["src/frontend/ui/main.ts", "src/frontend/ui/tab-bar-width.ts"]) {
+    for (const f of ["src/frontend/ui/main.ts", "src/frontend/ui/features/sessions/sessions-wiring.ts", "src/frontend/ui/tab-bar-width.ts"]) {
       expect(raw.test(readFileSync(f, "utf8")), `${f} 里又直调 localStorage 了`).toBe(false);
     }
   });

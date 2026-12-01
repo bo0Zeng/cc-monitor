@@ -15,6 +15,7 @@ import { machineName } from "./ipc/chan-caller";
 import { isLocalOrigin, LOCAL } from "./ipc/origin";
 import { attachTooltip } from "./kit/tooltip";
 import { copyText } from "./copy-table";
+import { morph } from "./kit/morph";
 
 /** 修法交给谁做（重新连接 · 连接设置 · 更新 …）。 */
 export interface StripHost {
@@ -94,11 +95,12 @@ export class MachineStrip {
         this.open = true;
         this.paint();
       });
-      this.el.replaceChildren(more);
+      morph(this.el, [more]);
       return;
     }
     if (list.length <= MAX_ROWS) this.open = false;
-    this.el.replaceChildren(...list.map(([origin, m]) => this.row(origin, m)));
+    // 那台的成品是推来的：换内容经 morph，按着［重新连接］时等松手再换（纯拉不打断）。
+    morph(this.el, list.map(([origin, m]) => this.row(origin, m)));
   }
 
   private row(origin: string, m: Line): HTMLElement {

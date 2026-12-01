@@ -369,6 +369,7 @@ fn registry_with_fake() -> Vec<crate::agents::Adapter> {
         launch,
         compact_request: None,
         clear_request: None,
+        shell_prefix: None,
         local: None,
         live: crate::agents::LiveBy::Unknown,
         asks: None,
@@ -391,7 +392,7 @@ fn registry_with_fake() -> Vec<crate::agents::Adapter> {
 #[test]
 fn the_ccm_plan_and_resume_read_only_the_launch_face_for_every_family() {
     use crate::ccm_line::argv::{self, Parsed};
-    use crate::control::ccm::plan::{self, Env, Plan};
+    use crate::control::sessions::launch::ccm::plan::{self, Env, Plan};
     let reg = registry_with_fake();
     let env = Env {
         home: "/home/pi".into(),
@@ -425,7 +426,7 @@ fn the_ccm_plan_and_resume_read_only_the_launch_face_for_every_family() {
         o.agent = agent.to_string();
         *o
     };
-    let t = crate::control::ccm::plan::test_support::no_library;
+    let t = crate::control::sessions::launch::ccm::plan::test_support::no_library;
     let mut seen: Vec<&str> = Vec::new();
     for a in &reg {
         let face = a.launch.expect("这张注册表里每一家都带起会话事实");
@@ -443,7 +444,7 @@ fn the_ccm_plan_and_resume_read_only_the_launch_face_for_every_family() {
         );
         assert_eq!(
             d.nested,
-            crate::control::ccm::plan::nested_of(face.nested_env),
+            crate::control::sessions::launch::ccm::plan::nested_of(face.nested_env),
             "{} 的嵌套标记",
             a.kind
         );
@@ -631,6 +632,7 @@ fn the_fake_agents_mcp_face_is_read_through_the_generic_layer() {
         launch: None,
         compact_request: None,
         clear_request: None,
+        shell_prefix: None,
         local: None,
         live: crate::agents::LiveBy::Unknown,
         asks: None,

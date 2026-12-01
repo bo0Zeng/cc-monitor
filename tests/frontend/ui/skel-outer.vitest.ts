@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { SKEL_OUTER } from "../../../src/frontend/ui/height-estimate";
+import { SKEL_OUTER } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
 import { nonEmpty } from "../../test-support/non-empty";
 
 describe("骨架外框", () => {

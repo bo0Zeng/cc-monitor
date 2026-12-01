@@ -2,7 +2,8 @@
 #（`Cargo.toml` 的 `[lints.clippy]` 把这条定成 deny；按解析后的路径认，`use … as` 起别名也认得出）。
 # 只有一处，截图台架才能把「现在」给死。
 # 后端零定时器（判活由内核事件驱动）：sleep · 带期限的等待 · interval · 掐表 · 构造 `Duration`，每用一处就在那一处
-#   `#[expect(clippy::disallowed_methods, reason = "…")]` 写清它为什么不是定时器、什么时候能去掉。
+#   `#[expect(clippy::disallowed_methods, reason = "…")]` 写清它为什么不是节拍、什么时候能去掉；到点自己醒的那几处另逐处登在 `no_timer_guard` 的 `SELF_WAKE`。
+#   `Instant::elapsed` · `SystemTime::elapsed` 也禁：它们在里面问一次真钟，绕过「现在只有一处」；量用时照调用方交的「现在」减。
 # 后端不拉窗（拉窗只在 monitor 壳 `platform/`）：`windows-sys` · `windows` 两条路的拉窗那一族编不过，只在 Windows 那一支上认
 #   （`allow-invalid`：别的平台上没有那个 crate、路径解不出，不报；门禁 `winchk-backend` 那一格按 Windows target 跑 clippy）。
 #   手写 `extern "system"` 声明的认不出。
@@ -18,7 +19,9 @@
 #   `read_window`：标准库的 `read_to_end` · `read_to_string` 读到流尽才停、没有上限。后端里一处都不放行（那一份住 `cap-core`）。
 # 碰盘只经 `platform/fs`（读走 `Ro`，写拿 `Face` · `NewFile` · `Own`）：`std::fs` · `tokio::fs` 的各函数与开法、`os::unix::fs` ·
 #   `os::windows::fs` 的建链接 · 改属主与扩展特征上那几样、`libc` 按路径或 `*at` 改盘的系统调用，只在 `platform/fs/` 那三份
-#   （`ro` · `face` · `own`）逐处放行；这一面只由本名单守（`readonly_guard` 不扫它的文本）。认不出的：`Path` 上的读方法（`exists` · `is_dir` …，只读）·
+#   （`ro` · `face` · `own`）逐处放行，那三份之外放行的只有平台层两处：`platform/x_display.rs`（X 占号锁，与 `xvfb-free.sh`
+#   同一份 `/tmp` 下的空文件）· `platform/kvm.rs`（读写试开 `/dev/kvm`，开了就关）。走目录（`walkdir::WalkDir::new`）只在
+#   `platform/fs/walk.rs` 那一口造（只读）。这一面只由本名单守（`readonly_guard` 不扫它的文本）。认不出的：`Path` 上的读方法（`exists` · `is_dir` …，只读）·
 #   `File::from(OwnedFd)` 这类经 `From` 的换法（要先有一个描述符）· `libc::syscall` 裸调（`libc::SYS_renameat2` 那一形；名单上禁它会连
 #   `libc::SYS_pidfd_send_signal` 那一发一起禁）· 手写 `extern` 声明。只在 clippy 里红（`cargo test` 不红）；Windows 那几臂由门禁 `winchk-backend` 那一格看。
 # 写句柄只在该造的那几处造（`Own` · `DiagLog` 启动入口 · `Face` 分派那一层 · `NewFile` 分叉那两条 · `Resolved` 路径解析与删会话那一道）、
@@ -43,6 +46,10 @@ disallowed-methods = [
   { path = "tokio::time::timeout", reason = "后端零定时器：会让线程 / 任务自己醒来的构件与它们要的期限，用一处就在那一处放行并写理由" },
   { path = "tokio::time::timeout_at", reason = "后端零定时器：会让线程 / 任务自己醒来的构件与它们要的期限，用一处就在那一处放行并写理由" },
   { path = "tokio::time::Instant::now", reason = "后端零定时器：会让线程 / 任务自己醒来的构件与它们要的期限，用一处就在那一处放行并写理由" },
+  { path = "std::time::Instant::elapsed", reason = "`elapsed` 在里面问一次真钟：量用时照调用方交的「现在」减；真要掐表在那一处放行并写理由" },
+  { path = "std::time::SystemTime::elapsed", reason = "`elapsed` 在里面问一次真钟（绕过 `common::time::now`）：照调用方交的「现在」减" },
+  { path = "tokio::time::Instant::elapsed", reason = "`elapsed` 在里面问一次真钟：量用时照调用方交的「现在」减；真要掐表在那一处放行并写理由", allow-invalid = true },
+  { path = "walkdir::WalkDir::new", reason = "走目录只经 `platform::fs::walk`（只读那一口）：别处直接造 `WalkDir` 就绕开了碰盘那一面", allow-invalid = true },
   { path = "libc::poll", reason = "后端零定时器：poll 的第三个参数是期限；-1 以外的值就是一次会自己醒来的等待，用一处在那一处放行并写理由", allow-invalid = true },
   { path = "std::time::Duration::from_secs", reason = "后端零定时器：会让线程 / 任务自己醒来的构件与它们要的期限，用一处就在那一处放行并写理由" },
   { path = "std::time::Duration::from_millis", reason = "后端零定时器：会让线程 / 任务自己醒来的构件与它们要的期限，用一处就在那一处放行并写理由" },

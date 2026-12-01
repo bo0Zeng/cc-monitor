@@ -38,7 +38,8 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
         ipc.calls.push({ name, args });
         switch (name) {
           case "backend_status":
-            return Promise.resolve({ channel: true, pid: 7, health: HEALTH_GOLDEN.cases[0].face });
+            // 与线上同形（`BackendStatus`）：本机那一格只本机有，远端 `null`。
+            return Promise.resolve({ local: (args as { origin: string }).origin === "<local>" ? { state: "up" } : null, channel: true, pid: 7, health: HEALTH_GOLDEN.cases[0].face });
           // 「退出行为」那一问改走通道：一发 `chan_call`（op = `exit-policy-read`），回后端那份字节。
           case "chan_call": {
             // 机器表住本机后端（`machines-read`）：照 `mount` 摆的那几台答。
@@ -61,9 +62,9 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
 }));
 vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: () => {} }));
 
-import { RemoteSection } from "../../../../src/frontend/ui/settings/remote-section";
-import { BACKEND_UNREGISTERED_WHY, BackendSection } from "../../../../src/frontend/ui/settings/backend-section";
-import type { MachineState } from "../../../../src/frontend/ui/settings/machine-state";
+import { RemoteSection } from "../../../../src/frontend/ui/features/machines/settings/remote-section";
+import { BACKEND_UNREGISTERED_WHY, BackendSection } from "../../../../src/frontend/ui/features/machines/settings/backend-section";
+import type { MachineState } from "../../../../src/frontend/ui/features/machines/settings/machine-state";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
@@ -110,7 +111,7 @@ async function mount(
   const backend = new BackendSection({
     headless: true,
     hosted: true,
-    stateOf: (o) => (o === "甲机" ? ({ offline: false, linked: true } as MachineState) : null),
+    stateOf: (o) => (o === "甲机" ? ({ offline: false, linked: true, word: "" } as MachineState) : null),
   });
   cur.backend = backend;
   cur.cellsThrow = opts.cellsThrow;

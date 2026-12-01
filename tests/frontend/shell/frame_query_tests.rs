@@ -88,10 +88,10 @@ fn backend_command_blocks() -> Vec<(String, String)> {
                     .filter(|s| !s.is_empty() && *s != "crate")
                     .collect();
                 let (ty, module) = segs.split_last().expect("typed 那一行没有类型名");
-                let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../backend")
-                    .join(module.join("/"));
-                // 模块住 `<路径>.rs` 或 `<路径>/mod.rs`。
+                let backend =
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend");
+                // 模块路径 == 住址：模块住 `<路径>.rs` 或 `<路径>/mod.rs`。
+                let base = backend.join(module.join("/"));
                 let file = [base.with_extension("rs"), base.join("mod.rs")]
                     .into_iter()
                     .find(|p| p.is_file())
@@ -112,14 +112,14 @@ fn backend_command_blocks() -> Vec<(String, String)> {
 fn backend_read_face_commands() -> Vec<String> {
     let got: Vec<String> = backend_command_blocks()
         .into_iter()
-        // 全文搜索那两条、读一份会话记录的那几条成了 typed 命令，只读宿主是 `faces/search_face.rs` · `faces/history_face.rs`（第 8 批从 `read_face` 分出去）；
-        //   `backend-log` 成了 typed，类型仍住 `faces/read_face.rs`。
+        // 全文搜索那两条、读一份会话记录的那几条成了 typed 命令，只读宿主是 `faces/sessions/history/search_face.rs` · `faces/sessions/history/history_face.rs`（第 8 批从 `read_face` 分出去）；
+        //   `backend-log` 成了 typed，类型仍住 `faces/sessions/record/read_face.rs`。
         .filter(|(_, blk)| {
             blk.contains("read_face::answer")
                 || (blk.starts_with("typed::")
-                    && (blk.contains("faces::search_face::")
-                        || blk.contains("faces::history_face::")
-                        || blk.contains("faces::read_face::")))
+                    && (blk.contains("faces::sessions::history::search_face::")
+                        || blk.contains("faces::sessions::history::history_face::")
+                        || blk.contains("faces::sessions::record::read_face::")))
         })
         .map(|(name, _)| name)
         .collect();
@@ -188,7 +188,7 @@ fn the_dial_per_query_path_is_gone() {
 /// 迁的判准只有一条：迁过去之后，**那条应答的解释只有一个家**。
 const CHANNELED: &[(&str, &str)] = &[
     // 会话读面那三条：**解释挪进后端、直接出成品**（`read_face.rs`），monitor 那一份
-    //   「核头尾、剥行、失败分档」删了；界面经 `src/frontend/ui/session-reads.ts` 问，本机与远端同一条路。
+    //   「核头尾、剥行、失败分档」删了；界面经 `src/frontend/ui/features/sessions/session-reads.ts` 问，本机与远端同一条路。
     (
         "history-index",
         "后端出成品 `{from, end, rows}`；行本身前端不解释（`SkeletonFacts`）；monitor 那份核头尾删了",
@@ -205,7 +205,7 @@ const CHANNELED: &[(&str, &str)] = &[
     (
         "accounts-list",
         "后端出成品 `{meta, accounts, notice}`，并上**那台机器自己**那份 apikey 表（`acct_core::apikey_routed_subset`）；\
-         monitor 那份行解析 / 降级说明 / 本机并表删了，界面经 `src/frontend/ui/account-reads.ts::fetchAccounts` 按生成类型问，本机与远端同一条路",
+         monitor 那份行解析 / 降级说明 / 本机并表删了，界面经 `src/frontend/ui/features/accounts/account-reads.ts::fetchAccounts` 按生成类型问，本机与远端同一条路",
     ),
 ];
 
@@ -214,17 +214,20 @@ const CHANNELED: &[(&str, &str)] = &[
 /// 操作名集合要把它们算进来：下面那条两向判据的「前端那一侧」== [`CHANNELED`] ⊔ 本表。
 /// 每一条还要**真的**是后端登记的帧命令（从后端 `stream/inbound/` 生产段数，异源）、monitor 生产段里**零**字面量。
 const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
-    // 远端后端的装 · 卸（`src/frontend/ui/backend-deploy.ts`）：整趟在本机后端，界面只交那台的名字。
+    // 远端后端的装 · 卸（`src/frontend/ui/features/machines/backend-deploy.ts`）：整趟在本机后端，界面只交那台的名字。
     ("deploy-install", "取代壳那条 Tauri 命令（壳转交它带着的槽、拼 Keep 那一句）"),
     ("deploy-uninstall", "取代壳那条 Tauri 命令（壳转交它带着的槽）"),
-    // 别名页最上那一句（`src/frontend/ui/alias-reads.ts::readCcmOnPath`）：终端里敲 ccm 走到哪由那台后端现问、判、出句子。
+    // 插件开关（`src/frontend/ui/ui-feature.ts` 问本机 · `src/frontend/ui/settings/features-page.ts` 问那台）：开着哪几个 · 改开关都在那台后端判、写、出句子。
+    ("features-matrix", "新帧命令：各台各插件开没开（编进来的清单 ＋ 那台的状态，后端拼成品）；界面问 `<local>`、照它摆"),
+    ("features-set", "新帧命令：改一台的插件开关（判能不能关 · 写 · 那一句都在那台后端）；「插件」页只排版"),
+    // 别名页最上那一句（`src/frontend/ui/features/sessions/launch/alias-reads.ts::readCcmOnPath`）：终端里敲 ccm 走到哪由那台后端现问、判、出句子。
     ("ccm-probe", "取代本机那条 Tauri 命令（壳自己起登录 shell 探 PATH、判、写那句话）；本机远端同一问"),
     ("ccm-user-path", "取代本机那三条 Tauri 命令（壳自己起 PowerShell 读 / 改用户级 PATH、拼那句话）"),
-    // 历史页的平铺清单（`src/frontend/ui/history-list-reads.ts`）：本机后端出成品（判活 · 每行能做什么 · 分组 · 搜标题），远端经它问那台。
+    // 历史页的平铺清单（`src/frontend/ui/features/sessions/history/history-list-reads.ts`）：本机后端出成品（判活 · 每行能做什么 · 分组 · 搜标题），远端经它问那台。
     ("history-list", "新帧命令：一台的全部会话一次给（`history_list.rs`），界面问 `<local>`、远端带 `origin`；取代按项目逐个展开的那两问"),
-    // 历史页那一列（`src/frontend/ui/history-list-reads.ts::fetchBrowse`）：几台在本机后端并成一列、按看得见的那一窗答。
+    // 历史页那一列（`src/frontend/ui/features/sessions/history/history-list-reads.ts::fetchBrowse`）：几台在本机后端并成一列、按看得见的那一窗答。
     ("history-browse", "新帧命令：几台的清单在本机后端并成一列（`history_browse.rs`），界面只问 `<local>` 看得见的那一窗；取代界面里逐台问、按 `at` 并"),
-    // 额度与轮换（`src/frontend/ui/quota-reads.ts`）：额度账 · 轮换都是那台后端账号域自己的状态，monitor 从没有过这几条命令。
+    // 额度与轮换（`src/frontend/ui/features/accounts/quota/quota-reads.ts`）：额度账 · 轮换都是那台后端账号域自己的状态，monitor 从没有过这几条命令。
     ("plan-list", "新帧命令：这台的 pb 工作区与仓库（找 pb · 跑 pb dump 在后端）；计划页只排版"),
     ("plan-read", "新帧命令：一个工作区的成品（负责人 / signer 对到会话 · 要你看四种 · 认可与退回的状态都在后端）；计划页只排版"),
     ("plan-refs", "新帧命令：会话正文里认出的编号与标题（认片 ＋ `pb dump --refs` 在后端）；界面只照处排版"),
@@ -237,7 +240,7 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     ("plan-new", "新帧命令：新计划框问的那一份（pb dump --domains · 落在哪 · 撞没撞上已有的一片 · 那一行 pb repo 都在后端）；新计划框只排版"),
     ("plan-pb-check", "新帧命令：一个路径能不能当 pb 用（起 pb 看在后端，那一句后端写）；设置里 pb 路径那一行只排版"),
     ("status-line-preview", "新帧命令：托管终端状态行模板的预览（那一行 · 认不出的那一句 · 字段表都在后端写）；设置里状态行那一格只排版"),
-    // 登录抽屉（`src/frontend/ui/login-reads.ts`）：在 app 里登录，判 · 拼句 · 还能怎么办（`again`）都在那台后端。
+    // 登录抽屉（`src/frontend/ui/features/accounts/login-reads.ts`）：在 app 里登录，判 · 拼句 · 还能怎么办（`again`）都在那台后端。
     ("login-start", "帧命令（内建档，跟着发起它的那条连接走）：起一趟登录，回登录链接 · 粘什么 · 会不会自己登完；登录抽屉只排版"),
     ("login-finish", "帧命令：把登录页给的那一段交给那份作业；失败的 `data.again` 由后端定，登录抽屉照它画"),
     ("login-cancel", "帧命令：撤掉那一趟登录（抽屉关的那一下）"),
@@ -254,12 +257,12 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     ("machines-set", "帧命令：改机器表（按键认那一台），设置页存"),
     ("host-keys-forget", "帧命令：忘掉一台记下的主机指纹（拨号核心那份库住本机后端），机器卡［忘记…］· 比对框里信那一枚"),
     ("rotation-view", "typed 帧命令：一个会话此刻的轮换（开会话的号 · 在用的号 · 这一判 · 推演，都由后端跑策略）；会话面板只排版"),
-    ("session-account", "typed 帧命令：一条会话的号那一份成品（用哪个号 · 从哪个号换来 · 用量 · 悬停卡 · 与默认号比 · 徽章，都由会话那台判好写好）；状态栏按钮 · 号徽章只照画"),
+    ("session-account", "typed 帧命令：会话的号那一份成品，一台一问、问几条回几份（用哪个号 · 从哪个号换来 · 用量 · 悬停卡 · 与默认号比 · 徽章，都由会话那台判好写好）；状态栏按钮 · 号徽章只照画"),
+    ("compose-hint", "typed 帧命令：输入框打的那几个字 ⇒ 补全列表与 ↑ 翻到的那一句（过滤 · 排序 · 开不开都在后端）；`compose-complete.ts` 只照摆"),
     ("rotation-strategies", "typed 帧命令：那台的策略目录（标题 ＝ 文件名 · 说明 · 谁在用 · 新会话用哪份），下拉只排版"),
     ("rotation-settings", "typed 帧命令：设置页改一格、当场存成那份的新版（照策略的声明校验 · 版本冲突由后端判）"),
-    ("rotation-use", "typed 帧命令：会话载入一份策略此刻的版本 · 不轮换"),
-    ("rotation-reload", "typed 帧命令：在用这份旧版的活会话都载入新版"),
-    ("rotation-for-new", "typed 帧命令：新会话用哪份（含不轮换）"),
+    ("rotation-plan", "typed 帧命令：这台用哪份策略（null ⇒ 不轮换；同一份再设 ＝ 载入新版），设置页「本机用」与「载入新版」都交它"),
+    ("rotation-join", "typed 帧命令：会话进哪个池子（会话面板「轮换」那一格：不轮换 · 本机池 · 自己一份）"),
     ("rotation-temp", "typed 帧命令：会话侧的临时动作（拖出来的「接下来先用谁」· 先不用的号）"),
     ("rotation-use-now", "typed 帧命令：立即换到某个号（事实上发不出去由后端拦、说原因）"),
     ("rotation-strategy-add", "typed 帧命令：从文件添加一份策略（文件名写法 · 重名 · 读不懂由后端判）"),
@@ -267,12 +270,13 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     ("rotation-strategy-rename", "typed 帧命令：改文件名（指着它的会话一起改过去）"),
     ("rotation-strategy-delete", "typed 帧命令：删一份策略（有会话在用由后端拒）"),
     ("rotation-strategy-tz", "typed 帧命令：给策略设时区（只重写设置块里的 tz · 版本冲突由后端判）"),
-    // tab 栏单个菜单（`src/frontend/ui/sessions-where.ts`）：一台一次、那台逐个判逐个答，monitor 从没有过这条命令。
+    ("rotation-strategy-rewrite", "typed 帧命令：照编辑器重写一份策略（说明与代码换成编辑器的、设置值原样留 · 版本冲突由后端判）"),
+    // tab 栏单个菜单（`src/frontend/ui/features/sessions/sessions-where.ts`）：一台一次、那台逐个判逐个答，monitor 从没有过这条命令。
     (
         "sessions-where",
         "新帧命令：这几个会话各在哪个 tmux 会话里（单个菜单亮哪几项 · 重启切换 · 分叉都问它），判在那台后端",
     ),
-    // 设置「扩展」页（`src/frontend/ui/ext-reads.ts`）：表 · 装（本机后端当枢纽）· 卸（问被卸那台），判定全在后端。
+    // 设置「扩展」页（`src/frontend/ui/features/assets/ext-reads.ts`）：表 · 装（本机后端当枢纽）· 卸（问被卸那台），判定全在后端。
     (
         "ext-note-set",
         "界面直问本机后端：用户写的备注记进它的资产目录（自己那一格），随目录同步到别的后端",
@@ -297,12 +301,16 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
         "ext-uninstall-apply",
         "问被卸的那一台：记号对不上 ⇒ `stale` 零写；判 · 删 · 摘记录都在那台",
     ),
-    // 「文件与数据 → 改过的用户文件」那一行的［撤回］（`src/frontend/ui/settings/data-page.ts`）。
+    // 「文件与数据 → 改过的用户文件」那一行的［撤回］（`src/frontend/ui/features/machines/footprint/settings/data-page.ts`）。
     (
         "mcp-project-revert",
         "问那份文件所在的那一台：cc-monitor 改过之后又被改过 ⇒ `stale` 零写；原文在那台装记录里，判 · 写回 · 摘记录都在那台",
     ),
-    // 会话正文那几条里生在帧面上的（不是 `C1` 那一族的换壳）：界面经 `src/frontend/ui/record-reads.ts` 直问。
+    (
+        "mcp-project-forget",
+        "问那份文件所在的那一台：之后又被改过、撤不回的那一行不再列出，只摘那台装记录里那一格，文件不碰",
+    ),
+    // 会话正文那几条里生在帧面上的（不是 `C1` 那一族的换壳）：界面经 `src/frontend/ui/features/sessions/record/record-reads.ts` 直问。
     (
         "history-page",
         "按字节分页读、出记录行（骨架按偏移取一段：主窗口 tab 与查看器）：编号 · 进不进界面 · `cwd` 都是后端给的，要哪几格由界面交的声明（`view`）定",
@@ -330,39 +338,39 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     // 测试连接：monitor 那条 Tauri 命令与它手里那份探针退役，本机后端组请求、拨一次、回结局。
     (
         "remote-probe",
-        "测试连接：界面交表单那一台（＋ 已保存的同名那一份 · 跳板），后端 `dial/probe.rs` 出结局；前端 `src/frontend/ui/remote-probe.ts` 按生成类型问、收进度帧",
+        "测试连接：界面交表单那一台（＋ 已保存的同名那一份 · 跳板），后端 `dial/probe.rs` 出结局；前端 `src/frontend/ui/features/machines/remote-probe.ts` 按生成类型问、收进度帧",
     ),
     // 「终端」视图那张名单：本机后端问到各台、合成一份（行 · 字 · 筛选的数都写好）。
     (
         "terminals-board",
-        "「终端」视图那张名单：本机后端 `faces/terminals_board_face.rs` 问到各台的 `terminals-board-here`、合成一份（成品也住那里）；前端 `src/frontend/ui/terminals-board-reads.ts` 原样交给视图",
+        "「终端」视图那张名单：本机后端 `faces/sessions/terminals/terminals_board_face.rs` 问到各台的 `terminals-board-here`、合成一份（成品也住那里）；前端 `src/frontend/ui/features/sessions/terminals/terminals-board-reads.ts` 原样交给视图",
     ),
     // 一批会话跨几台：本机后端按台分组做、合好那一句。
     (
         "sessions-batch",
-        "多选批量停：本机后端 `faces/sessions_batch_face.rs` 本机那一组同进程停、别的台问它自己那一组，照原序合好那一句（合句住 `batch_core::sessions`）；前端 `src/frontend/ui/tab-batch-run.ts` 交一条、`end-confirm.ts::sayReply` 照摆",
+        "多选批量停：本机后端 `faces/sessions/launch/sessions_batch_face.rs` 本机那一组同进程停、别的台问它自己那一组，照原序合好那一句（合句住 `batch_core::sessions`）；前端 `src/frontend/ui/features/sessions/launch/tab-batch-run.ts` 交一条、`end-confirm.ts::sayReply` 照摆",
     ),
     // 监控板版面：本机后端问到各台、合成一份（组序 · 组头 · 组内先后 · 顶上那一句都写好）。
     (
         "monitor-board",
-        "监控板版面：本机后端 `faces/monitor_board_face.rs` 问到各台的 `monitor-board-here`、合成一份（成品也住那里）；前端 `src/frontend/ui/monitor-board-reads.ts` 原样交给视图",
+        "监控板版面：本机后端 `faces/sessions/monitor_board_face.rs` 问到各台的 `monitor-board-here`、合成一份（成品也住那里）；前端 `src/frontend/ui/features/sessions/monitor-board-reads.ts` 原样交给视图",
     ),
     // 终端名单：那台后端出成品（与宿主无关的句柄）；只有 tmux 名在手的那一方先按名字认出那一行。
     (
         "terminals-list",
-        "那台的终端名单：后端 `control/terminals.rs` 出成品（typed，形状住 `control/terminals_wire.rs`）；前端 `src/frontend/ui/terminal-reads.ts` 挑它要的那几格",
+        "那台的终端名单：后端 `control/sessions/terminals/mod.rs` 出成品（typed，形状住 `control/sessions/terminals/terminals_wire.rs`）；前端 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts` 挑它要的那几格",
     ),
     // 终端页送字送键：能不能送（身份门 · 画面指纹）全在那台后端判，前端只照回话说。
     (
         "terminal-input",
-        "往那个终端送一段字 / 一颗键：后端 `control/terminals.rs::input_on` 过身份门、比画面指纹、回 `delivered` · `unsure` · `refused ＋ why`；\
-         前端 `src/frontend/ui/terminal-reads.ts::sendToTerminal` 问、底部抽屉终端页 `terminal-page.ts` 按回话说一句",
+        "往那个终端送一段字 / 一颗键：后端 `control/sessions/terminals/mod.rs::input_on` 过身份门、比画面指纹、回 `delivered` · `unsure` · `refused ＋ why`；\
+         前端 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts::sendToTerminal` 问、底部抽屉终端页 `terminal-page.ts` 按回话说一句",
     ),
     // 终端实时预览三条：订阅 · 回执 · 退订（画面帧走那条流连接的应答通道，壳转进 `terminal-screen/<票>`）。
     (
         "terminal-follow",
-        "订那个终端的实时画面：后端 `control/terminal_follow.rs` 起 tmux 控制模式客户端、有变化推一整屏（一帧在途）；\
-         前端 `src/frontend/ui/terminal-follow.ts` 先订流再发它，收一屏交终端页画",
+        "订那个终端的实时画面：后端 `control/sessions/terminals/terminal_follow.rs` 起 tmux 控制模式客户端、有变化推一整屏（一帧在途）；\
+         前端 `src/frontend/ui/features/sessions/terminals/terminal-follow.ts` 先订流再发它，收一屏交终端页画",
     ),
     (
         "terminal-follow-ack",
@@ -372,19 +380,19 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     // 问到各台搜一遍、合一份：本机后端自己扇出（别的台经 `--resident-call` 问它的常驻 `history-search`）、合并排序（`face_core::search::merge`）。
     (
         "history-search-merge",
-        "本机后端问到各台的 `history-search`、合一份：`src/backend/faces/search_face.rs::merge_with`（`face_core::search::merge`）；\
-         前端 `src/frontend/ui/views/history-search.ts` 问，monitor 这一侧零发送点",
+        "本机后端问到各台的 `history-search`、合一份：`src/backend/faces/sessions/history/search_face.rs::merge_with`（`face_core::search::merge`）；\
+         前端 `src/frontend/ui/features/sessions/history/views/history-search.ts` 问，monitor 这一侧零发送点",
     ),
     // 开终端那一行：ssh 外壳由本机后端渲（monitor 只开窗）。
     (
         "terminal-ssh",
         "开终端那一行（`ssh -t …` 外壳 ＋ PowerShell 载荷）：本机后端 `dial/terminal.rs` 渲（组请求走 `ssh-dial/machine.rs::request`）；\
-         前端 `src/frontend/ui/terminal-open.ts` 与文件窗口 `filewin/shell.rs::open_terminal_here` 问，monitor 那一侧只开窗",
+         前端 `src/frontend/ui/features/sessions/terminals/terminal-open.ts` 与文件窗口 `filewin/shell.rs::open_terminal_here` 问，monitor 那一侧只开窗",
     ),
     // 端口转发三条：monitor 那三条 Tauri 命令与它手里的转发账退役，账住本机常驻后端。
     (
         "forward-list",
-        "列转发：后端 `dial/forwards.rs::list_with` 出成品 `{forwards}`；前端 `src/frontend/ui/port-forward-reads.ts` 按恰好的键集合收",
+        "列转发：后端 `dial/forwards.rs::list_with` 出成品 `{forwards}`；前端 `src/frontend/ui/features/machines/port-forward-reads.ts` 按恰好的键集合收",
     ),
     (
         "forward-start",
@@ -397,18 +405,18 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     // 起会话 · 恢复 · 接回（新建框 · 账号页登录同一问）：全产品一个请求，判定 · 渲那一行都在那台后端。
     (
         "session-open",
-        "后端出成品 `{landed, session, line, sid, agent, cwd, account, note, prompt}`（`control/session_open.rs`）；前端 `src/frontend/ui/session-open.ts` 问、回包按 typed 的类型收，\
+        "后端出成品 `{landed, session, line, sid, agent, cwd, account, note, prompt}`（`control/sessions/launch/session_open.rs`）；前端 `src/frontend/ui/features/sessions/launch/session-open.ts` 问、回包按 typed 的类型收，\
          照 `landed` 开那一行；monitor 这一侧零发送点",
     ),
     (
         "session-arrive",
-        "等起好的会话报到：后端认（`observe/arrivals.rs`，认的是会话流那一帧 `session_added`）、没见到那一句与那一屏原话后端写（`control/session_arrive.rs`）；\
+        "等起好的会话报到：后端认（`observe/arrivals.rs`，认的是会话流那一帧 `session_added`）、没见到那一句与那一屏原话后端写（`control/sessions/session_arrive.rs`）；\
          前端 `session-open.ts` · 占位标签页 `launch-slot.ts` 把回包里那一问原样交回；monitor 这一侧零发送点",
     ),
     // 删会话 · 分叉：两件改世界的事本来就在那台后端，monitor 只剩转交 ⇒ 转交删了，界面直接说。
     (
         "files-delete-session",
-        "后端出成品 `{path}`（只收 sid，落点由那台后端按 sid 找）；前端 `src/frontend/ui/session-writes.ts::deleteSession` 问、按恰好的键集合收，\
+        "后端出成品 `{path}`（只收 sid，落点由那台后端按 sid 找）；前端 `src/frontend/ui/features/sessions/session-writes.ts::deleteSession` 问、按恰好的键集合收，\
          monitor 这一侧零发送点（门那一问 `Door::delete_session` 删了）",
     ),
     // 归档 · 取消归档：照那一家的归档面跑它那一条命令，都在那台后端。
@@ -423,13 +431,13 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     // 起新会话框的两问读数（起的那一问是上面的 `session-open`；分叉随它写，界面不单独问 `session-fork`）。
     (
         "session-open-facts",
-        "后端出成品 `{recent, tmux, agents, fork}`（`faces/session_open_face.rs`，只读）；前端 `new-session-reads.ts::askFacts` 问、回包按 typed 的类型收（形状由握手指纹管），monitor 这一侧零发送点",
+        "后端出成品 `{recent, tmux, agents, fork}`（`faces/sessions/launch/session_open_face.rs`，只读）；前端 `new-session-reads.ts::askFacts` 问、回包按 typed 的类型收（形状由握手指纹管），monitor 这一侧零发送点",
     ),
     (
         "session-open-dir",
-        "typed：后端出成品 `DirChecked`（`faces/session_open_face.rs::SessionOpenDir`，只读）；前端 `new-session-reads.ts::askDir` 按类型问，monitor 这一侧零发送点",
+        "typed：后端出成品 `DirChecked`（`faces/sessions/launch/session_open_face.rs::SessionOpenDir`，只读）；前端 `new-session-reads.ts::askDir` 按类型问，monitor 这一侧零发送点",
     ),
-    // 起一组会话：补足的样子与照补足起都在那台后端（`control/session_set.rs`），连同界面照摆的几句。
+    // 起一组会话：补足的样子与照补足起都在那台后端（`control/sessions/session_set.rs`），连同界面照摆的几句。
     (
         "set-plan",
         "typed：后端出成品 `SetPlan`（每行已有 · 再起 · 组名 · 起不了的原因 · 写好的几句，只读）；前端 `set-reads.ts::planSet` 按类型问，monitor 这一侧零发送点",
@@ -438,7 +446,7 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
         "set-launch",
         "typed：后端照补足逐条走 `session-open` 起、起之前写好组注解，回 `SetLaunched`（连起完那一句）；前端 `set-reads.ts::launchSet` 按类型问，monitor 这一侧零发送点",
     ),
-    // 聊天附件（终端面板输入行那一排）：那一圈由本机后端编排（`control/attach_upload.rs`，它问会话那台 `session-attachment-*` · `files-stage-chunk`），界面只交名单、照推来的那一排画。
+    // 聊天附件（终端面板输入行那一排）：那一圈由本机后端编排（`control/sessions/record/attach_upload.rs`，它问会话那台 `session-attachment-*` · `files-stage-chunk`），界面只交名单、照推来的那一排画。
     (
         "attach-draft-put",
         "typed：往草稿那一排加几份（壳放进本机暂存区的那条路径），本机后端照 `chunk_core::attach` 编排、回那一排；前端 `attach-draft.ts` 按类型问，monitor 这一侧零发送点",
@@ -463,9 +471,30 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
         "session-queue-cancel",
         "typed：撤队里一条（哪一端投的都撤得了），回撤完的整份名单；前端 `session-queue.ts` 按类型问，monitor 这一侧零发送点",
     ),
+    // 待发：本机后端那张待发桌子（`control/sessions/record/outbox_desk.rs`）铸编号 · 交那台 `session-queue-put` · 落盘 · 撤，界面只订成品、交这几条。
     (
-        "session-queue-put",
-        "typed：说一句 ＝ 投进那条会话的输入队，去重 · 发序号 · 附件在不在都在后端（`faces/session_queue_face.rs`）；前端 `session-queue.ts` 按类型问，monitor 这一侧零发送点",
+        "outbox-say",
+        "typed：说一句交给待发桌子，回那一句这一次的结局 `OutboxEnd`；前端 `session-queue.ts::CHANNEL_OUTBOX` 按类型问，monitor 这一侧零发送点",
+    ),
+    (
+        "outbox-withdraw",
+        "typed：撤待发里那一句，回 `OutboxWithdrawn`；前端 `session-queue.ts::CHANNEL_OUTBOX` 按类型问，monitor 这一侧零发送点",
+    ),
+    (
+        "outbox-view",
+        "typed：一条会话此刻的待发成品 `OutboxShown`（推送 `changed {outbox}` 没带体时重问）；前端 `session-queue.ts::CHANNEL_OUTBOX` 按类型问，monitor 这一侧零发送点",
+    ),
+    (
+        "outbox-listed",
+        "typed：一份名单到了，交编号（`sent` · 队里那几条）给桌子认结局；前端 `session-queue.ts::CHANNEL_OUTBOX` 按类型问，monitor 这一侧零发送点",
+    ),
+    (
+        "outbox-ack",
+        "typed：结局认到第几号；前端 `session-queue.ts::CHANNEL_OUTBOX` 按类型问（`outbox.ts` 交完结局后），monitor 这一侧零发送点",
+    ),
+    (
+        "outbox-adopt",
+        "typed：旧版本地存储里的待发交给桌子收下（升级迁移那一路）；前端 `session-queue.ts::CHANNEL_OUTBOX` 按类型问，monitor 这一侧零发送点",
     ),
     (
         "session-queue-read",
@@ -478,69 +507,75 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     // 会话中途换模型 · 切权限档：那台送那一家的那一行 / 按切档键、从记录里读回，界面直接说。
     (
         "session-model",
-        "typed：后端出成品 `ModelSwitched`（`faces/session_model_face.rs`：在等人不送、读回换成了什么）；前端 `src/frontend/ui/session-writes.ts::switchModel` 按类型问，monitor 这一侧零发送点",
+        "typed：后端出成品 `ModelSwitched`（`faces/sessions/session_model_face.rs`：在等人不送、读回换成了什么）；前端 `src/frontend/ui/features/sessions/session-writes.ts::switchModel` 按类型问，monitor 这一侧零发送点",
     ),
     (
         "session-permission",
-        "typed：后端出成品 `ModeSwitched`（`faces/session_mode_face.rs`：按那一家的循环键、读回到了为止）；前端 `src/frontend/ui/session-writes.ts::switchPermission` 按类型问，monitor 这一侧零发送点",
+        "typed：后端出成品 `ModeSwitched`（`faces/sessions/session_mode_face.rs`：按那一家的循环键、读回到了为止）；前端 `src/frontend/ui/features/sessions/session-writes.ts::switchPermission` 按类型问，monitor 这一侧零发送点",
     ),
     // 中断这一轮：输入框在跑时的 ■，会话那台判能不能停、回送到没送到。
     (
         "session-interrupt",
-        "typed：会话那台按那一家的中断键停这一轮、回结局（拒了带那台那一句）；前端 `src/frontend/ui/composer.ts` 的 ■ 按类型问，monitor 这一侧零发送点",
+        "typed：会话那台按那一家的中断键停这一轮、回结局（拒了带那台那一句）；前端 `src/frontend/ui/features/sessions/record/composer.ts` 的 ■ 按类型问，monitor 这一侧零发送点",
     ),
     // 钩子诊断：本机远端两条 Tauri 命令合成一条帧命令，界面直接问那台。
     (
         "hooks-diag",
-        "后端出成品 `{supported, families}`（`assets/cc_bus_hooks.rs`，每家读那台自己的钩子文件 ＋ stat，声明了信任的再读信任那份，只读）；\
-         前端 `src/frontend/ui/cc-bus-hooks-reads.ts::fetchHooksReport` 问（扩展页 cc-bus 那一行每台一问），monitor 这一侧零发送点",
+        "后端出成品 `{supported, families}`（`control/bus/hooks.rs`，每家读那台自己的钩子文件 ＋ stat，声明了信任的再读信任那份，只读）；\
+         前端 `src/frontend/ui/features/bus/cc-bus-hooks-reads.ts::fetchHooksReport` 问（扩展页 cc-bus 那一行每台一问），monitor 这一侧零发送点",
     ),
     // 〔⑬「monitor 零 SSH」〕公钥推送：本机后端读 `.pub` · 按名字找那台 · 一律问那台后端写（不在就没成），界面直接问本机。
     (
         "pubkey-push",
-        "后端出成品 `{said}`（`assets/pubkey.rs`，金样 `pubkey-push.golden.json`）；前端 `src/frontend/ui/pubkey-push.ts::pushPublicKey` 问、原样交出\
+        "后端出成品 `{said}`（`control/machines/pubkey.rs`，金样 `pubkey-push.golden.json`）；前端 `src/frontend/ui/features/machines/pubkey-push.ts::pushPublicKey` 问、原样交出\
          （形状由握手指纹核过），monitor 这一侧零发送点",
     ),
     // 文件与数据：同一份足迹重排的成品（`src/backend/footprint/data.rs`）。
     (
         "data-report",
-        "后端出成品 `{changedFiles, todo, tmux, counts, rank, own}`；前端 `src/frontend/ui/settings/data-reads.ts::readDataReport` 问（typed，\
+        "后端出成品 `{changedFiles, todo, tmux, counts, rank, own}`；前端 `src/frontend/ui/features/machines/footprint/settings/data-reads.ts::readDataReport` 问（typed，\
          形状由握手指纹核过）；monitor 这一侧零发送点，本机那一栏只答它自己那台那几行的事实（`footprint_client_facts`）",
     ),
     // 首次运行「开始用」那份数：本机后端判三步、剩几步；机器表台数由界面带上。
     (
         "first-run",
-        "本机后端读启动文件与账号库清单判三步（`src/backend/footprint/readiness.rs`）；前端 `src/frontend/ui/settings/readiness-reads.ts::readReadiness` 问\
+        "本机后端读启动文件与账号库清单判三步（`src/backend/footprint/readiness.rs`）；前端 `src/frontend/ui/features/machines/footprint/settings/readiness-reads.ts::readReadiness` 问\
          （设置窗机器页「开始用」· 主窗口状态栏那一枚），monitor 这一侧零发送点",
     ),
     // 离线那台的上次值：本机后端读写它自己的 `~/.cc-monitor/cache/last-seen.json`。
     (
         "last-seen-read",
-        "本机后端读自己那份小文件（`src/backend/footprint/last_seen.rs`）；前端 `src/frontend/ui/last-seen.ts::recallSeen` 问（那台问不到时画上次的），\
+        "本机后端读自己那份小文件（`src/backend/footprint/last_seen.rs`）；前端 `src/frontend/ui/features/machines/footprint/last-seen.ts::recallSeen` 问（那台问不到时画上次的），\
          monitor 这一侧零发送点",
     ),
     (
         "last-seen-write",
-        "本机后端读—改—写自己那份小文件；前端 `src/frontend/ui/last-seen.ts::rememberSeen` 交（账号清单 · 「文件与数据」读成了那一份），\
+        "本机后端读—改—写自己那份小文件；前端 `src/frontend/ui/features/machines/footprint/last-seen.ts::rememberSeen` 交（账号清单 · 「文件与数据」读成了那一份），\
          monitor 这一侧零发送点",
     ),
     // 「待办」记下的一个选择：后端写它自己的 `~/.cc-monitor/chores.json`。
     (
         "chores-mark",
-        "后端读—改—写自己那份小文件（`src/backend/footprint/chores/marks.rs`）；前端 `src/frontend/ui/settings/data-reads.ts::markChore` 问\
+        "后端读—改—写自己那份小文件（`src/backend/footprint/chores/marks.rs`）；前端 `src/frontend/ui/features/machines/footprint/settings/data-reads.ts::markChore` 问\
          （「待办」里［不用了］［还是要做］· 别名页［我自己贴］［改由 cc-monitor 接上］），monitor 这一侧零发送点",
     ),
     // 几台的「文件与数据」与件数合成一份：本机后端自己问到各台的 `data-report`、逐格相加。
     (
         "chores-merge",
-        "后端出成品（`src/backend/faces/footprint_report_face.rs::chores_merge_with` → `src/backend/footprint/chores/mod.rs::merge_counts`）；\
-         前端 `src/frontend/ui/settings/data-reads.ts::readChores` 问本机后端（「文件与数据」· 设置窗角标 · 主窗口状态栏），monitor 这一侧零发送点",
+        "后端出成品（`src/backend/faces/machines/footprint/footprint_report_face.rs::chores_merge_with` → `src/backend/footprint/chores/mod.rs::merge_counts`）；\
+         前端 `src/frontend/ui/features/machines/footprint/settings/data-reads.ts::readChores` 问本机后端（「文件与数据」· 设置窗角标 · 主窗口状态栏），monitor 这一侧零发送点",
     ),
     // 换 Claude 目录前那一问：后端 stat 两次、回写好的那一句。
     (
         "agent-home-check",
         "后端出成品 `{said}`（`src/backend/footprint/agent_home_check.rs`，能用 ⇒ `null`）；前端 `src/frontend/ui/settings/claude-dir-check.ts::claudeDirProblem` 问、照抄那一句；\
          monitor 这一侧零发送点（界面不再自己问两次 `files-stat` 去判）",
+    ),
+    // 「文件与数据」每行写了多少 · 每分钟：那台后端内存里的计量表。
+    (
+        "own-io",
+        "新帧命令：后端出成品 `{rows}`（每行 `id · wrote · rate`）（`src/backend/footprint/own_io.rs`，两格写好的字）；前端 \
+         `src/frontend/ui/features/machines/footprint/settings/data-reads.ts::readOwnIo` 问那台、按 `id` 照抄，monitor 这一侧零发送点",
     ),
     // 生在帧面上、界面直接问的一条（不是只读宿主那一族，故不进 `BORN_ON_FRAME`）。
     (
@@ -556,31 +591,31 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     (
         "machine-interrupts",
         "`BORN_ON_FRAME` 那一条：后端出成品 `{relayedSessions, relayedMaybe, liveStreams, forwards}`（`accounts/manage/library.rs::machine_product`）；\
-         前端 `src/frontend/ui/settings/interrupts.ts::askInterruptRows` 只问本机后端（它经那台常驻流问到、并好再答）、按生成类型收，monitor 这一侧零发送点",
+         前端 `src/frontend/ui/features/sessions/asks/settings/interrupts.ts::askInterruptRows` 只问本机后端（它经那台常驻流问到、并好再答）、按生成类型收，monitor 这一侧零发送点",
     ),
     // 生在帧面上、界面直接问的那一条。
     (
         "backend-log",
         "`BORN_ON_FRAME` 那一条：后端出成品 `{path, size, text, truncated}`（`read_face.rs::log_tail`，读本进程被交的那份诊断文件）；\
-         前端 `src/frontend/ui/settings/backend-section.ts::readBackendLog` 按形状收，monitor 这一侧零发送点",
+         前端 `src/frontend/ui/features/machines/settings/backend-section.ts::readBackendLog` 按形状收，monitor 这一侧零发送点",
     ),
     // A 组第一批：后端已是成品、monitor 只在转的那一条。
     // 生在帧面上、界面直接问的第二条。
     (
         "history-facts",
         "`BORN_ON_FRAME` 那一条：后端出成品 `{end, forkedFrom, touchedFiles, agents, usage}`（`observe/recognize/facts.rs`），\
-         续传令牌就是上一份成品原样；前端 `src/frontend/ui/session-reads.ts::readSessionFacts` 按类型问（`callTyped`），\
+         续传令牌就是上一份成品原样；前端 `src/frontend/ui/features/sessions/session-reads.ts::readSessionFacts` 按类型问（`callTyped`），\
          monitor 这一侧零发送点（它替掉的是前端 `onLine` 上四个旁路记账员，不是一条 monitor 命令）",
     ),
     (
         "history-turns",
         "`BORN_ON_FRAME` 那一条：后端出成品 `{from, end, turns}`（`observe/recognize/turns.rs`，一轮的摘要，与大纲同源）；\
-         前端 `src/frontend/ui/session-reads.ts::readTurns` 问、`decodeTurns` 按恰好的键集合收，monitor 这一侧零发送点",
+         前端 `src/frontend/ui/features/sessions/session-reads.ts::readTurns` 问、`decodeTurns` 按恰好的键集合收，monitor 这一侧零发送点",
     ),
     (
         "history-record",
         "`BORN_ON_FRAME`（U4b）那一条：后端应答就是成品 `{present, root}`，monitor 那条命令（`probe_session_record`）\
-         只在转、核两格 —— 核验搬到唯一的消费者 `src/frontend/ui/session-reads.ts::decodeRecord`（缺一格仍是契约坏了，不读成「不在」），\
+         只在转、核两格 —— 核验搬到唯一的消费者 `src/frontend/ui/features/sessions/session-reads.ts::decodeRecord`（缺一格仍是契约坏了，不读成「不在」），\
          命令与发送端（`frame_query::record`）删了",
     ),
     // A 组第二批：`app.backend-policy`（S5 进主线后前置满足）。
@@ -643,7 +678,7 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
         "账号库那一族：生来就走通道（从没过 monitor）—— 那台后端做完回成品，界面 `account-ops.ts` 按生成的线上类型收",
     ),
     // 注解两条（「上次用哪个号起」那一条并进 `session-account`）：读写者换成本机常驻后端（`history_annotations.rs`，文件原地不动）；monitor 那两条命令
-    //   （`update_history_metadata` 与列上次账号那一条）与删会话时那一句清注解删了，界面经 `src/frontend/ui/history-reads.ts` 问 `<local>`。
+    //   （`update_history_metadata` 与列上次账号那一条）与删会话时那一句清注解删了，界面经 `src/frontend/ui/features/sessions/history/history-reads.ts` 问 `<local>`。
     (
         "history-annotate",
         "改一条注解：后端严格读 → 只改那一条 → 原子写，回那一条（`history-reads.ts::annotate` 按类型收）",
@@ -661,7 +696,7 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
         "history-branch",
         "主线外清单冷读：查看器与子运行窗口打开时问一次（`record-reads.ts::decodeBranch` 按形状收），之后跟实时帧 `branch`",
     ),
-    // `creds.apikey` 写：界面经 `src/frontend/ui/apikey-reads.ts::writeApikeyKey` 直接交那台后端（账号 id 由后端推）。
+    // `creds.apikey` 写：界面经 `src/frontend/ui/features/accounts/apikey-reads.ts::writeApikeyKey` 直接交那台后端（账号 id 由后端推）。
     (
         "apikey-key-set",
         "给一个号配 key：推 id 住后端写口（`acct_core` 那一份规则），核路径由常驻后端的身份（hello 的 `host_env`）答",
@@ -671,12 +706,12 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     (
         "terminal-preview",
         "后端应答就是成品（逐行文本 ＋ 尺寸光标），按名单里的句柄 / 会话 ID 指；拒绝码说成人话那一份住唯一的消费者那一侧\
-         `src/frontend/ui/terminal-reads.ts`（终端页 `terminal-page.ts` 调它）",
+         `src/frontend/ui/features/sessions/terminals/terminal-reads.ts`（终端页 `terminal-page.ts` 调它）",
     ),
     (
         "terminals-end",
-        "结束一批终端跨几台（两种宿主同一条，身份门 ＋ 窗口门在各台先过、对句柄下手）：本机后端 `faces/terminals_end_face.rs` 按台分组、合好那一句；\
-         界面 `src/frontend/ui/terminal-reads.ts::endTerminals` 交一条、`end-confirm.ts::sayReply` 照摆",
+        "结束一批终端跨几台（两种宿主同一条，身份门 ＋ 窗口门在各台先过、对句柄下手）：本机后端 `faces/sessions/terminals/terminals_end_face.rs` 按台分组、合好那一句；\
+         界面 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts::endTerminals` 交一条、`end-confirm.ts::sayReply` 照摆",
     ),
     (
         "terminal-take-input",
@@ -689,7 +724,7 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     (
         "bus-list",
         "查一个 agent 在不在线：后端应答就是成品（名单 ＋ 每人 `live`），monitor 那条命令只在转 ＋ 按 id 挑一个 ——\
-         挑人与「问不到 ≠ 离线」搬到 `src/frontend/ui/cc-bus-control.ts::agentOnline`",
+         挑人与「问不到 ≠ 离线」搬到 `src/frontend/ui/features/bus/cc-bus-control.ts::agentOnline`",
     ),
     // `session.tasks`。
     (
@@ -714,63 +749,71 @@ const CHANNELED_ELSEWHERE: &[(&str, &str)] = &[
     ),
     (
         "aliases-block-install",
-        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `assets/aliases/`），monitor 那六条 Tauri 命令删了",
+        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `control/sessions/launch/aliases/`），monitor 那六条 Tauri 命令删了",
     ),
     (
         "aliases-block-remove",
-        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `assets/aliases/`），monitor 那六条 Tauri 命令删了",
+        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `control/sessions/launch/aliases/`），monitor 那六条 Tauri 命令删了",
     ),
     (
         "aliases-block-render",
-        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `assets/aliases/`），monitor 那六条 Tauri 命令删了",
+        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `control/sessions/launch/aliases/`），monitor 那六条 Tauri 命令删了",
     ),
     (
         "profiles-read",
-        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `assets/aliases/page.rs`）；前端 `src/frontend/ui/profiles-reads.ts` 问",
+        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `control/sessions/launch/aliases/page.rs`）；前端 `src/frontend/ui/features/sessions/launch/profiles-reads.ts` 问",
     ),
     (
         "profiles-resolve",
-        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `assets/aliases/page.rs`）；前端 `src/frontend/ui/profiles-reads.ts` 问",
+        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `control/sessions/launch/aliases/page.rs`）；前端 `src/frontend/ui/features/sessions/launch/profiles-reads.ts` 问",
     ),
     (
         "profiles-impact",
-        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `assets/aliases/page.rs`）；前端 `src/frontend/ui/profiles-reads.ts` 问",
+        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `control/sessions/launch/aliases/page.rs`）；前端 `src/frontend/ui/features/sessions/launch/profiles-reads.ts` 问",
     ),
     (
         "profiles-bases",
-        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `assets/aliases/page.rs`）；前端 `src/frontend/ui/profiles-reads.ts` 问",
+        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `control/sessions/launch/aliases/page.rs`）；前端 `src/frontend/ui/features/sessions/launch/profiles-reads.ts` 问",
     ),
     (
         "profiles-write",
-        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `assets/aliases/page.rs`）；前端 `src/frontend/ui/profiles-reads.ts` 问",
+        "新帧命令：设置窗「别名与配置文件」那一页（配置文件按「基于」排成树，合并只在那台后端 `control/sessions/launch/aliases/page.rs`）；前端 `src/frontend/ui/features/sessions/launch/profiles-reads.ts` 问",
     ),
     (
         "aliases-read",
-        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `assets/aliases/`），monitor 那六条 Tauri 命令删了",
+        "新帧命令：别名那一族（规则 · 方言 · 围栏住那台后端 `control/sessions/launch/aliases/`），monitor 那六条 Tauri 命令删了",
     ),
     (
         "powershell-policy-set",
-        "新帧命令：那一代 PowerShell 的执行策略设成当前用户 `RemoteSigned`（`assets/aliases/mod.rs::answer_policy_set`）；\
-         前端 `src/frontend/ui/alias-reads.ts::allowLocalScripts` 问（用户点了、确认了之后），monitor 这一侧零发送点",
+        "新帧命令：那一代 PowerShell 的执行策略设成当前用户 `RemoteSigned`（`control/sessions/launch/aliases/mod.rs::answer_policy_set`）；\
+         前端 `src/frontend/ui/features/sessions/launch/alias-reads.ts::allowLocalScripts` 问（用户点了、确认了之后），monitor 这一侧零发送点",
     ),
     (
         "needs-answer",
-        "新帧命令：答一条挂着的待答请求（`control/asks/`：第一个答案落下、其余回别处已答 gone）；\
-         前端 `src/frontend/ui/answer-reads.ts::answerNeeds` 问（答题块里点了那一项），monitor 这一侧零发送点",
+        "新帧命令：答一条挂着的待答请求（`control/sessions/asks/`：第一个答案落下、其余回别处已答 gone）；\
+         前端 `src/frontend/ui/features/sessions/asks/answer-reads.ts::answerNeeds` 问（答题块里点了那一项），monitor 这一侧零发送点",
     ),
     (
         "prose-hl",
-        "新帧命令：拉一段正文的代码高亮（`faces/prose_hl_face.rs`，md-core 的高亮器常驻一份、按内容缓存）；\
-         前端 `src/frontend/ui/cards/index.ts::hlFrom` 建一段正文时问，monitor 这一侧零发送点",
+        "新帧命令：拉一段正文的代码高亮（`faces/sessions/record/prose_hl_face.rs`，md-core 的高亮器常驻一份、按内容缓存）；\
+         前端 `src/frontend/ui/features/sessions/record/cards/index.ts::hlFrom` 建一段正文时问，monitor 这一侧零发送点",
     ),
     (
         "md-doc",
-        "新帧命令：一段 Markdown 原文由后端解析成块树（`faces/md_doc_face.rs`，md-core 解析）；\
-         前端 `src/frontend/ui/render.ts` 思考展开 · 工具结果 MD 模式 · 计划格正文时问，monitor 这一侧零发送点",
+        "新帧命令：一段 Markdown 原文由后端解析成块树（`faces/sessions/record/md_doc_face.rs`，md-core 解析）；\
+         前端 `src/frontend/ui/features/sessions/record/render.ts` 思考展开 · 工具结果 MD 模式 · 计划格正文时问，monitor 这一侧零发送点",
     ),
     // `skill-read` / `skill-install-plan` / `skill-install-apply` 界面不再直问：只经本机那两条枢纽命令。
     // `files-ls` 那一行退役：数据位置页 `$PROFILE` 备份那一格随它的读口一起删了（文件窗口自己列目录不经界面）。
     // `files-stat` 那一行退役：Claude 目录像不像改由后端 `agent-home-check` 一条命令判（见上），界面不再自己问。
+    // 远端屏幕那一格（界面一格）：屏名单与截图都由那台后端答，判谁持有 · 有没有主人在后端。
+    ("screen-list", "新帧命令：问一台的屏名单（按台分组在界面，判谁持有在后端）；界面只排版"),
+    ("screen-shot", "新帧命令：截一张、可交给开屏那条会话（有没有主人后端判）；界面只排版"),
+    // 翻译插件那一格：开关 · 要译文 · 目标语言都由会话所在那台后端答，段尾那一句与语言标签也是它写好的。
+    ("translate-want", "新帧命令：屏上这几段此刻的样子（存着的直接回、没译过的排进批）；界面照格摆"),
+    ("translate-set", "新帧命令：这条会话开 · 关「译」；界面只画那一颗"),
+    ("translate-lang-read", "新帧命令：那台的目标语言与可选的几种（标签后端写好）；界面只排版"),
+    ("translate-lang-set", "新帧命令：改那台的目标语言；界面只排版"),
 ];
 
 /// monitor 生产段里**拼写与某条已迁帧命令相同、却不是发送点**的字面量 —— `(拼写, 处数, 为什么)`。
@@ -848,7 +891,7 @@ fn backend_registered_commands() -> std::collections::BTreeSet<String> {
 /// 前端那一侧的通道操作名里没有它们（[`the_channeled_ops_are_sent_only_through_the_channel`] 两向管）。
 const ASKED_BY_BACKEND: &[(&str, &str)] = &[(
     "history-search",
-    "本机后端 `history-search-merge` 经 `--resident-call` 问各台的常驻（`src/backend/faces/search_face.rs::merge_with`）；\
+    "本机后端 `history-search-merge` 经 `--resident-call` 问各台的常驻（`src/backend/faces/sessions/history/search_face.rs::merge_with`）；\
      手机逐台直连问、交它的 Rust 核心合",
 )];
 
@@ -1548,7 +1591,7 @@ fn every_deadline_is_made_where_its_job_begins_and_only_there() {
 #[test]
 fn paged_jobs_make_their_deadline_before_the_first_page() {
     // `(源码, 函数头, 翻页循环的起头)`：循环起头取各自生产代码里那一行的原文。
-    // 历史浏览器读整份那一件进了界面，后来查看器改成骨架 ＋ 按视口取（`src/frontend/ui/record-reads.ts::readRange`），整份读这件事没了。
+    // 历史浏览器读整份那一件进了界面，后来查看器改成骨架 ＋ 按视口取（`src/frontend/ui/features/sessions/record/record-reads.ts::readRange`），整份读这件事没了。
     let snapshot_src = guard_core::addr::stream_source_file("snapshot.rs");
     let cases: [(&str, &str, &str); 1] =
         [(&snapshot_src, "async fn fetch_snapshot(", "'read: loop ")];
@@ -1598,6 +1641,33 @@ fn the_read_budget_grows_with_the_bytes_from_one_page_up() {
     assert_eq!(read_budget(512 << 20), Duration::from_secs(1084));
 }
 
+/// 分页读假定的最低速率只住 `cmd_wire::files::RELAY_FLOOR_BPS` 一处：总时限照它算，本模块生产段不另写速率
+/// （没有名字里带 `FLOOR` / `BPS` 的常量，也没有那个值的字面写法）。
+#[test]
+fn the_read_floor_is_the_relay_floor_of_cmd_wire() {
+    let prod = guard_core::strip_comment_lines(&guard_core::production_code(include_str!(
+        "../../../src/frontend/shell/src/frame_query.rs"
+    )));
+    let own: Vec<&str> = prod
+        .lines()
+        .filter(|l| {
+            (l.contains("const ") && (l.contains("FLOOR") || l.contains("BPS")))
+                || l.contains("512 * 1024")
+                || l.contains("524288")
+                || l.contains("524_288")
+        })
+        .collect();
+    assert_eq!(
+        own,
+        Vec::<&str>::new(),
+        "壳里另写了一个速率，取 cmd-wire 那一个"
+    );
+    assert!(
+        prod.contains("cmd_wire::files::RELAY_FLOOR_BPS"),
+        "总时限没照 cmd-wire 的 RELAY_FLOOR_BPS 算"
+    );
+}
+
 /// ★跨语言金样的 monitor 那一侧：后端 `history-read` 真出的逐行成品
 /// （`tests/__fixtures__/record-reads.golden.json`，后端 `read_face_tests.rs` 钉着它 == 帧面现打）
 /// 按 `cmd-wire` 的类型解开、经 [`rows_of`] 读得懂：可计行三条、末端是原始字节、不进界面的那条没有成品、`cwd` 与成品原样转交。
@@ -1606,7 +1676,7 @@ fn the_snapshot_rows_of_the_golden_decode_through_rows_of() {
     let golden: Value =
         serde_json::from_str(include_str!("../../__fixtures__/record-reads.golden.json"))
             .expect("金样不是合法 JSON");
-    let page: cmd_wire::record::HistoryRead =
+    let page: cmd_wire::sessions::record::HistoryRead =
         serde_json::from_value(golden["history-read"].clone()).expect("按类型解不开");
     let rows = rows_of(page.rows).expect("一行成品认不出");
     assert_eq!(
@@ -1621,7 +1691,7 @@ fn the_snapshot_rows_of_the_golden_decode_through_rows_of() {
         "成品没原样转交"
     );
     // 反向：记录那一格不是一团 ⇒ 认不出（不猜）。
-    let odd: cmd_wire::record::ReadRow =
+    let odd: cmd_wire::sessions::record::ReadRow =
         serde_json::from_value(serde_json::json!({"end": 1, "hash": 1, "record": "x"})).unwrap();
     assert!(rows_of(vec![odd]).is_none());
 }

@@ -12,20 +12,19 @@ import com.ccmonitor.mobile.core.ssh.ReconnectPolicy
 import com.ccmonitor.mobile.core.wire.Wire
 import com.ccmonitor.mobile.core.wire.gen.DialPlan
 import com.ccmonitor.mobile.core.wire.gen.MachineCheck
-import com.ccmonitor.mobile.core.wire.gen.MachineRow
 import com.ccmonitor.mobile.core.wire.gen.arr
-import com.ccmonitor.mobile.ui.chats.HostName
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import com.ccmonitor.mobile.link.Problem
 import com.ccmonitor.mobile.core.wire.gen.Host as WireHost
 
-/** 交拨号核心的那一形（`ssh_dial::machine::Host`）：`keyPath` 写这一台的 id —— 核心组好的请求里每一跳带着它，认证照它解。 */
+/**
+ * 交拨号核心的那一形（`ssh_dial::machine::Host`）：`keyPath` 写这一台的 id —— 核心组好的请求里每一跳带着它，认证照它解。
+ * 没写端口 ⇒ 不带 `port` 那一键，照拨号核心的缺省。
+ */
 fun Host.wire(): WireHost =
     WireHost(
         label = label,
         host = host,
-        port = port.toLong(),
+        port = port?.toLong(),
         user = username,
         keyPath = id,
         addresses = addresses,
@@ -35,36 +34,6 @@ fun Host.wire(): WireHost =
 
 /** 这一端的机器表交核心的那一份（JSON 数组，一台一个 [wire]）。 */
 fun List<Host>.machineTable(): String = arr(WireHost.ADAPTER).toJson(map { it.wire() })
-
-/** 每台的名字（拨号核心算的，同桌面那张表；跳板指的就是它），与 [hosts] 一一对应。要那份 .so；23→24 迁移经 AppModule 绑的 `MachineNamer` 拿它。 */
-fun machineNames(hosts: List<Host>): List<String> =
-    (Wire.read(arr(MachineRow.ADAPTER), Core.machines(hosts.machineTable())) ?: error("wire contract mismatch: machine rows"))
-        .map { it.name }
-
-/**
- * 照 [hosts] 那张表、按 id 取名字（[machineNames] 那一份，整张表只交核心算一次）；表里没有这一台（删了）⇒ 照 id。
- * 核心不在（缺那份 .so · 线上形状对不上）⇒ 照 [machineNames] 抛，不拿 label 顶：那时拨号同样拨不成。
- */
-fun machineNameOf(hosts: List<Host>): (id: String) -> String {
-    val names = hosts.map { it.id }.zip(machineNames(hosts)).toMap()
-    return { id -> names[id] ?: id }
-}
-
-/** 表里 [id] 那一台的名字。 */
-fun machineName(
-    hosts: List<Host>,
-    id: String,
-): String = machineNameOf(hosts)(id)
-
-/** 库里 [id] 那一台的名字。 */
-suspend fun HostRepository.machineName(id: String): String = machineName(observeAll().first(), id)
-
-/** 库里每台的 id 与名字（照库里的先后），跟着库变。 */
-fun HostRepository.observeMachineNames(): Flow<List<HostName>> =
-    observeAll().map { hs ->
-        val name = machineNameOf(hs)
-        hs.map { HostName(it.id, name(it.id)) }
-    }
 
 /** 表里第 [at] 台交核心判：毛病（判法 · 说法与桌面 `machines-try` 同一处）＋ 那一台展开的拨号地址。要那份 .so。 */
 fun machineCheck(
@@ -78,7 +47,15 @@ fun machineCheck(
 class JumpBroken(
     message: String,
     val fixHostId: String,
+    /** 复制详情（核心拒的那一份：下层原话在里面；没有 ⇒ 空）。 */
+    val detail: String = "",
 ) : IllegalStateException(message)
+
+/**
+ * 拨号没成那一下交给各页的那一份（文件页 · 会话页 · 主机连接同一处）：那一句 ＋ 复制详情——核心拒的（[JumpBroken]）带着它写好的那一份，
+ * 别的只有那一句（没有说法 ⇒ 异常的类名）。
+ */
+fun Throwable.dialProblem(): Problem = Problem(message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName, (this as? JumpBroken)?.detail.orEmpty())
 
 /** 照这一端的机器表组 [target] 那一台的拨号（组法在拨号核心：地址展开 · 多跳跳板 · 成环与找不到就拒）。 */
 fun interface DialPlanner {
@@ -111,7 +88,7 @@ suspend fun planDial(
     val request =
         when (val plan = planner.plan(table, host)) {
             is DialPlan.Ready -> plan.request
-            is DialPlan.Refused -> throw JumpBroken(plan.said, host.id)
+            is DialPlan.Refused -> throw JumpBroken(plan.said, host.id, plan.detail.orEmpty())
         }
     val byId = table.associateBy { it.id }
     val hops = listOf(request.keyPath) + generateSequence(request.jump) { it.jump }.map { it.keyPath }.toList()

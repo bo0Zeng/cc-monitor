@@ -3,30 +3,249 @@
     "术语对照表：内部词 → 对外词。与 R1 禁词表一体两面：R1 说不许出现什么，本表说该说什么。",
     "三档：正名 = 对外就叫这个（写文案时用它）· 限用 = 外部真实存在、用户自己也这么叫的词，只在 context 写明的语境里许说（R1b）· 禁 = 我们内部起的名，对外不许出现（R1），say 写换成什么。",
     "禁档的 points（可选）必须指向本表里一条正名或限用；say 是给写文案的人的一句换法，不是定稿。",
-    "scan：给文案表（src/shared/copy/table.json）跑 R1 扫描用的正则（JS 语法）；null 表示判不了（单字、普通词的内部义），noScanWhy 写为什么，该词只靠人工 review。",
-    "examples / counterExamples：scan 必须命中 / 必须不命中的样例 —— 判据逐条跑，扫描正则写死了会当场红。",
+    "scan：给文案表（src/shared/copy/table/ 底下各份）跑 R1 扫描用的正则（JS 语法）；null 表示判不了（单字、普通词的内部义），noScanWhy 写为什么，该词只靠人工 review。",
+    "examples / counterExamples：scan 必须命中 / 必须不命中的样例 —— 判据逐条跑，扫描正则写死了会当场红。正名档不带 scan，它的 examples / counterExamples 是写法样例（该这么说 / 不该这么说），不进机检；要机检就另立一条禁档、points 指它。",
     "census：这条对应对外文案普查量具（tests/evidence/outward-copy-census.py）的 R1_WORDS / R1_CANDIDATES 里哪个名字（两向相等，见 tests/copy/copy-terms.vitest.ts）。",
     "ask：术语本身定了、但具体一句话还要用户拍板的，写成要问用户的一句话。",
     "tally（只限用档）：限用词的认法正则（不是 scan —— 非禁词带 scan 会被 R1 扫红）。文案表里每一条用到限用词的，自己在 limited 里写明用了哪几个（写的人当场对着 context 看一眼语境）；判据要求每一条的 tally 命中集合 == 它的 limited（两向：漏写红、多写也红）。"
   ],
   "terms": [
     {
+      "word": "本机",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "cc-monitor 此刻运行的这一台机器（localhost）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说这台 · 此机。"
+    },
+    {
+      "word": "该机器",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "句子里已点名的那一台机器；有名字时直接写 {machine}。多台写「各机器」「所有机器」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说那台 · 该机 · 此机。"
+    },
+    {
+      "word": "远程",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "不是本机的那一侧：远程机器 · 远程后端 · 远程文件。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说远端。"
+    },
+    {
+      "word": "安装",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "把软件 · skill · 钩子 · 扩展装到某台机器上；状态写「已安装 / 未安装」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说装 · 装到 · 已装。"
+    },
+    {
+      "word": "卸载",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "从某台机器上拿掉软件 · skill · 扩展。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说卸。"
+    },
+    {
+      "word": "重命名",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "给会话 · 分组 · 文件换名字。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说改名。"
+    },
+    {
+      "word": "响应",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "对一次请求的回复（状态写「无响应」；技术读者写响应 · 响应体）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说回包 · 回话 · 应答。"
+    },
+    {
+      "word": "运行中",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "会话 · agent · 任务此刻在运行（状态格）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说在跑 · 跑着。"
+    },
+    {
+      "word": "数据目录",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "cc-monitor 存自己数据的那个目录（默认 ~/.cc-monitor）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说家（数据目录义）。"
+    },
+    {
+      "word": "agent 类型",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "Claude · Codex 这几种 agent；有具体名字时直接写名字。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说家 · 各家（厂商义）。"
+    },
+    {
+      "word": "终端集成",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "把 ccm 别名 · 启动入口写进 shell 配置，让新开的终端认得它们；状态写「已接入 / 未接入」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说接上终端。"
+    },
+    {
+      "word": "钩子接入",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "agent 的钩子配置里已加上 cc-monitor 那几条；状态写「已接入 / 未接入」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说接上钩子。"
+    },
+    {
+      "word": "幂等",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "做两遍与做一遍结果相同，可安全重试（目标态写入）。界面不说，见禁档同名那一条。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "技术读者写「幂等（可安全重试）」；不说再发无害 · 目标态。"
+    },
+    {
+      "word": "条件写入",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "带版本条件的写入：写之前核对对象没被别处改过，对不上就不写。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说条件写。"
+    },
+    {
+      "word": "幂等键",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "非幂等的写命令带上的那把键：同一把键再发一次，只回上次的结果。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说带键。"
+    },
+    {
+      "word": "所属机器",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "一份数据的权威那一端（写只给它，读时合）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说主人。"
+    },
+    {
+      "word": "结果记录",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "所属机器按幂等键记下的每次写的结果，重发时照它回。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说结局簿；结局写「结果」。"
+    },
+    {
+      "word": "守护进程",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "常驻在一台机器上的那个后端进程（daemon）。界面只说「后端」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说常驻 · 常驻后端。"
+    },
+    {
+      "word": "字段",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "一条消息 · 一份 JSON 里的一项（field）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说格。"
+    },
+    {
+      "word": "作业",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "devsched 队列里的一次排队任务（job）；编号写「作业 ID」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "devsched 里不说号 · 趟。"
+    },
+    {
+      "word": "槽位",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "devsched 主机表里一台机器同一时刻可同时运行的作业数中的一个（slot）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说位 · 空位。"
+    },
+    {
+      "word": "冷却中",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "devsched 中连接失败后暂不调度的机器状态（cooldown）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说冷着。"
+    },
+    {
+      "word": "终止条件",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "devsched 主机表 `on=` 写的条件：满足时拒绝新作业、停止、退出或清理。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说收场触发。"
+    },
+    {
+      "word": "阻塞",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "devsched 中有空闲槽位而队首作业排队超过 5 分钟仍未调度出去的状态。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说卡住。"
+    },
+    {
+      "word": "超出阈值",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "devsched 状态中某项资源越过配置的上限或下限（内存盘超上限 · 盘剩低于预留 · 写盘超预算）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说超线。"
+    },
+    {
+      "word": "存活检测",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "检查进程 · 连接是否还活着（ping / health check）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说问活 · 判活。"
+    },
+    {
+      "word": "附加到会话",
+      "tier": "正名",
+      "audience": "tech",
+      "meaning": "tmux attach：把一个终端接到已有的 tmux 会话上。界面说「打开」。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说接回 · 附着。"
+    },
+    {
       "word": "后端",
       "tier": "正名",
+      "audience": "all",
       "meaning": "每台机器上跑的那个 cc-monitor 程序（本机与远端同一个，落在 ~/.cc-monitor/bin/ccm）。",
       "source": "「现在没有 daemon，只有 backend」",
       "note": "「后端二进制」「后端程序」对外一律说「后端」；要强调是那个文件时说「后端程序」。"
     },
     {
-      "word": "中转",
+      "word": "中继",
       "tier": "正名",
-      "meaning": "HTTP 那一层本身：本机那个中转进程让 Claude 的请求经过它、拿到流式消息（SSE 流）。按账号换上 API key、改写端点是上游选择（apikey）的事，不叫中转（术语归属）。",
-      "source": "（relay → 中转）",
-      "note": "⚠ 只指这一件。文件传输里「退回中转」（数据经本机转一次）是另一件事，别用这个词 —— 那里说「经本机转发」。"
+      "audience": "all",
+      "meaning": "HTTP 那一层本身：本机那个中继进程（relay）让 Claude 的请求经过它、拿到流式消息（SSE 流）。按账号换上 API key、改写端点是上游选择（apikey）的事，不叫中继（术语归属）。不叫「代理」：代理指出网代理。中继用的那把密钥叫「中继密钥」。",
+      "source": "（relay → 中继）· 术语决定 11-29",
+      "note": "⚠ 只指这一件。文件传输里「数据经本机转一次」是另一件事，别用这个词 —— 那里说「经本机转发」。"
     },
     {
       "word": "API key",
       "tier": "正名",
+      "audience": "all",
       "meaning": "上游服务商发的 key（Anthropic 控制台或第三方）；与「订阅」相对的另一种登录方式。",
       "source": "A1 拆键（apikey 表）· 用户在控制台看到的就是这个拼法",
       "note": "拼法统一「API key」。apikey / api-key / API Key 这些变体是内部标识符或随手写法，见禁档「apikey」。"
@@ -34,6 +253,7 @@
     {
       "word": "会话",
       "tier": "正名",
+      "audience": "all",
       "meaning": "一次 Claude Code / codex 对话（resume 能接回去的那个单位）。光写「会话」只指这一层；tmux 那一层必须带前缀写「tmux 会话」。",
       "source": "改写示例（sid → 会话）· 手机端核对（tmux 那层带前缀 · SSH 会话进禁档）",
       "note": "要露出它的编号时说「会话 ID」，不说 sid / session id / uuid。「会话」前紧跟的技术前缀只许 tmux（机检 C-W20）；SSH 那一层说「SSH 连接」，见禁档「SSH 会话」。"
@@ -41,18 +261,21 @@
     {
       "word": "会话记录",
       "tier": "正名",
+      "audience": "all",
       "meaning": "会话落在盘上的那份记录文件（今天是 .jsonl）。",
       "source": "R1 jsonl 的换法"
     },
     {
       "word": "机器",
       "tier": "正名",
-      "meaning": "一台跑着后端的主机。自己这台叫「本机」，别的叫「远端」或直接叫它的名字（devbox / laptop）。",
+      "audience": "all",
+      "meaning": "一台跑着后端的主机。自己这台叫「本机」，指定的那台叫「该机器」，别的叫「远程机器」或直接叫它的名字（{machine} · devbox / laptop）；不说「这台 · 那台 · 此机 · 该机」。",
       "source": "改写示例（origin → 机器）· 「机器」页"
     },
     {
       "word": "账号",
       "tier": "正名",
+      "audience": "all",
       "meaning": "一个 Claude 登录身份（订阅或 API key）。",
       "source": "对外文案",
       "note": "「号」「切号」「换号」是口语简称：按钮与标题上写「账号」「切换账号」；正文里许用简称（主观项，不机检）。"
@@ -60,18 +283,21 @@
     {
       "word": "别名",
       "tier": "正名",
+      "audience": "all",
       "meaning": "写进 shell 配置的一行命令（如 workcc、cct），本质是给 ccm 预先带上一组参数。",
       "source": "对外文案"
     },
     {
       "word": "部署",
       "tier": "正名",
+      "audience": "all",
       "meaning": "把后端装到另一台机器上（只对别的机器）。",
       "source": "对外文案"
     },
     {
       "word": "tmux",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "\\btmux\\b", "flags": "i" },
       "meaning": "用户机器上的终端复用程序。",
       "context": "讲用户自己能 attach / 看得见的 tmux 会话时许说（「tmux 会话」比「终端复用会话」清楚）。我们对 tmux 的用法（send-keys · capture-pane · @ccm_sid 这类会话标记）不许露，见禁档。",
@@ -81,6 +307,7 @@
     {
       "word": "SSH",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "\\bssh\\b", "flags": "i" },
       "meaning": "连远端用的 ssh。",
       "context": "讲连接、主机、密钥、主机指纹时许说。",
@@ -89,6 +316,7 @@
     {
       "word": "git",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "\\bgit\\b", "flags": "i" },
       "meaning": "版本控制程序。",
       "context": "讲仓库、分支时许说。",
@@ -97,6 +325,7 @@
     {
       "word": "PowerShell",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "powershell", "flags": "i" },
       "meaning": "Windows 上的 shell。",
       "context": "讲终端集成、$PROFILE 时许说；不许缩写成 PS。",
@@ -105,6 +334,7 @@
     {
       "word": "ccm",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "(?<![\\w-])ccm(?![\\w-])", "flags": "i" },
       "meaning": "用户在 shell 里敲的那个命令；它就是后端程序本身。",
       "context": "只在讲「shell 里敲的命令」时许说（ccm 的参数、别名、写进 ~/.bashrc 的那一段）。讲「机器上装的那个程序」时说「后端」。「ccm 助手」「ccm wrapper」是我们起的名，禁。",
@@ -114,6 +344,7 @@
     {
       "word": "in-place",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "in-place", "flags": "i" },
       "meaning": "配置目录就是共享库 ~/.claude 本身的那种账号（清单里 mode 是 in-place）。",
       "context": "只在说明「这个账号为什么不能按会话切换」时许说，并且说「in-place 账号」。依据：cc-monitor 自己从不建它，只有旧的手工布局会留下这种账号；清单的 mode 字段就写着 in-place ⇒ 用户认得这个词。",
@@ -123,6 +354,7 @@
     {
       "word": "Claude Code",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "claude\\s*code", "flags": "i" },
       "meaning": "Anthropic 的命令行工具；命令名 claude。",
       "context": "产品名，许说。讲它的 hooks、settings.json 等它自己的概念时许用它的原名。",
@@ -131,6 +363,7 @@
     {
       "word": "hook",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "\\bhook\\b|钩子", "flags": "i" },
       "meaning": "Claude Code 自己的 hooks 配置（settings.json 里的 hooks 段）。",
       "context": "只在讲 Claude Code 的 hooks 配置时许说（中文「钩子」同义）。讲我们内部的回调、tmux-hook 之类不许说。",
@@ -140,6 +373,7 @@
     {
       "word": "SSH 主机指纹",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "主机指纹", "flags": "i" },
       "meaning": "ssh 首次连接时让你确认的那串 SHA256。",
       "context": "讲主机密钥、首次连接确认时许说。别处（例如 vendored 组件的「指纹文件」）是内部的版本指纹，不许说。",
@@ -148,6 +382,7 @@
     {
       "word": "@ccm_sid",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。要说的是后果：「无法识别是哪个会话」。",
       "points": "会话",
       "scan": { "re": "@ccm_sid", "flags": "" },
@@ -157,6 +392,7 @@
     {
       "word": "ccm wrapper",
       "tier": "禁",
+      "audience": "all",
       "say": "ccm（讲 shell 命令时）或「后端」（讲程序时）。",
       "points": "ccm",
       "scan": { "re": "ccm\\s*wrapper", "flags": "i" },
@@ -166,6 +402,7 @@
     {
       "word": "hwnd cache",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "hwnd\\s*cache", "flags": "i" },
       "census": "hwnd cache",
@@ -174,6 +411,7 @@
     {
       "word": "daemon",
       "tier": "禁",
+      "audience": "ui",
       "say": "后端。",
       "points": "后端",
       "scan": { "re": "daemon", "flags": "i" },
@@ -183,6 +421,7 @@
     {
       "word": "pidfile",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说。",
       "scan": { "re": "pid\\s*file", "flags": "i" },
       "census": "pidfile",
@@ -191,6 +430,7 @@
     {
       "word": "jsonl",
       "tier": "禁",
+      "audience": "ui",
       "say": "会话记录。",
       "points": "会话记录",
       "scan": { "re": "jsonl", "flags": "i" },
@@ -200,6 +440,7 @@
     {
       "word": "inotify",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说；要说后果时说「自动刷新不工作」。",
       "scan": { "re": "inotify", "flags": "i" },
       "census": "inotify",
@@ -208,6 +449,7 @@
     {
       "word": "HWND",
       "tier": "禁",
+      "audience": "ui",
       "say": "终端窗口。",
       "scan": { "re": "\\bHWND\\b", "flags": "" },
       "census": "HWND",
@@ -216,8 +458,9 @@
     {
       "word": "relay",
       "tier": "禁",
-      "say": "中转。",
-      "points": "中转",
+      "audience": "ui",
+      "say": "中继。",
+      "points": "中继",
       "scan": { "re": "\\brelay\\b", "flags": "i" },
       "census": "relay",
       "source": "R1"
@@ -225,6 +468,7 @@
     {
       "word": "sid",
       "tier": "禁",
+      "audience": "ui",
       "say": "会话；要露编号时说「会话 ID」。",
       "points": "会话",
       "scan": { "re": "(?<![\\w@])sid(?!\\w)", "flags": "i" },
@@ -235,6 +479,7 @@
     {
       "word": "判据",
       "tier": "禁",
+      "audience": "all",
       "say": "不说（我们内部对「测试」的叫法）。报错里说发生了什么。",
       "scan": { "re": "判据", "flags": "" },
       "census": "判据",
@@ -243,6 +488,7 @@
     {
       "word": "守卫",
       "tier": "禁",
+      "audience": "all",
       "say": "不说（「没有守卫这种东西，都是测试」）。报错里说被拦下的原因。",
       "scan": { "re": "守卫", "flags": "" },
       "census": "守卫",
@@ -251,6 +497,7 @@
     {
       "word": "死亡账",
       "tier": "禁",
+      "audience": "all",
       "say": "不说；要说的是「后端上次退出的原因」。",
       "points": "后端",
       "scan": { "re": "死亡账", "flags": "" },
@@ -260,6 +507,7 @@
     {
       "word": "尺子",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "尺子", "flags": "" },
       "census": "尺子",
@@ -268,6 +516,7 @@
     {
       "word": "棘轮",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "棘轮", "flags": "" },
       "census": "棘轮",
@@ -276,6 +525,7 @@
     {
       "word": "空真",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "空真", "flags": "" },
       "census": "空真",
@@ -284,6 +534,7 @@
     {
       "word": "恒绿",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "恒绿", "flags": "" },
       "census": "恒绿",
@@ -292,6 +543,7 @@
     {
       "word": "墓碑",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "墓碑", "flags": "" },
       "census": "墓碑",
@@ -300,6 +552,7 @@
     {
       "word": "活体",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "活体", "flags": "" },
       "census": "活体",
@@ -308,6 +561,7 @@
     {
       "word": "写区",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "写区", "flags": "" },
       "census": "写区",
@@ -316,6 +570,7 @@
     {
       "word": "定框",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。",
       "scan": { "re": "定框", "flags": "" },
       "census": "定框",
@@ -324,6 +579,7 @@
     {
       "word": "铸名",
       "tier": "禁",
+      "audience": "all",
       "say": "不说；要说时说「起名」。",
       "scan": { "re": "铸名", "flags": "" },
       "census": "铸名",
@@ -332,6 +588,7 @@
     {
       "word": "灰",
       "tier": "禁",
+      "audience": "ui",
       "say": "说状态本身：「已结束」或「{machine} 离线」（动作给［重新连接］）。纯颜色义（灰色 / 灰度 / 灰阶）不在此列。",
       "scan": { "re": "灰(?![色度阶])", "flags": "" },
       "examples": ["tab 稍后自动变灰"],
@@ -342,6 +599,7 @@
     {
       "word": "IPC",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说；说「连接」或直接说结果。",
       "scan": { "re": "\\bIPC\\b", "flags": "" },
       "census": "IPC",
@@ -350,6 +608,7 @@
     {
       "word": "stderr/stdout",
       "tier": "禁",
+      "audience": "ui",
       "say": "「输出」「错误输出」。",
       "scan": { "re": "\\bstd(?:err|out)\\b", "flags": "i" },
       "census": "stderr/stdout",
@@ -358,6 +617,7 @@
     {
       "word": "PTY",
       "tier": "禁",
+      "audience": "ui",
       "say": "终端。",
       "scan": { "re": "\\bpty\\b", "flags": "i" },
       "census": "PTY",
@@ -366,6 +626,7 @@
     {
       "word": "WebView",
       "tier": "禁",
+      "audience": "ui",
       "say": "「界面」；讲它存的数据时说「界面数据」。",
       "scan": { "re": "webview", "flags": "i" },
       "census": "WebView",
@@ -374,6 +635,7 @@
     {
       "word": "socket",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说；说「连接」。",
       "scan": { "re": "\\bsocket\\b", "flags": "i" },
       "census": "socket",
@@ -382,6 +644,7 @@
     {
       "word": "fd",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说。",
       "scan": { "re": "(?<!\\w)fd(?!\\w)", "flags": "" },
       "census": "fd",
@@ -390,6 +653,7 @@
     {
       "word": "serde/序列化",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说；说「格式不对」「无法读取」。",
       "scan": { "re": "\\bserde\\b|序列化", "flags": "i" },
       "census": "serde/序列化",
@@ -398,6 +662,7 @@
     {
       "word": "backend",
       "tier": "禁",
+      "audience": "all",
       "say": "后端（英文 backend 夹在中文里一律换）。",
       "points": "后端",
       "scan": { "re": "\\bbackend\\b", "flags": "i" },
@@ -406,6 +671,7 @@
     {
       "word": "origin",
       "tier": "禁",
+      "audience": "all",
       "say": "机器。",
       "points": "机器",
       "scan": { "re": "\\borigin\\b", "flags": "i" },
@@ -414,6 +680,7 @@
     {
       "word": "apikey",
       "tier": "禁",
+      "audience": "all",
       "say": "API key（拼法统一）。",
       "points": "API key",
       "scan": { "re": "\\b(?:[Aa]pi[-_]?[Kk]ey|API[-_][Kk]ey|APIKEY|APIkey)\\b|API Key", "flags": "" },
@@ -424,6 +691,7 @@
     {
       "word": "manifest",
       "tier": "禁",
+      "audience": "all",
       "say": "账号清单（~/.cc-monitor/accounts/accounts.json）；版本不对时说「账号清单格式版本」。",
       "scan": { "re": "\\bmanifest\\b", "flags": "i" },
       "source": "内部行话"
@@ -431,6 +699,7 @@
     {
       "word": "kill",
       "tier": "禁",
+      "audience": "ui",
       "say": "「结束」（结束会话 / 结束进程）。",
       "scan": { "re": "\\bkill\\b", "flags": "i" },
       "source": "CP1 台账",
@@ -439,7 +708,8 @@
     {
       "word": "收下",
       "tier": "禁",
-      "say": "计划节点记了收的值说「签收」；需手动那一条人看过了说「认可」。",
+      "audience": "all",
+      "say": "计划节点记了收的值说「确认」；需手动那一条人看过了说「认可」。",
       "scan": { "re": "收下", "flags": "" },
       "examples": ["已收下这一条"],
       "counterExamples": ["已签收", "已认可"],
@@ -448,6 +718,7 @@
     {
       "word": "英文实现词",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说实现，说结果：watcher →「自动刷新」· invoke / spawn / dispatch →「启动」「执行」· panic →「程序出错」· rollback →「还原」· flock →「锁」· uuid →「ID」· vendored / 编译期内嵌 →「随 cc-monitor 一起安装」· sftp-server →「远端的 SFTP 服务」· 其余（pidfd · tokio 运行时 · Win32 · SessionMap · ToolSpec · CLI 渲染器 · copy-data）→ 不说。",
       "scan": { "re": "\\b(?:watcher|invoke|spawn|dispatch|panic|tokio|pidfd|rollback|flock|uuid|vendored|Win32|SessionMap|ToolSpec|copy-data|sftp-server)\\b|CLI\\s*渲染器|SFTP\\s*句柄|编译期内嵌|交叉编译内嵌", "flags": "i" },
       "examples": ["tokio运行时", "watcher", "SFTP句柄"],
@@ -456,6 +727,7 @@
     {
       "word": "系统错误码",
       "tier": "禁",
+      "audience": "ui",
       "say": "说人话：ETXTBSY →「文件正被占用」· DACL →「权限列表」（宽泛主体 →「对所有人开放的条目」）。",
       "scan": { "re": "\\bE[A-Z]{4,}\\b|\\bDACL\\b|宽泛主体|os error \\d+", "flags": "" },
       "examples": ["ETXTBSY", "os error 26"],
@@ -464,6 +736,7 @@
     {
       "word": "代码里的名字",
       "tier": "禁",
+      "audience": "ui",
       "say": "用界面上那个字段 / 那一栏的标签（backendPath →「后端路径」· keyPath →「密钥文件」· hostKeyFingerprint →「SSH 主机指纹」· configDir / claudeDir →「配置目录」· kind →「类型」），不直出代码里的名字、文件名与枚举原值（ADDED / ALREADY / Exact / bad_args …）。",
       "scan": { "re": "\\b[a-z]+(?:[A-Z][a-z0-9]*)+\\b|\\b(?:ADDED|ALREADY|Exact|Heuristic|DynamicGuess|bad_args|bad_path|accounts-meta|agents\\.tsv|__ccm_bind|auto-launch|touches|localStorage|UserDataFolder)\\b|\\.?build_id\\b", "flags": "" },
       "examples": ["backendPath", "cliFlags", "__ccm_bind", ".build_id", "ADDED"],
@@ -474,6 +747,7 @@
     {
       "word": "内部编号",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。设计条目号、工单号（C8① · C14 · B-T49 · U4b …）任何形如「字母＋数字」的内部编号不许出现在对外串里。",
       "scan": { "re": "\\b[A-Z](?:-[A-Z])?\\d{1,3}[a-z]?(?![\\w.-])|\\b[A-Z]\\d+[①-⑩]", "flags": "" },
       "examples": ["C14", "B-T49", "U4b", "C8①"],
@@ -483,6 +757,7 @@
     {
       "word": "TOFU",
       "tier": "禁",
+      "audience": "ui",
       "say": "「首次连接时记下」。",
       "points": "SSH 主机指纹",
       "scan": { "re": "\\bTOFU\\b", "flags": "" },
@@ -491,6 +766,7 @@
     {
       "word": "PS",
       "tier": "禁",
+      "audience": "all",
       "say": "PowerShell（不许缩写）。",
       "points": "PowerShell",
       "scan": { "re": "\\bPS\\b", "flags": "" },
@@ -499,6 +775,7 @@
     {
       "word": "tmux 的我方用法",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说我们怎么用 tmux：send-keys / send-into →「发送」· capture-pane →「抓取画面」· tmux 标记 → 不说（说后果：无法识别是哪个会话）。",
       "points": "tmux",
       "scan": { "re": "send-keys|send-into|capture-pane|tmux-hook|tmux\\s*标记", "flags": "i" },
@@ -508,6 +785,7 @@
     {
       "word": "通信层行话",
       "tier": "禁",
+      "audience": "ui",
       "say": "说结果，不说通道：通道断了 →「{机器} 离线」· 版本不一致 →「{机器} 后端要更新」。帧 / 首帧 / 帧面 / hello / ack / 握手 / 应答（形状）/ 协议漂移 / 契约 / 载荷 / 能力（声明 / 协商 / token）/ 控制通道 / 控制面 / 入方向（命令）/ 对侧 / 读面 / 写面 / 读端 / 另一条路 / 口 / 流 / 通道 / 链路 / 管道 / 腿 / 拨号任务 / 拨号代理 / 路由段，一律不说（路由段 → 「请求地址」；拨号代理 → 「本机后端」）。",
       "points": "后端",
       "scan": { "re": "首帧|帧面|hello\\s*帧|\\bhello\\b|\\back\\b|握手|应答形状|协议漂移|控制通道|控制面|入方向|能力声明|能力协商|能力\\s*token|读面|写面|读端|拨号任务|拨号代理|另一条路|路由段", "flags": "i" },
@@ -518,6 +796,7 @@
     {
       "word": "拉前",
       "tier": "禁",
+      "audience": "all",
       "say": "「切到终端窗口」。",
       "scan": { "re": "拉前", "flags": "" },
       "source": "内部行话（自造概念名）",
@@ -526,6 +805,7 @@
     {
       "word": "容器",
       "tier": "禁",
+      "audience": "all",
       "say": "tmux 会话（容器 / 容器路 / 容器路径 都是我们给「在 tmux 里起」起的名）。",
       "points": "tmux",
       "scan": { "re": "容器", "flags": "" },
@@ -534,6 +814,7 @@
     {
       "word": "落点",
       "tier": "禁",
+      "audience": "all",
       "say": "「安装位置」或直接写路径。",
       "scan": { "re": "落点", "flags": "" },
       "source": "内部行话"
@@ -541,6 +822,7 @@
     {
       "word": "基座",
       "tier": "禁",
+      "audience": "all",
       "say": "「不指定账号」（不做账号隔离，用那台机器 ~/.claude 那一套）。",
       "points": "账号",
       "scan": { "re": "基座", "flags": "" },
@@ -550,6 +832,7 @@
     {
       "word": "围栏",
       "tier": "禁",
+      "audience": "all",
       "say": "「cc-monitor 加的那一段」（BEGIN / END 标记之间）；围栏外的「裸行」→「那一段之外的行」。",
       "scan": { "re": "围栏|裸行", "flags": "" },
       "source": "内部行话"
@@ -557,6 +840,7 @@
     {
       "word": "常驻实例",
       "tier": "禁",
+      "audience": "all",
       "say": "「后端」；指上次留下的那个时写「上次留下的后端」（接管 → 「接着用」）。",
       "points": "后端",
       "scan": { "re": "常驻", "flags": "" },
@@ -567,6 +851,7 @@
     {
       "word": "版本标记",
       "tier": "禁",
+      "audience": "all",
       "say": "「后端版本」；没有时说「远端还没装后端」。",
       "points": "后端",
       "scan": { "re": "版本标记", "flags": "" },
@@ -575,6 +860,7 @@
     {
       "word": "重走",
       "tier": "禁",
+      "audience": "all",
       "say": "「重新扫描」（重走周期 →「扫描间隔」· 走完 →「扫完」）。",
       "scan": { "re": "重走", "flags": "" },
       "source": "内部行话",
@@ -583,6 +869,7 @@
     {
       "word": "慢路",
       "tier": "禁",
+      "audience": "all",
       "say": "「较慢的方式」。",
       "scan": { "re": "慢路", "flags": "" },
       "source": "CP1 台账",
@@ -591,6 +878,7 @@
     {
       "word": "零流量复制",
       "tier": "禁",
+      "audience": "all",
       "say": "「在远端直接复制」；未走此路时说「数据经本机转了一次」。",
       "scan": { "re": "零流量复制", "flags": "" },
       "source": "CP1 台账"
@@ -598,6 +886,7 @@
     {
       "word": "逃生口",
       "tier": "禁",
+      "audience": "all",
       "say": "说它是什么、不能做什么：in-place 账号 →「不支持切换」。",
       "points": "in-place",
       "scan": { "re": "逃生口", "flags": "" },
@@ -606,6 +895,7 @@
     {
       "word": "自造概念名",
       "tier": "禁",
+      "audience": "all",
       "say": "说它做的事，不说我们给它起的名：数据面漂移记账 · 诚实降级 / 如实降级 · 平价预言机 · 分流器 · 原语 · 身份配方 · 身份行 · 装口 · 抢救 · 铸 · 申报 · 意图标 · 开窗预算 · 浏览名单 · 拉起器 · 起法 · 同寿 · 避让 · 一次性模式 · 双向绑定 · 反推。",
       "scan": { "re": "数据面漂移记账|诚实降级|如实降级|平价预言机|分流器|原语|身份配方|身份行|装口|抢救|铸|申报|意图标|开窗预算|浏览名单|拉起器|起法|同寿|一次性模式|双向绑定|反推", "flags": "" },
       "examples": ["诚实降级", "开窗预算"],
@@ -615,6 +905,7 @@
     {
       "word": "普通词的内部义",
       "tier": "禁",
+      "audience": "all",
       "say": "按语境换：档 →「类别」· 面 →「类别」· 维度 →「选项」· 对账 →「核对」· 产物 →「文件」· 数据源 / 聚合 →「汇总」· 子命令 →「命令」· 监听 →「监视」· 持久化 →「保存」· 注入 →「写入」· 语义 / 调用方 → 不说。",
       "scan": null,
       "noScanWhy": "全是普通中文词，只有在我们的语境里才是行话；正则分不出「流程」和「流」、「能力」和「能力声明」那种区别 ⇒ 只靠人工 review（主观项）。",
@@ -623,6 +914,7 @@
     {
       "word": "Rust 调试形",
       "tier": "禁",
+      "audience": "all",
       "say": "说那个值本身；没有值就说「没有」或留「—」。不把 Some(…) / None 原样打上界面（那是 {:?} 把 Option 印出来的样子）。",
       "scan": { "re": "\\bSome\\(|\\bNone\\b", "flags": "" },
       "examples": ["pid=Some(1234)", "账号：None"],
@@ -633,6 +925,7 @@
     {
       "word": "key=value 日志行形",
       "tier": "禁",
+      "audience": "ui",
       "say": "写成一句话：「版本 5」「类型 k-calls」「主目录 /home/u」，不写 version=5 · kind=… · HOME=… 这种日志行里的键值对。命令行参数（--ccm-tmux=<名>）与网址参数（?viewer=）不在此列。",
       "scan": { "re": "(?<![\\w=\\-./:?&%])[A-Za-z_][A-Za-z0-9_]*=(?!=)", "flags": "" },
       "examples": ["version=5", "（kind=k-calls）", "HOME=/home/u", "control=unsupported：后端太旧"],
@@ -643,6 +936,7 @@
     {
       "word": "换账号重开",
       "tier": "禁",
+      "audience": "all",
       "say": "「重启切换」（另一种是「热切换」）。",
       "scan": { "re": "换账号重开", "flags": "" },
       "source": "旧名进禁档"
@@ -650,6 +944,7 @@
     {
       "word": "换号重启",
       "tier": "禁",
+      "audience": "all",
       "say": "「重启切换」。",
       "scan": { "re": "换号重启", "flags": "" },
       "source": "旧名进禁档"
@@ -657,6 +952,7 @@
     {
       "word": "可重连",
       "tier": "禁",
+      "audience": "all",
       "say": "状态写「{machine} 离线」；动作给［重新连接］。",
       "scan": { "re": "可重连", "flags": "" },
       "source": "旧名进禁档"
@@ -664,6 +960,7 @@
     {
       "word": "成没成",
       "tier": "禁",
+      "audience": "all",
       "say": "「{动作}结果未知」。",
       "scan": { "re": "成没成", "flags": "" },
       "examples": ["不知道发出去成没成"],
@@ -672,6 +969,7 @@
     {
       "word": "驾驶舱",
       "tier": "禁",
+      "audience": "all",
       "say": "不说。主窗口就叫主窗口。",
       "scan": { "re": "驾驶舱", "flags": "" },
       "source": "旧名进禁档"
@@ -679,6 +977,7 @@
     {
       "word": "正在起",
       "tier": "禁",
+      "audience": "all",
       "say": "「正在启动」。",
       "scan": { "re": "正在起(?!草)", "flags": "" },
       "examples": ["正在起会话"],
@@ -688,6 +987,7 @@
     {
       "word": "当前账号",
       "tier": "禁",
+      "audience": "all",
       "say": "「默认账号」（新会话与没指定账号的恢复都用它）；说的是正在跑的会话时写那个账号的名字。",
       "scan": { "re": "当前账号", "flags": "" },
       "source": "旧名进禁档"
@@ -695,6 +995,7 @@
     {
       "word": "家目录",
       "tier": "禁",
+      "audience": "all",
       "say": "「主目录」。",
       "scan": { "re": "家目录", "flags": "" },
       "source": "旧名进禁档"
@@ -702,6 +1003,7 @@
     {
       "word": "杀死",
       "tier": "禁",
+      "audience": "all",
       "say": "「结束」（结束会话 / 结束进程）；「强杀」写「强制结束」。",
       "scan": { "re": "杀(?!毒)", "flags": "" },
       "examples": ["杀死", "强杀", "杀"],
@@ -711,6 +1013,7 @@
     {
       "word": "已停止（agent）",
       "tier": "禁",
+      "audience": "all",
       "say": "agent 的状态写「已中止」；同步 / 上传这类进度的「已停止」不在此列。",
       "scan": { "re": "agent[^·\\n]{0,8}已停止", "flags": "" },
       "examples": ["agent 已停止", "子 agent 已停止"],
@@ -720,6 +1023,7 @@
     {
       "word": "读不懂",
       "tier": "禁",
+      "audience": "all",
       "say": "「{动作}失败 · 内容无法解析」。",
       "scan": { "re": "读不懂", "flags": "" },
       "source": "旧名进禁档"
@@ -727,6 +1031,7 @@
     {
       "word": "连不上",
       "tier": "禁",
+      "audience": "all",
       "say": "连接说「断开」（这一趟的连接：「连接断开」）；机器状态照旧「{machine} 离线」。",
       "scan": { "re": "连不上", "flags": "" },
       "source": "旧名进禁档"
@@ -734,6 +1039,7 @@
     {
       "word": "找不到",
       "tier": "禁",
+      "audience": "all",
       "say": "「未找到 …」（对象在前时「… 未找到」）；要说追不回时说「无法恢复」。",
       "scan": { "re": "找不[到回着]", "flags": "" },
       "examples": ["找不到主目录", "撤销窗口一过就找不回来"],
@@ -743,6 +1049,7 @@
     {
       "word": "读不到 / 读不出",
       "tier": "禁",
+      "audience": "all",
       "say": "「无法读取 …」（或「读取失败 · {原因}」）；内容在、格式不认时说「无法解析」。",
       "scan": { "re": "读不[到出成]", "flags": "" },
       "examples": ["读不到", "私钥读不出", "读不成 · 原因"],
@@ -752,6 +1059,7 @@
     {
       "word": "认不出",
       "tier": "禁",
+      "audience": "all",
       "say": "「无法识别 …」（作定语时「无法识别的 …」）。",
       "scan": { "re": "认不[出得]", "flags": "" },
       "examples": ["认不出的记录", "认不得就报错"],
@@ -761,6 +1069,7 @@
     {
       "word": "打不开",
       "tier": "禁",
+      "audience": "all",
       "say": "「无法打开 …」（对象在前时「… 打开失败」）。",
       "scan": { "re": "打不开", "flags": "" },
       "counterExamples": ["无法打开配置文件", "终端窗口打开失败"],
@@ -769,6 +1078,7 @@
     {
       "word": "对不上",
       "tier": "禁",
+      "audience": "all",
       "say": "「不一致」（两份东西互相比）；两侧无一相符时说「无匹配」。",
       "scan": { "re": "对不上|没对上|对得上", "flags": "" },
       "examples": ["两张单子对不上", "都没对上才看 --cwd", "没有对得上的签收"],
@@ -778,6 +1088,7 @@
     {
       "word": "查不到",
       "tier": "禁",
+      "audience": "all",
       "say": "「未查到 …」；要说根本无从查时说「无法查询」。",
       "scan": { "re": "查不到", "flags": "" },
       "counterExamples": ["未查到", "无法查询"],
@@ -786,6 +1097,7 @@
     {
       "word": "说不清 / 说不出",
       "tier": "禁",
+      "audience": "all",
       "say": "状态句写「状态不明」（状态格闭集里的那一格）；别处写「无法确定 …」「未报告 …」。",
       "scan": { "re": "说不[清出]|分不清", "flags": "" },
       "examples": ["哪一个说不清", "说不出后端版本", "分不清以哪处为准"],
@@ -795,6 +1107,7 @@
     {
       "word": "没法",
       "tier": "禁",
+      "audience": "all",
       "say": "「无法」。",
       "scan": { "re": "没法", "flags": "" },
       "examples": ["没法比较"],
@@ -804,6 +1117,7 @@
     {
       "word": "没 V 成（没取到 · 没改成 · 没选上 …）",
       "tier": "禁",
+      "audience": "all",
       "say": "「{动作}失败」或「未 {结果}」：获取失败 · 修改失败 · 未选中 · 未保存 · 未完成 · 未打开 · 未识别（照语境挑）；计划页里指格的「没做完」照 pb 的叫法写，那几条在文案表里挂豁免。",
       "scan": { "re": "没(?!有)[\\u4e00-\\u9fff]{1,2}?(?:成|到|上|出|完|起)", "flags": "" },
       "examples": ["全文没取到", "账号库没改成", "没选上", "API key 没存上", "命令没做完", "终端窗口没开出来", "没认出任何一台", "策略没读到"],
@@ -813,6 +1127,7 @@
     {
       "word": "不做了",
       "tier": "禁",
+      "audience": "all",
       "say": "照语境写「不做」「不做的」；计划页里指格的这种状态时照 pb 的叫法写「不做了」，与格的状态徽标同名，那几条在文案表里挂豁免。",
       "scan": { "re": "不做了", "flags": "" },
       "counterExamples": ["不做", "不做的"],
@@ -821,6 +1136,7 @@
     {
       "word": "V 不 C（起不来 · 发不出 · 写不进 …）",
       "tier": "禁",
+      "audience": "all",
       "say": "照「无法 {动作}」「未 {动作}」「{动作}失败」写：无法启动 · 无法发送 · 无法写入 · 无法获取 · 无法停止 · 无法撤回（照语境挑）。表数量的「不到」（不到两个 · 不到 1 分钟）不在此列。",
       "scan": { "re": "[取拿看听写装接起停放补撤存发送答报判算数列问用管做弄猜跟敲收传删改换开关选记推拉跑载解]不(?:到(?!\\s*[\\d一二两三四五六七八九十几半百千万{])|出|上|开|下|进|起|回|懂|清|见|成|了|住|来)", "flags": "" },
       "examples": ["它起不来", "一段过长 · 发不出", "写不进剪贴板", "取不到系统随机数", "拿不到句柄", "停不下旧进程", "放不下来", "撤不回", "接不上", "用不进请求地址", "看不见的地方", "敲不到 ccm", "数不出", "判不出", "问不出", "答不出", "列不出目录", "补不回", "存不回去", "管不到", "装不到 devbox", "做不到", "算不出", "送不到", "用不上的"],
@@ -830,13 +1146,15 @@
     {
       "word": "子 agent",
       "tier": "禁",
-      "say": "「agent」（agent chip：agent {n} · {running} 在跑）。",
+      "audience": "all",
+      "say": "「agent」（agent chip：agent {n} · 运行中 {running}）。",
       "scan": { "re": "子 agent", "flags": "" },
       "source": "旧名进禁档"
     },
     {
       "word": "父会话",
       "tier": "禁",
+      "audience": "all",
       "say": "「主会话」（派出 agent 的那一个会话）。",
       "points": "主会话",
       "scan": { "re": "父会话", "flags": "" },
@@ -846,6 +1164,7 @@
     {
       "word": "重新读 / 重新读取",
       "tier": "禁",
+      "audience": "all",
       "say": "「刷新」。",
       "scan": { "re": "重新读", "flags": "" },
       "source": "旧名进禁档"
@@ -853,29 +1172,33 @@
     {
       "word": "其余号",
       "tier": "禁",
-      "say": "「别的号」（同一个意思全产品只留一个说法）。说的是时段时照写「其余时段」。",
+      "audience": "all",
+      "say": "「其他账号」（同一个意思全产品只留一个说法）。说的是时段时照写「其余时段」。",
       "scan": { "re": "其余号", "flags": "" },
       "examples": ["其余号恢复即切回"],
-      "counterExamples": ["其余时段", "别的号有额度就不用 b"],
+      "counterExamples": ["其余时段", "其他账号有额度就不用 b"],
       "source": "轮换里抢回与兜底分开说（同一概念一个说法）"
     },
     {
       "word": "需手动",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "界面里答不了、要人去别处处理的事：答不了的会话请求（别处起的会话 · 信任框 · MCP 同意框 · 只能本人答的 · 挡着终端的）· 计划里等过目的格 · 会话外要人处理的（需登录 · 秘密文件权限 …）。标签栏那颗「需手动 N」· 手机入口与总览 · 组头 · 会话状态词 · 命令面板那一组都叫这个。",
       "source": "「需要你 改为需手动」·「甲, 就叫待答请求」（11-12 收窄）",
-      "note": "与「待答请求」分开：界面里答得了的那一条叫待答请求。与「待办」是两件事：待办是产品做不了、要人去做的设置步骤。"
+      "note": "与「待处理请求」分开：界面里处理得了的那一条叫待处理请求。与「待办」是两件事：待办是产品做不了、要人去做的设置步骤。"
     },
     {
-      "word": "待答请求",
+      "word": "待处理请求",
       "tier": "正名",
-      "meaning": "会话挂着、此刻在界面里答得了的那一条（批准 · 提问 · 批计划）。标签栏那颗「待答请求 N」· Ctrl+J · 手机聊天屏钉条抬头 · 组头 · 会话状态词 · 命令面板那一组都叫这个。",
-      "source": "「甲, 就叫待答请求」",
-      "note": "答不答得了由那台后端判、两端照它（交了 needs.ask ⇒ 待答请求）；答不了的叫「需手动」。"
+      "audience": "all",
+      "meaning": "会话挂着、此刻在界面里处理得了的那一条（权限请求 · 提问 · 批计划；照上下文直接写「权限请求」「提问」）。标签栏那颗「待处理请求 N」· Ctrl+J · 手机聊天屏钉条抬头 · 组头 · 会话状态词 · 命令面板那一组都叫这个。",
+      "source": "「甲, 就叫待答请求」→ 术语决定 11-29 改名「待处理请求」",
+      "note": "答不答得了由那台后端判、两端照它（交了 needs.ask ⇒ 待处理请求）；处理不了的叫「需手动」。"
     },
     {
       "word": "待办",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "产品做不了、要人去做的设置步骤（设置「文件与数据」第一栏 · 状态栏「待办 N」）。其中要人拿主意的那一类叫「待定」。",
       "source": "「文案不要有任何第二人称」· 名字以后可能再改",
       "note": "不与「需手动」撞名：那个说的是需手动（界面里答不了、要人去别处处理的）。"
@@ -883,6 +1206,7 @@
     {
       "word": "需要你",
       "tier": "禁",
+      "audience": "ui",
       "say": "「需手动」（界面里无法作答、要人去别处处理的）。",
       "points": "需手动",
       "scan": { "re": "需要你", "flags": "" },
@@ -891,6 +1215,7 @@
     {
       "word": "要你动手",
       "tier": "禁",
+      "audience": "ui",
       "say": "「待办」（要人去做的设置步骤）；要人拿主意的那一类说「待定」。",
       "points": "待办",
       "scan": { "re": "要你动手", "flags": "" },
@@ -899,6 +1224,7 @@
     {
       "word": "连接",
       "tier": "限用",
+      "audience": "all",
       "tally": { "re": "连接", "flags": "" },
       "meaning": "这一趟操作走的那条连接（传输 · 读写远端文件 · 拨号），以及通道那一层的状态格（未连接 · 已连接 · 连接中 · 重新连接）。",
       "context": "许说三处：① 这一趟操作走的那条连接（连接断开 · 连接失败 · 连接超时 · 连接拥塞 · 换过几条连接）；② 通道状态格（C-W3 cells 的未连接 · 已连接 · 连接中，以及按钮「重新连接」）；③ 连接本身的设置与动作（连接设置 · 测试连接 · 停用连接 · 下次连接时）。说机器在不在用「离线 / 在线」，不说「已连接 / 未连接」（C-W8 正文那条区分）。",
@@ -907,6 +1233,7 @@
     {
       "word": "离线",
       "tier": "正名",
+      "audience": "all",
       "meaning": "机器状态：拨过、现在断开（机器 / agent 的状态句，C-W3 cellNotes）。与「在线」成对。",
       "source": "手机端核对 · C-W3 cellNotes「离线」",
       "note": "与「连接断开」不混用：那个说的是这一趟操作走的连接断了（C-W8）。"
@@ -914,6 +1241,7 @@
     {
       "word": "在线",
       "tier": "正名",
+      "audience": "all",
       "meaning": "机器状态：此刻连得上。与「离线」成对，说的是机器，不是某一趟操作。",
       "source": "手机端核对",
       "note": "某一趟操作的连接说「连接」（限用），不说在线 / 离线。"
@@ -921,6 +1249,7 @@
     {
       "word": "SSH 会话",
       "tier": "禁",
+      "audience": "all",
       "say": "「SSH 连接」。",
       "points": "连接",
       "scan": { "re": "SSH ?会话", "flags": "" },
@@ -929,6 +1258,7 @@
     {
       "word": "抢回 / 抢前台",
       "tier": "禁",
+      "audience": "all",
       "say": "「终端」；系统没放行时写「系统未允许切到前台」。",
       "scan": { "re": "抢回|抢前台", "flags": "" },
       "examples": ["抢回窗口", "系统阻止抢前台"],
@@ -937,6 +1267,7 @@
     {
       "word": "兜底",
       "tier": "禁",
+      "audience": "all",
       "say": "说结果：「改用 X」「未改动」。",
       "scan": { "re": "兜底", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -944,6 +1275,7 @@
     {
       "word": "回切",
       "tier": "禁",
+      "audience": "all",
       "say": "「改回 X」。",
       "scan": { "re": "回切", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -951,8 +1283,9 @@
     {
       "word": "派生",
       "tier": "禁",
-      "say": "「新开 agent」（状态写「已新开」）。",
-      "points": "新开 agent",
+      "audience": "all",
+      "say": "「新建 agent」（状态写「已新建」）。",
+      "points": "新建 agent",
       "scan": { "re": "派生", "flags": "" },
       "examples": ["派生新 agent", "确认派生"],
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -960,6 +1293,7 @@
     {
       "word": "钥匙（SSH）",
       "tier": "禁",
+      "audience": "all",
       "say": "SSH 那一侧写「密钥」，主机那一侧写「主机指纹」。",
       "scan": { "re": "(?<!中转)钥匙", "flags": "" },
       "examples": ["钥匙", "添一把钥匙", "主机钥匙"],
@@ -969,13 +1303,15 @@
     {
       "word": "附着",
       "tier": "禁",
-      "say": "「打开」（tmux 会话）。",
+      "audience": "ui",
+      "say": "界面写「打开」（tmux 会话）；技术读者写「附加到会话（attach）」。",
       "scan": { "re": "附着", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
     },
     {
       "word": "对话",
       "tier": "禁",
+      "audience": "all",
       "say": "「会话」（与 agent 的一次运行，两端同一个名）；新开写「新建会话」。",
       "points": "会话",
       "scan": { "re": "对话(?!框)", "flags": "" },
@@ -986,6 +1322,7 @@
     {
       "word": "抓屏",
       "tier": "禁",
+      "audience": "all",
       "say": "「读取画面」。",
       "points": "画面",
       "scan": { "re": "抓屏", "flags": "" },
@@ -994,13 +1331,15 @@
     {
       "word": "回包",
       "tier": "禁",
-      "say": "说结果：「内容无法解析」「读取 X 失败」。",
+      "audience": "all",
+      "say": "「响应」；界面里说结果：「内容无法解析」「读取 X 失败」。",
       "scan": { "re": "回包", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
     },
     {
       "word": "看门狗",
       "tier": "禁",
+      "audience": "ui",
       "say": "说结果：「连接断开」。",
       "scan": { "re": "看门狗", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -1008,6 +1347,7 @@
     {
       "word": "幂等",
       "tier": "禁",
+      "audience": "ui",
       "say": "「已有则跳过」。",
       "scan": { "re": "幂等", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -1015,6 +1355,7 @@
     {
       "word": "落库",
       "tier": "禁",
+      "audience": "all",
       "say": "「存于本机」。",
       "scan": { "re": "落库", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -1022,6 +1363,7 @@
     {
       "word": "发现（会话出现）",
       "tier": "禁",
+      "audience": "all",
       "say": "「出现」（会话出现在列表里）。",
       "scan": { "re": "发现.{0,4}会话|会话.{0,4}被发现", "flags": "" },
       "examples": ["发现新会话", "会话被发现"],
@@ -1031,6 +1373,7 @@
     {
       "word": "活着 / 判活",
       "tier": "禁",
+      "audience": "all",
       "say": "「运行中」「在运行」。",
       "scan": { "re": "活着|判活", "flags": "" },
       "examples": ["还活着", "判活失败"],
@@ -1039,6 +1382,7 @@
     {
       "word": "保活",
       "tier": "禁",
+      "audience": "all",
       "say": "「后台连接」。",
       "scan": { "re": "保活", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -1046,6 +1390,7 @@
     {
       "word": "句柄",
       "tier": "禁",
+      "audience": "ui",
       "say": "不说；说结果「停止进程失败」。",
       "scan": { "re": "句柄", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -1053,6 +1398,7 @@
     {
       "word": "名册",
       "tier": "禁",
+      "audience": "all",
       "say": "「名单」。",
       "scan": { "re": "名册", "flags": "" },
       "source": "文案对规范（内部行话与口语进禁档）"
@@ -1060,6 +1406,7 @@
     {
       "word": "主窗口",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "cc-monitor 的那个主界面窗口；产品自称一律「cc-monitor」，要说它的窗口时说「主窗口」。",
       "source": "界面术语统一",
       "note": "不叫 monitor 窗口 · app 窗口 · 主程序。"
@@ -1067,6 +1414,7 @@
     {
       "word": "标签页",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "主窗口左边一格一格的那一列，每格一个会话。",
       "source": "界面术语统一",
       "note": "不叫 Tab / tab；「标签」留给 agent 的名字。"
@@ -1074,6 +1422,7 @@
     {
       "word": "分组",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "标签页的归组。",
       "source": "界面术语统一",
       "note": "不叫组（单说）。"
@@ -1081,6 +1430,7 @@
     {
       "word": "固定",
       "tier": "正名",
+      "audience": "all",
       "meaning": "钉住标签页，关掉也不消失。",
       "source": "界面术语统一",
       "note": "不叫 pin；不用 📌 作字。"
@@ -1088,6 +1438,7 @@
     {
       "word": "恢复",
       "tier": "正名",
+      "audience": "all",
       "meaning": "继续一个已结束的会话（菜单「恢复这个会话」）。",
       "source": "界面术语统一",
       "note": "不叫 resume · 接回 · 续；打开还开着的 tmux 会话是另一件事，叫「终端」。"
@@ -1095,6 +1446,7 @@
     {
       "word": "附件",
       "tier": "正名",
+      "audience": "all",
       "meaning": "随一句消息一起发给会话的文件（图片或别的文件），落在会话工作目录下 `.ccm-attach/<编号>/<原名>`。",
       "source": "聊天发附件 · 与常驻流握手的 attach 撞名，改叫附件",
       "note": "内部名一律 attachment（命令 `session-attachment-check / -commit / -drop`）；attach 只指常驻流的握手（`{\"attach\":true}` · `--resident-attach`）与接回 tmux 会话，不拿来叫附件。"
@@ -1102,13 +1454,15 @@
     {
       "word": "分叉",
       "tier": "正名",
-      "meaning": "从某条消息分出一条新会话（按钮「从这里分叉」）。",
-      "source": "界面术语统一",
-      "note": "不叫 fork。"
+      "audience": "all",
+      "meaning": "从某条消息分出一条新会话（按钮「从这里分叉」）；Claude Code 在后台建的、内容是主会话副本的那一类会话也叫分叉会话（徽标「分叉」，设置「显示分叉会话」）。",
+      "source": "界面术语统一 · 术语决定 11-29（分身 → 分叉）",
+      "note": "技术读者可加注 fork；不叫分身。"
     },
     {
       "word": "主会话",
       "tier": "正名",
+      "audience": "all",
       "meaning": "派出 agent 的那一个会话。",
       "source": "界面术语统一",
       "note": "不叫父会话 · 主运行；派出方本身是 agent 时直接说它的名字。"
@@ -1116,6 +1470,7 @@
     {
       "word": "任务",
       "tier": "正名",
+      "audience": "all",
       "meaning": "Claude 自己记的待办（面板叫「任务列表」）；Claude 自己的后台命令与 agent 叫「后台任务」。",
       "source": "界面术语统一",
       "note": "文件窗口里上传下载那张表不叫任务，叫「进度」。"
@@ -1123,6 +1478,7 @@
     {
       "word": "默认账号",
       "tier": "正名",
+      "audience": "all",
       "meaning": "新会话不指定账号时用的那个账号。",
       "source": "界面术语统一",
       "note": "不叫当前账号（禁档）：「当前」会被读成「正在跑的会话用的」。"
@@ -1130,12 +1486,14 @@
     {
       "word": "订阅",
       "tier": "正名",
+      "audience": "all",
       "meaning": "与「API key」相对的那种登录方式。",
       "source": "界面术语统一"
     },
     {
       "word": "登录信息",
       "tier": "正名",
+      "audience": "all",
       "meaning": "登录后存下来的那份东西（订阅的 token 或 API key）。",
       "source": "界面术语统一",
       "note": "账号存在哪由 cc-monitor 管，不上界面。"
@@ -1143,6 +1501,7 @@
     {
       "word": "主目录",
       "tier": "正名",
+      "audience": "all",
       "meaning": "用户的家目录（路径写 ~）。",
       "source": "界面术语统一",
       "note": "不叫家目录（禁档）· home · HOME。"
@@ -1150,6 +1509,7 @@
     {
       "word": "终端窗口",
       "tier": "正名",
+      "audience": "all",
       "meaning": "终端程序的那个窗口。",
       "source": "界面术语统一",
       "note": "不叫 HWND（禁档）· 窗口句柄。"
@@ -1157,6 +1517,7 @@
     {
       "word": "终端",
       "tier": "正名",
+      "audience": "all",
       "meaning": "去一条会话的终端：拉它住的外部终端窗口，或在 app 里开它的终端页，哪一种由核心定。全局那一页叫「终端名单」。",
       "source": "界面术语统一",
       "note": "不叫切到终端 · 在终端里打开 · 看它的终端 · 拉前（禁档）· 切到前台 · attach。"
@@ -1164,13 +1525,15 @@
     {
       "word": "实时显示",
       "tier": "正名",
-      "meaning": "回复边生成边显示（这件事对用户的说法）；做这件事的那一层叫「中转」（见中转条）。",
+      "audience": "ui",
+      "meaning": "回复边生成边显示（这件事对用户的说法）；做这件事的那一层叫「中继」（见中继条）。",
       "source": "界面术语统一",
       "note": "讲结果时说「实时显示」，不说流式 · SSE。"
     },
     {
       "word": "刷新",
       "tier": "正名",
+      "audience": "all",
       "meaning": "让界面与机器上的现状对一遍。",
       "source": "界面术语统一",
       "note": "不叫重新读取（禁档）· 对齐 · 重新扫描。"
@@ -1178,6 +1541,7 @@
     {
       "word": "进度",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "文件窗口底部那张后台活的表（上传 · 下载 · 复制在跑的）。",
       "source": "界面术语统一",
       "note": "不叫任务 · 传输队列。"
@@ -1185,27 +1549,31 @@
     {
       "word": "文件清单",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "文件窗口按名字搜索用的那份清单。",
       "source": "界面术语统一",
       "note": "不叫索引。"
     },
     {
-      "word": "看一眼",
+      "word": "预览",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "文件窗口里空格弹出的那个预览浮层。",
       "source": "界面术语统一",
-      "note": "不叫 Quick Look · 快速预览。"
+      "note": "不叫看一眼 · Quick Look。"
     },
     {
-      "word": "复制一份",
+      "word": "创建副本",
       "tier": "正名",
-      "meaning": "在原地复制出一份（文件窗口菜单与复制框的那颗按钮）。",
+      "audience": "ui",
+      "meaning": "在原地复制出一个副本（文件窗口菜单与复制框的那颗按钮）。",
       "source": "界面术语统一",
-      "note": "不叫复制为。"
+      "note": "不叫复制一份 · 复制为。"
     },
     {
       "word": "画面",
       "tier": "正名",
+      "audience": "all",
       "meaning": "终端里那一屏。",
       "source": "界面术语统一",
       "note": "不叫截屏 · capture · 快照。"
@@ -1213,13 +1581,23 @@
     {
       "word": "用量",
       "tier": "正名",
+      "audience": "all",
       "meaning": "账号额度的用量。",
       "source": "界面术语统一",
       "note": "不叫使用量 · usage · quota。"
     },
     {
+      "word": "额度记录",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "本机中继记下的各账号额度读数（`quota-read` 读取的那一份）。",
+      "source": "术语决定 11-29（对外用语统一）",
+      "note": "不说额度账 · 用量记录。"
+    },
+    {
       "word": "新建会话",
       "tier": "正名",
+      "audience": "all",
       "meaning": "新开一个 Claude / Codex 会话（按钮）；进行中的状态叫「正在启动」。",
       "source": "界面术语统一",
       "note": "不叫起会话 · 起新会话。"
@@ -1227,20 +1605,15 @@
     {
       "word": "正在启动",
       "tier": "正名",
+      "audience": "all",
       "meaning": "新会话还没报到时的那一格状态。",
       "source": "界面术语统一",
       "note": "不叫正在起（禁档）。"
     },
     {
-      "word": "分身",
-      "tier": "正名",
-      "meaning": "Claude Code 在后台起的、内容是主会话副本的那一类会话（徽标「分身」，设置「显示分身会话」）。",
-      "source": "界面术语统一",
-      "note": "不叫后台任务会话。"
-    },
-    {
       "word": "后台",
       "tier": "正名",
+      "audience": "all",
       "meaning": "没有终端窗口连着的会话（文字徽标）。",
       "source": "界面术语统一",
       "note": "这个词只给这一件事用。"
@@ -1248,6 +1621,7 @@
     {
       "word": "历史",
       "tier": "正名",
+      "audience": "all",
       "meaning": "看过去会话的那一页（页名 · 顶栏按钮；动作「在历史里打开」）。",
       "source": "界面术语统一",
       "note": "不叫历史浏览器。"
@@ -1255,6 +1629,7 @@
     {
       "word": "会话总览",
       "tier": "正名",
+      "audience": "ui",
       "meaning": "多个会话并排看的那个视图。",
       "source": "界面术语统一",
       "note": "不叫多 agent 监控 · 监控板。"
@@ -1262,6 +1637,7 @@
     {
       "word": "结束",
       "tier": "正名",
+      "audience": "all",
       "meaning": "结束一个会话 / agent / 进程；某台机器上的后端本身说「停止」。",
       "source": "界面术语统一",
       "note": "不叫杀死（禁档）· kill（禁档）· 终止 · 收掉。"
@@ -1269,35 +1645,98 @@
     {
       "word": "删除",
       "tier": "正名",
+      "audience": "all",
       "meaning": "删一样东西（按钮）；说结果时「已删除」。从分组里拿出来叫「移出」，从机器上拿掉软件或扩展叫「卸载」。",
       "source": "界面术语统一",
       "note": "不叫删掉 · 移除 · 去掉。"
     },
     {
-      "word": "新开 agent",
+      "word": "新建 agent",
       "tier": "正名",
-      "meaning": "cc-bus 上新开一个 agent。",
+      "audience": "all",
+      "meaning": "cc-bus 上新建一个 agent。",
       "source": "界面术语统一",
-      "note": "不叫派生。"
+      "note": "不叫派生 · 新开 agent。"
     },
     {
       "word": "状态不明",
       "tier": "正名",
+      "audience": "all",
       "meaning": "会话 / agent 的状态判不了时的那一格（状态格闭集里的一格）；说不出原因时说「原因不明」。",
       "source": "界面术语统一",
       "note": "不用口语的说法（见禁档「说不清 / 说不出」）。"
+    },
+    {
+      "word": "插件",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "cc-monitor 自己的插件：后端里按台开关的那几样功能（内核一直在，可选的由那台定）。对外单说「插件」只指这一样。",
+      "source": "「叫插件.」（插件系统 · 11-21）",
+      "note": "agent 自家的插件不单说「插件」，见「{家名} 插件」。",
+      "examples": ["无此插件 · {name}", "插件开关 · 本机停用的插件 · 改后重启后端生效"],
+      "counterExamples": ["启动插件命令失败", "组织策略不许加载插件"]
+    },
+    {
+      "word": "{家名} 插件",
+      "tier": "正名",
+      "audience": "all",
+      "meaning": "agent 的插件（Claude 插件 · Codex 插件）：装在该 agent 里、由它自己的插件命令管。名字照那一行的 agent，已有 {family} 插值的直接用；一句话里没有 agent 名字时，行上有那一个 agent 的说「该 agent 的插件」，泛指几种的说「各 agent 的插件」（不说该家 · 各家）。",
+      "source": "插件系统 · 11-21（对外「插件」只指 cc-monitor 的插件）",
+      "examples": ["{family} 插件只读 · 装与卸照它自己的办法", "{family} 插件命令失败 · 程序出错 · {cmd}", "答题用的 Claude 插件"],
+      "counterExamples": ["插件命令失败 · 程序出错 · {cmd}", "留空用已装的插件"]
+    },
+    {
+      "word": "裸用的 agent 插件",
+      "tier": "禁",
+      "audience": "all",
+      "say": "agent 那一边的插件带上 agent 名：{family} 插件 · Claude 插件；句子里没有 agent 名时说「该 agent 的插件」或「各 agent 的插件」。",
+      "points": "{家名} 插件",
+      "scan": {
+        "re": "(?<!家|agent 的|[^·\\s]\\s|^\\s|\\s\\s)插件(?:命令|列表|只读|只装到|根目录)|(?:加载|已装的|发版的|该家的)插件|planned-build\\s*插件|答题插件",
+        "flags": ""
+      },
+      "examples": [
+        "启动插件命令失败",
+        "读取插件列表失败 · 内容无法解析",
+        "{family} 的插件只读",
+        "插件只装到全局 · 该机各账号共用一份",
+        "组织策略不许加载插件",
+        "无法列出该家的插件",
+        "自己发版的插件经 cc-monitor 拷进 skills 目录",
+        "留空用已装的插件",
+        "planned-build 插件根目录",
+        "填它的插件根目录",
+        "答题插件无法写入 · 此会话只能在终端里答"
+      ],
+      "counterExamples": [
+        "启动该家插件命令失败",
+        "启动 {family} 插件命令失败 · {why} · {cmd}",
+        "读取  插件列表失败",
+        "{family} 插件只读",
+        "经 Claude 插件命令卸载",
+        "留空用各家插件里装着的",
+        "无此插件 · {name}",
+        "插件清单未接入 · 无法开关",
+        "启动该 agent 的插件命令失败",
+        "留空用各 agent 的插件里装着的",
+        "插件开关 · 本机停用的插件 · 改后重启后端生效",
+        "答题用的 Claude 插件 · 自定义启动器起会话时用",
+        "答题用的 Claude 插件无法写入"
+      ],
+      "source": "插件系统 · 11-21（对外「插件」只指 cc-monitor 的插件）",
+      "note": "单字「插件」与 cc-monitor 插件的说法同形，scan 认不出它说的是哪一边 ⇒ 扩展页种类那一格靠它的金样钉。"
     }
   ],
   "mobileFaces": {
     "说明": [
       "手机界面禁词：按面判，不进上面的 R1 全表扫描（「连接」「SSH」「tmux」在终端那一路与桌面上是对的词）。",
       "每一面：dirs = 手机 app 的 ui/<包> 目录，那几个目录的源码里出现的文案表键都算这一面上屏的字；words = 这一面不许出现的词（占位符名不算文字）；ignoreCase = 比对是否不分大小写；owed = 还欠着的「键 · 词」，只许变短。",
-      "判据：src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/chats/UiWordlistTest.kt（新命中红 · 欠账写了却不再命中也红）。第二人称不在这里判，文案表上 C-W19 逐条扫全表。"
+      "判据：src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/UiWordlistTest.kt（新命中红 · 欠账写了却不再命中也红）。第二人称不在这里判，文案表上 C-W19 逐条扫全表。"
     ],
     "faces": [
       {
         "name": "聊天 · 总览 · 设置 · 服务器",
-        "dirs": ["chats", "chat", "claude", "settings", "host", "identity"],
+        "dirs": ["sessions/history", "sessions/record", "sessions/asks", "sessions/launch", "claude", "settings", "machines", "accounts"],
         "words": ["连接", "SSH", "tmux", "exec", "bridge", "daemon", "offset"],
         "ignoreCase": false,
         "owed": [
@@ -1309,7 +1748,7 @@
       },
       {
         "name": "聊天菜单 · 抽屉",
-        "dirs": ["chat", "drawer"],
+        "dirs": ["sessions/record", "sessions/asks", "sessions/launch", "drawer"],
         "words": [
           "settings",
           "chat",

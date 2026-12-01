@@ -205,7 +205,7 @@ impl TopicExt for Topic {
                 body_cap: 16384,
                 reask: "session-queue-read",
             },
-            // 走 tap 那条（可丢：成品整份，丢了下一次变化或界面重问就补上）；`body` 由发端给（`control/attach_upload.rs::changes`）。
+            // 走 tap 那条（可丢：成品整份，丢了下一次变化或界面重问就补上）；`body` 由发端给（`control/sessions/record/attach_upload.rs::changes`）。
             Topic::Attach => TopicSpec {
                 name: "attach",
                 lossy: true,
@@ -214,6 +214,36 @@ impl TopicExt for Topic {
                 body: true,
                 body_cap: 16384,
                 reask: "attach-draft-view",
+            },
+            // 走 tap 那条（可丢：成品整份，丢了下一次变化或界面重问就补上；还没认的结局留在成品里，丢一帧不丢结局）；
+            //   `body` 由发端给（`control/sessions/record/outbox_desk.rs`）。
+            Topic::Outbox => TopicSpec {
+                name: "outbox",
+                lossy: true,
+                key: true,
+                rev: false,
+                body: true,
+                body_cap: 65536,
+                reask: "outbox-view",
+            },
+            // 走 watcher 的出方向（不可丢：丢了那台在同一条连接上重报时补发）；不带体：名单要试锁才说得出谁持有。
+            Topic::Screens => TopicSpec {
+                name: "screens",
+                lossy: false,
+                key: false,
+                rev: false,
+                body: false,
+                body_cap: 0,
+                reask: "screen-list",
+            },
+            Topic::Translate => TopicSpec {
+                name: "translate",
+                lossy: true,
+                key: true,
+                rev: false,
+                body: true,
+                body_cap: 16384,
+                reask: "translate-want",
             },
         }
     }

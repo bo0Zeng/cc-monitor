@@ -102,9 +102,11 @@ impl Dir {
         std::fs::create_dir_all(&p).unwrap();
         Dir(p)
     }
-    /// 写句柄：家目录指到这个临时目录。
+    /// 写句柄：家目录指到这个临时目录，开着写回器（每次新造一份 ⇒ 每一记都是那一份的头一回、当场落盘，下面按盘上读回的照常成立）。
     fn own(&self) -> crate::platform::fs::Own {
-        crate::platform::fs::Own::issue_at(&self.0)
+        let own = crate::platform::fs::Own::issue_at(&self.0);
+        own.arm_write_back();
+        own
     }
     fn file(&self) -> std::path::PathBuf {
         self.0
@@ -429,6 +431,37 @@ fn 同一份再交_内容不变_时刻是新的() {
         read_at(&d.file(), &json!({"origin": "devbox"})).unwrap()["accounts"],
         json!(kept(30, &changed))
     );
+}
+
+/// ★ 同一个进程（同一份写回器）去抖窗口里记 N 次 ⇒ 盘上只落头一回；读回的是最新（内存为主）；冲刷之后盘上是最新。
+#[test]
+fn 去抖窗口里记几次_盘上只落一次_读回最新_冲刷后盘上最新() {
+    let d = Dir::new("window");
+    let own = d.own();
+    let mut node = None;
+    for at in 1..=5u64 {
+        write_at(
+            &own,
+            &json!({"origin": "devbox", "kind": "accounts", "value": accounts_list()}),
+            at,
+        )
+        .unwrap();
+        let ino = std::fs::metadata(d.file()).unwrap().modified().unwrap();
+        assert!(node.is_none_or(|n| n == ino), "窗口里第 {at} 记又落了盘");
+        node = Some(ino);
+    }
+    assert_eq!(
+        read_at(&d.file(), &json!({"origin": "devbox"})).unwrap()["accounts"],
+        json!(kept(5, &accounts_list())),
+        "读回的不是最新那一记"
+    );
+    let disk: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(d.file()).unwrap()).unwrap();
+    assert_eq!(disk["origins"]["devbox"]["accounts"]["atMs"], json!(1));
+    own.flush_write_back();
+    let disk: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(d.file()).unwrap()).unwrap();
+    assert_eq!(disk["origins"]["devbox"]["accounts"]["atMs"], json!(5));
 }
 
 /// 盘上那一份带版本，各台住 `origins` 底下：名叫 `version` 的那台不和版本那一格撞；第 1 版（各台在顶层）的旧份当没有。

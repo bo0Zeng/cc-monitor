@@ -1,14 +1,15 @@
-//! 一个托管终端的家：数据目录底下 `hosts/<id>/`（`0700`），里面 `sock`（托管口）与 `facts.json`（事实）。
-//!
-//! 活不活只看这个目录的独占锁（同 `own-chan`：托管进程攥着，进程没了内核放锁）——不留陈旧锁、不靠 pid。
-//! 锁拿得到 ⇒ 那个托管进程已经没了（机器重启过 · 被杀），目录是陈旧的：不列；起新托管进程的那一方顺手删。
-//! 写只经 `Own`：建目录 · 原子写事实 · 收尾删整个目录。
+//! 一个托管终端的家：公共零件 [`crate::common::hosted_home`] 那一种 `hosts`（`hosts/<id>/`，0700 · 判活看目录锁 · 陈旧清扫），
+//! 里面 `sock`（托管口）与 `facts.json`（事实）。这里只管终端自己的事实：事实的形状与读写 · 套接字路径 · 托管名单那一页。
+//! 写只经 `Own`：原子写事实。
 
-use crate::platform::fs::{Own, OwnLock, OwnPath, Ro};
+use crate::common::hosted_home::{self, Hosted};
+use crate::platform::fs::{Own, OwnPath};
 use copy_core::copy_text;
 use copy_core::said::Said;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+pub use crate::common::hosted_home::id_ok;
 
 /// 数据目录底下那一层（名字住声明表 [`relay_route_core::HOSTS_DIR_REL`]）。
 pub(crate) const HOSTS: &str = relay_route_core::file_name_of(relay_route_core::HOSTS_DIR_REL);
@@ -29,7 +30,7 @@ pub struct Facts {
     /// 伪终端里那个子进程。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_pid: Option<u32>,
-    /// 里面那个 ccm 起 agent 的那一跳（`control::ccm` 起好那一刻经托管口 `hop` 交来，只这一处写）：POSIX 就地 exec，就是子进程自己；
+    /// 里面那个 ccm 起 agent 的那一跳（`control::sessions::launch::ccm` 起好那一刻经托管口 `hop` 交来，只这一处写）：POSIX 就地 exec，就是子进程自己；
     /// Windows 是 ccm 起的子进程（原生 `claude.exe` 就是会话进程；`claude.cmd` · `.ps1` 是 `cmd.exe` · PowerShell，会话进程是它的子进程）。
     /// 读不到终端那一样的平台照它认前台（`host::managed` 的 `seat_in`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,27 +57,14 @@ pub struct Facts {
     pub attached: bool,
 }
 
-/// 句柄 · 名只许这些字（进路径、进名单、进命令行都不用转义）。
-pub fn id_ok(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        && !id.starts_with('.')
-}
-
 /// `hosts/` 那一层（观测侧盯它底下各家的 `facts.json`）。
 pub fn hosts_dir(own: &Own) -> Result<OwnPath, Said> {
-    own.path(HOSTS)
+    hosted_home::kind_dir(own, HOSTS)
 }
 
 /// 一个托管终端的目录（不建）。
 pub fn dir_of(own: &Own, id: &str) -> Result<OwnPath, Said> {
-    if !id_ok(id) {
-        return Err(copy_text("beHost.home.badId", &[("id", id)]).into());
-    }
-    hosts_dir(own)?.join(id)
+    hosted_home::dir_of(own, HOSTS, id)
 }
 
 /// 它的套接字路径；超过上限 ⇒ 拒，说清路径多长。上限只在通道是盘上一个文件的平台上有（Windows 命名管道的名字由
@@ -100,57 +88,17 @@ pub fn sock_of(own: &Own, id: &str) -> Result<PathBuf, Said> {
 
 /// 托管进程攥着的那个家。
 pub struct Home {
-    own: Own,
-    dir: OwnPath,
-    lock: OwnLock,
+    home: Hosted,
     sock: PathBuf,
 }
 
-// SAFETY：家的锁只经 `Own::try_lock` 拿（[`Home::claim`]）：那一种锁是「有名对象在不在」（Unix 目录 `flock` · Windows 有名互斥体
-// 建没建成），不认线程，在哪条线程上落地都放得对。`OwnLock` 本身在 Windows 上不是 `Send`，是因为它的另一种（`Own::lock`，等着拿的
-// 互斥量）归拿它的那条线程所有 —— 家不用那一种。托管进程的家在收连接 · 读伪终端 · 收尾几条线程之间共用。
-unsafe impl Send for Home {}
-
 impl Home {
-    /// 占一个家：建 `hosts/` 与 `hosts/<id>/`（0700，本人的真目录），抢它的锁；抢不到 ⇒ 这个 id 有人在用。
+    /// 占一个家（[`Hosted::claim`]，种 `hosts`）；套接字路径超了上限 ⇒ 先拒，不建这个家。
     /// 上一个托管进程没收尾就没了时留下的套接字与事实删掉：锁在这一个手里，那两份只可能是上一个的 ⇒ 托管口重绑、事实照写。
     pub fn claim(own: &Own, id: &str) -> Result<Home, Said> {
-        let hosts = hosts_dir(own)?;
-        if let Some(root) = own.root() {
-            own.own_dir(&root)?;
-        }
-        own.own_dir(&hosts)?;
-        let dir = dir_of(own, id)?;
         let sock = sock_of(own, id)?;
-        own.own_dir(&dir)?;
-        let lock = match own.try_lock(&dir) {
-            Ok(Some(l)) => l,
-            Ok(None) => return Err(copy_text("beHost.home.taken", &[("id", id)]).into()),
-            Err(e) => {
-                return Err(Said::with_raw(
-                    copy_text("beHost.home.lockFailed", &[("id", id)]),
-                    &e,
-                ))
-            }
-        };
-        for name in [SOCK, FACTS] {
-            let stale = dir.join(name)?;
-            if Ro::symlink_metadata(stale.as_path()).is_ok() {
-                if let Err(e) = own.delete_file(&stale) {
-                    // 删不掉 ⇒ 下一步绑托管口 · 写事实那一下照实报起不来。
-                    tracing::warn!(
-                        "托管终端：上一个留下的 {} 没删掉：{e}",
-                        stale.as_path().display()
-                    );
-                }
-            }
-        }
-        Ok(Home {
-            own: own.clone(),
-            dir,
-            lock,
-            sock,
-        })
+        let home = Hosted::claim(own, HOSTS, id, &[SOCK, FACTS])?;
+        Ok(Home { home, sock })
     }
 
     pub fn sock(&self) -> &Path {
@@ -159,17 +107,13 @@ impl Home {
 
     /// 整份写事实。
     pub fn write_facts(&self, f: &Facts) -> Result<(), Said> {
-        FACTS_DOC.write_named(&self.own, &self.dir, FACTS, &self.lock, f)
+        let h = &self.home;
+        FACTS_DOC.write_named(h.own(), h.dir(), FACTS, h.lock(), f)
     }
 
     /// 收尾：删整个目录（锁随之放）。
     pub fn clear(self) {
-        if let Err(e) = self.own.clear_dir(&self.dir, &self.lock) {
-            tracing::warn!(
-                "托管终端收尾：删 {} 没删成：{e}",
-                self.dir.as_path().display()
-            );
-        }
+        self.home.clear();
     }
 }
 
@@ -196,60 +140,18 @@ pub fn read_facts(dir: &Path) -> Option<Facts> {
 
 /// 这台此刻活着的托管终端（锁有人攥着的那几个），按起来的先后排。陈旧的不列、也不在这里删（写只在起托管的那一处）。
 pub fn alive(own: &Own) -> Vec<Facts> {
-    let Ok(hosts) = hosts_dir(own) else {
-        return Vec::new();
-    };
-    let Ok(rd) = Ro::read_dir(hosts.as_path()) else {
-        return Vec::new();
-    };
-    let mut v: Vec<Facts> = Vec::new();
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if !id_ok(&name) || !e.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        let Ok(dir) = hosts.join(&name) else { continue };
-        // 拿得到锁 ⇒ 没人攥着 ⇒ 陈旧；拿到的那一把当场放掉。
-        match own.try_lock(&dir) {
-            Ok(None) => {}
-            _ => continue,
-        }
-        if let Some(f) = read_facts(dir.as_path()) {
-            if f.id == name {
-                v.push(f);
-            }
-        }
-    }
+    let mut v: Vec<Facts> = hosted_home::live(own, HOSTS)
+        .into_iter()
+        .filter_map(|(name, dir)| read_facts(dir.as_path()).filter(|f| f.id == name))
+        .collect();
     v.sort_by(|a, b| a.started_ms.cmp(&b.started_ms).then(a.id.cmp(&b.id)));
     v
 }
 
 /// 删掉陈旧的家（机器重启过 · 托管进程被杀：目录与事实还在、锁没人攥）。只由起托管进程的那一方调（写只在托管那一处）。
-///
-/// 只删有事实的：正在占家的那一方先建目录、再抢锁、起了子进程才写事实 ⇒ 没事实的目录可能正被占着，不碰；
-/// 有事实却拿得到锁的，那个托管进程已经没了。
+/// 标记是事实：托管进程起了子进程才写它（[`hosted_home::sweep_stale`]）。
 pub(crate) fn sweep_stale(own: &Own) {
-    let Ok(hosts) = hosts_dir(own) else { return };
-    let Ok(rd) = Ro::read_dir(hosts.as_path()) else {
-        return;
-    };
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if !id_ok(&name) || !e.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        let Ok(dir) = hosts.join(&name) else { continue };
-        if Ro::symlink_metadata(dir.as_path().join(FACTS)).is_err() {
-            continue;
-        }
-        let Ok(Some(lock)) = own.try_lock(&dir) else {
-            continue;
-        };
-        match own.clear_dir(&dir, &lock) {
-            Ok(()) => tracing::info!("托管终端：删了陈旧的 {}", dir.as_path().display()),
-            Err(e) => tracing::warn!("托管终端：陈旧的 {} 没删成：{e}", dir.as_path().display()),
-        }
-    }
+    hosted_home::sweep_stale(own, HOSTS, FACTS);
 }
 
 /// `ccm -- --hosts`（`cch ls`）印的那几行：[`alive`] 的一个一行（名字 · 目录 · 账号 · 起的时刻 · 有没有人接着）；一个都没有 ⇒ 一句。

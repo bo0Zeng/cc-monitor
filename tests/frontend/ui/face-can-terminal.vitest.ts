@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { attachBlocked, frontBlocked, terminalAlive, viewBlocked } from "../../../src/frontend/ui/face-can";
+import { attachBlocked, frontBlocked, terminalAlive, viewBlocked } from "../../../src/frontend/ui/features/sessions/face-can";
 import { goldenFace } from "../../test-support/session-faces";
 import { productionTsFiles } from "../../test-support/production-sources";
 import { stripComments } from "../../test-support/strip-comments";
@@ -35,7 +35,7 @@ describe("终端三样各读各的那一格", () => {
     expect([frontBlocked(null), attachBlocked(null), viewBlocked(null)]).toEqual(["", "", ""]);
   });
 
-  it("进程或它住的终端还在（自动跟随 · 已隐藏那一行）只看那台写好的一生", () => {
+  it("进程或它住的终端还在（自动跟随 · 无人答时自动答）只看那台写好的一生", () => {
     expect(terminalAlive(goldenFace("live-idle"))).toBe(true);
     expect(terminalAlive(goldenFace("reconnectable"))).toBe(true);
     for (const key of ["ended", "gone", "unclear", "unseen"] as const) expect(terminalAlive(goldenFace(key)), key).toBe(false);
@@ -49,7 +49,7 @@ describe("终端三样各读各的那一格", () => {
       for (const needle of ["terminalWay", "terminalWhy", "can.terminal", "TermWay", 'dot === "exited"']) {
         if (code.includes(needle)) hits.push(`${file}: ${needle}`);
       }
-      if (file !== "src/frontend/ui/face-can.ts" && /can\.(front|attach|view)\b/.test(code)) hits.push(`${file}: can.front/attach/view`);
+      if (file !== "src/frontend/ui/features/sessions/face-can.ts" && /can\.(front|attach|view)\b/.test(code)) hits.push(`${file}: can.front/attach/view`);
     }
     expect(hits).toEqual([]);
   });

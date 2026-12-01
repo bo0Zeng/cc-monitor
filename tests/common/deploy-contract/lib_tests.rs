@@ -1,6 +1,6 @@
 //! 要求：部署那一族的契约（键 · 戳格式 · 答话形状 · 路径）；「读它字节里那段身份戳，不跑它」。
 //!
-//! 判定那几格（身份判定 · 取样解释 · 只升不降 · 旧入口 · 旧落点 · 表 A / 表 B 的判序）随判定搬进后端 `tests/backend/control/deploy_plan_tests.rs`；
+//! 判定那几格（身份判定 · 取样解释 · 只升不降 · 旧入口 · 旧落点 · 表 A / 表 B 的判序）随判定搬进后端 `tests/backend/control/machines/deploy_plan_tests.rs`；
 //! 这里只剩戳的格式（字节自报 · 序键）；问那台的扫描命令与它回话的解读随判定搬进后端 `tests/backend/deploy/lib_tests.rs`。界标由参数交（[`Marks`]）⇒ 用一对**占位界标**（规矩只看「两个界标之间 `[[:alnum:]_.-]+`」）。
 
 use super::*;

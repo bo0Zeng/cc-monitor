@@ -1,4 +1,4 @@
-//! 执行层里纯的那几样：撤销清单的顺序 · 备份名的字符集 · 时间戳。落盘那一半在 `faces/accounts_face_tests.rs` 真跑。
+//! 执行层里纯的那几样：撤销清单的顺序 · 备份名的字符集 · 时间戳。落盘那一半在 `faces/accounts/accounts_face_tests.rs` 真跑。
 use super::*;
 
 #[test]
@@ -136,10 +136,13 @@ impl Door for Asked {
     fn delete(
         &self,
         _: cmd_wire::files::FilesDeleteReq,
-    ) -> Result<cmd_wire::batch::BatchReply, Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, Said> {
         self.no("delete")
     }
-    fn copy(&self, _: cmd_wire::files::FilesCopyReq) -> Result<cmd_wire::batch::BatchReply, Said> {
+    fn copy(
+        &self,
+        _: cmd_wire::files::FilesCopyReq,
+    ) -> Result<cmd_wire::files::batch::BatchReply, Said> {
         self.no("copy")
     }
     fn mkdir(
@@ -163,7 +166,7 @@ impl Door for Asked {
     fn chmod(
         &self,
         _: cmd_wire::files::FilesChmodReq,
-    ) -> Result<cmd_wire::batch::BatchReply, Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, Said> {
         self.no("chmod")
     }
 }

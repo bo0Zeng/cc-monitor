@@ -3,7 +3,7 @@
 """cc-bus 入口那一侧的判据本体:**每个动词只把一句交给后端**。
 
 收件箱 · 已读位置 · 发信的规矩(信封 · 组 · 去重 · 限流 · 敲不敲)都住 cc-monitor 后端;两阶段读的行为
-(令牌 · CAS · 截短自愈 · 分段)由后端单测钉(`tests/backend/control/cc_bus_store_tests.rs` · `cc_bus_rules_tests.rs`),
+(令牌 · CAS · 截短自愈 · 分段)由后端单测钉(`tests/backend/control/bus/cc_bus_store_tests.rs` · `cc_bus_rules_tests.rs`),
 真跑在 `tests/e2e/backend-cc-bus.sh`。这一份只判脚本那一侧还成立的那几句:
 
   · `T1` **零数据面**:剥注释后,全 cc-bus 脚本里收件箱 · 已读位置 · 总线家目录的字样(`.jsonl` · `.pos` · `$BUS` ·
@@ -31,8 +31,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(os.environ.get("CCBUS_RULER_ROOT") or Path(__file__).resolve().parents[2])
-SCRIPTS = ROOT / "src" / "shared" / "cc-bus" / "scripts"
-SKILL = ROOT / "src" / "shared" / "cc-bus" / "SKILL.md"
+SCRIPTS = ROOT / "src" / "shared" / "bus" / "scripts"
+SKILL = ROOT / "src" / "shared" / "bus" / "SKILL.md"
 BACKEND = ROOT / "src" / "backend"
 
 PASSED = []
@@ -126,7 +126,7 @@ def check_t3():
 
 
 def check_t4():
-    # 命令标记不全住控制面：`bus-list` 的标记跟处理器住帧面宿主（`faces/bus_list_face.rs`，孤儿规则）⇒ 照整棵后端源码取。
+    # 命令标记不全住控制面：`bus-list` 的标记跟处理器住帧面宿主（`faces/bus/bus_list_face.rs`，孤儿规则）⇒ 照整棵后端源码取。
     names = set()
     for f in sorted(BACKEND.rglob("*.rs")):
         names |= set(re.findall(r'const NAME: &\'static str = "bus-([a-z]+)";', f.read_text(encoding="utf-8")))

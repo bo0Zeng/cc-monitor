@@ -4,5 +4,5 @@
 #[path = "../assets/on_upper_tests.rs"]
 mod on_upper_tests;
 // 设置窗配置文件那一页的五口（「等于」那一行要帧面宿主那一份 · 金样里的码集合要命令表）。
-#[path = "../assets/aliases/page_tests.rs"]
+#[path = "../control/sessions/launch/aliases/page_tests.rs"]
 mod aliases_page_tests;

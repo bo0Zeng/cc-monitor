@@ -1,12 +1,11 @@
 //! `changed {plan}`：盯认过的工作区（计划仓 `.planned-build/` 整棵，连 pb 的工作区配置 `.env` ＋ 各仓库里声明过的文件，见 [`Spots`]），
 //! 有动静就重跑一次 dump，**输出摘要或要你看的数变了**才推一帧 `{key: 工作区, rev, body: {needs}}`；界面收到再来 `plan-read`。
-//! 认可 / 撤销认可不动盘上的计划，由那条命令自己经 [`changes`] 推一帧新的数。
+//! 认可 / 撤销认可不动盘上的计划，由那条命令自己经 [`push`] 推一帧新的数。帧都经公共推送通道走（[`push`]）。
 //!
 //! 合并不靠定时器（后端零定时器）：一次重读期间来的事件全攒着，重读完一并吞掉、再读一次。
 //! 重读本身要 0.1–1 秒，正好把 agent 一口气写的几份并成一两次；写到一半读到的那一刻，
 //! 那一片 pb 回 `error` ⇒ 本子给上一次好的、摘要多半不变 ⇒ 不推。
 
-use copy_core::discard::{Discard, Why};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -73,14 +72,14 @@ pub fn spots(doc: &cmd_wire::plan::PlanRead) -> Spots {
     out
 }
 
-/// 一帧 `changed {plan}`：`(工作区, 摘要, 要你看的数)`。
-pub type Change = (String, String, u64);
-
-/// 进程里那条「某个工作区的计划变了」的通道（流连接订它推 `changed {plan}`）。
-pub fn changes() -> &'static tokio::sync::broadcast::Sender<Change> {
-    static TX: std::sync::OnceLock<tokio::sync::broadcast::Sender<Change>> =
-        std::sync::OnceLock::new();
-    TX.get_or_init(|| tokio::sync::broadcast::channel::<Change>(64).0)
+/// 推一帧 `changed {plan, key: 工作区, rev: 摘要, body: {needs: 要你看的数}}`：经公共推送通道（[`wire::pushed::push`]），
+/// 抄送那一路原样转给每条流连接。此刻没有流连接订着 ⇒ 没人收，计划在盘上，客户端重问 `plan-read` 就有。
+pub fn push(workspace: &str, rev: String, needs: u64) {
+    crate::wire::pushed::push(crate::wire::Changed::Plan {
+        key: workspace.to_string(),
+        rev: Some(rev),
+        body: Some(cmd_wire::frame::PlanNeeds { needs }),
+    });
 }
 
 /// 一份活着的监听，重读那条线程换名单时要拿到它（线程里只握弱引用：外面一丢，监听连线程一起走）。
@@ -269,9 +268,7 @@ pub(crate) fn watch(
                     crate::history::needs_changed::ring();
                 }
                 last = Some(now.clone());
-                changes()
-                    .send((target.to_string_lossy().to_string(), now.0, now.1))
-                    .discard(Why::NotAnError); // 进程内「某工作区的计划变了」的广播：此刻没有流连接订它 ⇒ 发不出是正常的，计划在盘上，客户端重问就有
+                push(&target.to_string_lossy(), now.0, now.1);
             }
         },
     )?;

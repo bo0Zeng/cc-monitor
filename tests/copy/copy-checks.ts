@@ -22,7 +22,7 @@
  *
  * 量长度的尺子（J4）：汉字与全角符号记 1、ASCII 记 0.5、占位符记 2（「≤60 字」按汉字宽度算）。
  */
-import { NAMED_PH, r1Hits, speech, type Entry, type Term } from "./copy-support.ts";
+import { audienceOf, NAMED_PH, r1Hits, speech, type Entry, type Term } from "./copy-support.ts";
 
 /** rules.json 里一条规矩里检法要读的那几格。 */
 export interface WRule {
@@ -38,6 +38,8 @@ export interface WRule {
   /** lead：族句前可接一格事实（结果未知 · 无应答 · 后生效）—— 那一格不再触发别的族。 */
   families?: { trigger: string; template: string; roleTemplates?: Record<string, string>; lead?: boolean }[];
   symbols?: string;
+  /** C-W21：完整句子的那几种角色（正文档）—— 许「，；。」，同一行里不与「 · 」混用（C-W10 的句号读同一份）。 */
+  sentenceRoles?: string[];
 }
 
 export interface CheckCtx {
@@ -81,6 +83,10 @@ const widest = (zh: string): number => Math.max(...zh.split("\n").map(width));
 
 /** 命令行（ccm 的帮助与 stderr）豁免长度、时长写法与句号。 */
 const isCli = (e: Entry): boolean => e.role === "命令行";
+
+/** 完整句子（C-W21 的 sentenceRoles，正文档）：用「，；。」，「 · 」留给标签 · 状态 · 报错。 */
+const isSentence = (e: Entry, ctx: CheckCtx): boolean =>
+  e.kind === "body" && e.role !== undefined && (ctx.byId.get("C-W21")?.sentenceRoles ?? []).includes(e.role);
 
 const HAN = /[㐀-䶿一-鿿]/;
 /** 常规全角标点（不算符号）。 */
@@ -139,8 +145,17 @@ const CHAR_ROWS: Row[] = [
     },
   },
   { rule: "C-W2", on: "zh", find: re(/\S·|·\S/, "「·」两边没各空一格") },
-  { rule: "C-W21", on: "speech", cliExempt: true, find: re(/[，；]/, "用「，」「；」连句") },
-  { rule: "C-W10", on: "speech", cliExempt: true, find: re(/。/, "有句号") },
+  {
+    rule: "C-W21",
+    on: "speech",
+    cliExempt: true,
+    find: (t, e, ctx) => {
+      if (!isSentence(e, ctx)) return /[，；]/.test(t) ? "用「，」「；」连句" : null;
+      // 完整句子用「，；。」：同一行里再拿「 · 」分句就是两套标点混用（分行写的标签行不算）。
+      return t.split("\n").some((l) => /[，；。]/.test(l) && l.includes(" · ")) ? "一行里「，；。」与「 · 」混用" : null;
+    },
+  },
+  { rule: "C-W10", on: "speech", cliExempt: true, find: (t, e, ctx) => (!isSentence(e, ctx) && /。/.test(t) ? "有句号" : null) },
   { rule: "C-W10", on: "speech", kinds: kinds(...NARROW, "error"), find: re(/：/, (e) => `${e.kind} 档有冒号`) },
   { rule: "C-W10", on: "speech", find: re(/[！!]/, "有感叹号") },
   { rule: "C-W12", on: "zh", find: re(/Ctrl\+|Alt\+|Cmd\+|⌘|Shift\+(?!Enter)|\([A-Z,`]\)/, "写死了键位") },
@@ -171,8 +186,8 @@ const WORD_ROWS: Row[] = [
   {
     rule: "C-T1",
     on: "speech",
-    find: (t, _e, ctx) => {
-      const hits = r1Hits(t, ctx.terms);
+    find: (t, e, ctx) => {
+      const hits = r1Hits(t, ctx.terms, audienceOf(e));
       return hits.length ? `命中术语表禁档：${hits.join(" · ")}` : null;
     },
   },

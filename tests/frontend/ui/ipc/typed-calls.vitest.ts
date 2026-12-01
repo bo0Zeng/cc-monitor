@@ -1,13 +1,10 @@
 /**
  * 命令表里有生成类型的帧命令，界面一律经 `callTyped` 问（入参 · 回包按生成类型用，形状由握手指纹管）；
  * 不许再经裸的 `chan.call` 问、旁边配一份手写形状与手写解码。
- * 两侧异源：一侧是生成的命令表（`generated/TypedCommands.ts`，Rust 出的），一侧是生产 TS 里 `chan.call(` 调用点的操作名。
+ * 两侧异源：一侧是生成的命令表（`generated/<功能>/TypedCommands.ts` 各份的并，Rust 出的），一侧是生产 TS 里 `chan.call(` 调用点的操作名。
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { REPO_ROOT } from "../../../test-support/repo-root";
-import { productionTsFiles } from "../../../test-support/production-sources";
+import { productionTsFiles, sourceFiles } from "../../../test-support/production-sources";
 import { stripComments } from "../../../test-support/strip-comments";
 
 /** 一段（已剥注释的）TS 里 `chan.call(` 第二个实参是字面量的那几处操作名；`callTyped` 自己里面那一处（操作名是参数）不算。 */
@@ -18,7 +15,9 @@ function chanCallOps(code: string): string[] {
 }
 
 const typed = new Set(
-  [...readFileSync(resolve(REPO_ROOT, "src/frontend/ui/generated/TypedCommands.ts"), "utf8").matchAll(/^ {2}"([a-z0-9-]+)": \{ req:/gm)].map((m) => m[1]),
+  sourceFiles("src/frontend/ui/generated", { ext: "TypedCommands.ts", generated: true }).flatMap((f) =>
+    [...f.text.matchAll(/^ {2}"([a-z0-9-]+)": \{ req:/gm)].map((m) => m[1]),
+  ),
 );
 
 describe("有生成类型的命令经 callTyped 问", () => {

@@ -2,6 +2,6 @@
 import type { SshPublicKey } from "./SshPublicKey";
 
 /**
- * 现生成的一把钥匙：私钥 PEM（openssh-key-v1，无口令）· 它的公钥。
+ * 新生成的密钥：私钥 PEM（openssh-key-v1，无口令）· 对应的公钥。
  */
 export type KeyPair = { pem: string, public: SshPublicKey, };

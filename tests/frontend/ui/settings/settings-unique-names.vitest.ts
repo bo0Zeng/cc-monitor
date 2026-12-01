@@ -47,7 +47,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.fn() }) }));
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { factsOn } from "../../../test-support/host-facts";

@@ -95,7 +95,7 @@ pub fn failure_banner(
     detail: &str,
     id: egui::Id,
 ) -> Option<usize> {
-    let body = batch_core::copy_body(shown, detail);
+    let body = detail_body(shown, detail);
     banner_with_detail(ui, tone, shown, actions, body.as_deref().map(|b| (id, b)))
 }
 
@@ -104,7 +104,7 @@ pub fn failure_line(ui: &mut Ui, shown: &str, detail: &str, id: egui::Id) {
     let p = palette(ui.ctx());
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(shown).size(12.0).color(p.error_text));
-        if let Some(body) = batch_core::copy_body(shown, detail) {
+        if let Some(body) = detail_body(shown, detail) {
             copy_detail_button(ui, id, &body);
         }
     });
@@ -1346,7 +1346,7 @@ pub fn inline_error(
                             egui::RichText::new(egui_phosphor::regular::X_CIRCLE).color(p.error),
                         );
                         ui.label(egui::RichText::new(text).size(12.0).color(p.text));
-                        if let Some(body) = batch_core::copy_body(text, detail) {
+                        if let Some(body) = detail_body(text, detail) {
                             copy_detail_button(ui, id.with("copy"), &body);
                         }
                     });
@@ -1354,6 +1354,11 @@ pub fn inline_error(
         })
         .response
         .rect
+}
+
+/// 屏上那一句 ＋ 详情 ⇒ ［复制详情］复制出去的整段（排法住 `copy_core::detail::one`）；没详情 ⇒ `None`（不出按钮）。
+pub fn detail_body(shown: &str, detail: &str) -> Option<String> {
+    (!detail.trim().is_empty()).then(|| copy_core::detail::one(shown, detail))
 }
 
 #[cfg(test)]

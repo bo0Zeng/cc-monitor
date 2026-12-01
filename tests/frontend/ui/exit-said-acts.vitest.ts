@@ -38,7 +38,7 @@ describe("回答与运行表：出口照摆后端写好的成品", () => {
     const needles = ["already_answered", "closed_elsewhere", "deny-stop"] as const;
     expect(hits(EXITS, needles)).toEqual([]);
     expect(backend("src/backend/agents/asks.rs"), "正控：选项 id 住后端").toContain('"deny-stop"');
-    expect(backend("src/backend/control/asks/mod.rs"), "正控：别处已答那一种结局在后端写").toContain("AnswerResult::Gone");
+    expect(backend("src/backend/control/sessions/asks/mod.rs"), "正控：别处已答那一种结局在后端写").toContain("AnswerResult::Gone");
   });
 
   it("★ 送字的结局：出口不认拒因码，给不给［再发一次］· 重抓 · 重读照后端的 `acts`", () => {
@@ -47,14 +47,14 @@ describe("回答与运行表：出口照摆后端写好的成品", () => {
     const got = hits(EXITS, needles);
     expect(got.filter((h) => !PENDING.some((p) => h.startsWith(`${p} · `)))).toEqual([]);
     for (const p of PENDING) expect(got.some((h) => h.startsWith(`${p} · `)), `${p} 已经不认拒因码了 —— 把它从 PENDING 里删掉`).toBe(true);
-    const be = backend("src/backend/control/terminals.rs");
+    const be = backend("src/backend/control/sessions/terminals/mod.rs");
     expect(be, "正控：下一步在后端那一处判").toContain("pub(crate) fn acts_of(");
     expect(be, "正控：拒因码住后端").toContain("Refused::ScreenChanged");
   });
 
   it("★ 运行表的出口不取状态字 · 通称 · 「调用 X」（后端写进那一帧）", () => {
     const needles = ['copyText("runs.state.', 'copyText("runs.label.', 'copyText("runs.last.tool"', "copyText(`runs.state."];
-    const runs = "src/frontend/ui/runs.ts";
+    const runs = "src/frontend/ui/features/sessions/record/runs.ts";
     expect(hits([{ file: runs, text: backend(runs) }], needles)).toEqual([]);
     const be = backend("src/backend/observe/runs.rs");
     for (const k of ["runs.state.running", "runs.state.done", "runs.state.failed", "runs.state.stopped", "runs.state.unknown", "beProfile.slot.agent", "runs.last.tool"]) {

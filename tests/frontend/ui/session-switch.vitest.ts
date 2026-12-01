@@ -24,11 +24,11 @@ vi.mock("../../../src/comms/inward/chan", async (importOriginal) => {
 });
 
 import { ChanError } from "../../../src/comms/inward/chan";
-import { SwitchChips, afterSwitch, chipFace, type SwitchHost, type SwitchLocal, type Switched } from "../../../src/frontend/ui/session-switch";
-import { switchModel, switchPermission } from "../../../src/frontend/ui/session-writes";
+import { SwitchChips, afterSwitch, chipFace, type SwitchHost, type SwitchLocal } from "../../../src/frontend/ui/features/sessions/session-switch";
+import { switchModel, switchPermission, type Switched } from "../../../src/frontend/ui/features/sessions/session-writes";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import type { OpenFacts } from "../../../src/frontend/ui/generated/OpenFacts";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import type { OpenFacts } from "../../../src/frontend/ui/generated/sessions/OpenFacts";
 import type { Allow } from "../../../src/frontend/ui/generated/Allow";
 import type { SessionFace } from "../../../src/frontend/ui/generated/SessionFace";
 import { liveFace } from "../../test-support/session-faces";

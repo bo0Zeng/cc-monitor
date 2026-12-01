@@ -27,6 +27,9 @@ export default defineConfig(async () => ({
   build: {
     outDir: ".build/dist",
     emptyOutDir: true,
+    // 屏幕那一格的查看器 noVNC（`@novnc/novnc`，原样不改）里有顶层 await：缺省目标（es2020）不收它。
+    // 壳的两种 webview（WebView2 · WebKitGTK）都认 es2022。
+    target: "es2022",
     // 〔三入口拆分〕三个 html 各带一个入口模块，各自一张模块图：
     //   index.html    → src/frontend/ui/entry-main.ts      主窗口
     //   settings.html → src/frontend/ui/entry-settings.ts  只含设置面板 ＋ 主题 ＋ 键位
@@ -45,6 +48,8 @@ export default defineConfig(async () => ({
       },
     },
   },
+  // 开发时预打包依赖用同一个目标（同上：noVNC 的顶层 await）。
+  optimizeDeps: { esbuildOptions: { target: "es2022" } },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port,

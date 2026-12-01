@@ -39,11 +39,10 @@ fn rc4_or_an_unknown_shape_means_this_pb_cannot_dump_for_us() {
     assert!(matches!(classify(Some(0), b"{}", b""), Ran::Unsupported(_)));
 }
 
-/// 只认 pb 0.7.2 那一形（shape 8）；别的（更早的 1–7 · 更新的 9）不硬读、照实说对不上，话里带它给的形状版本。
+/// 形状号只当下限：低于 9（块的 id 还是旧写法）⇒ pb 太旧、话里带它给的形状号；9 与更高的照读（pb 抬号不逼我们发版）。
 #[test]
-fn only_shape_eight_is_read_and_others_say_the_pb_version_does_not_match() {
-    assert_eq!(SHAPE, 8);
-    for old in [1, 2, 3, 4, 5, 6, 7, 9] {
+fn shapes_below_nine_are_too_old_and_nine_or_later_are_read() {
+    for old in [1, 2, 3, 4, 5, 6, 7, 8] {
         let mut doc = fixture_dump("/w");
         doc["shape"] = serde_json::json!(old);
         match classify(Some(0), doc.to_string().as_bytes(), b"") {
@@ -51,6 +50,52 @@ fn only_shape_eight_is_read_and_others_say_the_pb_version_does_not_match() {
             other => panic!("{other:?}"),
         }
     }
+    for new in [9, 10, 42] {
+        let mut doc = fixture_dump("/w");
+        doc["shape"] = serde_json::json!(new);
+        let ran = full_of(classify(Some(0), doc.to_string().as_bytes(), b""));
+        assert!(matches!(ran, Ran::Dump { .. }), "形状 {new}：{ran:?}");
+    }
+}
+
+/// 整份 dump 里成品要用的那几格缺了 · 类型不对 ⇒ 拒，话里点名那一格的路径；读不成的仓（带 `error`）不要它的格。
+#[test]
+fn a_needed_field_missing_or_mistyped_is_refused_by_its_path() {
+    let cases: [(&str, fn(&mut serde_json::Value)); 6] = [
+        ("workspace", |d| d["workspace"] = serde_json::json!(7)),
+        ("repos", |d| {
+            d.as_object_mut().unwrap().remove("repos");
+        }),
+        ("repos[0].name", |d| {
+            d["repos"][0].as_object_mut().unwrap().remove("name");
+        }),
+        ("repos[0].scopes[1].id", |d| {
+            d["repos"][0]["scopes"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("id");
+        }),
+        ("repos[0].scopes[1].root_nodes", |d| {
+            d["repos"][0]["scopes"][1]["root_nodes"] = serde_json::json!("A2")
+        }),
+        ("repos[0].nodes[0].id", |d| {
+            d["repos"][0]["nodes"][0]["id"] = serde_json::json!(1)
+        }),
+    ];
+    for (path, spoil) in cases {
+        let mut doc = fixture_dump("/w");
+        spoil(&mut doc);
+        match full_of(classify(Some(0), doc.to_string().as_bytes(), b"")) {
+            Ran::Unsupported(said) => assert!(said.contains(path), "{path}：{said}"),
+            other => panic!("{path}：{other:?}"),
+        }
+    }
+    let mut bad = fixture_dump("/w");
+    bad["repos"][1] = serde_json::json!({"name": "beta", "error": "读不成"});
+    assert!(matches!(
+        full_of(classify(Some(0), bad.to_string().as_bytes(), b"")),
+        Ran::Dump { .. }
+    ));
 }
 
 #[test]

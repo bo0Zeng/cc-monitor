@@ -6,9 +6,12 @@ import com.ccmonitor.mobile.core.wire.gen.AgentFacts
 import com.ccmonitor.mobile.core.wire.gen.ArriveAsk
 import com.ccmonitor.mobile.core.wire.gen.ArriveEnd
 import com.ccmonitor.mobile.core.wire.gen.Commands
+import com.ccmonitor.mobile.core.wire.gen.ComposeHint
+import com.ccmonitor.mobile.core.wire.gen.ComposeHintReq
+import com.ccmonitor.mobile.core.wire.gen.FactsByPath
+import com.ccmonitor.mobile.core.wire.gen.FactsBySid
 import com.ccmonitor.mobile.core.wire.gen.FactsReply
 import com.ccmonitor.mobile.core.wire.gen.Held
-import com.ccmonitor.mobile.core.wire.gen.HistoryFactsReq
 import com.ccmonitor.mobile.core.wire.gen.HistoryImageReq
 import com.ccmonitor.mobile.core.wire.gen.HistoryLinesReq
 import com.ccmonitor.mobile.core.wire.gen.HistoryReadReq
@@ -20,6 +23,7 @@ import com.ccmonitor.mobile.core.wire.gen.LOCAL
 import com.ccmonitor.mobile.core.wire.gen.Landed
 import com.ccmonitor.mobile.core.wire.gen.Line
 import com.ccmonitor.mobile.core.wire.gen.LineRecord
+import com.ccmonitor.mobile.core.wire.gen.ModeSwitchResult
 import com.ccmonitor.mobile.core.wire.gen.ModeSwitched
 import com.ccmonitor.mobile.core.wire.gen.ModelSwitched
 import com.ccmonitor.mobile.core.wire.gen.OpenFacts
@@ -28,9 +32,10 @@ import com.ccmonitor.mobile.core.wire.gen.ProseHlReq
 import com.ccmonitor.mobile.core.wire.gen.QueueCancelled
 import com.ccmonitor.mobile.core.wire.gen.QueueList
 import com.ccmonitor.mobile.core.wire.gen.QueuePut
+import com.ccmonitor.mobile.core.wire.gen.Raw
+import com.ccmonitor.mobile.core.wire.gen.RecordCell
 import com.ccmonitor.mobile.core.wire.gen.Rewind
 import com.ccmonitor.mobile.core.wire.gen.RewindOptions
-import com.ccmonitor.mobile.core.wire.gen.RotationPick
 import com.ccmonitor.mobile.core.wire.gen.SegHl
 import com.ccmonitor.mobile.core.wire.gen.SentAct
 import com.ccmonitor.mobile.core.wire.gen.SentResult
@@ -44,12 +49,13 @@ import com.ccmonitor.mobile.core.wire.gen.SessionQueueCancelReq
 import com.ccmonitor.mobile.core.wire.gen.SessionQueuePutReq
 import com.ccmonitor.mobile.core.wire.gen.SessionQueueReadReq
 import com.ccmonitor.mobile.core.wire.gen.SessionRewindOptionsReq
+import com.ccmonitor.mobile.core.wire.gen.arr
 import com.ccmonitor.mobile.core.wire.gen.HistoryRun as HistoryRunPage
 import com.ccmonitor.mobile.core.wire.gen.HistoryTail as HistoryTailReply
 import com.ccmonitor.mobile.core.wire.gen.Sent as SentWire
 
 /*
- * 起会话 · 往会话里送字 · 读一条会话的正文：都是那台核心的帧命令，手机只拼入参、解成品（`IPC-COMMANDS.md` 各节）。
+ * 起会话 · 往会话里送字 · 读一条会话的正文：都是那台核心的帧命令，手机只拼入参、解成品（`src/shared/ccm/sessions.md` 各节）。
  * 命令名 · 入参 · 回包都取生成的那一份（`Commands.<命令>`，照 TypedCommands）：这里只填格。
  * 正文是核心的通用记录（`IPC-PROTOCOL.md`「通用记录」）。
  */
@@ -73,23 +79,18 @@ object SessionOpen {
         prompt: String,
         /** 改过账号 ⇒ 那个号名（`account: {kind: named}`）；没改 ⇒ `null`、不交（那台按它的默认号）。 */
         account: String? = null,
-        /** 改过轮换 ⇒ 那一份（不轮换 ＝ `strategy: null`）；没改 ⇒ `null`、不交（那台按「新会话用」那份）。 */
-        rotation: Rotation? = null,
+        /** 关了「轮换」⇒ `true`（这一条不进池子）；缺省进池子、不交。 */
+        noRotation: Boolean = false,
         /** 选了模型 ⇒ 那一家 `models` 里一项的原值；跟随 ⇒ `null`、不交。 */
         model: String? = null,
         /** 选的模型分档 ⇒ 那一档的原值（只跟 [model]）；不分档 ⇒ `null`、不交。 */
         effort: String? = null,
     ): Map<String, Any?> =
         ask(
-            OpenWhat.New(agent = agent, cwd = cwd, prompt = prompt, model = model, effort = effort, rotation = rotation?.let { RotationPick(it.strategy) }),
+            OpenWhat.New(agent = agent, cwd = cwd, prompt = prompt, model = model, effort = effort, noRotation = noRotation.takeIf { it }),
             ticket = ticket,
             account = account,
         )
-
-    /** 这一条新会话用哪份轮换策略（`what.rotation`）：[strategy] 为 `null` ＝ 不轮换。 */
-    data class Rotation(
-        val strategy: String?,
-    )
 
     /** 恢复 [sid] 那条（终端没了 ⇒ 那台照记录起回来；已在跑 ⇒ 回它所在的那个）。 */
     fun resume(sid: String): Map<String, Any?> = ask(OpenWhat.Resume(sid))
@@ -180,13 +181,14 @@ object SessionOpenFacts {
 /**
  * `history-facts`：一条会话的事实（聊天屏读 chip 上的两个显示字：此刻的模型 · 权限档 ＋ 项目目录，那台写好的）。
  * 手上有记录路径 ⇒ 按路径问；只有会话 id（会话表里没有、续点里也没有）⇒ 按 sid 问，那台找那份记录、回包的 `path` 就是它。
+ * 入参是两种对象形之一（不带标签），生成的命令表把它当原样一段（`Raw`）收：照那一形自己的编解码写成一段再交，不手写键；不分页（不带 `limit` · `after`）。
  */
 object HistoryFacts {
     const val COMMAND: String = Commands.HistoryFacts.NAME
 
-    fun args(path: String): Map<String, Any?> = Commands.HistoryFacts.args(HistoryFactsReq.Path(path))
+    fun args(path: String): Map<String, Any?> = Commands.HistoryFacts.args(Raw(FactsByPath.ADAPTER.toJson(FactsByPath(path))))
 
-    fun bySid(sid: String): Map<String, Any?> = Commands.HistoryFacts.args(HistoryFactsReq.Sid(sid))
+    fun bySid(sid: String): Map<String, Any?> = Commands.HistoryFacts.args(Raw(FactsBySid.ADAPTER.toJson(FactsBySid(sid))))
 
     fun of(data: Any?): FactsReply? = Commands.HistoryFacts.reply(data)
 }
@@ -199,11 +201,14 @@ object SessionModel {
     fun args(
         sid: String,
         model: String,
-        effort: String? = null,
+        effort: String?,
     ): Map<String, Any?> = Commands.SessionModel.args(SessionModelReq(sid = sid, model = model, client = CLIENT, effort = effort))
 
-    /** 结局（`done` · `unsure` · `refused`）＋ 读回的显示名 ＋ 那台写好的那一句。 */
+    /** 结局（`done` · `sent` · `unsure` · `refused`）＋ 读回的显示名 ＋ 那台写好的那一句。 */
     fun of(data: Any?): ModelSwitched? = Commands.SessionModel.reply(data)
+
+    /** 换模型 · 切权限档没成（被拒 · 结果未知）；换成了 · 已发出都不算。两端判这一样只这一处。 */
+    fun missed(result: ModeSwitchResult): Boolean = result == ModeSwitchResult.REFUSED || result == ModeSwitchResult.UNSURE
 }
 
 /** `session-permission`：中途给一条会话切权限档（那台按那一家的循环键、读回到了为止；在等人不按）。 */
@@ -230,6 +235,23 @@ object SessionCommandList {
 }
 
 /**
+ * `compose-hint`：输入框打 `/` 那张补全列表此刻什么样（出不出 · 哪几行 · 填什么 · Enter 做什么全由那台判）。
+ * 手机直连会话所在那台 ⇒ `machine` 恒是那台的本机；[fresh] ＝ 列表还没开着（那台重拉一次命令表）。
+ */
+object ComposeHintAsk {
+    const val COMMAND: String = Commands.ComposeHint.NAME
+
+    fun args(
+        sid: String,
+        text: String,
+        cursor: Int,
+        fresh: Boolean,
+    ): Map<String, Any?> = Commands.ComposeHint.args(ComposeHintReq(machine = LOCAL, sid = sid, text = text, cursor = cursor, fresh = fresh))
+
+    fun of(data: Any?): ComposeHint? = Commands.ComposeHint.reply(data)
+}
+
+/**
  * `session-queue-put`：往一条会话说一句 ＝ 投进那条会话的输入队（会话那台落盘了才回；那台能送时再送进 agent）。
  * [id] 是这一端待发箱里那一句的编号：没回执就连上重发同一个，那台按它去重、只进一条。
  */
@@ -244,7 +266,6 @@ object SessionQueuePut {
         sid: String,
         id: String,
         text: String,
-        atMs: Long,
         attachments: List<String> = emptyList(),
         rewind: Rewind? = null,
     ): Map<String, Any?> =
@@ -254,7 +275,6 @@ object SessionQueuePut {
                 sid = sid,
                 id = id,
                 end = CLIENT,
-                atMs = atMs,
                 text = text,
                 attachments = attachments.takeIf { it.isNotEmpty() },
                 rewind = rewind,
@@ -418,11 +438,27 @@ object HistoryRead {
             m["record"]?.let { Wire.bind<LineRecord>(it) ?: return null }
         }
 
-    /** 一行记录（流上的 `line` · `history-lines` 的一格）进缓存的那一格：`{end, record}`，[record] 原样（流上的行不带摘要，就不写这一格）。 */
+    /**
+     * `rows[]` 原样（读页 · 缓存）里插件附在各行上的格：记录 id ⇒ 那一行的 `cells`。没带格 · 没有记录的行不出；有一格解不出 ⇒ 那一行不出。
+     */
+    fun cellsOf(rows: List<Any?>): Map<String, List<RecordCell>> =
+        rows
+            .mapNotNull { r ->
+                val m = r as? Map<*, *> ?: return@mapNotNull null
+                val cells = m["cells"]?.let { Wire.bind(arr(RecordCell.ADAPTER), it) }?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val id = m["record"]?.let { Wire.bind<LineRecord>(it) }?.id ?: return@mapNotNull null
+                id to cells
+            }.toMap()
+
+    /**
+     * 一行记录（流上的 `line` · `history-lines` 的一格）进缓存的那一格：`{end, record, cells?}`，[record] · [cells] 原样（流上的行不带摘要，就不写这一格）；
+     * 没带格 ⇒ 不写 `cells`（读回照 [cellsOf]）。
+     */
     fun row(
         end: Long?,
         record: Any?,
-    ): Map<String, Any?> = mapOf("end" to end, "record" to record)
+        cells: Any? = null,
+    ): Map<String, Any?> = if (cells == null) mapOf("end" to end, "record" to record) else mapOf("end" to end, "record" to record, "cells" to cells)
 }
 
 /** `history-image`：按引用取回一张图（记录里的图片块只带引用：哪一行 `at` · 第几张 `n` ＋ 那一条的 `id`）。 */
@@ -473,12 +509,17 @@ object HistoryLines {
         val ends: List<Long?> = emptyList(),
         /** 每条记录原样（与 [records] 一一对应；缓存存它）。 */
         val raw: List<Any?> = emptyList(),
+        /** 插件附在各行上的格：记录 id ⇒ 那一行的 `cells`（没带的不出，同 [HistoryRead.cellsOf]）。 */
+        val cells: Map<String, List<RecordCell>> = emptyMap(),
+        /** 每行的 `cells` 原样（与 [records] 一一对应，没带 ⇒ `null`；随行进缓存那一格，[HistoryRead.row]）。 */
+        val rawCells: List<Any?> = emptyList(),
     )
 
     fun of(data: Any?): Page? {
         val p = Commands.HistoryLines.reply(data) ?: return null
-        val raw = ((data as? Map<*, *>)?.get("lines") as? List<*>)?.map { (it as? Map<*, *>)?.get("record") }.orEmpty()
-        return Page(p.lines.map { it.record }, p.lines.map { it.seq }, p.next, p.eof, p.end, p.lines.map { it.end }, raw)
+        val rows = ((data as? Map<*, *>)?.get("lines") as? List<*>)?.map { it as? Map<*, *> }.orEmpty()
+        val cells = p.lines.mapNotNull { l -> l.cells?.takeIf { it.isNotEmpty() }?.let { l.record.id to it } }.toMap()
+        return Page(p.lines.map { it.record }, p.lines.map { it.seq }, p.next, p.eof, p.end, p.lines.map { it.end }, rows.map { it?.get("record") }, cells, rows.map { it?.get("cells") })
     }
 }
 
@@ -493,13 +534,18 @@ data class RecordLine(
     val record: LineRecord?,
     /** [record] 原样（缓存存它）。 */
     val raw: Any? = null,
+    /** 插件附在这一行上的格（同读记录那几条行上的 `cells`）；没带 ⇒ 空。 */
+    val cells: List<RecordCell> = emptyList(),
+    /** [cells] 原样（随行进缓存那一格，[HistoryRead.row]）；没带 ⇒ `null`。 */
+    val rawCells: Any? = null,
 ) {
     companion object {
         fun of(frame: Map<String, Any?>): RecordLine? {
             if (frame["kind"] != "line") return null
             val f = Wire.bind(Line.adapter(JsonValue), frame) ?: return null
             val record = frame["record"]?.let { Wire.bind<LineRecord>(it) }
-            return RecordLine(f.sessionId, f.path, f.seq, f.byteOffset, record, frame["record"])
+            val cells = f.cells.orEmpty()
+            return RecordLine(f.sessionId, f.path, f.seq, f.byteOffset, record, frame["record"], cells, frame["cells"].takeIf { cells.isNotEmpty() })
         }
     }
 }

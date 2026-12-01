@@ -26,7 +26,8 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * **重连不在这里**：手机上只有一条重连循环，是共用的那一条（嵌的核心里的常驻流，`resident-client`，桌面同一份：拨号按进展计时 ·
  * 宿主报事就重拨 · 心跳判死）。这一层握着的那条死了（核心的保活判死 ⇒ [SshTransport.onDrop]）⇒ 名义状态「重连中」，
- * 等共用那条报「够着那一台了」（[loopReached]）才在同一份拨号身份上换一条（[SshTransport.again]：池里有活的就复用）。
+ * 等共用那条报「够着那一台了」（[loopReached]）才在同一份拨号身份上换一条（[SshTransport.again]：池里有活的就复用）；
+ * 那台关了自动重连 ⇒ ERROR、不报、不跟（见 [dropped]）。
  * 自己不拨、不判死、不退避；开链路的期限也在核心里（按进展算），这里一个数都不写。
  *
  * 注意：连接的生死只该经 app 层的 HostConnector 网关进出，别处不要直接调本类的
@@ -152,13 +153,15 @@ class SshConnectionManager(
         synchronized(lockFor(id)) {
             val st = stateFor(id)
             if (st.generation == myGen) {
-                put(SessionState(id, hostId, label, SessionStatus.ERROR, e.message ?: e.toString()))
+                st.refused = reached
                 val req = conn.dialRequest
                 if (!reached && req != null) {
                     doomed = listOfNotNull(st.connection?.takeIf { it !== conn })
                     st.connection = conn
                     dials.update { it + (id to req) }
                 }
+                // 先登拨号请求、再改名义状态：保活那一侧照 [sessions] 那一下读 [activeCount]，读到中间那一刻的 0 就自停了。
+                put(SessionState(id, hostId, label, SessionStatus.ERROR, e.message ?: e.toString()))
             }
         }
         closeInBackground(doomed)
@@ -184,6 +187,7 @@ class SshConnectionManager(
             } else {
                 supersededOld = st.connection?.takeIf { it !== conn }
                 st.connection = conn
+                st.refused = false
                 conn.dialRequest?.let { req -> dials.update { it + (id to req) } }
                 put(SessionState(id, hostId, label, SessionStatus.CONNECTED))
             }
@@ -237,7 +241,10 @@ class SshConnectionManager(
      */
     val holdLost: SharedFlow<String> = lost.asSharedFlow()
 
-    /** 握着的那条死了（核心报的）：还是装着的那条 ⇒ 名义状态「重连中」、报给共用那条；它此刻够着 ⇒ 当场跟着换一条。 */
+    /**
+     * 握着的那条死了（核心报的）：还是装着的那条 ⇒ 先改名义状态。开着自动重连 ⇒ RECONNECTING、报给共用那条，它此刻够着 ⇒ 当场跟着换一条；
+     * 关着 ⇒ ERROR（没人会重连它，不再算活的），不报给共用那条（报了它当场再拨）、不跟。
+     */
     private fun dropped(
         id: String,
         conn: SshTransport,
@@ -246,7 +253,11 @@ class SshConnectionManager(
             synchronized(lockFor(id)) {
                 val st = stateFor(id)
                 val entry = _sessions.value[id]
-                if (st.connection !== conn || entry == null || !autoOf(st)) return
+                if (st.connection !== conn || entry == null) return
+                if (!autoOf(st)) {
+                    put(entry.copy(status = SessionStatus.ERROR, error = null))
+                    return
+                }
                 put(entry.copy(status = SessionStatus.RECONNECTING, error = null))
                 st.reached
             }
@@ -370,11 +381,26 @@ class SshConnectionManager(
         }
     }
 
-    /** 当前活跃会话数（CONNECTED），供保活服务出通知与自停。 */
-    fun activeCount(): Int = _sessions.value.values.count { it.countsAsActive() }
+    /**
+     * 还在等它回来的台数，供保活服务出通知与自停：名义状态算活跃的（[countsAsActive]：在连 · 连着 · 断了在重连），
+     * 加上 ERROR 但拨号请求还交着共用那条、开着自动重连、最近一次是没够着的（冷启动没够着 · 跟着换时没够着：循环还在替它拨）。
+     * 断了在重连那一段算成 0 的话，一切网保活就自停、进程被冻，共用那条重连循环跟着不跑。
+     * 只在断开（[disconnect] · 持有者放光）时归零：条目与拨号请求一并摘掉。不算的：关了自动重连的那台断了 · 那台拒了的（首连没交拨号请求；
+     * 重连被拒在等人动手，不是在等网）。
+     * 取舍：那台长久够不着、App 又留在最近任务里，就一直算 ⇒ 保活一直开着，吃 Android 15 `dataSync` 的额度（到点系统停它，见保活服务）。
+     */
+    fun activeCount(): Int {
+        val dialed = dials.value
+        return _sessions.value.values.count { s ->
+            s.countsAsActive() || (s.id in dialed && states[s.id]?.let { autoOf(it) && !it.refused } == true)
+        }
+    }
 
     private companion object {
-        /** 报「握着的那条死了」的缓冲：收的那一侧只转一句话，满了丢旧的也无妨（同一台再报一次就是）。 */
+        /**
+         * 报「握着的那条死了」的缓冲：收的那一侧只转一句话。满了（默认 SUSPEND）`tryEmit` 交不进、丢的是新来的这一条；
+         * 无妨：那台还在重连，同一台下一次断再报一次就是。
+         */
         const val LOST_BUFFER = 16
     }
 }

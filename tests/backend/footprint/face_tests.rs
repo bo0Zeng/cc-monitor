@@ -149,7 +149,7 @@ fn the_remote_column_really_probes_this_machine_and_drops_the_monitor_rows() {
         "这台上真不在的远端落点 ⇒ 缺（不再是「本页不连 SSH」）"
     );
     assert_eq!(
-        kind_of(&rows, "cc-bus", "~/.claude/skills/cc-bus"),
+        kind_of(&rows, "ccm-skill", "~/.claude/skills/cc-bus"),
         "undetermined",
         "「本机或远端」那一行在这台上没找到，被说成了「缺」"
     );
@@ -234,6 +234,25 @@ fn bad_arguments_are_refused() {
             "{args} 应当是 bad_args，实得 {err:?}"
         );
     }
+    // 家目录不是绝对路径（契约错）：那一句只有「请求格式不对」，哪一格 · 什么值进原话。
+    let err = answer_with(
+        &get,
+        &no_session,
+        &d,
+        &json!({ "client": { "home": "rel" } }),
+    )
+    .expect_err("相对家目录还成功了");
+    assert_eq!(
+        err.said,
+        copy_core::copy_text("beContract.malformed.say", &[])
+    );
+    assert!(
+        err.raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("client.home"),
+        "诊断没进原话：{err:?}"
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 

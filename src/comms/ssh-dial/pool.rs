@@ -35,6 +35,7 @@ use copy_core::Discard;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 use crate::connect::Linked;
+use crate::meter::{mono_ms, Chan, ChanMeters, Meter, Reading, RATE_SECS};
 use crate::DialRequest;
 
 /// 池里的一条连接要回答的几问。**抽成 trait 是为了判据**：池的记账（复用 / 串行 / 多开 / 收掉）
@@ -53,6 +54,8 @@ pub trait Conn: Send + Sync + 'static {
     fn heard_at(&self) -> u64;
     /// 放进了池：它没了（断开 · 最后一个用它的人走了）那一刻给池记一笔「成员动了」（[`Pool::moved`]）。不报的连接不用管。
     fn joined(&self, _moved: Arc<tokio::sync::watch::Sender<u64>>) {}
+    /// 这条是为画面单拨的（窗口小）：池里只有 [`Lane::Picture`] 落在它上面。
+    fn picture(&self) -> bool;
 }
 
 impl Conn for Linked {
@@ -82,15 +85,9 @@ impl Conn for Linked {
     fn heard_at(&self) -> u64 {
         self.heard.at()
     }
-}
-
-/// 本进程单调钟的毫秒数（从第一次读起算，至少是 1 —— 0 留给「还没收到过」）。
-/// 只用来比「这条连接多久没收到对端字节了」，不驱动任何等待、不让谁醒来。
-pub fn mono_ms() -> u64 {
-    static ORIGIN: OnceLock<tokio::time::Instant> = OnceLock::new();
-    let now = tokio::time::Instant::now();
-    let origin = *ORIGIN.get_or_init(|| now);
-    u64::try_from(now.saturating_duration_since(origin).as_millis()).unwrap_or(u64::MAX - 1) + 1
+    fn picture(&self) -> bool {
+        self.picture
+    }
 }
 
 /// 一条连接**最后一次收到对端字节**的时刻（[`mono_ms`]；0 = 还没收到过）。TCP 那一层每读到字节记一笔
@@ -98,13 +95,15 @@ pub fn mono_ms() -> u64 {
 /// 「很久没收到」说明对端没在回话：路断成黑洞时 TCP 看着还活着，只有这一格看得出来。
 ///
 /// 同一层也数这条连接的**线上字节**：读到的记「进」、写出去的记「出」（SSH 底下那条字节流上数 ⇒ 加密 · 压缩之后的字节；
-/// 经跳板时是隧道里这一条的，不含跳板那条 TCP 上别人的）。
+/// 经跳板时是隧道里这一条的，不含跳板那条 TCP 上别人的）。另有每类通道一格（[`Chan`]）：那几类通道里搬的原样字节，同一类的几条记进同一格。
 pub struct Heard {
     at: AtomicU64,
     /// 这条连接没了（russh 报「断开」那一刻置真）。握着连接的那一种链路（`use: hold`）等它 —— 事件，不是计时。
     gone: tokio::sync::watch::Sender<bool>,
-    bytes_in: AtomicU64,
-    bytes_out: AtomicU64,
+    /// 线上字节。
+    wire: Meter,
+    /// 每类通道一格，按 [`Chan::ALL`] 的次序。
+    chans: [Meter; Chan::ALL.len()],
     /// 这条连接放进了哪个池：它没了那一刻给那个池记一笔「成员动了」（[`Pool::moved`]）。没进池（跳板那几条 · 判据直连）⇒ 空。
     pool_moved: Mutex<Option<Arc<tokio::sync::watch::Sender<u64>>>>,
 }
@@ -114,10 +113,17 @@ impl Default for Heard {
         Heard {
             at: AtomicU64::new(0),
             gone: tokio::sync::watch::Sender::new(false),
-            bytes_in: AtomicU64::new(0),
-            bytes_out: AtomicU64::new(0),
+            wire: Meter::default(),
+            chans: Default::default(),
             pool_moved: Mutex::new(None),
         }
+    }
+}
+
+impl ChanMeters for Heard {
+    /// 那一类通道的那一格。
+    fn chan(&self, c: Chan) -> &Meter {
+        &self.chans[c as usize]
     }
 }
 
@@ -152,20 +158,31 @@ impl Heard {
 
     /// 从对端读到 `n` 个字节（线上的）。
     pub fn took(&self, n: usize) {
-        self.bytes_in.fetch_add(n as u64, Ordering::Relaxed);
+        self.wire.took(n);
     }
 
     /// 往对端写出 `n` 个字节（线上的）。
     pub fn gave(&self, n: usize) {
-        self.bytes_out.fetch_add(n as u64, Ordering::Relaxed);
+        self.wire.gave(n);
     }
 
-    /// 此刻为止的 `(进, 出)` 字节。
+    /// 此刻为止的 `(进, 出)` 字节（线上的）。
     pub fn bytes(&self) -> (u64, u64) {
-        (
-            self.bytes_in.load(Ordering::Relaxed),
-            self.bytes_out.load(Ordering::Relaxed),
-        )
+        self.wire.bytes()
+    }
+
+    /// 线上那一格此刻的读数。
+    pub fn reading(&self) -> Reading {
+        self.wire.reading()
+    }
+
+    /// 有过字节的那几类通道此刻的读数（按 [`Chan::ALL`] 的次序）。
+    pub fn chan_readings(&self) -> Vec<(Chan, Reading)> {
+        Chan::ALL
+            .iter()
+            .map(|&c| (c, self.chan(c).reading()))
+            .filter(|(_, r)| r.bytes_in > 0 || r.bytes_out > 0)
+            .collect()
     }
 
     fn joined(&self, moved: Arc<tokio::sync::watch::Sender<u64>>) {
@@ -203,6 +220,10 @@ pub struct Wire {
     pub bytes_in: u64,
     /// 线上发出的字节。
     pub bytes_out: u64,
+    /// 最近 [`RATE_SECS`] 整秒里平均每秒收的线上字节。
+    pub rate_in: u64,
+    /// 同上，发的。
+    pub rate_out: u64,
 }
 
 impl Wire {
@@ -212,17 +233,20 @@ impl Wire {
     }
 }
 
-/// 池里一条连接的读数：它自己那一条，外加经过的跳板（外在先）。
+/// 池里一条连接的读数：它自己那一条，外加经过的跳板（外在先），外加有过字节的那几类通道（[`Chan::ALL`] 的次序）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkFacts {
     pub link: Wire,
     pub jumps: Vec<Wire>,
+    pub chans: Vec<(Chan, Reading)>,
 }
 
 impl LinkFacts {
-    /// 每一条写好的那一句：它自己在前，经过的跳板跟在后面（外在先）。
+    /// 每一条写好的那一句：它自己在前，紧跟它上面那几类通道，经过的跳板跟在后面（外在先）。
     fn lines(&self) -> impl Iterator<Item = String> + '_ {
-        std::iter::once(line(&self.link, false)).chain(self.jumps.iter().map(|w| line(w, true)))
+        std::iter::once(line(&self.link, false))
+            .chain(self.chans.iter().map(|(c, r)| chan_line(*c, r)))
+            .chain(self.jumps.iter().map(|w| line(w, true)))
     }
 
     /// 这条或它经过的哪一台跳板的 TCP 是经代理开的。
@@ -253,11 +277,43 @@ fn line(w: &Wire, jump: bool) -> String {
             ("out", &size_text(w.bytes_out)),
         ],
     );
+    let line = with_rate(line, w.rate_in, w.rate_out);
     if jump {
         copy_text("beLinks.row.jumpLine", &[("line", &line)])
     } else {
         line
     }
+}
+
+/// 有速率 ⇒ 那一句末尾接「此刻 收 x/s · 发 y/s」；收发都是 0 ⇒ 原样。
+fn with_rate(line: String, rate_in: u64, rate_out: u64) -> String {
+    use copy_core::{copy_text, size_text};
+    if rate_in == 0 && rate_out == 0 {
+        return line;
+    }
+    let per_sec = |n: u64| copy_text("beLinks.rate.perSec", &[("size", &size_text(n))]);
+    copy_text(
+        "beLinks.rate.line",
+        &[
+            ("line", &line),
+            ("in", &per_sec(rate_in)),
+            ("out", &per_sec(rate_out)),
+        ],
+    )
+}
+
+/// 一类通道那一句（照文案表写好：那一类 · 收 · 发〔· 此刻 收 x/s · 发 y/s〕）。
+fn chan_line(c: Chan, r: &Reading) -> String {
+    use copy_core::{copy_text, size_text};
+    let line = copy_text(
+        "beLinks.chan.line",
+        &[
+            ("chan", &c.name()),
+            ("in", &size_text(r.bytes_in)),
+            ("out", &size_text(r.bytes_out)),
+        ],
+    );
+    with_rate(line, r.rate_in, r.rate_out)
 }
 
 /// 到一台怎么连过去的（成品 `route`）＋ 此刻每一条连接那一句（进那台的复制详情）。
@@ -372,6 +428,8 @@ pub enum Lane {
     Transfer,
     /// 端口转发（direct-tcpip）：`MaxSessions` 不数它，不借格。
     Tunnel,
+    /// 画面（`Use::Picture`）：借一格通道，只落在族里为画面单拨的那一条上（[`Conn::picture`]），不占 [`MAX_CONNECTIONS_PER_HOST`] 那几条。
+    Picture,
 }
 
 /// 这一次为什么多开了一条。
@@ -381,6 +439,8 @@ pub enum Why {
     Full,
     /// 传输要一条没有长流的连接，而族里还没有。
     Bulk,
+    /// 画面要族里为画面单拨的那一条，而族里还没有。
+    Picture,
 }
 
 /// 这一次放到了哪。
@@ -443,15 +503,28 @@ impl<C: Conn> Family<C> {
         }
     }
 
-    /// 在已有成员上借一格（不等）。
+    /// 普通成员（为画面单拨的那一条除外；老的在前，头一条是主连接）。
+    fn plain(&self) -> Vec<Arc<C>> {
+        self.live().into_iter().filter(|c| !c.picture()).collect()
+    }
+
+    /// 在已有成员上借一格（不等）。画面只落在为画面单拨的那一条上；别的道不落它。
     fn fit(&self, lane: Lane) -> Option<Placed<C>> {
-        let live = self.live();
         let placed = |conn: &Arc<C>, permit| Placed {
             conn: Arc::clone(conn),
             permit,
             how: How::Reused,
         };
+        if lane == Lane::Picture {
+            return self
+                .live()
+                .iter()
+                .filter(|c| c.picture())
+                .find_map(|c| c.budget().try_take(lane).map(|p| placed(c, Some(p))));
+        }
+        let live = self.plain();
         match lane {
+            Lane::Picture => None,
             Lane::Tunnel => live.first().map(|c| placed(c, None)),
             Lane::Stream | Lane::Query => live
                 .iter()
@@ -463,7 +536,11 @@ impl<C: Conn> Family<C> {
     }
 
     /// 借不到格的时候：该不该多开一条、为什么（`None` = 等）。**多开的全部判准在这一处。**
-    fn dial_reason(live: &[Arc<C>], lane: Lane) -> Option<Why> {
+    /// `live` 是普通成员（[`Family::plain`]）；画面那一道另看族里有没有画面那一条（`has_picture`）：没有 ⇒ 拨一条（不占那三条），有 ⇒ 等。
+    fn dial_reason(live: &[Arc<C>], has_picture: bool, lane: Lane) -> Option<Why> {
+        if lane == Lane::Picture {
+            return (!has_picture).then_some(Why::Picture);
+        }
         if live.len() >= MAX_CONNECTIONS_PER_HOST {
             return None;
         }
@@ -472,8 +549,8 @@ impl<C: Conn> Family<C> {
             return Some(Why::Full);
         };
         match lane {
-            // 有活的时隧道总放得下（`fit` 那一步就回了），走不到这里。
-            Lane::Tunnel => None,
+            // 有活的时隧道总放得下（`fit` 那一步就回了），走不到这里；画面在上面就回了。
+            Lane::Tunnel | Lane::Picture => None,
             Lane::Stream | Lane::Query => Some(Why::Full),
             Lane::Transfer => {
                 // 主连接上有长流、而族里还没有一条没长流的成员 ⇒ 分道；其余（批量那条 / 主连接的车道满了）⇒ 等。
@@ -551,8 +628,9 @@ impl<C: Conn> Pool<C> {
             if let Some(p) = fam.fit(lane) {
                 return Ok(p);
             }
-            let live = fam.live();
-            if let Some(why) = Family::dial_reason(&live, lane) {
+            let live = fam.plain();
+            let has_picture = fam.live().iter().any(|c| c.picture());
+            if let Some(why) = Family::dial_reason(&live, has_picture, lane) {
                 let conn = Arc::new(dial().await?);
                 conn.budget().attach(Arc::clone(&fam.freed));
                 conn.joined(Arc::clone(&self.moved));
@@ -564,10 +642,11 @@ impl<C: Conn> Pool<C> {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .push(Arc::downgrade(&conn));
+                // 族里头一条普通成员是新拨的那一条；画面那一条总是另拨的（不当主连接）。
                 let how = match live.first() {
-                    None => How::Fresh,
-                    Some(primary) => {
-                        if why == Why::Bulk {
+                    None if lane != Lane::Picture => How::Fresh,
+                    primary => {
+                        if let Some(primary) = primary.filter(|_| why == Why::Bulk) {
                             primary.adopt(Arc::clone(&conn));
                         }
                         How::Extra(why)
@@ -589,7 +668,7 @@ impl<C: Conn> Pool<C> {
             let g = self.families.lock().unwrap_or_else(|e| e.into_inner());
             g.get(key).cloned()
         };
-        fam.map(|f| Family::transfer_candidates(&f.live()))
+        fam.map(|f| Family::transfer_candidates(&f.plain()))
             .unwrap_or_default()
     }
 
@@ -807,7 +886,7 @@ impl Budget {
         let lane_permit = match lane {
             Lane::Tunnel => return None,
             Lane::Transfer => Some(Arc::clone(&self.transfers).try_acquire_owned().ok()?),
-            Lane::Stream | Lane::Query => None,
+            Lane::Stream | Lane::Query | Lane::Picture => None,
         };
         let session = Arc::clone(&self.sessions).try_acquire_owned().ok()?;
         let stream = (lane == Lane::Stream).then(|| {

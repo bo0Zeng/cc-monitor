@@ -1,7 +1,7 @@
 //! 一批会话合好的那一句：汇总句（一项点名 · 几项同文件批量那一句）· 没成 · 跳过的逐条 · 复制详情。
 
 use super::*;
-use cmd_wire::batch::SessionOutcome;
+use cmd_wire::files::batch::SessionOutcome;
 
 fn verb() -> Verb {
     Verb {
@@ -167,4 +167,65 @@ fn the_reply_keeps_results_in_order_and_fills_the_summary() {
         )]
     );
     assert_eq!(r.copy_detail, "tmux silent\nexit 1");
+}
+
+/// 不知道那一行：称呼 ＋ 那台那一句（那一句自带「结果未知」）。
+fn unsure_line(title: &str, why: &str) -> String {
+    copy_text("kit.text.machineSaid", &[("machine", title), ("said", why)])
+}
+
+/// ★ 成 · 不知道 · 没成 ⇒ 汇总句里不知道的另算一段、不进失败的数；不知道的那一行排在没成之后、跳过之前；要说给人看（`failed`）。
+#[test]
+fn an_unsure_row_is_counted_apart_from_the_failed_ones() {
+    use SessionState::*;
+    let rows = [
+        row("a", Done, None, ""),
+        row("b", Unsure, Some("cut"), "half"),
+        row("c", Failed, Some("x"), ""),
+        row("d", Skipped, Some("ended"), ""),
+    ];
+    let s = summary_of(&verb(), &rows);
+    // 头上的项数算全批（4）、失败只数没成的那一项（1），不知道的那一段跟在后面、不是失败。
+    let counted = head_line("4", &[("ok", "1"), ("skip", "1"), ("bad", "1")]);
+    let tail = s
+        .said
+        .strip_prefix(&counted)
+        .unwrap_or_else(|| panic!("头 · 成 · 跳过 · 没成那几段不对：{}", s.said));
+    assert!(!tail.trim().is_empty(), "没说不知道的那一段：{}", s.said);
+    assert!(
+        !tail.contains(&copy_text("beFiles.batch.segBad", &[("bad", "1")])),
+        "不知道的算进了失败：{}",
+        s.said
+    );
+    assert!(s.failed, "不全是成了 ⇒ 要说给人看");
+    assert_eq!(
+        s.lines,
+        vec![
+            copy_text(
+                "tabBatch.result.failedLine",
+                &[("title", "c"), ("why", "x")]
+            ),
+            unsure_line("b", "cut"),
+            copy_text(
+                "tabBatch.result.skippedLine",
+                &[("title", "d"), ("why", "ended")]
+            ),
+        ]
+    );
+    assert_eq!(
+        s.copy_detail, "cut\nhalf",
+        "不知道的那一项带详情照样进复制详情"
+    );
+}
+
+/// ★ 只一项、不知道 ⇒ 点名那一行就是那一句（不说没成）。
+#[test]
+fn one_unsure_row_names_it_without_saying_it_failed() {
+    let s = summary_of(&verb(), &[row("a", SessionState::Unsure, Some("cut"), "")]);
+    assert_eq!(s.said, unsure_line("a", "cut"));
+    assert_ne!(
+        s.said,
+        copy_text("tabSessionActions.kill.failed", &[("title", "a")])
+    );
+    assert!(s.failed);
 }

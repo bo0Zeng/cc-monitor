@@ -11,7 +11,7 @@
  *
  * ## 两条判据
  *
- * **B1 · TS**：人群 = 盘上 `src/frontend/ui/tabs.ts` ＋ `src/tab-*.ts` 全部（现派生，不手写名单）。走 TS 的 AST
+ * **B1 · TS**：人群 = 盘上 `src/frontend/ui/features/sessions/tabs.ts` ＋ `src/tab-*.ts` 全部（现派生，不手写名单）。走 TS 的 AST
  *   （注释天然不在 AST 里），针 = 字符串字面量 `"bg"` / `"interactive"` / 含 `tab-bg` 的串 ·
  *   标识符 `isBg…` · `bgName`（`import` 语句里的不算）。命中按 `(文件, 所在的顶层声明 / 类方法)` 归并，
  *   **与 `REGISTERED` 两向相等**。tab 栏通用代码（落位 `tab-store` · 拖拽 `tab-bar-drag` · 落点算术
@@ -23,11 +23,11 @@
  *
  * ## 人群与同波别路
  *
- * 同波 FE1 / CFG1 / W5-UI 若在 `src/frontend/ui/tabs.ts` / `src/tab-*.ts` 里新写 `bgName` / `"bg"` / `"interactive"`，
+ * 同波 FE1 / CFG1 / W5-UI 若在 `src/frontend/ui/features/sessions/tabs.ts` / `src/tab-*.ts` 里新写 `bgName` / `"bg"` / `"interactive"`，
  * 或把登记的那几处挪进别的函数 / 别的文件 ⇒ B1 红。修法：确认它不是按 bg 分叉（只搬运）⇒ 登记一行并写理由；
  * 是分叉 ⇒ 别在 tab 代码里分，或先问。
  *
- * ⚠ 行为那一半（拖拽 / 集合 / 落位对 bg tab 与普通 tab 相同）在 `tests/frontend/ui/tabs.vitest.ts` 末尾
+ * ⚠ 行为那一半（拖拽 / 集合 / 落位对 bg tab 与普通 tab 相同）在 `tests/frontend/ui/tab-bar-order.vitest.ts`
  *   「〔BG1〕」`describe.each`：本文件只管「代码里没有分叉的地方」，那组管「分叉即便换了写法也看得见」。
  */
 import ts from "typescript";
@@ -39,7 +39,7 @@ const REGISTERED: ReadonlyArray<readonly [string, string, string]> = [];
 
 /** 人群：`src/` 顶层的 `tabs.ts` ＋ `tab-*.ts`（遍历借 `production-sources.ts` 那一个家）。 */
 function tabSources(): { file: string; text: string }[] {
-  return productionTsFiles("src").filter((s) => /^src\/frontend\/ui\/(tabs|tab-[^/]*)\.ts$/.test(s.file));
+  return productionTsFiles("src").filter((s) => /^src\/frontend\/ui\/(?:features\/(?:[\w-]+\/)+)?(tabs|tab-[^/]*)\.ts$/.test(s.file));
 }
 
 /** 一个节点所在的「顶层声明 / 类方法」名。类成员记成 `类.成员`。 */
@@ -110,11 +110,11 @@ describe("tab 代码里按 bg 分叉只住登记的那几处", () => {
   it("人群从盘上派生，点名的五份 tab 栏通用代码都在里面", () => {
     const files = tabSources().map((s) => s.file);
     for (const f of [
-      "src/frontend/ui/tab-store.ts",
-      "src/frontend/ui/tab-bar-drag.ts",
-      "src/frontend/ui/tab-bar-view.ts",
-      "src/frontend/ui/tab-drop.ts",
-      "src/frontend/ui/tab-bar-prefs.ts",
+      "src/frontend/ui/features/sessions/tab-store.ts",
+      "src/frontend/ui/features/sessions/tab-bar-drag.ts",
+      "src/frontend/ui/features/sessions/tab-bar-view.ts",
+      "src/frontend/ui/features/sessions/tab-drop.ts",
+      "src/frontend/ui/features/sessions/tab-bar-prefs.ts",
     ]) {
       expect(files, `${f} 不在人群里 —— 改名 / 搬家了就改本条，别让它悄悄离开扫描面`).toContain(f);
     }

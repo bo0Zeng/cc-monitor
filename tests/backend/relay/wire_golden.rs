@@ -35,9 +35,9 @@
 //!   **必须有 `Some(...)` 那几格垫着** —— 由 [`GOLDEN_CASES_REACHING_UPSTREAM`]
 //!   再做一次相等断言：真到上游的格数少了，同样红。
 
-use crate::accounts::upstream_select::table::RoutingTable;
-use crate::accounts::upstream_select::Accounts;
-use crate::relay::test_support::{
+use crate::accounts::relay::table::RoutingTable;
+use crate::accounts::relay::Accounts;
+use backend_relay::test_support::{
     listen, serve, DOWNSTREAM_DEADLINE, INFLIGHT_BODY_CAP, UPSTREAM_DEADLINE,
 };
 use comms_outward::{Relay, TapEvent, TapPort, TeeSink};
@@ -99,7 +99,8 @@ struct Golden {
 /// （⑤⑥）。前四格的期望值**一个字节都没动**，那正是「零行为变化」这句话的量点。
 const GOLDEN_CASES: usize = 6;
 /// 其中**真的把字节送到上游**的格数。垫住 `upstream_head: None` 那几格的空真。
-const GOLDEN_CASES_REACHING_UPSTREAM: usize = 3;
+/// ⑤ 从「到那一行的上游」改成「不看那一行、`agentA` 没登记 ⇒ 拒」之后是 2。
+const GOLDEN_CASES_REACHING_UPSTREAM: usize = 2;
 
 /// 六格金标准。**每一串都是手写的**。路径里没有会话段；这几发客户端不带会话标识头 ⇒ tap 帧的 `stream` 是空串。
 const GOLDEN: &[Golden] = &[
@@ -192,43 +193,30 @@ const GOLDEN: &[Golden] = &[
         ),
         tee: "",
     },
-    // ⑤ 🔴 **直通模式 ＋ 表里那一行有 key ⇒ 绝不代入**。
-    //    与 ① **同一个账号段**（`acctA`，表里配着 `KEY-A`），只有前缀不同 ⇒
-    //    量到的差别只能来自模式那一格。`/t/` 逐字是「中转永不代入 auth」：
-    //    上游收到的必须是**客户端那把**（`CLIENT-TOKEN`），`KEY-A` 一个字节都不许出现。
+    // ⑤ 🔴 **直通模式 ＋ 表里那一行有 key ⇒ 不看那一行**。
+    //    与 ① **同一个账号段**（`acctA`，表里配着 `KEY-A`、上游是假上游），只有前缀不同 ⇒
+    //    量到的差别只能来自模式那一格。`/t/` 不代入、也不去那一行的上游（那一行可能是热重载后才配上的第三方），
+    //    只去那一家自己的默认上游；`agentA` 没登记 ⇒ 同 ⑥ 拒，客户端那把与 `KEY-A` 一个字节都不到那一行的上游。
+    //    登记过的那一家去它自己那一行由 `table_tests::passthrough_ignores_a_row_of_the_same_name…` 量。
     Golden {
         target: "/t/agentA/acctA/v1/messages",
-        upstream_head: Some(concat!(
-            "POST /v1/messages HTTP/1.1\r\n",
-            "Host: 127.0.0.1:UPSTREAM\r\n",
-            "Accept-Encoding: identity\r\n",
-            "Authorization: Bearer CLIENT-TOKEN\r\n",
-            "Content-Length: 7\r\n",
-            "\r\n",
-        )),
+        upstream_head: None,
         downstream: concat!(
-            "HTTP/1.1 200 OK\r\n",
-            "Content-Type: text/event-stream\r\n",
-            "Transfer-Encoding: chunked\r\n",
+            "HTTP/1.1 404 Not Found\r\n",
+            "Content-Length: 40\r\n",
+            "X-Cc-Monitor-Reason: agent-not-registered\r\n",
             "Connection: close\r\n",
             "\r\n",
-            "f\r\n",
-            "data: {\"n\":1}\n\n",
-            "\r\n",
-            "0\r\n\r\n",
+            "404 Not Found\n",
+            "此 agent 未登记上游\n",
         ),
-        tee: concat!(
-            r#"{"kind":"tap","stream":"","resp":0,"n":0,"data":"{\"n\":1}"}"#,
-            "\n",
-            r#"{"kind":"tap","stream":"","resp":0,"n":1,"end":"done"}"#,
-            "\n",
-        ),
+        tee: "",
     },
     // ⑥ 直通模式 ＋ 表里**没有这一行** ⇒ 拒，一个字节都不到上游。
     //    🔴 「不许回落到某一个写死的常量」：那一格要「按 `seg1`
     //    取该 agent 的默认上游」。那张每 agent 一行的表今天落了
     //    （`agents::Adapter::upstream`，跟着适配层），而本格的 `seg1`（`GOLDEN_AGENT`）**不在表里**
-    //    ⇒ 未登记 ⇒ 拒。理由整段住 `accounts::upstream_select::decide`；登记过的那一半由
+    //    ⇒ 未登记 ⇒ 拒。理由整段住 `accounts::relay::decide`；登记过的那一半由
     //    `table_tests` 那条「登记过的走自己那一行、未登记的拒」量（不经网络）。
     // 码从 502 改成我们拒的 404；与 ③ 同码，原因头与那句话不同 —— 两件事靠原因头分。
     Golden {
@@ -340,7 +328,7 @@ impl TeeTap {
 /// 这张表里那两行挂在谁名下（键是 agent ＋ 账号）。
 ///
 /// ⚠ **它必须与下面那些请求行的首段逐字相同**（`/s/agentA/…`），否则 `/s/` 那几格全变 404。
-/// ⚠ 它**刻意不是**任何一家登记过的 agent：`/t/` ＋ 表里无行那一格（本文件第 ⑤′ 格，`/t/agentA/nosuch`）
+/// ⚠ 它**刻意不是**任何一家登记过的 agent：`/t/` ＋ 表里无行那一格（本文件第 ⑥ 格，`/t/agentA/nosuch`；⑤ 的 `/t/agentA/acctA` 不看那一行，也落在这一半）
 ///   钉的是「未登记 ⇒ 拒」—— 换成一家登记过的，那一格就会真的连出去。
 /// ⚠ 这是**夹具**的改动，不是期望字节的改动：每一格手写的期望串一个字节都没动。
 const GOLDEN_AGENT: &str = "agentA";
@@ -349,7 +337,7 @@ const GOLDEN_AGENT: &str = "agentA";
 fn spawn_relay(up: SocketAddr) -> (SocketAddr, TeeTap) {
     let buf = Arc::new(Mutex::new(Vec::new()));
     let (tick, rx) = mpsc::channel();
-    let base = crate::relay::base_of(&format!("http://127.0.0.1:{}", up.port())).expect("base");
+    let base = backend_relay::base_of(&format!("http://127.0.0.1:{}", up.port())).expect("base");
     // ⚠ 走的是**生产段那条真实的装表路** `RoutingTable::build`，不是另造一个同构的表。
     let table = RoutingTable::build([
         (
@@ -371,12 +359,12 @@ fn spawn_relay(up: SocketAddr) -> (SocketAddr, TeeTap) {
     let relay = Arc::new(Relay::new(
         Arc::new(Accounts::new(
             table,
-            crate::accounts::upstream_select::Upstreams::from_env(&|_| None).expect("内置默认"),
+            crate::accounts::relay::Upstreams::from_env(&|_| None).expect("内置默认"),
             crate::platform::fs::Own::for_tests(),
         )),
-        crate::relay::test_support::test_keys(),
+        backend_relay::test_support::test_keys(),
         TeeSink::to_port(Arc::new(FramingTap(Arc::clone(&buf), Mutex::new(tick)))),
-        crate::relay::open_for(std::sync::Arc::new(|_| None)),
+        backend_relay::open_for(std::sync::Arc::new(|_| None)),
         DOWNSTREAM_DEADLINE,
         UPSTREAM_DEADLINE,
         INFLIGHT_BODY_CAP,
@@ -398,7 +386,7 @@ fn one_shot(relay: SocketAddr, target: &str) -> String {
         // 过门：钥匙段挂在最前、`Host` 用回环字面量。金标准比的是**上游那一侧**收到的字节
         //   与下游拿回的字节 —— 钥匙段在门里就被剥掉，所以期望一个字节都不用动（这正是「钥匙不上游」的一格）。
         "POST /{}{target} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {CLIENT_TOKEN}\r\nContent-Length: {}\r\n\r\n{CLIENT_BODY}",
-        crate::relay::test_support::TEST_KEY,
+        backend_relay::test_support::TEST_KEY,
         CLIENT_BODY.len()
     );
     c.write_all(req.as_bytes()).expect("写请求");
@@ -482,7 +470,7 @@ fn the_bytes_on_all_three_wires_match_the_golden_table_verbatim() {
 
 /// tee 交出的一件，写成一行 JSON（判据用：中转那一侧原样交了什么）。⚠ **不是线上帧** —— 线上的 `tap` 帧由流归位折过、归过位
 /// （`observe::run_route`）；这一行只说中转抄出来的那一件本身（会话标签 · 自报的运行 · 第几段 · 第几件 · 原文 / 收尾）。
-fn tee_line(ev: &crate::relay::TapEvent) -> String {
+fn tee_line(ev: &backend_relay::TapEvent) -> String {
     #[derive(serde::Serialize)]
     struct TeeLine<'a> {
         kind: &'static str,
@@ -495,9 +483,9 @@ fn tee_line(ev: &crate::relay::TapEvent) -> String {
         end: Option<&'static str>,
     }
     let (data, end) = match &ev.body {
-        crate::relay::TapBody::Data(d) => (Some(d.as_str()), None),
-        crate::relay::TapBody::Clipped { head, .. } => (Some(head.as_str()), Some("clipped")),
-        crate::relay::TapBody::End { broken } => {
+        backend_relay::TapBody::Data(d) => (Some(d.as_str()), None),
+        backend_relay::TapBody::Clipped { head, .. } => (Some(head.as_str()), Some("clipped")),
+        backend_relay::TapBody::End { broken } => {
             (None, Some(if *broken { "broken" } else { "done" }))
         }
     };

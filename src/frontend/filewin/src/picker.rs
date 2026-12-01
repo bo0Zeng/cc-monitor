@@ -1,12 +1,13 @@
 //! **系统的选文件框 / 存盘框**：命令栏「上传」直接弹选文件框（可多选）、「下载」直接弹存盘框（建议名按本机平台改合法、
 //! 缺省落在系统的「下载」文件夹、同名由系统框自己问）。在 tokio 那条线程上起操作系统自己的框
 //! （`rfd`：Linux 走 GTK3、Windows 走 IFileDialog、macOS 走 NSOpenPanel），结局由 `shell.rs` 的 `settle_pick_with` 接上。
-//! 设计住 §2.13。
+//! 设计住文件窗口那棵图上「传输与进度」底下的「系统选框」那一节点。
 //!
 //! # 依赖
 //!
 //! `rfd` 与 `tauri-plugin-dialog` 同一个版本、同一组 feature（`gtk3` · `common-controls-v6`）⇒ 锁文件不多一个 crate。
-//! 选择框本身经 [`Picker`] 注入：生产是 [`NativePicker`]，判据喂一个假的（真弹框要图形会话）。
+//! 选择框本身经 [`Picker`] 由调用方交：建窗缺省是 [`none`]（一律答没选），开窗那一处换成 [`native`]；
+//! 新标签页 · 编辑页沿用来处那一扇的。判据喂一个假的（真弹框要图形会话）。
 //!
 //! # 买不到什么
 //!
@@ -45,11 +46,9 @@ pub trait Picker: Send + Sync {
     fn pick(&self, kind: PickKind) -> PickFuture;
 }
 
-/// 生产那一份：操作系统自己的选择框（`rfd` 的异步口；GTK 那一支自己起线程）。测试构建里不编：缺省换成 [`native`] 里那个答「没选」的。
-#[cfg(not(test))]
+/// 操作系统自己的选择框（`rfd` 的异步口；GTK 那一支自己起线程）。
 pub struct NativePicker;
 
-#[cfg(not(test))]
 impl Picker for NativePicker {
     fn pick(&self, kind: PickKind) -> PickFuture {
         Box::pin(async move {
@@ -98,7 +97,6 @@ pub fn save_type(suggested: &str, windows: bool) -> Option<String> {
 }
 
 /// `user-dirs.dirs` 的读上限：十来行 `XDG_*_DIR=` 赋值，几百字节。超了跳过（照主目录底下的 `Downloads` 走）、日志说是哪一份。
-#[cfg(not(test))]
 const USER_DIRS_CAP: host_core::Cap = host_core::Cap {
     bytes: 64 * 1024,
     over: host_core::Over::SkipAndSay,
@@ -106,7 +104,6 @@ const USER_DIRS_CAP: host_core::Cap = host_core::Cap {
 
 /// 系统的「下载」文件夹（存盘框缺省落在这儿）：Linux 读 `user-dirs.dirs` 的 `XDG_DOWNLOAD_DIR`（中文环境是「下载」），
 /// 别的平台 ⇒ 主目录底下的 `Downloads`；不在盘上 ⇒ `None`（由系统框自己定）。只有 [`NativePicker`] 读它。
-#[cfg(not(test))]
 fn downloads_dir() -> Option<PathBuf> {
     let home = PathBuf::from(super::shell::local_home());
     let dirs = home.join(".config/user-dirs.dirs");
@@ -137,15 +134,13 @@ fn downloads_dir() -> Option<PathBuf> {
         .find(|d| d.is_dir())
 }
 
-/// 进程里那一份生产选择框。
-#[cfg(not(test))]
+/// 操作系统自己的选择框（开窗那一处交给窗口）。
 pub fn native() -> Arc<dyn Picker> {
     Arc::new(NativePicker)
 }
 
-/// 测试构建里的缺省：一律答「没选」（要选到东西的判据自己注入一个）。
-#[cfg(test)]
-pub fn native() -> Arc<dyn Picker> {
+/// 一律答「没选」的选择框：建窗那一下的缺省（还没人交真框的窗口，点了上传 · 下载什么都不起）。
+pub fn none() -> Arc<dyn Picker> {
     struct NoDialog;
     impl Picker for NoDialog {
         fn pick(&self, _kind: PickKind) -> PickFuture {

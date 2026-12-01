@@ -5,18 +5,18 @@ import type { Machine } from "./Machine";
 import type { Words } from "./Words";
 
 /**
- * 一台一组。
+ * 每台机器一组。
  */
 export type BoardGroup = { machine: Machine, name: Words, 
 /**
- * 组头那一句（n 个终端 · m 个后台）。
+ * 组标题（n 个终端 · m 个后台）。
  */
 sub: Words, 
 /**
- * 这台没答 ⇒ 那一句；`rows` 是上次答的那份（点一律 unknown）。
+ * 该机器无响应 ⇒ 说明文本；`rows` 为上次响应的结果（状态点一律为 unknown）。
  */
 down?: BoardDown, 
 /**
- * `false` ＝ 那台名单里有读不懂的行。
+ * `false` ＝ 该机器的列表中有无法解析的行。
  */
 complete: boolean, rows: Array<BoardRow>, };

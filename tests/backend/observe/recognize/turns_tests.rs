@@ -452,6 +452,11 @@ fn the_interrupt_or_error_card_stays_outside() {
     let row = scan(&body_of(&lines), 0).remove(0);
     assert_eq!(row.shown, ["z1"]);
     assert_eq!(afters(&row), ["u1"]);
+    assert_eq!(
+        members(&row),
+        [vec!["a1", "r1"]],
+        "停下这一轮的那一条不在段里"
+    );
 }
 
 /// 不出行：过程是空的（只有结论）· 过程只有一条压缩摘要（`/compact` 那一段，不套一层空壳）。段中自动压缩跟着别的一起进折叠。
@@ -542,7 +547,9 @@ fn live_turn_says_what_runs_now_or_what_waits_for_you() {
         rank: 1,
         waited_ms: Some(1),
         since_ms: Some(1234),
-        reply: cmd_wire::needs::NeedsReply::Manual(crate::common::cells::Words(String::new())),
+        reply: cmd_wire::sessions::asks::needs::NeedsReply::Manual(crate::common::cells::Words(
+            String::new(),
+        )),
     };
     dress_live(&mut awaiting, Some(&needs), true);
     assert_eq!(awaiting.phase, Phase::Awaiting);
@@ -687,6 +694,67 @@ fn each_fold_says_which_record_ends_it() {
     assert_eq!(untils(&scan(&body, at0)[0]), [Some("a2"), Some("u2")]);
 }
 
+/// 线上那一形里每段的 `ids`（照成品的 JSON 读，两端查表认的就是这一格）。
+fn members(row: &TurnRow) -> Vec<Vec<String>> {
+    let v = serde_json::to_value(row).unwrap();
+    v["folds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            f["ids"]
+                .as_array()
+                .map(|a| a.iter().map(|x| x.as_str().unwrap().to_string()).collect())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// ★ 哪条记录归哪一段只在划段这里算一次（`ids`：段里那几条记录的 id，文件序）：两端照它查表，不顺着流走 `after` → `until`。
+/// 露着的（`after` · `until`）不在里面；没有 id 的记录不在里面；下一轮你那句不在里面；还开着的尾段收到此刻为止；续取同口径。
+#[test]
+fn each_fold_lists_the_records_it_holds() {
+    let t = "2026-10-07T08:00:00Z";
+    let lines = [
+        user("u1", t, "q"),
+        said("a1", t, calls("t1")),
+        result("r1", "t1", false),
+        said("a2", t, text("中间的话")),
+        said("a3", t, calls("t2")),
+        serde_json::json!({"type":"assistant","timestamp":t,"message":{"content":[{"type":"tool_use","id":"t9","name":"Read","input":{}}]}}),
+        result("r2", "t2", false),
+        user("u2", t, "q2"),
+        said("a4", t, calls("t3")),
+        result("r3", "t3", false),
+    ];
+    let body = body_of(&lines);
+    let rows = scan(&body, 0);
+    // 没有自己 id 的那条：卡上的 id 按起点字节合成（`agents::line_id`），段里也写那一个。
+    let no_id_at = body
+        .find(r#""t9""#)
+        .map(|i| body[..i].rfind('\n').unwrap() + 1)
+        .unwrap() as u64;
+    let synthetic = crate::agents::line_id(no_id_at);
+    assert_eq!(
+        members(&rows[0]),
+        [
+            vec!["a1".to_string(), "r1".into()],
+            vec!["a3".into(), synthetic, "r2".into()]
+        ],
+        "露着的 a2 · 下一轮的 u2 不在段里；没有 id 的那条照卡上合成的 id 在"
+    );
+    assert_eq!(
+        members(&rows[1]),
+        [vec!["a4", "r3"]],
+        "还开着的尾段：收到此刻为止"
+    );
+    assert_eq!(
+        members(&scan(&body, rows[1].at)[0]),
+        [vec!["a4", "r3"]],
+        "续取同口径"
+    );
+}
+
 /// ★ 主管 10-10：回退掉的那一轮（主线外，`history-turns` 不出它）不被上一轮的最后一段吞掉：上一轮那一段停在被回退那一句之前。
 #[test]
 fn a_rewound_turn_is_not_swallowed_by_the_fold_before_it() {
@@ -728,7 +796,9 @@ fn a_reply_written_after_the_pidfile_says_waiting_stays_outside() {
         rank: 1,
         waited_ms: Some(1),
         since_ms: Some(1234),
-        reply: cmd_wire::needs::NeedsReply::Manual(crate::common::cells::Words(String::new())),
+        reply: cmd_wire::sessions::asks::needs::NeedsReply::Manual(crate::common::cells::Words(
+            String::new(),
+        )),
     };
     let head = vec![
         user("u1", t, "q1"),

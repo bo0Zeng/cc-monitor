@@ -105,7 +105,7 @@ EXCLUDED_DIRS = (
     "src/frontend/shell/gen",           # 生成物
     "src/frontend/shell/embedded-daemons",
     "src/frontend/shell/scripts",
-    "src/frontend/shell/icons",
+    "src/shared/icons",
     "src/frontend/shell/capabilities",
     "src/doc",                  # 文档
     # 协议参考的料：命令登记里的一句话与字段说明（`IPC-COMMANDS.md` 由它生成）—— 文档，不是对外文案（§二 第 5 条同一理由）。
@@ -121,6 +121,9 @@ EXCLUDED_FILE_RE = re.compile(
     r"(\.vitest\.ts|\.test\.ts|\.spec\.ts|\.d\.ts)$"
     r"|-golden\.ts$"            # 住在 src/ 里的入库夹具
     r"|/build\.rs$"             # 构建脚本：println!/panic! 只进构建日志
+    # 并表那一份：copy-table 的构建脚本经 `#[path]` 引它（错 ⇒ panic 进构建日志），运行时只有 `copy_core::table_on_disk`
+    # （判据对拍盘上那几份）调它 ⇒ 它的 Err 只进构建日志与判据红，同上一条理由，不是对外文案。
+    r"|^/src/common/copy-core/src/merge\.rs$"
     r"|/guard_support\.rs$"     # 判据支撑，不是生产面
     r"|/stream/oneshot\.rs$"    # 协议参考的料（CLI 独有子命令的用法与说明），同上那条目录
     r"|/tests?/"
@@ -128,7 +131,7 @@ EXCLUDED_FILE_RE = re.compile(
 )
 # cc-bus 注入给另一个 agent 的文本，两套规矩，别混。
 CC_BUS_INJECT_FILES = (
-    "src/shared/cc-bus",
+    "src/shared/bus",
     "src/frontend/shell/src/cc_bus.rs",
 )
 
@@ -164,15 +167,19 @@ def is_copy_text(text: str) -> bool:
 # 出口里的 `copyText("key"…)`（TS）/ `copy_text("key"…)` · `Said::of("key"…)`（monitor Rust）也是一条对外文案 ——
 # 记成主集条目，`via="table"`，文本与 kind 取表里那一条。字面量那些记 `via="literal"`。
 # ⇒ 抽表不会把全集抽空：各桶的反空真地板照旧有意义。
-TABLE_PATH = REPO / "src" / "shared" / "copy" / "table.json"
+# 表是 `src/shared/copy/table/` 底下各份的并（各份互不相交）。
+TABLE_DIR = REPO / "src" / "shared" / "copy" / "table"
 COPY_REF = re.compile(r"(?<![\w.])(?:copy(?:Text|_text)|Said::of)\s*\(\s*\"([A-Za-z0-9.]+)\"")
 
 
 def load_copy_table() -> dict:
+    out: dict = {}
     try:
-        return json.loads(TABLE_PATH.read_text(encoding="utf-8")).get("entries", {})
+        for part in sorted(TABLE_DIR.glob("*.json")):
+            out.update(json.loads(part.read_text(encoding="utf-8")).get("entries", {}))
     except (OSError, ValueError):
         return {}
+    return out
 
 # ── 地板：低于它说明尺子没切到东西，必须报空转而不是报 0 ──────────────────────
 FLOORS = {
@@ -274,7 +281,7 @@ SINKS = [
     # `ccm` 是一次性命令行，它的 stderr / stdout **就是用户的终端** ⇒
     #   只在 `ccm` 那几份里，`eprintln!` / `println!` 按对外算（别处仍按调试输出排除，见 `DECLINED_CTX`）。
     dict(id="rs.ccm.print", lang="rs", bucket="rust-err", mode="call", kind="error",
-         only="src/backend/control/ccm/",
+         only="src/backend/control/sessions/launch/ccm/",
          re=re.compile(r"(?<![\w])e?println!\s*\(")),
 
     # ══ 第 2 层出口：**文案字段** ══════════════════════════════════════
@@ -381,6 +388,44 @@ R1_CANDIDATES = [
     ("serde/序列化", re.compile(r"\bserde\b|序列化", re.I)),
     ("hook", re.compile(r"\bhook\b|钩子", re.I)),
 ]
+
+# R1 两张表每个名字管哪一档读者（与 terms.json 那一条的 audience 同值，tests/copy/copy-terms.vitest.ts 两向核）：
+# ui ＝ 只管界面文案（技术读者照写的标准词，如 daemon · socket）· all ＝ 界面与技术读者都不许（内部行话）或都许（限用词）。
+R1_AUDIENCE = {
+    "@ccm_sid": "all",
+    "ccm wrapper": "all",
+    "hwnd cache": "all",
+    "daemon": "ui",
+    "pidfile": "ui",
+    "jsonl": "ui",
+    "inotify": "ui",
+    "HWND": "ui",
+    "relay": "ui",
+    "sid": "ui",
+    "判据": "all",
+    "守卫": "all",
+    "死亡账": "all",
+    "尺子": "all",
+    "棘轮": "all",
+    "空真": "all",
+    "恒绿": "all",
+    "墓碑": "all",
+    "活体": "all",
+    "写区": "all",
+    "定框": "all",
+    "铸名": "all",
+    "灰": "ui",
+    "tmux": "all",
+    "ccm": "all",
+    "IPC": "ui",
+    "stderr/stdout": "ui",
+    "PTY": "ui",
+    "WebView": "ui",
+    "socket": "ui",
+    "fd": "ui",
+    "serde/序列化": "ui",
+    "hook": "all",
+}
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  R5 词表—— **只扫 label**（`§4` 那条 ⚠ 的硬要求）
@@ -1350,7 +1395,7 @@ def main_report(args) -> int:
     P(f"     · 仍是源码字面量（via=literal，抽表的靶子）         : {len(lit)}")
     P(f"       其中纯符号串（「符号也进表」）                      : {sum(1 for e in lit if is_symbol_text(e['text']))}")
     P(f"     · 出口里经文案表取文（via=table）                  : {len(via_tab)}")
-    P(f"     文案表条数（src/shared/copy/table.json）                  : {len(table)}")
+    P(f"     文案表条数（src/shared/copy/table/ 各份的并）             : {len(table)}")
     P(f"       其中 key 在某个出口里被直接引用的                       : {len({e.get('key') for e in via_tab})}")
     P(f"     · 第 1 层 直接渲染面（toast / DOM / 属性 / Err …）        : {len(t1)}")
     P(f"     · 第 2 层 文案字段（装进结构体再由渲染层取出来贴）        : {len(t2)}")
@@ -1403,12 +1448,12 @@ def main_report(args) -> int:
     r1 = word_hits(main, R1_WORDS, skip_hui_color=True)
     r1_all = {id(e) for lst in r1.values() for e in lst}
     P(f"  扫过的条目（分母）: {len(main)}")
-    P(f"  {'禁词':<14}{'命中条目':>8}   住址（前 3 条）")
+    P(f"  {'禁词':<14}{'命中条目':>8}   受众   住址（前 3 条）")
     for name, _ in R1_WORDS:
         lst = r1.get(name, [])
         addr = "  ".join(f"{e['file']}:{e['line']}" for e in lst[:3])
         flag = "🔴" if lst else "  "
-        P(f"  {flag}{name:<12}{len(lst):>8}   {addr}")
+        P(f"  {flag}{name:<12}{len(lst):>8}   {R1_AUDIENCE[name]:<4}   {addr}")
     P(f"  ── R1 命中的**不同条目**合计: {len(r1_all)}  ({pct(len(r1_all), len(main))})")
     hui_all = [e for e in main if "灰" in e["text"]]
     P(f"  ⚠ `灰` 两种读法：含「灰」的条目共 {len(hui_all)} 条，剔掉**纯颜色义**（灰色/灰度/灰阶）后 "
@@ -1424,7 +1469,7 @@ def main_report(args) -> int:
     for name, rx in R1_CANDIDATES:
         lst = [e for e in main if rx.search(e["text"])]
         addr = "  ".join(f"{e['file']}:{e['line']}" for e in lst[:2])
-        P(f"    {name:<14}{len(lst):>6}   {addr}")
+        P(f"    {name:<14}{len(lst):>6}   {R1_AUDIENCE[name]:<4}   {addr}")
 
     # ── 面⑤：R5 ─────────────────────────────────────────────────────
     P("\n【面⑤】R5（订正后）—— **射程只到 `title` 档**")

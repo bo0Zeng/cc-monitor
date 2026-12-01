@@ -19,9 +19,9 @@
     },
     {
       "key": "rsShellDialect.posix.nameTakenPath",
-      "zh": "{name} 与 PATH 上的 {cand} 同名 · 装上后在终端敲 {name} 用此别名",
+      "zh": "{name} 与 PATH 上的 {cand} 同名，安装后在终端中输入 {name} 即使用此别名。",
       "args": { "name": "cc", "cand": "/usr/bin/cc" },
-      "want": "cc 与 PATH 上的 /usr/bin/cc 同名 · 装上后在终端敲 cc 用此别名"
+      "want": "cc 与 PATH 上的 /usr/bin/cc 同名，安装后在终端中输入 cc 即使用此别名。"
     },
     {
       "key": "beExt.suspect.absAbsent",

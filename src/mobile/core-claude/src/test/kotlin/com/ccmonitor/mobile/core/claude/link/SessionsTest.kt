@@ -1,5 +1,7 @@
 package com.ccmonitor.mobile.core.claude.link
 
+import com.ccmonitor.mobile.core.wire.gen.Allow
+import com.ccmonitor.mobile.core.wire.gen.ArriveCan
 import com.ccmonitor.mobile.core.wire.gen.ArriveEnd
 import com.ccmonitor.mobile.core.wire.gen.Held
 import com.ccmonitor.mobile.core.wire.gen.Landed
@@ -87,8 +89,19 @@ class SessionsTest {
         val bySid = SessionOpen.of(opened + ("arrival" to mapOf("by" to mapOf("kind" to "sid", "sid" to "s1"), "since" to 0, "session" to null)))!!.arrival!!
         assertEquals(mapOf("by" to mapOf("kind" to "sid", "sid" to "s1"), "since" to 0L, "session" to null), SessionArrive.args(bySid))
         assertEquals(ArriveEnd.Arrived("s9"), SessionArrive.of(mapOf("kind" to "arrived", "sid" to "s9")))
-        val missed = SessionArrive.of(mapOf("kind" to "missed", "title" to "未报到", "said" to "已等 4s", "words" to "末几行", "terminal" to null))
+        val missedRaw =
+            mapOf(
+                "kind" to "missed",
+                "title" to "未报到",
+                "said" to "已等 4s",
+                "words" to "末几行",
+                "terminal" to null,
+                "can" to mapOf("attach" to mapOf("can" to "no", "why" to "已等 4s")),
+            )
+        val missed = SessionArrive.of(missedRaw)
         assertEquals(Triple("未报到", "已等 4s", "末几行"), (missed as ArriveEnd.Missed).let { Triple(it.title, it.said, it.words) })
+        assertEquals("能做什么照那台给的", ArriveCan(Allow.No("已等 4s")), missed.can)
+        assertNull("没带 can ⇒ 解不出", SessionArrive.of(missedRaw - "can"))
     }
 
     @Test
@@ -146,6 +159,22 @@ class SessionsTest {
         assertEquals("u1", a.record?.id)
         assertNull(RecordLine.of(least)!!.record)
         assertNull(RecordLine.of(mapOf("kind" to "session_added", "sid" to "s1")))
+    }
+
+    @Test
+    fun `line 帧：插件附的格（cells）照读记录那一形收下，原样随行进缓存那一格；没带 ⇒ 空`() {
+        val cells = listOf(mapOf("plugin" to "translate", "cells" to listOf(mapOf("id" to "a1", "at" to mapOf("t" to "prose", "b" to 0, "s" to 0), "state" to mapOf("t" to "same")))))
+        val card = mapOf("agent" to "", "id" to "unread:00ab", "t" to "unread", "why" to "unknownType", "type" to null, "text" to "无法识别的记录 · 无类型", "tone" to "warn", "excerpt" to "{}", "count" to 1, "draw" to "card", "human" to false)
+        val frame = mapOf("kind" to "line", "session_id" to "s", "path" to "/p", "seq" to 3L, "byte_offset" to 30L, "record" to card, "cells" to cells)
+        val line = RecordLine.of(frame)!!
+        val got = line.cells.single()
+        assertEquals("translate", got.plugin.wire)
+        assertEquals(listOf("a1"), got.cells.map { it.id })
+        val row = HistoryRead.row(line.byteOffset, line.raw, line.rawCells)
+        assertEquals("进缓存那一格读回来格还在（同读页那一形）", mapOf("unread:00ab" to line.cells), HistoryRead.cellsOf(listOf(row)))
+        val bare = RecordLine.of(frame - "cells")!!
+        assertTrue(bare.cells.isEmpty())
+        assertEquals("没带格 ⇒ 缓存那一格不写 cells", setOf("end", "record"), HistoryRead.row(bare.byteOffset, bare.raw, bare.rawCells).keys)
     }
 
     @Test

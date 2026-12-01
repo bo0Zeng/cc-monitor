@@ -16,3 +16,18 @@ fn the_windows_tcp_info_request_has_the_sdk_shape() {
     const IOC_VENDOR: u32 = 0x1800_0000;
     assert_eq!(SIO_TCP_INFO, IOC_IN | IOC_OUT | IOC_VENDOR | 39);
 }
+
+/// Linux 上拿一个不是 TCP 的句柄问往返时间（内核回 ENOPROTOOPT / ENOTSOCK 一类）⇒ 读不到（`None`），不交一个假数。
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_handle_that_is_not_tcp_reads_no_round_trip() {
+    use std::os::fd::{FromRawFd, IntoRawFd};
+    let (a, _b) = std::os::unix::net::UnixStream::pair().expect("开一对 Unix 套接字");
+    a.set_nonblocking(true).expect("非阻塞");
+    // SAFETY：`a` 的 fd 交出来之后只经这一个 `TcpStream` 持有；问完再交回成 `UnixStream` 关掉，不会关两次。
+    let tcp = unsafe { std::net::TcpStream::from_raw_fd(a.into_raw_fd()) };
+    let tcp = tokio::net::TcpStream::from_std(tcp).expect("装进运行时");
+    assert_eq!(rtt_us(&tcp), None);
+    let fd = tcp.into_std().expect("取回").into_raw_fd();
+    drop(unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) });
+}

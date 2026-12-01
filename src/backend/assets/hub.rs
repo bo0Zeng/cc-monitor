@@ -3,9 +3,9 @@
 //! 界面只 `call(<local>, …)` 一次（带 `kind` · `name` · `from` / `to` · `scope`），**本机常驻后端当枢纽**：向来源那台取、
 //! 交被写那台判与写（被写那台照旧自己判 CAS、`stale` 就停）。种类在这里分派到原来那两条内层路：
 //! skill = `skill-read` → `skill-install-plan` / `skill-install-apply`；MCP = `mcp-sync-source` → `mcp-sync-preview` / `mcp-sync-apply`；
-//! cc-monitor 自带的那一个（cc-bus）不从别的机器拿：被写那台用它自己二进制里那一份（`cc-bus-install-state` / `cc-bus-install`）。
+//! cc-monitor 自带的那一套（ccm skill）不从别的机器拿：被写那台用它自己二进制里那一套（`ccm-skill-state` / `ccm-skill-install`）。
 //! 落点先过 `ext::builtin_refused`（自带的只装全局），不行就拒、一跳都不发；用户级 MCP 能不能写由被写那台自己判（有账号库 ⇒ 写进各账号共用的那一份）。
-//! 本机那一跳就是「不走 ssh 的远端」—— 同一条内层命令，本机经 [`Here`]（本进程 `REGISTRY` 的 `run`），远端经
+//! 本机那一跳就是「不走 ssh 的远端」—— 同一条内层命令，本机经 [`Here`]（本进程编进来的命令的 `run`），远端经
 //! `remote_ask`（池里那条 SSH 上多开一个 capture，跑那台 CLI 面的同名子命令）。
 //!
 //! ```text
@@ -27,7 +27,8 @@
 //! # 诚实边界
 //!
 //! 远端那一跳失败时码随原话一起交回（`Said` 带码，别压成一个）：被写那台答 `stale` 就是 `stale`；
-//! 读不出码的（拨号失败 · 链路断了 · 那台太旧）回 `unreachable` ＋ 原话。本机那一跳的码原样保留。
+//! 够不着 · 写出去之后断 · 那台太旧的码由问远端那一跳（`remote_ask`）判，这里照交、不补；读不出码的照缺着交 ＋ 原话。本机那一跳的码原样保留。
+//! 装到几台时，写那一跳写出去之后断 ⇒ 那一台那一行 `unsure`（不知道），不说成没成。
 
 use copy_core::copy_text;
 use serde_json::{json, Value};
@@ -39,14 +40,15 @@ use super::ext::{
     ExtTarget, ExtTokens,
 };
 use super::hub_wire::{
-    CcBusInstallCmd, CcBusState, CcBusStateCmd, Fill, HubApplied, HubApplyReq, HubMachineCard,
-    HubMachineDone, HubPreview, HubReq, HubSlot, McpApplyCmd, McpApplyReq, McpPreview,
-    McpPreviewCmd, McpPreviewReq, McpSource, McpSourceCmd, McpSourceReq, NoReq, PluginInstallCmd,
-    PluginInstallReq, SkillApplyCmd, SkillApplyReq, SkillPlan, SkillPlanCmd, SkillPlanReq,
-    SkillRead, SkillReadCmd, SkillReadReq, SkillSourceFile,
+    Fill, HubApplied, HubApplyReq, HubMachineCard, HubMachineDone, HubPreview, HubReq, HubSlot,
+    McpApplyCmd, McpApplyReq, McpPreview, McpPreviewCmd, McpPreviewReq, McpSource, McpSourceCmd,
+    McpSourceReq, PluginInstallCmd, PluginInstallReq, SkillApplyCmd, SkillApplyReq, SkillPlan,
+    SkillPlanCmd, SkillPlanReq, SkillRead, SkillReadCmd, SkillReadReq, SkillSourceFile,
 };
 use crate::common::said::Said;
+use crate::control::machines::public::{CcmSkillInstallCmd, CcmSkillState, CcmSkillStateCmd};
 use crate::dial::remote_ask::{Remote, Table};
+use crate::wire::typed::NoArgs;
 
 /// 这台自己的那几条内层命令那一口住协议零件那一层（[`crate::wire::typed::Here`]，命令表那一行递进来）。
 use crate::wire::typed::{Command, Here};
@@ -63,7 +65,7 @@ fn machine_of(args: &Value, k: &str) -> Result<Option<String>, Said> {
 }
 
 fn bad(msg: &str) -> Said {
-    Said::new("bad_args", crate::common::contract::malformed(msg))
+    crate::common::contract::malformed_said(msg).coded("bad_args")
 }
 
 fn str_arg<'a>(args: &'a Value, k: &str) -> Result<&'a str, Said> {
@@ -85,34 +87,47 @@ where
     C::Req: serde::Serialize,
     C::Reply: serde::de::DeserializeOwned,
 {
-    let said = |s: Said| match s.code {
-        Some(_) => s,
-        None => s.coded("unreachable"),
-    };
     let Some(m) = machine else {
         let args = serde_json::to_value(req).map_err(|e| {
-            Said::new(
-                "io_failed",
-                crate::common::contract::malformed("request does not serialize"),
-            )
-            .and_raw(Some(&e.to_string()))
+            crate::common::contract::malformed_said("request does not serialize")
+                .coded("io_failed")
+                .and_raw(Some(&e.to_string()))
         })?;
         let h = Arc::clone(here);
         let got = tokio::task::spawn_blocking(move || h.ask(C::NAME, args))
             .await
             .map_err(|e| {
-                Said::new(
-                    "io_failed",
-                    crate::common::contract::malformed("hub task did not finish"),
-                )
-                .and_raw(Some(&e.to_string()))
+                crate::common::contract::malformed_said("hub task did not finish")
+                    .coded("io_failed")
+                    .and_raw(Some(&e.to_string()))
             })??;
-        return crate::dial::remote_ask::reply_of(&machine_name(None), C::NAME, got).map_err(said);
+        return crate::dial::remote_ask::reply_of(&machine_name(None), C::NAME, got);
     };
-    // 码随原话一起交回（`stale` / `refused` / …照那台的原码）；读不出码（拨号 / 链路坏了）⇒ `unreachable`。
-    crate::dial::remote_ask::ask_json::<C>(m, req, &here.viewer_tz(), table, remote)
+    // 码随原话一起交回（`stale` / `refused` / …照那台的原码；够不着 `unreachable` · 写出去之后断 `unsure` 由问远端那一跳自己判），这里不补码。
+    crate::dial::remote_ask::ask_json::<C>(m, req, &here.viewer_tz(), table, remote).await
+}
+
+/// 只读的那一问（取来源 · 判被写那台 · 看自带那一套）：同 [`ask_one`]，读的时候链路中途断（`unsure`）⇒ `unreachable`、
+/// 那一句只说链路中途中断（读不写，没读回来就是没够着，不说结果未知）。写那一问不走这里：它断了才是不知道。
+async fn look_one<C: Command>(
+    here: &Arc<dyn Here>,
+    machine: Option<&str>,
+    req: &C::Req,
+    table: &Table,
+    remote: &dyn Remote,
+) -> Result<C::Reply, Said>
+where
+    C::Req: serde::Serialize,
+    C::Reply: serde::de::DeserializeOwned,
+{
+    ask_one::<C>(here, machine, req, table, remote)
         .await
-        .map_err(said)
+        .map_err(|s| match s.code.as_deref() {
+            Some(crate::dial::remote_ask::UNSURE) => s
+                .recoded(crate::dial::remote_ask::UNREACHABLE)
+                .retold(copy_text("beRemoteAsk.run.hopDropped", &[])),
+            _ => s,
+        })
 }
 
 /// 给人看的那台的名字（`null` = 本机后端这一台）：只经 `copy_core::machine_word`。
@@ -221,7 +236,7 @@ async fn skill_look(
     table: &Table,
     remote: &dyn Remote,
 ) -> Result<(Vec<SkillSourceFile>, SkillPlan), Said> {
-    let read = ask_one::<SkillReadCmd>(
+    let read = look_one::<SkillReadCmd>(
         here,
         a.from.as_deref(),
         &SkillReadReq {
@@ -234,7 +249,7 @@ async fn skill_look(
     )
     .await?;
     let source = source_files(&read);
-    let plan = ask_one::<SkillPlanCmd>(
+    let plan = look_one::<SkillPlanCmd>(
         here,
         a.to.as_deref(),
         &SkillPlanReq {
@@ -259,7 +274,7 @@ async fn mcp_look(
     table: &Table,
     remote: &dyn Remote,
 ) -> Result<(McpSource, McpPreview), Said> {
-    let src = ask_one::<McpSourceCmd>(
+    let src = look_one::<McpSourceCmd>(
         here,
         a.from.as_deref(),
         &McpSourceReq {
@@ -271,7 +286,7 @@ async fn mcp_look(
         remote,
     )
     .await?;
-    let pre = ask_one::<McpPreviewCmd>(
+    let pre = look_one::<McpPreviewCmd>(
         here,
         a.to.as_deref(),
         &McpPreviewReq {
@@ -364,22 +379,31 @@ fn mcp_card(a: &Ask<'_>, src: &McpSource, pre: &McpPreview) -> ExtCard {
     }
 }
 
-/// 自带的那一个（cc-bus）：不从别的机器拿 —— 被写那台用它自己二进制里那一份装（`cc-bus-install-state` / `cc-bus-install`）。
+/// 自带的那一套（ccm skill）：不从别的机器拿 —— 被写那台用它自己二进制里那一套装（`ccm-skill-state` / `ccm-skill-install`）。
 async fn builtin_look(
     here: &Arc<dyn Here>,
     a: &Ask<'_>,
     table: &Table,
     remote: &dyn Remote,
-) -> Result<CcBusState, Said> {
-    ask_one::<CcBusStateCmd>(here, a.to.as_deref(), &NoReq {}, table, remote).await
+) -> Result<CcmSkillState, Said> {
+    look_one::<CcmSkillStateCmd>(here, a.to.as_deref(), &NoArgs {}, table, remote).await
 }
 
-/// 自带的那一个的确认卡：写哪几个（内容会变的）· 那台已有目录 ⇒ 装之前整个改名留作备份。
-fn builtin_card(a: &Ask<'_>, st: &CcBusState) -> ExtCard {
+/// 自带的那一套的确认卡：写哪几个（内容会变的）· 那台已有的那几份 ⇒ 装之前整个改名留作备份 · 手拷的旧名还在 ⇒ 需手动删。
+fn builtin_card(a: &Ask<'_>, st: &CcmSkillState) -> ExtCard {
     let writes = st.writes.clone();
     let mut suspects = Vec::new();
-    if st.existing && !writes.is_empty() {
-        suspects.push(copy_text("beExt.card.builtinBackup", &[]));
+    if !st.existing.is_empty() {
+        suspects.push(copy_text(
+            "beExt.card.builtinBackup",
+            &[("names", &st.existing.join(&copy_text("kit.text.sep", &[])))],
+        ));
+    }
+    if !st.retired.is_empty() {
+        suspects.push(copy_text(
+            "beExt.card.retiredSkills",
+            &[("paths", &st.retired.join(&copy_text("kit.text.sep", &[])))],
+        ));
     }
     ExtCard {
         kind: a.kind,
@@ -476,11 +500,21 @@ pub(crate) async fn ext_apply(
                 return Err(changed_since());
             }
             let out =
-                ask_one::<CcBusInstallCmd>(here, a.to.as_deref(), &NoReq {}, table, remote).await?;
+                ask_one::<CcmSkillInstallCmd>(here, a.to.as_deref(), &NoArgs {}, table, remote)
+                    .await?;
             let note: Vec<String> = [
-                out.backup
-                    .as_deref()
-                    .map(|b| copy_text("beExt.done.builtinBackup", &[("path", b)])),
+                (!out.backups.is_empty()).then(|| {
+                    copy_text(
+                        "beExt.done.builtinBackup",
+                        &[("path", &out.backups.join(&copy_text("kit.text.sep", &[])))],
+                    )
+                }),
+                (!out.retired.is_empty()).then(|| {
+                    copy_text(
+                        "beExt.card.retiredSkills",
+                        &[("paths", &out.retired.join(&copy_text("kit.text.sep", &[])))],
+                    )
+                }),
                 out.record_failed,
             ]
             .into_iter()
@@ -635,7 +669,7 @@ pub(crate) fn plan_many(
             r.kind == kind
                 && r.name == name
                 && r.agent == agent
-                && r.source.as_ref().map(|s| s.key.as_str()) == source
+                && r.source.as_ref().and_then(|s| s.key.as_deref()) == source
         })
         .ok_or_else(|| Said::new("missing", copy_text("beExt.many.noRow", &[("name", name)])))?;
     let picks: Vec<Pick> = to
@@ -776,9 +810,11 @@ fn picked(to: &[Option<String>]) -> Result<(), Said> {
     Ok(())
 }
 
-/// 那一台说的那一句（给人看）与原话（契约错的诊断 · 解码器那一句：不上卡，进那一行的复制详情）。
+/// 一台没成那一行的两格：`error` 是那一句（给人看，不带原话）；`detail` 进那一行的复制详情 ——
+/// 那台写好的详情在 ⇒ 照它、原话那一项它没有才补进去；不在 ⇒ 原话（契约错的诊断就在原话里）。
 fn said_of(s: Said) -> (String, Option<String>) {
-    crate::common::contract::parts(&s.said, s.raw.as_deref())
+    let detail = s.copy_detail();
+    (s.said, detail)
 }
 
 /// 目录那一份的读口（生产 = `asset_catalog::answer_current` 带上那份写句柄，由命令表那扇门递进来）；`Sync` ⇒ 跨 await 送得出去。
@@ -952,27 +988,46 @@ pub async fn ext_apply_many(
             )),
             _ => Err(changed_since()),
         };
-        machines.push(match done {
-            Ok(d) => HubMachineDone {
-                to: p.to.clone(),
-                name: p.name.clone(),
-                done: Some(d),
-                error: None,
-                detail: None,
-            },
-            Err(e) => {
-                let (said, detail) = said_of(e);
-                HubMachineDone {
-                    to: p.to.clone(),
-                    name: p.name.clone(),
-                    done: None,
-                    error: Some(said),
-                    detail,
-                }
-            }
-        });
+        machines.push(done_row(p.to.clone(), p.name.clone(), done));
     }
     Ok(HubApplied { machines })
+}
+
+/// 一台那一行：成了 ⇒ `done`；没成 ⇒ 那一句 ＋ 复制详情。码 `unsure` ⇒ `unsure` 为真（那台做没做说不清）、`error` 是写好的整句：
+/// 读的那几问断了已在 [`look_one`] 换成 `unreachable`，还是 `unsure` 的只能是写那一问写出去之后断。
+pub(crate) fn done_row(
+    to: Option<String>,
+    name: String,
+    done: Result<ExtDone, Said>,
+) -> HubMachineDone {
+    match done {
+        Ok(d) => HubMachineDone {
+            to,
+            name,
+            done: Some(d),
+            error: None,
+            detail: None,
+            unsure: false,
+        },
+        Err(e) => {
+            let unsure = e.code.as_deref() == Some(crate::dial::remote_ask::UNSURE);
+            let (said, detail) = said_of(e);
+            // 说不清那一行整句在这里写好（界面照摆，不再套「安装失败」）。
+            let said = if unsure {
+                copy_text("beExt.many.unsure", &[("machine", &name), ("said", &said)])
+            } else {
+                said
+            };
+            HubMachineDone {
+                to,
+                name,
+                done: None,
+                error: Some(said),
+                detail,
+                unsure,
+            }
+        }
+    }
 }
 
 #[cfg(test)]

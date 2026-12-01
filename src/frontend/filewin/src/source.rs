@@ -79,6 +79,9 @@ pub struct Listed {
     /// 大小那一格的字（后端写好的；问不出 ⇒ `None`，那一格空着）。
     #[serde(default)]
     pub size_text: Option<String>,
+    /// 隐藏文件（后端判的 `hidden`）：列表里淡一级，切成不显示时收起。窗口不按名字判；问不出 ⇒ `false`。
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl Listed {
@@ -103,6 +106,7 @@ impl Listed {
             type_text: String::new(),
             gates: None,
             size_text: None,
+            hidden: false,
             row,
         }
     }
@@ -148,6 +152,7 @@ impl Listed {
             type_text: self.type_text.clone(),
             gates: self.gates.clone(),
             shown: at,
+            hidden: self.hidden,
         }
     }
 }
@@ -537,6 +542,7 @@ pub fn row_from_ls_entry(v: &cmd_wire::files::LsEntry) -> Listed {
         type_text: v.type_text.clone(),
         gates: v.gates.clone(),
         size_text: v.size_text.clone(),
+        hidden: v.hidden,
     }
 }
 
@@ -609,6 +615,7 @@ pub async fn list_via_backend(
         limit,
         sort,
         None,
+        None,
     )
     .await
     .map_err(|f| f.said)?;
@@ -616,8 +623,27 @@ pub async fn list_via_backend(
     Ok(screen_of(&h))
 }
 
-/// 〔有损名全寻址〕问一个目录，目录按字节给（[`RemotePath::path`]），带着手上那一份的记号（`None` ⇒ 整份）。
-/// 按 `LsReq` 发、按回包类型解；回包交调用方照它换手上那一份（[`Shown::apply`]）。
+/// 进一个目录先要的那一窗：排好的头 `FIRST_PAGE` 项（盖得住一屏）。余下的由同一趟带着这一窗的记号接着要
+/// （[`crate::shell::listing::Listing::follow_on`]）：两万项的目录首屏只等这一窗，不等整份。
+pub const FIRST_PAGE: u32 = 256;
+
+/// 头一窗那一问的 `range`。
+pub fn first_window() -> cmd_wire::sync::Range {
+    cmd_wire::sync::Range {
+        from: 0,
+        limit: FIRST_PAGE,
+    }
+}
+
+/// 手上那一份只是整份里的头一窗（头上的总数比摆着的多）⇒ 余下的还没要。
+pub fn partial(h: &Shown) -> bool {
+    h.head
+        .as_ref()
+        .is_some_and(|hd| hd.total as usize > h.order.len())
+}
+
+/// 〔有损名全寻址〕问一个目录，目录按字节给（[`RemotePath::path`]），带着手上那一份的记号（`None` ⇒ 整份）、
+/// 只要哪一窗（`None` ⇒ 整份，至多 `limit` 项）。按 `LsReq` 发、按回包类型解；回包交调用方照它换手上那一份（[`Shown::apply`]）。
 pub async fn list_via_backend_at(
     line: &Line,
     origin: &Origin,
@@ -625,6 +651,7 @@ pub async fn list_via_backend_at(
     limit: usize,
     sort: Sort,
     held: Option<cmd_wire::sync::Held>,
+    range: Option<cmd_wire::sync::Range>,
 ) -> Result<cmd_wire::files::LsReply, Failed> {
     let req = cmd_wire::files::LsReq {
         path: dir,
@@ -632,7 +659,8 @@ pub async fn list_via_backend_at(
         dirs_only: None,
         sort: Some(sort),
         held,
-        range: None,
+        range,
+        after: None,
     };
     ask_typed(line, origin, &req, std::time::Duration::from_secs(20)).await
 }
@@ -655,7 +683,8 @@ pub const LS_LIMIT: usize = 50_000;
 
 /// 列一个目录 —— **只问后端**（没有退路）。
 ///
-/// 回手上那一份（整份，带着记号：开窗之后头一次重问就只拿变了的那几行）。问不到 ⇒ 那句原话（[`comms_inward::chan::said::said`] 翻过的）原样交出去。
+/// 回手上那一份（排好的头一窗 [`FIRST_PAGE`]，带着记号：开窗之后那一趟带它要余下的，[`partial`]）。问不到 ⇒ 那句原话
+/// （[`comms_inward::chan::said::said`] 翻过的）原样交出去。
 pub async fn list_dir(
     line: &Line,
     source: &Source,
@@ -670,6 +699,7 @@ pub async fn list_dir(
         LS_LIMIT,
         sort,
         None,
+        Some(first_window()),
     )
     .await
     .map_err(|f| f.said)?;
@@ -815,6 +845,19 @@ pub async fn ask_typed<C: cmd_wire::Call>(
     req: &C,
     t: std::time::Duration,
 ) -> Result<C::Reply, Failed> {
+    ask_typed_body(line, origin, req, None, t)
+        .await
+        .map(|(r, _)| r)
+}
+
+/// 同 [`ask_typed`]，带体的问法：`body` 跟在入参后面原样走，应答后面跟着的体一并交回（没跟 ⇒ `None`）。
+pub async fn ask_typed_body<C: cmd_wire::Call>(
+    line: &Line,
+    origin: &Origin,
+    req: &C,
+    body: Option<&[u8]>,
+    t: std::time::Duration,
+) -> Result<(C::Reply, Option<Vec<u8>>), Failed> {
     let args = serde_json::to_value(req).map_err(|e| {
         failed_here(
             copy_text("reason.code.bug", &[]),
@@ -823,8 +866,19 @@ pub async fn ask_typed<C: cmd_wire::Call>(
             Some(&e.to_string()),
         )
     })?;
-    let d = ask_coded(line, origin, C::NAME, &args, t).await?;
-    reply_of::<C>(d).map_err(|e| unparsable(origin, C::NAME, &e))
+    let (d, back) = ask_raw(
+        line,
+        origin,
+        C::NAME,
+        &args,
+        body,
+        t,
+        comms_inward::chan::wire::CancelToken::new(),
+    )
+    .await
+    .map_err(|r| r.failed)?;
+    let reply = reply_of::<C>(d).map_err(|e| unparsable(origin, C::NAME, &e))?;
+    Ok((reply, back))
 }
 
 /// `cmd` 那一条的回包解不出来（`why` ＝ 解码器那一句，进复制详情不进句子）。
@@ -838,8 +892,10 @@ pub fn unparsable(origin: &Origin, cmd: &str, why: &str) -> Failed {
 }
 
 /// 一组只一项的回包 → 那一项：做成了 ⇒ 那一项的结局；没做成 ⇒ 那一项的码与那一句（复制详情是那一项的原话）。
-pub fn one_of(r: cmd_wire::batch::BatchReply) -> Result<cmd_wire::batch::BatchOutcome, Failed> {
-    use cmd_wire::batch::ItemState;
+pub fn one_of(
+    r: cmd_wire::files::batch::BatchReply,
+) -> Result<cmd_wire::files::batch::BatchOutcome, Failed> {
+    use cmd_wire::files::batch::ItemState;
     let Some(o) = r.outcomes.into_iter().next() else {
         return Err(Failed::local(r.said));
     };
@@ -880,56 +936,86 @@ pub async fn ask_coded_cancellable(
     t: std::time::Duration,
     cancel: comms_inward::chan::wire::CancelToken,
 ) -> Result<serde_json::Value, Failed> {
-    ask_raw(line, origin, cmd, args, t, cancel)
+    ask_raw(line, origin, cmd, args, None, t, cancel)
         .await
+        .map(|(v, _)| v)
         .map_err(|r| r.failed)
 }
 
-/// 一组一条那几条（复制 · 删除 · 改权限 · 两台之间的复制）：同 [`ask_coded`]，没成时多交两样 ——
-/// 对端带的 `data`（`exists` ⇒ 同名清单）与「通道那一跳断了」（那台可能已经在做 ⇒ 同一张票再问）。
-pub async fn ask_batch(
+/// 一问没成的样子：那一份失败 ＋ 「通道那一跳断了」（断了 · 到点：那一头可能已经在做 ⇒ 同一张票再问）＋ 「是到点了」（那一跳没断，只是等满了期限）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rebuff {
+    pub failed: Failed,
+    pub cut: bool,
+    pub overrun: bool,
+}
+
+/// 照类型问一条，没成时分得出「通道那一跳断了」（交一组那一条：断了等连回同票再问，[`super::batch::go`]）。
+pub async fn ask_cut<C: cmd_wire::Call>(
     line: &Line,
     origin: &Origin,
-    cmd: &str,
-    args: &serde_json::Value,
+    req: &C,
     t: std::time::Duration,
-) -> Result<serde_json::Value, batch_core::Rebuff> {
-    ask_raw(
+) -> Result<C::Reply, Rebuff> {
+    let args = serde_json::to_value(req).map_err(|e| Rebuff {
+        failed: failed_here(
+            copy_text("reason.code.bug", &[]),
+            origin,
+            C::NAME,
+            Some(&e.to_string()),
+        ),
+        cut: false,
+        overrun: false,
+    })?;
+    let (d, _) = ask_raw(
         line,
         origin,
-        cmd,
-        args,
+        C::NAME,
+        &args,
+        None,
         t,
         comms_inward::chan::wire::CancelToken::new(),
     )
-    .await
+    .await?;
+    reply_of::<C>(d).map_err(|e| Rebuff {
+        failed: unparsable(origin, C::NAME, &e),
+        cut: false,
+        overrun: false,
+    })
 }
 
-/// 🔴 窗口进程里说 `call` 的那一处（[`ask_coded_cancellable`] · [`ask_batch`] 都是它的薄壳）。
+/// 🔴 窗口进程里说 `call` 的那一处（[`ask_coded_cancellable`] · [`ask_cut`] · [`ask_typed_body`] 都是它的薄壳）。
+/// `body` ＝ 跟在入参后面的原样体（带体的那几问）；回的第二格是应答后面跟着的体（通道那一跳的拼拆：`filewin_contract::join_body`）。
 async fn ask_raw(
     line: &Line,
     origin: &Origin,
     cmd: &str,
     args: &serde_json::Value,
+    body: Option<&[u8]>,
     t: std::time::Duration,
     cancel: comms_inward::chan::wire::CancelToken,
-) -> Result<serde_json::Value, batch_core::Rebuff> {
-    use comms_inward::chan::wire::{Body, Budget, CallError, Comms, Op};
-    let plain = |failed: Failed| batch_core::Rebuff { failed, cut: false };
+) -> Result<(serde_json::Value, Option<Vec<u8>>), Rebuff> {
+    use comms_inward::chan::wire::{Body, Budget, CallError, Comms, HopFault, Op};
+    let plain = |failed: Failed| Rebuff {
+        failed,
+        cut: false,
+        overrun: false,
+    };
     let budget = Budget::new(std::time::Instant::now() + t, cancel);
-    let payload = Body(serde_json::to_vec(args).map_err(|e| {
+    let json = serde_json::to_vec(args).map_err(|e| {
         plain(failed_here(
             copy_text("reason.code.bug", &[]),
             origin,
             cmd,
             Some(&e.to_string()),
         ))
-    })?);
+    })?;
+    let payload = Body(filewin_contract::join_body(&json, body));
     let op = Op(cmd.to_string());
     let body = line
         .call(origin, &op, payload, budget)
         .await
-        .map_err(|e| batch_core::Rebuff {
+        .map_err(|e| Rebuff {
             failed: Failed {
                 code: Failed::code_or_fallback(refused_code(&e)),
                 said: said_here(&e, origin),
@@ -937,8 +1023,16 @@ async fn ask_raw(
                 data: refused_data(&e),
             },
             cut: matches!(e, CallError::Hop { .. }),
+            overrun: matches!(
+                e,
+                CallError::Hop {
+                    why: HopFault::Overrun,
+                    ..
+                }
+            ),
         })?;
-    let v: serde_json::Value = serde_json::from_slice(&body.0).map_err(|e| {
+    let (json, back) = filewin_contract::split_body(&body.0);
+    let v: serde_json::Value = serde_json::from_slice(json).map_err(|e| {
         plain(failed_here(
             copy_text("rsFilewinSource.ask.unreadable", &[]),
             origin,
@@ -954,30 +1048,33 @@ async fn ask_raw(
             None,
         )));
     }
-    Ok(v)
+    Ok((v, back.map(<[u8]>::to_vec)))
 }
 
 /// 订一条只出快照格的流（`files-batch/<票>`）到它关掉为止，每一格的 JSON 交给 `on`。撤 ＝ 调用方丢掉这个 future。
-pub async fn watch_cells(
+/// 订阅那一句在调用当场就上了管道（交回的 future 只读格）：之后在同一条管道上交的那一问，壳一定先接到订阅。
+pub fn watch_cells(
     line: &Line,
     origin: &Origin,
     kind: &str,
-    mut on: impl FnMut(serde_json::Value),
-) {
+    mut on: impl FnMut(serde_json::Value) + Send + 'static,
+) -> impl std::future::Future<Output = ()> + Send + 'static {
     use comms_inward::chan::wire::{Comms, Item, Kind, Sub};
     use futures::StreamExt as _;
     let mut sub = line.subscribe(origin, &Kind(kind.to_string()), None, WATCH_CREDIT);
-    while let Some(item) = sub.next().await {
-        match item {
-            Item::Frame { body, .. } => {
-                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body.0) {
-                    on(v);
+    async move {
+        while let Some(item) = sub.next().await {
+            match item {
+                Item::Frame { body, .. } => {
+                    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body.0) {
+                        on(v);
+                    }
                 }
+                Item::Closed { .. } => return,
+                Item::Gap { .. } | Item::Seen { .. } | Item::Unseen { .. } => {}
             }
-            Item::Closed { .. } => return,
-            Item::Gap { .. } | Item::Seen { .. } | Item::Unseen { .. } => {}
+            sub.want(1);
         }
-        sub.want(1);
     }
 }
 
@@ -1070,21 +1167,8 @@ async fn watch_link_until(line: &Line, origin: &Origin, mut on: impl FnMut(LinkS
 /// 它只决定「窗口一口气最多攒几格没画」。
 pub const WATCH_CREDIT: u32 = 8;
 
-/// 分块读写那一圈（`chunk_core`：存盘 · 看图）问那台的那一口：经通道 [`ask_typed`]，每问 [`CHUNK_BUDGET`]。
-pub struct Over<'a> {
-    pub line: &'a Line,
-    pub origin: &'a Origin,
-}
-
-/// 一块的往返上限（与写面一趟同一个上界）。
+/// 一段的往返上限（存大文本 · 拉图交本机后端那几条，与写面一趟同一个上界）。
 pub const CHUNK_BUDGET: std::time::Duration = super::writeops::WRITE_BUDGET;
-
-impl chunk_core::Ask for Over<'_> {
-    type Err = Failed;
-    async fn ask<C: cmd_wire::Call + Sync>(&self, req: &C) -> Result<C::Reply, Self::Err> {
-        ask_typed(self.line, self.origin, req, CHUNK_BUDGET).await
-    }
-}
 
 /// 那台此刻连没连着（本机后端那台的成品说了算，窗口不猜）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

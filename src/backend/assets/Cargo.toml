@@ -1,4 +1,4 @@
-# 后端代管的用户资产（别名 · MCP · skill · 扩展 · 枢纽 · 公钥 · 资产目录）。只引账号域 · agents · 宿主口（含 ccm 行）· 拨号 · 历史清单 · 帧面零件 · 纯工具 · 平台八层。
+# 后端代管的用户资产（MCP · skill · 扩展 · 枢纽 · 公钥 · 资产目录）。只引账号域 · agents · 内核控制面（装记录 · ccm skill）· 宿主口（含 ccm 行）· 拨号 · 历史清单 · 帧面零件 · 纯工具 · 平台八层。
 [package]
 name = "backend-assets"
 version = "0.0.0"
@@ -12,14 +12,14 @@ path = "mod.rs"
 workspace = true
 
 [features]
-# 只给上层测试用的那几样（落在临时目录上的真盘门）：上层的 `[dev-dependencies]` 开它。门的本体是文件管理那一块（只在这一档引）。
-test-support = ["dep:backend-files"]
 # 线上类型的 TS 派生（上层测试档开它，生成物落 `src/frontend/ui/generated/`）。
 ts = ["dep:ts-rs", "cmd-wire/ts", "backend-platform/ts", "backend-dial/ts"]
 
 [dependencies]
 backend-accounts = { path = "../accounts" }
 backend-agents = { path = "../agents" }
+# 内核的 machines 那一块：装记录 · 整套 ccm skill（资产这一块引内核，内核不引资产）。
+backend-control = { path = "../control" }
 backend-dial = { path = "../dial" }
 backend-history = { path = "../history" }
 backend-wire = { path = "../wire" }
@@ -37,13 +37,12 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-# 配置文件的读与按条目改（保留用户手写的注释与排版）。
-toml_edit.workspace = true
 walkdir.workspace = true
 ts-rs = { workspace = true, optional = true }
-backend-files = { path = "../files", optional = true }
 
 [dev-dependencies]
+# 判据用的真盘门（`control::sessions::launch::aliases::test_support::HomeDoor`）。
+backend-control = { path = "../control", features = ["test-support"] }
 # 测试档的家一开始就是沙箱（判据碰不到这台用户的真家）。
 test-home = { path = "../../common/test-home" }
 # 源码扫描型守卫的「只留生产段」剥法 · 仓根住址（只在测试档）。

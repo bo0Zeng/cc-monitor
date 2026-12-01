@@ -1,13 +1,12 @@
-//! 资源事实（按帧报）· 能力探测（hello 那一下）· 停线（连着两次撞线才算）。
-//! 事实只读 `/proc` 与 `statvfs`，不起进程；能力探测要起进程，只在 hello 那一下做。
+//! 资源事实（按帧报）：只读 `/proc` 与 `statvfs`，不起进程。io 压力取 `/proc/pressure/io` 的 some avg60：
+//! some 看得出有人在等盘（full 会被吃 CPU 的活冲低），avg60 不随十几秒的突发写来回停作业。
+//! 根所在文件系统有按用户配额、读得到 ⇒ 盘剩与配额剩取小（门槛与停线因此跟着看配额）。
+//! 节点不探能力：那台有哪些能力由调度端照项目的环境声明，交一趟环境作业探（节点不认任何具体工具）。
 
-use std::ffi::OsString;
-use std::fs;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 
-use crate::limits;
+use life_core::probe;
+
 use crate::root::Root;
 
 /// 这一刻的资源事实。量不到的那一格是 None（调度端当最紧看）。
@@ -17,278 +16,122 @@ pub struct Facts {
     pub mem_available: Option<u64>,
     /// 内存压力（`/proc/pressure/memory` 的 some avg10，百分比）。
     pub mem_pressure: Option<f64>,
-    /// 根目录所在盘剩余（字节，非特权用户可用的）。
+    /// 根目录所在盘剩余（字节，非特权用户可用的；有按用户配额、读得到 ⇒ 与配额剩取小）。
     pub disk_free: Option<u64>,
+    /// 根所在文件系统上本账号配额剩多少（字节）；没配额 · 读不到 ⇒ None。
+    pub disk_quota: Option<u64>,
     /// `/tmp` 剩余（字节）。
     pub tmp_free: Option<u64>,
     /// 账号此刻的线程数。
     pub account_threads: Option<u64>,
     /// RLIMIT_NPROC（无限 ⇒ u64::MAX）。
     pub nproc_limit: Option<u64>,
+    /// io 压力（`/proc/pressure/io` 的 some avg60，百分比）。
+    pub io_pressure: Option<f64>,
+    /// 可用核数（读法在收场核心 `probe::totals` 一处，本机那一支同一份）。
+    pub cpus: Option<u64>,
+    /// 内存总量，MiB。
+    pub mem_total: Option<u64>,
 }
 
-pub fn parse_meminfo_available(s: &str) -> Option<u64> {
-    let v = s.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
-    let kb: u64 = v.trim().trim_end_matches("kB").trim().parse().ok()?;
-    Some(kb * 1024)
-}
-
-pub fn parse_psi_some_avg10(s: &str) -> Option<f64> {
-    let l = s.lines().find(|l| l.starts_with("some "))?;
-    l.split_whitespace()
-        .find_map(|f| f.strip_prefix("avg10="))?
-        .parse()
+/// 核数从哪来（照实报、不归因）：整台在线核数 · 亲和集合 · 节点所在的 cgroup 与它往上各级的限额与用量。
+pub fn cpu_origin() -> (
+    Option<u64>,
+    Option<String>,
+    Option<String>,
+    Vec<devsched_wire::CgLevel>,
+) {
+    // SAFETY: sysconf 只读
+    let online = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
+    let cg = std::fs::read_to_string("/proc/self/cgroup")
         .ok()
-}
-
-/// 那条路径所在盘上非特权用户还能用的字节数。
-pub fn free_bytes(p: &Path) -> Option<u64> {
-    let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
-        return None;
-    }
-    Some(s.f_bavail as u64 * s.f_frsize as u64)
-}
-
-pub fn measure(root: &Root) -> Facts {
-    Facts {
-        mem_available: fs::read_to_string("/proc/meminfo")
-            .ok()
-            .as_deref()
-            .and_then(parse_meminfo_available),
-        mem_pressure: fs::read_to_string("/proc/pressure/memory")
-            .ok()
-            .as_deref()
-            .and_then(parse_psi_some_avg10),
-        disk_free: free_bytes(root.base()),
-        tmp_free: free_bytes(Path::new("/tmp")),
-        account_threads: limits::account_threads(),
-        nproc_limit: limits::rlimit_nproc(),
-    }
-}
-
-// ════════════════ 能力探测 ════════════════
-
-/// 一样能力：名字固定（cargo · tmux · tmuxnew · node · gui · jdk · android · rsync），带版本（探不出版本的空串）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Capability {
-    pub name: &'static str,
-    pub version: String,
-}
-
-/// hello 报的「这台有哪些程序」查的名单（供调度端核指向程序的变量：RUSTC_WRAPPER · CC 一类）。
-pub const PROGRAMS: &[&str] = &[
-    "sccache",
-    "cc",
-    "c++",
-    "gcc",
-    "g++",
-    "clang",
-    "clang++",
-    "ld",
-    "ar",
-    "make",
-    "cmake",
-    "pkg-config",
-    "git",
-    "tmux",
-    "node",
-    "npm",
-    "java",
-    "python3",
-];
-
-/// 探测用的 PATH：与作业的同一份（`Root::job_path`）。
-pub fn probe_path(root: &Root) -> OsString {
-    root.job_path(None)
-}
-
-/// PATH 里找一个程序（不起进程）。
-pub fn which(name: &str, path: &OsString) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(path).map(|d| d.join(name)).find(|c| {
-        fs::metadata(c)
-            .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    })
-}
-
-/// 探一个程序的版本最多等这么久（rustup 的代理在空的 RUSTUP_HOME 下会去下载工具链，实测一等半小时）。
-pub const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-fn run_version(root: &Root, prog: &str, args: &[&str]) -> Option<String> {
-    use std::io::Read;
-    let path = probe_path(root);
-    // Rust 工具链只认根下的：不用用户自己的 ~/.cargo · ~/.rustup（远端的一切都收在一个根里）
-    let exe = if prog == "cargo" || prog == "rustc" {
-        which(prog, &OsString::from(root.toolchains().join("cargo/bin")))?
-    } else {
-        which(prog, &path)?
-    };
-    let mut ch = Command::new(exe)
-        .args(args)
-        .env("PATH", &path)
-        .env("CARGO_HOME", root.toolchains().join("cargo"))
-        .env("RUSTUP_HOME", root.toolchains().join("rustup"))
-        .env("RUSTUP_AUTO_INSTALL", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
-    let t0 = std::time::Instant::now();
-    let status = loop {
-        match ch.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) if t0.elapsed() < PROBE_TIMEOUT => {
-                std::thread::sleep(std::time::Duration::from_millis(20))
-            }
-            _ => {
-                let _ = ch.kill();
-                let _ = ch.wait();
-                return None;
-            }
-        }
-    };
-    if !status.success() {
-        return None;
-    }
-    let mut s = String::new();
-    let _ = ch.stdout.take()?.read_to_string(&mut s);
-    let _ = ch.stderr.take()?.read_to_string(&mut s);
-    Some(
-        s.lines()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("")
-            .trim()
-            .to_string(),
+        .and_then(|s| probe::cgroup_dir(&s));
+    let levels = cg
+        .as_deref()
+        .map(|p| cg_levels(Path::new("/sys/fs/cgroup"), p))
+        .unwrap_or_default();
+    (
+        (online > 0).then_some(online as u64),
+        affinity(),
+        cg,
+        levels,
     )
 }
 
-/// `tmux 3.2a` · `tmux next-3.4` ⇒ (3, 2)。
-pub fn parse_tmux_version(s: &str) -> Option<(u32, u32)> {
-    let v = s.split_whitespace().nth(1)?;
-    let v = v.trim_start_matches(|c: char| !c.is_ascii_digit());
-    let mut it = v.split('.');
-    let major = it.next()?.parse().ok()?;
-    let minor: String = it
-        .next()
-        .unwrap_or("0")
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
+/// 本进程的 CPU 亲和集合写成 `0-63,96`；读不到 ⇒ None。
+fn affinity() -> Option<String> {
+    // SAFETY: sched_getaffinity 只写我们给的那份集合
+    let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+    if unsafe { libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut set) } != 0
+    {
+        return None;
+    }
+    let cpus: Vec<usize> = (0..libc::CPU_SETSIZE as usize)
+        .filter(|i| unsafe { libc::CPU_ISSET(*i, &set) })
         .collect();
-    Some((major, minor.parse().unwrap_or(0)))
+    Some(ranges(&cpus))
 }
 
-/// 送源码要的最低 rsync 版本（`--delete-missing-args` 从 3.1.0 起有；目的目录由远端 shell 先建，不用 `--mkpath`）。
-pub const RSYNC_MIN: (u32, u32, u32) = (3, 1, 0);
-
-/// `rsync  version 3.4.1  protocol version 32` ⇒ (3, 4, 1)。
-pub fn parse_rsync_version(s: &str) -> Option<(u32, u32, u32)> {
-    let mut it = s.split_whitespace();
-    it.find(|w| *w == "version")?;
-    let v = it.next()?;
-    let mut p = v.split('.').map(|x| {
-        x.chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect::<String>()
-            .parse::<u32>()
-    });
-    let major = p.next()?.ok()?;
-    let minor = p.next().and_then(|x| x.ok()).unwrap_or(0);
-    let patch = p.next().and_then(|x| x.ok()).unwrap_or(0);
-    Some((major, minor, patch))
+/// 升序的号写成区间：`[0,1,2,5,7,8]` ⇒ `0-2,5,7-8`。
+fn ranges(v: &[usize]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        let mut j = i;
+        while j + 1 < v.len() && v[j + 1] == v[j] + 1 {
+            j += 1;
+        }
+        out.push(if i == j {
+            v[i].to_string()
+        } else {
+            format!("{}-{}", v[i], v[j])
+        });
+        i = j + 1;
+    }
+    out.join(",")
 }
 
-/// 探测这台的能力（起进程，只在 hello 那一下）。
-pub fn probe_capabilities(root: &Root) -> Vec<Capability> {
-    let mut v = Vec::new();
-    if let Some(c) = run_version(root, "cargo", &["--version"]) {
-        let rustc = run_version(root, "rustc", &["--version"]).unwrap_or_default();
-        v.push(Capability {
-            name: "cargo",
-            version: if rustc.is_empty() {
-                c
-            } else {
-                format!("{c}; {rustc}")
-            },
-        });
-    }
-    if let Some(t) = run_version(root, "tmux", &["-V"]) {
-        if parse_tmux_version(&t).is_some_and(|ver| ver >= (3, 2)) {
-            v.push(Capability {
-                name: "tmuxnew",
-                version: t.clone(),
-            });
-        }
-        v.push(Capability {
-            name: "tmux",
-            version: t,
-        });
-    }
-    if let Some(n) = run_version(root, "node", &["--version"]) {
-        v.push(Capability {
-            name: "node",
-            version: n,
-        });
-    }
-    if let Some(g) = run_version(root, "pkg-config", &["--modversion", "webkit2gtk-4.1"]) {
-        v.push(Capability {
-            name: "gui",
-            version: g,
-        });
-    }
-    if let Some(j) = run_version(root, "java", &["-version"]) {
-        v.push(Capability {
-            name: "jdk",
-            version: j,
-        });
-    }
-    if root.android_sdk().is_dir() {
-        v.push(Capability {
-            name: "android",
-            version: String::new(),
-        });
-    }
-    if let Some(r) = run_version(root, "rsync", &["--version"]) {
-        if parse_rsync_version(&r).is_some_and(|ver| ver >= RSYNC_MIN) {
-            v.push(Capability {
-                name: "rsync",
-                version: r,
-            });
-        }
-    }
-    v
-}
-
-/// 作业里的 cargo 会读到的配置文件：从 `<根>/projects` 往上各层的 `.cargo/config.toml` · `.cargo/config`，
-/// 再加 CARGO_HOME（`<根>/toolchains/cargo`）下的。根在家目录下时，那台家目录里的配置也在里面（接受、不隔断，照实报）。
-pub fn cargo_configs(root: &Root) -> Vec<String> {
-    let mut v = Vec::new();
-    let mut push = |d: &Path| {
-        for name in ["config.toml", "config"] {
-            let p = d.join(name);
-            if p.is_file() {
-                v.push(p.to_string_lossy().into_owned());
-            }
-        }
+/// 从 `path` 那一级往上到根，各级的 `cpu.max` · `memory.high` · `memory.max` · `memory.current`（`sys` 是 cgroup 挂载点）。
+fn cg_levels(sys: &Path, path: &str) -> Vec<devsched_wire::CgLevel> {
+    let read = |dir: &Path, f: &str| {
+        std::fs::read_to_string(dir.join(f))
+            .ok()
+            .map(|s| s.trim().to_string())
     };
-    for d in root.base().join("projects").ancestors() {
-        push(&d.join(".cargo"));
+    let mut v = Vec::new();
+    let mut p = Path::new(path);
+    loop {
+        let dir = sys.join(p.strip_prefix("/").unwrap_or(p));
+        v.push(devsched_wire::CgLevel {
+            path: p.display().to_string(),
+            cpu_max: read(&dir, "cpu.max"),
+            memory_high: read(&dir, "memory.high"),
+            memory_max: read(&dir, "memory.max"),
+            memory_current: read(&dir, "memory.current").and_then(|s| s.parse().ok()),
+        });
+        match p.parent() {
+            Some(up) => p = up,
+            None => break,
+        }
     }
-    push(&root.toolchains().join("cargo"));
     v
 }
 
-/// 这台 PATH 里有的程序（名单见 [`PROGRAMS`]）。
-pub fn present_programs(root: &Root) -> Vec<String> {
-    let path = probe_path(root);
-    PROGRAMS
-        .iter()
-        .filter(|p| which(p, &path).is_some())
-        .map(|p| p.to_string())
-        .collect()
+pub fn measure(root: &Root) -> Facts {
+    let (cpus, mem_total) = probe::totals();
+    let quota = crate::quota::user_quota(root.base());
+    Facts {
+        disk_quota: quota.map(|q| q.room()),
+        cpus,
+        mem_total,
+        mem_available: probe::mem_available(),
+        mem_pressure: probe::psi("/proc/pressure/memory", "avg10"),
+        disk_free: crate::quota::free_within(probe::free_bytes(root.base()), quota),
+        tmp_free: probe::free_bytes(Path::new("/tmp")),
+        account_threads: probe::account_threads(),
+        nproc_limit: probe::rlimit_nproc(),
+        io_pressure: probe::psi("/proc/pressure/io", "avg60"),
+    }
 }
 
 #[cfg(test)]
@@ -296,34 +139,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parsers() {
-        assert_eq!(
-            parse_rsync_version("rsync  version 3.4.1  protocol version 32"),
-            Some((3, 4, 1))
-        );
-        assert!(
-            parse_rsync_version("rsync  version 3.1.3  protocol version 31")
-                .is_some_and(|v| v >= RSYNC_MIN),
-            "3.1.3 够（不用 --mkpath，--delete-missing-args 从 3.1.0 起）"
-        );
-        assert!(
-            parse_rsync_version("rsync  version 3.0.9  protocol version 30")
-                .is_some_and(|v| v < RSYNC_MIN)
-        );
-        assert_eq!(parse_rsync_version("rsync  version v3.2.3pre1"), None);
-        assert_eq!(
-            parse_meminfo_available("MemTotal: 10 kB\nMemAvailable:    2048 kB\n"),
-            Some(2048 * 1024)
-        );
-        assert_eq!(parse_meminfo_available("MemTotal: 10 kB\n"), None);
-        assert_eq!(
-            parse_psi_some_avg10("some avg10=1.50 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00"),
-            Some(1.5)
-        );
-        assert_eq!(parse_tmux_version("tmux 3.0a"), Some((3, 0)));
-        assert_eq!(parse_tmux_version("tmux 3.2a"), Some((3, 2)));
-        assert_eq!(parse_tmux_version("tmux next-3.4"), Some((3, 4)));
-        assert_eq!(parse_tmux_version("tmux"), None);
+    fn cpu_ranges_and_cgroup_levels_are_said_as_read() {
+        assert_eq!(ranges(&[0, 1, 2, 5, 7, 8]), "0-2,5,7-8");
+        assert_eq!(ranges(&[3]), "3");
+        let d = crate::root::testdir::TestDir::new("cg");
+        let sys = d.0.join("sys");
+        std::fs::create_dir_all(sys.join("ccm.slice/run-1.scope")).unwrap();
+        std::fs::write(sys.join("ccm.slice/cpu.max"), "12800000 100000\n").unwrap();
+        std::fs::write(sys.join("ccm.slice/memory.max"), "max\n").unwrap();
+        std::fs::write(sys.join("ccm.slice/run-1.scope/memory.current"), "4096\n").unwrap();
+        let v = cg_levels(&sys, "/ccm.slice/run-1.scope");
+        let paths: Vec<&str> = v.iter().map(|l| l.path.as_str()).collect();
+        assert_eq!(paths, ["/ccm.slice/run-1.scope", "/ccm.slice", "/"]);
+        assert_eq!(v[0].memory_current, Some(4096));
+        assert_eq!(v[0].cpu_max, None, "没有这份文件 ⇒ null");
+        assert_eq!(v[1].cpu_max.as_deref(), Some("12800000 100000"));
+        assert_eq!(v[1].memory_max.as_deref(), Some("max"));
+        let (online, aff, _, _) = cpu_origin();
+        assert!(online.is_some_and(|n| n >= 1));
+        assert!(aff.is_some_and(|a| !a.is_empty()));
     }
 
     #[test]
@@ -333,15 +167,12 @@ mod tests {
         assert!(f.mem_available.is_some_and(|m| m > 0));
         assert!(f.disk_free.is_some());
         assert!(f.account_threads.is_some_and(|n| n >= 1));
-        // 能力探测不崩、名字都在固定表里
-        for c in probe_capabilities(&r) {
-            assert!(
-                ["cargo", "tmux", "tmuxnew", "node", "gui", "jdk", "android", "rsync"]
-                    .contains(&c.name)
-            );
-        }
-        assert!(present_programs(&r)
-            .iter()
-            .all(|p| PROGRAMS.contains(&p.as_str())));
+        assert_eq!(
+            f.cpus,
+            std::thread::available_parallelism()
+                .map(|n| n.get() as u64)
+                .ok()
+        );
+        assert!(f.mem_total.is_some_and(|m| m > 0));
     }
 }

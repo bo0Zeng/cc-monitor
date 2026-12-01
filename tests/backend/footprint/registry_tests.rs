@@ -563,12 +563,12 @@ fn touch_effects_are_all_really_used() {
     );
 }
 
-/// cc-bus 的部署**还没实现**，声明必须如实为 false。
+/// 整套 ccm skill 里 cc-bus 那一份要的钩子：声明必须如实（只生成待贴，不写）。
 /// 「计划里写了要做」不等于「已经能做」——注册表是给 UI 看的，标错了 UI 就会给出
 /// 一个点了没反应的按钮。
 #[test]
 fn declarations_match_reality_not_intent() {
-    let ccbus = TOOLS.iter().find(|t| t.id == "cc-bus").unwrap();
+    let ccbus = TOOLS.iter().find(|t| t.id == "ccm-skill").unwrap();
     // 「申报 ↔ 现实」由一条**覆盖全表**的性质判
     // （`every_tool_declares_install_and_uninstall_as_the_implementations_really_are`），
     // 这里不另写 `cc-bus` 的专名断言：专名钉子只把静默从一个工具挪走，下一个工具照样静默；
@@ -1056,7 +1056,7 @@ const SITES: &[(&str, Why, usize)] = &[
     // `src/structural_scan.rs` 那一行随 `fn_names_starting_with` 的头注搬进共享的 guard-core（处数不变）。
     ("src/common/guard-core/src/lib.rs", Why::OldId, 1),
     ("tests/backend/footprint/rows_tests.rs", Why::OldId, 1),
-    // `tests/frontend/shell/fenced_block_tests.rs` 那一行随判据搬进后端（`tests/backend/assets/aliases/fence_tests.rs`）。
+    // `tests/frontend/shell/fenced_block_tests.rs` 那一行随判据搬进后端（`tests/backend/control/sessions/launch/aliases/fence_tests.rs`）。
     (
         "tests/backend/footprint/registry_environment_tests.rs",
         Why::OldId,
@@ -1406,9 +1406,11 @@ fn carrier_fields_follow_the_same_discipline() {
 /// 末段允许带一个尾 `*`（本机那条要盖住 Windows 上的 `.exe`，见它自己的 note）。
 fn ccm_landing_sites() -> Vec<(&'static str, HostScope)> {
     let word = monitor_ccm_word();
+    // skills 目录底下的不算入口（整套 ccm skill 的 `~/.claude/skills/ccm*` 末段也是这个词打头，那是 skill 目录）。
     TOOLS
         .iter()
         .flat_map(|t| t.touches())
+        .filter(|f| !f.path.contains("/skills/"))
         .filter(|f| {
             let last = f.path.rsplit('/').next().unwrap_or(f.path);
             last == word || last == format!("{word}*")
@@ -1603,20 +1605,22 @@ struct ImplHome {
 struct Claim {
     tool: &'static str,
     home: Option<ImplHome>,
-    install: Option<ImplSite>,
+    /// 装口一串（一个工具可从几处装上：整套 ccm skill 有扩展页与部署换进落点两处）；空 ＝ 今天盘上没有装口。
+    install: Vec<ImplSite>,
     uninstall: Option<ImplSite>,
 }
 
 /// **唯一一份**对拍表。覆盖由下面那条性质的第 ① 步钉死（多一条少一条都红）。
 fn claims() -> Vec<Claim> {
-    // 远端后端的装 · 卸整趟在本机后端（界面直接问 `<local>` 的 `deploy-install` · `deploy-uninstall`）：口住 `src/backend/control/deploy_plan.rs`。
-    const DEPLOY: &str = include_str!("../../../src/backend/control/deploy_plan.rs");
-    // 别名块（`ccm` 的装 / 卸口）进了那台后端：`src/backend/assets/aliases/block.rs`。
-    const PROFILE_INSTALLER: &str = include_str!("../../../src/backend/assets/aliases/block.rs");
+    // 远端后端的装 · 卸整趟在本机后端（界面直接问 `<local>` 的 `deploy-install` · `deploy-uninstall`）：口住 `src/backend/control/machines/deploy_plan.rs`。
+    const DEPLOY: &str = include_str!("../../../src/backend/control/machines/deploy_plan.rs");
+    // 别名块（`ccm` 的装 / 卸口）进了那台后端：`src/backend/control/sessions/launch/aliases/block.rs`。
+    const PROFILE_INSTALLER: &str =
+        include_str!("../../../src/backend/control/sessions/launch/aliases/block.rs");
     // 项目 `.mcp.json` 的写进了那台后端（D 组收进后端）：装 / 卸口住 `src/backend/assets/mcp_edit.rs`。
     const MCP: &str = include_str!("../../../src/backend/assets/mcp_edit.rs");
-    // cc-bus 装进了本机后端（资产的装不算部署）：装口住 `src/backend/assets/cc_bus_install.rs`。
-    const CC_BUS_DEPLOY: &str = include_str!("../../../src/backend/assets/cc_bus_install.rs");
+    // 整套 ccm skill（部署换进落点那一下 · 扩展页 ccm 那一行）：装口住 `src/backend/control/machines/ccm_skill.rs`。
+    const CCM_SKILL: &str = include_str!("../../../src/backend/control/machines/ccm_skill.rs");
     // skill「装到这台」的家。
     // skill 装 / 卸的写那一半进了被写那台后端：装 / 卸口住 `src/backend/assets/skill_flow.rs`。
     const SKILL_INSTALL: &str = include_str!("../../../src/backend/assets/skill_flow.rs");
@@ -1625,7 +1629,7 @@ fn claims() -> Vec<Claim> {
     // 用户级 `PATH` 那一段：加 · 撤两段脚本住 `src/backend/platform/shell/powershell.rs`（`ccm-user-path` 跑它们）。
     const USER_PATH: &str = include_str!("../../../src/backend/platform/shell/powershell.rs");
     let deploy = || ImplHome {
-        addr: "control/deploy_plan.rs",
+        addr: "control/machines/deploy_plan.rs",
         text: DEPLOY,
     };
     let profile = || ImplHome {
@@ -1636,17 +1640,17 @@ fn claims() -> Vec<Claim> {
     // 落盘那一整套共用）—— 与 `fence_tests.rs::FENCE_SHAPES` 里那两行同源。
     let profile_install = || {
         ImplSite {
-        addr: "block.rs::install_to_profile",
-        // 签名变了：落盘经「门」（生产 = 本机后端的文件管理那一面），本进程不写。
-        // 门就是那台后端本进程的 `files-*`（同步）。
-        definition: "pub(crate) fn install_to_profile(d: &dyn Door, path: &Path) -> Result<(), String> {",
-    }
+            addr: "block.rs::install_to_profile",
+            // 签名变了：落盘经「门」（生产 = 本机后端的文件管理那一面），本进程不写。
+            // 门就是那台后端本进程的 `files-*`（同步）。
+            definition:
+                "pub(crate) fn install_to_profile(d: &dyn Door, path: &Path) -> Result<(), Said> {",
+        }
     };
-    let profile_uninstall = || {
-        ImplSite {
+    let profile_uninstall = || ImplSite {
         addr: "block.rs::uninstall_from_profile",
-        definition: "pub(crate) fn uninstall_from_profile(d: &dyn Door, path: &Path) -> Result<(), String> {",
-    }
+        definition:
+            "pub(crate) fn uninstall_from_profile(d: &dyn Door, path: &Path) -> Result<(), Said> {",
     };
     vec![
         Claim {
@@ -1654,19 +1658,26 @@ fn claims() -> Vec<Claim> {
             // 别名块那两条命令从 `sftp.rs` 搬进了别名域（`profile_installer.rs`）。
             home: Some(profile()),
             // 远端装 / 卸别名块那两条并进 `aliases_block_*`（带 `origin`）⇒ 装卸口与本机同一处。
-            install: Some(profile_install()),
+            install: vec![profile_install()],
             uninstall: Some(profile_uninstall()),
         },
+        // 整套 ccm skill 两个装口：扩展页 ccm 那一行（`ccm-skill-install`）· 部署换进落点之后一并装。
         Claim {
-            tool: "cc-bus",
+            tool: "ccm-skill",
             home: Some(ImplHome {
-                addr: "cc_bus_install.rs",
-                text: CC_BUS_DEPLOY,
+                addr: "ccm_skill.rs",
+                text: CCM_SKILL,
             }),
-            install: Some(ImplSite {
-                addr: "cc_bus_install.rs::answer_install",
-                definition: "pub(crate) fn answer_install(\n    d: &dyn Door,\n    record: Record,\n) -> Result<CcBusInstalled, crate::common::said::Said> {",
-            }),
+            install: vec![
+                ImplSite {
+                    addr: "ccm_skill.rs::answer_install",
+                    definition: "fn answer_install(d: &dyn Door, own: &Own) -> Result<CcmSkillInstalled, crate::common::said::Said> {",
+                },
+                ImplSite {
+                    addr: "ccm_skill.rs::after_place_at",
+                    definition: "pub(crate) fn after_place_at(\n    d: &dyn Door,\n    own: &Own,\n    set: Result<Vec<&'static Skill>, crate::common::said::Said>,\n    skills: Result<PathBuf, crate::common::said::Said>,\n) -> deploy_contract::SkillsPlaced {",
+                },
+            ],
             uninstall: None,
         },
         Claim {
@@ -1675,21 +1686,21 @@ fn claims() -> Vec<Claim> {
                 addr: "wire.rs",
                 text: ACCOUNTS_WIRE,
             }),
-            install: Some(ImplSite {
+            install: vec![ImplSite {
                 addr: "wire.rs::run_change",
                 definition: "pub fn run_change(\n    d: &dyn Door,\n    req: &Request,\n    keys: Option<&KeyTable>,\n    live: &dyn Fn() -> Vec<LiveSession>,\n) -> Result<Done, Said> {",
-            }),
+            }],
             uninstall: None,
         },
         Claim {
             tool: "backend",
             home: Some(deploy()),
-            install: Some(ImplSite {
-                addr: "control/deploy_plan.rs::install",
+            install: vec![ImplSite {
+                addr: "control/machines/deploy_plan.rs::install",
                 definition: "pub(crate) async fn install(\n    req: &DeployInstallReq,\n    home: &std::path::Path,\n    host: &dyn deploy::Place,\n    on: &(dyn Fn(deploy::Step) + Send + Sync),\n) -> Result<Plan, Said> {",
-            }),
+            }],
             uninstall: Some(ImplSite {
-                addr: "control/deploy_plan.rs::uninstall",
+                addr: "control/machines/deploy_plan.rs::uninstall",
                 definition: "pub(crate) async fn uninstall(\n    req: &DeployUninstallReq,\n    home: &std::path::Path,\n    host: &dyn deploy::Place,\n) -> Result<Uninstalled, Said> {",
             }),
         },
@@ -1700,10 +1711,10 @@ fn claims() -> Vec<Claim> {
                 text: MCP,
             }),
             // 原文怎么变只有这两样照那一家格式（`McpCells`）的纯函数：装（`mcp-sync-apply`）与卸（`ext-uninstall-apply`）都经它们算新原文。
-            install: Some(ImplSite {
+            install: vec![ImplSite {
                 addr: "assets/mcp_edit.rs::upsert_mcp_server_value",
                 definition: "pub(crate) fn upsert_mcp_server_value(\n    cells: &McpCells,\n    what: &str,\n    existing: Option<&str>,\n    name: &str,\n    server: &Value,\n) -> Result<String, String> {",
-            }),
+            }],
             uninstall: Some(ImplSite {
                 addr: "assets/mcp_edit.rs::remove_mcp_server",
                 definition: "pub(crate) fn remove_mcp_server(\n    cells: &McpCells,\n    what: &str,\n    existing: &str,\n    name: &str,\n) -> Result<String, String> {",
@@ -1717,10 +1728,10 @@ fn claims() -> Vec<Claim> {
                 addr: "assets/skill_flow.rs",
                 text: SKILL_INSTALL,
             }),
-            install: Some(ImplSite {
+            install: vec![ImplSite {
                 addr: "assets/skill_flow.rs::answer_install",
                 definition: "pub(crate) fn answer_install(\n    d: &dyn Door,\n    facts: &dyn Facts,\n    roots: Roots<'_>,\n    record: Record,\n    req: &SkillApplyReq,\n) -> Result<SkillApplied, crate::common::said::Said> {",
-            }),
+            }],
             uninstall: Some(ImplSite {
                 addr: "assets/skill_flow.rs::answer_uninstall",
                 definition: "pub(crate) fn answer_uninstall(\n    d: &dyn Door,\n    ledger: &std::path::Path,\n    record: Record,\n    args: &Value,\n) -> Answer {",
@@ -1729,13 +1740,13 @@ fn claims() -> Vec<Claim> {
         Claim {
             tool: "posix-rc-aliases",
             home: Some(profile()),
-            install: Some(profile_install()),
+            install: vec![profile_install()],
             uninstall: Some(profile_uninstall()),
         },
         Claim {
             tool: "powershell-profile",
             home: Some(profile()),
-            install: Some(profile_install()),
+            install: vec![profile_install()],
             uninstall: Some(profile_uninstall()),
         },
         Claim {
@@ -1744,10 +1755,10 @@ fn claims() -> Vec<Claim> {
                 addr: "powershell.rs",
                 text: USER_PATH,
             }),
-            install: Some(ImplSite {
+            install: vec![ImplSite {
                 addr: "powershell.rs::user_path_add",
                 definition: "pub fn user_path_add(dir: &str) -> String {",
-            }),
+            }],
             uninstall: Some(ImplSite {
                 addr: "powershell.rs::user_path_remove",
                 definition: "pub fn user_path_remove(dir: &str) -> String {",
@@ -1760,7 +1771,7 @@ fn claims() -> Vec<Claim> {
         Claim {
             tool: "claude-code",
             home: None,
-            install: None,
+            install: vec![],
             uninstall: None,
         },
     ]
@@ -1829,7 +1840,7 @@ fn every_tool_declares_install_and_uninstall_as_the_implementations_really_are()
     // ②b 反向自检：负向扫描在**真树**上不是零命中的（零命中 ⇒ 那一半是空真）。
     assert!(
         guard_core::fn_names_starting_with(
-            include_str!("../../../src/backend/control/deploy_plan.rs"),
+            include_str!("../../../src/backend/control/machines/deploy_plan.rs"),
             &["uninstall"]
         )
         .contains(&"uninstall".to_string()),
@@ -1839,8 +1850,7 @@ fn every_tool_declares_install_and_uninstall_as_the_implementations_really_are()
     // 认领集：哪些实现符号已经被某一行认走了（负向扫描要用）。
     let claimed: HashSet<&str> = claims
         .iter()
-        .flat_map(|c| [c.install.as_ref(), c.uninstall.as_ref()])
-        .flatten()
+        .flat_map(|c| c.install.iter().chain(c.uninstall.iter()))
         .map(|s| fn_name_of(s.definition))
         .collect();
 
@@ -1860,18 +1870,19 @@ fn every_tool_declares_install_and_uninstall_as_the_implementations_really_are()
             t.id
         );
 
-        for (field, declared, site, verbs) in [
-            ("installable", t.installable, c.install.as_ref(), &[][..]),
+        for (field, declared, sites, verbs) in [
+            ("installable", t.installable, c.install.as_slice(), &[][..]),
             (
                 "uninstallable",
                 t.uninstallable,
-                c.uninstall.as_ref(),
+                c.uninstall.as_slice(),
                 &["uninstall", "remove", "strip", "purge"][..],
             ),
         ] {
             checked += 1;
-            let real = match (c.home.as_ref(), site) {
-                (Some(home), Some(s)) => {
+            let real = match (c.home.as_ref(), sites) {
+                // 登了几个口子 ⇒ 每一个都要钉得住（一个钉不住 ⇒ 这一格的申报就不全是真的）。
+                (Some(home), [_, ..]) => sites.iter().all(|s| {
                     // 住址与签名互相校验：符号名必须逐字相等，文件必须就是那个家。
                     assert_eq!(
                         s.addr,
@@ -1887,8 +1898,8 @@ fn every_tool_declares_install_and_uninstall_as_the_implementations_really_are()
                         &format!("`{}` 的 `{field}` 背后那个实现", t.id),
                     )
                     .is_ok()
-                }
-                (_, None) => {
+                }),
+                (_, []) => {
                     // 负向扫描：家里躺着一个没人认领的同族实现 ⇒ 「今天没有」这句话是假的。
                     if let Some(home) = c.home.as_ref() {
                         if verbs.is_empty() {
@@ -1917,7 +1928,7 @@ fn every_tool_declares_install_and_uninstall_as_the_implementations_really_are()
                     }
                     false
                 }
-                (None, Some(s)) => panic!(
+                (None, [s, ..]) => panic!(
                     "`{}` 没有家，却给 `{field}` 登记了实现住址 {:?}",
                     t.id, s.addr
                 ),
@@ -1941,6 +1952,19 @@ fn every_tool_declares_install_and_uninstall_as_the_implementations_really_are()
         "只对拍了 {checked} 格，而全表应有 {} 格",
         2 * TOOLS.len()
     );
+}
+
+/// ★ 整套 ccm skill 从两处装上（扩展页 ccm 那一行 · 部署换进落点之后一并装）：对拍表里那一条两个装口都登
+/// （各自钉不钉得住由上面那条性质判）。
+#[test]
+fn the_ccm_set_declares_both_of_its_install_entries() {
+    let claims = claims();
+    let c = claims
+        .iter()
+        .find(|c| c.tool == "ccm-skill")
+        .expect("对拍表里没有整套那一条");
+    let names: Vec<&str> = c.install.iter().map(|s| fn_name_of(s.definition)).collect();
+    assert_eq!(names, ["answer_install", "after_place_at"]);
 }
 
 /// ★★ 把**失效方向**写死在名字上：

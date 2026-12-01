@@ -24,12 +24,12 @@ async function rulesHit(file: string, extra = ""): Promise<string[]> {
   return [...new Set(result.messages.map((m) => m.ruleId ?? `(解析错) ${m.message}`))].sort();
 }
 
-const LEAF = join(UI, "last-seen.ts");
+const LEAF = join(UI, "features/machines/footprint/last-seen.ts");
 const VIEW = join(UI, "views", "command-bar.ts");
 
 describe("import 图的规矩由 eslint 守", () => {
-  it("前提：account-reads.ts 运行期 import last-seen.ts（不然下面那条成不了环）", () => {
-    expect(readFileSync(join(UI, "account-reads.ts"), "utf8")).toMatch(/^import \{[^}]*\} from "\.\/last-seen";$/m);
+  it("前提：account-reads.ts 运行期经 machines/footprint 的公开面引 last-seen.ts（不然下面那条成不了环）", () => {
+    expect(readFileSync(join(UI, "features/accounts/account-reads.ts"), "utf8")).toMatch(/^import \{[^}]*\} from "\.\.\/machines\/footprint\/public";$/m);
   });
 
   it("原样零报（下面几条报的是补上去的那一行）", async () => {
@@ -38,15 +38,15 @@ describe("import 图的规矩由 eslint 守", () => {
   }, WALL_CEILING_MS);
 
   it("两份界面模块互相 import（值边）⇒ import-x/no-cycle", async () => {
-    expect(await rulesHit(LEAF, '\nimport { _probe } from "./account-reads";\n')).toEqual(["import-x/no-cycle"]);
+    expect(await rulesHit(LEAF, '\nimport { _probe } from "../../accounts/account-reads";\n')).toEqual(["import-x/no-cycle"]);
   }, WALL_CEILING_MS);
 
   it("回头那一条是 export … from（运行期再导出）⇒ 照样 import-x/no-cycle", async () => {
-    expect(await rulesHit(LEAF, '\nexport * from "./account-reads";\n')).toEqual(["import-x/no-cycle"]);
+    expect(await rulesHit(LEAF, '\nexport * from "../../accounts/account-reads";\n')).toEqual(["import-x/no-cycle"]);
   }, WALL_CEILING_MS);
 
   it("回头那一条带 .ts 后缀 ⇒ 照样 import-x/no-cycle（本仓两种写法都有）", async () => {
-    expect(await rulesHit(LEAF, '\nimport { _probe } from "./account-reads.ts";\n')).toEqual(["import-x/no-cycle"]);
+    expect(await rulesHit(LEAF, '\nimport { _probe } from "../../accounts/account-reads.ts";\n')).toEqual(["import-x/no-cycle"]);
   }, WALL_CEILING_MS);
 
   it("视图 import 设置窗 ⇒ import-x/no-restricted-paths", async () => {

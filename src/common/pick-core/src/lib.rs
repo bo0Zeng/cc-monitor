@@ -189,7 +189,8 @@ fn why_not_previewable(p: &Pick) -> Option<String> {
 }
 
 /// 表里有、但**这一份**做不了的那一件 ⇒ 为什么（灰着、说哪几项为什么；键盘按了说同一句）。
-/// 编辑不了 · 选中里有目录不能下载（下载只收文件）· 多选里名字只有原始字节的那几项不能复制到另一台（那一条按路径串寻址）。
+/// 编辑不了 · 选中里有指向目录的链接不能下载、不能复制到另一台（目录整棵搬，搬运不跟指向目录的链接走出那一棵）·
+/// 名字只有原始字节的那几项不能复制到另一台（那一条按路径串寻址）；两样都有 ⇒ 两句都说，一行一句。出口自己另有限度的（手机下载只收文件）由那一张表判。
 pub fn blocked(a: Action, picked: &[Pick]) -> Option<String> {
     let names = |hit: &dyn Fn(&Pick) -> bool| -> Option<String> {
         let v: Vec<&str> = picked.iter().filter(|r| hit(r)).map(|r| r.name).collect();
@@ -199,10 +200,17 @@ pub fn blocked(a: Action, picked: &[Pick]) -> Option<String> {
         (Action::Edit, [r]) => why_not_editable(r),
         // 桌面的查看是看图页（只给开得了的图）；手机的是文本预览，照预览那道门。
         (Action::View, [r]) if !r.viewable() => why_not_previewable(r),
-        (Action::Download, _) => names(&|r: &Pick| r.opens_as_dir())
-            .map(|n| copy_text("rsFilewinSelect.why.dirDownload", &[("names", &n)])),
-        (Action::CrossCopy, [_, _, ..]) => names(&|r: &Pick| r.lossy)
-            .map(|n| copy_text("rsFilewinSelect.why.lossyCross", &[("names", &n)])),
+        (Action::Download | Action::CrossCopy, _) => {
+            // 两样都有 ⇒ 两句都说（一行一句），说了一样就以为改掉它就能做。
+            let link = names(&|r: &Pick| r.link_dir)
+                .map(|n| copy_text("rsFilewinSelect.why.dirLinkCross", &[("names", &n)]));
+            let lossy = (a == Action::CrossCopy)
+                .then(|| names(&|r: &Pick| r.lossy))
+                .flatten()
+                .map(|n| copy_text("rsFilewinSelect.why.lossyCross", &[("names", &n)]));
+            let said: Vec<String> = link.into_iter().chain(lossy).collect();
+            (!said.is_empty()).then(|| said.join("\n"))
+        }
         _ => None,
     }
 }

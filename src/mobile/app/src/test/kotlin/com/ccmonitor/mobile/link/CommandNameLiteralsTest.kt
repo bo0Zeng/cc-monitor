@@ -8,17 +8,22 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 命令名只住生成的那一份（`Commands.<命令>.NAME`，照后端命令表生成）：app 生产段不另写一串等于某条命令名的字面。
+ * 命令名只住生成的那一份（`Commands.<命令>.NAME`，照后端命令表生成）：app 与 core-claude 生产段不另写一串等于某条命令名的字面。
  * 冒烟按它点的测试标签（`object …Tags` 里那几串）不是命令名，只是碰巧同形，不算。
  */
 class CommandNameLiteralsTest {
     @Test
-    fun `app 生产段不手写命令名`() {
+    fun `app 与 core-claude 生产段不手写命令名`() {
         val names = Commands.ALL.keys
         assertTrue("前提：生成的命令表读到了", names.size > 100)
-        val root = File("src/main/kotlin").takeIf { it.isDirectory } ?: File("app/src/main/kotlin")
-        val files = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue("前提：扫到了 app 生产段（${root.absolutePath}）", files.size > 50)
+        val files =
+            listOf("app" to 50, "core-claude" to 20).flatMap { (module, least) ->
+                val root = listOf(File("../$module/src/main/kotlin"), File("$module/src/main/kotlin")).firstOrNull { it.isDirectory }
+                assertTrue("前提：找得到 $module 生产段", root != null)
+                val got = root!!.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+                assertTrue("前提：扫到了 $module 生产段（${root.absolutePath}）", got.size > least)
+                got
+            }
         val hits =
             files.flatMap { f ->
                 val text = f.readText()

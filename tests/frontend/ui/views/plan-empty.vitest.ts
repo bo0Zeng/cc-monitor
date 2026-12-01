@@ -9,9 +9,9 @@ vi.mock("../../../../src/frontend/ui/copy-table", () => ({
   copyText: (k: string, a?: Record<string, unknown>) => (a ? `${k}(${Object.entries(a).map(([x, y]) => `${x}=${String(y)}`).join(",")})` : k),
 }));
 
-import { PlanView } from "../../../../src/frontend/ui/views/plan.ts";
-import type { PlanList } from "../../../../src/frontend/ui/plan-reads.ts";
-import s from "../../../../src/frontend/ui/views/plan.module.css";
+import { PlanView } from "../../../../src/frontend/ui/features/plan/views/plan.ts";
+import type { PlanList } from "../../../../src/frontend/ui/features/plan/plan-reads.ts";
+import s from "../../../../src/frontend/ui/features/plan/views/plan.module.css";
 
 type Pb = PlanList["pb"];
 type Inner = { machines: string[]; per: Map<string, unknown>; wholeState(): HTMLElement | null };

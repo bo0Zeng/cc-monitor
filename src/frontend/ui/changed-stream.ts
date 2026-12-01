@@ -67,22 +67,6 @@ export function changedItems(items: readonly Item[]): Changed & { frames: number
   return { cells: [...byKey.values()], all, frames };
 }
 
-/** 一个 pb 工作区变成了哪一份（`rev`）、那一刻要你看几条（`changed {plan}` 的 `body.needs`；没给 ⇒ `null`）。 */
-export interface PlanMoved {
-  workspace: string;
-  rev: string;
-  needs: number | null;
-}
-
-/** `changed/plan` 那一批 ⇒ 变了的工作区（没 `key` / `rev` 的格当整台重问，已在 `all` 里）。 */
-export function planMoves(c: Changed): PlanMoved[] {
-  const { got } = pushedProducts(c, "plan");
-  return c.cells.flatMap((x) => {
-    if (x.key === null || x.key === "" || x.rev === null) return [];
-    return [{ workspace: x.key, rev: x.rev, needs: got.get(x.key)?.needs ?? null }];
-  });
-}
-
 /**
  * 一批里帧带来的小成品（{@link TopicBody}：那个主题那一臂的体；现算的那几样就是重问那条命令的回包），带了的进 `got`（`key` ⇒ 成品）；
  * 没带的那几格的 `key` 进 `ask`（照旧重问）。`all` 照传（期间可能漏了 ⇒ 调用方整份重问）。

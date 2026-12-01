@@ -92,6 +92,44 @@ pub fn measure_with(
     Ok(m)
 }
 
+/// 一项算下来的那一句（`files-size` 回包的 `said`，出口照摆）：名字 · 人读的大小 · 字节数 · 文件数 · 目录数，
+/// 没算进去的几样（链接 · 别的盘上的目录 · 读不进的目录）非零才接上。
+pub fn said(name: &str, m: &Measured) -> String {
+    let mut t = copy_core::copy_text(
+        "beFilesSize.outcome.line",
+        &[
+            ("name", name),
+            ("human", &copy_core::size_text(m.bytes)),
+            ("bytes", &m.bytes.to_string()),
+            ("files", &m.files.to_string()),
+            ("dirs", &m.dirs.to_string()),
+        ],
+    );
+    // 一处一个字面键（文案表的静态读照字面认键）。
+    if m.links > 0 {
+        let n = m.links.to_string();
+        t.push_str(&copy_core::copy_text(
+            "beFilesSize.outcome.links",
+            &[("n", &n)],
+        ));
+    }
+    if m.skipped_mounts > 0 {
+        let n = m.skipped_mounts.to_string();
+        t.push_str(&copy_core::copy_text(
+            "beFilesSize.outcome.mounts",
+            &[("n", &n)],
+        ));
+    }
+    if m.unreadable_dirs > 0 {
+        let n = m.unreadable_dirs.to_string();
+        t.push_str(&copy_core::copy_text(
+            "beFilesSize.outcome.unreadable",
+            &[("n", &n)],
+        ));
+    }
+    t
+}
+
 #[cfg(test)]
 #[path = "../../../tests/backend/files/size_tests.rs"]
 mod tests;

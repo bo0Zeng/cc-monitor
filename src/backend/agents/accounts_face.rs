@@ -46,6 +46,9 @@ pub struct AccountsFace {
     pub email_in: fn(&Path) -> Option<String>,
     /// 各号的订阅号登录那份文件的格式；没有 ⇒ `None`。
     pub login: Option<LoginFace>,
+    /// key 号的 key 住在哪（[`KeyStore`]：那一家自己存 API key 的那一格；认法只在核心 `oauth::store::api_key_at`，住哪照 `oauth::store::key_file`）。
+    /// 这一家没有 key 号 ⇒ `None`。
+    pub api_key: Option<KeyStore>,
     /// 在 app 里登录一个号那一形（起那一家的登录子命令、认链接、判粘回来的东西）；不在 app 里登 ⇒ `None`。
     pub sign_in: Option<SignInFace>,
     /// 账号归属读会话进程环境时读哪几个键（账号 · 上游地址）。
@@ -54,6 +57,22 @@ pub struct AccountsFace {
     pub trust: Option<TrustCells>,
     /// 这一家的号什么时候由我方续期（[`Renew`]）。
     pub renew: Renew,
+}
+
+/// 一家把 API key 存在号目录哪一格（[`AccountsFace::api_key`]）：那一家自己登录（选 key 登录）写的就是它，ccm 建 key 号也写它，
+/// 两边是同一形。核心照这一张读（`oauth::store::api_key_at` · 写 `oauth::store::put_api_key`），适配层只声明。
+#[derive(Debug, Clone, Copy)]
+pub struct KeyStore {
+    /// 号目录里那份 JSON 文件（一段名字）。
+    pub file: &'static str,
+    /// 那份文件顶层放 key 的那一格（非空串才算有）。
+    pub cell: &'static str,
+    /// 同一份顶层「首启做完了」那一格（写 key 时一起写成 `true`，那一家起来不再走首启那几屏）；没有这一格的家 ⇒ `None`。
+    pub onboarded: Option<&'static str>,
+    /// 那一家拿这把 key 发上游的那个头：（头名, 值前缀）。换号换到这个 key 号时中转照它写（`rotate::key_go`）。
+    pub head: (&'static str, &'static str),
+    /// 那份文件的读上限。
+    pub cap: cap_core::Cap,
 }
 
 /// 一个号的用户级 MCP 配置那一格（[`AccountsFace::mcp`]）：文件名 · 读 · 改一个服务器。格式知识全在这几个函数里，
@@ -67,6 +86,42 @@ pub struct McpCells {
     /// 文本 ＋ 名 ＋ 新定义（`None` = 删）⇒ 新文本：只动那一个服务器那一节，别的键与写法原样。
     /// 文件还不在 ⇒ 交空串。读不懂 / 定义写不成那一家的格式 ⇒ `Err`。
     pub edit: fn(&str, &str, Option<&serde_json::Value>) -> Result<String, String>,
+}
+
+/// 一家读改它的配置 · 登录文件（[`McpCells`] · [`McpLogins`]）读不懂时交的码：只带位置，不带任何值。
+/// 句子只在 [`ConfigFault::said`] 写（适配层不取文）；读改那几格的 `Err` 是这一句（经 `From` 变过去）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigFault {
+    /// 文本解不开（语法错），第几行。
+    Syntax { line: usize },
+    /// 内容不是那一形 · 写回时翻不成那一家的格式。
+    Unparsable,
+    /// MCP 服务器那一节（或其中一条）不是表 / 对象。
+    ServersNotTable,
+    /// MCP 登录那份解不开，或顶层不是 JSON 对象。
+    LoginsNotObject,
+}
+
+impl ConfigFault {
+    /// 这个码那一句。
+    pub fn said(self) -> String {
+        use copy_core::copy_text;
+        match self {
+            Self::Syntax { line } => copy_text(
+                "beAcctMcpShare.read.unreadable",
+                &[("line", &line.to_string())],
+            ),
+            Self::Unparsable => copy_text("reason.content.unparsable", &[]),
+            Self::ServersNotTable => copy_text("beAcctMcpShare.read.serversNotObject", &[]),
+            Self::LoginsNotObject => copy_text("beOauthStore.read.notJson", &[]),
+        }
+    }
+}
+
+impl From<ConfigFault> for String {
+    fn from(f: ConfigFault) -> String {
+        f.said()
+    }
 }
 
 /// 一个号的 MCP 登录那份文件（[`AccountsFace::mcp_logins`]）：文件名 · 读出各条 · 改一条 · 写前拿哪几把锁 · 一条里通用层要看的那几格。

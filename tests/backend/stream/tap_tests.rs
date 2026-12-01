@@ -5,6 +5,29 @@
 use super::*;
 use crate::relay::{TapBody, TapEvent};
 
+impl Sources {
+    /// 只有给的那个 hub，别的一条不订、小成品不现算（判据从这里起，只填要测的那几格）。
+    fn bare(hub: Arc<TapHub>) -> Self {
+        Self {
+            hub,
+            nodes: None,
+            machines: None,
+            machine: None,
+            dirs: None,
+            list: None,
+            attach: None,
+            pushed: None,
+            shared: None,
+            bodies: no_bodies,
+        }
+    }
+}
+
+/// 不现算小成品（[`Sources::bare`] 那一形）。
+fn no_bodies(_: Topic, _: Option<&str>, _: &crate::common::time::Tz) -> Option<Changed> {
+    None
+}
+
 /// 判据自己造的一条连接：只订 `src` 里给了的那几格（其余由 [`Sources::bare`] 留空）。
 fn conn(src: Sources) -> TapRx {
     attach_with(src, crate::common::time::Tz::default(), None, false)
@@ -68,32 +91,58 @@ fn the_first_event_heads_land_in_the_session_marks() {
     assert_eq!(crate::observe::relay_marks::seen("tm-never"), None);
 }
 
-/// ★ 订阅计划：某个工作区的计划变了 ⇒ 这条流连接推一帧 `changed {plan, key: 工作区, rev, body: {needs}}`；没再变 ⇒ 不再推。
+/// ★ 计划变了那一帧由计划那一侧造好、经公共推送通道推（`plan::watch::push`）：tap 不另订计划，订着推送通道的连接照原样收到
+/// `changed {plan, key: 工作区, rev, body: {needs}}`。
 #[test]
-fn a_plan_change_becomes_one_changed_frame() {
+fn a_plan_change_goes_out_through_the_pushed_channel() {
+    let ws = format!("/w-tap-plan-{}", std::process::id());
+    let mut rx = crate::wire::pushed::changes().subscribe();
+    crate::plan::watch::push(&ws, "r2".to_string(), 3);
+    let t0 = std::time::Instant::now();
+    loop {
+        match rx.try_recv() {
+            Ok(crate::wire::Changed::Plan { key, rev, body }) if key == ws => {
+                assert_eq!(
+                    (rev.as_deref(), body),
+                    (Some("r2"), Some(cmd_wire::frame::PlanNeeds { needs: 3 }))
+                );
+                break;
+            }
+            Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(e) => {
+                assert!(
+                    t0.elapsed() < guard_core::wall::CEILING,
+                    "推送通道上没等到计划那一帧：{e:?}"
+                );
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
+/// ★ 插件推的 `changed`（`crate::wire::pushed`）原样推出去：tap 不认是哪个插件推的；推一帧 ⇒ 流上出一帧，没再推 ⇒ 不再出。
+#[test]
+fn a_pushed_change_goes_out_as_is() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("rt");
     rt.block_on(async {
-        let tx = tokio::sync::broadcast::channel::<crate::plan::watch::Change>(4).0;
+        let tx = tokio::sync::broadcast::channel::<crate::wire::Changed>(4).0;
         let mut t = conn(Sources {
-            plan: Some(tx.subscribe()),
+            pushed: Some(tx.subscribe()),
             ..Sources::bare(std::sync::Arc::new(TapHub::default()))
         });
-        tx.send(("/w".to_string(), "r2".to_string(), 3)).unwrap();
+        let sent = crate::wire::Changed::Translate {
+            key: "s-1".to_string(),
+            body: None,
+        };
+        tx.send(sent.clone()).unwrap();
         let f = tokio::time::timeout(guard_core::wall::CEILING, t.next())
             .await
             .expect("该推一帧");
         match f {
-            Some(Frame::Changed(crate::wire::Changed::Plan { key, rev, body })) => assert_eq!(
-                (key.as_str(), rev.as_deref(), body),
-                (
-                    "/w",
-                    Some("r2"),
-                    Some(cmd_wire::frame::PlanNeeds { needs: 3 })
-                )
-            ),
+            Some(Frame::Changed(c)) => assert_eq!(c, sent),
             other => panic!("{other:?}"),
         }
         assert!(
@@ -149,7 +198,7 @@ fn an_attach_row_becomes_one_changed_frame_keyed_by_its_draft() {
             attach: Some(rx),
             ..Sources::bare(std::sync::Arc::new(TapHub::default()))
         });
-        let shown = crate::control::attach_upload::Desk::nothing("d-1");
+        let shown = crate::control::sessions::record::attach_upload::Desk::nothing("d-1");
         tx.send(shown.clone()).expect("有人订");
         let f = tokio::time::timeout(guard_core::wall::CEILING, t.next())
             .await
@@ -206,7 +255,7 @@ fn list_moves_become_one_changed_frame() {
 /// 策略那一种 ⇒ `changed {rotation_strategies}`（续令牌没成那一声需手动的铃由发端敲，不在这里）；落后丢件 ⇒ 不带会话的那两帧。
 #[test]
 fn each_kind_of_node_becomes_the_changed_frames_it_stands_for() {
-    use crate::accounts::quota::nodes::{Node, Source};
+    use crate::accounts::rotation::nodes::{Node, Source};
     let topics = |cs: Vec<Changed>| -> Vec<(Topic, Option<String>)> {
         cs.iter()
             .map(|c| (c.topic(), c.key().map(str::to_string)))
@@ -377,9 +426,9 @@ fn a_computed_topic_carries_the_arm_the_hook_gives() {
             None,
             false,
         );
-        crate::accounts::quota::nodes::emit(
+        crate::accounts::rotation::nodes::emit(
             &tx,
-            crate::accounts::quota::nodes::Source::Refused,
+            crate::accounts::rotation::nodes::Source::Refused,
             Some("s1"),
         );
         let mut got = Vec::new();
@@ -485,7 +534,7 @@ fn attach_with_folded_installs_the_board_and_without_it_does_not() {
 }
 
 /// ★ 一条连接订的东西只列在 [`Sources`] 一处、整份交进 [`TapRx`]：生产那一口 [`attach`] 接上的连接，每一格都是进程级那一条
-/// （hub · 额度节点 · 计划 · 机器表 · 机器状态 · 目录变动 · 清单节点 · 小成品）。两处解构都不带 `..`：
+/// （hub · 轮换节点 · 机器表 · 机器状态 · 目录变动 · 清单节点 · 附件草稿 · 公共推送 · 共用的小成品 · 现算）。两处解构都不带 `..`：
 /// `Sources` 或 `TapRx` 多一格、这里不跟就编不过 —— 连接上多订一条只能进 `Sources`，进了就得在这里对上进程级那一条。
 #[test]
 fn a_production_connection_holds_exactly_the_process_sources() {
@@ -501,12 +550,13 @@ fn a_production_connection_holds_exactly_the_process_sources() {
     let Sources {
         hub: h,
         nodes,
-        plan,
         machines,
         machine,
         dirs,
         list,
         attach,
+        pushed,
+        shared,
         bodies,
     } = src;
     let same = |got: bool, what: &str| assert!(got, "{what} 不是进程级那一条");
@@ -514,13 +564,8 @@ fn a_production_connection_holds_exactly_the_process_sources() {
     same(
         nodes
             .as_ref()
-            .is_some_and(|r| r.same_channel(&crate::accounts::quota::nodes::bus().subscribe())),
+            .is_some_and(|r| r.same_channel(&crate::accounts::rotation::nodes::bus().subscribe())),
         "nodes",
-    );
-    same(
-        plan.as_ref()
-            .is_some_and(|r| r.same_channel(&crate::plan::watch::changes().subscribe())),
-        "plan",
     );
     same(
         machines
@@ -536,7 +581,7 @@ fn a_production_connection_holds_exactly_the_process_sources() {
     );
     same(
         dirs.as_ref()
-            .is_some_and(|r| r.same_channel(&crate::stream::inbound::files_face::dir_changes())),
+            .is_some_and(|r| r.same_channel(&crate::faces::files::files_face::dir_changes())),
         "dirs",
     );
     same(
@@ -545,10 +590,22 @@ fn a_production_connection_holds_exactly_the_process_sources() {
         "list",
     );
     same(
-        attach
-            .as_ref()
-            .is_some_and(|r| r.same_channel(&crate::control::attach_upload::changes().subscribe())),
+        attach.as_ref().is_some_and(|r| {
+            r.same_channel(&crate::control::sessions::record::attach_upload::changes().subscribe())
+        }),
         "attach",
+    );
+    same(
+        pushed
+            .as_ref()
+            .is_some_and(|r| r.same_channel(&crate::wire::pushed::changes().subscribe())),
+        "pushed",
+    );
+    same(
+        shared
+            .as_ref()
+            .is_some_and(|s| std::sync::Arc::ptr_eq(s, &node_bodies())),
+        "shared",
     );
     same(
         std::ptr::fn_addr_eq(
@@ -566,23 +623,25 @@ fn bare_sources_subscribe_nothing_but_the_hub() {
     let Sources {
         hub: h,
         nodes,
-        plan,
         machines,
         machine,
         dirs,
         list,
         attach,
+        pushed,
+        shared,
         bodies,
     } = Sources::bare(given.clone());
     assert!(std::sync::Arc::ptr_eq(&h, &given));
     assert!(
         nodes.is_none()
-            && plan.is_none()
             && machines.is_none()
             && machine.is_none()
             && dirs.is_none()
             && list.is_none()
             && attach.is_none()
+            && pushed.is_none()
+            && shared.is_none()
     );
     assert!(std::ptr::fn_addr_eq(
         bodies,
@@ -729,5 +788,210 @@ fn a_folded_connection_that_comes_and_goes_three_times_leaves_no_board_behind() 
             left, 0,
             "连上又断开三回，hub 上还留着 {left} 条这几条连接的东西"
         );
+    });
+}
+
+/// 一阵轮换节点那几条判据的连接：订判据自己那条节点通道，小成品照 `bodies` 现算，`shared` 给了就共用那一份。
+fn node_conn(
+    tx: &crate::accounts::rotation::nodes::Nodes,
+    shared: Option<&std::sync::Arc<NodeBodies>>,
+    bodies: crate::wire::topic_hook::Bodies,
+    tz: crate::common::time::Tz,
+) -> TapRx {
+    attach_with(
+        Sources {
+            nodes: Some(tx.subscribe()),
+            shared: shared.cloned(),
+            bodies,
+            ..Sources::bare(std::sync::Arc::new(TapHub::default()))
+        },
+        tz,
+        None,
+        false,
+    )
+}
+
+/// 这条连接此刻取得到的那几帧（再等一小会儿没有下一帧就停；都该是 `changed`）。
+async fn changed_now(t: &mut TapRx) -> Vec<Changed> {
+    let mut got = Vec::new();
+    while let Ok(f) = tokio::time::timeout(std::time::Duration::from_millis(50), t.next()).await {
+        match f {
+            Some(Frame::Changed(c)) => got.push(c),
+            other => panic!("只该有 changed：{other:?}"),
+        }
+    }
+    got
+}
+
+/// 判据里现算出的那一臂：额度账 ⇒ 一帧看得见的（`tasks`，key 写时区），别的不现算。
+fn computed(tz: &crate::common::time::Tz) -> Changed {
+    Changed::Tasks {
+        key: tz.iana_name(),
+        body: None,
+    }
+}
+
+fn shanghai() -> crate::common::time::Tz {
+    crate::common::time::Tz::named("Asia/Shanghai").unwrap()
+}
+
+/// ★ 一阵轮换节点（5 件事实那一类 ＋ 1 件带会话 s1 的）推到 3 条共用一份的连接：小成品恰算 1 回，
+/// 每条连接恰收 `quota`（带小成品）· `rotation s1` 两帧、再没有别的；之后再来 1 件 ⇒ 恰再算 1 回。
+#[test]
+fn a_burst_of_nodes_computes_the_body_once_for_all_connections() {
+    use crate::accounts::rotation::nodes::{emit, Source};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static RAN: AtomicUsize = AtomicUsize::new(0);
+    fn counted(topic: Topic, key: Option<&str>, tz: &crate::common::time::Tz) -> Option<Changed> {
+        (topic == Topic::Quota && key.is_none()).then(|| {
+            RAN.fetch_add(1, Ordering::SeqCst);
+            computed(tz)
+        })
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    rt.block_on(async {
+        let tx = tokio::sync::broadcast::channel(64).0;
+        let shared = std::sync::Arc::new(NodeBodies::new(tx.subscribe()));
+        let mut conns: Vec<TapRx> = (0..3)
+            .map(|_| node_conn(&tx, Some(&shared), counted, shanghai()))
+            .collect();
+        for _ in 0..5 {
+            emit(&tx, Source::Reading, None);
+        }
+        emit(&tx, Source::Refused, Some("s1"));
+        for t in &mut conns {
+            assert_eq!(
+                changed_now(t).await,
+                vec![
+                    computed(&shanghai()),
+                    Changed::Rotation {
+                        key: "s1".to_string()
+                    }
+                ]
+            );
+        }
+        assert_eq!(
+            RAN.load(Ordering::SeqCst),
+            1,
+            "一阵 6 件 · 3 条连接只该算 1 回"
+        );
+        emit(&tx, Source::QuotaFile, None);
+        for t in &mut conns {
+            assert_eq!(changed_now(t).await, vec![computed(&shanghai())]);
+        }
+        assert_eq!(RAN.load(Ordering::SeqCst), 2, "又来 1 件只该再算 1 回");
+    });
+}
+
+/// ★ 一阵里有 s1 · s2 两个会话 ＋ 两件策略那一类（不现算）⇒ 每条连接 `rotation s1` · `rotation s2` · `rotation_strategies` 各恰 1 帧。
+#[test]
+fn a_burst_keeps_one_frame_per_session_and_one_strategies_frame() {
+    use crate::accounts::rotation::nodes::{emit, Source};
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    rt.block_on(async {
+        let tx = tokio::sync::broadcast::channel(64).0;
+        let mut t = node_conn(&tx, None, no_bodies, crate::common::time::Tz::default());
+        emit(&tx, Source::Book, Some("s1"));
+        emit(&tx, Source::Strategies, None);
+        emit(&tx, Source::Book, Some("s2"));
+        emit(&tx, Source::Book, Some("s1"));
+        emit(&tx, Source::Strategies, None);
+        assert_eq!(
+            changed_now(&mut t).await,
+            vec![
+                Changed::Rotation {
+                    key: "s1".to_string()
+                },
+                Changed::RotationStrategies { body: None },
+                Changed::Rotation {
+                    key: "s2".to_string()
+                },
+            ]
+        );
+    });
+}
+
+/// ★ 共用一份的两条连接时区不同 ⇒ 各算 1 回（时刻字按各自那一台写）；不共用的两条连接各算各的、一阵也只 1 回；
+/// 没订轮换节点通道的连接 ⇒ 0 回、0 帧。
+#[test]
+fn the_shared_body_is_kept_per_zone_and_unshared_connections_compute_their_own() {
+    use crate::accounts::rotation::nodes::{emit, Source};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static RAN: AtomicUsize = AtomicUsize::new(0);
+    fn counted(topic: Topic, key: Option<&str>, tz: &crate::common::time::Tz) -> Option<Changed> {
+        (topic == Topic::Quota && key.is_none()).then(|| {
+            RAN.fetch_add(1, Ordering::SeqCst);
+            computed(tz)
+        })
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    rt.block_on(async {
+        let utc = crate::common::time::Tz::named("UTC").unwrap();
+        let tx = tokio::sync::broadcast::channel(64).0;
+        let shared = std::sync::Arc::new(NodeBodies::new(tx.subscribe()));
+        let mut a = node_conn(&tx, Some(&shared), counted, shanghai());
+        let mut b = node_conn(&tx, Some(&shared), counted, utc.clone());
+        let mut c = node_conn(&tx, None, counted, shanghai());
+        let mut d = node_conn(&tx, None, counted, shanghai());
+        let mut none = attach_with(
+            Sources {
+                bodies: counted,
+                ..Sources::bare(std::sync::Arc::new(TapHub::default()))
+            },
+            shanghai(),
+            None,
+            false,
+        );
+        for _ in 0..4 {
+            emit(&tx, Source::Reading, None);
+        }
+        assert_eq!(changed_now(&mut a).await, vec![computed(&shanghai())]);
+        assert_eq!(changed_now(&mut b).await, vec![computed(&utc)]);
+        assert_eq!(RAN.load(Ordering::SeqCst), 2, "两个时区各算 1 回");
+        assert_eq!(changed_now(&mut c).await, vec![computed(&shanghai())]);
+        assert_eq!(changed_now(&mut d).await, vec![computed(&shanghai())]);
+        assert_eq!(RAN.load(Ordering::SeqCst), 4, "不共用的两条各算 1 回");
+        assert_eq!(changed_now(&mut none).await, vec![]);
+        assert_eq!(RAN.load(Ordering::SeqCst), 4, "没订的那条不算");
+    });
+}
+
+/// ★ 共用的那一份放过 `BODY_SHARED_FOR` 才取的那条连接 ⇒ 重算（不拿陈旧的时刻字）。
+#[test]
+fn a_connection_that_comes_late_recomputes_the_shared_body() {
+    use crate::accounts::rotation::nodes::{emit, Source};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static RAN: AtomicUsize = AtomicUsize::new(0);
+    fn counted(topic: Topic, key: Option<&str>, tz: &crate::common::time::Tz) -> Option<Changed> {
+        (topic == Topic::Quota && key.is_none()).then(|| {
+            RAN.fetch_add(1, Ordering::SeqCst);
+            computed(tz)
+        })
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .expect("rt");
+    rt.block_on(async {
+        let tx = tokio::sync::broadcast::channel(64).0;
+        let shared = std::sync::Arc::new(NodeBodies::new(tx.subscribe()));
+        let mut early = node_conn(&tx, Some(&shared), counted, shanghai());
+        let mut late = node_conn(&tx, Some(&shared), counted, shanghai());
+        emit(&tx, Source::Reading, None);
+        assert_eq!(changed_now(&mut early).await, vec![computed(&shanghai())]);
+        assert_eq!(RAN.load(Ordering::SeqCst), 1);
+        tokio::time::advance(BODY_SHARED_FOR).await;
+        assert_eq!(changed_now(&mut late).await, vec![computed(&shanghai())]);
+        assert_eq!(RAN.load(Ordering::SeqCst), 2, "放过了期限 ⇒ 重算");
     });
 }

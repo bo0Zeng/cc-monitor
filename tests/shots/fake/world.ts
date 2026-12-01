@@ -10,6 +10,7 @@ import { HOST_KEYS, machineCommands, machineOps } from "./machine";
 import { ACCOUNTS } from "./ops";
 import { blankDisk, putAccounts, putMcp, type AccountSpec, type LiveSession, type MachineDisk } from "../disk";
 import { putProfiles } from "../disk/profiles";
+import { putBashrc } from "../disk/bashrc";
 import { CLAUDE_SCREEN } from "../disk/screen";
 
 export const LOCAL = "<local>";
@@ -320,7 +321,11 @@ export function defaultDisk(machines: string[]): Record<string, MachineDisk> {
       const d = blankDisk();
       putAccounts(d, accountSpecs());
       // 设置窗「别名与配置文件」那一页（devbox）：一台典型机器的配置文件。
-      if (m === "devbox") putProfiles(d, "normal");
+      if (m === "devbox") {
+        putProfiles(d, "normal");
+        // 那一页的接入那一格（`aliases-read`）：真后端读这一份 ~/.bashrc。
+        putBashrc(d);
+      }
       // 本机的 ~/.ssh/config（「从 ~/.ssh/config 选」那一页：真后端逐个 `ssh -G`）：devbox 两个别名并成一组、与机器表里那台同址（已在列表）· build-02 经 bastion 跳。用户名都写明（不落到跑截图那台的登录名）。
       if (m === LOCAL) d.files[".ssh/config"] = SSH_CONFIG;
       // 扩展页 MCP 那几张：本机与 devbox 用户级配了 github；本机两个号 8 分钟前连它碰到要登录（devbox 那边的断开是活会话 4 说的）。

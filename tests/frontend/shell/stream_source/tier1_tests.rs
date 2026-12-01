@@ -1,22 +1,15 @@
-/// ★★ **本机 `~/.ssh` 的读面：恰好一处，且只读 `config`**〔audit-0805 08-08，Phase G 第 85 件〕。
-///
-/// # 「谁能读」这一侧此前只有半张表
+/// ★★ **monitor 生产段碰本机 `.ssh` 零处**（人群为空，带一条正控保证尺子不瞎）。
 ///
 /// 「谁能**写**」（壳的写盘只经 `platform::own_fs`）、「谁能**执行**」
 /// （界面进程零拨号 `dial_move_judge` / 本机起进程只经 `spawn_managed` / 构建期执行面）都是默认拒绝，
-/// 名单住 `src/frontend/clippy.toml`，家目录只在 `data_paths` 取；
-/// 而**读**那一侧只有 backend 的 `readonly_guard`（整个 crate 不许写）。
+/// 名单住 `src/frontend/clippy.toml`，家目录只在 `data_paths` 取；本条管**读**那一侧的 `.ssh`：
+/// 导入 `~/.ssh/config` 在后端 `dial/ssh_config.rs`，公钥推送（读本机 `.pub`、拼远端 `authorized_keys`）在本机后端 `pubkey-push`，
+/// monitor 里一处都不该有 —— 加一句读 `~/.ssh/id_ed25519` 或 `known_hosts` 当场红。
 ///
-/// ⇒ 用户机器上**别的**敏感目录不在任何人群里。08-08 实测：monitor 生产段里
-/// 碰本机 `.ssh` 的只有**一处**（本文件读 `~/.ssh/config` 列别名给前端），
-/// 而**没有任何判据钉住它保持一处** —— 加一句读 `~/.ssh/id_ed25519` 或
-/// `known_hosts`，全仓判据一条不会红。
-///
-/// ⚠ 拼给**远端**执行的 `$HOME/.ssh` shell 串不在 monitor 里（公钥推送在本机后端）。
-/// 人群只取**本机路径构造**（`join(".ssh")` / `expand_tilde("~/.ssh`），
-/// 不取字符串里出现的 `.ssh` —— 否则「远端的事」会被算成「读了用户本机的东西」。
+/// 人群按**目录名本身**取（`contains_word(".ssh")`，生产段每一行），本机还是远端由登记的第二列回答；
+/// 登记表 `SSH_SITES` 为空，要登一处先说清读的是什么、为什么可以。
 #[test]
-fn the_local_ssh_read_surface_is_exactly_one_site() {
+fn the_monitor_production_code_touches_no_local_ssh_dir() {
     /// `(文件, 碰的是谁的 `.ssh`, 读/写的是什么, 为什么可以)`。**默认拒绝**。
     ///
     /// ⚠ 人群按**目录名本身**取（下面用 `contains_word(".ssh")`），
@@ -24,12 +17,7 @@ fn the_local_ssh_read_surface_is_exactly_one_site() {
     /// 取样，被 `needle_anchor` 棘轮当场判为「语料上的裸匹配」。棘轮是对的：
     /// 按写法取样正是本工作区一直在治的病（`join(SSH_DIR)` 换个常量就绕过去了）。
     /// ⇒ 人群取「谁提到了这个目录」，**本机还是远端由登记回答**，不由语法判。
-    const SSH_SITES: &[(&str, &str, &str, &str)] = &[
-        // `stream_source/` 读 `~/.ssh/config` 那一行走了：导入搬进后端 `dial/ssh_config.rs`
-        //   ⇒ monitor 生产段碰本机 `.ssh` 的从此是零处（下面只剩拼给远端的那一行）。
-        // `pubkey.rs` 那一行（拼给远端的 `authorized_keys` 那一串）也走了：公钥推送进了本机后端（`pubkey-push`），
-        //   读本机那份 `.pub` 也在那里 ⇒ monitor 生产段碰 `.ssh` 的**零处**。人群空了，下面那条正控保证尺子不是瞎的。
-    ];
+    const SSH_SITES: &[(&str, &str, &str, &str)] = &[];
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = guard_core::scan_tree!(&root, &["rs"]);

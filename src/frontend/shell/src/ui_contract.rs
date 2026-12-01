@@ -1,10 +1,9 @@
-//! 前后端契约的单一来源：Tauri 事件名常量 + emit payload schema。
+//! 壳 ↔ 界面的事件名与载荷。
 //!
-//! `events` 子模块定义所有 `emit` 事件名；payload 结构体
-//! （如 `JsonlLinePayload`，携带 per-file 单调 `seq`，前端 RecordTimeline 据此排序）也在本文件。
-//! 前端 `events.ts` 的 TS 接口须与此保持一致。
-//!
-//! 改任何事件名 / payload 字段都要同步前端订阅与类型；删事件名前 grep 确认无 emit/listen。
+//! `events` 子模块是壳推给界面（与界面推给壳）的 Tauri 事件名；会话流的流名住 `event_replay.rs`（`*_KIND`）。
+//! 两样都经 `tests/frontend/shell/shell_names_export.rs` 生成进 `src/frontend/ui/generated/shell-names.ts`，界面 import 它、不另写字面量
+//! （例外：「在计划里看」那一个住 `chan/host.rs::PLAN_OPEN_EVENT`，载荷是本文件的 [`PlanOpenPayload`]）。
+//! 载荷结构体（如 `JsonlLinePayload`）由 ts-rs 生成到 `src/frontend/ui/generated/`。
 
 use serde::Serialize;
 
@@ -28,6 +27,10 @@ pub mod events {
     /// **要让用户知道的出错**（`ui_error::UiErrorPayload`：照文案键取出的那句话 ＋ 复制详情 ＋ 能重新连接的那一台）。
     /// 壳推给界面的出错只这一种；日志行不上屏。
     pub const UI_ERROR: &str = "monitor-error";
+    /// **通道交给 webview 的流格**（`chan/webview.rs` emit 给订它的那扇窗，`src/comms/inward/chan.ts` 按窗口作用域听）：`{sub, items}`。
+    pub const CHAN_ITEMS: &str = "chan-items";
+    /// **设置窗已开着时要跳到哪一页**（`open_settings_window` 带了 `target`）：载荷是那一页的去向串（`settings/panel.ts` 解）。
+    pub const SETTINGS_TARGET: &str = "settings-target";
     // 窗到窗的 `open-account-panel`（设置窗账号页指路框 ⇒ 主窗口账号面板）随指路框退役：默认轮换与规则在设置「轮换」栏里管。
     // 「某台远端的长连接握手完成、能问话了」那个事件（`remote-backend-ready`）退役：
     //   前端经通道 `subscribe(origin, "changed/accounts")` 收同一件事（`Seen` ＝ 能问了 · `Frame` ＝ 那台账号清单变了），
@@ -63,9 +66,9 @@ pub struct JsonlLinePayload {
     pub seq: u64,
     /// 这一行出自哪台机器（本机逐字 `"<local>"`，远端是那台的名字，总带）：界面据它分流，远端 Tab 标题加 `[host]` 前缀。
     pub origin: crate::origin::Origin,
-    /// 这一行的通用记录 —— 那台后端的成品（`cmd-wire/src/record.rs::Record`，ts-rs 从共享 crate 导出），
+    /// 这一行的通用记录 —— 那台后端的成品（`cmd-wire/src/sessions/record/mod.rs::Record`，ts-rs 从共享 crate 导出），
     /// monitor **原样转交、一个字段都不读**。
-    #[cfg_attr(test, ts(type = "import(\"./LineRecord\").LineRecord"))]
+    #[cfg_attr(test, ts(type = "import(\"./sessions/LineRecord\").LineRecord"))]
     pub record: RecordBody,
     /// `[skipped_from, seq)` 这些行号 monitor **连着见过、都不可显示**（照占号、不出 payload）⇒
     /// 前端可以把它们记成见过，去重集合成区间、段数不再随会话长度涨。缺 = 没有这一段或不确知（不猜）。
@@ -86,6 +89,13 @@ pub struct JsonlLinePayload {
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub catch_up: bool,
+    /// 读记录时插件给这一行附的格（那台后端 `record_cells` 的成品，原样转交）：卡上的格口交给登了的插件。没有 ⇒ 省略。
+    #[cfg_attr(
+        test,
+        ts(optional, type = "Array<import(\"./sessions/RecordCell\").RecordCell>")
+    )]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<cmd_wire::sessions::record::cells::RecordCell>,
 }
 
 /// 后端给的一条记录成品（JSON 原文）。monitor 只搬：不解析、不读字段，序列化时原样嵌进去。
@@ -147,7 +157,7 @@ pub enum SessionStreamFrame {
     Branch(SessionBranchPayload),
     /// 这个会话刚进了那台那条流的「在看」名单（`stream-watch` 应答的一格）：它的这份记录从第 `seq` 行起上流，
     /// 之前没上流的那段由界面自己补（按行号 / 按骨架）。不进留存：留存在这一刻按它修成「连着的」（见 `event_replay::on_watch_from`）。
-    Watch(cmd_wire::watch::WatchFrom),
+    Watch(cmd_wire::sessions::record::watch::WatchFrom),
     /// 这个会话在这条连接上的未读变了（那台写好的字；不带 ⇒ 没有了）：本机后端折好的整条里那一格变了才交（`session_book`）。
     Unread(cmd_wire::frame::SessionUnread),
 }
@@ -238,11 +248,23 @@ pub struct SnapshotInflightPayload {
 pub struct SessionFileNoticePayload {
     pub session_id: String,
     /// 那台机器（本机 `<local>`）—— 与行的 `origin` 同一格语义，订阅按它分流。
-    pub origin: String,
-    /// `"gone"` / `"truncated"` / `"rewritten"`（[`crate::stream_source::FileChange::as_wire`]）：前端只据它定什么时候收、要不要整份重来。
-    pub change: String,
+    pub origin: crate::origin::Origin,
+    /// 记录文件怎么了（[`crate::stream_source::FileChange`]，线上 `"gone"` / `"truncated"` / `"rewritten"`）：前端只据它定什么时候收、要不要整份重来。
+    pub change: crate::stream_source::FileChange,
     /// 那一句（那台后端写好的：帧上的 `said` · `history-tail` 回包的 `said`），前端照摆。
     pub said: String,
+}
+
+/// 「在计划里看」交给主窗口的那一帧（`chan/host.rs::PLAN_OPEN_EVENT`，界面 `plan-wiring.ts` 照它开计划页）。
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export, export_to = "../../ui/generated/"))]
+pub struct PlanOpenPayload {
+    /// 那台机器（文件窗口寻址的那一台）。
+    pub origin: crate::origin::Origin,
+    pub workspace: String,
+    pub slice: String,
+    pub id: String,
 }
 
 /// 成批那一段的哪一头。

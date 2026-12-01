@@ -297,7 +297,7 @@ fn warns(r: &VerifyReport) -> Vec<&str> {
 }
 
 /// 认不得名字的（号里的实体 `bridge-spawn` · 原子写的旁名 · 共享库里 `0600` 的文件）不出 Warn：全报告只有一条 `Ok` 级的
-/// 「没归类」，列出共享库顶层与各号里认不得的名字（去重、排序；号里的链接不列）。
+/// 「没归类」，列出共享库顶层与各号里认不得的名字（去重、排序；号里的链接不列）；`ok` 级不上线，只数进总数。
 #[test]
 fn unknown_names_are_one_quiet_unclassified_line_not_warnings() {
     let own = Item::File {
@@ -328,6 +328,14 @@ fn unknown_names_are_one_quiet_unclassified_line_not_warnings() {
         .filter(|w| names.iter().any(|n| w.contains(n)))
         .collect();
     assert!(named.is_empty(), "{named:?}");
+    // 「没归类」是 `ok` 级：不上线（成品里一个名字都不提），逐项核出的那一份里只有这一条。
+    assert!(
+        !r.checks
+            .iter()
+            .any(|c| names.iter().any(|n| c.text.contains(n))),
+        "{:?}",
+        r.checks
+    );
     let want = copy_text(
         "beAcctVerify.global.unclassified",
         &[
@@ -335,11 +343,11 @@ fn unknown_names_are_one_quiet_unclassified_line_not_warnings() {
             ("items", &names.join(&copy_text("kit.text.sep", &[]))),
         ],
     );
-    let said: Vec<&VerifyCheck> = r.checks.iter().filter(|c| c.text == want).collect();
+    let all = checks_among(crate::agents::REGISTRY, &s, &[]);
+    let said: Vec<&VerifyCheck> = all.iter().filter(|c| c.text == want).collect();
     assert!(
         said.len() == 1 && said[0].level == CheckLevel::Ok && said[0].account.is_none(),
-        "{:?}",
-        r.checks
+        "{all:?}"
     );
 }
 
@@ -352,14 +360,12 @@ fn the_bar_sentence_is_written_here_first_fail_plus_how_many_more() {
         account: account.map(str::to_string),
         text: text.to_string(),
     };
-    let r = finish(Checks {
-        checks: vec![
-            line(None, CheckLevel::Warn, "先一条提示"),
-            line(Some("z"), CheckLevel::Fail, "身份文件是链接"),
-            line(None, CheckLevel::Fail, "共享库里留着身份"),
-            line(Some("y"), CheckLevel::Fail, "权限不对"),
-        ],
-    });
+    let r = finish(vec![
+        line(None, CheckLevel::Warn, "先一条提示"),
+        line(Some("z"), CheckLevel::Fail, "身份文件是链接"),
+        line(None, CheckLevel::Fail, "共享库里留着身份"),
+        line(Some("y"), CheckLevel::Fail, "权限不对"),
+    ]);
     let first = copy_text(
         "acctPage.verify.bar",
         &[("name", "z"), ("what", "身份文件是链接")],
@@ -371,18 +377,14 @@ fn the_bar_sentence_is_written_here_first_fail_plus_how_many_more() {
         Some(format!("{first}{sep}{more}").as_str())
     );
 
-    let global = finish(Checks {
-        checks: vec![line(None, CheckLevel::Fail, "共享库里留着身份")],
-    });
+    let global = finish(vec![line(None, CheckLevel::Fail, "共享库里留着身份")]);
     assert_eq!(
         global.headline.as_deref(),
         Some(copy_text("acctPage.verify.barGlobal", &[("what", "共享库里留着身份")]).as_str()),
         "只一条 ⇒ 不接「另 ×N」；全局的 ⇒ 账号库那一式"
     );
 
-    let none = finish(Checks {
-        checks: vec![line(Some("z"), CheckLevel::Warn, "还没登录")],
-    });
+    let none = finish(vec![line(Some("z"), CheckLevel::Warn, "还没登录")]);
     assert_eq!(none.headline, None, "没有对不上的 ⇒ 缺");
     assert_eq!(
         serde_json::to_value(&none).unwrap().get("headline"),
@@ -512,8 +514,13 @@ fn two_family_snap(z_creds: bool, t_creds: bool) -> Snapshot {
 #[test]
 fn each_account_is_checked_by_its_own_familys_tables() {
     let reg = two_families();
-    let r = verify_among(&reg, &two_family_snap(true, true), &[]);
-    assert!(r.pass, "{:?}", fails(&r));
+    let s = two_family_snap(true, true);
+    assert!(verify_among(&reg, &s, &[]).pass);
+    // `ok` 级不上线：照逐项核出的每一条（含 `ok`）看各家的表认没认。
+    let r = VerifyReport {
+        checks: checks_among(&reg, &s, &[]),
+        ..verify_among(&reg, &s, &[])
+    };
     for (n, item) in [("z", "fake-login.ndjson"), ("t", TWO_CREDS)] {
         let cred_ok = copy_text("beAcctVerify.acct.credOk", &[("item", item)]);
         assert!(
@@ -631,5 +638,69 @@ fn not_logged_in_is_said_per_family() {
     assert_eq!(
         who(&verify_among(&reg, &two_family_snap(true, false), &[])),
         ["t"]
+    );
+}
+
+/// ★ 成品只列没过的条（`warn` · `fail` · `skip`），`ok` 级的只算进 `total`：都接好的号核下来一条 `ok` 都不上线，总数照数。
+#[test]
+fn only_the_checks_that_did_not_pass_are_listed_and_the_rest_are_counted() {
+    let mut z = all_linked();
+    z.insert(".credentials.json".to_string(), own_file(0o600));
+    let r = verify(&snap(z), &[]);
+    assert!(r.pass, "{:?}", r.checks);
+    assert!(
+        r.checks.iter().all(|c| c.level != CheckLevel::Ok),
+        "{:?}",
+        r.checks
+    );
+    // 目录权限 · 凭据 · 共享链接三条 ok 至少都数进去了。
+    assert!(
+        r.total as usize >= r.checks.len() + 3,
+        "{} {:?}",
+        r.total,
+        r.checks
+    );
+}
+
+/// ★ 机密项（凭据之外的 `.claude.json` 也算）每一个都照 `secret_verdict` 判：只给本人（`0600` · `0400`）⇒ `ok`；
+/// 同组 · 别人读得到 ⇒ 一条 `fail`；量不到权限位（Windows）⇒ 只说是自己的、不说权限。
+#[test]
+fn every_secret_item_is_judged_by_the_one_verdict() {
+    let creds_name = ".credentials.json";
+    let snap_at = |claude: Option<u32>, creds: u32| {
+        let mut z = all_linked();
+        z.insert(
+            ".claude.json".to_string(),
+            Item::File {
+                mode: claude,
+                size: 2,
+                mtime: None,
+            },
+        );
+        z.insert(creds_name.to_string(), own_file(creds));
+        snap(z)
+    };
+    let at = |claude: Option<u32>, creds: u32| verify(&snap_at(claude, creds), &[]);
+    let wide = at(Some(0o644), 0o600);
+    assert_eq!(wide.fails, 1, "{:?}", wide.checks);
+    assert!(fails(&wide)[0].contains("644"), "{:?}", fails(&wide));
+    let narrow = at(Some(0o600), 0o400);
+    assert_eq!(narrow.fails, 0, "{:?}", narrow.checks);
+    let unmeasured = at(None, 0o600);
+    // 量不到权限位 ⇒ 那一条是 `ok`（只说是自己的）：不上线，列出的只剩跳过的那几条。
+    assert!(
+        unmeasured
+            .checks
+            .iter()
+            .all(|c| c.level == CheckLevel::Skip),
+        "{:?}",
+        unmeasured.checks
+    );
+    let own = copy_text("beAcctVerify.acct.identityOwn", &[("item", ".claude.json")]);
+    let all = checks_among(crate::agents::REGISTRY, &snap_at(None, 0o600), &[]);
+    assert!(
+        all.iter()
+            .any(|c| c.level == CheckLevel::Ok && c.text == own),
+        "{all:?}"
     );
 }

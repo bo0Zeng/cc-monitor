@@ -7,6 +7,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { SettingsRouter } from "../../../../src/frontend/ui/settings/router";
+import { closeMenu } from "../../../../src/frontend/ui/kit/menu";
+import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 function page(text: string): HTMLElement {
   const el = document.createElement("div");
@@ -24,6 +26,52 @@ function visibleIds(r: SettingsRouter): string[] {
 function navButtons(r: SettingsRouter): HTMLButtonElement[] {
   return [...r.element.querySelectorAll<HTMLButtonElement>(".settings-nav-item")];
 }
+
+/** 窄窗下拉（kit 的下拉：原生 <select> 不跟主题）里各项的字；`pick` ⇒ 点那一项。 */
+function narrowItems(r: SettingsRouter, pick?: string): string[] {
+  const box = r.element.querySelector<HTMLButtonElement>(".settings-nav-select button[aria-haspopup]");
+  expect(box, "窄窗下拉不是 kit 的下拉").not.toBeNull();
+  box!.click();
+  const items = [...document.querySelectorAll<HTMLElement>('body > [role="menu"] [role^="menuitem"]')];
+  const got = items.map((b) => b.textContent ?? "");
+  if (pick !== undefined) items.find((b) => b.textContent === pick)!.click();
+  else closeMenu();
+  return got;
+}
+
+describe("窄窗下拉", () => {
+  it("★ 照左栏先后列各页（子页挂在它父页那一组末尾、前加「· 」）；改名 · 删页同拍跟上；点一项 ⇒ 切过去", () => {
+    const r = new SettingsRouter({ landingId: "machines" });
+    document.body.appendChild(r.element);
+    r.addRoute({ id: "machines", title: "机器", element: page("m") });
+    r.addRoute({ id: "app", title: "应用", element: page("app") });
+    r.addRoute({ id: "machine:a", title: "a", element: page("a"), parentId: "machines" });
+    r.addRoute({ id: "machine:b", title: "b", element: page("b"), parentId: "machines" });
+    expect(narrowItems(r)).toEqual(["机器", "· a", "· b", "应用"]);
+    r.setTitle("machine:a", "lx");
+    r.removeRoute("machine:b");
+    expect(narrowItems(r)).toEqual(["机器", "· lx", "应用"]);
+    narrowItems(r, "应用");
+    expect(r.activeId).toBe("app");
+    expect(visibleIds(r)).toEqual(["app"]);
+    r.navigate("machine:a");
+    expect(r.element.querySelector(".settings-nav-select")?.textContent).toContain("· lx");
+    r.element.remove();
+  });
+
+  it("★ 弹出层与框同一个读屏名（同左栏导航那一句）", () => {
+    const r = new SettingsRouter({ landingId: "app" });
+    document.body.appendChild(r.element);
+    r.addRoute({ id: "app", title: "应用", element: page("app") });
+    const box = r.element.querySelector<HTMLButtonElement>(".settings-nav-select button[aria-haspopup]")!;
+    box.click();
+    const pop = document.querySelector<HTMLElement>('body > [role="menu"]');
+    const want = copyText("router.ctor.ariaLabel");
+    expect([box.getAttribute("aria-label"), pop?.getAttribute("aria-label")]).toEqual([want, want]);
+    closeMenu();
+    r.element.remove();
+  });
+});
 
 describe("SettingsRouter", () => {
   it("★ 改页名：导航项与页头一起改，别的页不动", () => {

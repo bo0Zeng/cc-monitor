@@ -11,6 +11,7 @@ import { copyText } from "../../../src/frontend/ui/copy-table";
 import type { MachineState } from "../../../src/frontend/ui/generated/MachineState";
 import type { LocalBackend } from "../../../src/frontend/ui/generated/LocalBackend";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
+import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 
 const m = (name: string, over: Partial<MachineState> = {}): MachineState =>
   ({
@@ -88,6 +89,27 @@ describe("机器条", () => {
     s.set("d", m("d", UP));
     expect(rows(s)).toEqual(["a", "b", "c"]);
     expect(s.el.querySelector(".machine-strip-more")).toBeNull();
+  });
+});
+
+describe("机器条：推送重画不丢点击（R25）", () => {
+  it("★ 按着［重新连接］时那台的成品又推来了 ⇒ 按钮不被摘掉、这一下点得着；松手后补画成新的那一份", async () => {
+    const fix = vi.fn();
+    const s = new MachineStrip({ fix });
+    document.body.replaceChildren(s.el);
+    try {
+      s.set("gpu-01", m("gpu-01"));
+      const btn = s.el.querySelector<HTMLButtonElement>(".machine-strip-fix")!;
+      btn.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      s.set("gpu-01", m("gpu-01", { said: "核心·又推来一句" }));
+      expect(btn.isConnected, "按着的那颗不该被换掉").toBe(true);
+      btn.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+      btn.click();
+      expect(fix).toHaveBeenCalledWith("gpu-01", "retry");
+      await vi.waitFor(() => expect(s.el.querySelector(".machine-strip-said")?.textContent).toBe("核心·又推来一句"), UNTIL_CEILING);
+    } finally {
+      document.body.replaceChildren();
+    }
   });
 });
 

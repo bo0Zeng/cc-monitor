@@ -1,8 +1,8 @@
 //! 中转去上游经出网口：真中转 ＋ 生产段的上游选择，上游是内置的 `https://api.anthropic.com`，出网描述指到沙箱里的假 HTTP CONNECT 代理。
 //! 直连那一路被测试档断言断着（出网口真开 TCP 的那个目的地不是回环 ⇒ panic），所以假代理收到那一问 ＝ 这一发经了代理。
 
-use crate::accounts::upstream_select::{table::RoutingTable, Accounts, Upstreams};
-use crate::relay::test_support::{
+use crate::accounts::relay::{table::RoutingTable, Accounts, Upstreams};
+use backend_relay::test_support::{
     listen, serve, Taps, DOWNSTREAM_DEADLINE, INFLIGHT_BODY_CAP, UPSTREAM_DEADLINE,
 };
 use comms_outward::{Relay, TeeSink};
@@ -48,7 +48,7 @@ fn a_relayed_request_reaches_the_upstream_through_the_configured_proxy() {
             Upstreams::from_env(&|_| None).expect("内置默认上游"),
             crate::platform::fs::Own::for_tests(),
         )),
-        crate::relay::test_support::test_keys(),
+        backend_relay::test_support::test_keys(),
         TeeSink::to_port(Arc::new(Taps::default())),
         Arc::new(move |_: Option<&str>, h: &str, p: u16, d| {
             egress::open(&via, h, p, Some(d))
@@ -72,7 +72,7 @@ fn a_relayed_request_reaches_the_upstream_through_the_configured_proxy() {
     c.write_all(
         format!(
             "POST /{}/t/claude-code/0/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{{}}",
-            crate::relay::test_support::TEST_KEY
+            backend_relay::test_support::TEST_KEY
         )
         .as_bytes(),
     )
@@ -96,7 +96,7 @@ fn a_relayed_request_reaches_the_upstream_through_the_configured_proxy() {
 /// 这台的出网描述是直连（没装 ⇒ 直连；测试档直连非回环当场 panic）⇒ 收到那一问 ＝ 照会话的描述走了。
 #[test]
 fn a_session_launched_with_a_proxy_reaches_the_upstream_through_that_proxy() {
-    use crate::accounts::upstream_select::session_upstream::{egress_of, leave, UpstreamDesc};
+    use crate::accounts::relay::session_upstream::{egress_of, leave, UpstreamDesc};
     let (proxy, asks) = connect_proxy();
     let data = std::env::temp_dir().join(format!("relay-session-egress-{}", std::process::id()));
     std::fs::remove_dir_all(&data).ok();
@@ -109,6 +109,8 @@ fn a_session_launched_with_a_proxy_reaches_the_upstream_through_that_proxy() {
         )],
         base: None,
         account: None,
+        rotate: true,
+        pin: false,
         pid: std::process::id(),
         at: 1,
     };
@@ -119,9 +121,9 @@ fn a_session_launched_with_a_proxy_reaches_the_upstream_through_that_proxy() {
             Upstreams::from_env(&|_| None).expect("内置默认上游"),
             crate::platform::fs::Own::for_tests(),
         )),
-        crate::relay::test_support::test_keys(),
+        backend_relay::test_support::test_keys(),
         TeeSink::to_port(Arc::new(Taps::default())),
-        crate::relay::open_for(egress_of(&own)),
+        backend_relay::open_for(egress_of(&own)),
         DOWNSTREAM_DEADLINE,
         UPSTREAM_DEADLINE,
         INFLIGHT_BODY_CAP,
@@ -137,7 +139,7 @@ fn a_session_launched_with_a_proxy_reaches_the_upstream_through_that_proxy() {
     c.write_all(
         format!(
             "POST /{}/t/claude-code/0/~0123abcd/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{{}}",
-            crate::relay::test_support::TEST_KEY
+            backend_relay::test_support::TEST_KEY
         )
         .as_bytes(),
     )

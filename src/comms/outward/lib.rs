@@ -5,7 +5,7 @@
 //! | 件 | 是什么 | 归哪 | 代码里叫什么 |
 //! |---|---|---|---|
 //! | **中转** | HTTP 把上游的 `text/event-stream` **逐块转回下游**。HTTP 层存在的**唯一目的** | 通信层 · 面 B | `relay` |
-//! | **上游选择** | 这个账号有没有第三方 key、要不要改写端点、拒不拒 | **后端 · 账号域** | `accounts::upstream_select` —— ❌ **不许叫「中转」** |
+//! | **上游选择** | 这个账号有没有第三方 key、要不要改写端点、拒不拒 | **后端 · 账号域** | `accounts::relay` —— ❌ **不许叫「中转」** |
 //!
 //! **进程可以是一个**（就是常驻后端这一个），但**问句不许合并**：
 //! 「中转起来了吗」问的是中转；「这个号能不能代入 key」问的是上游选择。
@@ -135,8 +135,8 @@ mod upstream;
 
 /// 后端起中转那一侧用的：钥匙由后端读好，门上只拿两个比对口（[`Keys`] · [`KeyCheck`]）· 一条连接交给 [`serve_one`] ·
 /// 在途满了由后端回一声 [`refuse_busy`] · 接下连接先装下游期限（[`apply_downstream_deadline`]，值由后端给）。
-pub use door::{KeyCheck, Keys};
-pub use server::{apply_downstream_deadline, refuse_busy, serve_one, FailedAt, Relay};
+pub use door::{KeyCheck, Keys, RouteCheck};
+pub use server::{apply_downstream_deadline, refuse_busy, serve_one, FailedAt, Relay, FAILED_MARK};
 
 /// 去上游那一跳的读数（[`Relay::hop`] 那一份记账出的）：宿主写成那一句、归到本机那台。
 pub use hop::{HopFacts, HopMeter, Last};
@@ -293,9 +293,13 @@ pub enum Destination<'a> {
     },
 }
 
-/// 这一发请求里中转交给上游选择看的那几样（只读）：流标签 ＋ 整份请求体 ＋ 名单上的请求头。
+/// 这一发请求里中转交给上游选择看的那几样（只读）：请求行的方法与路径 ＋ 流标签 ＋ 整份请求体 ＋ 名单上的请求头。
 #[derive(Debug, Clone, Copy)]
 pub struct Ask<'a> {
+    /// 请求行里的方法，原样。
+    pub method: &'a str,
+    /// 路由段之后、查询串之前那一截（`/v1/messages`；上游那一跳照它发，前面接上游自己的前缀）。中转不认它是什么。
+    pub path: &'a str,
     /// 请求头里取出的流标签（[`Destinations::stream_label_headers`]）；没有 ⇒ 空串。
     pub label: &'a str,
     /// 地址里的来处段（[`RouteOrigin`]）；没有 ⇒ `None`。
@@ -305,6 +309,61 @@ pub struct Ask<'a> {
     /// 名单（[`Destinations::relay_headers`]）上出现在请求里、值过闸的那几个头：(名单上的名字, 值)。
     /// 与随 0 号那一件交给 tap 口的是同一份。
     pub heads: &'a [(&'static str, &'a str)],
+    /// 名单（[`Destinations::credential_headers`]）上出现在请求里的下游鉴权头：只交上游选择认号，不进 tap、不进日志。
+    pub credentials: Credentials<'a>,
+}
+
+/// 下游这一发带的鉴权头：(名单上的名字, 原值)，连同它的进门范围（门上过的是不是直通钥匙，[`door::Scope`]）。
+/// 是凭据 ⇒ 只给 [`Credentials::get`] 读一格，`Debug` 恒为遮蔽形。
+#[derive(Clone, Copy)]
+pub struct Credentials<'a> {
+    pairs: &'a [(&'static str, &'a str)],
+    door: door::Scope,
+}
+
+/// 没带鉴权头、进门范围全权（同 [`Credentials::new`]）。
+impl Default for Credentials<'_> {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+impl<'a> Credentials<'a> {
+    /// 进门范围缺省是全权：不经门直接问上游选择的（判据 · 宿主自己）没有进门这一说；
+    /// 经门进来的由中转照门上那一判另说（直通钥匙进门 ⇒ [`Self::through_pass_key`]，只在 `server.rs` 那一处）。
+    pub fn new(pairs: &'a [(&'static str, &'a str)]) -> Self {
+        Self {
+            pairs,
+            door: door::Scope::All,
+        }
+    }
+
+    /// 这一发是直通钥匙进的门（进门范围只许直通）。
+    pub fn through_pass_key(self) -> Self {
+        Self {
+            door: door::Scope::Passthrough,
+            ..self
+        }
+    }
+
+    /// 这一发是不是直通钥匙进的门：上游选择照它判 `/t/` 这一发许不许换上本机号的凭据。
+    pub fn pass_key_only(&self) -> bool {
+        self.door == door::Scope::Passthrough
+    }
+
+    /// 名单上那个头的值（头名比对不分大小写）；没带 ⇒ `None`。
+    pub fn get(&self, name: &str) -> Option<&'a str> {
+        self.pairs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|&(_, v)| v)
+    }
+}
+
+impl std::fmt::Debug for Credentials<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Credentials").finish_non_exhaustive()
+    }
 }
 
 /// 上游回包头读完那一刻中转手里的东西。
@@ -315,6 +374,9 @@ pub struct Heard<'a> {
     /// 状态行里的三位数字；读不出 ⇒ 0。
     pub status: u16,
     pub headers: &'a [(String, String)],
+    /// 4xx 定长小回包的体（`server::ERROR_BODY_CAP` 以内、不分块、不压缩）：中转原样交、**不读**（「不解析回包体」那一条只放宽到这里）。
+    /// 别的回包 ⇒ 空。下游照样拿到同样的字节。
+    pub body: &'a [u8],
 }
 
 /// 上游选择对中转的**唯一**一个口。
@@ -380,6 +442,18 @@ pub trait Destinations: Send + Sync {
     /// 并随 0 号那一件交给 tap 口（[`TapEvent::heads`]）。缺省 ⇒ 不带。
     fn relay_headers(&self) -> Vec<&'static str> {
         Vec::new()
+    }
+
+    /// 下游鉴权头的名单（头名比对不分大小写）：出现在请求里的按 (名单上的名字, 原值) 交给 [`Ask::credentials`]，
+    /// 上游选择拿它认这一发用的是谁的号。只交这一处：不进 tap、不进日志。缺省 ⇒ 不交。
+    fn credential_headers(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+
+    /// 真 key 比对口（门上 `/s/` 路径里没有钥匙段时问它，`door::admit` 的第三格）：`presented`（`Authorization: Bearer` 里那一串）
+    /// 是不是这条路由那个号自己的 key —— 只回布尔，比对定长、那一把是哪一把都在上游选择那一侧。在读请求体之前问。缺省 ⇒ 谁都不认。
+    fn key_opens(&self, _key: &RouteKey, _presented: &str) -> bool {
+        false
     }
 }
 

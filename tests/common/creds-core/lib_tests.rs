@@ -32,7 +32,7 @@ fn brace_block(src: &str, at: usize) -> Option<&str> {
     None
 }
 
-/// `KS1` 机检：明文不许有「顺手打印」的路。
+/// 明文不许有「顺手打印」的路。
 #[test]
 fn secret_key_has_no_printing_shortcut() {
     let prod = production();
@@ -56,7 +56,7 @@ fn secret_key_has_no_printing_shortcut() {
         assert!(
             !prod.contains(bad),
             "`SecretKey` 的定义面出现了 `{bad}` —— \
-                 KS1 要的是手写 Debug、恒为遮蔽形；这三形任一都会把明文送上一条顺手打印的路"
+                 这里要的是手写 Debug、恒为遮蔽形；这三形任一都会把明文送上一条顺手打印的路"
         );
     }
 
@@ -141,7 +141,7 @@ const INNER_FIELD_USERS: &[(&str, Handling, &str)] = &[
     ),
     (
         "expose_for_auth_header",
-        Handling::HandsOut("src/backend/accounts/upstream_select/mod.rs"),
+        Handling::HandsOut("src/backend/accounts/relay/mod.rs"),
         "唯一的**换头**出口：上游选择算鉴权头的值",
     ),
     (
@@ -203,7 +203,7 @@ fn fns_in_block(block: &str) -> Vec<(String, String, String)> {
 
 /// `mod sealed` 里允许住哪几个 fn。**判据只买这张表；性质由编译器买。**
 ///
-/// ★ `K18` 裁定（`D3`）：字段关进私有模块之后，「谁够得到明文」由 **rustc** 回答 ——
+/// ★ 字段关进私有模块之后，「谁够得到明文」由 **rustc** 回答 ——
 /// `sealed` 之外的任何写法（`.0` · 解构 · 自由函数 · 回调 · 还没人想出来的第五形）
 /// **编译不过**。⇒ 剩下的活只有一格：**盯住 `sealed` 里长了什么**。
 const SEALED_FNS: &[(&str, &str)] = &[
@@ -229,7 +229,7 @@ const SEALED_FNS: &[(&str, &str)] = &[
     ("expose_for_relay_key", "**出口**：中转口的钥匙在宿主那一侧"),
 ];
 
-/// ★★★ **`K18` 的正主：边界由编译器守，本条只守登记表。**
+/// ★★★ **「明文只在私有模块里够得到」的正主：边界由编译器守，本条只守登记表。**
 ///
 /// # 它钉四样，而这四样合起来**才是**「编译器会替我们拦住」的前提
 ///
@@ -333,7 +333,7 @@ fn the_sealed_module_is_the_only_place_that_can_reach_the_field() {
     );
 }
 
-/// ★★★ **`KS2` 定义面的正主〔D2 回修，08-27〕：人群按「函数体碰没碰 `self.0`」画。**
+/// ★★★ **「明文出口有数」的定义面正主：人群按「函数体碰没碰 `self.0`」画。**
 ///
 /// # 这是同一条性质的**第三次**换人群，前两次都被一刀绕过
 ///
@@ -390,7 +390,7 @@ fn every_fn_touching_the_inner_field_is_classified() {
             "`impl SecretKey` 里多了一个碰内层明文的 fn：`{name}`，**没有登记**。\n\
                  ⚠ 登记时要说清它对明文做了什么：`HandsOut`（原样交出去）/ `Derives`（派生出不含明文的东西）/ \n\
                  `ReadsOnly`（只读一个与内容无关的事实）。\n\
-                 `HandsOut` 那一类**条数是钉死的**，多一条必须先在件计划里说清那一处是什么。\n\
+                 `HandsOut` 那一类**条数是钉死的**，多一条必须先说清那一处是什么。\n\
                  今天登记的是：{registered:?}"
         );
     }
@@ -445,7 +445,7 @@ const STRING_RETURNING_NON_EXITS: &[(&str, &str)] = &[
     ),
 ];
 
-/// ★★★ **`KS2` 全断的正主〔D1 阻-1 回修，08-27〕：按「函数」数，不按「某一种拼法」数。**
+/// ★★★ **「明文出口有数」的正主：按「函数」数出口，不按「某一种拼法」数。**
 ///
 /// # 它替掉了什么，以及为什么非替不可
 ///
@@ -564,7 +564,7 @@ fn the_type_has_no_second_impl_block_that_hands_the_inner_string_out() {
     }
 }
 
-/// ★★ **`KS2` 的「全断」那一格**：明文的出口**恰好四个**，而且都得具名
+/// ★★ **「明文出口有数」的条数那一格**：明文的出口**恰好四个**，而且都得具名
 /// （第三个是订阅号续登录令牌那一发的请求体，第四个是中转口的钥匙在宿主那一侧，理由各写在那个出口的头注里）。
 ///
 /// 上面 `secret_key_has_no_printing_shortcut` 守的是「不许有顺手打印的路」，
@@ -600,7 +600,7 @@ fn the_plaintext_has_exactly_four_named_exits() {
              · `expose_for_persisting`  —— 把它写回那份文件（只在 creds-core 生产段）\n\
              · `expose_for_token_request` —— 续登录令牌那一发的请求体（只在 creds-core 生产段）\n\
              · `expose_for_relay_key` —— 中转口的钥匙：派生 · 落盘 · 插地址（只在后端 `relay/key.rs`）\n\
-             多一处 ⇒ **必须先在件计划里说清那一处是什么**（`KS2` 逐字：\
+             多一处 ⇒ **必须先说清那一处是什么**（\
              加行是收紧、动断言是放宽，不许在实现里顺手把断言改大）"
     );
     // 登记的 `HandsOut` 恰好是这几处，名字都得真在（否则上面那个 3 可能来自匿名写法）。

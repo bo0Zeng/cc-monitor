@@ -759,33 +759,9 @@ const COMMAND_DOC_MAX_BYTES: Cap = Cap {
     over: Over::SkipAndSay,
 };
 
-/// Claude Code 内置、手机 ［+］ 面板会用到的几条（`/clear` 丢掉对话 ⇒ 先确认；`/model` 不带名字会弹选择框 ⇒ 要参数）。
-pub(crate) const BUILTIN_COMMANDS: &[crate::agents::BuiltinCommand] = &[
-    crate::agents::BuiltinCommand {
-        name: "clear",
-        text: || copy_text("beSessionCommands.builtin.clear", &[]),
-        needs_args: false,
-        confirm: true,
-    },
-    crate::agents::BuiltinCommand {
-        name: "compact",
-        text: || copy_text("mobPlus.row.compact", &[]),
-        needs_args: false,
-        confirm: false,
-    },
-    crate::agents::BuiltinCommand {
-        name: "init",
-        text: || copy_text("beSessionCommands.builtin.init", &[]),
-        needs_args: false,
-        confirm: false,
-    },
-    crate::agents::BuiltinCommand {
-        name: "model",
-        text: || copy_text("beSessionCommands.builtin.model", &[]),
-        needs_args: true,
-        confirm: false,
-    },
-];
+/// Claude Code 内置、手机 ［+］ 面板会用到的几条里清空 · 压缩之外的（那两条照注册表 `clear_request` · `compact_request` 派生）。
+pub(crate) const BUILTIN_COMMANDS: &[crate::agents::Builtin] =
+    &[crate::agents::Builtin::Init, crate::agents::Builtin::Model];
 
 /// 一条会话能用的命令与 skill：本项目 `.claude/commands` · `.claude/skills` ＋ 号的配置根 `commands` · `skills`。
 pub(crate) fn session_scan(

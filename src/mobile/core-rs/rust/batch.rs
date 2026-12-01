@@ -16,14 +16,16 @@ use crate::resident::{self, OnEvent};
 use crate::transfer::{self, Halt};
 use batch_core::{Board, Phase, Plan, Rebuff, Tick, Verb};
 use chunk_core::Ask;
-use cmd_wire::batch::{BatchOutcome, BatchReply, Conflict, Conflicts, Decide, ItemState, OnExists};
 use cmd_wire::failed::Failed;
+use cmd_wire::files::batch::{
+    BatchOutcome, BatchReply, Conflict, Conflicts, Decide, ItemState, OnExists,
+};
+use cmd_wire::files::transfer::Staged;
 use cmd_wire::files::{FilesCommitUploadReq, FilesCopyReq, Sha256Expect, Sha256Hex, WirePath};
 use cmd_wire::frame::{FilesBatch, Frame};
 use cmd_wire::phone::{
     BatchAnswer, BatchKeep, BatchLine, CallEnd, ClashRow, LocalAsk, LocalOpened,
 };
-use cmd_wire::transfer::Staged;
 use cmd_wire::Call;
 use resident_client::client::CallError;
 use std::collections::{BTreeMap, HashMap};
@@ -82,9 +84,12 @@ fn reached<T>(
             data,
         }),
         Ok(CallEnd::Cancelled { .. }) if halted => Reached::Stopped,
-        Ok(CallEnd::Timeout { .. } | CallEnd::Down { .. } | CallEnd::Cancelled { .. }) => {
-            Reached::Cut
-        }
+        Ok(
+            CallEnd::Timeout { .. }
+            | CallEnd::Down { .. }
+            | CallEnd::Cancelled { .. }
+            | CallEnd::Unsure { .. },
+        ) => Reached::Cut,
         Ok(CallEnd::Unreadable { detail, .. }) => unreadable(detail),
         Err(e) => unreadable(format!("{e}: {line}")),
     }
@@ -641,7 +646,7 @@ impl PhoneBoard {
             let line =
                 transfer::pull_with(ask, self.id, path.clone(), file, name, &mut moves).await;
             let got = reached(&line, p.halt.is(), |v| {
-                serde_json::from_value::<cmd_wire::transfer::Pulled>(v).map(|p| p.bytes)
+                serde_json::from_value::<cmd_wire::files::transfer::Pulled>(v).map(|p| p.bytes)
             });
             match got {
                 Reached::Done(bytes) => self.settle(
@@ -1380,7 +1385,9 @@ pub fn took(line: &str) -> bool {
     if !line.contains(KIND) || cmd_wire::frame::kind_of(line).ok().as_deref() != Some(KIND) {
         return false;
     }
-    if let Ok(Frame::FilesBatch(f)) = cmd_wire::frame::decode::<cmd_wire::record::Record>(line) {
+    if let Ok(Frame::FilesBatch(f)) =
+        cmd_wire::frame::decode::<cmd_wire::sessions::record::Record>(line)
+    {
         let hit = lock(boards())
             .values()
             .find(|b| b.ticket == f.ticket)
@@ -1392,7 +1399,7 @@ pub fn took(line: &str) -> bool {
     true
 }
 
-/// 把 `from_dir` 底下的这几项复制进 `to_dir`（同名）：「复制到…」那一组（公共根照 `batch_core::copy_req` 算，桌面同一份）。
+/// 把 `from_dir` 底下的这几项复制进 `to_dir`（同名）：「复制到…」那一组（公共根照 `batch_core::copy_req` 算）。
 fn copy_plan(
     from_dir: &[u8],
     names: &[Vec<u8>],
@@ -1540,7 +1547,7 @@ mod tests {
         let mut answered = ticketed(&p);
         answered["decide"] = serde_json::json!({"0": "keep_both"});
         serde_json::from_value::<cmd_wire::files::FilesCopyReq>(answered).unwrap();
-        serde_json::from_value::<cmd_wire::batch::FilesBatchStopReq>(
+        serde_json::from_value::<cmd_wire::files::batch::FilesBatchStopReq>(
             serde_json::json!({"ticket": "t-1"}),
         )
         .unwrap();
@@ -1844,7 +1851,14 @@ mod tests {
 
     impl Ask for There {
         type Err = String;
-        async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
+        fn misread(&self, cmd: &'static str, why: &str) -> String {
+            format!("{cmd}: {why}")
+        }
+        async fn ask_body<C: Call + Sync>(
+            &self,
+            req: &C,
+            _body: Option<Vec<u8>>,
+        ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
             let r: cmd_wire::files::ReadChunkReq =
                 serde_json::from_value(serde_json::to_value(req).unwrap()).unwrap();
             let path = String::from_utf8(r.path.0.clone()).unwrap();
@@ -1867,12 +1881,14 @@ mod tests {
                 offset: r.offset,
                 size: body.len() as u64,
                 eof: b == body.len(),
-                content: cmd_wire::files::HexBytes(body[a..b].to_vec()),
+                content: Vec::new(),
             };
+            let back = body[a..b].to_vec();
             crate::transfer::typed::<C>(
                 7,
                 "devbox",
-                Ok(serde_json::from_value(serde_json::to_value(reply).unwrap())),
+                Ok(serde_json::from_value(serde_json::to_value(reply).unwrap())
+                    .map(|r| (r, Some(back)))),
             )
         }
     }
@@ -1989,8 +2005,15 @@ mod tests {
 
     impl Ask for ThereRef {
         type Err = String;
-        async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
-            self.0.ask(req).await
+        fn misread(&self, cmd: &'static str, why: &str) -> String {
+            self.0.misread(cmd, why)
+        }
+        async fn ask_body<C: Call + Sync>(
+            &self,
+            req: &C,
+            body: Option<Vec<u8>>,
+        ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
+            self.0.ask_body(req, body).await
         }
     }
 
@@ -2018,11 +2041,12 @@ mod tests {
         ));
         *lock(&slot) = Some(b.clone());
         let run = tokio::spawn(pull_go(b.clone(), Arc::new(there), true));
-        for _ in 0..20_000 {
+        // 按兜底时长等、不数让出次数：拉取经 tokio::fs 走阻塞线程池，慢机器上（快检只读那一段挂着 strace）两万次让出比它先用完
+        for _ in guard_core::wall::rounds() {
             if of_phase(&lock(&seen)).iter().any(|p| p == "cut") {
                 break;
             }
-            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
         run.abort();
         assert_eq!(*lock(&here.drops), ["1"], "断了 ⇒ 手上那一份删掉");
@@ -2170,11 +2194,12 @@ mod tests {
             ..There::of(&[("/w/b.md", b"BBBB")])
         };
         let run = tokio::spawn(pull_go(b.clone(), Arc::new(there), false));
-        for _ in 0..20_000 {
+        // 按兜底时长等、不数让出次数（理由同上一条）
+        for _ in guard_core::wall::rounds() {
             if lock(&here.opens).len() == 2 && lock(&here.made).contains_key("1") {
                 break;
             }
-            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
         assert!(stop(9300), "那一组在");
         run.await.unwrap();
@@ -2318,6 +2343,7 @@ mod tests {
                 bytes_done: None,
                 bytes_total: None,
                 left_text: None,
+                dress: None,
             });
             serde_json::to_string(&f).unwrap()
         };
@@ -2426,6 +2452,7 @@ mod tests {
                                     bytes_done: None,
                                     bytes_total: None,
                                     left_text: None,
+                                    dress: None,
                                 });
                                 Err(rebuff_of("devbox", "files-delete", CallError::Disconnected))
                             }
@@ -2518,19 +2545,42 @@ mod tests {
         chunks: Mutex<usize>,
         commits: Mutex<Vec<cmd_wire::files::FilesCommitUploadReq>>,
         cut: bool,
+        /// 收到第几块时断一回（之后照收）。
+        cut_once_at: Mutex<Option<usize>>,
+        /// 收到的每一块：哪份暂存件 · 第几块。
+        seqs: Mutex<Vec<(String, u64)>>,
     }
 
     impl Ask for Shelf {
         type Err = String;
-        async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
+        fn misread(&self, cmd: &'static str, why: &str) -> String {
+            format!("{cmd}: {why}")
+        }
+        async fn ask_body<C: Call + Sync>(
+            &self,
+            req: &C,
+            body: Option<Vec<u8>>,
+        ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
             let v = serde_json::to_value(req).unwrap();
             if self.cut {
                 return crate::transfer::typed::<C>(7, "devbox", Err(CallError::Disconnected));
             }
             let reply = if C::NAME == "files-stage-chunk" {
                 let r: cmd_wire::files::FilesStageChunkReq = serde_json::from_value(v).unwrap();
+                let cut_now = {
+                    let mut at = lock(&self.cut_once_at);
+                    let now = *at == Some(*lock(&self.chunks));
+                    if now {
+                        *at = None;
+                    }
+                    now
+                };
+                if cut_now {
+                    return crate::transfer::typed::<C>(7, "devbox", Err(CallError::Disconnected));
+                }
+                lock(&self.seqs).push((r.key, r.seq));
                 *lock(&self.chunks) += 1;
-                serde_json::json!({ "bytes": r.content.bytes().len() })
+                serde_json::json!({ "bytes": body.expect("送块那一问带体").len() })
             } else {
                 assert_eq!(C::NAME, "files-commit-upload");
                 let r: cmd_wire::files::FilesCommitUploadReq = serde_json::from_value(v).unwrap();
@@ -2557,7 +2607,11 @@ mod tests {
                 }
                 serde_json::json!({ "path": "/w/up.bin", "bytes": r.bytes })
             };
-            crate::transfer::typed::<C>(7, "devbox", Ok(serde_json::from_value(reply)))
+            crate::transfer::typed::<C>(
+                7,
+                "devbox",
+                Ok(serde_json::from_value(reply).map(|r| (r, None))),
+            )
         }
     }
 
@@ -2632,8 +2686,15 @@ mod tests {
 
     impl Ask for ShelfRef {
         type Err = String;
-        async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
-            self.0.ask(req).await
+        fn misread(&self, cmd: &'static str, why: &str) -> String {
+            self.0.misread(cmd, why)
+        }
+        async fn ask_body<C: Call + Sync>(
+            &self,
+            req: &C,
+            body: Option<Vec<u8>>,
+        ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
+            self.0.ask_body(req, body).await
         }
     }
 
@@ -2651,7 +2712,7 @@ mod tests {
         assert_eq!(commits[0].on_exists, None, "头一回不说同名怎么办（那台问）");
         assert_eq!(
             commits[1].on_exists,
-            Some(cmd_wire::batch::OnExists::Overwrite)
+            Some(cmd_wire::files::batch::OnExists::Overwrite)
         );
         assert_eq!(commits[0].key, commits[1].key, "同一份暂存件");
         assert_eq!(commits[1].bytes, Some(body.len() as u64));
@@ -2686,6 +2747,29 @@ mod tests {
         assert!(
             lock(&p.files).iter().all(Option::is_none),
             "本机那一份还攥着"
+        );
+    }
+
+    /// 🔴 送块途中断了一回 ⇒ 接上之后那一份从头重送（新的暂存件、从第 0 块起），断之前送过的不接着送。
+    #[tokio::test]
+    async fn an_upload_cut_midway_resends_from_the_first_chunk() {
+        let body: Vec<u8> = (0..chunk_core::CHUNK * 2 + 3)
+            .map(|i| (i % 197) as u8)
+            .collect();
+        let shelf = Shelf {
+            cut_once_at: Mutex::new(Some(1)),
+            ..Shelf::default()
+        };
+        let (_, shelf, _) =
+            upload_to("up-resend", &body, Some(r#"{"all":"overwrite"}"#), shelf).await;
+        let seqs = lock(&shelf.seqs).clone();
+        let got: Vec<u64> = seqs.iter().map(|(_, s)| *s).collect();
+        assert_eq!(got, [0, 0, 1, 2], "断了从头重送：{seqs:?}");
+        assert_ne!(seqs[0].0, seqs[1].0, "重送是另一份暂存件");
+        let commits = lock(&shelf.commits).clone();
+        assert!(
+            commits.iter().all(|c| c.key == seqs[1].0),
+            "提交的是重送那一份"
         );
     }
 

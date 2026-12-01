@@ -43,7 +43,6 @@ class DevSeeder(
                     id = "dev-nanopi",
                     label = "NanoPi",
                     host = "192.0.2.2",
-                    port = 22,
                     username = "pi",
                     authRef = identityId,
                     // 额外配一个不可达地址，用来看多地址竞速：先连通者胜，不等死地址超时。

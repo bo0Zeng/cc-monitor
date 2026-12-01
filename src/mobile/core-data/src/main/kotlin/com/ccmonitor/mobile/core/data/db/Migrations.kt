@@ -121,6 +121,28 @@ val MIGRATION_28_29 =
         }
     }
 
+// 29 → 30：机器表的端口可空（空 = 没写，交拨号核心时不带那一键、照那里的缺省；缺省只住拨号核心）。
+// 旧行端口是 22 的改成空：旧表单空着时存的就是 22，与敲了 22 分不出，拨号结果一样。别的端口 · 别的格 · 别的表一字不动。
+val MIGRATION_29_30 =
+    object : Migration(29, 30) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val cols =
+                "id,label,host,port,username,authRef,addresses,groupId,sortOrder,lastConnected,defaultWorkingDir,autoReconnect,jump,passwordEnc"
+            db.execSQL(
+                "CREATE TABLE `hosts_new` (`id` TEXT NOT NULL, `label` TEXT NOT NULL, `host` TEXT NOT NULL, " +
+                    "`port` INTEGER, `username` TEXT NOT NULL, `authRef` TEXT, `addresses` TEXT NOT NULL, " +
+                    "`groupId` TEXT, `sortOrder` INTEGER NOT NULL, `lastConnected` INTEGER, `defaultWorkingDir` TEXT, " +
+                    "`autoReconnect` INTEGER NOT NULL, `jump` TEXT NOT NULL, `passwordEnc` TEXT, PRIMARY KEY(`id`))",
+            )
+            db.execSQL(
+                "INSERT INTO `hosts_new` ($cols) SELECT id,label,host,NULLIF(port,22),username,authRef,addresses,groupId," +
+                    "sortOrder,lastConnected,defaultWorkingDir,autoReconnect,jump,passwordEnc FROM `hosts`",
+            )
+            db.execSQL("DROP TABLE `hosts`")
+            db.execSQL("ALTER TABLE `hosts_new` RENAME TO `hosts`")
+        }
+    }
+
 /** 整条迁移链（从 [OLDEST_STATE_DB] 起）；23→24 给跳板取名照 [namer]。 */
 fun allMigrations(namer: MachineNamer): Array<Migration> =
     arrayOf(
@@ -130,4 +152,5 @@ fun allMigrations(namer: MachineNamer): Array<Migration> =
         MIGRATION_26_27,
         MIGRATION_27_28,
         MIGRATION_28_29,
+        MIGRATION_29_30,
     )

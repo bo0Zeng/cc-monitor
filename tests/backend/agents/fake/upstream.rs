@@ -4,7 +4,6 @@
 //! 程序是测试档里的一个回显小程序（[`ECHO_PROGRAM`]，判据把它放上 `PATH`、名字是 [`PROGRAM`]）：
 //! 每读进一行，先把原样那一行记进自己旁边的 `fed.txt`，再在标准输出回一行 `echo: <那一行>`；读到 stdin 头就退。
 
-use super::ACCOUNT_DIR_ENV;
 use crate::agents::{QuotaWindow, UsageFace};
 
 /// 报用量的那个程序名（判据照这个名字把 [`ECHO_PROGRAM`] 放上 `PATH`）。
@@ -30,7 +29,6 @@ const REPORT_ECHO: &str = "echo: meter ";
 pub const USAGE: UsageFace = UsageFace {
     program: PROGRAM,
     args: &["--meter", "lines"],
-    dir_env: ACCOUNT_DIR_ENV,
     env_remove: &["FAKEAGENT_TOKEN"],
     env_set: &[("FAKEAGENT_CLOCK", "unix")],
     stdin: &["hello meter", REPORT],
@@ -98,14 +96,14 @@ pub const UPSTREAM: crate::agents::DefaultUpstream = crate::agents::DefaultUpstr
     stream: None,
     relay_heads: &[],
     relay_env: &[],
-    owns_credentials_file: false,
+    models: None,
     settings_env: None,
     quota: None,
+    outcome: None,
     window_slot: None,
     window_key: None,
     usage: Some(USAGE),
-    warm: None,
-    login: None,
+    once: None,
     swap_heads: SWAP_HEADS,
     bind: crate::agents::Bind::Origin,
     limit_reply: Some(limit_reply),

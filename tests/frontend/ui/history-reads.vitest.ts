@@ -1,5 +1,5 @@
 /**
- * `src/frontend/ui/history-reads.ts` 的判据：历史注解经通道问常驻后端，按形状收。
+ * `src/frontend/ui/features/sessions/history/history-reads.ts` 的判据：历史注解经通道问常驻后端，按形状收。
  *
  * 守的要求：「用户的历史注解一条不许丢」—— 注解的读写者是本机常驻后端，界面严格收它回的那一条。
  *
@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { annotate } from "../../../src/frontend/ui/history-reads";
+import { annotate } from "../../../src/frontend/ui/features/sessions/history/history-reads";
 import { chanArgsJson, chanReply, type ChanCallArgs } from "../../test-support/chan-fake";
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;
@@ -26,11 +26,10 @@ beforeEach(() => {
 describe("问的是谁、带了什么", () => {
   it("改注解问会话所在那台（注解跟着会话住在那台）；请求体逐键", async () => {
     invokeMock.mockImplementation(() =>
-      Promise.resolve(chanReply({ entry: { starred: true, customTitle: null, hide: "on", updatedAt: 9 }, prev: null })),
+      Promise.resolve(chanReply({ entry: { starred: true, customTitle: null, hide: "on", updatedAt: 9 } })),
     );
     expect(await annotate("dev", "s1", { customTitle: "" })).toEqual({
       entry: { starred: true, customTitle: null, hide: "on", updatedAt: 9 },
-      prev: null,
     });
     expect(chanCalls().map((a) => [a.origin, a.op, chanArgsJson(a)])).toEqual([
       ["dev", "history-annotate", { sid: "s1", patch: { customTitle: "" } }],

@@ -254,7 +254,7 @@ fn a_refused_switch_stops_before_adopt() {
     let ran = RefCell::new(0);
     let run = |_: &[&str]| -> Result<PlanCmdReply, Said> {
         *ran.borrow_mut() += 1;
-        Err(Said::new("refused", "拒：x".into()))
+        Err(Said::new("refused", "拒：x"))
     };
     let e = adopt_with(
         &Adopting {

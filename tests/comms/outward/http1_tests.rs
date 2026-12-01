@@ -101,6 +101,35 @@ fn read_head_stops_exactly_at_the_blank_line() {
     assert_eq!(rest, b"BODYBYTES");
 }
 
+/// 读到一半被信号打断（带读期限的 socket 读回 `EINTR`，不管 `SA_RESTART`）的读源：每隔一次读先回一次 `Interrupted`。
+struct InterruptedEveryOther {
+    inner: std::io::Cursor<Vec<u8>>,
+    hit: bool,
+}
+
+impl Read for InterruptedEveryOther {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.hit = !self.hit;
+        if self.hit {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        self.inner.read(b)
+    }
+}
+
+/// 读头被信号打断 ⇒ 接着读，照样交回整个头、不多吃一个字节（不当「卡在等响应」报 502）。
+#[test]
+fn read_head_reads_on_through_an_interrupted_read() {
+    let mut src = InterruptedEveryOther {
+        inner: std::io::Cursor::new(b"HTTP/1.1 200 OK\r\nA: b\r\n\r\nBODY".to_vec()),
+        hit: false,
+    };
+    let head = read_head(&mut src, 4096)
+        .expect("被打断不算读坏")
+        .expect("有头");
+    assert_eq!(head, b"HTTP/1.1 200 OK\r\nA: b\r\n\r\n");
+}
+
 /// 数「**真的**从源里读走了多少字节」的读源。
 ///
 /// `read_head` 的两个 `Ok(None)` 出口**返回值本身分不开** ⇒ 想让「上限」那道门

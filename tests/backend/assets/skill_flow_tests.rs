@@ -1,7 +1,7 @@
 //! 「写：一趟，不重算」·「`stale` ⇒ 停、说清停在哪 / 前面写了哪几个，**不重读**」—— skill 装 / 卸的写那一半进了被写那台（MIG-3a）。
 use super::*;
-use crate::assets::aliases::test_support::FilesHere;
 use crate::assets::mcp_sync::There;
+use crate::control::sessions::launch::aliases::test_support::FilesHere;
 
 /// 判据仍用 JSON 写入参：经 `typed::take` 解成入参类型（同帧面那一跳），回包序列化回 JSON 比。
 fn via<R: serde::de::DeserializeOwned, T: serde::Serialize>(
@@ -91,10 +91,10 @@ fn the_skill_flow_matches_the_cross_language_golden() {
     let ledger = base.join(relay_route_core::SKILL_LEDGER_REL);
     std::fs::create_dir_all(root.join("demo/lib")).unwrap();
     std::fs::write(root.join("demo/lib/a.txt"), "old a\n").unwrap();
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        crate::assets::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &own_at(&ledger),
-            crate::assets::skill_install::Roots::here_with(Some(&root)),
+            &crate::assets::skill_install::Roots::here_with(Some(&root)).finder(),
             a,
         )
     };
@@ -135,6 +135,67 @@ fn the_skill_flow_matches_the_cross_language_golden() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// 装 · 卸的文件都写成了、装记录记不上 ⇒ 不回滚已写的，回包 `recordFailed` 带那一句（照记不上的原因写），界面照抄提醒。
+#[test]
+fn a_ledger_that_cannot_record_is_said_in_record_failed() {
+    let g = golden();
+    let base = fixture("record-failed");
+    let root = base.join("skills");
+    let ledger = base.join(relay_route_core::SKILL_LEDGER_REL);
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
+            &own_at(&ledger),
+            &crate::assets::skill_install::Roots::here_with(Some(&root)).finder(),
+            a,
+        )
+    };
+    let fail = crate::common::said::Said::from("记不上".to_string());
+    let refuse = |_: &crate::control::machines::skill_ledger::RecordReq| Err(fail.clone());
+    let install = |rec: Record| {
+        let plan = plan_with(
+            &NoFacts,
+            Some(&root),
+            &json!({ "name": "demo", "source": g["source"] }),
+        )
+        .unwrap();
+        answer_install(
+            &FilesHere,
+            &NoFacts,
+            Some(&root),
+            rec,
+            &json!({ "name": "demo", "source": g["source"], "target": plan["target"], "take": g["take"], "overwrite": g["overwrite"] }),
+        )
+        .expect("装不上")
+    };
+    let said = |key: &str| copy_text(key, &[("why", &fail.clone().into_note())]);
+    let got = install(&record);
+    assert_eq!(got["recordFailed"], Value::Null, "正控：记得上不说");
+    let dir = root.join("demo").display().to_string();
+    let seen =
+        crate::assets::skill_install::answer_uninstall_plan_at(&ledger, &json!({ "dir": dir }))
+            .unwrap();
+    let removed = answer_uninstall(
+        &FilesHere,
+        &ledger,
+        &refuse,
+        &json!({ "dir": dir, "seen": seen["seen"], "take": g["uninstallTake"] }),
+    )
+    .expect("卸不掉");
+    assert_eq!(
+        removed["recordFailed"],
+        json!(said("beSkillFlow.uninstall.dropFailed"))
+    );
+    // 从头装一回、记不上：写了的不回滚，那一句照记不上的原因写。
+    let _ = std::fs::remove_dir_all(root.join("demo"));
+    let got = install(&refuse);
+    assert_eq!(
+        got["recordFailed"],
+        json!(said("beSkillFlow.install.recordFailed"))
+    );
+    assert!(root.join("demo/SKILL.md").exists(), "记不上把写了的回滚了");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// 看过之后那一份变了 ⇒ `stale`、停在那一个，说清前面写了哪几个，不重读重算；写了的照记。
 #[test]
 fn a_file_changed_after_the_preview_stops_the_install_there() {
@@ -144,10 +205,10 @@ fn a_file_changed_after_the_preview_stops_the_install_there() {
     let ledger = base.join(relay_route_core::SKILL_LEDGER_REL);
     std::fs::create_dir_all(root.join("demo/lib")).unwrap();
     std::fs::write(root.join("demo/lib/a.txt"), "changed since\n").unwrap();
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        crate::assets::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &own_at(&ledger),
-            crate::assets::skill_install::Roots::here_with(Some(&root)),
+            &crate::assets::skill_install::Roots::here_with(Some(&root)).finder(),
             a,
         )
     };
@@ -166,7 +227,7 @@ fn a_file_changed_after_the_preview_stops_the_install_there() {
         std::fs::read_to_string(root.join("demo/lib/a.txt")).unwrap(),
         "changed since\n"
     );
-    let l = crate::assets::skill_ledger::load_at(&ledger).unwrap();
+    let l = crate::control::machines::skill_ledger::load_at(&ledger).unwrap();
     assert_eq!(
         l.installs.values().next().map(|i| i.files.len()),
         Some(1),
@@ -182,10 +243,10 @@ fn a_file_already_equal_to_the_source_is_recorded_with_the_source_digest() {
     let base = fixture("same-refresh");
     let root = base.join("skills");
     let ledger = base.join(relay_route_core::SKILL_LEDGER_REL);
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        crate::assets::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &own_at(&ledger),
-            crate::assets::skill_install::Roots::here_with(Some(&root)),
+            &crate::assets::skill_install::Roots::here_with(Some(&root)).finder(),
             a,
         )
     };
@@ -247,8 +308,8 @@ fn an_install_naming_the_second_family_lands_and_is_recorded_there() {
     let proj = base.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
     let ledger = base.join(relay_route_core::SKILL_LEDGER_REL);
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        crate::assets::skill_ledger::record_at(&own_at(&ledger), roots, a)
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(&own_at(&ledger), &roots.finder(), a)
     };
     let p = proj.display().to_string();
     let source = json!([{ "path": "SKILL.md", "text": "hi\n" }]);
@@ -285,7 +346,7 @@ fn an_install_naming_the_second_family_lands_and_is_recorded_there() {
         second.join("SKILL.md").exists() && !first.exists(),
         "装到了默认那一家"
     );
-    let recorded: Vec<String> = crate::assets::skill_ledger::load_at(&ledger)
+    let recorded: Vec<String> = crate::control::machines::skill_ledger::load_at(&ledger)
         .unwrap()
         .installs
         .into_keys()
@@ -302,7 +363,7 @@ fn an_install_naming_the_second_family_lands_and_is_recorded_there() {
         "不指名不是默认那一家"
     );
     assert!(first.join("SKILL.md").exists());
-    let plain = crate::assets::skill_ledger::RecordReq::Add {
+    let plain = crate::control::machines::skill_ledger::RecordReq::Add {
         name: "demo".into(),
         files: Default::default(),
         project: None,

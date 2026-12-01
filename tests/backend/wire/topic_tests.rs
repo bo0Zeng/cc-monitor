@@ -33,9 +33,9 @@ fn emitters(topic: &str) -> Vec<String> {
     let mut out = Vec::new();
     for rel in [
         "stream/tap.rs",
-        "accounts/quota/nodes.rs",
+        "accounts/rotation/nodes.rs",
         "observe/watcher.rs",
-        "faces/login_face.rs",
+        "faces/accounts/login_face.rs",
     ] {
         let src = std::fs::read_to_string(root.join(rel)).expect("读源码");
         let code = guard_core::production_code(&src);
@@ -43,20 +43,44 @@ fn emitters(topic: &str) -> Vec<String> {
             out.push(rel.to_string());
         }
     }
+    // 照来源认的那一侧：凡经 `wire::pushed::push` 推的（插件自己造那一臂、交公共那条推送通道，由 tap 原样转出）都算这一处，
+    // 不按文件名逐份登 —— 新插件推自己的主题不用来这里加一行。
+    if pushers()
+        .iter()
+        .any(|code| needles.iter().any(|n| code.contains(n.as_str())))
+    {
+        out.push(PUSHED.to_string());
+    }
     out
 }
 
-/// 可丢性跟着发的那条路走：可丢的从 tap 那条发（`stream/tap.rs`，或轮换节点照自己现写、只经它推的 `accounts/quota/nodes.rs`）、
+/// 经公共推送通道（`wire/pushed.rs`）推的那一侧：tap 订着它、原样转出（可丢）。
+const PUSHED: &str = "wire/pushed";
+
+/// 生产段里调 `pushed::push(` 的那几份（树只走一遍）。
+fn pushers() -> &'static [String] {
+    static P: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        guard_core::walk_tree(&guard_core::addr::backend_src_root(), &["rs"])
+            .into_iter()
+            .map(|(_, src)| guard_core::production_code(&src))
+            .filter(|code| code.contains("pushed::push("))
+            .collect()
+    })
+}
+
+/// 可丢性跟着发的那条路走：可丢的从 tap 那条发（`stream/tap.rs`，或轮换节点照自己现写、只经它推的 `accounts/rotation/nodes.rs`，
+/// 或插件经公共推送通道 `wire/pushed.rs` 推、tap 原样转出的）、
 /// 不可丢的从 watcher 的出方向（`observe/watcher.rs`）发。表里改了可丢性却没换发端（或反过来）⇒ 红。
 #[test]
 fn lossy_topics_go_out_on_the_tap_and_the_rest_on_the_watcher() {
-    const TAP: &[&str] = &["stream/tap.rs", "accounts/quota/nodes.rs"];
+    const TAP: &[&str] = &["stream/tap.rs", "accounts/rotation/nodes.rs", PUSHED];
     for t in ALL {
         let variant = format!("{t:?}");
         let got = emitters(&variant);
         // 只推给发起它的那条连接的那一种（登录作业收了）走那条连接的应答通道（不丢）：发端在 `login-start` 的本体（分派只递通道）。
         let ok = if t == Topic::Login {
-            got == ["faces/login_face.rs"]
+            got == ["faces/accounts/login_face.rs"]
         } else if t.spec().lossy {
             got.len() == 1 && TAP.contains(&got[0].as_str())
         } else {
@@ -101,6 +125,34 @@ fn changed_frames_are_built_in_one_place() {
     assert_eq!(hits, vec!["wire/mod.rs".to_string()]);
 }
 
+/// 每个主题恰好一个功能登了它：`FEATURES` 各功能的 `topics` 拼起来 ＝ 全部主题，一个不漏、一个不重。
+#[test]
+fn every_topic_is_registered_by_exactly_one_feature() {
+    let mut owners: std::collections::BTreeMap<String, Vec<&str>> = ALL
+        .iter()
+        .map(|t| (t.name().to_string(), Vec::new()))
+        .collect();
+    let mut stray = Vec::new();
+    for f in crate::stream::inbound::registry::FEATURES {
+        for t in f.topics {
+            match owners.get_mut(t.name()) {
+                Some(v) => v.push(f.name),
+                None => stray.push(t.name()),
+            }
+        }
+    }
+    assert!(stray.is_empty(), "登了不在全部主题里的：{stray:?}");
+    let bad: Vec<String> = owners
+        .iter()
+        .filter(|(_, v)| v.len() != 1)
+        .map(|(t, v)| format!("{t} ⇐ {v:?}"))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "主题要恰好一个功能登（没人登 · 几个功能都登）：{bad:?}"
+    );
+}
+
 /// IPC-PROTOCOL 的「`changed` 主题表」逐行 ＝ 本表（手写那一份不许与代码说两样话）。
 #[test]
 fn the_protocol_topic_table_is_this_table() {
@@ -142,7 +194,10 @@ fn every_reask_is_a_registered_command() {
     for t in ALL {
         let r = t.spec().reask;
         assert!(
-            crate::stream::inbound::REGISTRY.iter().any(|c| c.name == r),
+            crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES
+            )
+            .any(|c| c.name == r),
             "{t:?} 的重问 `{r}` 不是登记了的命令"
         );
     }
@@ -169,29 +224,29 @@ fn each_arm_has_the_cells_the_table_says() {
     }
 }
 
-/// 现算小成品的那几样 ⇒ 表里写着带 `body`；跑的就是表里「重问」那一条命令。
+/// 现算小成品的那几样（`topic_body::COMPUTED`）⇒ 表里写着带 `body`，每个主题恰有一行；那一行的命令名就是表里「重问」那一条；
+/// 现算得出的主题恰是那张表里的。
 #[test]
 fn a_computed_body_is_a_declared_body() {
-    use crate::wire::typed::Command as _;
-    for t in ALL {
-        if crate::stream::topic_body::body_now(t, Some("x"), &crate::common::time::Tz::default())
-            .is_some()
-        {
-            assert!(t.spec().body, "{t:?} 现算小成品，表里却写不带 body");
-        }
+    use crate::stream::topic_body::COMPUTED;
+    for (t, cmd, _) in COMPUTED {
+        assert!(t.spec().body, "{t:?} 现算小成品，表里却写不带 body");
+        assert_eq!(t.spec().reask, *cmd, "{t:?} 现算跑的不是表里重问那一条");
+        assert_eq!(
+            COMPUTED.iter().filter(|(u, ..)| u == t).count(),
+            1,
+            "{t:?} 在现算表里不止一行"
+        );
     }
-    for (t, cmd) in [
-        (
-            Topic::Quota,
-            crate::faces::rotation_face::QuotaReadCmd::NAME,
-        ),
-        (
-            Topic::RotationStrategies,
-            crate::faces::rotation_view_face::RotationStrategies::NAME,
-        ),
-        (Topic::Tasks, crate::faces::feature_face::TasksListCmd::NAME),
-    ] {
-        assert_eq!(t.spec().reask, cmd, "{t:?} 现算跑的不是表里重问那一条");
+    for t in ALL {
+        let computes =
+            crate::stream::topic_body::body_now(t, Some("x"), &crate::common::time::Tz::default())
+                .is_some();
+        assert_eq!(
+            computes,
+            COMPUTED.iter().any(|(u, ..)| *u == t),
+            "{t:?} 现算与否与现算表对不上"
+        );
     }
 }
 
@@ -209,7 +264,7 @@ fn a_computed_body_is_the_reask_reply() {
             use crate::wire::typed::Handle;
             Some(crate::wire::Changed::RotationStrategies {
                 body: crate::wire::spec::finish(
-                    crate::faces::rotation_view_face::RotationStrategies::run(
+                    crate::faces::accounts::rotation::rotation_view_face::RotationStrategies::run(
                         Default::default(),
                         crate::wire::typed::Cx::default(),
                     ),

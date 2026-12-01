@@ -227,6 +227,7 @@ fn c4d_the_row_has_exactly_these_keys() {
             "forkedFromMessageUuid",
             "forkedFromSessionId",
             "isBg",
+            "isOnce",
             "jsonlPath",
             "messageCountApprox",
             "sessionId",
@@ -671,7 +672,7 @@ fn a_restart_takes_the_listing_from_disk() {
         &std::fs::read(tmp.join("data").join("cache").join("listing.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(saved["version"], serde_json::json!(3), "顶层没带声明的版本");
+    assert_eq!(saved["version"], serde_json::json!(4), "顶层没带声明的版本");
     assert!(saved.get("v").is_none(), "版本还写在 `v` 里");
     forget();
     load_from(&own);
@@ -773,4 +774,11 @@ fn a_record_of_an_unknown_family_is_still_listed_and_only_counted() {
     assert_eq!(v["firstUserExcerpt"], "");
     assert!(v["cwd"].is_null());
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// 变过就落盘（家是参数）：开写回器 → 交缓存口 → 冲刷（同正常退出那一下），不等去抖。
+fn save_to(own: &Own) {
+    own.arm_write_back();
+    write_to(own, 0);
+    own.flush_write_back();
 }

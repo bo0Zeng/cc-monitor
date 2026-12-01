@@ -1,6 +1,6 @@
 //! 命令那一层里纯的几样（入参的形状由 typed 那一处收，判据在 `inbound_tests`）：别名事件按前后账号表之差 ·
 //! 导入凭据的路径只收家目录底下 · 登录那一行的拼法。
-//! 核对先对齐那一条（临时家目录里真建库）在 `library_any_os_tests.rs`；其余落盘那一半在 `faces/accounts_face_tests.rs` 真跑。夹具全是合成的。
+//! 核对先对齐那一条（临时家目录里真建库）在 `library_any_os_tests.rs`；其余落盘那一半在 `faces/accounts/accounts_face_tests.rs` 真跑。夹具全是合成的。
 use super::*;
 
 /// 别名事件只跟着账号表之差：消失的按删号、新出现的按建号；没变 ⇒ 空。

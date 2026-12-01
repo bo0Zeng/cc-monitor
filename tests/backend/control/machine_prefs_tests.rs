@@ -1,6 +1,5 @@
 //! 这台的偏好（`prefs.json`）：读的三态 · 补丁只动点到的那几格 · 值域 · 读不懂不盖。家目录在临时目录里。
 use super::*;
-use crate::common::machine_prefs::bring_forward;
 
 fn set(home: &Path, req: serde_json::Value) -> Result<PrefsReply, PrefsSetErr> {
     let own = crate::platform::fs::Own::issue_at(home);
@@ -111,77 +110,13 @@ fn an_unreadable_prefs_file_is_reported_and_never_overwritten() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// 盘上第 1 版（缺 `version` 也当 1）经那一步升级读：恢复那一格开关换成三选，别的格原样；读本身不动盘（读不变成写）。
-#[test]
-fn a_first_version_prefs_file_reads_upgraded_and_reading_never_writes() {
-    let home = test_home::scratch("v1");
-    let path = path_in(&home);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    for (v1, tmux) in [
-        (
-            r#"{"version":1,"launchers":{"claude":"cc"},"resumeInTmux":true,"models":{},"contextLimits":{}}"#,
-            true,
-        ),
-        (
-            r#"{"launchers":{"claude":"cc"},"models":{},"contextLimits":{}}"#,
-            false,
-        ),
-    ] {
-        std::fs::write(&path, v1).unwrap();
-        let r = answer_read_in(Some(&home));
-        assert_eq!((r.state, r.reason.clone()), (FileState::Ok, None), "{v1}");
-        assert_eq!(
-            r.prefs.launchers.get("claude").map(String::as_str),
-            Some("cc"),
-            "{v1}"
-        );
-        let want = if tmux {
-            cmd_wire::session::ResumeWhere::Tmux
-        } else {
-            cmd_wire::session::ResumeWhere::Managed
-        };
-        assert_eq!(r.prefs.resume_where, want, "{v1}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), v1, "读把盘写了");
-        assert!(!path.with_file_name("prefs.json.v1").exists(), "读留了 .v1");
-    }
-    let _ = std::fs::remove_dir_all(&home);
-}
-
-/// 常驻起来那一下（[`bring_forward`]）把读得懂的旧版写回成这一版：原文照字节留成 `prefs.json.v1`；已是这一版 · 没有 ⇒ 不动盘。
-#[test]
-fn bringing_forward_writes_the_first_version_once_and_keeps_the_original() {
-    let home = test_home::scratch("v1-forward");
-    let own = crate::platform::fs::Own::issue_at(&home);
-    let path = path_in(&home);
-    assert!(!bring_forward(&own).unwrap(), "没有那一份 ⇒ 不写");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let v1 = r#"{"version":1,"launchers":{"claude":"cc"},"resumeInTmux":true,"models":{},"contextLimits":{}}"#;
-    std::fs::write(&path, v1).unwrap();
-    assert!(bring_forward(&own).unwrap(), "第 1 版 ⇒ 写回");
-    let raw: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(raw["version"], 2);
-    assert_eq!(raw["resumeWhere"], "tmux");
-    assert_eq!(raw["launchers"]["claude"], "cc");
-    assert!(raw.get("resumeInTmux").is_none(), "旧键留下了：{raw}");
-    assert_eq!(
-        std::fs::read_to_string(path.with_file_name("prefs.json.v1")).unwrap(),
-        v1,
-        "第 1 版原文没留"
-    );
-    let now = std::fs::read_to_string(&path).unwrap();
-    assert!(!bring_forward(&own).unwrap(), "已是这一版 ⇒ 不写");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), now);
-    let _ = std::fs::remove_dir_all(&home);
-}
-
-/// 比下限还老（第 0 版）：当没有、照缺省办，回包带那一句（路径在里头）、复制详情码照 absent；同一份那一行日志只记一次。
+/// 比下限还老（第 1 版）：当没有、照缺省办，回包带那一句（路径在里头）、复制详情码照 absent；同一份那一行日志只记一次。
 #[test]
 fn a_prefs_file_older_than_the_floor_is_said_and_logged_once() {
-    let home = test_home::scratch("v0");
+    let home = test_home::scratch("v1-older");
     let path = path_in(&home);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, r#"{"version":0,"resumeInTmux":true}"#).unwrap();
+    std::fs::write(&path, r#"{"version":1,"resumeInTmux":true}"#).unwrap();
     let r = answer_read_in(Some(&home));
     assert_eq!(
         (r.state, r.prefs.clone()),
@@ -189,12 +124,12 @@ fn a_prefs_file_older_than_the_floor_is_said_and_logged_once() {
     );
     let want = copy_text(
         "beMachinePrefs.read.older",
-        &[("path", &path.display().to_string()), ("mine", "1–2")],
+        &[("path", &path.display().to_string()), ("mine", "2")],
     );
     assert_eq!(r.reason.as_deref(), Some(want.as_str()));
     let detail = r.detail.clone().unwrap_or_default();
     assert!(
-        detail.contains("absent") && !detail.contains("unreadable") && detail.contains("format 0"),
+        detail.contains("absent") && !detail.contains("unreadable") && detail.contains("format 1"),
         "{detail}"
     );
     let lines = test_meters::heard(|| {
@@ -231,7 +166,7 @@ fn a_dangling_link_is_plain_absent_not_older() {
 /// 子会话 · 分身会话那两格：缺省子会话隐藏、分身显示；盘上没写 ⇒ 缺省；`prefs-set` 只动给了的那一格。
 #[test]
 fn the_two_tab_rules_default_child_hidden_bg_shown_and_patch_one_at_a_time() {
-    use cmd_wire::session::Tab;
+    use cmd_wire::sessions::session::Tab;
     let d = Prefs::default();
     assert_eq!((d.child_tab, d.bg_tab), (Tab::Hide, Tab::Show));
     let old: Prefs = serde_json::from_value(serde_json::json!({"resumeWhere": "tmux"})).unwrap();
@@ -247,7 +182,7 @@ fn the_two_tab_rules_default_child_hidden_bg_shown_and_patch_one_at_a_time() {
 /// 恢复时放在哪：缺省托管；三个值都收；旧那一格开关（`resumeInTmux`）补丁里不认，别的值不认。
 #[test]
 fn resume_where_defaults_to_managed_and_takes_only_the_three_words() {
-    use cmd_wire::session::ResumeWhere;
+    use cmd_wire::sessions::session::ResumeWhere;
     assert_eq!(Prefs::default().resume_where, ResumeWhere::Managed);
     for (w, want) in [
         ("managed", ResumeWhere::Managed),
@@ -267,7 +202,7 @@ fn resume_where_defaults_to_managed_and_takes_only_the_three_words() {
 #[test]
 fn resume_wants_tmux_follows_the_choice_and_where_the_session_started() {
     use cmd_wire::frame::TerminalHost::{Managed, Tmux};
-    use cmd_wire::session::ResumeWhere;
+    use cmd_wire::sessions::session::ResumeWhere;
     let with = |w| Prefs {
         resume_where: w,
         ..Prefs::default()
@@ -374,6 +309,41 @@ fn a_permission_mode_default_is_kept_per_agent_and_only_one_that_agent_offers() 
     )
     .unwrap();
     assert!(got.prefs.permission_modes.is_empty());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 补丁转一手（收下 ⇒ 再写出去 ⇒ 对面收）说的还是同一件事：没给的格线上没有这个键（对面不动），
+/// 状态行给了 `null` ⇒ 线上照写 `null`（对面回缺省），给了值 ⇒ 照值。
+#[test]
+fn a_patch_passed_on_keeps_absent_absent_and_a_given_null_null() {
+    use crate::host::managed::status::{template_of, DEFAULT_TEMPLATE};
+    let tpl = |p: &Prefs| template_of(p.status_line.as_deref()).to_string();
+    let home = test_home::scratch("status-line-hop");
+    let hop = |req: serde_json::Value| -> serde_json::Value {
+        let got: PrefsSet = serde_json::from_value(req).unwrap();
+        serde_json::to_value(&got).unwrap()
+    };
+    set(&home, serde_json::json!({"statusLine": "{name}"})).unwrap();
+    let wire = hop(serde_json::json!({"childTab": "hide"}));
+    assert_eq!(
+        wire,
+        serde_json::json!({"childTab": "hide"}),
+        "没给的格一个键都不写"
+    );
+    let r = set(&home, wire).unwrap();
+    assert_eq!(tpl(&r.prefs), "{name}", "没给 ⇒ 对面不动");
+    let wire = hop(serde_json::json!({"statusLine": null}));
+    assert_eq!(
+        wire,
+        serde_json::json!({"statusLine": null}),
+        "给了 null ⇒ 照写 null"
+    );
+    let r = set(&home, wire).unwrap();
+    assert_eq!(tpl(&r.prefs), DEFAULT_TEMPLATE, "给了 null ⇒ 对面回缺省");
+    let wire = hop(serde_json::json!({"statusLine": "{cwd}"}));
+    assert_eq!(wire, serde_json::json!({"statusLine": "{cwd}"}));
+    let r = set(&home, wire).unwrap();
+    assert_eq!(tpl(&r.prefs), "{cwd}", "给了值 ⇒ 照值");
     let _ = std::fs::remove_dir_all(&home);
 }
 

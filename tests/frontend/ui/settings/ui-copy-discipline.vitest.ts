@@ -53,7 +53,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
     },
   ),
 }));
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -79,7 +79,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
     }
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class { element = document.createElement("div"); },
 }));
 vi.mock("../../../../src/frontend/ui/settings/mcp-section", () => ({
@@ -108,7 +108,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { factsOn } from "../../../test-support/host-facts";
 import { nonEmpty } from "../../../test-support/non-empty";

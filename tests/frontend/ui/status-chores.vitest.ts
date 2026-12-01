@@ -3,9 +3,9 @@
  * 0 不渲染；一趟只问本机后端一次（不交名单：它照自己的机器表问）；点了打开设置窗直达「文件与数据」；先发的晚回来不盖后发的。
  */
 import { describe, it, expect, vi } from "vitest";
-import { StatusChores } from "../../../src/frontend/ui/status-chores";
+import { StatusChores } from "../../../src/frontend/ui/features/sessions/asks/status-chores";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { ChoreCounts } from "../../../src/frontend/ui/generated/ChoreCounts";
+import type { ChoreCounts } from "../../../src/frontend/ui/generated/machines/ChoreCounts";
 
 const of = (badge: number): ChoreCounts => ({ badge, open: badge, must: badge, decide: 0, install: 0, optional: 0, done: 0 });
 

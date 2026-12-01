@@ -1,4 +1,4 @@
-//! 一份 `pb dump`（形状 8，pb 0.7.2）⇒ 界面直接排版的成品（契约 [`cmd_wire::plan`] 里的类型）。纯函数：不读盘、不起进程。
+//! 一份 `pb dump`（形状 9 起，照字段读）⇒ 界面直接排版的成品（契约 [`cmd_wire::plan`] 里的类型）。纯函数：不读盘、不起进程。
 //!
 //! 换个方向排、换个名字，再把界面要的数与先后算好（界面照画、不数不排）：
 //! - 每格「指着它的」边：把全片的边倒过来排；每份文件还挂在哪几格：把全片的文件声明倒过来查；
@@ -715,7 +715,11 @@ pub(crate) fn slice(sl: &Value, repo: Option<&str>, who: WhoPort) -> PlanSlice {
                 handoff_error: s(b, "handoff_error"),
                 takeover: PlanTakeover::Unsure,
                 groups: super::groups::nobody(),
-                said: Default::default(),
+                // 块名先照那一块自己的标题（形状 9 起）；没有 ⇒ [`write_said`] 照根格补。
+                said: cmd_wire::plan::PlanBlockSaid {
+                    name: s(b, "title").unwrap_or_default(),
+                    inside: None,
+                },
             };
             block.takeover = super::needs::takeover(&block);
             block
@@ -966,6 +970,7 @@ fn write_said(v: &mut PlanRead, since_text: &dyn Fn(u64) -> Option<String>) {
             .iter()
             .map(|b| match b.cells.first() {
                 _ if b.id == super::needs::TOP_BLOCK => copy_text("plan.head.top", &[]),
+                _ if !b.said.name.is_empty() => b.said.name.clone(),
                 Some(r) => title_of(r).unwrap_or_else(|| r.clone()),
                 None => b.id.clone(),
             })

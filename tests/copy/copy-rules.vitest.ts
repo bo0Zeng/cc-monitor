@@ -21,7 +21,7 @@
  * # 不判什么（诚实段）
  *
  * - 标「主观」的那几条（rules.json 里 check = 主观 的）**机器一个字都没判**。
- * - 机检规矩今天只对文案表里的条目生效（本波只有样板区 6 条）；没抽进表的文案不归本文件管。
+ * - 机检规矩只对文案表里的条目生效；不在表里的字面量归 `copy-ledgers.vitest.ts`（CP2 零条）管，不归本文件。
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -31,6 +31,7 @@ import { REPO_ROOT } from "../test-support/repo-root.ts";
 import { censusList, loadTable, loadTerms, type Entry, type Table, type Term } from "./copy-support.ts";
 import { CHECKS, confirmItemNames, hitsOf, ruleHit, type CheckCtx, type WRule } from "./copy-checks.ts";
 import { rawFedArgs, rustRefsIn, rustRefsOfTree } from "./rust-refs.ts";
+import { refsIn, tsRefsOfTree } from "./ts-refs.ts";
 import { nonEmpty } from "../test-support/non-empty.ts";
 
 const RULES_PATH = resolve(REPO_ROOT, "src", "shared", "copy", "rules.json");
@@ -77,10 +78,10 @@ export function loadRules(): Rule[] {
 
 type Ctx = CheckCtx;
 
-/** 生产 Rust 里「哪条的哪几个占位喂的是原话」（扫一遍全树，本文件只扫一次）。 */
+/** 生产 Rust 与 TS 里「哪条的哪几个占位喂的是原话」（两侧各扫一遍全树，本文件只扫一次）。 */
 let rawFedByKey: Map<string, Set<string>> | null = null;
 function rawFedOf(): Map<string, Set<string>> {
-  rawFedByKey ??= rawFedArgs(rustRefsOfTree().refs);
+  rawFedByKey ??= rawFedArgs([...rustRefsOfTree().refs, ...tsRefsOfTree().refs]);
   return rawFedByKey;
 }
 
@@ -245,7 +246,52 @@ describe("CP2a · 文案规范", () => {
     expect(run("状态", "失败 · 报错已交回")).toBeNull();
     expect(run("说明", "失败 · 报错已交回"), "不是状态句：缺主语照逮").not.toBeNull();
     expect(run("状态", "重启失败 · 报错已交回"), "「<动作>失败」照判原因格").not.toBeNull();
-    expect(run("状态", "失败 · 磁盘满 · 写入失败 · 盘写满"), "后面的「失败 · X」照判").not.toBeNull();
+    expect(run("状态", "失败 · 磁盘已满 · 写入失败 · 盘写满"), "后面的「失败 · X」照判").not.toBeNull();
+  });
+});
+
+describe("标点：完整句子用「，；。」，「 · 」留给标签 · 状态 · 报错", () => {
+  const rules = loadRules();
+  const ctx = y3Ctx(rules, loadTerms());
+  const roles = rules.find((r) => r.id === "C-W21")?.sentenceRoles ?? [];
+  const run = (rule: string, role: string, zh: string) => ruleHit(rule, { kind: role === "报错" ? "error" : "body", role, zh, args: [] }, ctx);
+
+  it("★ 规矩里写着哪几种角色是完整句子，检法读的就是那一格", () => {
+    expect([...roles].sort()).toEqual(["悬停", "确认框", "空态", "说明"].sort());
+    expect(rules.find((r) => r.id === "C-W10")?.sentenceRoles, "C-W10 与 C-W21 各读一份会走样").toBeUndefined();
+  });
+
+  it("★ 完整句子那几种角色许「，」「；」「。」；同一行里与「 · 」混用红", () => {
+    for (const role of roles) {
+      expect(run("C-W21", role, "已删除该账号，正在运行的会话不受影响；重启后生效。"), role).toBeNull();
+      expect(run("C-W10", role, "已删除该账号，正在运行的会话不受影响。"), role).toBeNull();
+      expect(run("C-W21", role, "已删除 · 正在运行的会话不受影响，重启后生效"), role).toMatch(/混用/);
+    }
+    expect(run("C-W21", "说明", "已删除，重启后生效\n版本 {v} · 已安装"), "分行写的标签行不算混用").toBeNull();
+    expect(run("C-W10", "说明", "保存成功！"), "感叹号照旧不许").not.toBeNull();
+  });
+
+  it("★ 其余角色不许「，」「；」「。」", () => {
+    for (const role of ["报错", "状态", "片段", "toast"]) {
+      expect(run("C-W21", role, "写入失败，磁盘已满"), role).not.toBeNull();
+      expect(run("C-W10", role, "已删除 devbox。"), role).not.toBeNull();
+    }
+  });
+});
+
+describe("禁档按受众扫：命令行条目是技术读者，其余是界面", () => {
+  const rules = loadRules();
+  const terms = loadTerms();
+  const ctx = y3Ctx(rules, terms);
+  const run = (role: string, zh: string) => ruleHit("C-T1", { kind: "error", role, zh, args: [] }, ctx);
+
+  it("★ 只管界面的禁词（幂等）在命令行条目里放过、在报错里逮住；两边都管的（回包）两边都逮", () => {
+    expect(terms.find((t) => t.word === "幂等" && t.tier === "禁")?.audience).toBe("ui");
+    expect(terms.find((t) => t.word === "回包")?.audience).toBe("all");
+    expect(run("命令行", "写入是幂等的")).toBeNull();
+    expect(run("报错", "写入是幂等的")).not.toBeNull();
+    expect(run("命令行", "回包无法解析")).not.toBeNull();
+    expect(run("报错", "回包无法解析")).not.toBeNull();
   });
 });
 
@@ -366,6 +412,13 @@ describe("CP2a · 文案规范判据自己会不会死（正控）", () => {
     // 子进程的 stderr / stdout 直接喂进来的也算（漏网那几条：占位叫 {said}，喂的是 stderr）。
     for (const v of ["got.stderr.trim()", "stderr.trim()", "&stderr", "&String::from_utf8_lossy(&out.stdout)", "&r.stderr_tail"]) expect(raw(v), v).toEqual(["x"]);
     for (const v of ["&o.to_string()", "&io_reason(e.kind())", "n", '&format!("{n}")', "&e.kind().to_string()", "&said", "&stderred"]) expect(raw(v), v).toEqual([]);
+    // TS 调用点同一套认法：错误值直接变成字串（String(e) · e.message · e.toString() · `${e}` · 错误值本身）或带 stderr / stdout 的。
+    const tsRaw = (v: string): string[] => refsIn("x.ts", `copyText("a.b.c", { x: ${v} });`).refs.flatMap((r) => r.raw ?? []);
+    for (const v of ["String(e)", "e.message", "err.message", "e instanceof Error ? e.message : String(e)", "`${e}`", "error.toString()", "(e as Error).message", "e", "res.stderr", "out.stdoutTail"])
+      expect(tsRaw(v), v).toEqual(["x"]);
+    for (const v of ["saidOf(e)", "failSaid(t, e)", "n", "String(n)", "e.kind", "said", "stderred", "`${n}`"]) expect(tsRaw(v), v).toEqual([]);
+    expect(refsIn("x.ts", 'copyText("a.b.c", { e });').refs.flatMap((r) => r.raw ?? []), "简写：错误值本身").toEqual(["e"]);
+    expect(refsIn("x.ts", 'copyText("a.b.c", { why });').refs.flatMap((r) => r.raw ?? []), "简写：别的名字不算").toEqual([]);
   });
 
   it("占位符名不算文字：{origin} 不会被术语表的 origin 禁词扫红", () => {

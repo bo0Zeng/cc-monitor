@@ -168,7 +168,10 @@ fn hx2_the_monitor_names_no_plaintext_key_on_the_way_to_the_backend() {
             .map(|f| f.rel.as_str())
             .collect();
         // 正控：后端那条帧命令的宿主里认得出。
-        let control = named(repo.file("src/backend/faces/accounts_face.rs").prod());
+        let control = named(
+            repo.file("src/backend/faces/accounts/accounts_face.rs")
+                .prod(),
+        );
         none("monitor 生产段又能叫出明文 key 的写口", hits, control);
         equal(
             "前端发 apikey-key-set 的地方",
@@ -179,7 +182,10 @@ fn hx2_the_monitor_names_no_plaintext_key_on_the_way_to_the_backend() {
                     let n = f.text().matches(needles[1].as_str()).count();
                     (n > 0).then(|| (f.rel.clone(), n))
                 }),
-            [("src/frontend/ui/apikey-reads.ts".to_string(), 1)],
+            [(
+                "src/frontend/ui/features/accounts/apikey-reads.ts".to_string(),
+                1,
+            )],
         );
     });
 }

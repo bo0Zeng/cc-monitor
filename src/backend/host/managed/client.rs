@@ -43,13 +43,23 @@ pub(crate) fn send(s: &own_chan::BlockingStream, f: &Frame) -> std::io::Result<(
 
 /// 从这条连接上读一帧（`buf` 存着上一回剩下的半帧）。断了 ⇒ `UnexpectedEof`。
 pub fn next_frame(s: &own_chan::BlockingStream, buf: &mut Vec<u8>) -> std::io::Result<Frame> {
+    frame_from(&mut &*s, buf)
+}
+
+/// [`next_frame`] 读的那一圈（判据拿别的读端喂它）。
+pub(crate) fn frame_from<R: Read>(r: &mut R, buf: &mut Vec<u8>) -> std::io::Result<Frame> {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         if let Some((f, used)) = wire::decode(buf).map_err(|e| bad(&e.to_string()))? {
             buf.drain(..used);
             return Ok(f);
         }
-        let n = (&*s).read(&mut chunk)?;
+        // 带读期限的读被信号打断回 `EINTR`（不管 `SA_RESTART`）：接着读，不当连接断了。
+        let n = match r.read(&mut chunk) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
         if n == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }

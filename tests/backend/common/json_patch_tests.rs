@@ -1,7 +1,7 @@
 //! 按文件现在的内容算改法：合好的整份（别的设置原样保留、排版不动）＋ 行号 ＋ diff。只算不写。
 
 use super::*;
-use cmd_wire::record::LineDiffKind::{self, Add, Ctx, Del};
+use cmd_wire::sessions::record::LineDiffKind::{self, Add, Ctx, Del};
 use serde_json::{json, Value};
 
 fn row(kind: LineDiffKind, text: &str, old_no: Option<u32>, new_no: Option<u32>) -> LineDiffRow {

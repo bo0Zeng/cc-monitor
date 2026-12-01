@@ -14,7 +14,7 @@
 //! 测试声明行（`it(` · `test(` · `describe(` · `bench(` 打头）不扫 —— 测试名不改。
 //!
 //! 第三张网（工单 / 裁决编号 · 指向已摘掉的代码全景目录）：同一个人群去掉 `CHANGELOG.md`（版本记录照实写当时的编号）、
-//! 它自己的存量名单（列的就是这些名字）与界面生成物（源头在人群里，名单跟不住重新生成），测试声明行不扫；拦，今天的存量记在一张按文件的名单里、只许变短。
+//! 它自己的存量名单（列的就是这些名字）与生成物（`GENERATED`：界面那份源头在人群里、名单跟不住重新生成；手机那份是录出来的混淆名），测试声明行不扫；拦，今天的存量记在一张按文件的名单里、只许变短。
 //! 名单清空的那个提交连名单一起删，网照旧拦。
 //!
 //! 第五张网（施工过程的叫法）：派活的那一方 · 施工分支与合并分支的代号 · 带日期的「用户 MM-DD」· 「合并」那棵树 ·
@@ -85,6 +85,10 @@ const NOT_A_POINTER_MD: &[&str] = &[
     "图",
     "排期",
     "\u{7b7e}\u{6536}",
+    // 屏上录语义照一段录制写的那一份说明（与 `steps.json` 并排）
+    "sop",
+    // 屏的操作者报回一件时写的那一份结论（与那一件的 `task.json` 并排）
+    "report",
     // 夹具里用户自己的文件
     "笔记",
     "\u{4efb}\u{52a1}",
@@ -132,6 +136,7 @@ fn process_net() -> Regex {
 /// 第五张网：施工过程的叫法。每个网眼拆两段、运行期拼 ⇒ 本文件里没有一处完整的网眼。
 /// 「主会话」本身是产品词（Claude Code 的主会话 vs 子 agent），只抓它后面跟着日期或「定 / 审 / 拍 / 说 / 认」的那几形。
 /// 代号前后不许紧挨字母、数字、`_`、`-`（`net2_…` 这类测试函数名 · `gate2` 这类代码名不算）。
+/// 「合并树」不在网里：那是合并分支的概念名（树况登的那一条，生成物 · 金样只在它上面重打），不是施工叫法。
 fn process_names_net() -> Regex {
     let lanes = [
         "mg", "proj", "core", "clock", "shotreal", "mob", "net", "fix", "guards", "slim",
@@ -146,7 +151,6 @@ fn process_names_net() -> Regex {
             r"话 ?(?:[0-9]{1,2}-[0-9]{2}|定|审|拍|说|认|打版本)"
         ),
         format!("用{}", r"户 ?(?:20[0-9]{2}-)?[01][0-9]-[0-3][0-9]"),
-        format!("合并{}", "树"),
         format!("施工{}", "路"),
         format!("这一路的写{}", "区"),
         format!("本{}", "路(?:$|[^径由线])"),
@@ -170,6 +174,20 @@ fn process_names_net() -> Regex {
 
 /// 第五 · 第三张网不扫的文件：版本记录照实写当时怎么做的。
 const PROCESS_NAMES_EXEMPT: &[&str] = &["CHANGELOG.md"];
+
+/// 合并分支的名字只登一处（树况那一份的 `merge_branch=` 那一行）：那一行本来就是分支名，第五张网放过它，别处照抓。
+const MERGE_BRANCH_HOME: (&str, &str) = ("tests/scripts/tree-facts.sh", "merge_branch=");
+
+/// 这一行是不是合并分支名的那一处登记：整行就是 `merge_branch=<分支名>`，后面不许再跟别的（行尾注释也不行）。
+fn is_merge_branch_entry(rel: &str, line: &str) -> bool {
+    rel == MERGE_BRANCH_HOME.0
+        && line.strip_prefix(MERGE_BRANCH_HOME.1).is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
+        })
+}
 
 /// 第五张网的第二副网眼：施工口吻（施工那一次的自称 · 改动范围的旧叫法）。每个网眼拆两段、运行期拼。
 /// 「文本拍平」里的那两个字不算；「写」＋「区间 / 区域 / 区块」不算。
@@ -197,9 +215,9 @@ const PRODUCT_TURN_PHRASES: &[(&str, &str)] = &[
 
 /// 第二副网眼不扫的：文案表与 cc-bus 包（「一轮」是那里的真术语）· 禁用词表与对外文案普查量具（列这个词为的是禁它）。
 fn process_words_exempt(rel: &str) -> bool {
-    rel == "src/shared/copy/table.json"
+    (rel.starts_with("src/shared/copy/table/") && rel.ends_with(".json"))
         || rel == "src/shared/copy/terms.json"
-        || rel.starts_with("src/shared/cc-bus/")
+        || rel.starts_with("src/shared/bus/")
         || rel == "tests/evidence/outward-copy-census.py"
 }
 
@@ -278,18 +296,9 @@ pub(super) fn tracked_texts(root: &Path) -> &'static [(String, String)] {
 
 /// 跟踪着的符号链接按 git 存的那样取链接目标的文字。
 fn read_tracked_texts(root: &Path) -> Vec<(String, String)> {
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "-z"])
-        .current_dir(root)
-        .output()
-        .expect("跑不动 `git ls-files` —— 人群口径就是它");
-    assert!(
-        out.status.success(),
-        "`git ls-files` 非零退出：{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    // 跟踪着的读树况（`crate::tracked_files`，人群口径同 `git ls-files`），不问 git
     let mut texts = Vec::new();
-    for rel in String::from_utf8_lossy(&out.stdout).split('\0') {
+    for rel in crate::tracked_files(root).iter().map(String::as_str) {
         let name = rel.rsplit('/').next().unwrap_or(rel);
         if rel.is_empty() || LOCK_FILES.contains(&name) {
             continue;
@@ -507,7 +516,7 @@ fn no_tracked_text_uses_the_build_process_names() {
         let check_words = !process_words_exempt(rel);
         let check_colloquial = !COLLOQUIAL_EXEMPT.contains(&rel.as_str());
         for (i, line) in text.lines().enumerate() {
-            if decl.is_match(line) {
+            if decl.is_match(line) || is_merge_branch_entry(rel, line) {
                 continue;
             }
             let at = net
@@ -530,7 +539,7 @@ fn no_tracked_text_uses_the_build_process_names() {
     }
     assert!(
         hits.is_empty(),
-        "仓里有 {} 行写着施工过程的叫法（派活的一方 · 分支代号 · 带日期的用户裁定 · 合并那棵树 · 施工那一路 · 施工那一次的自称 · 改动范围的旧叫法）：\
+        "仓里有 {} 行写着施工过程的叫法（派活的一方 · 分支代号 · 带日期的用户裁定 · 施工那一路 · 施工那一次的自称 · 改动范围的旧叫法）：\
          读者不知道这些名字指什么 —— 叫法删掉，留下道理本身、写成现在是什么样。前 50 处：\n{}",
         hits.len(),
         hits.iter().take(50).cloned().collect::<Vec<_>>().join("\n")
@@ -546,7 +555,7 @@ fn the_process_names_net_catches_build_names_and_spares_product_words() {
         format!("/// 起因（mg{} CI 现红）", "41"),                   // 2 ✔
         format!("// 要求：用{} 10-09 定「带上 status」", "户"),      // 3 ✔
         format!("// 用{} 2026-09-17「要引入一层文案表」", "户"),     // 4 ✔
-        format!("# 合并{}推上去 CI 才红", "树"),                     // 5 ✔
+        "# 生成物只在合并树上重打".to_string(),                      // 5 ✘ 概念名
         format!("/// 删了而退役（w{}/proj10 删 hello）", "8"),       // 6 ✔
         format!("// 〔m{}37 合并 token{} 10-09〕", "g", "fix"),      // 7 ✔
         "// 主会话派的 ⇒ 主窗口；子 agent 派的 ⇒ 其窗口".to_string(), // 8 ✘ 产品词
@@ -581,8 +590,24 @@ fn the_process_names_net_catches_build_names_and_spares_product_words() {
         .collect();
     assert_eq!(
         got,
-        BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 13, 14, 16, 17, 18, 19, 21, 22, 23, 26, 27, 28, 29]),
-        "施工叫法网在合成夹具上抓到的行 ≠ 标定（该抓 1–7、13、14、16–19、21–23、26–29；该放过 8–12、15、20、24、25、30）—— 网坏了，全仓那条零命中不作数"
+        BTreeSet::from([1, 2, 3, 4, 6, 7, 13, 14, 16, 17, 18, 19, 21, 22, 23, 26, 27, 28, 29]),
+        "施工叫法网在合成夹具上抓到的行 ≠ 标定（该抓 1–4、6、7、13、14、16–19、21–23、26–29；该放过 5、8–12、15、20、24、25、30）—— 网坏了，全仓那条零命中不作数"
+    );
+    // 合并分支名的那一处登记网是抓得到的（放行不是网漏了），只在登记处那一行放过。
+    let entry = format!("merge_branch=w{}/arch", "8");
+    assert!(net.is_match(&entry), "分支代号那一眼抓不到登记行了");
+    assert!(is_merge_branch_entry(MERGE_BRANCH_HOME.0, &entry));
+    assert!(
+        !is_merge_branch_entry("tests/scripts/other.sh", &entry),
+        "别的文件也放过了"
+    );
+    assert!(
+        !is_merge_branch_entry(MERGE_BRANCH_HOME.0, &format!("# 合并分支 w{}/arch", "8")),
+        "登记处别的行也放过了"
+    );
+    assert!(
+        !is_merge_branch_entry(MERGE_BRANCH_HOME.0, &format!("{entry} # 施工{}", "路")),
+        "登记行后面追加的也放过了"
     );
 }
 
@@ -632,9 +657,11 @@ fn the_process_words_net_catches_build_wording_and_spares_the_turn_copy() {
         "口语连接说法网在合成夹具上判错了（该抓前两行、放过第三行）"
     );
     let exempt: Vec<&str> = [
-        "src/shared/copy/table.json",
+        "src/shared/copy/table/sessions.json",
+        "src/shared/copy/table/common.json",
+        "src/shared/copy/table/README.md",
         "src/shared/copy/terms.json",
-        "src/shared/cc-bus/examples/policy.tsv",
+        "src/shared/bus/examples/policy.tsv",
         "tests/evidence/outward-copy-census.py",
         "src/shared/copy/rules.json",
         "src/backend/lib.rs",
@@ -645,12 +672,13 @@ fn the_process_words_net_catches_build_wording_and_spares_the_turn_copy() {
     assert_eq!(
         exempt,
         [
-            "src/shared/copy/table.json",
+            "src/shared/copy/table/sessions.json",
+            "src/shared/copy/table/common.json",
             "src/shared/copy/terms.json",
-            "src/shared/cc-bus/examples/policy.tsv",
+            "src/shared/bus/examples/policy.tsv",
             "tests/evidence/outward-copy-census.py",
         ],
-        "豁免名单只该放过文案表 · 禁用词表 · cc-bus 包 · 对外文案普查量具"
+        "豁免名单只该放过文案表各份 · 禁用词表 · cc-bus 包 · 对外文案普查量具"
     );
 }
 
@@ -670,9 +698,7 @@ fn no_ticket_codes_beyond_the_shrinking_stock_list() {
     let (eyes, decl) = (ticket_eyes(), test_declaration());
     let mut found = std::collections::BTreeMap::new();
     for (rel, text) in texts {
-        if PROCESS_NAMES_EXEMPT.contains(&rel.as_str())
-            || rel == TICKET_STOCK
-            || rel.starts_with(GENERATED)
+        if PROCESS_NAMES_EXEMPT.contains(&rel.as_str()) || rel == TICKET_STOCK || is_generated(rel)
         {
             continue;
         }
@@ -726,7 +752,7 @@ fn the_ticket_net_catches_its_two_shapes_and_spares_the_rest() {
 
 /// 第六张网（施工史与施工代号）：拦，命中集 == ∅。
 /// 人群：`src/` · `tests/` · `.github/` 底下跟踪着的文本文件（第三张网的存量名单除外：它列的就是那些名字）；测试声明行不扫。
-/// 生成物（[`GENERATED`]）不扫：那里的字来自 Rust 源码注释，源头在人群里，源头清了、重新生成就没了。
+/// 生成物（[`GENERATED`]）不扫：界面那份的字来自 Rust 源码注释，源头在人群里；手机那份是录出来的混淆名。
 /// 三形各一个名字，每个网眼拆两段、运行期拼：
 /// - 施工史：「先」「从」＋「前」（「从」＋「前端 / 前后」不算）·「原」＋「住」·「搬家」＋「前」·「回修」＋「轮」·「这一」＋「刀」
 ///   —— 写的是现在是什么样，不是从哪儿改过来；
@@ -766,8 +792,17 @@ fn coded_evidence_name() -> Regex {
     .expect("文件名网眼")
 }
 
-/// 界面那份生成物的目录：第六张网不扫它。
-const GENERATED: &str = "src/frontend/ui/generated/";
+/// 第三 · 第六张网不扫的生成物目录：界面那份（字来自 Rust 源码注释，源头在人群里）·
+/// 手机录出的启动规则（Baseline Profile：R8 混淆后的类名与方法签名，不是人写的字）。
+const GENERATED: &[&str] = &[
+    "src/frontend/ui/generated/",
+    "src/mobile/app/src/main/generated/",
+];
+
+/// 这一份是不是 [`GENERATED`] 底下的生成物。
+fn is_generated(rel: &str) -> bool {
+    GENERATED.iter().any(|d| rel.starts_with(d))
+}
 
 /// 一份文件里第六张网的命中：`(行号, 片段)`；文件名命中记成第 0 行。
 fn history_hits(
@@ -806,7 +841,8 @@ fn line_hits(eyes: &[(&str, Regex)], decl: &Regex, text: &str) -> Vec<(usize, St
 
 /// 存量名单：`路径<TAB>命中行数`，一份一行，记实数。名单外的命中 ⇒ 红；名单里的一份命中行数与记下的不等 ⇒ 红
 /// （变少了就把那一行改成实数）；名单里的一份已经零命中（或不在了）⇒ 红，删掉那一行。
-/// 只许变短对着基线判（`guard_core::baseline_text`，与 main 分叉点上那一版）：基线上没有的行 · 比基线大的数 ⇒ 红。
+/// 只许变短对着基线判（`guard_core::baseline_stock_list`，与 main 分叉点上那一版，挪了家的照改名换成新住址）：
+/// 基线上没有的行 · 比基线大的数 ⇒ 红。
 ///
 /// 存量名单 `list`（仓根相对）对今天的命中判一遍：先比基线（只许变短），再对账。返回红的那几条（空 ⇒ 过）。
 /// 今天的命中按名单的形状打到标准输出（`-- --nocapture` 看得见），删行时照它对。
@@ -822,10 +858,10 @@ fn stock_list_red(
     let text =
         std::fs::read_to_string(root.join(list)).unwrap_or_else(|e| panic!("{list} 读不动：{e}"));
     let stock = crate::parse_stock_list(list, &text);
-    let base = crate::baseline_text(root, list)
+    let base = crate::baseline_stock_list(root, list)
         .unwrap_or_else(|e| panic!("存量名单 `{list}` 读不到基线：{e}"));
     let mut red: Vec<String> = base
-        .map(|b| crate::stock_list_grown_past_baseline(&stock, &crate::parse_stock_list(list, &b)))
+        .map(|b| crate::stock_list_grown_past_baseline(&stock, &b))
         .unwrap_or_default()
         .into_iter()
         .map(|g| format!("比基线长了（新写的删掉，名单只许删行、数只许变小）：{g}"))
@@ -849,7 +885,7 @@ fn no_tracked_text_carries_build_history_or_codes() {
         let in_scope = ["src/", "tests/", ".github/"]
             .iter()
             .any(|d| rel.starts_with(d));
-        if !in_scope || rel == TICKET_STOCK || rel.starts_with(GENERATED) {
+        if !in_scope || rel == TICKET_STOCK || is_generated(rel) {
             continue;
         }
         for (n, s) in history_hits(&eyes, &decl, rel, text) {
@@ -864,9 +900,9 @@ fn no_tracked_text_carries_build_history_or_codes() {
     );
 }
 
-/// 合成夹具：三形与文件名该抓的抓到、该放过的放过；存量名单对账（第三张网用的 [`stock_list_red`]）的几种红各判一次。
+/// 合成夹具：施工史三形与量具目录里代号打头的文件名，该抓的抓到、该放过的放过。
 #[test]
-fn the_history_net_catches_its_shapes_and_the_stock_list_check_reds() {
+fn the_history_net_catches_its_shapes_and_coded_file_names() {
     let (eyes, decl) = (history_eyes(), test_declaration());
     let lines = [
         format!("// 先{}住在 lib.rs", "前"),          // 1 ✔
@@ -892,7 +928,7 @@ fn the_history_net_catches_its_shapes_and_the_stock_list_check_reds() {
     assert_eq!(
         got,
         BTreeSet::from([1, 2, 4, 5, 6, 7, 8, 9, 11, 12]),
-        "第六张网在合成夹具上抓到的行 ≠ 标定（该抓 1、2、4–9、11、12；该放过 3、10、13、14）—— 网坏了，名单对账不作数"
+        "第六张网在合成夹具上抓到的行 ≠ 标定（该抓 1、2、4–9、11、12；该放过 3、10、13、14）—— 网坏了，全仓那条零命中不作数"
     );
     let named = |rel: &str| !history_hits(&eyes, &decl, rel, "").is_empty();
     let dir = EVIDENCE_DIR;
@@ -908,6 +944,26 @@ fn the_history_net_catches_its_shapes_and_the_stock_list_check_reds() {
         [true, true, true, false, false, false],
         "文件名网眼判错了（量具目录里代号打头的抓，别的放过）"
     );
+}
+
+/// 合成夹具：生成物只认 [`GENERATED`] 那两处，手写的源码不算。
+#[test]
+fn only_the_two_generated_dirs_count_as_generated() {
+    assert_eq!(
+        [
+            is_generated("src/frontend/ui/generated/accounts/AccountRow.ts"),
+            is_generated("src/mobile/app/src/main/generated/baselineProfiles/baseline-prof.txt"),
+            is_generated("src/frontend/ui/main-empty.ts"),
+            is_generated("src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/link/Problem.kt"),
+        ],
+        [true, true, false, false],
+        "生成物判错了（界面生成物 · 手机录出的启动规则不扫，手写的源码照扫）"
+    );
+}
+
+/// 合成夹具：存量名单对账（第三张网用的 [`stock_list_red`] 里那两步）的几种红各判一次。
+#[test]
+fn the_stock_list_check_reds_on_drift_and_growth() {
     let found: std::collections::BTreeMap<String, Vec<(usize, String)>> =
         [("a.rs", 2), ("b.rs", 1), ("new.rs", 1)]
             .into_iter()

@@ -1,27 +1,37 @@
 {
   "说明": [
-    "别名接入那几口（aliases-read 启动文件候选 · aliases-block-*）的跨语言金样：后端对临时 home 现算 == reply；界面 `src/frontend/ui/alias-reads.ts` 的解码器读同一份。",
+    "别名接入那几口（aliases-read 启动文件候选 · aliases-block-*）的跨语言金样：后端对临时 home 现算 == reply；界面 `src/frontend/ui/features/sessions/launch/alias-reads.ts` 的解码器读同一份。",
     "只采结构（占位名字）。`<HOME>` 由测试换成临时 home。清单那一半在 `profiles.golden.json`。"
   ],
   "rc": "# mine\nzcc() { claude; }\n",
   "readReply": {
     "shell": "posix",
     "otherRc": null,
+    "clash": null,
     "rcCandidates": [
       {
+        "afterInstall": "已安装。打开新终端，或在当前终端 source 该配置后生效。",
         "block": {
           "conflictingFunctions": [],
           "present": false
         },
         "blockLines": 15,
         "exists": true,
+        "onSaid": "已接入 ~/.bashrc，新打开的终端可识别 ccm 与下列别名。",
         "path": "<HOME>/.bashrc",
         "policy": null,
         "shown": "~/.bashrc",
         "sourced": false,
         "unreadable": null
       }
-    ]
+    ],
+    "status": {
+      "dot": "off",
+      "installHint": "将终端集成段落（识别 ccm、接入别名文件）写入此配置。\n只改动 cc-monitor 自己的段落；写入前备份，写入后读回比对，不一致即恢复。",
+      "off": "新打开的终端无法识别这些别名。",
+      "tail": "",
+      "uninstallSub": "卸载后，新打开的终端无法识别 ccm 与别名；清单保留，可重新安装。"
+    }
   },
   "blockRenderKeys": [
     "text"

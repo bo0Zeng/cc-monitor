@@ -11,11 +11,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { TabStore } from "../../../src/frontend/ui/tab-store";
-import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/tab-bar-view";
-import type { TabBarPrefs } from "../../../src/frontend/ui/tab-bar-prefs";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import { SessionHead } from "../../../src/frontend/ui/session-head";
+import { TabStore } from "../../../src/frontend/ui/features/sessions/tab-store";
+import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/features/sessions/tab-bar-view";
+import type { TabBarPrefs } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import { SessionHead } from "../../../src/frontend/ui/features/sessions/session-head";
 import { goldenFace } from "../../test-support/session-faces";
 import { productionTsFiles } from "../../test-support/production-sources";
 import { stripComments } from "../../test-support/strip-comments";
@@ -58,7 +58,7 @@ function tabBar(t: Tab): TabBarView {
   const el = document.createElement("div");
   document.body.appendChild(el);
   const host = new Proxy({}, { get: () => vi.fn() }) as unknown as TabBarViewHost;
-  const view = new TabBarView(store, { collections: [] } as unknown as TabBarPrefs, el, host);
+  const view = new TabBarView(store, { collections: [], rows: () => store.orderedIds.map((sid) => ({ kind: "tab", sid, origin: store.tabs.get(sid)!.origin, gid: null, indent: 0 })) } as unknown as TabBarPrefs, el, host);
   view.refresh();
   return view;
 }
@@ -79,7 +79,7 @@ describe("会话标题：后端写好的一行，界面照抄", () => {
 
   it("界面零拼接：拼标题的函数 · labelProject 零处；画标题的几份不写记号、不拿会话号顶名字", () => {
     const hits: string[] = [];
-    const drawers = new Set(["src/frontend/ui/session-face.ts", "src/frontend/ui/tab-model.ts", "src/frontend/ui/tab-bar-view.ts", "src/frontend/ui/session-head.ts"]);
+    const drawers = new Set(["src/frontend/ui/features/sessions/session-face.ts", "src/frontend/ui/features/sessions/tab-model.ts", "src/frontend/ui/features/sessions/tab-bar-view.ts", "src/frontend/ui/features/sessions/session-head.ts"]);
     for (const { file, text } of productionTsFiles("src/frontend/ui")) {
       const code = stripComments(text, "ts");
       for (const name of ["computeTitleFor", "titleParts", "fullTitle", "labelProject", "computeTitle("]) {

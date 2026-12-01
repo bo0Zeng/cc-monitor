@@ -1,0 +1,689 @@
+{
+  "entries": {
+    "beScreens.act.noPoint": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "点 · 滚要给坐标或清单里的编号",
+      "args": []
+    },
+    "beScreens.act.noTarget": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上一次看屏的清单中无 {target}",
+      "args": ["target"]
+    },
+    "beScreens.act.badKeys": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "键名无法识别 · {keys}",
+      "args": ["keys"]
+    },
+    "beScreens.act.noXdotool": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无 xdotool · 非 Latin-1 的字未输入",
+      "args": []
+    },
+    "beScreens.act.xdotoolFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "xdotool 输入失败",
+      "args": []
+    },
+    "beScreens.android.adbFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "adb 执行失败",
+      "args": []
+    },
+    "beScreens.android.badAdb": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安卓登记要 adb 的绝对路径与非空的序列号",
+      "args": []
+    },
+    "beScreens.android.badText": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安卓输入只接受非空的可打印 ASCII · 不含 %s",
+      "args": []
+    },
+    "beScreens.android.noKvm": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dev} 不可写 · 本机无法启动安卓模拟器",
+      "args": ["dev"]
+    },
+    "beScreens.android.noTree": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未取到安卓控件树",
+      "args": []
+    },
+    "beScreens.android.notAndroid": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 未登记安卓",
+      "args": ["id"]
+    },
+    "beScreens.android.notPng": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "adb 截图不是 PNG · {len} 字节",
+      "args": ["len"]
+    },
+    "beScreens.attach.badArgs": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "--screen-attach 只接受 <屏名> [--hold]",
+      "args": []
+    },
+    "beScreens.attach.connect": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接屏 {id} 失败",
+      "limited": ["连接"],
+      "args": ["id"]
+    },
+    "beScreens.attach.ended": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 的连接已结束",
+      "limited": ["连接"],
+      "args": ["id"]
+    },
+    "beScreens.attach.security": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不支持的安全类型 {type} · 屏幕只支持无口令一种",
+      "args": ["type"]
+    },
+    "beScreens.attach.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "剪贴板一条 {n} 字节 · 超过上限",
+      "args": ["n"]
+    },
+    "beScreens.attach.unknownType": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "RFB 消息类型 {type} 无法切分",
+      "args": ["type"]
+    },
+    "beScreens.close.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "关闭屏 {id} 失败",
+      "args": ["id"]
+    },
+    "beScreens.close.stuck": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "关闭屏 {id} 超时",
+      "args": ["id"]
+    },
+    "beScreens.hold.elsewhere": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 已有人接手 · 未发送",
+      "args": ["id"]
+    },
+    "beScreens.hold.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 接手锁获取失败",
+      "args": ["id"]
+    },
+    "beScreens.home.sockTooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏的套接字路径过长 · {path} · {len} 字节 · 上限 {max}",
+      "args": ["path", "len", "max"]
+    },
+    "beScreens.launch.noArgv": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未指定要启动的程序",
+      "args": []
+    },
+    "beScreens.open.badSize": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏尺寸格式为 宽x高 · {size}",
+      "args": ["size"]
+    },
+    "beScreens.open.noTools": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "缺开屏程序 · {missing}",
+      "args": ["missing"]
+    },
+    "beScreens.open.notUp": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 启动失败",
+      "args": ["id"]
+    },
+    "beScreens.rfb.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏连接的 {what} 步骤失败",
+      "limited": ["连接"],
+      "args": ["what"]
+    },
+    "beScreens.rfb.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏连接的 {what} 步骤超时",
+      "limited": ["连接"],
+      "args": ["what"]
+    },
+    "beScreens.run.badArgs": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "--screen-run 参数有误 · {what}",
+      "args": ["what"]
+    },
+    "beScreens.run.cookieFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏的口令生成失败",
+      "args": []
+    },
+    "beScreens.task.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏的命令执行失败",
+      "args": []
+    },
+    "beScreens.run.claimFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "X 显示编号锁获取失败",
+      "args": []
+    },
+    "beScreens.run.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{what} 启动后即退出",
+      "args": ["what"]
+    },
+    "beScreens.run.noDisplay": {
+      "kind": "error",
+      "role": "报错",
+      "zh": ":900–:999 无空闲显示编号",
+      "args": []
+    },
+    "beScreens.run.notUp": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{what} 未按时启动",
+      "args": ["what"]
+    },
+    "beScreens.run.spawnFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{what} 启动失败",
+      "args": ["what"]
+    },
+    "beScreens.screen.none": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 不存在",
+      "args": ["id"]
+    },
+    "beScreens.row.size": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{width}×{height}",
+      "args": ["width", "height"]
+    },
+    "beScreens.shot.encode": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "截图编码 PNG 失败",
+      "args": []
+    },
+    "beScreens.shot.given": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "屏 {id} 的截图：{path}",
+      "args": ["id", "path"]
+    },
+    "beScreens.shot.noOwner": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 无主人会话 · 截图未投出",
+      "args": ["id"]
+    },
+    "beScreens.wait.badImage": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "比对图片解码失败",
+      "args": []
+    },
+    "beScreens.wait.sizeMismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "比对图片尺寸 {want} · 屏尺寸 {got}",
+      "args": ["want", "got"]
+    },
+    "beScreens.wait.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "等待屏 {id} 超时",
+      "args": ["id"]
+    },
+    "beScreens.hands.delivered": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "屏 {screen} · 人录下 {steps} 步 · 参数 {params} · sop {sop} · steps {stepsPath}",
+      "args": ["screen", "steps", "params", "sop", "stepsPath"]
+    },
+    "beScreens.hands.none": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无此录制 · {n}",
+      "args": ["n"]
+    },
+    "beScreens.hands.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · 录制 · 内部错误",
+      "args": []
+    },
+    "beScreens.replay.unknownParam": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "录制中无此参数 · {name}",
+      "args": ["name"]
+    },
+    "beScreens.sop.summary": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "在 {windows} 中做 {steps} 步 · {guess}",
+      "args": ["windows", "steps", "guess"]
+    },
+    "beScreens.sop.guess": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "猜测：在「{title}」中最后一步是{last}",
+      "args": ["title", "last"]
+    },
+    "beScreens.sop.params": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "参数表",
+      "args": []
+    },
+    "beScreens.sop.paramName": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "名",
+      "args": []
+    },
+    "beScreens.sop.paramValue": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "录时的值",
+      "args": []
+    },
+    "beScreens.sop.paramStep": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "第几步",
+      "args": []
+    },
+    "beScreens.sop.steps": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "步骤",
+      "args": []
+    },
+    "beScreens.sop.inWindow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在「{title}」窗口里：",
+      "args": ["title"]
+    },
+    "beScreens.sop.waitAppears": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "先等它出现",
+      "args": []
+    },
+    "beScreens.sop.named": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "「{name}」（{role}）",
+      "args": ["name", "role"]
+    },
+    "beScreens.sop.nearAnchor": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "「{text}」{dir}的控件",
+      "args": ["text", "dir"]
+    },
+    "beScreens.sop.byPosition": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "按画面位置",
+      "args": []
+    },
+    "beScreens.sop.dirLeft": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "左边",
+      "args": []
+    },
+    "beScreens.sop.dirRight": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "右边",
+      "args": []
+    },
+    "beScreens.sop.dirAbove": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "上边",
+      "args": []
+    },
+    "beScreens.sop.dirBelow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "下边",
+      "args": []
+    },
+    "beScreens.sop.click": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "点{target}",
+      "args": ["target"]
+    },
+    "beScreens.sop.double": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "双击{target}",
+      "args": ["target"]
+    },
+    "beScreens.sop.drag": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "把{target}拖到{to}",
+      "args": ["target", "to"]
+    },
+    "beScreens.sop.scrollDown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在{target}上往下滚 {steps} 格",
+      "args": ["target", "steps"]
+    },
+    "beScreens.sop.scrollUp": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在{target}上往上滚 {steps} 格",
+      "args": ["target", "steps"]
+    },
+    "beScreens.sop.keys": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "按 {keys}",
+      "args": ["keys"]
+    },
+    "beScreens.sop.type": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在{target}里输入 {text}",
+      "args": ["target", "text"]
+    },
+    "beScreens.sop.select": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "选 {item}",
+      "args": ["item"]
+    },
+    "main.cmd.openScreens": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "远程屏幕",
+      "args": []
+    },
+    "main.cmd.screensKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "屏幕 屏 screen vnc 远程 远端 桌面 接手",
+      "args": []
+    },
+    "screensView.cell.give": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "截图给 agent",
+      "args": []
+    },
+    "screensView.cell.giveFailed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "截图未投出",
+      "args": []
+    },
+    "screensView.cell.given": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "截图已投给主人会话",
+      "args": []
+    },
+    "screensView.cell.heldElsewhere": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "别处正在接手这块屏",
+      "args": []
+    },
+    "screensView.cell.notConnected": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "画面未连上",
+      "args": []
+    },
+    "screensView.cell.pick": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "选择屏查看",
+      "args": []
+    },
+    "screensView.cell.reconnect": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重连",
+      "args": []
+    },
+    "screensView.cell.switchFailed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "接手未成",
+      "args": []
+    },
+    "screensView.cell.take": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "接手",
+      "args": []
+    },
+    "screensView.list.heldElsewhere": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "别处接手中",
+      "args": []
+    },
+    "screensView.list.heldMine": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "接手中",
+      "args": []
+    },
+    "screensView.list.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无开着的屏",
+      "args": []
+    },
+    "screensView.state.elsewhere": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已连接 · 别处接手中",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "screensView.state.holding": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已连接 · 接手中",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "screensView.state.viewing": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已连接 · 只看",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "screensView.cell.operator": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "操作者会话",
+      "args": []
+    },
+    "beScreens.operator.brief": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "屏 {screen} 的操作者会话\n先读 {skill}/SKILL.md\n派来的消息带回执编号 · 目标 · 参数 · 期限\n按 skill 在屏上操作 · screen 写 {screen}\nmachine 写 <local>\n完成后用 screen-task-done 回报\n只在屏上操作 · 不碰本机别的东西\n等待任务",
+      "args": ["screen", "skill"]
+    },
+    "beScreens.operator.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 的操作者会话未启动 · 屏已关闭",
+      "args": ["id"]
+    },
+    "beScreens.operator.noSid": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "操作者会话已启动 · 会话 ID 未知",
+      "args": []
+    },
+    "beScreens.task.noGoal": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目标为空",
+      "args": []
+    },
+    "beScreens.task.noOperator": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 无操作者 · 开屏时须带 operator",
+      "args": ["id"]
+    },
+    "beScreens.task.param": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "- {name} · {value}",
+      "args": ["name", "value"]
+    },
+    "beScreens.task.noWithin": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不限时",
+      "args": []
+    },
+    "beScreens.task.within": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{dur} 内报回",
+      "args": ["dur"]
+    },
+    "beScreens.task.ask": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "屏 {screen} · 任务 #{task} · {within}\n目标 · {goal}\n参数\n{params}\n做完用 screen-task-done 报回 · task 填 {task}\n目录 · {dir}",
+      "args": ["screen", "task", "goal", "params", "within", "dir"]
+    },
+    "beScreens.task.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取 {path}",
+      "args": ["path"]
+    },
+    "beScreens.task.notAbsolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是绝对路径 · 须写屏所在机器上的绝对路径",
+      "args": ["path"]
+    },
+    "beScreens.task.tooManyShots": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "截图至多 {max} 张",
+      "args": ["max"]
+    },
+    "beScreens.verdict.done": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "达成",
+      "args": []
+    },
+    "beScreens.verdict.failed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未达成",
+      "args": []
+    },
+    "beScreens.verdict.unsure": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不确定",
+      "args": []
+    },
+    "beScreens.task.none": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "屏 {id} 无任务 #{task}",
+      "args": ["id", "task"]
+    },
+    "beScreens.task.closed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "任务 #{task} 已报回",
+      "args": ["task"]
+    },
+    "beScreens.task.reportStep": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}. {step}",
+      "args": ["n", "step"]
+    },
+    "beScreens.task.reportShot": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "- {path}",
+      "args": ["path"]
+    },
+    "beScreens.task.report": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "# 屏 {screen} · 任务 #{task} · {verdict}\n\n目标 · {goal}\n\n{summary}\n\n## 步骤\n\n{steps}\n\n## 截图\n\n{shots}\n",
+      "args": ["screen", "task", "goal", "verdict", "summary", "steps", "shots"]
+    },
+    "beScreens.task.done": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "屏 {screen} · 任务 #{task} · {verdict} · {summary}\n报告 · {report}\n目录 · {dir}",
+      "args": ["screen", "task", "verdict", "summary", "report", "dir"]
+    },
+    "beScreens.task.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · 任务记录 · 内部错误",
+      "args": []
+    }
+  }
+}

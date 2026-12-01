@@ -2,6 +2,6 @@
 import type { Words } from "./Words";
 
 /**
- * 一样此刻能不能做：`{can: "yes"}` · `{can: "no", why: 写好的那一句}`。
+ * 某项操作当前是否可执行：`{can: "yes"}` · `{can: "no", why: 已生成的原因文本}`。
  */
 export type Allow = { "can": "yes" } | { "can": "no", why: Words, };

@@ -125,3 +125,29 @@ fn header_lookup_ignores_case_and_blank_values() {
     assert_eq!(header(&hs, "EMPTY"), None);
     assert_eq!(header(&hs, "absent"), None);
 }
+
+/// 结局那一口按路由名取那一家声明的译法：Claude 那条路取得到（402 译成余额）；Codex 没声明 · 没登记的路由取不到（核心当不知道）。
+#[test]
+fn the_outcome_reader_is_the_one_the_family_declares() {
+    let claude = route_named(crate::agents::claudecode::UPSTREAM.route_id)
+        .and_then(outcome_of)
+        .expect("Claude 那条路声明了译法");
+    let r = Reply {
+        method: "POST",
+        path: "/v1/messages",
+        status: 402,
+        headers: &[],
+        body: b"",
+    };
+    assert_eq!(claude(&r, 0), Outcome::Unusable(Unusable::Billing));
+    let counted = Reply {
+        path: "/v1/messages/count_tokens",
+        status: 200,
+        ..r
+    };
+    assert_eq!(claude(&counted, 0), Outcome::Answered { charged: false });
+    assert!(route_named(crate::agents::codex::relay::UPSTREAM.route_id)
+        .and_then(outcome_of)
+        .is_none());
+    assert!(route_named("no-such-agent").and_then(outcome_of).is_none());
+}

@@ -1,5 +1,9 @@
 package com.ccmonitor.mobile.core.claude.link
 
+import com.ccmonitor.mobile.core.wire.gen.BookmarksEditReq
+import com.ccmonitor.mobile.core.wire.gen.BookmarksEditReqOp
+import com.ccmonitor.mobile.core.wire.gen.BookmarksReadReq
+import com.ccmonitor.mobile.core.wire.gen.Commands
 import com.ccmonitor.mobile.core.wire.gen.Failed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -44,6 +48,19 @@ class BookmarksTest {
             assertTrue("那台没把它列进 here ⇒ 不在", shelf.here.value.isEmpty())
         }
 
+    /** 命令名与入参只取生成的那一份：`op` 是生成的枚举，入参照 `Commands.*.args` 出。 */
+    @Test
+    fun `命令名与入参照生成的类型出`() {
+        assertEquals(Commands.BookmarksRead.NAME, Bookmarks.READ)
+        assertEquals(Commands.BookmarksEdit.NAME, Bookmarks.EDIT)
+        assertEquals(Commands.BookmarksRead.args(BookmarksReadReq(listOf("/srv"))), Bookmarks.at("/srv"))
+        assertEquals(Commands.BookmarksRead.args(BookmarksReadReq()), Bookmarks.at(null))
+        assertEquals(
+            Commands.BookmarksEdit.args(BookmarksEditReq(BookmarksEditReqOp.TOGGLE, listOf("/srv/"), listOf("/srv"))),
+            Bookmarks.edit(BookmarksEditReqOp.TOGGLE, listOf("/srv/"), "/srv"),
+        )
+    }
+
     @Test
     fun `先发后到的回包不盖掉后发的；问不成说出来、手上那份不动`() =
         runTest {
@@ -62,6 +79,23 @@ class BookmarksTest {
             failing.refresh("/a")
             assertEquals("书签读不出来", failing.said.value)
             assertTrue(failing.dirs.value.isEmpty())
+        }
+
+    /** 写出去之后不知道成没成（超时 · 断在半路 · 撤了）⇒ 冷读一次那台，照读回的画；不说失败。 */
+    @Test
+    fun `切换不知道成没成：再读一次那台、照读回的画`() =
+        runTest {
+            val shelf =
+                BookmarkShelf { cmd, args ->
+                    asked += cmd to args
+                    if (cmd == Bookmarks.EDIT) Reply.Unsure("与 box 的连接断开 · 结果未知", "") else Reply.Ok(mapOf("dirs" to listOf("/srv")))
+                }
+            shelf.refresh("/srv")
+            asked.clear()
+            shelf.toggle("/srv")
+            assertEquals(listOf(Bookmarks.EDIT, Bookmarks.READ), asked.map { it.first })
+            assertEquals(listOf("/srv"), shelf.dirs.value)
+            assertNull(shelf.said.value)
         }
 
     @Test

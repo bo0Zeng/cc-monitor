@@ -1,0 +1,6889 @@
+{
+  "说明": [
+    "对外文案表（四个决定）。在表里 = 对外，不在表里 = 不对外，没有第三种。",
+    "key = <面>.<场景>.<变体>，三段，每段小写开头的 camel；key 是标识符，不许出现在界面上。",
+    "kind 六档：title（页面名 / 区块标题，名词短语）· control（复选框 / 开关 / 输入框标签）· action（按钮）· body（正文）· error（报错）· aria（只给读屏器念的无障碍名 aria-label，按标签面规则管：不许问句、不许口语词、许动词开头；与界面上看得见的字共用一条的，按看得见的那一档填）。由写文案的人填，不由扫描器猜。",
+    "role：界面角色（按钮 · 菜单项 · 标题 · 标签 · 占位 · 状态 · 说明 · 悬停 · toast · 报错 · 原因格 · 确认框 · 空态 · 进度 · 命令行 · 读屏 · 片段 · 图标），闭集与每个角色许配的 kind 住 tests/copy/copy-table.vitest.ts 的 ROLE_KINDS；按角色限长等规矩据此判。",
+    "zh 里的插值点只许具名（{origin}），不许 {} / {0}；args 显式登记，与 zh 里出现的占位符两向相等。",
+    "waive：这一条对某条规矩的豁免（规矩号 → 理由）。豁免了却没违反 ⇒ 红（死豁免）。规矩表在 src/shared/copy/rules.json。",
+    "生产代码只经 src/frontend/ui/copy-table.ts 的 copyText(key, {…}) 取文，key 必须是字面量；表里的 key 与代码里的引用两向相等（tests/copy/copy-table.vitest.ts）。"
+  ],
+  "entries": {
+    "beHosted.home.badId": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "托管进程标识 {id} 只许字母 · 数字 · - _ .",
+      "args": ["id"]
+    },
+    "beHosted.home.taken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "托管进程 {id} 已在运行",
+      "args": ["id"]
+    },
+    "beHosted.home.lockFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "托管进程 {id} 目录锁获取失败",
+      "args": ["id"]
+    },
+    "beOwnState.dir.link": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未使用 · cc-monitor 目录 {dir} 是一条链接 · 需手动换成本人的目录",
+      "args": ["dir"]
+    },
+    "beOwnState.dir.notDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未使用 · {dir} 已存在同名文件",
+      "args": ["dir"]
+    },
+    "beOwnState.dir.notMine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未使用 · cc-monitor 目录 {dir} 属主不是本人 · 需手动改回本人",
+      "args": ["dir"]
+    },
+    "beOwnState.dir.tooWide": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未使用 · cc-monitor 目录 {dir} 权限 {mode} · 收回 700 失败 · {why}",
+      "args": ["dir", "mode", "why"]
+    },
+    "beOwnState.dir.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未使用 · cc-monitor 目录 {dir} · {why}",
+      "args": ["dir", "why"]
+    },
+    "bePaths.underHome.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未找到主目录（HOME 与 USERPROFILE 均未设） · 无法定位 ~/{rel}",
+      "args": ["rel"]
+    },
+    "bePaths.expandTilde.notUtf8": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主目录名不是合法 UTF-8 · 无法展开 {path}",
+      "args": ["path"]
+    },
+    "beOwnState.path.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · 主目录不存在",
+      "args": []
+    },
+    "beOwnState.path.notRelative": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · {rel} · 不是数据目录底下的相对名",
+      "args": ["rel"]
+    },
+    "beOwnState.read.newer": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 由版本更高的后端写入 · 未覆盖 · 此后端支持格式 {mine} · 该文件为 {theirs}",
+      "args": ["path", "mine", "theirs"]
+    },
+    "beOwnState.read.notJson": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {path} 失败 · 内容无法解析",
+      "args": ["path"]
+    },
+    "beOwnState.write.encodeFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · {path} · 内部错误",
+      "args": ["path"]
+    },
+    "beOwnState.write.lockMismatch": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · {path} · 未持所在目录的锁",
+      "args": ["path"]
+    },
+    "beOwnState.write.noParent": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · {path} · 无上一级目录",
+      "args": ["path"]
+    },
+    "beOwnState.write.renameFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · {path} · 临时文件 {tmp} 换名出错 · {why}",
+      "args": ["path", "tmp", "why"]
+    },
+    "beOwnState.write.tmpWriteFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · {tmp} · {why}",
+      "args": ["tmp", "why"]
+    },
+    "kit.act.revert": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "撤回",
+      "args": []
+    },
+    "kit.dialog.cancel": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "取消",
+      "args": []
+    },
+    "kit.dialog.more": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "另 ×{n}",
+      "args": ["n"]
+    },
+    "kit.drawer.close": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "关闭",
+      "args": []
+    },
+    "kit.menu.noMatch": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无匹配「{q}」",
+      "args": ["q"]
+    },
+    "kit.drawer.discard": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "放弃",
+      "args": []
+    },
+    "kit.drawer.discardTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "放弃填写",
+      "args": []
+    },
+    "kit.interrupts.keep": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "保留",
+      "args": []
+    },
+    "kit.toast.count": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "×{n}",
+      "args": ["n"]
+    },
+    "kit.toast.region": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "消息",
+      "args": []
+    },
+    "kit.toast.undo": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "撤销",
+      "args": []
+    },
+    "kit.text.sep": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · ",
+      "args": []
+    },
+    "kit.text.machineSaid": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{machine} · {said}",
+      "args": ["machine", "said"]
+    },
+    "peerVersion.said.old": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端需要更新",
+      "args": ["machine"]
+    },
+    "peerVersion.said.differs": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端版本不同",
+      "args": ["machine"]
+    },
+    "peerVersion.said.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {machine} 后端回复失败 · 内容无法解析",
+      "args": ["machine"]
+    },
+    "rsToolRegistry.tools.accountsName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "多账号账号库",
+      "args": []
+    },
+    "beAcctWire.platform.noSymlink": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法创建符号链接 · 多账号不可用\n需开启开发者模式（设置 → 系统 → 开发者选项）或以管理员身份运行",
+      "args": []
+    },
+    "beAcctWire.platform.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{os} 上不支持多账号",
+      "args": ["os"]
+    },
+    "beSkillInstall.text.binary": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不是文本文件",
+      "args": []
+    },
+    "beClaudeAssets.scan.noHome": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未找到主目录 · 项目与 MCP 均未列出",
+      "args": []
+    },
+    "beClaudeAssets.scan.notUtf8": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 文件名非 UTF-8 · 已跳过",
+      "args": ["path"]
+    },
+    "beAssets.skill.docFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取失败 · {path} · {why} · skill 无简介",
+      "args": ["path", "why"]
+    },
+    "beClaudeAssets.mcp.configFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取失败 · {path} · {why} · MCP 未列出",
+      "args": ["path", "why"]
+    },
+    "beClaudeAssets.mcp.notObject": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取 {path} MCP 列表失败 · 内容无法解析 · 已跳过",
+      "args": ["path"]
+    },
+    "beSessionDelete.delete.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "删除会话 {id} 失败 · 记录不存在",
+      "args": ["id"]
+    },
+    "beSessionDelete.delete.rootUnresolved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除会话 {id} 失败 · {why} · 无法获取会话记录目录 {path} 的实际路径",
+      "args": ["id", "why", "path"]
+    },
+    "beSessionDelete.delete.fileUnresolved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除会话 {id} 失败 · {why} · 无法获取 {path} 的实际路径",
+      "args": ["id", "why", "path"]
+    },
+    "beSessionDelete.delete.outsideRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未删除会话 {id} · {path} 在会话记录目录 {root} 之外",
+      "args": ["id", "path", "root"]
+    },
+    "beSessionDelete.delete.wrongShape": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未删除会话 {id} · 只删项目目录下的 {want} · 找到的是 {path}",
+      "args": ["id", "want", "path"]
+    },
+    "beSessionDelete.delete.notRecord": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未删除会话 {id} · {path} 不像会话记录",
+      "args": ["id", "path"]
+    },
+    "beStream.overflow.lines": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接拥塞 · 约 {n} 条实时消息未送达\n重开该会话可看完整历史",
+      "args": ["n"],
+      "limited": ["连接"]
+    },
+    "beStream.overflow.realigned": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接拥塞 · 会话状态已重新对齐",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beStream.overflow.realignedLines": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接拥塞 · 会话状态已重新对齐\n约 {n} 条实时消息未送达 · 重开该会话可看完整历史",
+      "args": ["n"],
+      "limited": ["连接"]
+    },
+    "beStderrFd.point.dupFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "错误输出写入日志失败 · {why}",
+      "args": ["why"]
+    },
+    "beStderrFd.point.notUnix": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器不支持将错误输出写入日志文件",
+      "args": []
+    },
+    "beStderrLog.roll.moveFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上一份日志移走失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beStderrLog.roll.createFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "新建日志失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "rsRemoteResident.ensure.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动远程后端失败 · 不支持 · 远程后端仅支持 Unix 机器",
+      "args": []
+    },
+    "rsRemoteResident.ensure.answerUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取远程机器启动后端的响应失败 · 内容无法解析",
+      "args": []
+    },
+    "rsRemoteResident.ensure.noReason": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程机器启动后端失败 · 原因不明",
+      "args": []
+    },
+    "rsRemoteResident.hello.notOurs": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程机器的响应不是 cc-monitor 后端",
+      "args": []
+    },
+    "beCliArgs.stdin.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取入参失败 · {why}",
+      "args": ["why"]
+    },
+    "rsRemoteResident.handshake.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取远程后端的回复失败",
+      "args": []
+    },
+    "rsRemoteResident.relay.absent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端未在运行 · 启动后即退出",
+      "args": ["machine"]
+    },
+    "rsRemoteResident.relay.unreachable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端无法连接 · 需重启 {machine} 后端",
+      "args": ["machine"],
+      "limited": ["连接"]
+    },
+    "rsRemoteResident.handshake.attachNotSent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接远程后端失败 · {why}",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "rsRemoteResident.handshake.notAttachReply": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接失败 · 内容无法解析",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsRemoteResident.handshake.refused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程后端拒绝此连接 · {why}",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "beResident.spawn.noSelf": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未找到后端自身的程序文件",
+      "args": []
+    },
+    "beSessionNew.model.sonnet": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "Sonnet",
+      "args": []
+    },
+    "beSessionNew.model.opus": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "Opus",
+      "args": []
+    },
+    "beSessionNew.model.haiku": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "Haiku",
+      "args": []
+    },
+    "beSessionNew.model.sonnetLong": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "Sonnet · 1M 上下文",
+      "args": []
+    },
+    "beSessionNew.model.opusPlan": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "Opus 规划 · Sonnet 执行",
+      "args": []
+    },
+    "beSessionNew.mode.plan": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "规划模式",
+      "args": []
+    },
+    "beSessionNew.mode.readOnly": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "只读、不改文件",
+      "args": []
+    },
+    "beSessionNew.mode.workspace": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "工作区内可改",
+      "args": []
+    },
+    "beSessionMode.mode.bypassPermissions": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "跳过所有确认",
+      "args": []
+    },
+    "beSessionMode.mode.dontAsk": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "只用已允许的工具",
+      "args": []
+    },
+    "beSessionMode.mode.dangerFullAccess": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "不设限、不确认",
+      "args": []
+    },
+    "beRewind.how.conversation": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "仅回退消息并重发",
+      "args": []
+    },
+    "beRewind.how.codeAndConversation": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "回退消息与代码并重发",
+      "args": []
+    },
+    "beSessionSwitch.why.running": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本轮结束后可换模型",
+      "args": []
+    },
+    "beSessionSwitch.why.waiting": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "请求未处理，处理后再切换。",
+      "args": []
+    },
+    "beSessionModel.name.versioned": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{family} {version}",
+      "args": ["family", "version"]
+    },
+    "beSessionModel.note.savesDefault": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "切换模型时同时更改之后新会话的默认模型。",
+      "args": []
+    },
+    "beSessionCommands.scope.project": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本项目",
+      "args": []
+    },
+    "beResident.call.absent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端未在运行",
+      "args": ["machine"]
+    },
+    "beResident.call.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 回复超时 · {dur}",
+      "args": ["machine", "dur"]
+    },
+    "beStop.handle.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "停止进程失败 · {pid} · {why}",
+      "args": ["pid", "why"]
+    },
+    "beStop.signal.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "发送信号 {sig} 失败 · {why}",
+      "args": ["sig", "why"]
+    },
+    "beStop.wait.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "等进程退出失败 · {why}",
+      "args": ["why"]
+    },
+    "beStop.term.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "此系统不支持正常退出 · 直接强制结束",
+      "args": []
+    },
+    "beStop.platform.unsupported": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "此系统不支持停止后端",
+      "args": []
+    },
+    "sessionState.ended.name": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已结束",
+      "args": []
+    },
+    "sessionState.reconnectable.name": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "Claude 已退出",
+      "args": []
+    },
+    "sessionState.ended.tooltip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "已结束 · 可恢复",
+      "args": []
+    },
+    "sessionState.reconnectable.tooltip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "Claude 已退出 · tmux 会话在",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "sessionState.liveAttachable.tooltip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "在 tmux 会话中运行，程序退出后仍可在终端中打开。",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "sessionState.liveResumable.tooltip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "程序退出后只能恢复",
+      "args": []
+    },
+    "sessionState.gone.name": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "记录不存在",
+      "args": []
+    },
+    "sessionState.gone.tooltip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "记录不存在 · 不可恢复",
+      "args": []
+    },
+    "runs.state.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "状态不明",
+      "args": []
+    },
+    "sessionState.unseen.noResume": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "暂不恢复",
+      "args": []
+    },
+    "sessionState.unattachable.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该会话无法在终端中打开。",
+      "args": []
+    },
+    "beTerminal.go.here": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "在 cc-monitor 里打开它的终端",
+      "args": []
+    },
+    "beTerminal.why.noHost": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不在 tmux 或托管终端里 · 无终端可接",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "beTerminal.why.unclear": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法确定所在终端",
+      "args": []
+    },
+    "beTerminal.go.resume": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "恢复后在 cc-monitor 里打开终端",
+      "args": []
+    },
+    "liveCard.state.streaming": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "生成中",
+      "args": []
+    },
+    "liveCard.state.awaitingRecord": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已生成 · 等写入记录",
+      "args": []
+    },
+    "liveCard.block.toolUse": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "准备调用 {tool}",
+      "args": ["tool"]
+    },
+    "liveCard.body.clipped": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "…前文已省略",
+      "args": []
+    },
+    "control.machine.unsure": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "机器不明",
+      "args": []
+    },
+    "control.machine.peer": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "该机器",
+      "args": []
+    },
+    "control.unavailable.noScreenTools": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 缺开屏要的程序（Xvfb · x11vnc · openbox）",
+      "args": ["machine"]
+    },
+    "control.unavailable.noTmux": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 无 tmux",
+      "args": ["machine"],
+      "limited": ["tmux"]
+    },
+    "control.unavailable.noUnixMode": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 的文件无 unix 权限位",
+      "args": ["machine"]
+    },
+    "control.unavailable.other": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 不支持此操作",
+      "args": ["machine"]
+    },
+    "gridMonitor.fact.dir": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "目录",
+      "args": []
+    },
+    "commandBar.build.placeholder": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "搜索命令、会话或机器",
+      "args": []
+    },
+    "cards.text.showAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "展开 {size}",
+      "args": ["size"]
+    },
+    "speaker.agent.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "agent「{label}」",
+      "args": ["label"]
+    },
+    "speaker.peer.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "会话「{from}」",
+      "args": ["from"]
+    },
+    "speaker.tag.handback": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "交回",
+      "args": []
+    },
+    "speaker.notice.row": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "后台任务 {what} {state} · {time}",
+      "args": ["what", "state", "time"]
+    },
+    "speaker.paste.fold": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "粘贴的内容 · {n} 行",
+      "args": ["n"]
+    },
+    "stream.step.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未识别结果 · 原文",
+      "args": []
+    },
+    "cards.diff.segment": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "Edit {n}",
+      "args": ["n"]
+    },
+    "cards.diff.coarse": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "改前 {old} 行 · 改后 {new} 行 · 超出逐行比对上限 · 按整段删增显示",
+      "args": ["old", "new"]
+    },
+    "record.unread.unknownType": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法识别的记录 · {type}",
+      "args": ["type"]
+    },
+    "record.unread.unknownTypeMany": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法识别的记录 · {type} · {n} 条",
+      "args": ["type", "n"]
+    },
+    "record.unread.parseFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "记录格式有变 · {type}",
+      "args": ["type"]
+    },
+    "record.unread.parseFailedMany": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "记录格式有变 · {type} · {n} 条",
+      "args": ["type", "n"]
+    },
+    "record.unread.noType": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "类型不明",
+      "args": []
+    },
+    "apiError.retry.line": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{reason}{retry} · {time} 起",
+      "args": ["reason", "retry", "time"]
+    },
+    "apiError.retry.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · 重试 {retryAttempt}/{maxRetries}",
+      "args": ["retryAttempt", "maxRetries"]
+    },
+    "apiError.reason.overloaded": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "服务器过载",
+      "args": []
+    },
+    "apiError.reason.quota": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "额度已用尽",
+      "args": []
+    },
+    "apiError.reason.billing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "余额不足",
+      "args": []
+    },
+    "apiError.reason.network": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "网络中断",
+      "args": []
+    },
+    "apiError.reason.context": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "上下文超长",
+      "args": []
+    },
+    "apiError.card.title": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本轮中断 · {reason}",
+      "args": ["reason"]
+    },
+    "bash.output.showAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "展开 {n} 行",
+      "args": ["n"]
+    },
+    "interactive.plan.approved": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "已批准 · 计划",
+      "args": []
+    },
+    "interactive.plan.kept": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "未批准 · 继续规划",
+      "args": []
+    },
+    "diff.buildDiffBody.showAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "显示全部改动 +{addCount} −{delCount}",
+      "args": ["addCount", "delCount"],
+      "waive": {
+        "C-W15": "压了换事实：「全部改动」与增删两个计数都是事实，去掉「改动」就不知道显示的是什么"
+      }
+    },
+    "compact.summary.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "上下文已压缩 · 摘要 {n} 字 · {time}",
+      "args": ["n", "time"]
+    },
+    "keybindingActions.category.panel": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "面板",
+      "args": []
+    },
+    "keybindingActions.category.app": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "应用",
+      "args": []
+    },
+    "keybindingActions.behavior.autoFront": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "自动切到前台",
+      "args": []
+    },
+    "behaviorToggle.autoFollow.on": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "自动跟随 · 开",
+      "args": []
+    },
+    "behaviorToggle.autoFollow.off": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "自动跟随 · 关",
+      "args": []
+    },
+    "behaviorToggle.bringFront.on": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "自动把 cc-monitor 切到前台 · 开",
+      "args": []
+    },
+    "behaviorToggle.bringFront.off": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "自动把 cc-monitor 切到前台 · 关",
+      "args": []
+    },
+    "keybindingActions.behavior.autoFollow": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "自动跟随",
+      "args": []
+    },
+    "keybindingActions.app.closeOverlay": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "关最上面一层",
+      "args": []
+    },
+    "keybindingActions.app.commandBar": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "搜索命令或会话",
+      "args": [],
+      "waive": {
+        "C-W15": "键位表 / 命令面板里的动作名"
+      }
+    },
+    "keybindingEditor.onResetAll.confirmResetAll": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除  全部自定义快捷键",
+      "args": []
+    },
+    "dataPage.placed.stale": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 离线 · {seen}",
+      "args": ["machine", "seen"]
+    },
+    "keybindingEditor.onResetAll.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "全部快捷键恢复默认",
+      "args": []
+    },
+    "keybindingEditor.applyChord.confirmOverride": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "{pretty} 已绑定「{ownerLabel}」\n改动 · 「{ownerLabel}」改为未绑定",
+      "args": ["pretty", "ownerLabel"]
+    },
+    "keybindingEditor.applyChord.confirmRebindClose": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "改动  Esc 不再关闭弹层 · 改用 {pretty} 或 ×",
+      "args": ["pretty"]
+    },
+    "keybindingEditor.applyChord.confirmUnbindClose": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "改动  弹层只能点 × 关闭",
+      "args": []
+    },
+    "keybindingEditor.applyChord.unbindCloseTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "解绑「关最上面一层」",
+      "args": []
+    },
+    "keybindingEditor.applyChord.unbindAction": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "解绑",
+      "args": []
+    },
+    "keybindingEditor.applyChord.rebindCloseTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "改绑「关最上面一层」",
+      "args": []
+    },
+    "keybindingEditor.applyChord.rebindAction": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改绑",
+      "args": []
+    },
+    "keybindingEditor.applyChord.overrideTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "覆盖 {pretty}",
+      "args": ["pretty"]
+    },
+    "keybindingEditor.startRecording.recording": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "按下组合键…",
+      "args": []
+    },
+    "keybindingEditor.build.resetAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部恢复默认",
+      "args": []
+    },
+    "keybindingEditor.build.intro": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "点「改」后按组合键 · 录制中 Esc / Backspace 表示解绑 · 即时生效 · 无需重启",
+      "args": []
+    },
+    "keybindingEditor.build.close": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "×",
+      "args": []
+    },
+    "registry.prettyChord.unbound": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未绑定",
+      "args": []
+    },
+    "main.cmdk.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "搜索命令和会话",
+      "args": []
+    },
+    "main.cmd.fullscreenKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "fullscreen 全屏",
+      "args": []
+    },
+    "main.cmd.fullscreen": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全屏",
+      "args": []
+    },
+    "main.cmd.minimizeKeywords": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "minimize 最小化",
+      "args": []
+    },
+    "main.cmd.minimize": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "最小化",
+      "args": []
+    },
+    "main.cmd.settingsKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "settings 设置 preferences",
+      "args": []
+    },
+    "beEmpty.line.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无会话",
+      "args": []
+    },
+    "tabBatch.menu.head": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "已选 {n}",
+      "args": ["n"]
+    },
+    "tabBatch.result.skippedLine": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "跳过 · {title} · {why}",
+      "args": ["title", "why"]
+    },
+    "tabBatch.result.failedLine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "失败 · {title} · {why}",
+      "args": ["title", "why"]
+    },
+    "tabBatch.result.view": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "查看",
+      "args": []
+    },
+    "tabBatch.why.ended": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "会话{ended}",
+      "args": ["ended"]
+    },
+    "front.title.unsure": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "未切换 · 窗口无法确定",
+      "args": []
+    },
+    "front.title.unbound": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "终端窗口无法识别",
+      "args": []
+    },
+    "front.title.noTerminal": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "无终端窗口",
+      "args": []
+    },
+    "front.title.elsewhere": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "终端在其他电脑上",
+      "args": []
+    },
+    "front.title.update": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 需要更新",
+      "args": ["machine"]
+    },
+    "front.title.failed": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "未切换",
+      "args": []
+    },
+    "front.title.flashing": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "任务栏闪烁中",
+      "args": []
+    },
+    "front.title.gone": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "终端窗口已关闭",
+      "args": []
+    },
+    "front.title.desktopWontSwitch": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "未切换 · Wayland 下无法切换终端窗口",
+      "args": []
+    },
+    "front.title.unknown": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "未切换 · 原因不明",
+      "args": []
+    },
+    "front.title.tabMissed": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "已切到窗口 · 标签页未切换",
+      "args": []
+    },
+    "front.body.tabTitleIgnored": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "标签名不随程序标题变化",
+      "args": []
+    },
+    "front.hint.tabTitleIgnored": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "Windows Terminal 设置里关闭「禁止更改标题」 · 改过名的选项卡清空名字",
+      "args": [],
+      "waive": {
+        "C-W13": "引号里是 Windows Terminal 中文界面上的设置原名（它的设置页 Profile_SuppressApplicationTitle 那一条），不是本产品界面上的字"
+      }
+    },
+    "front.body.tabNoUia": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法读取终端的标签页",
+      "args": []
+    },
+    "front.body.tabElevated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "管理员终端 · cc-monitor 无权切换标签页",
+      "args": []
+    },
+    "front.body.tabNoConsole": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法读取本会话的控制台",
+      "args": []
+    },
+    "front.body.severalUnregistered": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端开着多个窗口 · 本会话终端未登记",
+      "args": []
+    },
+    "front.body.severalConsole": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端开着多个窗口 · 无法读取本会话的控制台",
+      "args": []
+    },
+    "front.hint.severalConsole": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "挑本会话所在的窗口切过去",
+      "args": []
+    },
+    "front.body.severalElevated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端（管理员）开着多个窗口 · cc-monitor 无权读取",
+      "args": []
+    },
+    "front.hint.severalElevated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "以普通权限开终端 · 或以管理员身份运行 cc-monitor",
+      "args": []
+    },
+    "front.body.severalForeign": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端开着多个窗口 · 此程序不提供控制台",
+      "args": []
+    },
+    "front.hint.unregistered": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "启用终端集成后新标签页才可识别，本会话需手动切换。",
+      "args": []
+    },
+    "front.body.notLive": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话已不在运行",
+      "args": []
+    },
+    "front.body.detached": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话运行中 · 未接终端",
+      "args": []
+    },
+    "front.body.background": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "后台 · 未接终端",
+      "args": []
+    },
+    "front.body.elsewhere": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "终端所在 {addr}",
+      "args": ["addr"]
+    },
+    "front.body.notSsh": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端在 {machine} 本地屏幕",
+      "args": ["machine"]
+    },
+    "front.body.mismatch": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "经跳板机连接 · 无法对应窗口",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "front.body.unreadable": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法读取 {machine} 的进程列表",
+      "args": ["machine"]
+    },
+    "front.body.update": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "切到终端不可用",
+      "args": []
+    },
+    "front.body.timeout": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 无响应",
+      "args": ["machine"]
+    },
+    "front.body.refused": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "系统未允许切到前台 · 点任务栏闪烁的窗口",
+      "args": []
+    },
+    "front.body.desktopWontSwitchBare": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 在此 Wayland 桌面上无法查看或切换别的程序的窗口",
+      "args": []
+    },
+    "front.act.connect": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "启用终端集成",
+      "args": []
+    },
+    "front.act.openHere": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "在 cc-monitor 里打开",
+      "args": [],
+      "waive": {
+        "C-W15": "压了换事实：去掉「在 cc-monitor 里」就分不清是在 cc-monitor 的终端页打开，还是去外面的终端窗口"
+      }
+    },
+    "front.act.update": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "更新",
+      "args": []
+    },
+    "front.act.retry": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重试",
+      "args": []
+    },
+    "accountChip.menu.refresh": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "刷新",
+      "args": []
+    },
+    "agentWindow.facts.started": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{time} 启动",
+      "args": ["time"]
+    },
+    "agentWindow.brief.more": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "展开全部",
+      "args": []
+    },
+    "branchFold.wrapRun.summary": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已被 Esc 回退 · 消息 ×{n}",
+      "args": ["n"]
+    },
+    "errorToast.showErrorToast.openLog": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "看日志",
+      "args": []
+    },
+    "revealInFolder.reveal.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "在文件夹中显示失败",
+      "args": []
+    },
+    "remoteHealth.head.notDeployed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "远程 cc-monitor 未安装",
+      "args": []
+    },
+    "machineAliases.rc.tagBlock": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "已接入",
+      "args": []
+    },
+    "machineAliases.rc.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "打开文件",
+      "args": []
+    },
+    "cfgPage.head.intro": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "别名与 cc-monitor 会改的配置文件 · 都由手动点击触发\n待办见「文件与数据」页的「待办」",
+      "args": []
+    },
+    "cfgPage.cap.accounts": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "账号与扩展",
+      "args": []
+    },
+    "cfgPage.mcp.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "共用 MCP",
+      "args": []
+    },
+    "cfgPage.mcp.noLibrary": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无账号库 · 不同步",
+      "args": []
+    },
+    "cfgPage.mcp.noLibraryBody": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "单账号时 MCP 即 Claude 自己那份 · 建账号库后各账号共用此份",
+      "args": []
+    },
+    "cfgPage.mcp.paused": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "同步已停止 · 各账号各自管理 · 保留共用 ×{n}",
+      "args": ["n"]
+    },
+    "cfgPage.mcp.pausedBody": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "同步已停止 · 各账号各自管理（MCP 登录也是） · 已同步的不删\n恢复同步后 · 停止期间各账号加的同步到全部账号",
+      "args": []
+    },
+    "cfgPage.mcp.conflict": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 两边都改 · 选一版",
+      "args": ["name"]
+    },
+    "cfgPage.mcp.pickOpen": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "选一版…",
+      "args": []
+    },
+    "cfgPage.mcp.same": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "×{n} · {machine} 各账号一致",
+      "args": ["n", "machine"]
+    },
+    "cfgPage.mcp.shared": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "任一账号加的同步到 {machine} 全部账号\n只在此处删 · 账号里删会被补回\nMCP 登录也同步：任一账号登录或续期后 · 全部账号换成最新那份 · 一个账号里退出则全部退出",
+      "args": ["machine"]
+    },
+    "cfgPage.mcp.conflictHead": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 两边都改 · 未自动选",
+      "args": ["name"]
+    },
+    "cfgPage.mcp.useFrom": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "用 {holders} 的",
+      "args": ["holders"]
+    },
+    "cfgPage.mcp.useGone": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "删掉它",
+      "args": []
+    },
+    "cfgPage.mcp.useShared": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "用共享版",
+      "args": []
+    },
+    "cfgPage.mcp.remove": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "删",
+      "args": []
+    },
+    "cfgPage.mcp.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无共用 MCP",
+      "args": []
+    },
+    "cfgPage.mcp.newSessions": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "新会话生效",
+      "args": []
+    },
+    "cfgPage.mcp.stop": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "停止同步",
+      "args": []
+    },
+    "cfgPage.mcp.resume": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "开回同步",
+      "args": []
+    },
+    "cfgPage.mcp.stopHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "停后各账号独立 · MCP 登录也不再同步 · 已同步的不删 · 可再开",
+      "args": []
+    },
+    "cfgPage.mcp.resumeHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "重新开启后立即同步一次，两边都改过的仍需手动选择。",
+      "args": []
+    },
+    "cfgPage.mcp.removeTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "从所有账号删除「{name}」",
+      "args": ["name"]
+    },
+    "cfgPage.mcp.removeAction": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "从各账号删除",
+      "args": []
+    },
+    "cfgPage.mcp.removeBody": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "从 {machine} 的所有账号删除 {name} · 开着的会话不受影响",
+      "args": ["machine", "name"]
+    },
+    "cfgPage.mcp.removeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未删除",
+      "args": []
+    },
+    "cfgPage.mcp.syncFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "修改失败",
+      "args": []
+    },
+    "cfgPage.mcp.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取共用 MCP 失败",
+      "args": []
+    },
+    "cfgPage.ext.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{machine} 上安装的扩展",
+      "args": ["machine"]
+    },
+    "cfgPage.ext.go": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "去扩展页",
+      "args": []
+    },
+    "cfgPage.ext.goHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "安装 / 卸载 / 迁移：扩展页",
+      "args": []
+    },
+    "cfgPage.ext.unknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "离线 · 已安装内容未知",
+      "args": []
+    },
+    "cfgPage.ext.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "skill ×{skills}",
+      "args": ["skills"]
+    },
+    "cfgPage.ext.countWithMcp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "skill ×{skills} · 项目 MCP ×{mcp}",
+      "args": ["skills", "mcp"]
+    },
+    "cfgPage.ext.projectMcp": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "只在项目里的 MCP",
+      "args": []
+    },
+    "cfgPage.ext.mini": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{name} · {where}",
+      "args": ["name", "where"]
+    },
+    "cfgPage.ext.global": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "全局",
+      "args": []
+    },
+    "cfgPage.ext.project": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "项目",
+      "args": []
+    },
+    "cfgPage.ext.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取扩展表",
+      "args": []
+    },
+    "unknownKeysNotice.unknownKeysMessage.message": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "config.json 有未识别的设置项 ×{keysCount} · 不生效 · {keys}\n改对或删掉后此提示消失",
+      "args": ["keysCount", "keys"]
+    },
+    "router.ctor.ariaLabel": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "设置分类",
+      "args": []
+    },
+    "quitNow.dialog.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "退出 cc-monitor",
+      "args": []
+    },
+    "quitNow.dialog.action": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "仍然退出",
+      "args": []
+    },
+    "quitNow.dialog.unknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会打断的项目不明 · 本机后端 无响应",
+      "args": []
+    },
+    "openSettings.openSettingsWindow.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开设置失败",
+      "args": []
+    },
+    "machineCard.field.resumeCmd": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "恢复会话的启动程序",
+      "args": []
+    },
+    "machineForm.field.user": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "用户",
+      "args": []
+    },
+    "machineForm.field.host": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "地址",
+      "args": []
+    },
+    "machineForm.field.name": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "名称",
+      "args": []
+    },
+    "beProbe.stage.ready": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接就绪",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beProbe.stage.authFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "登录失败 · {said}",
+      "args": ["said"]
+    },
+    "beProbe.stage.won": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已连 {endpoint} · 其余地址停止",
+      "args": ["endpoint"]
+    },
+    "beProbe.stage.failed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{endpoint} 连接失败 · {reason}",
+      "args": ["endpoint", "reason"],
+      "limited": ["连接"]
+    },
+    "beProbe.stage.fingerprint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{endpoint} · 主机指纹 {fingerprint}",
+      "args": ["endpoint", "fingerprint"],
+      "limited": ["SSH 主机指纹"]
+    },
+    "beProbe.stage.dial": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接 {endpoint}",
+      "args": ["endpoint"],
+      "limited": ["连接"]
+    },
+    "settingsPanel.field.resetHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "恢复「{label}」默认",
+      "args": ["label"]
+    },
+    "settingsPanel.safeBlock.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 此区块 · 内部错误",
+      "args": []
+    },
+    "settingsPanel.dataDir.resetHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留空 = $CLAUDE_CONFIG_DIR 或 ~/.claude",
+      "args": []
+    },
+    "settingsPanel.dataDir.reset": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "用回默认",
+      "args": []
+    },
+    "settingsPanel.save.claudeDir": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "Claude 数据目录",
+      "args": []
+    },
+    "settingsPanel.dataDir.pathHint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "~/.claude · 默认",
+      "args": []
+    },
+    "settingsPanel.keybindings.allDefault": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "全部默认",
+      "args": []
+    },
+    "settingsPanel.keybindings.customized": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已自定义 {n}",
+      "args": ["n"]
+    },
+    "settingsPanel.keybindings.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "快捷键…",
+      "args": []
+    },
+    "resumeSelect.option.defaultBare": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "默认",
+      "args": []
+    },
+    "settings.machine.childTab": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "子会话",
+      "args": []
+    },
+    "settings.machine.childTabTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "在会话里用 ccm 启动的会话 · 是否默认进标签栏",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "settings.machine.bgTab": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "分叉会话",
+      "args": []
+    },
+    "settings.machine.bgTabTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "由 Claude 在后台启动的主会话副本，默认是否加入标签栏。",
+      "args": []
+    },
+    "settingsPanel.behavior.autoFront": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "同时提到前台",
+      "args": []
+    },
+    "settingsPanel.behavior.autoFrontHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需上一项开启",
+      "args": []
+    },
+    "settingsPanel.behavior.autoFollow": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "终端回车时切到该会话",
+      "args": []
+    },
+    "settingsPanel.appearance.reset": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "外观恢复默认",
+      "args": []
+    },
+    "settingsPanel.group.colors": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "颜色",
+      "args": []
+    },
+    "settingsPanel.group.fonts": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "字体",
+      "args": []
+    },
+    "settingsPanel.nav.general": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "通用",
+      "args": []
+    },
+    "settingsPanel.group.behavior": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "行为",
+      "args": []
+    },
+    "settingsPanel.claudeDir.pickTitle": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "选择 Claude 数据目录（含 projects 与 sessions）",
+      "args": []
+    },
+    "settingsPanel.appearance.resetConfirm": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除  已保存的颜色与字体偏好",
+      "args": []
+    },
+    "settingsPanel.save.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{what}保存失败",
+      "args": ["what"]
+    },
+    "settingsPanel.claudeDir.updated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已更新 Claude 数据目录 · 重启本机 cc-monitor 后生效",
+      "args": []
+    },
+    "bePath.dir.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不存在",
+      "args": ["path"]
+    },
+    "settingsPanel.claudeDir.uncheckable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法确认 {path} 是否存在 · {said}",
+      "args": ["path", "said"]
+    },
+    "settingsPanel.close.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "关闭窗口失败",
+      "args": []
+    },
+    "settingsPanel.open.partialFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 部分设置 · 原因不明",
+      "args": []
+    },
+    "settingsPanel.nav.logs": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "日志",
+      "args": []
+    },
+    "settingsPanel.nav.appearance": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "外观",
+      "args": []
+    },
+    "settingsPanel.field.error": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "错误",
+      "args": []
+    },
+    "settingsPanel.field.warn": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "警告",
+      "args": []
+    },
+    "settingsPanel.field.success": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "成功",
+      "args": []
+    },
+    "settingsPanel.field.text2": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "次文本",
+      "args": []
+    },
+    "settingsPanel.field.text": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "主文本",
+      "args": []
+    },
+    "settingsPanel.field.card": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "卡片",
+      "args": []
+    },
+    "settingsPanel.field.bg2": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "次背景",
+      "args": []
+    },
+    "settingsPanel.field.bg": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "主背景",
+      "args": []
+    },
+    "settingsPanel.field.fontSize": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "基础字号（px）",
+      "args": []
+    },
+    "settingsPanel.field.fontSizeRange": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "字号限 10–24 · 未保存",
+      "args": []
+    },
+    "settingsPanel.field.fontMono": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "等宽字体",
+      "args": []
+    },
+    "settingsPanel.field.fontBase": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "正文字体",
+      "args": []
+    },
+    "settingsPanel.font.systemMono": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "系统等宽",
+      "args": []
+    },
+    "settingsPanel.font.default": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "默认（推荐）",
+      "args": [],
+      "waive": {
+        "C-L3": "「（推荐）」是选项旁的推荐标记，不是说明"
+      }
+    },
+    "settingsPanel.font.system": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "系统默认",
+      "args": []
+    },
+    "ccBus.check.online": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在线",
+      "args": []
+    },
+    "remote.save.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存失败",
+      "args": []
+    },
+    "remote.save.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已保存",
+      "args": []
+    },
+    "diagnostics.openFile.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开日志文件失败",
+      "args": []
+    },
+    "diagnostics.save.fileSwitch": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "日志文件开关",
+      "args": []
+    },
+    "diagnostics.refresh.dirUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取日志目录失败",
+      "args": []
+    },
+    "diagnostics.refresh.settingsUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取日志设置失败",
+      "args": []
+    },
+    "diagnostics.toast.enable": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "后台出错 · 弹提示",
+      "args": []
+    },
+    "diagnostics.files.today": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "当天日志",
+      "args": []
+    },
+    "diagnostics.files.noFile": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无 · 日志目录 {dir}",
+      "args": ["dir"]
+    },
+    "diagnostics.files.output": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "本机 cc-monitor 输出",
+      "args": []
+    },
+    "diagnostics.files.outputNone": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无，随 cc-monitor 启停并入上面的日志。",
+      "args": []
+    },
+    "diagnostics.files.remote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "远程输出见 机器 ⋯ → 该机器的 cc-monitor → 最近输出。",
+      "args": [],
+      "waive": {
+        "C-W1": "⋯ 指认机器行上同形的那个菜单按钮"
+      }
+    },
+    "diagnostics.page.sub": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "诊断信息：版本 · 各机器状态 · 未识别数据 · 日志位置\n不含会话内容与 key",
+      "args": []
+    },
+    "diagnostics.copy.button": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制诊断信息",
+      "args": []
+    },
+    "diagnostics.copy.notYet": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读取后可复制",
+      "args": []
+    },
+    "diagnostics.copy.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已复制诊断信息",
+      "args": []
+    },
+    "diagnostics.copy.fallback": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已全选 · 剪贴板不可用 · 手动复制即可",
+      "args": []
+    },
+    "diagnostics.unknown.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "未识别数据",
+      "args": []
+    },
+    "diagnostics.unknown.unread": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 诊断信息 · 原因不明",
+      "args": []
+    },
+    "diagnostics.build.level": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "记多细",
+      "args": []
+    },
+    "diagnostics.level.error": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "仅出错",
+      "args": []
+    },
+    "diagnostics.level.warn": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "出错和警告",
+      "args": []
+    },
+    "diagnostics.level.info": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "一般",
+      "args": []
+    },
+    "diagnostics.level.debug": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "详细",
+      "args": []
+    },
+    "diagnostics.file.enable": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "日志写入文件",
+      "args": []
+    },
+    "diagnostics.file.restart": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "重启 cc-monitor 后生效",
+      "args": []
+    },
+    "data.item.reveal": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "在文件窗口里打开",
+      "args": []
+    },
+    "backend.status.connected": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "运行中",
+      "args": []
+    },
+    "backend.column.status": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "状态",
+      "args": []
+    },
+    "rsFilewinProc.late.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件窗口打开后又退出",
+      "args": []
+    },
+    "rsFilewinProc.bin.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主目录不存在",
+      "args": []
+    },
+    "rsSftp.deploy.keptNotOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{why}需在桌面端先卸载该机器的后端再部署",
+      "args": ["why"]
+    },
+    "rsSftp.verify.lengthDiffers": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上传后校验失败 · {path} · 读回 {gotLen} 字节 · 期望 {expectedLen}",
+      "args": ["path", "expectedLen", "gotLen"]
+    },
+    "rsSftp.verify.contentDiffers": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上传后校验失败 · {path} · 长度相同 {expectedLen} 字节 · 内容不同 · 首个差异在字节 {at}",
+      "args": ["path", "expectedLen", "at"]
+    },
+    "rsSftp.verify.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上传后读回失败 · {path} · 无法确认写对",
+      "args": ["path"]
+    },
+    "rsFilewinShell.menu.unavailableHere": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "该机器不支持修改权限",
+      "args": []
+    },
+    "rsFilewinShell.editor.save": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "保存",
+      "args": []
+    },
+    "rsChanHost.terminal.badReply": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开终端失败 · 内容无法解析",
+      "args": []
+    },
+    "rsFilewinSource.sort.type": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "类型",
+      "args": []
+    },
+    "rsFilewinWriteops.heading.chmodOne": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "改权限 · {name}",
+      "args": ["name"]
+    },
+    "rsFilewinWriteops.label.chmod": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "权限",
+      "args": []
+    },
+    "rsFilewinWriteops.label.rename": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重命名",
+      "args": []
+    },
+    "rsFilewinWorkspace.acrossArgs.notUnder": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不在 {root} 内 · 不可复制",
+      "args": ["path", "root"]
+    },
+    "rsFilewinWorkspace.label.preview": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "预览",
+      "args": []
+    },
+    "render.codeBlock.copy": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制",
+      "args": []
+    },
+    "rsFilewinWriteops.label.delete": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "删除",
+      "args": []
+    },
+    "beFiles.batch.verbChmod": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改权限",
+      "args": []
+    },
+    "beFiles.batch.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已{action} {n} 项",
+      "args": ["action", "n"]
+    },
+    "beFiles.batch.doneInto": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已{action} {n} 项 → {dir}",
+      "args": ["action", "n", "dir"]
+    },
+    "beFiles.batch.head": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{action} {n} 项",
+      "args": ["action", "n"]
+    },
+    "beFiles.batch.segOk": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "完成 {ok}",
+      "args": ["ok"]
+    },
+    "beFiles.batch.segSkip": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "跳过 {skip}",
+      "args": ["skip"]
+    },
+    "beFiles.batch.segBad": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "失败 ×{bad}",
+      "args": ["bad"]
+    },
+    "beFiles.batch.segLeft": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已取消 {left}",
+      "args": ["left"]
+    },
+    "beFiles.batch.cut": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{machine} 连接已断开 · {action} {n} 项 · 完成 {ok} · 中断 {left}",
+      "args": ["machine", "action", "n", "ok", "left"],
+      "limited": ["连接"]
+    },
+    "beFiles.batch.mintSpent": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "已存在",
+      "args": []
+    },
+    "rsFilewinWorkspace.drag.hint": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "复制 {n} 项到另一栏",
+      "args": ["n"]
+    },
+    "rsFilewinSize.label.size": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "算大小",
+      "args": []
+    },
+    "rsFilewinCopy.label.copy": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "创建副本",
+      "args": []
+    },
+    "rsFilewinSelect.refusal.none": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未选中",
+      "args": []
+    },
+    "rsFilewinSelect.label.downloadMany": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "下载 {n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinSelect.label.crossMany": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "复制 {n} 项到其他机器…",
+      "args": ["n"]
+    },
+    "mobFiles.menu.whyDirDownload": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "目录不能下载：{names}",
+      "args": ["names"]
+    },
+    "rsFilewinSelect.why.dirLinkCross": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "指向目录的链接无法下载或复制到其他机器：{names}",
+      "args": ["names"]
+    },
+    "rsFilewinSelect.why.lossyCross": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "名称无法识别，无法复制到其他机器：{names}",
+      "args": ["names"]
+    },
+    "rsFilewinBatch.ask.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "{action} {n} 项到 {dir}",
+      "args": ["action", "n", "dir"]
+    },
+    "rsFilewinBatch.btn.skip": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "跳过同名",
+      "args": []
+    },
+    "rsFilewinBatch.btn.keepBoth": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "保留两份",
+      "args": []
+    },
+    "rsFilewinBatch.btn.overwrite": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "覆盖",
+      "args": []
+    },
+    "rsFilewinBatch.pick.skip": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "跳过",
+      "args": []
+    },
+    "rsFilewinBatch.ask.dirNoMerge": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "目录不合并 · 跳过或保留两份",
+      "args": []
+    },
+    "rsFilewinBatch.meta.vs": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "{mine} → 已有 {there}",
+      "args": ["mine", "there"]
+    },
+    "rsFilewinBatch.why.exists": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "同名",
+      "args": []
+    },
+    "rsFilewinBatch.row.cut": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{machine} 连接已断开 · {action} {n} 项 · 完成 {ok} · 其余待核",
+      "args": ["machine", "action", "n", "ok"],
+      "limited": ["连接"]
+    },
+    "rsFilewinSelect.label.deleteMany": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "删除 {n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinSelect.label.chmodMany": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改权限 · {n} 项",
+      "args": ["n"],
+      "waive": {
+        "C-W15": "压了换事实：按钮上带件数（{n} 项），去掉就不知道改几项"
+      }
+    },
+    "rsFilewinEditor.notEditable.badName": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件名含非 UTF-8 字符 · 不可在此编辑",
+      "args": []
+    },
+    "rsFilewinEditor.notEditable.dir": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "是目录",
+      "args": []
+    },
+    "rsFilewinEditor.label.edit": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "编辑",
+      "args": []
+    },
+    "rsFilewinUpload.label.upload": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "上传",
+      "args": []
+    },
+    "rsFilewinDownload.label.download": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "下载",
+      "args": []
+    },
+    "rsLocalBackend.extraction.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "cc-monitor 自带的本机后端{marker} · 写入 {dir} 失败 · {why}\n解决方法 · 为该目录授予写权限（检查是否只读或被杀毒软件拦截）\n或在主目录可写的账号下运行 monitor\n或运行一次安装包 · 见 Releases 页 · 安装出的后端与 monitor 同目录 · 不写此处",
+      "args": ["marker", "dir", "why"]
+    },
+    "rsLocalBackend.extraction.refusedMarker": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法放置",
+      "args": []
+    },
+    "rsLocalBackend.extract.renameFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "重命名为 {dest} 失败 · {why}",
+      "args": ["dest", "why"]
+    },
+    "rsLocalBackend.place.unasked": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机后端未放置 · {why}\n待放置的后端无法响应是否应放置 · 磁盘上原有的未改动",
+      "args": ["why"]
+    },
+    "rsLocalBackend.place.askSpawn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它无法启动",
+      "args": []
+    },
+    "rsLocalBackend.place.askTimeout": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "替换用的程序无响应",
+      "args": []
+    },
+    "rsLocalBackend.place.askUnreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它的响应无法识别",
+      "args": []
+    },
+    "rsLocalBackend.supervise.spawnFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{bin} 启动失败",
+      "args": ["bin"]
+    },
+    "rsLocalBackend.decide.crashLoop": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机离线 · {dur} 内退出 ×{recent} · 远程也离线",
+      "args": ["recent", "dur"]
+    },
+    "rsInboundClient.error.refused": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程机器拒绝 · {said}",
+      "args": ["said"]
+    },
+    "rsInboundClient.error.refusedNoReason": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程机器拒绝 · 原因不明",
+      "args": []
+    },
+    "rsInboundClient.error.timeout": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "等待响应超时 · {dur}",
+      "args": ["dur"]
+    },
+    "rsInboundClient.error.timeoutPeerRunsOn": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "等待响应超时 · {dur} · 远程后端无法撤回 · 结果未知",
+      "args": ["dur"]
+    },
+    "rsInboundClient.error.closed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "与后端的连接断开",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsInboundClient.error.tooMany": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "等待中的命令超出上限 {max}",
+      "args": ["max"]
+    },
+    "link.machine.offline": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 离线",
+      "args": ["machine"]
+    },
+    "link.reply.bodyOver": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 回的内容超过 {cap} 字节 · 未收",
+      "args": ["machine", "cap"]
+    },
+    "link.machine.readOnly": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "离线 · 只读",
+      "args": []
+    },
+    "rsBackendRoute.route.unsure": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{s} · 无法确认远程机器是否执行 · 刷新会话列表后再决定",
+      "args": ["s"]
+    },
+    "rsBackendRoute.layer.tooMany": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "待处理命令已达上限 · 未执行 · 稍后重试",
+      "args": []
+    },
+    "rsAgents.family.unsaid": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "名称未声明",
+      "args": []
+    },
+    "rsAgents.family.unknown": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "无法识别 agent 类型",
+      "args": []
+    },
+    "rsShellDialect.ps.nameTakenBuiltinAlias": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 是 PowerShell 自带别名 · 指 {target} · 别名优先于函数 · 用此名定义也无法调用",
+      "args": ["name", "target"],
+      "limited": ["PowerShell"]
+    },
+    "rsShellDialect.ps.builtinAliasUnknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "PowerShell 自带别名未知 · {name} 是否撞名未知",
+      "args": ["name"],
+      "limited": ["PowerShell"]
+    },
+    "rsShellDialect.ps.nameTakenPath": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 与 PATH 上的 {cand} 同名，安装后在 PowerShell 中输入 {name} 即使用此别名。",
+      "args": ["name", "cand"],
+      "limited": ["PowerShell"]
+    },
+    "rsShellDialect.ps.nameTakenIntegration": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 与 cc-monitor 终端集成块里的函数同名 · $PROFILE 里排后面的生效",
+      "args": ["name"]
+    },
+    "rsShellDialect.ps.header": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "# 由配置文件 ~/.cc-monitor/profiles.toml 生成 · 下次整份重写 · 勿手改\n# 每个函数一条别名 · 调用传给 ccm @名字 · 规则在配置文件\n# PowerShell 函数 · 5.1 与 7 均可 dot-source\n",
+      "args": [],
+      "limited": ["PowerShell", "ccm"]
+    },
+    "rsShellDialect.posix.nameTakenPath": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 与 PATH 上的 {cand} 同名，安装后在终端中输入 {name} 即使用此别名。",
+      "args": ["name", "cand"]
+    },
+    "rsShellDialect.posix.nameTakenBuiltin": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 与 cc-monitor 自带命令同名 · 以此别名为准",
+      "args": ["name"]
+    },
+    "rsShellDialect.posix.header": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "# 由配置文件 ~/.cc-monitor/profiles.toml 生成 · 下次整份重写 · 勿手改\n# 只含与系统命令同名的别名（如 cc） · 每条一行 · 调用传给 ccm @名字 · 规则在配置文件\n# 其余别名是 ~/.cc-monitor/bin 里指向 ccm 的链接 · POSIX sh 函数 · bash / zsh 可 source · fish 不支持\n",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "rsPlatformFs.chmod.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "设可执行失败 · {why}",
+      "args": ["why"]
+    },
+    "rsPlatformFs.lock.openFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "加锁失败 · {dir} · {why}",
+      "args": ["dir", "why"]
+    },
+    "rsPlatformFs.lock.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "加锁 {dir} 失败",
+      "args": ["dir"]
+    },
+    "rsDialHost.local.absent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机离线 · 远程也离线 · 已等待 {dur}",
+      "args": ["dur"]
+    },
+    "rsChanWire.frame.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "一段 {n} 字节 · 过长 · 无法发送",
+      "args": ["n"]
+    },
+    "rsChanWire.frame.badHead": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "收到的数据头无法解析",
+      "args": []
+    },
+    "rsChanWire.segment.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "一段声称 {n} 字节 · 超过上限 {cap}",
+      "args": ["n", "cap"]
+    },
+    "rsChanSaid.hop.expired": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已超时 · 未执行",
+      "args": []
+    },
+    "rsChanSaid.hop.localDown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机后端未运行 · 未执行",
+      "args": []
+    },
+    "rsChanSaid.hop.remoteDown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 离线 · 未执行",
+      "args": ["machine"]
+    },
+    "rsChanSaid.hop.overrun": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 回复超时 · 结果未知",
+      "args": ["machine"]
+    },
+    "rsChanSaid.hop.dropped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "与 {machine} 的连接断开 · 结果未知",
+      "args": ["machine"],
+      "limited": ["连接"]
+    },
+    "rsChanSaid.peer.refusedNoReason": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端拒绝 · 原因不明",
+      "args": ["machine"]
+    },
+    "rsChanSaid.ours.cancelledRunsOn": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已取消 · {machine} 无法中止 · 结果未知",
+      "args": ["machine"]
+    },
+    "rsOrigin.route.blank": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "请求格式不对 · 机器名为空 · 本机也要写成 \"{local}\" · {command}",
+      "args": ["command", "local"]
+    },
+    "rsConfig.write.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {path} 失败 · 内容无法解析 · 本次设置未保存\n写回会把该文件里别的设置一起覆盖 · 先改成合法 JSON",
+      "args": ["path"]
+    },
+    "rsConfig.write.notAnObject": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "最外层不是一个对象",
+      "args": []
+    },
+    "rsConfig.read.tooBig": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "超出上限 {cap}",
+      "args": ["cap"]
+    },
+    "rsWindow.front.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拉到前台失败 · 内部错误",
+      "args": []
+    },
+    "rsWindow.front.refused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拉到前台失败 · 被拒绝",
+      "args": []
+    },
+    "rsLogging.level.invalid": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "切换日志级别失败 · 名称无效",
+      "args": []
+    },
+    "rsLogging.level.reloadFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "切换日志级别失败 · 内部错误",
+      "args": []
+    },
+    "rsLogging.diagnostics.badConfig": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {path} 失败 · 内容无法解析 · 诊断设置未保存\n写回会把该文件里别的设置一起覆盖 · 先改成合法 JSON",
+      "args": ["path"]
+    },
+    "mobTerms.row.tmux": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "tmux",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "rsDiagReport.call.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "诊断信息不可用 · 本机后端无响应",
+      "args": []
+    },
+    "rsLib.log.none": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无日志文件 · 未启用或未产生",
+      "args": []
+    },
+    "rsLib.settings.windowTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-monitor 设置",
+      "args": []
+    },
+    "countFormat.unit.k": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}K",
+      "args": ["n"]
+    },
+    "countFormat.unit.m": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}M",
+      "args": ["n"]
+    },
+    "countFormat.unit.b": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}B",
+      "args": ["n"]
+    },
+    "sizeFormat.unit.b": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} B",
+      "args": ["n"]
+    },
+    "sizeFormat.unit.kb": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} KB",
+      "args": ["n"]
+    },
+    "sizeFormat.unit.mb": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} MB",
+      "args": ["n"]
+    },
+    "sizeFormat.unit.gb": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} GB",
+      "args": ["n"]
+    },
+    "sizeFormat.unit.tb": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} TB",
+      "args": ["n"]
+    },
+    "durationFormat.short.under": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "<1s",
+      "args": []
+    },
+    "durationFormat.short.sec": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}s",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "短时长格式化（fmtDur · short_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.short.min": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}m",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "短时长格式化（fmtDur · short_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.short.hour": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}h",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "短时长格式化（fmtDur · short_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.short.hourMin": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{h}h{m}m",
+      "args": ["h", "m"],
+      "waive": {
+        "C-W6": "短时长格式化（fmtDur · short_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.short.day": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}d",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "短时长格式化（fmtDur · short_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.rel.ahead": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "+{dur}",
+      "args": ["dur"]
+    },
+    "durationFormat.unit.ms": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 毫秒",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "时长格式化（两个读口的 formatDuration · format_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.unit.sec": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 秒",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "时长格式化（两个读口的 formatDuration · format_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.unit.min": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 分钟",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "时长格式化（两个读口的 formatDuration · format_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.unit.minSec": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{m} 分 {s} 秒",
+      "args": ["m", "s"],
+      "waive": {
+        "C-W6": "时长格式化（两个读口的 formatDuration · format_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.unit.hour": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 小时",
+      "args": ["n"],
+      "waive": {
+        "C-W6": "时长格式化（两个读口的 formatDuration · format_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "durationFormat.unit.hourMin": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{h} 小时 {m} 分",
+      "args": ["h", "m"],
+      "waive": {
+        "C-W6": "时长格式化（两个读口的 formatDuration · format_duration）自己的单位格：表里别处只放 {dur}，单位只住这里"
+      }
+    },
+    "rsSshSource.health.badFrame": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{host} · 内容格式不符 · {kind}",
+      "args": ["host", "kind"]
+    },
+    "rsSshSource.snapshot.incompletePlan": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "快照不完整 · {total}/{expected} 行 · 连接中断或后端报错",
+      "args": ["total", "expected"],
+      "limited": ["连接"]
+    },
+    "rsSshSource.snapshot.incomplete": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "快照不完整 · {arrived}/{want} 行 · 连接中断或后端报错",
+      "args": ["arrived", "want"],
+      "limited": ["连接"]
+    },
+    "rsSshSource.snapshot.failed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话 {sid} 的历史快照未拉下\n此标签页暂只有实时消息 · 完整内容到历史浏览器查看",
+      "args": ["sid"]
+    },
+    "newSession.title.plain": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "新建会话",
+      "args": []
+    },
+    "detail.label.machine": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "机器",
+      "args": []
+    },
+    "beProfile.slot.agent": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "agent",
+      "args": []
+    },
+    "beProfile.slot.account": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "账号",
+      "args": []
+    },
+    "newSession.label.alias": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "别名",
+      "args": []
+    },
+    "newSession.account.login": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "登录…",
+      "args": []
+    },
+    "newSession.place.managed": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "托管终端",
+      "args": []
+    },
+    "login.act.paste": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "粘贴",
+      "args": []
+    },
+    "machinePrefs.read.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取该机器的偏好设置",
+      "args": []
+    },
+    "beMachinePrefs.read.older": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 格式比此后端旧 · 其中设置均未生效\n按默认值使用 · 此后端支持格式 {mine} · 下次更改设置时原文件保留为 .v1",
+      "args": ["path", "mine"]
+    },
+    "history.list.noMatch": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无匹配",
+      "args": []
+    },
+    "history.search.summary": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "「{q}」 · 命中 {n} · 会话 {m}",
+      "args": ["q", "n", "m"]
+    },
+    "history.search.summaryTruncated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "「{q}」 · 只列前 {n} 条 · 会话 {m} · 换更具体的词可列全",
+      "args": ["q", "n", "m"]
+    },
+    "rsFrameQuery.readPage.stuck": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{who}读会话卡在偏移 {offset} · 已停下",
+      "args": ["who", "offset"]
+    },
+    "rsFrameQuery.reply.inconsistent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{who}的响应前后不一致 · {plan}",
+      "args": ["who", "plan"]
+    },
+    "rsFrameQuery.call.overdue": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{who}未在 {dur} 内响应完毕 · 已停止",
+      "args": ["who", "dur"]
+    },
+    "accounts.badge.signedIn": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已登录",
+      "args": []
+    },
+    "rsToolRegistry.env.agentCliName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "Claude Code（claude）",
+      "args": [],
+      "limited": ["Claude Code"]
+    },
+    "rsToolRegistry.tools.sessionRecordsName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "Claude Code 的会话记录",
+      "args": [],
+      "limited": ["Claude Code"]
+    },
+    "rsToolRegistry.tools.skillInstallName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "从其他机器安装的 skill",
+      "args": []
+    },
+    "rsToolRegistry.tools.projectMcpName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "项目 MCP 配置",
+      "args": []
+    },
+    "rsToolRegistry.tools.ccmSkillName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "ccm skill 整套（含 cc-bus）",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "rsLocalBackendHost.dataDir.slot": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} · 它用 {theirs} · 本 cc-monitor 要 {ours}",
+      "args": ["name", "theirs", "ours"]
+    },
+    "rsLocalBackendHost.dataDir.otherDataDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该端口的后端使用另一数据目录 · 未连接 · {diffs}\n连接后会把凭据与历史注解写入该目录 · 先停止该后端再启动",
+      "args": ["diffs"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.stop.noBin": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机后端程序不明 · 停止失败",
+      "args": []
+    },
+    "rsLocalBackendHost.stop.spawnFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动停后端用的 {bin} 失败",
+      "args": ["bin"]
+    },
+    "rsLocalBackendHost.stop.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "停止本机后端 {dur} 内未完成 · 结果未知\n可再停止一次",
+      "args": ["dur"]
+    },
+    "rsLocalBackendHost.stop.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取响应 · 停止本机后端结果未知",
+      "args": []
+    },
+    "rsLocalBackendHost.stop.noRecord": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机后端仍在运行 · pid {pid} · 未找到启动记录 · 未停止",
+      "args": ["pid"]
+    },
+    "rsLocalBackendHost.local.noStamp": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "内嵌后端 · 版本不明",
+      "args": []
+    },
+    "rsLocalBackendHost.adopt.waited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{last} · 已等 {dur}",
+      "args": ["last", "dur"]
+    },
+    "rsLocalBackendHost.adopt.notYet": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 上暂无后端监听",
+      "args": ["path"]
+    },
+    "rsLocalBackendHost.afterSpawn.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端未监听 {path} 即退出（{how}）",
+      "args": ["path", "how"]
+    },
+    "rsLocalBackendHost.afterSpawn.neverListened": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 上始终无后端监听",
+      "args": ["path"]
+    },
+    "rsLocalBackendHost.start.unreachableKilled": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端已启动但连接失败 · {why} · 已把它停掉",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.start.refused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 上已有后端但连接失败 · {why}\n不另启动第二个 · 如需重新启动先停止它",
+      "args": ["path", "why"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.start.refusedNext": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已在运行的后端连接失败 · {why}\n结束进程 {pid}（监听 {sock}）再重试",
+      "args": ["why", "pid", "sock"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.stream.asyncFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "内部错误 · 无法建立连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.stream.notHello": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端首句不对 · 未登记此连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.stream.badFirstLine": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端首句无法解析",
+      "args": []
+    },
+    "rsLocalBackendHost.spawn.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此系统上后端不能脱离 cc-monitor 运行 · {bin}",
+      "args": ["bin"]
+    },
+    "rsLocalBackendHost.spawn.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动本机后端失败 · {bin}",
+      "args": ["bin"]
+    },
+    "rsLocalBackendHost.attach.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端的响应无法解析 · {line}",
+      "args": ["line"]
+    },
+    "rsLocalBackendHost.attach.refused": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端拒绝连接 · {reason}",
+      "args": ["reason"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.attach.sendFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接请求未发出 · {why}",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.handshake.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端的响应不可读 · {why}",
+      "args": ["why"]
+    },
+    "rsLocalBackendHost.handshake.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端回的一行超过 {cap} 字节未换行 · 停止读取",
+      "args": ["cap"]
+    },
+    "rsLocalBackendHost.handshake.notUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端回的行非 UTF-8",
+      "args": []
+    },
+    "rsLocalBackendHost.handshake.closed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端已关闭连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.probe.noAnswer": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已连上 {path} · {why} · 无响应",
+      "args": ["path", "why"]
+    },
+    "rsLocalBackendHost.probe.noDeadline": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接端口上的后端失败 · {why}",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.probe.cannotConnect": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接失败 · {path} · {why}",
+      "args": ["path", "why"],
+      "limited": ["连接"]
+    },
+    "rsLocalBackendHost.hello.buildMismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "端口上的后端版本不一致 · 它 {theirs} · 本 cc-monitor 要 {ours}",
+      "args": ["theirs", "ours"]
+    },
+    "rsLocalBackendHost.hello.notBackend": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "端口上的程序响应不符合后端",
+      "args": []
+    },
+    "rsLocalBackendHost.hello.notBackendLine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "端口上的程序响应的第一行不是后端响应 · {bytes} 字节",
+      "args": ["bytes"]
+    },
+    "rsFilewinWriteops.mode.unreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前权限不可读",
+      "args": []
+    },
+    "rsFilewinWriteops.mode.mixed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前权限不一致",
+      "args": []
+    },
+    "rsFilewinWriteops.mode.now": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前 {mode}",
+      "args": ["mode"]
+    },
+    "beContract.malformed.say": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "请求格式不对",
+      "args": []
+    },
+    "beArgv.validate.agentNoAccounts": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{agent} 不可选账号 · 不接受 --account / --account-dir · --base 仍接受",
+      "args": ["agent"]
+    },
+    "beAgents.pick.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未知 agent {agent} · 支持的 {known}",
+      "args": ["agent", "known"]
+    },
+    "beCcm.execDirect.scriptRefused": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "执行策略禁止启动 · {file} · 执行策略 {policy} 不运行本地脚本",
+      "args": ["file", "policy"]
+    },
+    "beDiscover.notInstalledMessage.noPlaces": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无固定位置可查 · HOME 未设",
+      "args": []
+    },
+    "beDiscover.notInstalledMessage.notFound": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到 {name} · 查过 {places} 及 PATH 上的目录 ×{pathDirs} · {hint}",
+      "args": ["name", "places", "pathDirs", "hint"]
+    },
+    "beInvoke.notRun.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{bin} 启动失败 · {why}",
+      "args": ["bin", "why"]
+    },
+    "bePlan.review.mkdirFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "创建 {dir} 失败",
+      "args": ["dir"]
+    },
+    "beChild.run.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{program} {dur} 内无响应",
+      "args": ["program", "dur"]
+    },
+    "beChild.run.lost": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{program} 结果未知",
+      "args": ["program"]
+    },
+    "beChild.started.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "就绪前已退出 · 码 {exit}",
+      "args": ["exit"]
+    },
+    "beChild.started.killed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "就绪前被信号终止",
+      "args": []
+    },
+    "beChild.started.stuck": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dur} 内未就绪 · 进程仍在",
+      "args": ["dur"]
+    },
+    "beSshAgent.connect.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此系统不支持连 SSH agent",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beSshAgent.connect.pipe": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接 {pipe} 失败 · 原因不明 · 查 SSH agent 是否在运行",
+      "args": ["pipe"],
+      "limited": ["SSH", "连接"]
+    },
+    "beSshAgent.connect.authSock": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接 SSH agent 失败 · 原因不明 · 查 SSH_AUTH_SOCK 是否已设、agent 是否在运行",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beSshAgent.connect.givenSocket": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接 SSH agent {path} 失败 · 原因不明 · 查它是否在运行",
+      "args": ["path"],
+      "limited": ["SSH", "连接"]
+    },
+    "beFs.readRegularCapped.tooBig": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "超出上限 {cap} 字节",
+      "args": ["cap"]
+    },
+    "beFs.readRegularCapped.tooBigSized": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "超出上限 {cap} 字节 · 文件 {size} 字节",
+      "args": ["cap", "size"]
+    },
+    "beFeatureFace.answerAt.tooLarge": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "结果过大 · {size} 字节 · 上限 {cap} · 未返回",
+      "args": ["size", "cap"]
+    },
+    "beExitPolicy.answerSet.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到主目录（HOME 与 USERPROFILE 均未设） · 未写入",
+      "args": []
+    },
+    "beGroups.name.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "组名未知 · 组所在的机器无响应",
+      "args": []
+    },
+    "beGroups.count.running": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "运行中 {n}",
+      "args": ["n"]
+    },
+    "beGroups.count.background": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "后台任务 {n}",
+      "args": ["n"]
+    },
+    "beHistoryAnnotations.needPath.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到数据目录 · 星标和重命名未写入\n{env} 已设却不是绝对路径 · 或主目录不存在",
+      "args": ["env"]
+    },
+    "bePlatformLock.hold.lockFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "加锁 {dir} 失败 · {why}",
+      "args": ["dir", "why"]
+    },
+    "bePlatformLock.hold.waitFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "加锁 {dir} 失败 · 原因不明",
+      "args": ["dir"]
+    },
+    "beRemoteAsk.run.tooLarge": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器目录超过 {max} 字节 · 未接收",
+      "args": ["max"]
+    },
+    "beRemoteAsk.run.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端报错",
+      "args": []
+    },
+    "beRemoteAsk.run.failedNoReason": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端报错 · 原因不明",
+      "args": []
+    },
+    "beRemoteAsk.run.signaled": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端报错 · 进程被信号 {sig} 终止",
+      "args": ["sig"]
+    },
+    "beRemoteAsk.run.unreachable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接失败 · {why}",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "beRemoteAsk.run.hopDropped": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "链路中途中断",
+      "args": []
+    },
+    "beRemoteAsk.run.linkCut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "与 {machine} 的链路中途中断 · 结果未知",
+      "args": ["machine"]
+    },
+    "beRemoteAsk.run.overrun": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 结果未知",
+      "args": ["why"],
+      "waive": {"C-W18": "why 只喂通道那一层写好的那一句（等回答超时 · 连接断开一类，出自文案表），那台的原话那一支不进这里；原话照旧进复制详情"}
+    },
+    "beOutcome.said.cut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "上一次处理中途中断 · 结果未知",
+      "args": []
+    },
+    "hostKey.first.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "首次连接 · 核对主机指纹",
+      "args": [],
+      "limited": ["连接", "SSH 主机指纹"]
+    },
+    "hostKey.first.where": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "出示指纹的机器",
+      "args": []
+    },
+    "hostKey.first.caution": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未记录过该机器的主机指纹。\n与该机器上 ssh-keygen -lf 的输出一致后再确认。",
+      "args": [],
+      "limited": ["SSH 主机指纹", "SSH"]
+    },
+    "hostKey.first.trust": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "信任并连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beMachine.fix.useKey": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "换成密钥",
+      "args": []
+    },
+    "beMachine.done.useKey": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已换成密钥",
+      "args": []
+    },
+    "beMachine.jump.loop": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "跳板配置指向自身（成环）",
+      "args": []
+    },
+    "beMachine.jump.notFound": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "跳板机 {jumpLabel} 不在机器列表",
+      "args": ["jumpLabel"]
+    },
+    "beRemoteAsk.unreachableMessage.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 离线 · 上线后自动恢复",
+      "args": ["machine"]
+    },
+    "beRemoteAsk.unknownMachine.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 不在机器列表 · 可选 {names}",
+      "args": ["machine", "names"]
+    },
+    "beInbound.dispatch.unhandled": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "内部错误 · 命令未处理 · {other}",
+      "args": ["other"]
+    },
+    "beInbound.dispatch.cannotCancel": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已开始 · 不可取消 · 等它做完",
+      "args": []
+    },
+    "beInbound.dispatch.localOnly": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "仅接收本机请求 · 不接收其他机器转发的请求",
+      "args": []
+    },
+    "beInbound.handleLine.internal": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "内部错误 · 命令未做完",
+      "args": []
+    },
+    "beInbound.drain.shuttingDown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端正在退出 · 命令未执行 · 重新连上后再试",
+      "args": []
+    },
+    "beServer.words.cantConnect": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接失败",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "settingsPanel.claudeDir.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取本机设的 Claude 数据目录",
+      "args": []
+    },
+    "settingsPanel.claudeDir.pickFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法打开选择目录窗口 · 可直接在输入框填路径",
+      "args": []
+    },
+    "settingsPanel.config.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取 config.json · 外观与行为暂不能改 · 关掉设置窗再打开会重读",
+      "args": []
+    },
+    "keybindingEditor.reload.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取已存的快捷键 · 暂不能改 · 关掉再打开会重读",
+      "args": []
+    },
+    "behaviorToggle.flip.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取行为设置 · 未切换",
+      "args": []
+    },
+    "settings.behavior.saveFailedLine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存失败 · {why}",
+      "args": ["why"]
+    },
+    "keybindings.persist.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "快捷键未保存 · 重启后回到上次存下的键位",
+      "args": []
+    },
+    "history.rename.action": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改",
+      "args": []
+    },
+    "rsFilewinExtract.label.extract": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "解压到此处",
+      "args": []
+    },
+    "rsFilewinCrossCopy.label.cross": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制到其他机器…",
+      "args": [],
+      "waive": {
+        "C-W15": "压了换事实：「到其他机器」是目的地，压成「复制…」就成了本机复制"
+      }
+    },
+    "beFilesWrite.path.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "路径为空",
+      "args": []
+    },
+    "beFilesWrite.path.parentStep": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "路径里不能有 .. · {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.path.dotStep": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "路径里不能有 . · {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.path.absolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "只收相对路径 · 给的是绝对路径 {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.path.unresolved": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "解析 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.path.noParent": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "目标无上一级目录 · {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.path.noName": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "目标无文件名 · {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.path.escaped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 解开链接后落在 {root} 之外 · 未改动",
+      "args": ["path", "root"]
+    },
+    "beFilesWrite.overwrite.notRegular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是普通文件 · 未覆盖",
+      "args": ["path"]
+    },
+    "beFilesWrite.overwrite.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已不在 · 未写入",
+      "args": ["path"]
+    },
+    "beSessionSet.alias.missing": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{alias} 不存在",
+      "args": ["alias"]
+    },
+    "beSession.activity.idle": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "空闲",
+      "args": []
+    },
+    "beSession.activity.backgroundWork": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "后台任务运行中",
+      "args": []
+    },
+    "beSession.activity.reading": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读记录中",
+      "args": []
+    },
+    "beAsk.scope.session": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本次会话",
+      "args": []
+    },
+    "beAsk.scope.local": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本项目 · 本机",
+      "args": []
+    },
+    "beAsk.scope.user": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "所有项目",
+      "args": []
+    },
+    "beAsk.rule.dirs": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "允许访问 {dirs}（{scope}）",
+      "args": ["dirs", "scope"]
+    },
+    "beAsk.rule.acceptEdits": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "自动接受编辑（{scope}）",
+      "args": ["scope"]
+    },
+    "beAsk.rule.mode": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "切到 {mode} 模式（{scope}）",
+      "args": ["mode", "scope"]
+    },
+    "beAsk.rule.rules": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "以后不再询问 {rules}（{scope}）",
+      "args": ["rules", "scope"]
+    },
+    "beAsk.choice.allow": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "允许",
+      "args": []
+    },
+    "beAsk.choice.allowAlways": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "允许，且{rule}",
+      "args": ["rule"],
+      "waive": {
+        "C-W21": "{rule} 是 Claude Code 给的建议原句（允许访问 /w（本次会话）一类），「允许，且」把它接成一个选项名"
+      }
+    },
+    "beAsk.choice.deny": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "拒绝",
+      "args": []
+    },
+    "beAsk.choice.denyNote": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "拒绝并说明",
+      "args": []
+    },
+    "beAsk.choice.denyStop": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "拒绝并停下",
+      "args": []
+    },
+    "beAsk.choice.planAuto": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "自动模式",
+      "args": []
+    },
+    "beAsk.choice.planEdits": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "自动接受编辑",
+      "args": []
+    },
+    "beAsk.choice.planManual": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "逐个确认",
+      "args": []
+    },
+    "beAsk.choice.planKeep": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "继续规划",
+      "args": []
+    },
+    "beAsk.choice.answer": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "提交答案",
+      "args": []
+    },
+    "beAsk.choice.dismiss": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "不回答",
+      "args": []
+    },
+    "beAsk.manual.offLauncher": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "由自定义启动器启动。界面审批不可用，需在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.offNoAnswer": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该 agent 的此类请求不经界面审批，需在终端中手动处理。",
+      "args": []
+    },
+    "beAsk.manual.offPolicy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "组织策略禁止加载该 agent 类型的插件。界面审批不可用，需在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.offVersion": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "claude 版本低于 2.1.280 或无法识别版本。界面审批不可用，需在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.offEnvLost": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "启动器未传递环境。界面审批不可用，需在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.offElsewhere": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "在其他位置启动的会话。界面审批不可用，需在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.offSettings": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "自带的 --settings 无法合并（{why}）。界面审批不可用，需在终端中处理。",
+      "args": ["why"]
+    },
+    "beAsk.manual.offUnknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "界面审批不可用，需在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.inTerminal": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "在终端中处理。",
+      "args": []
+    },
+    "beAsk.manual.offOverridden": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "钩子配置被启动参数覆盖。界面审批不可用，需在终端中处理。",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "beAsk.manual.whyJson": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "内容不是 JSON",
+      "args": []
+    },
+    "beAsk.manual.whyShape": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "格式无法识别",
+      "args": []
+    },
+    "beAsk.manual.whyUnread": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "文件无法读取",
+      "args": []
+    },
+    "beAsk.auto.off": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "关",
+      "args": []
+    },
+    "askBlock.tag.run": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "agent · {kind}",
+      "args": ["kind"]
+    },
+    "beAsk.question.multi": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{header} · 多选",
+      "args": ["header"]
+    },
+    "beAsk.question.multiBare": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "多选",
+      "args": []
+    },
+    "beFilesWrite.session.noReader": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器的后端无法识别会话记录 · 未删除 {id}",
+      "args": ["id"]
+    },
+    "attach.chip.sending": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "传输中",
+      "args": []
+    },
+    "beFilesWrite.swap.exists": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已存在 · 不覆盖 · 先删掉它或换个名字",
+      "args": [
+        "path"
+      ]
+    },
+    "beFilesCommit.staging.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到后端主目录 · 无处放上传临时文件",
+      "args": []
+    },
+    "beSftp.open.subsystem": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法打开远程 SFTP · 远程 sshd 拒绝 SFTP",
+      "args": []
+    },
+    "beSftp.open.initFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "SFTP 连接建立失败 · {why}",
+      "args": ["why"],
+      "limited": ["连接"]
+    },
+    "beSftp.open.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取远程主目录失败 · {why}",
+      "args": ["why"]
+    },
+    "beSftp.fence.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未改动 · 远程路径为空",
+      "args": []
+    },
+    "beSftp.fence.homeNotAbsolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程主目录不是绝对路径 · {home} · 未写入",
+      "args": ["home"]
+    },
+    "beSftp.fence.outsideHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不在远程主目录 {home} 下 · 未写入",
+      "args": ["path", "home"]
+    },
+    "beSftp.fence.irregular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 含空段、. 或 .. · 只收规整路径 · 未改动",
+      "args": ["path"]
+    },
+    "beSftp.fence.outsideRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未改动 · {path} 不在 ~/{root}",
+      "args": ["path", "root"]
+    },
+    "beSftp.fence.readOnly": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未改动 · 此处不允许修改远程文件 · {path}",
+      "args": ["path"]
+    },
+    "beSftp.fence.rootUnresolved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · ~/{root} · {why}",
+      "args": ["root", "why"]
+    },
+    "beSftp.fence.parentUnresolved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · ~/{parent} · {why}",
+      "args": ["parent", "why"]
+    },
+    "beSftp.fence.rootNotOwn": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "~/{root} 不是主目录里的真目录 · {real} · 不写",
+      "args": ["root", "real"]
+    },
+    "beSftp.fence.escaped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "~/{parent} 解开链接后落在可写目录外 · {real} 不在 {root} 内 · 不写",
+      "args": ["parent", "real", "root"]
+    },
+    "beSftp.put.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · ~/{path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beSftp.put.backupFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份旧文件失败 · {why} · ~/{path} → ~/{backup}",
+      "args": ["why", "path", "backup"]
+    },
+    "beSftp.put.renameFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · ~/{path} · {why} · 临时文件 ~/{tmp}",
+      "args": ["path", "why", "tmp"]
+    },
+    "beSftp.remove.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除失败 · ~/{path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beSftp.open.isLink": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "~/{path} 是链接 · 写入会写到别处 · 未写",
+      "args": ["path"]
+    },
+    "beConnect.race.taskFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接失败 · 内部错误",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beConnect.race.noAddress": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无可连地址",
+      "args": []
+    },
+    "beConnect.race.allFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "所有地址均连接失败 · {why} · 已试 {addrs}",
+      "args": ["why", "addrs"],
+      "limited": ["连接"]
+    },
+    "beConnect.auth.rsaHash": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "与远程机器协商 RSA 签名算法失败",
+      "args": []
+    },
+    "beConnect.auth.keyLoad": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取私钥失败 · {path}",
+      "args": ["path"]
+    },
+    "beConnect.auth.keyFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "私钥登录失败",
+      "args": []
+    },
+    "beConnect.auth.keyRejected": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "密钥被拒绝 · 用户 {user}",
+      "args": ["user"]
+    },
+    "beConnect.auth.passwordFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "密码登录失败",
+      "args": []
+    },
+    "beConnect.auth.passwordRejected": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "密码被拒绝 · 用户 {user}",
+      "args": ["user"]
+    },
+    "beConnect.agent.unreachable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未配密钥文件 · 连接 ssh-agent 失败",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beConnect.agent.listFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 ssh-agent 失败",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beConnect.agent.empty": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "ssh-agent 里无密钥 · 也未配密钥文件 · 先用 ssh-add 加一把",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beConnect.agent.rejected": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "ssh-agent 密钥被拒绝 · 用户 {user}",
+      "args": ["user"],
+      "limited": ["SSH"]
+    },
+    "beConnect.agent.signFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "ssh-agent 签名登录失败",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beConnect.agent.allFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "ssh-agent 里的密钥均登录失败",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beConnect.jump.label": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "跳板机 {hop}",
+      "args": ["hop"]
+    },
+    "beConnect.jump.dialFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "跳板机 {hop} 连接失败",
+      "args": ["hop"],
+      "limited": ["连接"]
+    },
+    "beConnect.jump.authFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "跳板机 {hop} 登录失败",
+      "args": ["hop"]
+    },
+    "beConnect.jump.tunnelFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "经跳板机连 {host}:{port} 失败",
+      "args": ["host", "port"]
+    },
+    "beConnect.jump.target": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{host}:{port} · 经跳板机",
+      "args": ["host", "port"]
+    },
+    "beLinks.row.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{endpoint} · {packing} · 收 {in} · 发 {out}",
+      "args": ["endpoint", "packing", "in", "out"]
+    },
+    "beLinks.row.jumpLine": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "跳板 {line}",
+      "args": ["line"]
+    },
+    "beLinks.pack.compressed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "压缩",
+      "args": []
+    },
+    "beLinks.pack.plain": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不压缩",
+      "args": []
+    },
+    "beLinks.route.proxy": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{endpoint} · 经代理",
+      "args": ["endpoint"]
+    },
+    "beLinks.route.jump": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "经跳板 {chain}",
+      "args": ["chain"]
+    },
+    "beLinks.route.jumpProxy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "经跳板 {chain} · 经代理",
+      "args": ["chain"]
+    },
+    "beLinks.route.proxyOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "经代理",
+      "args": []
+    },
+    "beLinks.detail.head": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接：",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beLinks.detail.row": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "  {said}",
+      "args": ["said"]
+    },
+    "beLinks.chan.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "  {chan} · 收 {in} · 发 {out}",
+      "args": ["chan", "in", "out"]
+    },
+    "beLinks.chan.picture": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "屏幕",
+      "args": []
+    },
+    "beLinks.chan.sftp": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "SFTP",
+      "args": []
+    },
+    "beLinks.rate.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{line} · 此刻 收 {in} · 发 {out}",
+      "args": ["line", "in", "out"]
+    },
+    "beLinks.rate.perSec": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{size}/s",
+      "args": ["size"]
+    },
+    "beConnect.jump.targetFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "经跳板机连上目标后 SSH 连接建立失败",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beUses.session.noSlot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法新建 SSH 连接 · 此连接的名额已满（sshd MaxSessions）",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beUses.session.openFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "新建 SSH 连接失败",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beUses.session.refusedAll": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程 sshd 拒绝新建 SSH 连接 · 相关设置 MaxSessions",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beUses.session.exhausted": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "更换多条连接后仍无法新建 SSH 连接",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beUses.session.denied": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "登录通过 · 拒绝执行命令",
+      "args": []
+    },
+    "beUses.exec.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程命令启动失败",
+      "args": []
+    },
+    "beUses.shell.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "开终端失败",
+      "args": []
+    },
+    "beUses.exec.stdinLost": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程命令已启动 · 输入未送达",
+      "args": []
+    },
+    "resync.call.refused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "刷新被拒绝 · {said}",
+      "args": ["said"]
+    },
+    "resync.done.diff": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "会话 +{added} −{removed} · 更新 {retagged}",
+      "args": ["added", "removed", "retagged"]
+    },
+    "resync.done.same": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "与实际一致 · 无改动",
+      "args": []
+    },
+    "resync.done.caughtUp": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已补读 {n} 条",
+      "args": ["n"]
+    },
+    "resync.done.caughtNone": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无遗漏",
+      "args": []
+    },
+    "resync.done.nobody": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "该机器的后端未在看任何会话 · 无可刷新",
+      "args": []
+    },
+    "resync.retry.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "点此提示 · 先刷新该会话再重试",
+      "args": []
+    },
+    "resync.retry.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "刷新后重试失败",
+      "args": []
+    },
+    "resync.machines.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "已刷新",
+      "args": []
+    },
+    "resync.machines.failed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 刷新失败 · {why}",
+      "args": ["machine", "why"]
+    },
+    "beAssets.door.editGaveUp": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未写入 · 文件持续变动 ×{attempts}",
+      "args": ["attempts"]
+    },
+    "beAssets.door.outsideHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{abs} 不在主目录 {home} 下 · 只改主目录里的文件",
+      "args": ["abs", "home"]
+    },
+    "beAssets.door.homeUnknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器的后端未返回主目录",
+      "args": []
+    },
+    "beAssets.door.homeNotUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器的主目录名不是合法 UTF-8 · 无法拼出路径",
+      "args": []
+    },
+    "rsShellDialect.ps.noPowerShellHere": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器无 PowerShell · 无法查询其内建别名",
+      "args": [],
+      "limited": ["PowerShell"]
+    },
+    "extPage.button.uninstall": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "卸载",
+      "args": []
+    },
+    "keys.scope.rest": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "会话页空闲时（焦点不在任何控件上）",
+      "args": []
+    },
+    "beExt.uninstall.notThere": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "路径不存在 · {path}",
+      "args": ["path"]
+    },
+    "extPage.filter.all": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部",
+      "args": []
+    },
+    "runs.state.done": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "完成",
+      "args": []
+    },
+    "runs.state.failed": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "失败",
+      "args": []
+    },
+    "runs.state.stopped": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已中止",
+      "args": []
+    },
+    "runs.last.say": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "写回复中",
+      "args": []
+    },
+    "runs.last.think": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "思考中",
+      "args": []
+    },
+    "beAcctMcpShare.read.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "行 {line} 无法解析",
+      "args": ["line"]
+    },
+    "beAcctMcpShare.read.serversNotObject": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "MCP 列表无法解析",
+      "args": []
+    },
+    "beFilesKind.label.text": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "文本",
+      "args": []
+    },
+    "beFilesKind.label.code": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "代码",
+      "args": []
+    },
+    "beFilesKind.label.image": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "图片",
+      "args": []
+    },
+    "beFilesKind.label.archive": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "压缩包",
+      "args": []
+    },
+    "beFilesKind.label.pdf": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "PDF",
+      "args": []
+    },
+    "beFilesKind.label.link": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "链接",
+      "args": []
+    },
+    "rsFilewinSource.gates.unlisted": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取上限未知 · 刷新列表后再打开",
+      "args": []
+    },
+    "rsFilewinChrome.nav.up": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "上一级",
+      "args": []
+    },
+    "rsFilewinChrome.side.home": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "主目录",
+      "args": []
+    },
+    "rsFilewinSelect.label.properties": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "属性",
+      "args": []
+    },
+    "detail.label.path": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "路径",
+      "args": []
+    },
+    "history.search.unreadable": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不可读记录 ×{n} · 未搜索",
+      "args": ["n"]
+    },
+    "history.search.skipped": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{agent} 会话 · 仅标题",
+      "args": ["agent"]
+    },
+    "history.section.today": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "今天",
+      "args": [],
+      "waive": {
+        "C-W6": "历史按天分组的组名，不是时刻读数"
+      }
+    },
+    "history.section.yesterday": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "昨天",
+      "args": [],
+      "waive": {
+        "C-W6": "历史按天分组的组名，不是时刻读数"
+      }
+    },
+    "history.section.week": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "本周",
+      "args": []
+    },
+    "history.section.month": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{month} 月",
+      "args": ["month"]
+    },
+    "history.section.yearMonth": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{year} 年 {month} 月",
+      "args": ["year", "month"]
+    },
+    "runs.state.running": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "正在运行",
+      "args": []
+    },
+    "history.row.more": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "更多",
+      "args": []
+    },
+    "history.row.forks": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "分叉 {n}",
+      "args": ["n"]
+    },
+    "history.searchSession.more": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "+{n} 处",
+      "args": ["n"],
+      "waive": {
+        "C-W11": "按钮「+N 处」：处是会话里的命中处，读作一句"
+      }
+    },
+    "history.list.reconnect": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重新连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "history.search.noneAnswered": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "全部机器搜索失败 · 无响应",
+      "args": []
+    },
+    "history.menu.hide": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "隐藏",
+      "args": []
+    },
+    "history.menu.delete": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "删除…",
+      "args": []
+    },
+    "history.delete.body": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "删除：会话记录 · 不可恢复",
+      "args": []
+    },
+    "history.delete.bodyRemote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "删除：{machine} 上的会话记录 · 不可恢复",
+      "args": ["machine"]
+    },
+    "history.delete.unsure": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未确认是否在运行",
+      "args": []
+    },
+    "beLineage.write.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{said} · 未覆盖",
+      "args": ["said"]
+    },
+    "beAgentLaunch.absent.session": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "启动会话的 shell 的 PATH 中未找到 · 已查找目录 ×{dirs}",
+      "args": ["dirs"]
+    },
+    "beAgentLaunch.absent.own": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端的 PATH 中未找到 · 已查找目录 ×{dirs} · 启动会话的 shell 的 PATH 未取到",
+      "args": ["dirs"]
+    },
+    "beAgentLaunch.path.unknown": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "PATH 未取到 · 未查找",
+      "args": []
+    },
+    "beOauthStore.read.notJson": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "登录信息无法解析",
+      "args": []
+    },
+    "acct.tag.login": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需登录",
+      "args": []
+    },
+    "acct.val.pct": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "{pct}%",
+      "args": ["pct"]
+    },
+    "acct.val.full": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "✕",
+      "args": []
+    },
+    "acct.val.unreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法读取",
+      "args": []
+    },
+    "acct.val.none": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "—",
+      "args": []
+    },
+    "rsFilewinChrome.command.newFile": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "空文件",
+      "args": []
+    },
+    "machinePage.tab.rot": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "轮换",
+      "args": []
+    },
+    "acct.menu.open": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "账号…",
+      "args": []
+    },
+    "acct.usage.wv": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{w} {v}",
+      "args": ["w", "v"]
+    },
+    "acct.usage.wvr": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{w} {v} {r}",
+      "args": ["w", "v", "r"]
+    },
+    "rsFilewinProgress.action.stop": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "停",
+      "args": []
+    },
+    "rsFilewinProgress.detail.failedOne": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{name}：{why}",
+      "args": ["name", "why"]
+    },
+    "rsFilewinProgress.eta.about": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "约 {dur}",
+      "args": ["dur"]
+    },
+    "beSession.needs.unknown": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "需手动",
+      "args": []
+    },
+    "beGroups.count.needs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动 {n}",
+      "args": ["n"]
+    },
+    "beGroups.count.asks": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "待处理请求 {n}",
+      "args": ["n"]
+    },
+    "needs.panel.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} · 需手动清单无法读取",
+      "args": ["machine"]
+    },
+    "tabBar.strip.more": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未连上（{n}）",
+      "args": ["n"]
+    },
+    "rsFilewinChrome.link.severedReadOnly": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "与 cc-monitor 的连接已断开 · 只读",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "sessionHead.act.display": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "显示",
+      "args": []
+    },
+    "needs.bar.plan": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "等批准 · 计划",
+      "args": []
+    },
+    "needs.windowTitle.base": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-monitor",
+      "args": []
+    },
+    "needs.windowTitle.count": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-monitor · {counts}",
+      "args": ["counts"]
+    },
+    "cssMarks.sep.dot": {
+      "kind": "body",
+      "role": "图标",
+      "zh": "·",
+      "args": []
+    },
+    "usageHud.chip.ctx": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "上下文 {ctx}",
+      "args": ["ctx"]
+    },
+    "findStrip.status.busy": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "查找中",
+      "args": []
+    },
+    "resumeMenu.account.quota": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{slot} {value}",
+      "args": ["slot", "value"]
+    },
+    "resumeMenu.hint.tmux": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "tmux 里",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "kit.dock.resize": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "调整抽屉高度",
+      "args": []
+    },
+    "kit.dock.escKey": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "Esc",
+      "args": []
+    },
+    "kit.dock.close": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "收起",
+      "args": []
+    },
+    "mainDrawer.ctor.label": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "任务 · agent · 终端",
+      "args": []
+    },
+    "terminal.head.front": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "切到终端",
+      "args": []
+    },
+    "terminal.input.send": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "发送到终端",
+      "args": []
+    },
+    "mobIdentity.row.unreadable": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "公钥无法读取",
+      "args": []
+    },
+    "mobIdentity.gen.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "生成密钥失败",
+      "args": []
+    },
+    "terminal.empty.notOurs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "非 cc-monitor 启动的会话，画面与输入不可用。",
+      "args": []
+    },
+    "terminal.key.up": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "↑",
+      "args": [],
+      "waive": {
+        "C-W1": "方向键的键名本身"
+      }
+    },
+    "terminal.key.down": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "↓",
+      "args": [],
+      "waive": {
+        "C-W1": "方向键的键名本身"
+      }
+    },
+    "settingsNav.dot.unknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} · 状态不明",
+      "args": ["machine"]
+    },
+    "machinePage.conn.toggle": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "连接设置",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machinePage.tab.config": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "别名与配置文件",
+      "args": []
+    },
+    "machinePage.state.down": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "离线",
+      "args": []
+    },
+    "addMachine.err.port": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "端口 1–65535",
+      "args": []
+    },
+    "addMachine.err.dash": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "地址与用户不能以 - 开头",
+      "args": []
+    },
+    "addMachine.err.taken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 已存在",
+      "args": ["name"]
+    },
+    "addMachine.err.host": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "需填地址",
+      "args": []
+    },
+    "addMachine.err.user": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "需填用户",
+      "args": []
+    },
+    "addMachine.err.none": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未选机器",
+      "args": []
+    },
+    "machinePage.state.disabled": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已停用",
+      "args": []
+    },
+    "machinePage.problem.disabled": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接已停用",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machinePage.problem.connect": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "hostKey.compare.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "主机指纹变更 · {machine}",
+      "args": ["machine"],
+      "limited": ["SSH 主机指纹"]
+    },
+    "hostKey.compare.trust": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "信任新的指纹",
+      "args": []
+    },
+    "hostKey.compare.caution": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未重新安装或更换地址时勿信任，先向管理员核实。",
+      "args": []
+    },
+    "hostKey.compare.pinned": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "记下的",
+      "args": []
+    },
+    "hostKey.compare.seen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前",
+      "args": []
+    },
+    "hostKey.compare.none": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "无",
+      "args": []
+    },
+    "backend.cc.driftSome": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话流 ×{n} · 已记入诊断信息 · 不影响显示",
+      "args": ["n"]
+    },
+    "backend.buildCells.restart": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重启",
+      "args": []
+    },
+    "machineState.down.resolve": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接失败 · 地址无法解析",
+      "args": [],
+      "limited": ["连接"],
+      "waive": {
+        "C-W14": "原因词「地址无法解析」（域名解析不了），不是内容读不懂那一族"
+      }
+    },
+    "machineState.down.unreachable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接失败 · 端口不可达",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.down.timeout": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接失败 · 无响应",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.down.auth": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接失败 · 密钥被拒绝",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.down.password": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接失败 · 不支持仅密码登录 · cc-monitor 只用密钥",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.down.keyUnreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接失败 · 私钥无法读取",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.down.jump": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接失败 · 跳板机不可达",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.down.sessionDenied": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{machine} 登录通过 · 拒绝开会话",
+      "args": ["machine"]
+    },
+    "machineState.down.local": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本机连接失败",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.word.connecting": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接中",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineState.word.installing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "安装中",
+      "args": []
+    },
+    "machineState.word.updating": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "更新中",
+      "args": []
+    },
+    "machineState.busy.connecting": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连接 {machine} · {stage}",
+      "args": ["machine", "stage"],
+      "limited": ["连接"]
+    },
+    "machineState.busy.installing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "安装 cc-monitor → {machine}",
+      "args": ["machine"]
+    },
+    "machineState.busy.updating": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "更新 {machine} · cc-monitor",
+      "args": ["machine"]
+    },
+    "machineState.stage.attach": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "启动 cc-monitor",
+      "args": []
+    },
+    "machineState.word.hostKey": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "指纹变更",
+      "args": []
+    },
+    "machineState.word.needsUpdate": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需要更新",
+      "args": []
+    },
+    "machineState.word.newer": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "版本较新",
+      "args": []
+    },
+    "machineState.word.incomparable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "开发版",
+      "args": []
+    },
+    "machineState.problem.hostKey": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "主机指纹变更 · 未连接",
+      "args": [],
+      "limited": ["SSH 主机指纹", "连接"]
+    },
+    "machineState.problem.newer": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 版本较新 · 部分功能不可用",
+      "args": ["machine"]
+    },
+    "machineState.problem.notUnix": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} · 仅支持 Unix",
+      "args": ["machine"]
+    },
+    "machineState.fix.compareFingerprint": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "比对指纹…",
+      "args": []
+    },
+    "machineState.fix.install": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "安装",
+      "args": []
+    },
+    "rsConfig.machine.noHost": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} · 需填地址 · 未保存",
+      "args": ["name"]
+    },
+    "rsConfig.machine.noUser": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} · 需填用户 · 未保存",
+      "args": ["name"]
+    },
+    "rsConfig.machine.port": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} · 端口 1–65535 · 未保存",
+      "args": ["name"]
+    },
+    "rsConfig.machine.dash": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} · 地址与用户不能以 - 开头 · 未保存",
+      "args": ["name"]
+    },
+    "rsConfig.machine.nameTaken": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{name} 已存在 · 未保存",
+      "args": ["name"]
+    },
+    "acctNew.name.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "名字",
+      "args": []
+    },
+    "acctNew.form.create": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "创建",
+      "args": []
+    },
+    "acctPage.row.setDefault": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "设为默认",
+      "args": []
+    },
+    "acctPage.detail.keyChange": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "更换…",
+      "args": []
+    },
+    "acctPage.detail.model": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "默认模型",
+      "args": []
+    },
+    "acctPage.default.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "设为默认失败 · {name}",
+      "args": ["name"]
+    },
+    "acctPage.remove.action": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "删除 {name}",
+      "args": ["name"]
+    },
+    "keybindingActions.app.toggleTabBar": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "收起 / 展开标签页栏",
+      "args": [],
+      "waive": {
+        "C-W15": "键位表 / 命令面板里的动作名"
+      }
+    },
+    "commandBar.foot.keys": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "↑↓ 选 · Enter 执行 · Esc 关",
+      "args": [],
+      "waive": {
+        "C-W1": "方向键的键名本身"
+      }
+    },
+    "commandBar.foot.noWrites": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "结束 / 删除：标签页右键",
+      "args": []
+    },
+    "commandBar.machine.altHint": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "Shift Enter 在终端里打开",
+      "args": []
+    },
+    "commandBar.group.current": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "当前会话",
+      "args": []
+    },
+    "commandBar.group.window": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "窗口",
+      "args": []
+    },
+    "commandBar.session.waiting": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "· {what}",
+      "args": ["what"]
+    },
+    "main.cmd.newSession": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新建会话…",
+      "args": []
+    },
+    "main.cmd.keys": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "快捷键一览",
+      "args": []
+    },
+    "main.cmd.keysKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "keys shortcut 快捷键 键位",
+      "args": []
+    },
+    "main.cmd.refresh": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "刷新会话",
+      "args": []
+    },
+    "main.cmd.refreshKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "refresh reload 刷新",
+      "args": []
+    },
+    "main.cmd.collapseTabBar": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "收起标签页栏",
+      "args": []
+    },
+    "main.cmd.expandTabBar": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "展开标签页栏",
+      "args": []
+    },
+    "main.cmd.tabBarKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "sidebar tab bar 标签页栏 收起 展开",
+      "args": []
+    },
+    "main.cmd.zoomIn": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "放大",
+      "args": []
+    },
+    "main.cmd.zoomOut": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "缩小",
+      "args": []
+    },
+    "main.cmd.zoomReset": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "还原缩放",
+      "args": []
+    },
+    "main.cmd.zoomKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "zoom 缩放 放大 缩小",
+      "args": []
+    },
+    "terminalFront.unavailable.short": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "仅 Windows · Linux",
+      "args": []
+    },
+    "keys.title.main": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "快捷键",
+      "args": []
+    },
+    "keys.search.placeholder": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "按名称或按键过滤",
+      "args": []
+    },
+    "keys.group.between": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "会话之间",
+      "args": []
+    },
+    "keys.group.app": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "窗口与应用",
+      "args": []
+    },
+    "keys.group.bar": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "标签页栏",
+      "args": []
+    },
+    "keys.group.unbound": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "默认不设键",
+      "args": []
+    },
+    "keys.row.zoom": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "放大 / 缩小 / 还原",
+      "args": []
+    },
+    "keys.key.range": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{from} – {to}",
+      "args": ["from", "to"]
+    },
+    "keys.key.menu": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "菜单键",
+      "args": []
+    },
+    "keys.scope.any": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "随时",
+      "args": []
+    },
+    "keys.scope.idle": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无输入焦点",
+      "args": []
+    },
+    "keys.scope.main": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "主区",
+      "args": []
+    },
+    "keys.scope.nav": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "主区 / 标签页栏",
+      "args": []
+    },
+    "keys.scope.session": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "主区 · 输入框",
+      "args": []
+    },
+    "keys.scope.bare": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "主区 / 标签页栏 · 无浮层",
+      "args": []
+    },
+    "keys.foot.bare": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "单键：浮层 / 对话框 / 输入焦点时不生效",
+      "args": []
+    },
+    "keys.edit.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改快捷键…",
+      "args": []
+    },
+    "registry.prettyChord.left": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "←",
+      "args": []
+    },
+    "registry.prettyChord.right": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "→",
+      "args": []
+    },
+    "firstRun.head.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "开始用",
+      "args": []
+    },
+    "statusBar.messages.keep": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "最近 {n}",
+      "args": ["n"]
+    },
+    "statusBar.messages.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无提示",
+      "args": []
+    },
+    "statusBar.messages.line": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{title} · {fact}",
+      "args": ["title", "fact"]
+    },
+    "beProfile.slot.tab": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "标签页",
+      "args": []
+    },
+    "beProfile.val.on": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "开",
+      "args": []
+    },
+    "beProfile.chain.arrow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " → ",
+      "args": []
+    },
+    "contextLimits.editor.count": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已改 {n}",
+      "args": ["n"]
+    },
+    "beChore.hooks.saidBlocked": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "安装 cc-bus",
+      "args": []
+    },
+    "beChore.marks.mkdirFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "创建 {dir} 失败 · {why}",
+      "args": ["dir", "why"]
+    },
+    "beLastSeen.store.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存上次值失败 · 主目录不存在",
+      "args": []
+    },
+    "beLastSeen.said.sampled": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "采样于 {time}",
+      "args": ["time"]
+    },
+    "cfgPage.pointer.chores": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 待办 {n} · 可选 {m}",
+      "args": ["machine", "n", "m"]
+    },
+    "cfgPage.pointer.optional": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 可选 {m}",
+      "args": ["machine", "m"]
+    },
+    "cfgPage.pointer.go": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "去文件与数据",
+      "args": []
+    },
+    "cfgPage.pointer.changed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 在 {machine} 上改过用户文件 ×{n}",
+      "args": ["machine", "n"]
+    },
+    "cfgPage.pointer.changedGo": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "去看",
+      "args": []
+    },
+    "detail.act.copy": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制详情",
+      "args": []
+    },
+    "detail.act.copied": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "已复制",
+      "args": []
+    },
+    "detail.act.failed": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制失败",
+      "args": []
+    },
+    "detail.fallback.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已选中 · 按 {copyKey} 复制",
+      "args": ["copyKey"]
+    },
+    "detail.aria.copied": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已复制详情",
+      "args": []
+    },
+    "detail.label.at": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "时刻",
+      "args": []
+    },
+    "detail.label.local": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "本机",
+      "args": []
+    },
+    "detail.label.command": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "命令",
+      "args": []
+    },
+    "detail.label.target": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "对象",
+      "args": []
+    },
+    "detail.label.hop": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "断在",
+      "args": []
+    },
+    "detail.label.code": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "码",
+      "args": []
+    },
+    "detail.label.raw": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "原话",
+      "args": []
+    },
+    "detail.value.notConnected": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "detail.value.truncated": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "…（截断）",
+      "args": []
+    },
+    "detail.value.backend": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "后端 {build}",
+      "args": ["build"]
+    },
+    "messages.record.expand": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "详情",
+      "args": []
+    },
+    "messages.record.moreSegments": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "另 {n} 段",
+      "args": ["n"]
+    },
+    "reason.io.denied": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无权限",
+      "args": []
+    },
+    "reason.io.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "路径不存在",
+      "args": []
+    },
+    "reason.io.notDir": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "不是目录",
+      "args": []
+    },
+    "reason.io.full": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "磁盘已满",
+      "args": []
+    },
+    "reason.io.busy": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "被占用",
+      "args": []
+    },
+    "reason.io.unknown": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "原因不明",
+      "args": []
+    },
+    "kit.state.reading": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "读取中",
+      "args": []
+    },
+    "reason.op.cancelled": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已取消",
+      "args": []
+    },
+    "reason.link.noAnswer": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无响应",
+      "args": []
+    },
+    "reason.link.lost": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接断开",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "reason.code.bug": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "内部错误",
+      "args": []
+    },
+    "reason.fs.notRegular": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "不是普通文件",
+      "args": []
+    },
+    "reason.fs.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "reason.fs.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "reason.code.refused": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "被拒绝",
+      "args": []
+    },
+    "reason.code.stale": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "已被其他程序修改",
+      "args": []
+    },
+    "reason.code.badName": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "名称无效",
+      "args": []
+    },
+    "reason.code.overLimit": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "超出上限",
+      "args": []
+    },
+    "reason.spawn.notInstalled": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "未安装",
+      "args": []
+    },
+    "rsShellCmd.self.crashed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "cc-monitor 内部错误",
+      "args": []
+    },
+    "rsShellCmd.clipboard.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法写入剪贴板",
+      "args": []
+    },
+    "rsShellCmd.clipboard.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取剪贴板",
+      "args": []
+    },
+    "rsShellCmd.autoLaunch.readNoDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取开机启动设置失败 · 无数据目录",
+      "args": []
+    },
+    "rsShellCmd.autoLaunch.writeNoDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存开机启动设置失败 · 无数据目录",
+      "args": []
+    },
+    "rsShellCmd.viewer.openFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开会话窗口失败 · 内部错误",
+      "args": []
+    },
+    "rsShellCmd.settings.openFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开设置窗口失败 · 内部错误",
+      "args": []
+    },
+    "rsShellCmd.open.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开失败 · {why}",
+      "args": ["why"]
+    },
+    "rsShellCmd.config.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取设置失败 · {why}",
+      "args": ["why"]
+    },
+    "rsShellCmd.config.unparsable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取设置失败 · 内容无法解析",
+      "args": []
+    },
+    "rsShellCmd.config.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取设置失败 · 主目录不存在",
+      "args": []
+    },
+    "settingsPanel.save.notSaved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{what}未保存 · {said}",
+      "args": ["what", "said"]
+    },
+    "machineState.word.unsupported": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不支持",
+      "args": []
+    },
+    "rsConfig.write.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存失败 · 主目录不存在",
+      "args": []
+    },
+    "rsConfig.write.encodeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "内部错误 · 设置未保存",
+      "args": []
+    },
+    "reason.dial.resolve": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "地址无法解析",
+      "args": []
+    },
+    "reason.dial.refused": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "端口不可达",
+      "args": []
+    },
+    "reason.dial.hostKey": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主机指纹与已记录的不符",
+      "args": [],
+      "limited": ["SSH 主机指纹"]
+    },
+    "reason.content.unparsable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "内容无法解析",
+      "args": []
+    },
+    "plan.page.title": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "计划",
+      "args": []
+    },
+    "plan.progress.cell": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "节点",
+      "args": []
+    },
+    "plan.blocks.groups": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "组",
+      "args": []
+    },
+    "plan.new.line": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "执行",
+      "args": []
+    },
+    "plan.page.listSep": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "、",
+      "args": []
+    },
+    "plan.fileState.ok": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在",
+      "args": []
+    },
+    "plan.fileState.empty": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "空",
+      "args": []
+    },
+    "rsChanHost.plan.noMain": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "主窗口不在 · 计划页未打开",
+      "args": []
+    },
+    "rsChanHost.plan.emitFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主窗口未收到 · 计划页未打开",
+      "args": []
+    },
+    "detail.target.session": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{machine} · {sid}",
+      "args": ["machine", "sid"]
+    },
+    "rsUiError.localExited.restarted": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机上的 cc-monitor 意外退出 · 已重启",
+      "args": []
+    },
+    "rsUiError.localExited.down": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机离线 · cc-monitor 意外退出",
+      "args": []
+    },
+    "rsUiError.localQuit.restarted": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机上的 cc-monitor 启动即退出 · 已重启",
+      "args": []
+    },
+    "rsUiError.localQuit.down": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机离线 · cc-monitor 启动即退出",
+      "args": []
+    },
+    "rsUiError.localUnreadable.down": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机离线 · 内部错误",
+      "args": []
+    },
+    "rsUiError.overflow.said": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{host} · {said}",
+      "args": ["host", "said"]
+    },
+    "beSessionDelete.delete.badId": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "删除会话 {id} 失败 · 目标无效",
+      "args": ["id"]
+    },
+    "chat.input.placeholder": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "发消息…",
+      "args": []
+    },
+    "composer.input.stop": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "停止",
+      "args": []
+    },
+    "composer.input.ended": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "会话已结束 · 发送时先恢复",
+      "args": []
+    },
+    "composer.input.offline": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "连接恢复后发送",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "mobReading.diff.truncated": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "… 更多行已省略",
+      "args": []
+    },
+    "mobHostLink.host.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到机器",
+      "args": []
+    },
+    "mobDrawer.item.sessions": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "会话",
+      "args": []
+    },
+    "mobDrawer.item.files": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "文件",
+      "args": []
+    },
+    "mobDrawer.item.terminal": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "终端",
+      "args": []
+    },
+    "mobDrawer.recent.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "最近",
+      "args": []
+    },
+    "mobDrawer.server.named": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "机器 · {name}",
+      "args": ["name"]
+    },
+    "mobDrawer.settings.aria": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "设置",
+      "args": []
+    },
+    "mobDrawer.open.aria": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "菜单",
+      "args": []
+    },
+    "mobSettings.section.machine": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "机器与账号",
+      "args": []
+    },
+    "mobSettings.section.prefs": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{machine} 上的偏好",
+      "args": ["machine"]
+    },
+    "mobSettings.entry.fontSize": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "字号",
+      "args": []
+    },
+    "mobSettings.entry.fontSystem": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "跟随系统",
+      "args": []
+    },
+    "mobSettings.section.about": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "关于",
+      "args": []
+    },
+    "mobSettings.about.version": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "cc-monitor {version}",
+      "args": ["version"]
+    },
+    "mobChats.search.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "搜索",
+      "args": []
+    },
+    "mobAccounts.model.follow": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "跟随",
+      "args": []
+    },
+    "mobKit.act.back": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "返回",
+      "args": []
+    },
+    "mobSsh.keystore.noCert": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "硬件密钥不存在",
+      "args": []
+    },
+    "mobSsh.log.waitOther": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "等待另一次连接…",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "mobSsh.log.reused": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "复用已有连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "mobSsh.hostKey.changed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主机指纹已变更 · {target} · 已拒绝连接",
+      "args": ["target"],
+      "limited": ["连接", "SSH 主机指纹"]
+    },
+    "mobSession.host.missing": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未找到机器 {id}",
+      "args": ["id"]
+    },
+    "mobKeyPush.result.noPublic": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "密钥无公钥 · 未推送\n重新导入该私钥后可推送",
+      "args": []
+    },
+    "mobKeyPush.result.failed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "推送失败",
+      "args": []
+    },
+    "mobDb.open.tooOld": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本地数据无法升级，需手动清除应用数据或重新安装。",
+      "args": []
+    },
+    "needs.asks.title": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "待处理请求",
+      "args": []
+    },
+    "mobPalette.group.key": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "公钥",
+      "args": []
+    },
+    "mobPalette.item.key": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "推送公钥…",
+      "args": []
+    },
+    "mobKeys.action.palette": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "命令面板",
+      "args": []
+    },
+    "mobTerms.row.attach": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "打开",
+      "args": []
+    },
+    "mobTerms.new.detached": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新建",
+      "args": []
+    },
+    "mobIdentity.list.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无密钥",
+      "args": []
+    },
+    "mobIdentity.page.title": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "密钥",
+      "args": []
+    },
+    "mobHostEdit.backend.check": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "核对版本",
+      "args": []
+    },
+    "mobFiles.menu.copyTo": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "复制到…",
+      "args": []
+    },
+    "mobFiles.menu.selectAll": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "全选",
+      "args": []
+    },
+    "mobFiles.local.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · {name}",
+      "args": ["name"]
+    },
+    "mobFiles.local.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · {path}",
+      "args": ["path"]
+    },
+    "mobConnect.jump.missing": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "跳板机不存在 · 未直连",
+      "args": []
+    },
+    "mobConnect.jump.noAuth": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "跳板机 {label} 无密钥或密码 · 未直连",
+      "args": ["label"]
+    },
+    "mobConnect.identity.missing": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "密钥不存在 · {id}",
+      "args": ["id"]
+    },
+    "mobConnect.identity.noKey": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "私钥为空",
+      "args": []
+    },
+    "mobConnect.host.noAuth": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无密钥或密码 · 未连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beRotation.line.next": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "下一个",
+      "args": []
+    },
+    "rot.none.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "不轮换",
+      "args": []
+    },
+    "rot.cell.reset": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复默认",
+      "args": []
+    },
+    "mobPlus.sheet.title": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加",
+      "args": []
+    },
+    "mobPlus.row.skills": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "Skill",
+      "args": []
+    },
+    "mobAttach.card.queued": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "排队",
+      "args": []
+    },
+    "mobAttach.card.remove": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "移除 {name}",
+      "args": [
+        "name"
+      ]
+    },
+    "mobAttach.note.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "附件失败 · {said}",
+      "args": [
+        "said"
+      ]
+    },
+    "mobAttach.note.failedMany": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "附件失败 ×{n} · {said}",
+      "args": [
+        "n",
+        "said"
+      ]
+    },
+    "mobAttach.note.offline": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{said} · 连上后续传",
+      "args": [
+        "said"
+      ]
+    },
+    "mobAttach.note.local": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "附件未存入本机",
+      "args": []
+    },
+    "mobAttach.note.noCamera": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无可用的相机",
+      "args": []
+    },
+    "main.cmd.openTerminals": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "终端名单",
+      "args": []
+    },
+    "entryViewer.module.missingParam": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "窗口出错 · 无会话可显示",
+      "args": []
+    },
+    "history.menu.openDir": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "打开目录",
+      "args": []
+    },
+    "history.resume.busy": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复中…",
+      "args": []
+    },
+    "history.resume.more": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复方式",
+      "args": []
+    },
+    "history.row.resume": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复",
+      "args": []
+    },
+    "history.row.switchHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "切到主窗口里该会话",
+      "args": []
+    },
+    "history.row.switch": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "切过去",
+      "args": []
+    },
+    "main.tabBar.resizeHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "拖动调宽",
+      "args": []
+    },
+    "restartNotice.render.pending": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} 项 · 重启 cc-monitor 后生效 · {list}",
+      "args": ["n", "list"]
+    },
+    "restartNow.bar.action": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "立即重启",
+      "args": []
+    },
+    "restartNow.dialog.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "重启 cc-monitor",
+      "args": []
+    },
+    "restartNow.run.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "重启失败",
+      "args": []
+    },
+    "restartNow.run.toast": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "重启 cc-monitor 中 · 会话继续运行",
+      "args": []
+    },
+    "sessionViewer.load.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取会话失败 · {why}",
+      "args": ["why"]
+    },
+    "sessionViewer.tools.saidLabel": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "用户消息",
+      "args": []
+    },
+    "viewerWindow.record.gone": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "会话记录已删除",
+      "args": []
+    },
+    "agentProfile.lookup.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无 agent {agent} 的资料 · 已知 {roster}",
+      "args": ["agent", "roster"]
+    },
+    "agentProfile.lookup.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无已知 agent",
+      "args": []
+    },
+    "featuresPage.nav.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "插件",
+      "args": []
+    },
+    "featuresPage.page.sub": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "可选插件按机器开关，内核不在此列，重启后端生效。",
+      "args": []
+    },
+    "featuresPage.foot.attached": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "只列此刻连着的机器",
+      "args": []
+    },
+    "featuresPage.column.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无可选插件",
+      "args": []
+    },
+    "featuresPage.bar.pending": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "插件开关已改 · 重启后端时载入",
+      "args": []
+    },
+    "featuresPage.cell.willOn": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已停用 · 重启后端后启用",
+      "args": []
+    },
+    "featuresPage.cell.willOff": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "在用 · 重启后端后停用",
+      "args": []
+    },
+    "beMcpSyncFlow.revert.changedSince": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此配置在 cc-monitor 改过之后又被改动或已不在 · 未撤回",
+      "args": []
+    },
+    "beMcpSyncFlow.revert.notRecorded": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安装记录中无此配置 · 无可撤回",
+      "args": []
+    },
+    "beSkillLedger.path.noHome": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未找到主目录 · 安装记录未写入",
+      "args": []
+    },
+    "pasteBlock.buildPasteBlock.noClipboard": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "剪贴板不可用 · 手动选中复制",
+      "args": []
+    },
+    "pasteBlock.buildPasteBlock.copiedBody": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "粘贴到 {target} · {mergeNote} · 生效条件 {activation}",
+      "args": ["target", "mergeNote", "activation"]
+    },
+    "pasteBlock.buildPasteBlock.notReady": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未就绪 · 无法粘贴",
+      "args": []
+    },
+    "pasteBlock.buildPasteBlock.activation": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "生效条件 · {activation}",
+      "args": ["activation"]
+    },
+    "pasteBlock.buildPasteBlock.target": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "粘贴到 · {target}",
+      "args": ["target"]
+    },
+    "sessionHead.edit.fixedMore": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "固定在最右",
+      "args": []
+    }
+  }
+}

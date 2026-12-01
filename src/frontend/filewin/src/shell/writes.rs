@@ -51,24 +51,28 @@ impl FileWindow {
         let refs: Vec<&crate::source::Listed> = rows.iter().collect();
         *self.prompt_error.lock().unwrap() = None;
         self.write_prompt = Some(WritePrompt::for_chmod_many(&self.cwd, &refs));
-        // 框一摆出来就逐项问现值（`files-stat` 的 `mode`）；答回来之后框上说、只预填一次。
-        let paths: Vec<String> = rows.iter().map(|r| r.path.clone()).collect();
-        self.start_mode_probe(paths);
+        // 框一摆出来就逐项问现值、再带着它问本机后端那一框的字（标题 · 底下那一行 · 预填）；答回来之后框上照摆、只预填一次。
+        let picked: Vec<cmd_wire::files::LsEntry> = rows.iter().map(|r| r.ls_row()).collect();
+        self.start_mode_probe(picked);
         !refs.is_empty()
     }
 
-    /// 起「现值」那一趟。没有运行时 / 没有通道 ⇒ 当场落「全读不到」（框上说「读不到现在的权限」，不猜、不静默）。
-    pub(super) fn start_mode_probe(&mut self, paths: Vec<String>) {
+    /// 起「现值」那一趟（[`crate::writeops::probe_box`]）。没有运行时 / 没有通道 ⇒ 当场落没接上那一句（不猜、不静默）。
+    pub(super) fn start_mode_probe(&mut self, picked: Vec<cmd_wire::files::LsEntry>) {
         let gen = self.mode_probe.start();
         let (Some(h), Some(line)) = (self.rt.clone(), self.line.clone()) else {
-            self.mode_probe.land(gen, vec![None; paths.len()]);
+            let none = vec![None; picked.len()];
+            self.mode_probe.land(
+                gen,
+                crate::writeops::ModeReadout::of(none, Err(super::NO_LINE.to_string())),
+            );
             return;
         };
         let board = self.mode_probe.clone();
-        let origin = self.source.origin();
+        let (origin, here) = (self.source.origin(), self.here());
         h.spawn(async move {
-            let modes = crate::writeops::probe_modes(&line, &origin, &paths).await;
-            board.land(gen, modes);
+            let got = crate::writeops::probe_box(&line, &origin, picked, here).await;
+            board.land(gen, got);
         });
     }
 
@@ -268,8 +272,7 @@ impl FileWindow {
         let board = self.write_board.clone();
         board.attach(ctx);
         // 有文件夹要删 ⇒ 「进度」里一行（删大目录要一会儿；那一行撤得了）：确认之后、发那一组时由 `apply_all` 开。
-        let (progress, dir, machine) =
-            (self.progress.clone(), self.cwd.clone(), self.source.label());
+        let (progress, dir) = (self.progress.clone(), self.cwd.clone());
         self.writes_started += 1;
         // 〔有损名全寻址〕写的对象恒是当前目录的直接子项 ⇒ 根就是当前目录；有损 ⇒ 根发字节。
         // 撤销那一摞带的是整条路径（字符串）⇒ 根照路径切，不借这一栏的字节根；当前目录是有损名 ⇒ 不给撤销（字符串寻址不到）。
@@ -277,7 +280,7 @@ impl FileWindow {
         let undoable = root_raw.is_none();
         h.spawn(async move {
             let ask_board = board.clone();
-            // 做成了的那几件 ＋ 撤销它们的那几件（改权限：后端回的 `before`）—— 回执据它说、［撤销］据它做。
+            // 做成了的那几件 ＋ 撤销它们的那几件（改权限：回包里现成的撤销那几组）—— 回执据它说、［撤销］据它做。
             let mut done = Vec::new();
             let mut undo = Vec::new();
             let kept = std::sync::Mutex::new((&mut done, &mut undo));
@@ -288,30 +291,25 @@ impl FileWindow {
                     async move { rx.await.unwrap_or_default() }
                 },
                 |go| async {
-                    let all = crate::writeops::apply_all(
+                    let (all, back) = crate::writeops::apply_all(
                         &line,
                         &origin,
                         go,
                         root_raw.as_deref(),
                         &progress,
                         &dir,
-                        &machine,
                     )
                     .await;
                     let mut k = kept.lock().unwrap();
-                    let mut applied = Vec::new();
                     let out = all
                         .into_iter()
                         .map(|(op, r)| {
-                            let r = r.map(|reply| {
-                                k.0.push(op.clone());
-                                applied.push((op.clone(), reply));
-                            });
+                            let r = r.map(|_| k.0.push(op.clone()));
                             (op, r)
                         })
                         .collect();
                     if undoable {
-                        k.1.extend(crate::writeops::chmod_undo(&applied));
+                        k.1.extend(back);
                     }
                     out
                 },

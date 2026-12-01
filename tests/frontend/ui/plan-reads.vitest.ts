@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
 import { ChanError } from "../../../src/comms/inward/chan";
-import { adoptRepo, fetchPlanRead } from "../../../src/frontend/ui/plan-reads";
+import { adoptRepo, fetchPlanRead } from "../../../src/frontend/ui/features/plan/plan-reads";
 import { chanReply, refusedReply } from "../../test-support/chan-fake";
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;

@@ -104,27 +104,69 @@ fn the_word_of_an_action_carries_the_count_when_many() {
     );
 }
 
-/// ★ 这一份做不了的：多选里有目录 ⇒ 不能下载（说是哪几项）；名字只有原始字节的不能复制到另一台；单选文本编辑不了照那台的门说。
+/// ★ 这一份做不了的：目录下载 · 复制到另一台都整棵走；选中里有指向目录的链接 ⇒ 这两件不能做（搬运不跟这种链接，说是哪几项）；
+/// 名字只有原始字节的不能复制到另一台；单选文本编辑不了照那台的门说。
 #[test]
 fn blocked_says_what_this_pick_cannot_do() {
     let g = gates(false);
     let mixed = [dir("d"), file("a", C::Text, &g)];
-    assert_eq!(
-        blocked(Action::Download, &mixed),
-        Some(copy_text(
-            "rsFilewinSelect.why.dirDownload",
-            &[("names", "d")]
-        ))
-    );
+    assert_eq!(blocked(Action::Download, &mixed), None);
+    assert_eq!(blocked(Action::CrossCopy, &mixed), None);
+    assert_eq!(blocked(Action::Download, &[dir("d")]), None);
+    let mut dl = dir("ln");
+    dl.is_dir = false;
+    dl.link = true;
+    dl.link_dir = true;
+    let with_link = [dl, dir("d"), file("a", C::Text, &g)];
+    for a in [Action::Download, Action::CrossCopy] {
+        assert_eq!(
+            blocked(a, &with_link),
+            Some(copy_text(
+                "rsFilewinSelect.why.dirLinkCross",
+                &[("names", "ln")]
+            )),
+            "{a:?}"
+        );
+        assert_eq!(
+            blocked(a, &[dl]),
+            Some(copy_text(
+                "rsFilewinSelect.why.dirLinkCross",
+                &[("names", "ln")]
+            )),
+            "{a:?} 单选"
+        );
+    }
     assert_eq!(blocked(Action::Delete, &mixed), None);
     let mut raw = file("x", C::Text, &g);
     raw.lossy = true;
     raw.raw = true;
+    for picked in [vec![raw, file("a", C::Text, &g)], vec![raw]] {
+        assert_eq!(
+            blocked(Action::CrossCopy, &picked),
+            Some(copy_text(
+                "rsFilewinSelect.why.lossyCross",
+                &[("names", "x")]
+            )),
+            "{} 项",
+            picked.len()
+        );
+    }
+    // 两样都有：复制到另一台两句都说（指向目录的链接那句在前），下载只说链接那句（有损名下载得了）。
+    let both = [dl, raw, file("a", C::Text, &g)];
     assert_eq!(
-        blocked(Action::CrossCopy, &[raw, file("a", C::Text, &g)]),
+        blocked(Action::CrossCopy, &both),
+        Some(format!(
+            "{}\n{}",
+            copy_text("rsFilewinSelect.why.dirLinkCross", &[("names", "ln")]),
+            copy_text("rsFilewinSelect.why.lossyCross", &[("names", "x")])
+        )),
+        "链接与有损名同在：只说了一样"
+    );
+    assert_eq!(
+        blocked(Action::Download, &both),
         Some(copy_text(
-            "rsFilewinSelect.why.lossyCross",
-            &[("names", "x")]
+            "rsFilewinSelect.why.dirLinkCross",
+            &[("names", "ln")]
         ))
     );
     let no = Gates {
@@ -201,6 +243,8 @@ fn the_menu_reply_goes_over_the_wire_as_is() {
             text: "项乙".into(),
             why: Some("一次只改一个".into()),
         }],
+        chmod: None,
+        copy_as: None,
     };
     let back: DeskMenu = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
     assert_eq!(back, m);

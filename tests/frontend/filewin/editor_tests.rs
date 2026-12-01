@@ -39,8 +39,20 @@ const MAX_EDIT_BYTES: usize = CAP as usize;
 
 /// 存盘那几条线上命令的名字：照线上类型读，不另记一份。
 const WRITE_TEXT: &str = <w::FilesWriteTextReq as cmd_wire::Call>::NAME;
-const STAGE_CHUNK: &str = <w::FilesStageChunkReq as cmd_wire::Call>::NAME;
-const COMMIT_TEXT: &str = <w::FilesCommitTextReq as cmd_wire::Call>::NAME;
+const TEXT_PART: &str = <w::FilesTextPartReq as cmd_wire::Call>::NAME;
+const TEXT_SAVE: &str = <w::FilesTextSaveReq as cmd_wire::Call>::NAME;
+
+/// 线上那几步里寻址哪台（合成后端记下的 `at`）。
+fn addressed(wired: &crate::find::testing::Wired, cmd: &str) -> Vec<String> {
+    wired
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r["cmd"] == cmd)
+        .map(|r| r["at"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
 
 async fn read_text(
     line: &crate::source::Line,
@@ -427,20 +439,20 @@ fn opened_sha() -> String {
     crate::find::testing::fake_sha256(&format!("text of {SAVE_PATH}"))
 }
 
-/// 起一台合成后端（认得存盘那三条命令），交回线、`origin`、以及它最近一次提交拼出来的那一份。
+/// 起一台合成后端（认得存盘那三条命令），交回线、`origin`、以及它最近一次存成拼出来的那一份。
 async fn save_rig(
     tag: &str,
-    refuse_stage_at: Option<u64>,
+    refuse_part_at: Option<u64>,
 ) -> (
     crate::find::testing::Wired,
     crate::source::Origin,
     std::sync::Arc<std::sync::Mutex<Option<(String, String)>>>,
 ) {
     let mut be = crate::find::testing::FakeBackend::new(
-        &[WRITE_TEXT, STAGE_CHUNK, COMMIT_TEXT],
+        &[WRITE_TEXT, TEXT_PART, TEXT_SAVE],
         crate::find::testing::Declared::default(),
     );
-    be.refuse_stage_at = refuse_stage_at;
+    be.refuse_part_at = refuse_part_at;
     let committed = be.committed.clone();
     let wired = crate::find::testing::wire_up(tag, be).await;
     let origin = crate::source::Origin::named(wired.origin.clone());
@@ -489,36 +501,13 @@ fn the_one_line_check_is_conservative_for_the_worst_escaping() {
     );
 }
 
-/// 窗口存盘一行的上限与后端入方向一行的上限是同一个数（后端那一处不在窗口够得着的包里，读它的源码比）。
-/// 窗口多给 ⇒ 后端整行丢弃（`line_too_long`）；少给 ⇒ 只是多走几趟分块，但两份数漂了就该有人看。
-#[test]
-fn the_save_line_cap_is_the_backend_line_cap() {
-    let backend =
-        guard_core::production_code(include_str!("../../../src/backend/stream/inbound/mod.rs"));
-    let at = backend
-        .find("pub const MAX_LINE_BYTES: cap_core::Cap = cap_core::Cap {")
-        .expect("后端入方向一行的上限认不出了（改了写法就把这里一起改）");
-    let bytes = backend[at..]
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("bytes: "))
-        .map(|v| v.trim_end_matches(','))
-        .expect("后端那个上限里没有 `bytes:`");
-    let want = match bytes.split_once("<<") {
-        Some((l, r)) => l.trim().parse::<u64>().unwrap() << r.trim().parse::<u32>().unwrap(),
-        None => bytes.trim().parse::<u64>().unwrap(),
-    };
-    assert_eq!(
-        SAVE_LINE_CAP.bytes, want,
-        "窗口存盘一行的上限与后端入方向一行上限漂开了（窗口 {} / 后端 {want}）",
-        SAVE_LINE_CAP.bytes
-    );
-}
-
-/// 🔴 **装得进一行的一条 `files-write-text`、零块；多一个字节的整份走暂存区（`chunk_core` 的块），合成后端拼回 == 原文。**
+/// 🔴 **装得进一行的一条 `files-write-text`；多一个字节的整份按段交本机后端（`files-text-part` 逐段 ＋ 一条 `files-text-save`），
+/// 合成后端拼回 == 原文。** 段与存都寻址本机后端，存那一条写那台的名字、段数与字节数。
 ///
 /// 走真通道（生产那个 `chan::client::Client` 拨真回环口）到一台合成后端，数线上出现过的命令序列。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_save_that_fits_one_line_goes_as_one_write_and_one_byte_more_goes_in_chunks() {
+async fn a_save_that_fits_one_line_goes_as_one_write_and_one_byte_more_goes_in_parts_to_the_local_backend(
+) {
     let (wired, origin, committed) = save_rig("save-split", None).await;
     let fits = "a".repeat(one_line_room(&crate::source::RemotePath::plain(SAVE_PATH)));
     let over = format!("{fits}a");
@@ -541,15 +530,37 @@ async fn a_save_that_fits_one_line_goes_as_one_write_and_one_byte_more_goes_in_c
     )
     .await
     .expect("多一个字节的那一份没存成（拿上一次应答交的摘要存）");
-    let n = over.len().div_ceil(chunk_core::CHUNK);
+    let n = over.len().div_ceil(w::RELAY_PART);
     let mut want = vec![WRITE_TEXT.to_string()];
-    want.extend(std::iter::repeat_n(STAGE_CHUNK.to_string(), n));
-    want.push(COMMIT_TEXT.to_string());
+    want.extend(std::iter::repeat_n(TEXT_PART.to_string(), n));
+    want.push(TEXT_SAVE.to_string());
     assert_eq!(
         wired.cmds(),
         want,
-        "多一个字节的那一份不是「逐块 ＋ 一次提交」"
+        "多一个字节的那一份不是「逐段 ＋ 一条存」"
     );
+    assert!(
+        addressed(&wired, TEXT_PART)
+            .iter()
+            .chain(&addressed(&wired, TEXT_SAVE))
+            .all(|at| at == cmd_wire::LOCAL),
+        "段与存没寻址本机后端"
+    );
+    let save = wired
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r["cmd"] == TEXT_SAVE)
+        .map(|r| r["args"].clone())
+        .expect("没有存那一条");
+    assert_eq!(
+        save["machine"],
+        serde_json::json!(wired.origin),
+        "存那一条没写那台"
+    );
+    assert_eq!(save["parts"], serde_json::json!(n));
+    assert_eq!(save["bytes"], serde_json::json!(over.len()));
     let got = committed
         .lock()
         .unwrap()
@@ -564,11 +575,36 @@ async fn a_save_that_fits_one_line_goes_as_one_write_and_one_byte_more_goes_in_c
     );
 }
 
-/// 🔴 **最坏的那一形存得回：满上限的控制字符** —— 块按原始字节切（与上传同一套 `chunk_core`），
-/// 转义多长与块数无关。经真通道逐块送、提交，合成后端拼回 == 原文。
+/// 🔴 **存那一问等多久按字节给**：本机后端在这一问里把整份往那台分块搬完再提交 ⇒ 期限 ＝ 一问的期限 ＋ 按
+/// `RELAY_FLOOR_BPS` 搬完要的秒数；几 MiB 的一份到合成后端时还剩的期限比单件写的期限长。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_save_of_a_big_text_waits_by_its_bytes() {
+    let (wired, origin, _) = save_rig("save-budget", None).await;
+    let big = "a".repeat(3 * w::RELAY_PART + 1);
+    write_text(&wired.line, &origin, SAVE_PATH, &big, &opened_sha())
+        .await
+        .expect("那一份没存成");
+    let left = wired
+        .lefts
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(cmd, _)| cmd == TEXT_SAVE)
+        .map(|(_, l)| *l)
+        .expect("没有存那一问");
+    let floor = std::time::Duration::from_secs((big.len() as u64).div_ceil(w::RELAY_FLOOR_BPS));
+    assert!(
+        left > crate::writeops::WRITE_BUDGET + floor / 2,
+        "存那一问到时只剩 {left:?}：没按 {} 字节给期限",
+        big.len()
+    );
+}
+
+/// 🔴 **最坏的那一形存得回：满上限的控制字符** —— 段按原始字节截（[`w::RELAY_PART`]，一帧原样体），
+/// 转义多长与段数无关。经真通道逐段交本机后端、存，合成后端拼回 == 原文。
 /// 阴性对照：多一个字节 ⇒ 本地拒、线上零新增，那句话带着两个数。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_worst_case_full_cap_file_saves_back_through_the_staging_area() {
+async fn the_worst_case_full_cap_file_saves_back_in_parts() {
     let (wired, origin, committed) = save_rig("save-worst", None).await;
     let text = "\u{1}".repeat(MAX_EDIT_BYTES);
     let mut p = Pane::opened(SAVE_PATH, "app.conf", text.clone(), SHA0.to_string(), CAP);
@@ -577,11 +613,11 @@ async fn the_worst_case_full_cap_file_saves_back_through_the_staging_area() {
         .await
         .expect("满上限的控制字符没存成");
     assert_eq!(
-        wired.count(STAGE_CHUNK),
-        MAX_EDIT_BYTES.div_ceil(chunk_core::CHUNK),
-        "块数不是按原始字节切的"
+        wired.count(TEXT_PART),
+        MAX_EDIT_BYTES.div_ceil(w::RELAY_PART),
+        "段数不是按原始字节截的"
     );
-    assert_eq!(wired.count(COMMIT_TEXT), 1);
+    assert_eq!(wired.count(TEXT_SAVE), 1);
     assert_eq!(wired.count(WRITE_TEXT), 0);
     assert!(
         committed
@@ -615,38 +651,31 @@ async fn the_worst_case_full_cap_file_saves_back_through_the_staging_area() {
     assert!(why.said.contains(&want), "那句话不是「{want}」：{why}");
 }
 
-/// 🔴 **送到一半断了 ⇒ 不发提交，那句话说第几段、共几段、原话**；编辑框的字一个不丢。
+/// 🔴 **交到一半本机后端拒了 ⇒ 不发存，摆本机后端那一句**；编辑框的字一个不丢。
+/// （往那台分块时第几块没送进是本机后端那一句，判据住 `text_relay_tests`。）
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_chunk_that_fails_stops_the_save_before_the_commit() {
-    let (wired, origin, committed) = save_rig("save-broken", Some(2)).await;
-    let text = "\u{1}".repeat(2 * 1024 * 1024);
-    let total = text.len().div_ceil(chunk_core::CHUNK);
-    assert!(total > 3, "夹具切不出第三块");
+async fn a_part_that_fails_stops_the_save_before_it_is_asked() {
+    let (wired, origin, committed) = save_rig("save-broken", Some(1)).await;
+    let text = "\u{1}".repeat(MAX_EDIT_BYTES);
+    assert!(text.len().div_ceil(w::RELAY_PART) > 2, "夹具截不出第三段");
     let mut p = Pane::opened(SAVE_PATH, "app.conf", "old".into(), SHA0.to_string(), CAP);
     p.text = text.clone();
     let SaveError::Failed(why) =
         write_text(&wired.line, &origin, SAVE_PATH, &p.text, &opened_sha())
             .await
-            .expect_err("第三块断了却存成了")
+            .expect_err("第二段拒了却存成了")
     else {
-        panic!("断块落成了 stale")
+        panic!("断段落成了 stale")
     };
     p.mark_failed_with(why.clone());
     let why = why.said;
     assert_eq!(
         wired.cmds(),
-        vec![STAGE_CHUNK; 3],
-        "断在第三块之后还在发（或发了提交）"
+        vec![TEXT_PART; 2],
+        "拒在第二段之后还在交（或发了存）"
     );
     assert!(committed.lock().unwrap().is_none());
-    assert!(
-        copy_core::copy_matches_with(
-            "rsFilewinEditor.chunkFailed.notice",
-            &[("seq", "3"), ("total", &total.to_string())],
-            &why
-        ) && why.contains("盘满了"),
-        "那句话没说清断在哪、为什么：{why}"
-    );
+    assert!(why.contains("盘满了"), "没摆本机后端那一句：{why}");
     assert_eq!(p.text, text, "存失败清掉了编辑框");
     assert!(p.dirty());
 }

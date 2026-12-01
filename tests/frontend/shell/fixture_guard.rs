@@ -197,6 +197,66 @@ pub fn fixture_addresses(text: &str) -> Vec<String> {
     out
 }
 
+/// 一份夹具**自己说**谁在读它的那一段字：金样（`*.golden.json`）取顶层 `"说明"` 那一格（字串或字串表）；
+/// 别的文本夹具（假子命令脚本之类）取开头那一串注释行（`#` · `//` 开头，跳过 `#!`）。都没有 ⇒ 空。
+///
+/// 只取这一段：夹具正文里的路径是被测的数据，不是在点名读者。
+pub fn self_description(rel: &str, text: &str) -> String {
+    if rel.ends_with(".golden.json") {
+        let v: serde_json::Value = match serde_json::from_str(text) {
+            Ok(v) => v,
+            Err(_) => return String::new(),
+        };
+        return match &v["说明"] {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Array(a) => a
+                .iter()
+                .filter_map(|x| x.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+    }
+    text.lines()
+        .skip_while(|l| l.starts_with("#!"))
+        .take_while(|l| {
+            let t = l.trim_start();
+            t.starts_with('#') || t.starts_with("//")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// [`self_description`] 里点名的**判据文件**：`tests/` 打头、以源码后缀（`EXTS`）结尾的路径（去重、有序）。
+/// 路径前一个字不许是路径里的字（`../tests/…` 那种相对写法不收：它不是仓根相对的）。
+/// `src/…` 下点名的是规则住处 · 解码器，不是读金样的判据，不收。
+pub fn named_test_files(desc: &str) -> Vec<String> {
+    const EXTS: &[&str] = &[
+        ".rs", ".ts", ".tsx", ".mts", ".kt", ".py", ".sh", ".mjs", ".js",
+    ];
+    let is_path_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/');
+    let mut out: Vec<String> = Vec::new();
+    let mut from = 0usize;
+    while let Some(k) = desc[from..].find("tests/") {
+        let at = from + k;
+        from = at + "tests/".len();
+        if desc[..at].chars().next_back().is_some_and(is_path_char) {
+            continue;
+        }
+        let tok: String = desc[at..]
+            .chars()
+            .take_while(|c| is_path_char(*c))
+            .collect();
+        let tok = tok.trim_end_matches('.');
+        if EXTS.iter().any(|e| tok.ends_with(e)) {
+            out.push(tok.to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 #[cfg(test)]
 #[path = "fixture_guard_tests.rs"]
 mod tests;

@@ -14,7 +14,7 @@
 //!    [`the_window_sends_a_rebuild_when_the_backend_says_the_index_is_missing`] 的阴性对照：
 //!    没有它，「会发那条重走命令」可以靠**每次都发**全绿，而那是一条真缺陷
 //!    （每敲一个字走一整棵树）。
-//! 3. [`the_status_line_shows_the_numbers_the_backend_reports`] 喂**两组
+//! 3. [`the_status_line_shows_the_lines_the_backend_wrote`] 喂**两组
 //!    不同的数**并断言画出来的跟着变 —— 一个写死的 `300` 只在一组上碰巧对。
 //!
 //! # ⚠ 这一摞买不到什么
@@ -278,8 +278,8 @@ async fn a_find_against_a_backend_that_never_built_an_index_comes_back_empty_and
     let o = w.search.shown().outcome.expect("这一趟该有一份答案");
     assert!(o.index_missing, "`{CMD_FIND}` 该回 `index_missing: true`");
     assert!(
-        painted.contains(&not_built_line()),
-        "状态行没说「文件清单未建」。\n这一帧画的是：{painted:?}"
+        painted.contains(&testing::said_fresh(true, 0)),
+        "状态行没摆那台写的「文件清单未建」。\n这一帧画的是：{painted:?}"
     );
     assert!(
         !painted.contains(&no_match_line(NEEDLE)),
@@ -460,6 +460,80 @@ async fn a_stale_index_the_backend_flagged_gets_rebuilt() {
          那等于把后端声明的那个周期当空气：`stale` 逐字是 `age_secs > rewalk_interval_secs`。",
         wired.cmds()
     );
+}
+
+/// 🔴 后端说「这个范围不在索引里」（`out_of_index`）⇒ 照它给的 `cover_root` 发**恰好一趟**重走，走完再查。
+///
+/// 与 [`a_fresh_index_is_never_rebuilt_behind_the_users_back`] 只差索引建在哪：那边索引就建在当前目录上（回 false ⇒ 不发），
+/// 这边索引建在另一棵树上、`stale` 钉成假 ⇒ 驱动这一趟的只有 `out_of_index` 那一个布尔。
+/// 当前目录是树里的一个子目录，后端回的 `cover_root` 是整棵树的根 ⇒ 认得出重走的是后端给的根、不是窗口手上的目录。
+#[tokio::test]
+async fn a_scope_outside_the_index_gets_rebuilt_at_the_root_the_backend_gave() {
+    let tree = testing::plant(&format!("outside-{NEEDLE}"), 40, TREE_SEED);
+    let elsewhere = testing::plant("elsewhere", 5, TREE_SEED + 1);
+    let root = tree.remote_root();
+    // 挑一个底下有命中的子目录（没有命中的那一形「上屏是空」也会过，判不出走完再查）。
+    let all = tree.expected(NEEDLE);
+    let sub = tree
+        .entries
+        .iter()
+        .filter(|p| testing::synth_fs::is_dir(p.as_str()))
+        .map(|p| testing::remote_form(p))
+        .find(|d| all.iter().any(|h| h.starts_with(&format!("{d}/"))))
+        .expect("合成树里该有一个底下有命中的子目录");
+    assert_ne!(sub, root);
+    let declared = Declared {
+        age_secs: 7,
+        rewalk_interval_secs: 4242,
+        stale: Some(false),
+        ..Declared::default()
+    };
+    let wired = testing::wire_up(
+        "b1-find-outside",
+        FakeBackend::new(COMMANDS, declared)
+            .preindexed(&elsewhere.root)
+            .covering_at(&tree.root),
+    )
+    .await;
+    let ctx = ctx_ready();
+    let mut w = testing::window_on(&wired, &sub);
+
+    let before = w.search.rounds();
+    testing::type_into_search(&ctx, &mut w, NEEDLE);
+    testing::settle(&w.search, before, "范围不在索引里那一趟").await;
+
+    assert_eq!(
+        wired.count(CMD_INDEX_REBUILD),
+        1,
+        "后端说 `out_of_index: true`，线上该恰好一条 `{CMD_INDEX_REBUILD}`：{:?}",
+        wired.cmds()
+    );
+    let cmds = wired.cmds();
+    let i_first = cmds.iter().position(|c| c == CMD_FIND);
+    let i_rebuild = cmds.iter().position(|c| c == CMD_INDEX_REBUILD);
+    let i_last = cmds.iter().rposition(|c| c == CMD_FIND);
+    assert!(
+        matches!((i_first, i_rebuild, i_last), (Some(a), Some(b), Some(c)) if a < b && b < c),
+        "顺序不对（查 {i_first:?} / 重走 {i_rebuild:?} / 再查 {i_last:?}）：{cmds:?}"
+    );
+    // 重走的根 ＝ 后端回的 `cover_root`（整棵树的根），不是当前目录、也不是索引原来那个根。
+    let rebuilt = wired
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r["cmd"] == CMD_INDEX_REBUILD)
+        .map(|r| r["args"]["path"].clone());
+    assert_eq!(rebuilt, Some(Value::String(root.clone())));
+    // 上屏的是走完再查的那一份：不再说不在索引里，命中恰是这棵树里的那几条。
+    let o = w.search.shown().outcome.expect("这一趟该有答案");
+    assert!(!o.out_of_index, "上屏的还是重走之前那一份答案");
+    let got: std::collections::BTreeSet<String> = o.hits.iter().map(|h| h.display()).collect();
+    let want: std::collections::BTreeSet<String> = all
+        .into_iter()
+        .filter(|p| p.starts_with(&format!("{sub}/")))
+        .collect();
+    assert_eq!(got, want);
 }
 
 /// 🔴 连打几趟查询，重走**只发一趟**。
@@ -787,14 +861,15 @@ async fn a_header_click_asks_the_backend_for_that_order_and_pages_keep_it() {
 // 🔴 新鲜度那几个数真的走到了界面上
 // ═══════════════════════════════════════════════════════════════════
 
-/// 状态行上的数都是后端报的：文件清单多久前（`index_age_secs`）· 几个目录无权限 · 其他盘几个目录没扫。
-/// 喂两组不同的数、跨组缺席 —— 写死一个数只会在一组上碰巧对。按「措辞 ＋ 数」找，不按裸数字找。
+/// 状态行上的字都是那台写好的：范围与条数 · 文件清单多久前 · 几个目录无权限 · 其他盘几个目录没扫。
+/// 合成后端编一套自己的字（`testing::said_*`），帧上恰是它们 ⇒ 窗口没自己拼。
+/// 喂两组不同的数、跨组缺席 —— 写死一组只会在一组上碰巧对。
 #[tokio::test]
-async fn the_status_line_shows_the_numbers_the_backend_reports() {
+async fn the_status_line_shows_the_lines_the_backend_wrote() {
     let mut lines: Vec<(Vec<String>, Vec<String>)> = Vec::new();
-    for (tag, age, said, unreadable, mounts, hint) in [
-        ("b1-fresh-a", 1234u64, "20m", 41u64, 3u64, 'a'),
-        ("b1-fresh-b", 7300u64, "2h1m", 13u64, 29u64, 'b'),
+    for (tag, age, unreadable, mounts, hint) in [
+        ("b1-fresh-a", 1234u64, 41u64, 3u64, 'a'),
+        ("b1-fresh-b", 7300u64, 13u64, 29u64, 'b'),
     ] {
         let tree = testing::plant(&format!("fresh-{hint}"), 30, TREE_SEED);
         let root = tree.remote_root();
@@ -821,25 +896,20 @@ async fn the_status_line_shows_the_numbers_the_backend_reports() {
         testing::settle(&w.search, before, tag).await;
         let painted = testing::frame_text(&ctx, &mut w, Vec::new());
         let o = w.search.shown().outcome.expect("该有答案");
-        assert_eq!(o.index_age_secs, age, "解出来的年龄不是后端报的那个数");
         let frags = vec![
-            age_line(&o),
-            copy_core::copy_text(
-                "rsFilewinFind.status.holes",
-                &[("n", &unreadable.to_string())],
-            ),
-            copy_core::copy_text(
-                "rsFilewinFind.status.skippedMounts",
-                &[("n", &mounts.to_string())],
-            ),
-            scope_line(&o),
+            testing::said_fresh(false, age),
+            testing::said_unreadable(unreadable).unwrap(),
+            testing::said_holes(false, 0, mounts).remove(0),
+            o.scope_text.clone(),
         ];
         for f in &frags {
             assert!(painted.contains(f), "状态行上没有 {f:?}：{painted:?}");
         }
-        // 异源那一侧：本文件自己拼的措辞 ＋ 后端那个数。
-        let mine = copy_core::copy_text("rsFilewinFind.status.age", &[("age", &said)]);
-        assert!(painted.contains(&mine), "帧上没有 {mine:?}：{painted:?}");
+        assert!(
+            o.scope_text.starts_with("合成·"),
+            "范围那一句不是那台写的：{:?}",
+            o.scope_text
+        );
         lines.push((frags, painted));
     }
     let (a, b) = (&lines[0], &lines[1]);
@@ -886,7 +956,7 @@ async fn the_unreadable_dirs_can_be_listed_and_a_click_copies_the_path() {
     assert_eq!(look.len(), 1, "状态行上没有［查看］：{painted:?}");
     assert!(crate::copy::testing::painted_contains(
         &painted,
-        &*copy_core::copy_text("rsFilewinFind.status.holes", &[("n", "3")])
+        &testing::said_unreadable(3).unwrap()
     ));
     let rel = "a/locked";
     assert!(
@@ -956,7 +1026,7 @@ async fn until_first_build_shows(board: &SearchBoard, who: &str) -> u64 {
 /// - **在**：合成后端把重走的应答扣住，这时跑一帧，帧上恰好一段 == [`first_build_line`]`(N)`；
 /// - **走**：放行、等答案落地，再跑一帧 —— 「首建文件清单」零命中（挂上不摘 = 永远在「建」）；
 /// - **跟着后端变**：两组喂不同的 N（都**不是**后端今天声明的 10），跨组缺席 ——
-///   写死一个数只会在一组上碰巧对（同 [`the_status_line_shows_the_numbers_the_backend_reports`]）。
+///   写死一个数只会在一组上碰巧对（同 [`the_status_line_shows_the_lines_the_backend_wrote`]）。
 ///
 /// ⚠ 按「措辞 ＋ 数」找，不按裸数字找（那一条的教训：`13247 字节` 里有 `13`）。
 #[tokio::test]
@@ -1014,7 +1084,7 @@ async fn the_cold_first_build_line_is_on_the_frame_while_it_runs_and_gone_after(
             "这一组帧上出现了另一组的数 {foreign:?} —— 那一行画的不是后端报的数：{painted:?}"
         );
         assert!(
-            !painted.contains(&not_built_line()),
+            !painted.contains(&testing::said_fresh(true, 0)),
             "首建那一行该**顶替**「文件清单未建」，两句同时在：{painted:?}"
         );
 
@@ -1036,7 +1106,7 @@ async fn the_cold_first_build_line_is_on_the_frame_while_it_runs_and_gone_after(
         assert!(
             after
                 .iter()
-                .any(|t| copy_core::copy_matches("rsFilewinFind.status.age", &t)),
+                .any(|t| t.starts_with("合成·清单") && *t != testing::said_fresh(true, 0)),
             "首建走完之后「文件清单 · 多久前」该回来：{after:?}"
         );
         assert_eq!(
@@ -1125,7 +1195,7 @@ async fn a_warm_rewalk_never_claims_to_be_the_cold_first_build() {
 /// # ⚠ 它买不到什么
 ///
 /// - **买不到「界面上显示的就是后端报的那个数」** —— 那由
-///   [`the_status_line_shows_the_numbers_the_backend_reports`] 买
+///   [`the_status_line_shows_the_lines_the_backend_wrote`] 买
 ///   （真跑一帧、从 galley 里读回来、而且喂两组不同的数）。
 /// - **买不到那个值是多少对不对**（那是产品判断，用户已裁）。本条刻意**不**断言
 ///   后端那个常量等于 300 —— 断言它就等于**在这一侧又造了一个知道那个值的地方**，
@@ -1298,11 +1368,11 @@ fn the_wire_names_never_carry_a_dot() {
 /// 🔴 那份契约文档里**真的有**这四条命令的小节（名字不许漂）。
 #[test]
 fn every_wire_name_this_side_sends_has_a_section_in_the_contract() {
-    let doc = include_str!("../../../src/doc/IPC-COMMANDS.md");
+    let doc = include_str!("../../../src/shared/ccm/files.md");
     for c in COMMANDS {
         assert!(
             doc.contains(&format!("#### `{c}`")),
-            "`src/doc/IPC-COMMANDS.md` 里没有 `{c}` 那一小节 —— \n\
+            "`src/shared/ccm/files.md`（文件管理那一份命令参考）里没有 `{c}` 那一小节 —— \n\
              要么名字漂了，要么这一侧在发一条契约里不存在的命令（后端会回 `unknown_command`）。"
         );
     }
@@ -1323,10 +1393,19 @@ fn a_missing_field_is_a_loud_failure_not_a_silent_zero() {
         "unreadable_dirs": 0, "truncated": false, "age_secs": 7,
         "rewalk_interval_secs": 4242, "stale": false,
         "browse_watches": 1, "browse_watch_cap": 64, "cold_first_build_secs": 47,
-        "skipped_mounts": 0, "unreadable_paths": [],
+        "skipped_mounts": 0, "unreadable_paths": [], "hole_texts": [], "unreadable_text": "3 个目录无权限",
     });
     assert!(decode_status(&full).is_ok(), "完整那一份该解析得动");
-    for k in full.as_object().unwrap().keys() {
+    // `unreadable_text` 缺 ＝ 没有读不进的目录（那台不写那一句），不是缺格。
+    let mut none = full.clone();
+    none.as_object_mut().unwrap().remove("unreadable_text");
+    assert_eq!(decode_status(&none).unwrap().unreadable_text, None);
+    for k in full
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| *k != "unreadable_text")
+    {
         let mut m = full.clone();
         m.as_object_mut().unwrap().remove(k);
         assert!(
@@ -1346,9 +1425,10 @@ fn a_non_utf8_hit_keeps_its_bytes_and_says_it_is_lossy() {
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     let tail = serde_json::json!({
         "total_hits": 1, "truncated": false, "scanned": 9,
-        "index_age_secs": 3, "index_missing": false, "stale": false,
+        "index_missing": false, "stale": false,
         "index_root": "/tmp", "out_of_index": false, "cover_root": "/tmp", "seq": 1, "offset": 0,
         "start": "/tmp", "sort": "relevance", "desc": false,
+        "scope_text": "tmp 以下 · 1 个", "fresh_text": "文件清单 · 3s 前",
     });
     let with_hits = |hits: serde_json::Value| {
         let mut v = tail.clone();
@@ -1507,4 +1587,55 @@ fn a_failed_next_page_is_not_retried_every_frame() {
     assert_eq!(b.shown().notice.as_deref(), Some("通道断了"));
     b.invalidate(&asked);
     assert!(!b.page_failed(), "换一问之后还闩着");
+}
+
+/// 接上下一屏 ⇒ 状态行那两句换成这一屏回包里那台写的（条数 · 清单多久前跟着新的一屏走，不停在第一屏的字上）。
+#[test]
+fn a_next_page_carries_the_status_lines_of_that_page() {
+    let b = SearchBoard::default();
+    let asked = Asked {
+        query: "x".into(),
+        ..Asked::default()
+    };
+    b.invalidate(&asked);
+    let mine = b.start();
+    let first = FindOutcome {
+        hits: vec![Hit {
+            path: b"/h/x".to_vec(),
+            ..Hit::default()
+        }],
+        total_hits: 5,
+        truncated: true,
+        scope_text: "第一屏的范围".into(),
+        fresh_text: "第一屏的新鲜度".into(),
+        ..Default::default()
+    };
+    store_if_current(
+        &b,
+        mine,
+        &asked,
+        Round {
+            outcome: Some(first),
+            ..Default::default()
+        },
+    );
+    let (m, _, offset) = b.claim_more().expect("后面还有，却不往下翻");
+    let next = FindOutcome {
+        hits: vec![Hit {
+            path: b"/h/y".to_vec(),
+            ..Hit::default()
+        }],
+        total_hits: 6,
+        offset,
+        scope_text: "第二屏的范围".into(),
+        fresh_text: "第二屏的新鲜度".into(),
+        ..Default::default()
+    };
+    assert!(append_if_current(&b, m, Ok(next)));
+    let o = b.shown().outcome.expect("该有答案");
+    assert_eq!(o.hits.len(), 2);
+    assert_eq!(
+        (o.scope_text.as_str(), o.fresh_text.as_str()),
+        ("第二屏的范围", "第二屏的新鲜度")
+    );
 }

@@ -22,41 +22,38 @@ const SUMMARY = resolve(REPO, "coverage/coverage-summary.json");
  * 分支单列：语句不掉、分支掉光时语句地板没反应。分支地板同样设在当前值下方 ~5 点。
  */
 const PER_FILE_FLOORS = [
-  ["src/frontend/ui/tabs.ts", 64, 69.9, 54, 59.7],
+  ["src/frontend/ui/features/sessions/tabs.ts", 64, 69.9, 54, 59.7],
 
-  ["src/frontend/ui/tab-stream-view.ts", 85, 90.8, 78, 83.9],
-  ["src/frontend/ui/tab-session-actions.ts", 62, 67.5, 59, 64.7],
-  ["src/frontend/ui/tab-menu.ts", 66, 71.4, 70, 75.4],
-  ["src/frontend/ui/tab-bar-view.ts", 82, 87.5, 72, 77.4],
-  ["src/frontend/ui/views/history.ts", 63, 68.8, 45, 50.0],
+  ["src/frontend/ui/features/sessions/tab-stream-view.ts", 85, 90.8, 78, 83.9],
+  ["src/frontend/ui/features/sessions/tab-session-actions.ts", 62, 67.5, 59, 64.7],
+  ["src/frontend/ui/features/sessions/tab-menu.ts", 66, 71.4, 70, 75.4],
+  ["src/frontend/ui/features/sessions/tab-bar-view.ts", 82, 87.5, 72, 77.4],
+  ["src/frontend/ui/features/sessions/history/views/history.ts", 63, 68.8, 45, 50.0],
   ["src/frontend/ui/settings/panel.ts", 75, 80.6, 50, 55.6],
-  ["src/frontend/ui/settings/accounts-section.ts", 75, 80.7, 49, 54.2],
-  ["src/frontend/ui/settings/remote-section.ts", 60, 65.6, 40, 45.1],
-  ["src/frontend/ui/settings/ext-section.ts", 69, 74.6, 61, 66.4],
-  ["src/frontend/ui/views/cc-bus-section.ts", 90, 95.7, 70, 75.0],
-  ["src/frontend/ui/views/grid-monitor.ts", 89, 94.7, 84, 89.3],
-  ["src/frontend/ui/accounts.ts", 83, 88.9, 83, 88.1],
-  ["src/frontend/ui/account-reads.ts", 92, 97.3, 89, 94.3],
-  ["src/frontend/ui/launch-account.ts", 91, 96.5, 81, 86.0],
+  ["src/frontend/ui/features/accounts/settings/accounts-section.ts", 75, 80.7, 49, 54.2],
+  ["src/frontend/ui/features/machines/settings/remote-section.ts", 60, 65.6, 40, 45.1],
+  ["src/frontend/ui/features/assets/settings/ext-section.ts", 69, 74.6, 61, 66.4],
+  ["src/frontend/ui/features/bus/views/cc-bus-section.ts", 90, 95.7, 70, 75.0],
+  ["src/frontend/ui/features/sessions/views/grid-monitor.ts", 89, 94.7, 84, 89.3],
+  ["src/frontend/ui/features/accounts/accounts.ts", 83, 88.9, 83, 88.1],
+  ["src/frontend/ui/features/accounts/account-reads.ts", 92, 97.3, 89, 94.3],
+  ["src/frontend/ui/features/sessions/launch/launch-account.ts", 91, 96.5, 81, 86.0],
   ["src/frontend/ui/events.ts", 81, 86.7, 62, 67.0],
 ];
 
 /**
- * 今天仍是 0% 的文件。这是欠账清单，不是豁免清单；条数只住 `ZERO_COUNT_CEILING`，清单跟着重测走。
+ * 今天仍是 0% 的文件。这是欠账清单，不是豁免清单；条数只住 `ZERO_COUNT_CEILING`，清单跟着重测走
+ * （清单里的每一份都要在报告里、且仍是 0%，下面判）。
  */
 const ZERO_TODAY = [
-  "src/frontend/ui/main.ts",
-  "src/frontend/ui/settings/cc_integration.ts",
-  "src/frontend/ui/views/session-viewer.ts",
-  "src/frontend/ui/keybindings/editor.ts",
-  "src/frontend/ui/settings/data-section.ts",
-  "src/frontend/ui/tasks-panel.ts",
+  "src/frontend/ui/reveal-in-folder.ts",
+  "src/frontend/ui/features/sessions/terminals/terminal-window-open.ts",
 ];
 
 /** 0% 文件总数的棘轮地板（含上面没逐个列出的小文件）。**只许降。** */
-// 棘轮记录 17→16→…→14→13：余量一出现就收掉，否则下一个掉进 0% 的文件会被余量悄悄吃掉。
+// 棘轮记录 17→16→…→14→13→2：余量一出现就收掉，否则下一个掉进 0% 的文件会被余量悄悄吃掉。
 // 改这个数要同时在这条记录末尾续一格（判据读它）。
-const ZERO_COUNT_CEILING = 13;
+const ZERO_COUNT_CEILING = 2;
 
 let summary;
 try {
@@ -71,7 +68,7 @@ try {
 }
 
 /**
- * 把 summary 的键归一成仓根相对 + 正斜杠（`src/frontend/ui/tabs.ts`），下面每一处比对都吃归一化后的键。
+ * 把 summary 的键归一成仓根相对 + 正斜杠（`src/frontend/ui/features/sessions/tabs.ts`），下面每一处比对都吃归一化后的键。
  * 键是该平台的原生绝对路径（Windows 上是 `D:\a\cc-monitor\cc-monitor\src\…`，同名目录套两层），
  * 所以用 `relative(REPO, k)`：`REPO` 从本文件位置算出，与目录叫什么、嵌几层无关；`sep` 不赌平台。
  * `json-summary` 只有根节点 `total` 与逐文件两种键 ⇒ 滤掉 `total` 就够，且要滤在归一化之前。
@@ -130,10 +127,42 @@ for (const [rel, floor, measured, bFloor, bMeasured] of PER_FILE_FLOORS) {
   }
 }
 
+// 全局阈值过期：`vitest.config.ts` 的四个阈值离这一份报告的实测超过 `THRESHOLD_SLACK` 点 ⇒ 地板形同虚设，红。
+// 阈值照实测收到下方 2–3 点；实测往上走了就跟着收（只许收紧）。
+const THRESHOLD_SLACK = 5;
+const configSrc = readFileSync(resolve(REPO, "vitest.config.ts"), "utf8");
+const thresholdsBlock = /thresholds:\s*\{([^}]*)\}/.exec(configSrc)?.[1] ?? "";
+for (const metric of ["statements", "branches", "functions", "lines"]) {
+  const m = new RegExp(`\\b${metric}:\\s*([\\d.]+)`).exec(thresholdsBlock);
+  if (!m) {
+    console.error(`vitest.config.ts 的 coverage.thresholds 里读不到 ${metric} —— 量具坏了（不是阈值没了）`);
+    process.exit(2);
+  }
+  const floor = Number(m[1]);
+  const measured = summary.total?.[metric]?.pct;
+  if (typeof measured !== "number") {
+    console.error(`覆盖率报告的 total 里没有 ${metric} —— 量具坏了`);
+    process.exit(2);
+  }
+  if (measured - floor > THRESHOLD_SLACK) {
+    problems.push(
+      `  全局 ${metric}：实测 ${measured}% 比阈值 ${floor}% 高出 ${(measured - floor).toFixed(2)} 点（> ${THRESHOLD_SLACK}）\n` +
+        "    ★ 阈值过期：余量大到一大块代码掉成无覆盖，全局阈值也一声不响 ⇒ 把 vitest.config.ts 的阈值收到实测下方 2–3 点。",
+    );
+  }
+}
+
+// 欠账清单照实：清单里每一份都在报告里、且仍是 0%（补了测试的、删了 · 改名的 ⇒ 从清单摘掉）。
+for (const rel of ZERO_TODAY) {
+  const v = entryOf(rel);
+  if (v === null) problems.push(`  欠账清单 ZERO_TODAY 里的 ${rel} 不在覆盖率报告里 —— 文件删了 / 改名了就从清单摘掉`);
+  else if (v.statements.pct !== 0) problems.push(`  欠账清单 ZERO_TODAY 里的 ${rel} 已不是 0%（语句 ${v.statements.pct}%）—— 从清单摘掉，0% 上限跟着收`);
+}
+
 // 键已经是仓根相对正斜杠（见上面 `normKey`）⇒ 这里不再切、不再猜。
 const zeroNow = files.filter(([, v]) => v.statements.pct === 0).map(([k]) => k);
 
-// 用等号不用 `endsWith`：两边同一种形状，`endsWith` 会把 `src/a/src/tabs.ts` 也认成 `src/frontend/ui/tabs.ts`。
+// 用等号不用 `endsWith`：两边同一种形状，`endsWith` 会把 `src/a/src/tabs.ts` 也认成 `src/frontend/ui/features/sessions/tabs.ts`。
 const newZero = zeroNow.filter((f) => !ZERO_TODAY.includes(f));
 // 只有语句数够大的新 0% 才算回归；小工具文件天然可能没测。
 const newZeroBig = newZero.filter((f) => {

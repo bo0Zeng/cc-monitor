@@ -3,7 +3,7 @@
 //! 1. 句子：没见过的类 · 形状变了两种，并了几条 ⇒ 带条数那一形；没有类名 ⇒ 「无类型」那一词。
 
 use super::*;
-use cmd_wire::record::{Body, UnreadWhy, EXCERPT_BYTES};
+use cmd_wire::sessions::record::{Body, UnreadWhy, EXCERPT_BYTES};
 use copy_core::copy_text;
 
 #[test]

@@ -136,3 +136,37 @@ async fn a_refusing_proxy_fails_the_hop_at_tcp() {
     let (stage, e) = tcp_hop(&far(), &via).await.expect_err("代理拒了");
     assert_eq!(stage, "tcp", "{e}");
 }
+
+/// 那一跳停在 SYN 上（对端不回）：拨号期限到了丢掉那一拨 ⇒ 那条 socket 随之关掉，不占阻塞线程。
+/// 运行时只给一条阻塞线程：丢掉之后再交一件 `spawn_blocking` 的活，5 秒内做完（占着就要等到内核 SYN 超时，约 127 秒）。
+#[test]
+fn a_dial_stuck_at_syn_is_dropped_without_holding_a_blocking_thread() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .expect("建运行时");
+    let ep = Endpoint {
+        host: "127.0.0.1".to_string(),
+        port: crate::refusing_port::silent_port(),
+    };
+    let (dial, after) = rt.block_on(async {
+        let direct = egress::Egress::direct();
+        let dial = tokio::time::timeout(Duration::from_secs(1), tcp_hop(&ep, &direct))
+            .await
+            .is_ok();
+        let after =
+            tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ()))
+                .await
+                .is_ok();
+        (dial, after)
+    });
+    // 收运行时不等阻塞线程（改坏时那一条要挂到内核 SYN 超时）。
+    rt.shutdown_background();
+    assert!(!dial, "拨一个不回 SYN 的口居然有了结局");
+    assert!(
+        after,
+        "丢掉那一拨之后阻塞线程还被占着：停在 SYN 上的连接没随 future 收掉"
+    );
+}

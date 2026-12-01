@@ -51,7 +51,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
 }));
 
 // —— 与本条无关的重块 stub 掉（理由见头注〔射程〕②）——
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -78,7 +78,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
   },
 }));
 const stubEl = () => ({ element: document.createElement("div") });
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class { element = document.createElement("div"); },
 }));
 vi.mock("../../../../src/frontend/ui/settings/mcp-section", () => ({
@@ -112,7 +112,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.
 void stubEl;
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { factsOn } from "../../../test-support/host-facts";
 import { nonEmpty } from "../../../test-support/non-empty";
@@ -121,7 +121,8 @@ import { nonEmpty } from "../../../test-support/non-empty";
  * 登记表 ①：**落地页（机器）**这一趟该打的命令。
  * 只有 `BackendSection` 那一块 —— 它住落地页，打开就该是新读数（状态是运行期的东西）。
  */
-const LANDING_IPC = ["load_config", "chan_call", "backend_status"] as const; // `chan_call` ＝ 机器清单问本机后端 `machine-read`
+const LANDING_IPC = ["load_config", "chan_call", "backend_status", "diagnostics_report"] as const; // `chan_call` ＝ 机器清单问本机后端 `machine-read`；`diagnostics_report` ＝ 顶上那条「认不出的键」照本机后端那一格摆
+// 落地页本来就问的那一发（顶上那条照诊断回包摆）不算「提前」：下面两条「不许提前」的名单把它剔掉。
 
 /**
  * 登记表 ②：点进「应用」才该出现的那几发。
@@ -199,7 +200,7 @@ describe(" 判据 #3：非落地页零 I/O（第一刀 · 步 2）", () => {
     const got = uniq(ipc.calls);
     // 相等，不是「不包含」——「不包含」对「多打了一条别的」是瞎的。
     expect(got).toEqual(uniq([...LANDING_IPC]));
-    for (const name of [...APP_PAGE_IPC, ...MACHINE_PAGE_IPC]) {
+    for (const name of [...APP_PAGE_IPC, ...MACHINE_PAGE_IPC].filter((n) => !(LANDING_IPC as readonly string[]).includes(n))) {
       expect(got, `${name} 不该在用户点进那一页之前就打出去`).not.toContain(name);
     }
   });
@@ -271,7 +272,7 @@ describe(" 判据 #3：非落地页零 I/O（第一刀 · 步 2）", () => {
     await p.open();
     await tick();
     const got = uniq(ipc.calls);
-    for (const name of [...APP_PAGE_IPC, ...MACHINE_PAGE_IPC]) {
+    for (const name of [...APP_PAGE_IPC, ...MACHINE_PAGE_IPC].filter((n) => !(LANDING_IPC as readonly string[]).includes(n))) {
       expect(got, `打开设置不该碰 ${name}`).not.toContain(name);
     }
     // 反向锚：`open()` 真的做事了（它至少要重读一次 config）—— 否则上面那一串

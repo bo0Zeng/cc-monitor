@@ -6,8 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({ getBehavior: vi.fn() }));
-vi.mock("../../../src/frontend/ui/terminal-open", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/terminal-open")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/terminals/terminal-open", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/terminals/terminal-open")>()),
   openTerminal: vi.fn(),
 }));
 vi.mock("../../../src/frontend/ui/kit/toast", async (orig) => ({
@@ -20,12 +20,12 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   stopMany,
   startMany,
-} from "../../../src/frontend/ui/tab-batch-run";
+} from "../../../src/frontend/ui/features/sessions/launch/tab-batch-run";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { getBehavior } from "../../../src/frontend/ui/behavior";
-import { openTerminal } from "../../../src/frontend/ui/terminal-open";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { openTerminal } from "../../../src/frontend/ui/features/sessions/terminals/terminal-open";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import {
   chanArgsJson,
   chanReply,

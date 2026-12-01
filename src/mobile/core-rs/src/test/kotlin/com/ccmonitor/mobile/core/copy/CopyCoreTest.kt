@@ -2,13 +2,12 @@ package com.ccmonitor.mobile.core.copy
 
 import com.squareup.moshi.Moshi
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
 
 /**
  * 取文 · 短时长经 `Core` 调手机那份 `.so` 里的 `copy-core`（单测加载同一份 crate 的宿主编译，写法本身的对拍在 Rust 那边）：
- * 这里只钉经 JNI 来回不走样；会走的钟与已等走表是手机这一侧按此刻填的，照金样 `short-duration.golden.json` 的 clock 段。
+ * 这里只钉经 JNI 来回不走样；会走的钟是手机这一侧按此刻填的，照金样 `short-duration.golden.json` 的 clock 段。
  */
 class CopyCoreTest {
     @Test
@@ -46,13 +45,5 @@ class CopyCoreTest {
         for (c in clock) {
             assertEquals(c["text"].toString(), c["want"], DurationFormat.clock(c["text"] as String, c.long("from")!!, c.long("to"), c.long("now")!!))
         }
-    }
-
-    /** 同桌面 `duration-format.ts` 的 `waitedNow`：那台算好的 `waitedMs` ＋ 本机从收到那份起走过的（两段各在一台钟上量，不跨机器减）。 */
-    @Test
-    fun `已等走表：那台给的 waitedMs 加上本机从收到起走过的；没有起点 ⇒ null；本机钟往回走按 0`() {
-        assertEquals(DurationFormat.short(240_000), DurationFormat.waited(180_000, receivedAt = 1_000, now = 61_000))
-        assertEquals(DurationFormat.short(5_000), DurationFormat.waited(5_000, receivedAt = 10_000, now = 9_000))
-        assertNull(DurationFormat.waited(null, receivedAt = 0, now = 1_000))
     }
 }

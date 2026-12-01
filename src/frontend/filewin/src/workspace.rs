@@ -459,27 +459,10 @@ impl Workspace {
         }
     }
 
-    /// 照 `like` 那个目录视图的样子起一个新的，落在 `cwd`：同一台机器、同一条通道、同一份书签、
-    /// 同一个字体结论（字体装在整个窗口上，不是装在某一个标签上）。**建完就列一趟目录。**
-    /// 名字不是合法 UTF-8 的目录照样落得下（带着 `like` 当前目录的原始字节）。
+    /// 照 `like` 那个目录视图的样子起一个新的（照 [`Self::like_of`] 那一份接；字体装在整个窗口上，不是装在某一个标签上）。
+    /// **建完就列一趟目录。** 名字不是合法 UTF-8 的目录照样落得下（带着 `like` 当前目录的原始字节）。
     fn spawn_pane(like: &FileWindow) -> FileWindow {
-        let mut p = FileWindow::seeded(
-            like.source.clone(),
-            like.cwd.clone(),
-            like.rt.clone(),
-            Vec::<Listed>::new(),
-        );
-        p.cwd_raw = like.cwd_raw.clone();
-        if let Some(line) = like.line.clone() {
-            p.attach_line(line);
-        }
-        p.shelf = like.shelf.clone();
-        p.machines = like.machines.clone();
-        p.font = like.font.clone();
-        p.progress = like.progress.clone();
-        p.gate = like.gate.clone();
-        p.pictures = like.pictures.clone();
-        p.in_workspace = true;
+        let p = Self::like_of(like);
         p.reload();
         p
     }
@@ -674,8 +657,16 @@ impl Workspace {
         }
     }
 
-    /// 照 `like` 那个目录页的样子起一个**编辑页**（同一台 · 同一条线 · 同一份书签 / 字体 / 进度表 / 连接状态），不列目录。
+    /// 照 `like` 那个目录页的样子起一个**编辑页**（照 [`Self::like_of`] 那一份接），不列目录。
     fn spawn_editor(like: &FileWindow) -> FileWindow {
+        let mut p = Self::like_of(like);
+        p.edit_tab = true;
+        p
+    }
+
+    /// 新标签页 · 右栏 · 编辑页从来处那一扇接的那一份（只这一处列）：同一台 · 同一个目录 · 同一条线 ·
+    /// 同一份书签 / 机器名单 / 字体 / 进度表 / 连接状态 / 解好的图 / 选框。
+    fn like_of(like: &FileWindow) -> FileWindow {
         let mut p = FileWindow::seeded(
             like.source.clone(),
             like.cwd.clone(),
@@ -692,8 +683,8 @@ impl Workspace {
         p.progress = like.progress.clone();
         p.gate = like.gate.clone();
         p.pictures = like.pictures.clone();
+        p.picker = like.picker.clone();
         p.in_workspace = true;
-        p.edit_tab = true;
         p
     }
 
@@ -1241,10 +1232,10 @@ impl Workspace {
             Act::Stop(id) => self.progress.stop(id),
             // 另起的那一组寻址同一台：落在看着那台的那一栏（焦点那一栏优先）；那台已经没有标签页开着 ⇒ 做不了。
             Act::RetryBatch {
-                plan,
+                job,
+                kind,
                 icon,
                 at,
-                home,
             } => {
                 let pane = if self.pane_on(f).source.origin() == at {
                     Some(self.pane_on_mut(f))
@@ -1254,7 +1245,7 @@ impl Workspace {
                         .flat_map(|s| s.tabs.iter_mut().map(|t| &mut t.pane))
                         .find(|p| p.source.origin() == at)
                 };
-                pane.is_some_and(|p| p.start_batch(plan, home, icon, ctx))
+                pane.is_some_and(|p| p.start_batch(job, kind, icon, ctx))
             }
         }
     }
@@ -1715,13 +1706,21 @@ impl Workspace {
     }
 }
 
-/// 「复制到另一栏」那一组 → 一条 `files-copy`（公共根与相对段由 `batch_core::copy_req` 算）。
+/// 「复制到另一栏」那一组 → 一条 `files-copy`（公共根与相对段照契约 `FilesCopyReq::of_pairs` 拼）；不在根底下 ⇒ 那一句。
 pub fn across_req(jobs: &[CopyJob]) -> Result<cmd_wire::files::FilesCopyReq, String> {
     let pairs: Vec<(Vec<u8>, Vec<u8>)> = jobs
         .iter()
         .map(|j| (j.from_path().bytes(), j.to_path().bytes()))
         .collect();
-    batch_core::copy_req(&pairs)
+    cmd_wire::files::FilesCopyReq::of_pairs(&pairs).map_err(|e| {
+        copy_text(
+            "rsFilewinWorkspace.acrossArgs.notUnder",
+            &[
+                ("path", &String::from_utf8_lossy(&e.path.0)),
+                ("root", &String::from_utf8_lossy(&e.root.0)),
+            ],
+        )
+    })
 }
 
 impl eframe::App for Workspace {

@@ -26,7 +26,9 @@ impl RecordExt for BackRecord {
             *text = Some(Words(retry_line(f.reason, f.attempt, f.max, time)));
         }
         if let Body::Said { who, .. } = &mut r.body {
-            if let cmd_wire::record::Speaker::CompactSummary { title_text } = &mut who.speaker {
+            if let cmd_wire::sessions::record::Speaker::CompactSummary { title_text } =
+                &mut who.speaker
+            {
                 // 摘要多少字：照显示的那一份正文数（按字，不按 UTF-16）。
                 let n = copy_core::count_text(who.text.chars().count() as u64);
                 *title_text = Some(Words(copy_core::copy_text(
@@ -34,7 +36,7 @@ impl RecordExt for BackRecord {
                     &[("n", &n), ("time", time)],
                 )));
             }
-            if let cmd_wire::record::Speaker::TaskNotification {
+            if let cmd_wire::sessions::record::Speaker::TaskNotification {
                 task_id,
                 summary,
                 end,
@@ -54,8 +56,8 @@ impl RecordExt for BackRecord {
 }
 
 /// 收场通知那一行（「后台任务 {做的事} {怎么收场} · {钟面}」）：只在出口写这一处。
-fn notice_row(what: &str, end: Option<cmd_wire::record::TaskEnd>, time: &str) -> String {
-    use cmd_wire::record::TaskEnd;
+fn notice_row(what: &str, end: Option<cmd_wire::sessions::record::TaskEnd>, time: &str) -> String {
+    use cmd_wire::sessions::record::TaskEnd;
     let state = match end {
         Some(TaskEnd::Done) => copy_core::copy_text("runs.state.done", &[]),
         Some(TaskEnd::Failed) => copy_core::copy_text("runs.state.failed", &[]),
@@ -93,6 +95,30 @@ pub fn retry_line(
             ("time", since),
         ],
     )
+}
+
+/// **收下那一侧**：别台的会话三帧盖那台的名字。换成本机起点（[`crate::FrameExit::stamp_at`] 的反面）不在这里写：
+/// 式子与走法只住 `cmd_wire::frame`（`Frame::received_at` · `received_turns` · `received_needs`），手机核心收它直连的那台照同一份；
+/// 本机后端存下别台的帧之前过 `Frame::received_at`（`control::feeds::fold_line`），存的就是本机的时刻。
+pub trait Received {
+    /// 机器那一枚：别台的会话三帧（收下的 · 那台断了本机落成说不清的），脸上盖那台的名字（`SessionFace.machine`，只经这一口盖）；别的帧原样。
+    fn from_machine(self, machine: &str) -> Self;
+}
+
+impl<R> Received for cmd_wire::frame::Frame<R> {
+    fn from_machine(mut self, machine: &str) -> Self {
+        use cmd_wire::frame::Frame as F;
+        let face = match &mut self {
+            F::SessionAdded(x) => Some(&mut x.face),
+            F::SessionStatus(x) => Some(&mut x.face),
+            F::SessionLeft(x) => Some(&mut x.face),
+            _ => None,
+        };
+        if let Some(face) = face {
+            face.machine = Some(machine.to_string());
+        }
+        self
+    }
 }
 
 #[cfg(test)]

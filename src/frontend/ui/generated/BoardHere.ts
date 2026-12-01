@@ -2,10 +2,10 @@
 import type { BoardRow } from "./BoardRow";
 
 /**
- * `terminals-board-here` 的回包：这台的那几行（排好了）。
+ * `terminals-board-here` 的响应：该机器的各行（已排序）。
  */
 export type BoardHere = { rows: Array<BoardRow>, 
 /**
- * `false` ＝ 名单里有读不懂的行。
+ * `false` ＝ 列表中有无法解析的行。
  */
 complete: boolean, };

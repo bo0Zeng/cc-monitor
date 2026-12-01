@@ -17,7 +17,7 @@
     依赖变了：先在 `src/mobile` 重写锁（`./gradlew :app:dependencies --configuration releaseRuntimeClasspath --write-locks`），
     再照新坐标自带的 POM 补表。
   · 仓里原样放进来的第三方文件（手机端 `src/mobile` 的预编库与字体 · 两端共用的 `src/shared` 里的字体，不经 cargo / npm 解析）：
-    登记在 `VENDORED_FILES`，许可全文跟着放在仓里；每个发版附的整仓源码包里有它们。`VENDORED_ROOTS` 下被跟踪的二进制
+    登记在 `VENDORED_FILES`，许可全文跟着放在仓里；每个发版附的整仓源码包里有它们。`VENDORED_ROOTS` 下仓里的二进制（树况文件清单里的）
     （aar · jar · so · 字体）每一份都得落在某一行的位置里，漏登记 ⇒ 生成失败。
 四家同一道：依赖的许可（SPDX 表达式）不在 `third-party-about.toml` 的 `accepted` 名单里 ⇒ 生成失败，点出是哪几个。
 
@@ -37,6 +37,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tree_facts  # noqa: E402  树况的读法只住那一份
 CARGO_ABOUT_VERSION = "0.9.2"
 CONFIG = ROOT / "tests/scripts/third-party-about.toml"
 NOTICES = ROOT / "THIRD-PARTY-NOTICES.txt"
@@ -64,7 +67,7 @@ VENDORED_FILES = [
      "src/shared/fonts/katex/OFL.txt",
      "画公式用的 19 份 KaTeX TTF（未改动，取自 crates.io 的 ratex-katex-fonts 0.1.15，它取自 KaTeX）；桌面打进前端产物、手机构建时铺进 assets"),
 ]
-#: 原样放第三方文件的目录：这几处下被跟踪的二进制都得在 `VENDORED_FILES` 里登记。
+#: 原样放第三方文件的目录：这几处下仓里的二进制都得在 `VENDORED_FILES` 里登记。
 VENDORED_ROOTS = ["src/mobile", "src/shared"]
 VENDORED_BINARY = re.compile(r"\.(aar|jar|so|ttf|otf|woff2?)$", re.I)
 #: 手机 `:app` 进发布包的那一档 Maven 依赖：坐标只认 Gradle 锁文件（`releaseRuntimeClasspath`，测试 · 基准 · 构建插件不在里面），
@@ -263,13 +266,17 @@ def npm_entries():
 
 
 def vendored_entries():
-    tracked = subprocess.run(["git", "ls-files", "-z", "--", *VENDORED_ROOTS], capture_output=True, text=True,
-                             check=True).stdout.split("\0")
+    # 仓里有哪几份照树况的文件清单（跟踪的 ＋ 没跟踪又没忽略的；编译机上没有 `.git`，不问 git）
+    try:
+        listed = tree_facts.files(ROOT)
+    except tree_facts.Missing as e:
+        die(str(e))
+    tracked = [t for t in listed if any(t == r or t.startswith(r.rstrip("/") + "/") for r in VENDORED_ROOTS)]
     out = []
     for name, ver, spdx, where, text_file, note in VENDORED_FILES:
         hits = [t for t in tracked if t == where or (where.endswith("/") and t.startswith(where))]
         if not hits:
-            die("VENDORED_FILES 里 %s 登记的位置 %s 一份被跟踪的文件都没有 —— 删掉这一行或改位置" % (name, where))
+            die("VENDORED_FILES 里 %s 登记的位置 %s 仓里一份文件都没有 —— 删掉这一行或改位置" % (name, where))
         text_path = ROOT / text_file
         if not text_path.is_file():
             die("%s 的许可全文 %s 不在盘上" % (name, text_file))

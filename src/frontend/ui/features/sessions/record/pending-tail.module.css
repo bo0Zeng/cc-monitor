@@ -1,0 +1,45 @@
+/*
+ * 消息流末尾的待发气泡（`pending-tail.ts`）：说出去、记录里那一条还没到的那几句。长相同人说的那一句（靠右的气泡），淡着；
+ * 底下一行小字是那一刻的样子（字照交来的那一串）。记录里那一条到了，这一条收掉、定稿那一张接上（同 Claude app 排着的那一句）。
+ */
+@layer components {
+  .tail {
+    max-width: var(--stream-max-width);
+    margin: 0 auto;
+  }
+
+  .tail:empty {
+    display: none;
+  }
+
+  .said {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-1);
+    margin: 28px 0;
+  }
+
+  /* 气泡本身就是人说的那一句的那一颗（全局 `said-bubble`）：底色 · 边框 · 圆角 · 内距只住那一处；这里只加「还没进记录」的那几样。 */
+  .bubble {
+    composes: said-bubble from global;
+    max-width: 80%;
+    border-style: dashed;
+    color: var(--text);
+    font-family: var(--font-base);
+    font-size: var(--font-size-base);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    opacity: 0.62;
+  }
+
+  .state {
+    font-size: var(--font-size-xs);
+    color: var(--text-faint);
+  }
+
+  .state[data-state="undelivered"] {
+    color: var(--error-text);
+  }
+}

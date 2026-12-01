@@ -5,7 +5,7 @@
 
 use crate::common::cells::Words;
 use crate::common::line_diff;
-use cmd_wire::record::{LineDiffKind, LineDiffRow};
+use cmd_wire::sessions::record::{LineDiffKind, LineDiffRow};
 use serde_json::Value;
 
 /// 一份改法。

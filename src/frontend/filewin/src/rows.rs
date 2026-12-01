@@ -703,7 +703,7 @@ pub fn show_file_rows_with_tail(
                 if mark.cursor {
                     tally.cursor_row = Some(i);
                 }
-                if kind::is_hidden(&r.name) {
+                if r.hidden {
                     tally.faded_rows.push(i);
                 }
                 let cell = inline.as_deref_mut().filter(|c| c.row == i);
@@ -877,7 +877,7 @@ fn paint_one_row(
             egui::StrokeKind::Inside,
         );
     }
-    let faded = kind::is_hidden(&r.name);
+    let faded = r.hidden;
     let (main, minor) = if faded {
         (p.faint, p.faint)
     } else {

@@ -124,11 +124,11 @@ const STATIC_CHILDREN: readonly AppChild[] = (Object.keys(HTML_OF) as Mode[]).fl
 /** JS 插进 `#app` 的那些。`expr` 必须与源码逐字相同 —— 尺 A 拿它对账。 */
 const INSERTED_CHILDREN: readonly AppChild[] = [
   {
-    file: "src/frontend/ui/main.ts",
+    file: "src/frontend/ui/features/sessions/sessions-wiring.ts",
     expr: "mainDrawer.dock.el",
     selector: "#bottom-drawer",
     modes: ["default"],
-    why: "bootstrapMain 建（底部抽屉，收着时 hidden 不进网格）；viewer 路不建",
+    why: "主窗口主区（sessions 的 body）建（底部抽屉，收着时 hidden 不进网格）；viewer 路不建",
   },
   {
     // 拖宽把手从 `main.ts` 搬进 tab 栏自己的模块（D §D5）。
@@ -149,7 +149,7 @@ const INSERTED_CHILDREN: readonly AppChild[] = [
   },
   {
     // agent 窗口（查看窗那个入口带 `run=`）：与只读查看窗同一种细顶栏。
-    file: "src/frontend/ui/views/agent-window.ts",
+    file: "src/frontend/ui/features/sessions/views/agent-window.ts",
     expr: "topbar",
     selector: ".viewer-topbar",
     modes: ["viewer"],

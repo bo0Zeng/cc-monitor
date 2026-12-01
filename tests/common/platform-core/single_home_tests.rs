@@ -1,4 +1,5 @@
-//! **这几样平台原语只在本包有实现**：后端 · 壳 · 共享 crate 的生产段里，各自那一份的指纹零处，本包里在。
+//! **这几样平台原语只在一处有实现**：后端 · 壳 · 共享 crate 的生产段里，各自那一份的指纹零处，家里在（家是本包；
+//! `/proc/<pid>/stat` 怎么切的家是收场核心 life-core，本包转出它，见 [`ELSEWHERE`]）。
 //!
 //! 每一格是「一样东西 · 它的指纹（剥过注释与测试段后数的字面子串）· 例外（另一件事、碰巧长得像）」。
 //! 指纹选的是**每一份实现都绕不开的那一笔**：互斥量名的前缀 · `flock` 那一下 ·建目录时置权限位的那个 trait ·
@@ -62,6 +63,17 @@ const TREES: &[&str] = &[
 /// 本包的源码树（仓根相对）。
 const HOME: &str = "src/common/platform-core/src";
 
+/// 家不在本包的那几样（指纹 → 家）：`/proc/<pid>/stat` 怎么切住收场核心（编译节点与按 pid 停也用它，那边不能引本包），本包转出它。
+const ELSEWHERE: &[(&str, &str)] = &[("rfind(')')", "src/common/life-core/src")];
+
+/// 这一样的家。
+fn home_of(needle: &str) -> &'static str {
+    ELSEWHERE
+        .iter()
+        .find(|(n, _)| *n == needle)
+        .map_or(HOME, |(_, h)| *h)
+}
+
 fn root() -> PathBuf {
     guard_core::addr::repo_root()
 }
@@ -96,17 +108,18 @@ fn each_primitive_has_its_only_home_in_platform_core() {
     assert!(files.len() >= 300, "只扫到 {} 份 —— 遍历坏了", files.len());
     let mut stray = Vec::new();
     for (what, needle, except) in HOMES {
+        let home = home_of(needle);
         let home_hits: usize = files
             .iter()
-            .filter(|(r, _)| r.starts_with(HOME))
+            .filter(|(r, _)| r.starts_with(home))
             .map(|(_, s)| s.matches(needle).count())
             .sum();
         assert!(
             home_hits > 0,
-            "{what}：本包里一处 `{needle}` 都没有 —— 指纹选错了，或本包丢了这一样"
+            "{what}：{home} 里一处 `{needle}` 都没有 —— 指纹选错了，或家里丢了这一样"
         );
         for (r, s) in &files {
-            if r.starts_with(HOME) || except.iter().any(|e| r.starts_with(e)) {
+            if r.starts_with(home) || except.iter().any(|e| r.starts_with(e)) {
                 continue;
             }
             let n = s.matches(needle).count();
@@ -117,7 +130,7 @@ fn each_primitive_has_its_only_home_in_platform_core() {
     }
     assert!(
         stray.is_empty(),
-        "这几样在 `platform-core` 之外还有一份（改调 `platform_core`，那一层只留造那一句）：\n{}",
+        "这几样在它的家之外还有一份（改调家里那一份，那一层只留造那一句）：\n{}",
         stray.join("\n")
     );
 }

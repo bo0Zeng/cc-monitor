@@ -1,0 +1,30 @@
+
+
+[38;5;246m✻[39m [38;5;246mChurned for 0s · done 3:10[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231msecond line[39m
+
+[38;5;231m[49m●[39m ok done
+
+[38;5;246m✻[39m [38;5;246mSautéed for 0s · done 3:11[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mthird line[39m
+
+[38;5;231m[49m●[39m ok done
+
+[38;5;246m✻[39m [38;5;246mBrewed for 0s · done 3:11[39m
+[38;5;153m▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+[39m   [1m[38;5;153mRewind[0m
+
+   Restore the code and/or conversation to the point before…
+
+     [38;5;246m↑ 4 more[39m
+     third line
+     [38;5;246mNo code changes[39m
+
+   [38;5;153m❯[39m [3m[38;5;153m(current)[0m
+
+
+
+
+   [3m[38;5;246mEnter to continue · Esc to cancel[0m

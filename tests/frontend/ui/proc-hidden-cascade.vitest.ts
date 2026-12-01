@@ -11,7 +11,7 @@ import { sourceFiles } from "../../test-support/production-sources";
 /** cards/ 里每一种卡的根类（`className = "card card-…"` 那一串）。 */
 const cardClasses = [
   ...new Set(
-    sourceFiles("src/frontend/ui/cards", { ext: ".ts", shallow: true }).flatMap((f) => [...f.text.matchAll(/className = "(card card-[^"]+)"/g)].map((m) => m[1])),
+    sourceFiles("src/frontend/ui/features/sessions/record/cards", { ext: ".ts", shallow: true }).flatMap((f) => [...f.text.matchAll(/className = "(card card-[^"]+)"/g)].map((m) => m[1])),
   ),
 ].sort();
 

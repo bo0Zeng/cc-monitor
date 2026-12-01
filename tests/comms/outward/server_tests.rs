@@ -132,7 +132,16 @@ enum Answer {
     SaysCloseButStaysOpen,
     /// 答完发 close_notify 再关掉（两发之间对端走了）。
     CloseAfter,
+    /// 400 ＋ 定长的一小段错误 JSON（[`SMALL_ERROR`]）。
+    SmallError,
+    /// 400 ＋ 定长、超过交上去的上限的一段。
+    BigError,
+    /// 400 ＋ 分块的一小段错误 JSON。
+    ChunkedError,
 }
+
+/// 假上游回错的那一小段（形状照上游回错，正文现编）。
+const SMALL_ERROR: &str = r#"{"type":"error","error":{"type":"billing_error","message":"x"}}"#;
 
 struct TlsStub {
     port: u16,
@@ -184,6 +193,21 @@ fn spawn_tls_stub(answer: Answer) -> TlsStub {
                         Answer::SaysCloseButStaysOpen => format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
                             sse.len()
+                        ),
+                        Answer::SmallError => format!(
+                            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{SMALL_ERROR}",
+                            SMALL_ERROR.len()
+                        ),
+                        Answer::BigError => {
+                            let big = "e".repeat(ERROR_BODY_CAP.as_len() + 1);
+                            format!(
+                                "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{big}",
+                                big.len()
+                            )
+                        }
+                        Answer::ChunkedError => format!(
+                            "HTTP/1.1 400 Bad Request\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{SMALL_ERROR}\r\n0\r\n\r\n",
+                            SMALL_ERROR.len()
                         ),
                     };
                     if tls
@@ -263,6 +287,7 @@ fn spawn_pool_relay(stub_port: u16) -> SocketAddr {
         door::Keys {
             full: Box::new(|s| s == POOL_FULL_KEY),
             pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|_, _| false),
         },
         TeeSink::to_port(Arc::new(NoTap)),
         open,
@@ -286,11 +311,16 @@ fn spawn_pool_relay(stub_port: u16) -> SocketAddr {
 
 /// 打一发（`acct` 是路由第二段，即哪个号；来处段固定一个），读回下游收到的全部字节。
 fn pool_send(relay: SocketAddr, acct: &str, body: &str) -> String {
+    pool_send_at(relay, acct, "/v1/messages", body)
+}
+
+/// 同 [`pool_send`]，路由段之后那一截是 `rest`（连查询串）。
+fn pool_send_at(relay: SocketAddr, acct: &str, rest: &str, body: &str) -> String {
     let mut c = TcpStream::connect(relay).expect("连中转");
     c.set_read_timeout(Some(guard_core::wall::CEILING))
         .expect("读期限");
     let req = format!(
-        "POST /{POOL_FULL_KEY}/t/agentA/{acct}/~tok1/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /{POOL_FULL_KEY}/t/agentA/{acct}/~tok1{rest} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     c.write_all(req.as_bytes()).expect("写请求");
@@ -447,6 +477,7 @@ fn spawn_held_relay(bodies: cap_core::Cap) -> (SocketAddr, mpsc::Receiver<()>, m
         door::Keys {
             full: Box::new(|s| s == POOL_FULL_KEY),
             pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|_, _| false),
         },
         TeeSink::to_port(Arc::new(NoTap)),
         open,
@@ -551,6 +582,99 @@ fn a_body_is_allocated_once_at_its_declared_length() {
     assert_eq!(got.capacity(), n, "读出来那一份的容量该恰好是声明的长度");
 }
 
+// ══ 下游鉴权头交上游选择认号 ═══════════════════════════════════════════════
+
+/// 一眼认得出的假令牌（不是任何真号的）。
+const FAKE_TOKEN: &str = "obviously-fake-token-ZZQX-0000";
+
+/// 记下 `resolve` 看到的那一份 `Ask`：鉴权头名单上那一格的值 · 名单外那个头 · `Debug` 出来的样子；答一份现成回包。
+struct Peek {
+    seen: std::sync::Mutex<Vec<(Option<String>, Option<String>, String)>>,
+}
+impl Destinations for Peek {
+    fn resolve(
+        &self,
+        _mode: super::super::Mode,
+        _key: &super::super::RouteKey,
+        ask: &Ask<'_>,
+        act: &mut dyn FnMut(Destination<'_>),
+    ) {
+        self.seen.lock().expect("lock").push((
+            ask.credentials.get("authorization").map(str::to_string),
+            ask.credentials.get("x-other").map(str::to_string),
+            format!("{ask:?}"),
+        ));
+        act(Destination::Reply {
+            status: "200 OK",
+            reason: "peek",
+            headers: &[],
+            body: b"ok",
+        });
+    }
+    fn stream_label_headers(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    fn upstream_idle_reuse(&self) -> std::time::Duration {
+        guard_core::wall::CEILING
+    }
+    fn credential_headers(&self) -> Vec<&'static str> {
+        vec!["Authorization"]
+    }
+}
+
+/// ★ 名单上的下游鉴权头原值交到 `resolve` 的 `Ask::credentials`（头名不分大小写）；名单外的头不交；
+/// `Ask` 的 `Debug` 里没有令牌，下游拿到的回包里也没有。
+#[test]
+fn the_listed_auth_header_reaches_resolve_and_nowhere_else() {
+    let peek = Arc::new(Peek {
+        seen: std::sync::Mutex::new(Vec::new()),
+    });
+    let open: Arc<OpenFor> =
+        Arc::new(|_from, _h, _p, _d| Err(std::io::Error::other("判据的上游选择不发上游")));
+    let relay = Relay::new(
+        Arc::clone(&peek) as Arc<dyn Destinations>,
+        door::Keys {
+            full: Box::new(|s| s == POOL_FULL_KEY),
+            pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|_, _| false),
+        },
+        TeeSink::to_port(Arc::new(NoTap)),
+        open,
+        guard_core::wall::CEILING,
+        guard_core::wall::CEILING,
+        BODIES_WIDE,
+    );
+    let l = TcpListener::bind(SocketAddr::new(LOOPBACK, 0)).expect("bind 中转");
+    let addr = l.local_addr().expect("中转地址");
+    let server = std::thread::spawn(move || {
+        let (s, _) = l.accept().expect("accept");
+        let _ = serve_one(s, &relay);
+    });
+    let mut c = TcpStream::connect(addr).expect("连中转");
+    c.set_read_timeout(Some(guard_core::wall::CEILING))
+        .expect("读期限");
+    let req = format!(
+        "POST /{POOL_FULL_KEY}/t/agentA/acctA/~tok1/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nauthorization: Bearer {FAKE_TOKEN}\r\nx-other: {FAKE_TOKEN}\r\nContent-Length: 2\r\n\r\n{{}}"
+    );
+    c.write_all(req.as_bytes()).expect("写请求");
+    let answer = read_all(c);
+    server.join().expect("中转线程");
+    let seen = peek.seen.lock().expect("lock").clone();
+    assert_eq!(seen.len(), 1, "上游选择该被问一次：{seen:?}");
+    let (auth, other, debug) = &seen[0];
+    assert_eq!(
+        auth.as_deref(),
+        Some(format!("Bearer {FAKE_TOKEN}").as_str())
+    );
+    assert_eq!(other, &None, "名单外的头不该交进 credentials");
+    assert!(
+        !debug.contains(FAKE_TOKEN),
+        "Ask 的 Debug 漏了令牌：{debug}"
+    );
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+    assert!(!answer.contains(FAKE_TOKEN), "回包里出现了令牌：{answer}");
+}
+
 /// 子进程里那一半的记号：父进程起同一个测试二进制、只跑本条，带上它。
 #[cfg(unix)]
 const FD_CHILD: &str = "CCM_SERVE_ONE_FD_CHILD";
@@ -588,6 +712,7 @@ fn a_downstream_gets_busy_when_the_connection_thread_cannot_dup_it() {
         door::Keys {
             full: Box::new(|s| s == POOL_FULL_KEY),
             pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|_, _| false),
         },
         TeeSink::to_port(Arc::new(NoTap)),
         Arc::new(|_from, _h, _p, _d| Err(std::io::Error::other("不发上游"))),
@@ -617,4 +742,432 @@ fn a_downstream_gets_busy_when_the_connection_thread_cannot_dup_it() {
         "dup 不成时下游该拿到 503 busy：{got:?}"
     );
     println!("fd-child: answered");
+}
+
+/// 拒绝那几支（满额 503 · 坏头 · 超长 …）回完之后才到的请求字节，不许把那句拒绝变成 `ConnectionReset`。
+///
+/// 回完、排完已到的那一刻一个请求字节都还没到；对端这才发请求，服务端等那些字节真到了（`peek` 看得见、不读走）才关
+/// —— 正是负载下「请求晚到、落在排完与关之间」那一形，这里不靠墙钟、不靠负载摆出来。关时接收队列里压着没读的字节
+/// ⇒ 内核发 RST；回完先关了写半边的话，回应与 FIN 已排在 RST 前面，对端先读完整条回应、再读到收尾。
+/// 只在 Linux：收到 RST 时已收着的回应与 FIN 照样读得到是 Linux 的做法，别的系统收到 RST 可能连已收着的一起丢。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refusal_reaches_the_peer_whole_and_ends_clean_when_the_request_arrives_after_the_drain() {
+    let l = TcpListener::bind(SocketAddr::new(LOOPBACK, 0)).expect("bind");
+    let mut client = TcpStream::connect(l.local_addr().expect("addr")).expect("connect");
+    client
+        .set_read_timeout(Some(guard_core::wall::CEILING))
+        .expect("读期限");
+    let (mut srv, _) = l.accept().expect("accept");
+    srv.set_read_timeout(Some(guard_core::wall::CEILING))
+        .expect("读期限");
+    refuse_busy(&mut srv).expect("回 503");
+    client
+        .write_all(b"POST / HTTP/1.1\r\nContent-Length: 7\r\n\r\n{\"m\":1}")
+        .expect("晚到的请求");
+    let mut one = [0u8; 1];
+    let seen = loop {
+        match srv.peek(&mut one) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            r => break r,
+        }
+    };
+    assert_eq!(
+        seen.expect("等晚到的请求字节"),
+        1,
+        "晚到的请求字节没到服务端"
+    );
+    drop(srv);
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    let end = loop {
+        match client.read(&mut buf) {
+            Ok(0) => break Ok(()),
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => break Err(e),
+        }
+    };
+    let got = String::from_utf8_lossy(&got);
+    assert!(
+        got.starts_with("HTTP/1.1 503 ") && got.ends_with(&format!("{BUSY}\n")),
+        "对端该读到完整的 503 回应：{got:?}"
+    );
+    end.unwrap_or_else(|e| panic!("读完 503 该是干净收尾，不是 {e}（读到的是：{got:?}）"));
+}
+
+/// fd 用尽时那一支（中转 `refuse_and_keep`）：回完拒绝不关，那条连接留作备用、一直攥着。对端照样读到完整的 503 与收尾
+/// —— 收尾由 `refuse_busy` 自己给（先关写半边），不靠服务端关、也不靠调用方再关一次。读期限只作挂住的兜底，不判用时。
+#[test]
+fn a_refusal_kept_open_still_reaches_the_peer_whole_and_ends() {
+    let l = TcpListener::bind(SocketAddr::new(LOOPBACK, 0)).expect("bind");
+    let mut client = TcpStream::connect(l.local_addr().expect("addr")).expect("connect");
+    client
+        .set_read_timeout(Some(guard_core::wall::CEILING))
+        .expect("读期限");
+    let (mut srv, _) = l.accept().expect("accept");
+    refuse_busy(&mut srv).expect("回 503");
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    let end = loop {
+        match client.read(&mut buf) {
+            Ok(0) => break Ok(()),
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => break Err(e),
+        }
+    };
+    let got = String::from_utf8_lossy(&got);
+    assert!(
+        got.starts_with("HTTP/1.1 503 ") && got.ends_with(&format!("{BUSY}\n")),
+        "对端该读到完整的 503 回应：{got:?}"
+    );
+    end.unwrap_or_else(|e| {
+        panic!("服务端攥着连接时对端也该读到收尾，不是 {e}（读到的是：{got:?}）")
+    });
+    drop(srv); // 攥到对端读完收尾之后才放
+}
+
+/// 判据用的路由钥匙（只对 `/s/agentA/acctA/…` 成立；只在路径第一段里认）。
+const HEADER_ROUTE_KEY: &str = "40a740a740a740a740a740a740a740a740a740a740a740a740a740a740a740a7";
+
+/// 判据用的「`acctA` 那个号自己的 key」（造的）。
+const ACCT_A_REAL_KEY: &str = "sk-made-up-acct-a";
+
+/// 上游选择的替身，只多答真 key 比对口：`agentA/acctA` 那个号的 key 是 [`ACCT_A_REAL_KEY`]。
+struct PeekKeyed(Peek);
+impl Destinations for PeekKeyed {
+    fn resolve(
+        &self,
+        mode: super::super::Mode,
+        key: &super::super::RouteKey,
+        ask: &Ask<'_>,
+        act: &mut dyn FnMut(Destination<'_>),
+    ) {
+        self.0.resolve(mode, key, ask, act)
+    }
+    fn stream_label_headers(&self) -> Vec<&'static str> {
+        self.0.stream_label_headers()
+    }
+    fn upstream_idle_reuse(&self) -> std::time::Duration {
+        self.0.upstream_idle_reuse()
+    }
+    fn credential_headers(&self) -> Vec<&'static str> {
+        self.0.credential_headers()
+    }
+    fn key_opens(&self, key: &super::super::RouteKey, presented: &str) -> bool {
+        key.seg1 == "agentA" && key.seg2 == "acctA" && presented == ACCT_A_REAL_KEY
+    }
+}
+
+/// 经一份带真 key 比对口的中转发一条 `/s/agentA/acctA/…`，`Authorization: Bearer <bearer>`；答（回包, 上游选择看到的）。
+fn bearer_through(bearer: &str) -> (String, Vec<(Option<String>, Option<String>, String)>) {
+    let peek = Arc::new(PeekKeyed(Peek {
+        seen: std::sync::Mutex::new(Vec::new()),
+    }));
+    let open: Arc<OpenFor> =
+        Arc::new(|_from, _h, _p, _d| Err(std::io::Error::other("判据的上游选择不发上游")));
+    let relay = Relay::new(
+        Arc::clone(&peek) as Arc<dyn Destinations>,
+        door::Keys {
+            full: Box::new(|s| s == POOL_FULL_KEY),
+            pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|seg, rest| {
+                seg == HEADER_ROUTE_KEY && rest.starts_with("/s/agentA/acctA/")
+            }),
+        },
+        TeeSink::to_port(Arc::new(NoTap)),
+        open,
+        guard_core::wall::CEILING,
+        guard_core::wall::CEILING,
+        BODIES_WIDE,
+    );
+    let l = TcpListener::bind(SocketAddr::new(LOOPBACK, 0)).expect("bind 中转");
+    let addr = l.local_addr().expect("中转地址");
+    let server = std::thread::spawn(move || {
+        let (s, _) = l.accept().expect("accept");
+        let _ = serve_one(s, &relay);
+    });
+    let mut c = TcpStream::connect(addr).expect("连中转");
+    c.set_read_timeout(Some(guard_core::wall::CEILING))
+        .expect("读期限");
+    let req = format!(
+        "POST /s/agentA/acctA/v1/responses HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {bearer}\r\nContent-Length: 2\r\n\r\n{{}}"
+    );
+    c.write_all(req.as_bytes()).expect("写请求");
+    let answer = read_all(c);
+    server.join().expect("中转线程");
+    let seen = peek.0.seen.lock().expect("lock").clone();
+    (answer, seen)
+}
+
+/// ★ 那个号自己的 key 放在 `Authorization: Bearer` 里过了门 ⇒ 那个头在问上游选择之前就摘掉：上游选择看不到它，
+/// 上游那一跳的鉴权头由上游选择照那一行重写。
+#[test]
+fn the_accounts_own_key_from_the_bearer_header_opens_the_route_and_is_stripped_before_resolve() {
+    let (answer, seen) = bearer_through(ACCT_A_REAL_KEY);
+    assert!(
+        answer.starts_with("HTTP/1.1 200 "),
+        "那个号自己的 key 没过门：{answer}"
+    );
+    assert_eq!(seen.len(), 1, "上游选择该被问一次：{seen:?}");
+    assert_eq!(seen[0].0, None, "鉴权头没摘掉、交到了上游选择");
+    assert!(!seen[0].2.contains(ACCT_A_REAL_KEY), "Ask 里还有那把 key");
+}
+
+/// ★ 头里放路由钥匙 · 错的 key ⇒ 门上 403，上游选择一次都不问。
+#[test]
+fn a_route_key_or_a_wrong_key_in_the_bearer_header_is_refused_at_the_door() {
+    for bearer in [HEADER_ROUTE_KEY, "sk-made-up-wrong"] {
+        let (answer, seen) = bearer_through(bearer);
+        assert!(
+            answer.starts_with("HTTP/1.1 403 "),
+            "头里那一串进了门：{answer}"
+        );
+        assert!(seen.is_empty(), "门外的请求问了上游选择：{seen:?}");
+    }
+}
+
+/// 上游选择的替身：只记下这一发是不是直通钥匙进的门（`Credentials::pass_key_only`），回一个 200。
+struct PeekDoor(std::sync::Mutex<Vec<bool>>);
+impl Destinations for PeekDoor {
+    fn resolve(
+        &self,
+        _mode: super::super::Mode,
+        _key: &super::super::RouteKey,
+        ask: &Ask<'_>,
+        act: &mut dyn FnMut(Destination<'_>),
+    ) {
+        self.0
+            .lock()
+            .expect("lock")
+            .push(ask.credentials.pass_key_only());
+        act(Destination::Reply {
+            status: "200 OK",
+            reason: "peek",
+            headers: &[],
+            body: b"ok",
+        });
+    }
+    fn stream_label_headers(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    fn upstream_idle_reuse(&self) -> std::time::Duration {
+        guard_core::wall::CEILING
+    }
+}
+
+/// 拿 `key` 打一条 `/t/agentA/acctA/…`；答上游选择看到的「是不是直通钥匙进的门」。
+fn door_seen_with(key: &str) -> Vec<bool> {
+    let peek = Arc::new(PeekDoor(std::sync::Mutex::new(Vec::new())));
+    let open: Arc<OpenFor> =
+        Arc::new(|_from, _h, _p, _d| Err(std::io::Error::other("判据的上游选择不发上游")));
+    let relay = Relay::new(
+        Arc::clone(&peek) as Arc<dyn Destinations>,
+        door::Keys {
+            full: Box::new(|s| s == POOL_FULL_KEY),
+            pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|_, _| false),
+        },
+        TeeSink::to_port(Arc::new(NoTap)),
+        open,
+        guard_core::wall::CEILING,
+        guard_core::wall::CEILING,
+        BODIES_WIDE,
+    );
+    let l = TcpListener::bind(SocketAddr::new(LOOPBACK, 0)).expect("bind 中转");
+    let addr = l.local_addr().expect("中转地址");
+    let server = std::thread::spawn(move || {
+        let (s, _) = l.accept().expect("accept");
+        let _ = serve_one(s, &relay);
+    });
+    let mut c = TcpStream::connect(addr).expect("连中转");
+    c.set_read_timeout(Some(guard_core::wall::CEILING))
+        .expect("读期限");
+    let req = format!(
+        "POST /{key}/t/agentA/acctA/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{{}}"
+    );
+    c.write_all(req.as_bytes()).expect("写请求");
+    let answer = read_all(c);
+    server.join().expect("中转线程");
+    assert!(answer.starts_with("HTTP/1.1 200 "), "没过门：{answer}");
+    let seen = peek.0.lock().expect("lock").clone();
+    seen
+}
+
+/// ★ 门把这一发凭哪种钥匙进的门交给上游选择：直通钥匙 ⇒ `pass_key_only`；全权钥匙 ⇒ 不是
+/// （上游选择照它判 `/t/` 这一发许不许换号，`accounts::relay` 那一侧）。
+#[test]
+fn the_door_tells_upstream_selection_which_key_let_the_request_in() {
+    assert_eq!(
+        door_seen_with(POOL_PASS_KEY),
+        vec![true],
+        "直通钥匙进的门，上游选择没看出来"
+    );
+    assert_eq!(
+        door_seen_with(POOL_FULL_KEY),
+        vec![false],
+        "全权钥匙进的门，上游选择当成了直通钥匙"
+    );
+}
+
+// ══ 4xx 小回包的体交上游选择（不读）· 中转自己回的传输失败带记号 ═══════════════════
+
+/// 一律直通到假上游，`observe` 看到的每一份 `Heard.body` 与那一发的（方法, 路径）记下来。
+struct PeekBody {
+    to: Base,
+    bodies: std::sync::Mutex<Vec<Vec<u8>>>,
+    asked: std::sync::Mutex<Vec<(String, String)>>,
+}
+impl Destinations for PeekBody {
+    fn resolve(
+        &self,
+        _mode: super::super::Mode,
+        key: &super::super::RouteKey,
+        _ask: &Ask<'_>,
+        act: &mut dyn FnMut(Destination<'_>),
+    ) {
+        act(Destination::Passthrough {
+            upstream: &self.to,
+            tag: &key.seg2,
+        });
+    }
+    fn observe(
+        &self,
+        _mode: super::super::Mode,
+        _key: &super::super::RouteKey,
+        ask: &Ask<'_>,
+        seen: &Heard<'_>,
+    ) {
+        self.bodies.lock().expect("lock").push(seen.body.to_vec());
+        self.asked
+            .lock()
+            .expect("lock")
+            .push((ask.method.to_string(), ask.path.to_string()));
+    }
+    fn stream_label_headers(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    fn upstream_idle_reuse(&self) -> std::time::Duration {
+        guard_core::wall::CEILING
+    }
+}
+
+/// 起一个中转（上游选择是 `dest`），开 TCP 那一口照 `open`；打一发，回（下游收到的全部, 上游选择）。
+fn one_send_through(dest: Arc<PeekBody>, open: Arc<OpenFor>) -> String {
+    one_send_at(dest, open, "/v1/messages")
+}
+
+/// 同 [`one_send_through`]，路由段之后那一截是 `rest`。
+fn one_send_at(dest: Arc<PeekBody>, open: Arc<OpenFor>, rest: &str) -> String {
+    let relay = Relay::new(
+        Arc::clone(&dest) as Arc<dyn Destinations>,
+        door::Keys {
+            full: Box::new(|s| s == POOL_FULL_KEY),
+            pass: Box::new(|s| s == POOL_PASS_KEY),
+            route: Box::new(|_, _| false),
+        },
+        TeeSink::to_port(Arc::new(NoTap)),
+        open,
+        guard_core::wall::CEILING,
+        guard_core::wall::CEILING,
+        BODIES_WIDE,
+    );
+    let l = TcpListener::bind(SocketAddr::new(LOOPBACK, 0)).expect("bind 中转");
+    let addr = l.local_addr().expect("中转地址");
+    let server = std::thread::spawn(move || {
+        let (s, _) = l.accept().expect("accept");
+        let _ = serve_one(s, &relay);
+    });
+    let got = pool_send_at(addr, "acctA", rest, "m");
+    server.join().expect("中转线程");
+    got
+}
+
+fn peek_to(port: u16) -> Arc<PeekBody> {
+    Arc::new(PeekBody {
+        to: Base {
+            tls: true,
+            host: "localhost".to_string(),
+            port,
+            path: String::new(),
+        },
+        bodies: std::sync::Mutex::new(Vec::new()),
+        asked: std::sync::Mutex::new(Vec::new()),
+    })
+}
+
+fn open_loopback(port: u16) -> Arc<OpenFor> {
+    Arc::new(move |_from, _h, _p, _d| {
+        TcpStream::connect(SocketAddr::new(LOOPBACK, port)).map(|tcp| upstream::Opened {
+            tcp,
+            via_proxy: false,
+        })
+    })
+}
+
+/// ★ 中转把请求行里的方法与路由段之后的路径（去掉查询串）交给上游选择：结局那一层照它认这一发扣没扣费。
+#[test]
+fn the_method_and_the_path_past_the_route_reach_observe_without_the_query() {
+    let stub = spawn_tls_stub(Answer::KeepLength);
+    let peek = peek_to(stub.port);
+    one_send_at(
+        Arc::clone(&peek),
+        open_loopback(stub.port),
+        "/v1/messages/count_tokens?beta=true",
+    );
+    assert_eq!(
+        *peek.asked.lock().expect("lock"),
+        vec![("POST".to_string(), "/v1/messages/count_tokens".to_string())]
+    );
+}
+
+/// ★ 4xx 定长小回包：`observe` 拿到的 `body` 逐字节就是上游回的那一段，下游照样拿到完整的回包；
+/// 200 · 超上限的 4xx · 分块的 4xx ⇒ `body` 空，下游一样完整。
+#[test]
+fn a_small_4xx_body_reaches_observe_untouched_and_downstream_whole() {
+    let stub = spawn_tls_stub(Answer::SmallError);
+    let peek = peek_to(stub.port);
+    let got = one_send_through(Arc::clone(&peek), open_loopback(stub.port));
+    assert!(got.starts_with("HTTP/1.1 400 "), "{got}");
+    assert!(got.ends_with(SMALL_ERROR), "下游该拿到完整的回包体：{got}");
+    assert_eq!(
+        *peek.bodies.lock().expect("lock"),
+        vec![SMALL_ERROR.as_bytes().to_vec()],
+        "observe 该原样拿到那一小段"
+    );
+
+    for (answer, tail) in [
+        (Answer::KeepLength, "data: {\"echo\":\"m\"}\n\n".to_string()),
+        (Answer::BigError, "e".repeat(ERROR_BODY_CAP.as_len() + 1)),
+        (Answer::ChunkedError, "0\r\n\r\n".to_string()),
+    ] {
+        let stub = spawn_tls_stub(answer);
+        let peek = peek_to(stub.port);
+        let got = one_send_through(Arc::clone(&peek), open_loopback(stub.port));
+        assert!(got.ends_with(&tail), "下游该拿到完整的回包：{got}");
+        assert_eq!(
+            *peek.bodies.lock().expect("lock"),
+            vec![Vec::<u8>::new()],
+            "不是 4xx 定长小回包 ⇒ 交上去的体该是空的"
+        );
+    }
+}
+
+/// ★ 中转到不了上游 ⇒ 回 502，体末尾一行带 `FAILED_MARK` 与原因头那个词（下游的报错正文里看得见是中转自己回的）。
+#[test]
+fn a_relay_made_failure_carries_the_mark_and_its_reason() {
+    let peek = peek_to(1);
+    let open: Arc<OpenFor> = Arc::new(|_from, _h, _p, _d| {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "判据：连接被拒",
+        ))
+    });
+    let got = one_send_through(peek, open);
+    assert!(got.starts_with("HTTP/1.1 502 "), "{got}");
+    assert!(
+        got.ends_with(&format!("{FAILED_MARK} upstream-connect\n")),
+        "体末尾该是记号 ＋ 原因：{got}"
+    );
 }

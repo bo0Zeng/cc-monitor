@@ -11,7 +11,7 @@ license = "MIT"
 #   铺进 `src/frontend/shell/native-backend/`，monitor 的 `build.rs` 嵌进去，开窗时放到 `~/.cc-monitor/bin/` 再起。
 #   ⚠ tauri-cli 按「monitor 包里每个 [[bin]]」都装进安装包：它若是 monitor 包的第二个 `[[bin]]`，
 #   安装包里就多一份与内嵌逐字节相同的 10 MB。住本包名下就不进安装包（`tests/evidence/release-ruler.py` ⑭a 钉 monitor 包只剩主二进制）。
-#   依赖只许契约类 ＋ 前端宿主原语 ＋ 自己的界面库；不链 monitor、不链核心库（链着的照实登 `OUTLET_DEBT`；`contract_crate_guard_tests.rs` 钉）。
+#   依赖只许契约类 ＋ 前端宿主原语 ＋ 自己的界面库；不链 monitor、不链核心库（`contract_crate_guard_tests.rs` 钉）。
 
 [lib]
 name = "cc_monitor_filewin"
@@ -23,14 +23,16 @@ path = "src/main.rs"
 
 [dependencies]
 cmd-wire = { path = "../../common/cmd-wire" }
-batch-core = { path = "../../common/batch-core" }
-chunk-core = { path = "../../common/chunk-core" }
 comms-inward = { path = "../../comms/inward" }
 copy-core = { path = "../../common/copy-core" }
+# 文案表的内容只经它编进来：本包是叶子（`[[bin]]` 入口头一件事 `copy_table::install()`）。
+copy-table = { path = "../../common/copy-table" }
 # 家目录哪个环境变量算（`relay_route_core::home_dir`，monitor 与后端同一份）。
 relay-route-core = { path = "../../common/relay-route-core" }
 filewin-contract = { path = "../../common/filewin-contract" }
 host-core = { path = "../../common/host-core" }
+# 进后端的一行的上限（`INBOUND_LINE_BYTES`：存盘装不装得进一行照它，后端读行也取它）；零依赖，经 host-core 本就在闭包里。
+cap-core = { path = "../../common/cap-core" }
 # 本机时区（修改时间 · 「复制详情」的时刻按本机钟；信封 `tz` 那一格的位子 `TZ_ROOM`）：后端与壳同一份。
 platform-core = { path = "../../common/platform-core" }
 

@@ -8,6 +8,7 @@ import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -32,13 +33,19 @@ class RepliesGoldenTest {
         }
     }
 
-    /** 生成的命令表与桌面那一份（`TypedCommands.ts`）是同一组命令：桌面有的，手机都有名字 ＋ 入参类型 ＋ 回包类型。 */
+    /** 生成的命令表与桌面那几份（`generated/<功能>/TypedCommands.ts` 的并）是同一组命令：桌面有的，手机都有名字 ＋ 入参类型 ＋ 回包类型。 */
     @Test
     fun everyDesktopCommandHasAGeneratedOne() {
+        val parts =
+            File(repoRoot(), "src/frontend/ui/generated")
+                .listFiles { f -> f.isDirectory }!!
+                .map { File(it, "TypedCommands.ts") }
+                .filter { it.isFile }
+        assertTrue("一份功能命令表都没找到 —— 本条在空转", parts.size > 1)
+        val row = Regex("""^\s*"([a-z0-9-]+)": \{ req:""", RegexOption.MULTILINE)
         val desktop =
-            Regex("""^\s*"([a-z0-9-]+)": \{ req:""", RegexOption.MULTILINE)
-                .findAll(File(repoRoot(), "src/frontend/ui/generated/TypedCommands.ts").readText())
-                .map { it.groupValues[1] }
+            parts
+                .flatMap { p -> row.findAll(p.readText()).map { it.groupValues[1] } }
                 .toSortedSet()
         assertEquals("生成的命令表与 TypedCommands 不是同一组", desktop, Commands.ALL.keys.toSortedSet())
         for ((name, c) in Commands.ALL) assertEquals("$name 登记的名字", name, c.name)
@@ -49,9 +56,9 @@ class RepliesGoldenTest {
     fun queuePutArgsAndReplyComeFromTheGeneratedTypes() {
         val c = Commands.SessionQueuePut
         assertEquals("session-queue-put", Commands.SessionQueuePut.NAME)
-        val bare = c.args(SessionQueuePutReq(machine = "<local>", sid = "s1", id = "o1", end = "mobile", atMs = 7, text = "hi"))
-        assertEquals(mapOf("machine" to "<local>", "sid" to "s1", "id" to "o1", "end" to "mobile", "atMs" to 7L, "text" to "hi"), bare)
-        val attached = c.args(SessionQueuePutReq(machine = "<local>", sid = "s1", id = "o1", end = "mobile", atMs = 7, text = "hi", attachments = listOf("a")))
+        val bare = c.args(SessionQueuePutReq(machine = "<local>", sid = "s1", id = "o1", end = "mobile", text = "hi"))
+        assertEquals(mapOf("machine" to "<local>", "sid" to "s1", "id" to "o1", "end" to "mobile", "text" to "hi"), bare)
+        val attached = c.args(SessionQueuePutReq(machine = "<local>", sid = "s1", id = "o1", end = "mobile", text = "hi", attachments = listOf("a")))
         assertEquals(listOf("a"), attached["attachments"])
         assertEquals(QueuePutOutcome.QUEUED, c.reply(mapOf("outcome" to "queued", "said" to ""))?.outcome)
         assertEquals(null, c.reply(mapOf("outcome" to "queued")))

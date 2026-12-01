@@ -98,7 +98,7 @@ fun rememberKeySwitch(hostId: String): () -> Unit {
                 hostOf = hosts::get,
                 save = { hosts.save(it) },
                 keys = { identities.observeAll().first() },
-                push = { id, key -> backends.terminals(id).pushKey(key) },
+                push = { id, key -> backends.keys(id).push(key) },
                 generate = { newHardwareIdentity(identities, "") },
             )
         }

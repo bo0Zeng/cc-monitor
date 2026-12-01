@@ -6,7 +6,7 @@ use super::{jlen, Pager};
 /// `history-user-inputs` 的入参。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields)]
 pub struct UserInputsReq {
     /// jsonl 路径（围栏同 `history-read`）。
@@ -24,7 +24,7 @@ pub struct UserInputsReq {
 /// `history-user-inputs` 的回包：「人说过的话」清单。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct UserInputs {
     /// 这份清单从哪个字节起（＝ 请求的 `from`）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
@@ -44,7 +44,7 @@ pub fn user_inputs_page(
     home: impl crate::agents::IntoHomes,
     req: UserInputsReq,
     cap: usize,
-) -> Result<UserInputs, String> {
+) -> Result<UserInputs, crate::common::said::Said> {
     let home_v = crate::agents::IntoHomes::into_homes(home);
     let home: &[crate::agents::AgentHome] = &home_v;
     let from = req.from.unwrap_or(0);

@@ -7,39 +7,19 @@ fn repo_root() -> PathBuf {
     guard_core::addr::repo_root()
 }
 
-/// 本族判据的人群：仓里**跟踪着**的文件（`git ls-files` 口径，仓根相对、正斜杠）。
+/// 本族判据的人群：仓里**跟踪着**的文件（入口交的那一份只收跟踪着的清单，[`super::super::tracked`]）。
 ///
-/// 走文件系统的话，工作树里没入库的东西也会被算进来 —— 各路施工在仓根 `.scratch/` 下放的临时脚本与读数、
-/// 没提交的草稿 README；它们里的地址或数字一错，判据就替一份不在仓里的文件红（或替它绿）。
-/// 工作树里删了而索引里还在的那几份也不算（没有正文可读）。
+/// 不认工作树里没入库的东西（各路施工在仓根 `.scratch/` 下放的临时脚本与读数、没 `git add` 的草稿 README）：
+/// 它们里的地址或数字一错，判据就替一份不在仓里的文件红（或替它绿）。
 fn tracked_files() -> Vec<String> {
-    let v = tracked_files_in(&repo_root());
+    let v = super::super::tracked(&repo_root());
     // ★ 自检：口径坏了 ⇒ 下面整族会零命中地绿。正控：本文件自己在人群里。
     assert!(
         v.iter()
             .any(|r| r == "tests/common/guard-core/rules/doc_claim_registry_tests.rs"),
-        "`git ls-files` 列出的清单里没有本文件 —— 口径坏了"
+        "入口交来的跟踪清单里没有本文件 —— 口径坏了"
     );
     v
-}
-
-/// `root` 那个 git 仓里跟踪着的文件（[`tracked_files`] 的口径，对着哪个仓由参数给）。
-fn tracked_files_in(root: &Path) -> Vec<String> {
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "-z"])
-        .current_dir(root)
-        .output()
-        .expect("跑不动 `git ls-files` —— 本族判据的人群口径就是它");
-    assert!(
-        out.status.success(),
-        "`git ls-files` 非零退出：{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout)
-        .split('\0')
-        .filter(|rel| !rel.is_empty() && root.join(rel).is_file())
-        .map(str::to_string)
-        .collect()
 }
 
 /// 跟踪着的、住在 `dir` 下（含子目录；按路径段比，不按字符串前缀）且后缀是 `ext` 的文件。
@@ -153,6 +133,22 @@ fn probe_repo(tag: &str) -> ProbeRepo {
         ),
     )
     .expect("写探针");
+    // 跟踪清单读树况：作业外在探针仓里写一份（交给调度之前本机那一下；清掉指向别的仓的变量，同上）
+    let out = std::process::Command::new("bash")
+        .arg(guard_core::addr::repo_root().join("tests/scripts/tree-facts.sh"))
+        .current_dir(&repo.root)
+        .env_remove("DEVSCHED_JOB")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .output()
+        .unwrap_or_else(|e| panic!("起不来 tree-facts.sh：{e}"));
+    assert!(
+        out.status.success(),
+        "探针仓里写树况没成：{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     repo
 }
 
@@ -171,7 +167,7 @@ fn an_untracked_scratch_file_never_enters_the_population() {
         repo.probe.is_file() && is_entry_readme(&rel(&repo.probe)),
         "探针没放成一份入口 README 的形状 —— 下面的「不在人群里」是空转"
     );
-    let tracked = tracked_files_in(&repo.root);
+    let tracked = super::super::tracked(&repo.root);
     assert!(
         tracked.contains(&rel(&repo.tracked)),
         "探针仓里 `git add` 过的那份不在跟踪清单里 —— 口径坏了，下面的「不在」是空转"
@@ -451,8 +447,8 @@ fn every_code_symbol_named_in_the_docs_still_resolves() {
 /// 生成物也算成解析得到（`src/frontend/shell/gen/schemas/**` 就是），那样判据在两个环境里结论不同 ——
 /// 而**结论随环境变的判据比没有判据更坏**。生成物走例外表，理由写明。
 ///
-/// ⚠ 匹配用**后缀**：文档常按「隐含根」写（`control/gate.rs` 指的是
-/// `src/backend/control/gate.rs`）。第一版用全路径相等，
+/// ⚠ 匹配用**后缀**：文档常按「隐含根」写（`control/sessions/terminals/gate.rs` 指的是
+/// `src/backend/control/sessions/terminals/gate.rs`）。第一版用全路径相等，
 /// 一口气误报 36 处 —— 又一次**匹配单位比事实小**。
 #[test]
 fn every_repo_path_named_in_the_docs_still_resolves() {
@@ -1386,9 +1382,10 @@ fn every_repo_path_in_the_durable_docs_exists() {
     );
 }
 
-/// 协议参考里登记的入方向命令（`## 4.` 里的 `#### \`名\``）与出方向帧（`## 1.` 里的 `### \`kind\``）。
+/// 协议参考里登记的入方向命令（各功能那一份 `src/shared/ccm/<功能>.md` 里「## 命令」那一节的 `#### \`名\``）
+/// 与出方向帧（`IPC-COMMANDS.md` 的 `## 1.` 里的 `### \`kind\``）。
 ///
-/// 读的是生成物 `IPC-COMMANDS.md`：它由后端 `protocol_doc_gen` 从命令注册表与帧类型逐字节生成、
+/// 读的是生成物（`IPC-COMMANDS.md` ＋ 各功能那一份）：它们由后端 `protocol_doc_gen` 从命令注册表与帧类型逐字节生成、
 /// 并有判据对拍，所以它就是注册表的一份忠实副本；壳这边的判据够不着后端 crate 的注册表本身。
 fn registered_commands_and_frames() -> (
     std::collections::BTreeSet<String>,
@@ -1398,6 +1395,25 @@ fn registered_commands_and_frames() -> (
         .expect("读协议参考 IPC-COMMANDS.md");
     let mut cmds = std::collections::BTreeSet::<String>::new();
     let mut frames = std::collections::BTreeSet::<String>::new();
+    let ccm = repo_root().join("src/shared/ccm");
+    for name in guard_core::files_by_extension(&ccm, "md") {
+        let part = std::fs::read_to_string(ccm.join(&name)).expect("读一个功能的命令参考");
+        let mut in_cmds = false;
+        for line in part.lines() {
+            // 节标题整行比（「## 命令」那一节才是命令；别的节里同样写法的小节是类型）。
+            if line.as_bytes().starts_with(b"## ") {
+                in_cmds = line == "## 命令";
+                continue;
+            }
+            let head = line.trim_start_matches('#');
+            if !in_cmds || line.len() - head.len() != 4 || !head.as_bytes().starts_with(b" `") {
+                continue;
+            }
+            if let Some(name) = head[2..].split('`').next() {
+                cmds.insert(name.to_string());
+            }
+        }
+    }
     let mut sec = ' ';
     for line in text.lines() {
         if line.as_bytes().starts_with(b"## ") {
@@ -1411,14 +1427,8 @@ fn registered_commands_and_frames() -> (
         let Some(name) = head[2..].split('`').next() else {
             continue;
         };
-        match sec {
-            '4' => {
-                cmds.insert(name.to_string());
-            }
-            '1' => {
-                frames.insert(name.to_string());
-            }
-            _ => {}
+        if sec == '1' {
+            frames.insert(name.to_string());
         }
     }
     for (set, want, floor, what) in [

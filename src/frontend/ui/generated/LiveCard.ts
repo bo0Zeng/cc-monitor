@@ -3,10 +3,10 @@ import type { BlockKind } from "./BlockKind";
 import type { LiveBlock } from "./LiveBlock";
 import type { LivePhase } from "./LivePhase";
 import type { LiveWhy } from "./LiveWhy";
-import type { MdBlock } from "./MdBlock";
+import type { MdBlock } from "./sessions/MdBlock";
 
 /**
- * `live_card` 帧的体：哪个会话哪个运行的哪张卡、这条连接上它的第几帧、这一帧做什么。
+ * `live_card` 帧的消息体：哪个会话、哪个运行的哪张卡片，该卡片在本连接上的帧序号，以及本帧的操作。
  */
 export type LiveCard = { 
 /**
@@ -14,26 +14,26 @@ export type LiveCard = {
  */
 sid: string, 
 /**
- * 归哪个子运行；缺 ＝ 主运行（主 tab 只画主运行的）。
+ * 所属的子 agent 运行；缺失 ＝ 主运行（主标签页只显示主运行）。
  */
 run?: string, 
 /**
- * 卡号（本进程的段号，整台唯一）。
+ * 卡片编号（本进程的段号，在整台机器内唯一）。
  */
 card: number, 
 /**
- * 这条连接上这张卡的第几帧：`open` 从 0 起，之后连续。不接上一帧 ⇒ 这张卡先不画，等下一张 `open` / `close`。
+ * 该卡片在本连接上的帧序号：`open` 从 0 开始，之后连续。与上一帧不连续 ⇒ 暂不显示该卡片，等待下一个 `open` / `close`。
  */
 n: number, } & ({ "op": "open", 
 /**
- * 对账键（与那一轮记录的 `rid` 同值）。
+ * 核对键（与该轮记录的 `rid` 相同）。
  */
 rid: string, phase: LivePhase, 
 /**
- * 正文截过头（只留了尾巴）。
+ * 正文已截断头部（只保留尾部）。
  */
 clipped: boolean, 
 /**
- * 各块，按块号。
+ * 各块，按块编号排列。
  */
 blocks: Array<LiveBlock>, } | { "op": "block", i: number, block: BlockKind, tool?: string, } | { "op": "text", i: number, keep: number, tail: Array<MdBlock>, } | { "op": "awaiting" } | { "op": "close", why: LiveWhy, });

@@ -17,14 +17,25 @@
 //!
 //! 几十万条、每条一个 `Vec<u8>` 就是几十万次分配 ＋ 每条三个机器字的簿记 ⇒ 存成一块连续字节（[`Snapshot::blob`]）
 //! 加一排结束偏移（[`Snapshot::ends`]，每条 4 字节）加一排类型字节（[`Snapshot::kinds`]，每条 1 字节，`file:` / `folder:` / `ext:` 与命中的 `kind` 要它）：
-//! 常驻字节 ＝ 路径总长 ＋ 5×条数，算得出，所以判据写成相等而不是范围。
+//! 常驻字节 ＝ 路径总长 ＋ 5×条数（按大小 / 修改时间排过之后再加 16×条数），算得出，所以判据写成相等而不是范围。
 //! `u32` 的界桩把索引总字节钉在 4 GiB 以内；撞上限时 [`build`] 停下并说出来（[`Stats::truncated`]），不静默丢条目。
+//!
+//! # 常驻两格：家里一份 · 家外一份
+//!
+//! 重走的根在家目录里 ⇒ 换家里那一格，在家外 ⇒ 换家外那一格（[`Resident`]）；查询挑盖得住范围的那一份答。
+//! 在家里与家外之间来回搜，各走一遍就够。`files-index-status` 说的是最近一趟查询答它 / 重建换上的那一格。
+//!
+//! # 按大小 / 修改时间排
+//!
+//! 索引里只有路径与类型，这两列要问盘：每条第一次被排到时问一次、记在那一份里（[`Snapshot::meta`]，每条 16 字节，
+//! 头一回按这两列排时才铺开），之后同一份上再按这两列排一次盘都不问；这一屏显示的也是记下的那两格（与排出来的序一致）。
+//! 记下的跟索引一样旧（同一份、一起换掉）；被盯着的目录（overlay）里的每趟现问。
 
 use crate::platform::fs::Ro;
 use std::path::Path;
 use std::time::SystemTime;
 
-/// 「定期重走」的周期：能力的一部分，不是实现细节（300 秒；界面显示的是 `files-find` 回的 `index_age_secs`，客户端照它画）。
+/// 「定期重走」的周期：能力的一部分，不是实现细节（300 秒；界面显示的是 `files-find` 回的 `fresh_text`，那台照这一格写好）。
 /// 住址只有这一行：客户端树里这个数零命中，由 `filewin/find.rs` 的 `no_rewalk_period_literal_lives_on_this_side` 钉着。
 ///
 /// - 下界（硬）：周期 ≥ 建索引耗时。秤 `F2 ①` 每趟把本机现打的速率换算过来，断言本常量至少是它的 10 倍（重走占空比不超过 10%）。
@@ -76,7 +87,17 @@ pub struct Snapshot {
     unreadable_paths: Vec<Vec<u8>>,
     truncated: bool,
     skipped_mounts: usize,
+    /// 第 i 条盘上的那两格（`[大小, 修改秒]`，[`META_NONE`] ＝ 没有 · [`META_UNREAD`] ＝ 还没问过）：头一回按大小 / 修改时间排时
+    /// 才铺开（每条 16 字节，算进 [`Snapshot::resident_bytes`]），之后每条只问一次盘、跟着这一份一起换掉。
+    meta: std::sync::Mutex<Vec<[u64; 2]>>,
+    /// [`Snapshot::meta`] 铺开了几条（铺开那一下写）：[`Snapshot::resident_bytes`] 读它，不等那把锁（一趟按大小排的查询攥着它走完）。
+    meta_len: std::sync::atomic::AtomicUsize,
 }
+
+/// [`Snapshot::meta`] 里「这一格没有」（目录没有大小 · 读不到）。
+const META_NONE: u64 = u64::MAX - 1;
+/// [`Snapshot::meta`] 里「这一条还没问过盘」。
+const META_UNREAD: u64 = u64::MAX;
 
 /// 读不进去的目录最多记几个（数照旧记全，`unreadable_dirs`）。
 pub const UNREADABLE_PATHS_MAX: usize = 20;
@@ -86,9 +107,13 @@ impl Snapshot {
         self.ends.len()
     }
 
-    /// `秤 F2 ②`。**算得出的量**，所以判据写成相等而不是范围。
+    /// `秤 F2 ②`。**算得出的量**，所以判据写成相等而不是范围。按大小 / 修改时间排过之后另加 16×条数（[`Snapshot::meta`]）。
     pub fn resident_bytes(&self) -> usize {
-        self.blob.len() + self.ends.len() * core::mem::size_of::<u32>() + self.kinds.len()
+        let meta = self.meta_len.load(std::sync::atomic::Ordering::Relaxed);
+        self.blob.len()
+            + self.ends.len() * core::mem::size_of::<u32>()
+            + self.kinds.len()
+            + meta * core::mem::size_of::<[u64; 2]>()
     }
 
     /// 读不进去的那几个目录（前 [`UNREADABLE_PATHS_MAX`] 个，按遍历先后）。
@@ -117,9 +142,9 @@ impl Snapshot {
         self.blob.get(start..end)
     }
 
-    /// 逐条走一遍，连类型字节。
-    pub fn iter_kinds(&self) -> impl Iterator<Item = (&[u8], u8)> + '_ {
-        (0..self.entries()).filter_map(|i| Some((self.get(i)?, *self.kinds.get(i)?)))
+    /// 第 i 条的类型字节。
+    pub fn kind(&self, i: usize) -> Option<u8> {
+        self.kinds.get(i).copied()
     }
 
     /// 距 `now` 过了多少秒。时钟倒退（NTP 校时）时给 `0` —— **不给负数、不 panic**。
@@ -208,13 +233,61 @@ pub fn build_with(root: &Path, device_of: impl Fn(&Path) -> Option<u64>) -> Snap
         unreadable_paths,
         truncated,
         skipped_mounts,
+        meta: std::sync::Mutex::new(Vec::new()),
+        meta_len: std::sync::atomic::AtomicUsize::new(0),
     }
 }
 
 // ══════════════════════ 常驻的那一份 ══════════════════════
 
+/// 常驻索引的两格：家里那一份（根在家目录里，或这台说不出家目录）与家外那一份（最近一次根在家外的重走）。
+/// 家外那一趟只换家外那一格 ⇒ 在家里与家外之间来回搜，各走一遍就够，不来回把整棵家目录重走。
+pub(super) struct Resident {
+    home: Option<Snapshot>,
+    away: Option<Snapshot>,
+}
+
+impl Resident {
+    /// 状态那几格（`files-index-status` · 重建回包里读不进的目录）说的那一份：最近一趟查询答它、或最近一趟重建换上的那一格
+    /// （[`LAST_AWAY`]）；那一格还空着 ⇒ 另一格。
+    fn shown(&self) -> Option<&Snapshot> {
+        let (first, second) = if LAST_AWAY.load(std::sync::atomic::Ordering::Relaxed) {
+            (&self.away, &self.home)
+        } else {
+            (&self.home, &self.away)
+        };
+        first.as_ref().or(second.as_ref())
+    }
+
+    /// 答范围 `domain` 的那一份：盖得住它的里面根最深的（两份一样深 ⇒ 家里那一份）；都盖不住 ⇒ 家里那一份，没有 ⇒ 家外那一份。
+    /// 不给范围 ⇒ 家里那一份（没有 ⇒ 家外那一份）。
+    fn for_domain(&self, domain: Option<&[u8]>) -> Option<&Snapshot> {
+        let either = || self.home.as_ref().or(self.away.as_ref());
+        let Some(d) = domain else {
+            return either();
+        };
+        [self.away.as_ref(), self.home.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|s| within(d, s.root()))
+            .max_by_key(|s| trim_sep(s.root()).len())
+            .or_else(either)
+    }
+
+    /// `snap` 是不是家外那一格。
+    fn is_away(&self, snap: &Snapshot) -> bool {
+        self.away.as_ref().is_some_and(|a| std::ptr::eq(a, snap))
+    }
+}
+
+/// 最近一趟查询答它 / 重建换上的是家外那一格（[`Resident::shown`]）。
+static LAST_AWAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// 常驻索引。进程里只有这一份；只在内存里，重启重建（冷首建约 10 秒，热约 1 秒；要不要落盘是一道取舍题）。
-static RESIDENT: std::sync::RwLock<Option<Snapshot>> = std::sync::RwLock::new(None);
+static RESIDENT: std::sync::RwLock<Resident> = std::sync::RwLock::new(Resident {
+    home: None,
+    away: None,
+});
 
 /// 有没有一趟重走正在跑：非阻塞互斥用的那一个位。调用方是「用户一点就发」的节奏，两趟同时走就是双倍走整棵树；
 /// 互斥、不重叠是这一类周期性后台任务的通行约束（`plocate` 的 `flock --nonblock` · Kubernetes CronJob 的 `concurrencyPolicy: Forbid`）。
@@ -240,7 +313,8 @@ pub fn rebuild_skipped() -> u64 {
     REBUILD_SKIPPED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// 走一遍，把常驻那一份整份换掉。**就走一遍，做完返回。**
+/// 走一遍，把常驻那一格整份换掉（根在家目录里、或说不出家目录 ⇒ 家里那一格；否则家外那一格，见 [`Resident`]）。
+/// **就走一遍，做完返回。**
 ///
 /// 节拍由调用方给（理由整段住本文件头注那个 🔴）。
 ///
@@ -250,7 +324,14 @@ pub fn rebuild_skipped() -> u64 {
 /// 做成 `Stats::default()` 之类的「空结果」会让**没走**与**走完了但树是空的**
 /// 在类型上分不开 —— 那正是本仓反复禁的那一形（「跳过」与「过了」长得一样）。
 pub fn rebuild_once(root: &Path) -> Option<Stats> {
+    let home = crate::platform::paths::home_dir();
+    rebuild_once_at(root, home.as_deref().map(super::raw::path_bytes))
+}
+
+/// [`rebuild_once`] 的本体，家目录由调用方给（判据拿一棵临时树当家）。
+pub fn rebuild_once_at(root: &Path, home: Option<&[u8]>) -> Option<Stats> {
     use std::sync::atomic::Ordering;
+    let away = home.is_some_and(|h| !within(super::raw::path_bytes(root), h));
     // 非阻塞：抢不到就**当场返回**，不排队、不阻塞调用方那一帧。
     if REBUILDING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -265,7 +346,12 @@ pub fn rebuild_once(root: &Path) -> Option<Stats> {
     let snap = build(root);
     let stats = snap.stats();
     if let Ok(mut g) = RESIDENT.write() {
-        *g = Some(snap);
+        if away {
+            g.away = Some(snap);
+        } else {
+            g.home = Some(snap);
+        }
+        LAST_AWAY.store(away, Ordering::Relaxed);
     }
     REBUILDING.store(false, Ordering::Release);
     Some(stats)
@@ -288,9 +374,10 @@ pub fn unreadable_paths() -> Vec<Vec<u8>> {
     with_resident(|s| s.map(|s| s.unreadable_paths().to_vec()).unwrap_or_default())
 }
 
+/// 拿状态那几格说的那一份（[`Resident::shown`]）。
 fn with_resident<T>(f: impl FnOnce(Option<&Snapshot>) -> T) -> T {
     match RESIDENT.read() {
-        Ok(g) => f(g.as_ref()),
+        Ok(g) => f(g.shown()),
         Err(_) => f(None),
     }
 }
@@ -478,34 +565,57 @@ pub fn location_of<'p>(path: &'p [u8], start: Option<&[u8]>) -> &'p [u8] {
     parent
 }
 
-impl Ranked {
-    fn new(args: &FindArgs<'_>, start: Option<&[u8]>, path: &[u8], kind: u8, depth: usize) -> Self {
-        let mut meta = None;
-        let primary = match args.sort.key {
-            SortKey::Relevance => Primary::Relevance(args.query.rank(path), depth),
-            SortKey::Name => Primary::Name(fold(name_bytes(path))),
-            SortKey::Location => {
-                Primary::Location(fold(location_of(path, start)), fold(name_bytes(path)))
-            }
-            SortKey::Mtime => {
-                let m = read_meta(path);
-                meta = Some(m);
-                Primary::Mtime(m.mtime_secs)
-            }
-            SortKey::Size => {
-                let m = read_meta(path);
-                meta = Some(m);
-                Primary::Size(m.size)
-            }
-        };
+impl Primary {
+    /// 这一条在 `args.sort.key` 那一列上的主键。按大小 / 修改时间排 ⇒ `meta` 必须给（调用方问过盘或照记下的）。
+    fn of(
+        args: &FindArgs<'_>,
+        start: Option<&[u8]>,
+        path: &[u8],
+        depth: usize,
+        meta: Option<Meta>,
+    ) -> Self {
         debug_assert_eq!(meta.is_some(), args.sort.key.needs_meta());
-        Self {
-            primary,
-            desc: args.sort.desc,
-            path: path.to_vec(),
-            kind,
-            meta,
+        let meta = meta.unwrap_or_default();
+        match args.sort.key {
+            SortKey::Relevance => Self::Relevance(args.query.rank(path), depth),
+            SortKey::Name => Self::Name(fold(name_bytes(path))),
+            SortKey::Location => {
+                Self::Location(fold(location_of(path, start)), fold(name_bytes(path)))
+            }
+            SortKey::Mtime => Self::Mtime(meta.mtime_secs),
+            SortKey::Size => Self::Size(meta.size),
         }
+    }
+}
+
+impl Ranked {
+    /// 一条（主键 ＋ 路径）排在 `o` 前面：先比完、进得了堆再拷路径。
+    fn before(primary: &Primary, desc: bool, path: &[u8], o: &Self) -> bool {
+        let p = primary.cmp(&o.primary);
+        let p = if desc { p.reverse() } else { p };
+        p.then_with(|| path.cmp(&o.path)) == std::cmp::Ordering::Less
+    }
+}
+
+/// 第 i 条盘上那两格：`cache` 里问过 ⇒ 照记下的；没问过 ⇒ 问一次 `meta_of`、记下（见 [`Snapshot::meta`]）。
+fn cached_meta(
+    cache: &mut [[u64; 2]],
+    i: usize,
+    path: &[u8],
+    meta_of: &dyn Fn(&[u8]) -> Meta,
+) -> Meta {
+    let pack = |v: Option<u64>| v.map_or(META_NONE, |n| n.min(META_NONE - 1));
+    let unpack = |n: u64| (n != META_NONE).then_some(n);
+    let Some(slot) = cache.get_mut(i) else {
+        return meta_of(path);
+    };
+    if slot[0] == META_UNREAD {
+        let m = meta_of(path);
+        *slot = [pack(m.size), pack(m.mtime_secs)];
+    }
+    Meta {
+        size: unpack(slot[0]),
+        mtime_secs: unpack(slot[1]),
     }
 }
 
@@ -609,6 +719,14 @@ fn strictly_under(a: &[u8], b: &[u8]) -> bool {
 /// ⚠ **它不重走、不阻塞**：拿的是手上这一份，并把它的年龄与「该不该重走、走哪个根」一起交回去。
 /// 要更新的一方自己发重走那条命令 —— 见本文件头注那个 🔴。
 pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
+    find_with(args, &read_meta)
+}
+
+/// [`find`] 的本体，问盘上那两格的口由调用方给（判据数它被叫了几次）。
+pub fn find_with(
+    args: &FindArgs<'_>,
+    meta_of: &dyn Fn(&[u8]) -> Meta,
+) -> Result<FindResult, Superseded> {
     let now = crate::common::time::now();
     let domain = args.under.or(args.home);
     let in_home = |d: &[u8]| args.home.is_some_and(|h| within(d, h));
@@ -618,8 +736,26 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
             _ => args.home.map(|h| trim_sep(h).to_vec()),
         }
     };
-    with_resident(|snap| {
-        let Some(snap) = snap else {
+    let Ok(resident) = RESIDENT.read() else {
+        return Ok(FindResult {
+            hits: Vec::new(),
+            total_hits: 0,
+            truncated: false,
+            scanned: 0,
+            index_age_secs: 0,
+            index_missing: true,
+            stale: false,
+            index_root: None,
+            out_of_index: false,
+            cover_root: fresh_root(domain),
+        });
+    };
+    let picked = resident.for_domain(domain);
+    if let Some(s) = picked {
+        LAST_AWAY.store(resident.is_away(s), std::sync::atomic::Ordering::Relaxed);
+    }
+    {
+        let Some(snap) = picked else {
             return Ok(FindResult {
                 hits: Vec::new(),
                 total_hits: 0,
@@ -644,7 +780,20 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
         let mut total = 0usize;
         let mut scanned = 0usize;
         let start = domain.map(trim_sep);
-        let mut take = |bytes: &[u8], kind: u8| {
+        let desc = args.sort.desc;
+        // 按大小 / 修改时间排：索引里的条目照 [`Snapshot::meta`] 记下的（每条只问一次盘）；这一趟拿着那把锁走完。
+        let needs_meta = args.sort.key.needs_meta();
+        let mut cache = needs_meta.then(|| {
+            let mut c = snap.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if c.len() != snap.entries() {
+                *c = vec![[META_UNREAD; 2]; snap.entries()];
+                snap.meta_len
+                    .store(c.len(), std::sync::atomic::Ordering::Relaxed);
+            }
+            c
+        });
+        // `at` ＝ 它在索引里第几条（overlay 里的 ⇒ `None`，现问盘：overlay 是事件驱动的、小）。
+        let mut take = |bytes: &[u8], kind: u8, at: Option<usize>| {
             if scope.is_some_and(|d| !strictly_under(bytes, d)) {
                 return;
             }
@@ -653,19 +802,33 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
                 if keep == 0 {
                     return;
                 }
+                let meta = needs_meta.then(|| match (at, cache.as_deref_mut()) {
+                    (Some(i), Some(c)) => cached_meta(c, i, bytes, meta_of),
+                    _ => meta_of(bytes),
+                });
                 let depth = bytes.iter().filter(|&&b| is_sep(b)).count();
-                let r = Ranked::new(args, start, bytes, kind, depth);
+                let primary = Primary::of(args, start, bytes, depth, meta);
+                let ranked = |primary| Ranked {
+                    primary,
+                    desc,
+                    path: bytes.to_vec(),
+                    kind,
+                    meta,
+                };
                 if best.len() < keep {
-                    best.push(r);
+                    best.push(ranked(primary));
                 } else if let Some(mut worst) = best.peek_mut() {
-                    // 比留下的最靠后那条靠前 ⇒ 顶替它（放手时堆自己重排）。
-                    if r < *worst {
-                        *worst = r;
+                    // 比留下的最靠后那条靠前 ⇒ 顶替它（放手时堆自己重排）；进不了堆的不拷路径。
+                    if Ranked::before(&primary, desc, bytes, &worst) {
+                        *worst = ranked(primary);
                     }
                 }
             }
         };
-        for (bytes, kind) in snap.iter_kinds() {
+        for i in 0..snap.entries() {
+            let (Some(bytes), Some(kind)) = (snap.get(i), snap.kind(i)) else {
+                continue;
+            };
             scanned += 1;
             if scanned.is_multiple_of(CHECK_EVERY) && args.ticket.is_some_and(|t| !t.current()) {
                 return Err(Superseded);
@@ -675,12 +838,18 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
             if overlay.supersedes(bytes) {
                 continue;
             }
-            take(bytes, kind);
+            take(bytes, kind, Some(i));
         }
+        // overlay 是全台那一份：答这一趟的那一格（与范围）以外的不收（家里在看的目录不混进家外那一格的答案）。
+        let bound = domain.unwrap_or(root);
         for (bytes, kind) in overlay.iter() {
+            if !strictly_under(bytes, bound) {
+                continue;
+            }
             scanned += 1;
-            take(bytes, kind);
+            take(bytes, kind, None);
         }
+        drop(cache);
         if args.ticket.is_some_and(|t| !t.current()) {
             return Err(Superseded);
         }
@@ -689,7 +858,7 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
             .into_iter()
             .skip(args.offset)
             .map(|r| Hit {
-                meta: r.meta.unwrap_or_else(|| read_meta(&r.path)),
+                meta: r.meta.unwrap_or_else(|| meta_of(&r.path)),
                 path: r.path,
                 kind: r.kind,
             })
@@ -711,7 +880,7 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
                 fresh_root(domain)
             },
         })
-    })
+    }
 }
 
 /// `files.index.status` 的答案。
@@ -723,6 +892,7 @@ pub fn find(args: &FindArgs<'_>) -> Result<FindResult, Superseded> {
 pub struct Status {
     pub index_missing: bool,
     pub entries: usize,
+    /// 两格合起来的常驻字节（家里那一格 ＋ 家外那一格；别的几格只说 [`Resident::shown`] 那一格）。
     pub resident_bytes: usize,
     pub unreadable_dirs: usize,
     pub truncated: bool,
@@ -747,6 +917,13 @@ pub struct Status {
 
 pub fn status() -> Status {
     let now = crate::common::time::now();
+    let both = RESIDENT.read().map_or(0, |r| {
+        [r.home.as_ref(), r.away.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(Snapshot::resident_bytes)
+            .sum()
+    });
     with_resident(|snap| {
         let (missing, s, age) = match snap {
             Some(snap) => (false, snap.stats(), snap.age_secs(now)),
@@ -765,7 +942,7 @@ pub fn status() -> Status {
         Status {
             index_missing: missing,
             entries: s.entries,
-            resident_bytes: s.resident_bytes,
+            resident_bytes: both,
             unreadable_dirs: s.unreadable_dirs,
             truncated: s.truncated,
             skipped_mounts: s.skipped_mounts,
@@ -776,6 +953,62 @@ pub fn status() -> Status {
             browse_watch_cap: super::browse_watch::MAX_BROWSE_WATCHES,
             cold_first_build_secs: COLD_FIRST_BUILD_SECS,
         }
+    })
+}
+
+// ── 搜索状态行那几句（`files-find` · `files-index-status` 回包里写好，出口只摆）──
+
+/// 「orders-service 以下 · 23 个」：起点那一级的名字（根 ⇒ 原样）＋ 几个；起点说不出 ⇒ 只说几个。
+pub fn scope_text(start: Option<&[u8]>, total_hits: u64) -> String {
+    let n = total_hits.to_string();
+    let Some(start) = start else {
+        return copy_core::copy_text("beFilesFind.status.count", &[("n", &n)]);
+    };
+    // 给人看的那一串（`win_path_core::shown`，非 UTF-8 的字节在这里变替换字符）：这一句只给人读、不拿回去寻址，
+    // 是本族「不做有损解码」的唯一一类例外 —— 寻址一律走回包里的原始字节。
+    let shown = win_path_core::shown(&super::raw::to_path_buf(name_bytes(start)));
+    copy_core::copy_text("beFilesFind.status.scope", &[("scope", &shown), ("n", &n)])
+}
+
+/// 「文件清单 · 3m 前」；还没建过 ⇒ 没建那一句（那不是「没搜到」）。
+pub fn fresh_text(index_missing: bool, age_secs: u64) -> String {
+    if index_missing {
+        return copy_core::copy_text("beFilesFind.status.notBuilt", &[]);
+    }
+    copy_core::copy_text(
+        "beFilesFind.status.age",
+        &[(
+            "age",
+            &copy_core::short_duration(age_secs.saturating_mul(1000)),
+        )],
+    )
+}
+
+/// 清单不全那几句：截在多少条 · 几个别的盘上的目录没走进去；都没有 ⇒ 空。
+pub fn hole_texts(truncated: bool, entries: usize, skipped_mounts: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    if truncated {
+        out.push(copy_core::copy_text(
+            "beFilesFind.status.truncated",
+            &[("n", &entries.to_string())],
+        ));
+    }
+    if skipped_mounts > 0 {
+        out.push(copy_core::copy_text(
+            "beFilesFind.status.skippedMounts",
+            &[("n", &skipped_mounts.to_string())],
+        ));
+    }
+    out
+}
+
+/// 「n 个目录无权限」；没有 ⇒ 缺。
+pub fn unreadable_text(unreadable_dirs: usize) -> Option<String> {
+    (unreadable_dirs > 0).then(|| {
+        copy_core::copy_text(
+            "beFilesFind.status.holes",
+            &[("n", &unreadable_dirs.to_string())],
+        )
     })
 }
 

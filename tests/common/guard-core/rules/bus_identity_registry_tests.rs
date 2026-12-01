@@ -12,7 +12,7 @@ fn repo_root() -> PathBuf {
 /// 本条扫的是 **shell 脚本目录**、判据自己是 `.rs`，自含不可能发生；
 /// 但**规则不为个案开口子**：走共用助手，顺带白拿它的过滤（跳二进制、认 shebang）。
 fn cc_bus_scripts() -> Vec<String> {
-    let want = format!("shared{}cc-bus{}scripts{}", "/", "/", "/");
+    let want = format!("shared{}bus{}scripts{}", "/", "/", "/");
     guard_core::shell_scripts(&repo_root())
         .into_iter()
         .filter(|p| p.replace('\\', "/").contains(&want))

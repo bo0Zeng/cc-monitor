@@ -33,6 +33,22 @@ function split(row: HTMLElement): { inline: string[]; below: string[] } {
   };
 }
 
+describe("「消息」开着时来新提示不丢点击（R25）", () => {
+  it("★ 按着一条的［撤销］时又来一条提示 ⇒ 那颗按钮不被换掉、这一下点得着；松手后补画出新那一条", async () => {
+    const run = vi.fn();
+    toast("按着-4", "", { level: "info", action: { label: "撤-4", run } });
+    await open();
+    const btn = [...rowOf("按着-4").querySelectorAll("button")].find((b) => b.textContent === "撤-4")!;
+    btn.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    toast("新来-4", "", { level: "info" });
+    expect(btn.isConnected, "按着的那颗不该被换掉").toBe(true);
+    btn.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+    btn.click();
+    expect(run).toHaveBeenCalled();
+    await vi.waitFor(() => expect(document.querySelector('[data-role="messages-list"]')?.textContent).toContain("新来-4"), UNTIL_CEILING);
+  });
+});
+
 describe("「消息」一条带几颗动作", () => {
   it("★ 只有一颗 ⇒ 摆在行尾，没有第二行", async () => {
     toast("单动作-1", "", { level: "info", action: { label: "撤-1", run: noop } });

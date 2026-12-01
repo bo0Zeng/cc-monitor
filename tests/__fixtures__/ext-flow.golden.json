@@ -1,6 +1,6 @@
 {
   "说明": [
-    "扩展页一趟「装上 → 卸掉」五份线上成品的跨语言金样：后端测试产出 == 本文件；界面 `src/frontend/ui/ext-reads.ts` 的解码器读同一份。",
+    "扩展页一趟「装上 → 卸掉」五份线上成品的跨语言金样：后端测试产出 == 本文件；界面 `src/frontend/ui/features/assets/ext-reads.ts` 的解码器读同一份。",
     "只采结构（占位 skill 名 / 占位正文）。`<BASE>` 是测试的临时目录。"
   ],
   "card": {
@@ -28,18 +28,18 @@
     "path": "<BASE>/b/.claude/skills/demo"
   },
   "list": {
-    "knownTitle": "cc-monitor 认得",
+    "knownTitle": "cc-monitor 已收录",
     "legend": [
       {
-        "said": "已装",
+        "said": "已安装",
         "state": "same"
       },
       {
-        "said": "已装 · 内容不同",
+        "said": "已安装 · 内容不同",
         "state": "differs"
       },
       {
-        "said": "未装",
+        "said": "未安装",
         "state": "missing"
       },
       {
@@ -76,12 +76,12 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "推荐 · 未装",
+            "said": "推荐 · 未安装",
             "state": "missing"
           },
           {
@@ -94,20 +94,20 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "推荐 · 未装",
+            "said": "推荐 · 未安装",
             "state": "missing"
           }
         ],
         "detail": [],
         "kind": "plugin",
-        "kindSaid": "插件",
+        "kindSaid": "各 agent 的插件",
         "known": {
-          "from": "发布处 · 取各台里最新的一版",
+          "from": "发布处 · 取各机器中最新的版本",
           "hooks": false,
           "note": null
         },
@@ -128,12 +128,12 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "推荐 · 未装",
+            "said": "推荐 · 未安装",
             "state": "missing"
           },
           {
@@ -146,12 +146,12 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "推荐 · 未装",
+            "said": "推荐 · 未安装",
             "state": "missing"
           }
         ],
@@ -159,7 +159,7 @@
         "kind": "skill",
         "kindSaid": "Skill",
         "known": {
-          "from": "发布处 · 取各台里最新的一版",
+          "from": "发布处 · 取各机器中最新的版本",
           "hooks": false,
           "note": null
         },
@@ -194,7 +194,7 @@
                     "dir": "<BASE>/a/proj",
                     "level": "project"
                   },
-                  "note": "cc-bus 只装到全局 · 钩子要指向该机全局那份",
+                  "note": "ccm 套件仅安装到全局 · cc-bus 的钩子需指向该机器的全局安装",
                   "ok": false
                 }
               ]
@@ -207,12 +207,12 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "推荐 · 未装",
+            "said": "推荐 · 未安装",
             "state": "missing"
           },
           {
@@ -239,7 +239,7 @@
                     "dir": "<BASE>/b/proj",
                     "level": "project"
                   },
-                  "note": "cc-bus 只装到全局 · 钩子要指向该机全局那份",
+                  "note": "ccm 套件仅安装到全局 · cc-bus 的钩子需指向该机器的全局安装",
                   "ok": false
                 }
               ]
@@ -252,12 +252,12 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "推荐 · 未装",
+            "said": "推荐 · 未安装",
             "state": "missing"
           }
         ],
@@ -267,9 +267,9 @@
         "known": {
           "from": "cc-monitor 自带",
           "hooks": true,
-          "note": "cc-bus 让几个 Claude Code 实例互发消息、接力协作\n装上后要在该机 ~/.claude/settings.json 加两条钩子才自动收信 · cc-monitor 不代改\n下面每台一行 · 钩子是否已装与要加的内容"
+          "note": "ccm 套件 skill：ccm（能做的事的地图） · ccm-rotation · ccm-quota · ccm-screens · cc-bus\ncc-bus 让几个 Claude Code 实例互发消息、接力协作\n安装后需在该机器的 ~/.claude/settings.json 中添加两条钩子才能自动收信 · cc-monitor 不代为修改\n下方每台机器一行 · 列出钩子是否已安装及需添加的内容"
         },
-        "name": "cc-bus",
+        "name": "ccm",
         "new": false,
         "note": null
       },
@@ -314,12 +314,12 @@
                 },
                 "dir": "<BASE>/a/.claude/skills/demo",
                 "note": null,
-                "said": "已装",
+                "said": "已安装",
                 "state": "same",
                 "uninstall": true
               }
             ],
-            "said": "已装",
+            "said": "已安装",
             "state": "same"
           },
           {
@@ -359,12 +359,12 @@
                 },
                 "dir": null,
                 "note": null,
-                "said": "未装",
+                "said": "未安装",
                 "state": "missing",
                 "uninstall": false
               }
             ],
-            "said": "未装",
+            "said": "未安装",
             "state": "missing"
           }
         ],
@@ -392,7 +392,7 @@
     "name": "demo",
     "path": "<BASE>/b/.claude/skills/demo",
     "recorded": true,
-    "said": "cc-monitor 安装 · 删除装入的文件 ×1 · 后加的保留",
+    "said": "cc-monitor 安装 · 删除安装的文件 ×1 · 保留后加的文件",
     "token": "7c026244ae70e7a4"
   },
   "uninstallDone": {

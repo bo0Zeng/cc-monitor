@@ -8,8 +8,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// 活会话的记录文件怎么了。线上（后端 `session_file_gone` / `session_file_reread.why`）与交前端的
-/// 那一格（`SessionFileNoticePayload.change`）同一组字面量。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 那一格（`SessionFileNoticePayload.change`，ts-rs 导出成 `FileChange.ts`）同一组字面量。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export, export_to = "../../ui/generated/"))]
+#[serde(rename_all = "lowercase")]
 pub enum FileChange {
     /// 不见了（删了 / 改名走了）。
     Gone,
@@ -20,7 +23,7 @@ pub enum FileChange {
 }
 
 impl FileChange {
-    /// 交前端那一格的字面量。
+    /// 线上那一串（日志行用；交前端那一格经 `Serialize`，同一组字面量）。
     pub fn as_wire(self) -> &'static str {
         match self {
             FileChange::Gone => "gone",
@@ -30,21 +33,17 @@ impl FileChange {
     }
 }
 
-/// 告诉用户的那几句里那台叫什么：本机 ⇒「本机」，别台 ⇒ 它的名字。
+/// 告诉用户的那几句里那台叫什么（全产品一处：[`copy_core::machine_word`]）。
 pub(crate) fn host_label(origin: &crate::origin::Origin) -> String {
-    if origin.is_local() {
-        copy_core::copy_text("detail.label.local", &[])
-    } else {
-        origin.to_string()
-    }
+    copy_core::machine_word(origin)
 }
 
-/// 「这台」那几句的读法：给人看的那一句 ＋ 复制详情。
+/// 「这台」那几句的读法：给人看的那一句 ＋ 原话 ＋ 那台写好的复制详情（各进各的格）。
 pub(crate) fn said_of(p: &resident_client::feed::Problem) -> copy_core::said::Said {
-    if p.detail.trim().is_empty() {
-        copy_core::said::Said::from(p.said.clone())
-    } else {
-        copy_core::said::Said::with_raw(p.said.clone(), &p.detail)
+    let s = copy_core::said::Said::with_raw(p.said.clone(), &p.raw);
+    match p.copy_detail() {
+        Some(d) => s.with_written(d),
+        None => s,
     }
 }
 

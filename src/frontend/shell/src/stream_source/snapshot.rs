@@ -1,4 +1,4 @@
-//! 旁路快照：排队、分发、拉取，以及撤销与两段编号。
+//! 旁路快照：排队、分发、拉取，撤销，以及补读 / 实时的分界。
 
 use super::*;
 use crate::event_replay::EventReplay;
@@ -29,10 +29,10 @@ const SNAPSHOT_CHUNK_LINES: usize = 500;
 /// 沙箱读数（6 个活会话、原文 32 MB）：600 行 3.4 MB / 15 个往返；2000 行 7.8 MB / 22 个往返；原先整份 16.5 MB / 42 个往返。
 const SNAPSHOT_TAIL_LINES: u64 = crate::event_replay::REPLAY_TAIL_KEEP as u64;
 
-/// 每连接一个：待拉快照队列。sid 幂等（重复宣告不重拉）；`cancel(sid)`
-/// （离开那一帧 SessionLeft 时调）摘除排队项 + 给 inflight 打取消标记 + 从 seen 摘除
-/// （同连接内 removed→re-added 可重拉，审计 D-S4）；close（断连）**立即作废**
-/// 未开拉的排队项——重连会重建队列重拉，断连后继续拉只会把行灌在归档清算
+/// 每连接一个：待拉快照队列。sid 幂等（重复宣告不重拉）；每一回宣告发一个代号，那一趟带着它（[`SnapshotTrip`]）；
+/// `cancel(sid)`（离开那一帧 SessionLeft 时调）摘除排队项、作废这个代号（同连接内 removed→re-added 发新代号、可重拉，
+/// 审计 D-S4；旧那一趟还在途也照旧作废，回来的行不交管线）；close（断连）**立即作废**
+/// 未开拉的排队项与在途的每一趟——重连会重建队列重拉，断连后继续拉只会把行灌在归档清算
 /// 之后（审计 D-B1 僵尸复活）。
 pub(super) struct SnapshotQueue {
     pending: std::sync::Mutex<SnapshotPending>,
@@ -41,10 +41,26 @@ pub(super) struct SnapshotQueue {
 }
 
 struct SnapshotPending {
-    queue: std::collections::VecDeque<SnapshotItem>,
-    seen: std::collections::HashSet<String>,
-    /// 已取消（会话已 removed）的 sid——inflight fetch 每个 chunk 边界查它中止。
-    cancelled: std::collections::HashSet<String>,
+    queue: std::collections::VecDeque<SnapshotTrip>,
+    /// 本连接里已宣告、还没离开的会话 ⇒ 这一回宣告发的代号。在这里 ＝ 已排上 / 在拉 / 拉过（重复宣告不重拉）；
+    /// 在途那一趟的代号跟这里对不上（离开了 · 离开后又宣告了）⇒ 作废，chunk 边界查它中止。
+    live: std::collections::HashMap<String, u64>,
+    /// 下一回宣告发的代号。
+    next_epoch: u64,
+}
+
+/// 排上的一趟：宣告那一下的那一项 ＋ 发给它的代号（只由 [`SnapshotQueue::push`] 发）。
+pub(super) struct SnapshotTrip {
+    item: SnapshotItem,
+    epoch: u64,
+}
+
+/// 一趟读起来就是它那一项（会话 · 路径 · 宣告时的行数）；代号只给作废检查看。
+impl std::ops::Deref for SnapshotTrip {
+    type Target = SnapshotItem;
+    fn deref(&self) -> &SnapshotItem {
+        &self.item
+    }
 }
 
 // 会话 / tmux 的裁决住那台后端（`src/backend/observe/session_ledger.rs`，成品帧 `session_left`），本机远端同一份；
@@ -72,8 +88,8 @@ impl SnapshotQueue {
         std::sync::Arc::new(SnapshotQueue {
             pending: std::sync::Mutex::new(SnapshotPending {
                 queue: std::collections::VecDeque::new(),
-                seen: std::collections::HashSet::new(),
-                cancelled: std::collections::HashSet::new(),
+                live: std::collections::HashMap::new(),
+                next_epoch: 0,
             }),
             notify: tokio::sync::Notify::new(),
             closed: std::sync::atomic::AtomicBool::new(false),
@@ -82,31 +98,50 @@ impl SnapshotQueue {
 
     pub(super) fn push(&self, item: SnapshotItem) {
         {
-            let mut p = self.pending.lock().unwrap();
-            // 重新宣告 = 会话回来了：解除既往取消标记（cancel 时 seen 已摘，
-            // 这里 insert 成功才入队）。
-            p.cancelled.remove(&item.sid);
-            if !p.seen.insert(item.sid.clone()) {
+            let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            if p.live.contains_key(&item.sid) {
                 return; // 本连接内已拉/在拉
             }
-            p.queue.push_back(item);
+            // 新的一回宣告（头一回 · 离开后回来）：发新代号；离开前那一趟带的是旧的，照旧作废。
+            let epoch = p.next_epoch;
+            p.next_epoch += 1;
+            p.live.insert(item.sid.clone(), epoch);
+            p.queue.push_back(SnapshotTrip { item, epoch });
         }
         self.notify.notify_one();
     }
 
-    /// 离开那一帧（SessionLeft）：摘排队项 + 标记 inflight 取消 + 允许 re-added 重拉。
+    /// 离开那一帧（SessionLeft）：摘排队项 + 作废这一回的代号（在途那一趟随之作废）+ 允许 re-added 重拉。
     pub(super) fn cancel(&self, sid: &str) {
-        let mut p = self.pending.lock().unwrap();
-        p.queue.retain(|it| it.sid != sid);
-        p.seen.remove(sid);
-        p.cancelled.insert(sid.to_string());
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        p.queue.retain(|t| t.sid != sid);
+        p.live.remove(sid);
     }
 
-    /// inflight fetch 的取消/作废检查（chunk 边界调）：会话已 removed 或连接
-    /// 已断（断连后继续灌行会落在归档清算之后——B1）。
-    fn is_cancelled(&self, sid: &str) -> bool {
+    /// 在途那一趟的作废检查（chunk 边界调）：它的代号已不是这个会话此刻那一回的（离开了 · 离开后又宣告了），
+    /// 或连接已断（断连后继续灌行会落在归档清算之后——B1）。
+    fn is_cancelled(&self, trip: &SnapshotTrip) -> bool {
+        self.stale(
+            &self.pending.lock().unwrap_or_else(|e| e.into_inner()),
+            trip,
+        )
+    }
+
+    /// 作废的判法（持着 `pending` 那把锁判）。
+    fn stale(&self, p: &SnapshotPending, trip: &SnapshotTrip) -> bool {
         self.closed.load(std::sync::atomic::Ordering::SeqCst)
-            || self.pending.lock().unwrap().cancelled.contains(sid)
+            || p.live.get(&trip.sid) != Some(&trip.epoch)
+    }
+
+    /// 这一趟没作废才做 `settle`（立续点），判与做在同一把锁里：撤销（`cancel`）要么排在前面（不做），要么排在后面
+    /// （离开那一下随后摘掉的就是这一份）。回做了没有。
+    fn settle_unless_cancelled(&self, trip: &SnapshotTrip, settle: impl FnOnce()) -> bool {
+        let p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if self.stale(&p, trip) {
+            return false;
+        }
+        settle();
+        true
     }
 
     pub(super) fn close(&self) {
@@ -120,7 +155,7 @@ impl SnapshotQueue {
     /// 丢失唤醒防护（审计 D-I1）：`notify_waiters` 不给未注册者存 permit——
     /// 必须**先注册**（`enable`）再检查状态，close/push 发生在注册后必被捕获、
     /// 发生在注册前则状态检查看得到。
-    pub(super) async fn pop(&self, priority: Option<String>) -> Option<SnapshotItem> {
+    pub(super) async fn pop(&self, priority: Option<String>) -> Option<SnapshotTrip> {
         loop {
             let notified = self.notify.notified();
             tokio::pin!(notified);
@@ -129,14 +164,14 @@ impl SnapshotQueue {
                 return None;
             }
             {
-                let mut p = self.pending.lock().unwrap();
+                let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(pri) = priority.as_deref() {
-                    if let Some(i) = p.queue.iter().position(|it| it.sid == pri) {
+                    if let Some(i) = p.queue.iter().position(|t| t.sid == pri) {
                         return p.queue.remove(i);
                     }
                 }
-                if let Some(item) = p.queue.pop_front() {
-                    return Some(item);
+                if let Some(trip) = p.queue.pop_front() {
+                    return Some(trip);
                 }
             }
             notified.await;
@@ -145,9 +180,7 @@ impl SnapshotQueue {
 }
 
 /// 分发器：每连接一个 task。并发 ≤SNAPSHOT_CONCURRENCY 地把队列里的会话交给
-/// [`fetch_snapshot`]；每项失败重试 1 次（间隔 1s），仍败 → 告诉用户（`ui_error`）
-/// （该 tab 只有实时行，历史浏览器兜底可看全量）。取消（会话 removed/断连）
-/// 不算失败、不重试不 toast。
+/// [`snapshot_one`]（失败重拉一次、仍败告诉界面；该 tab 只有实时行，历史浏览器兜底可看全量）。
 pub(super) async fn snapshot_dispatcher(
     q: std::sync::Arc<SnapshotQueue>,
     replay: Arc<EventReplay>,
@@ -183,46 +216,55 @@ pub(super) async fn snapshot_dispatcher(
                 }
             }
             let _inflight = InflightGuard(replay.clone());
-            let sid_short: String = item.sid.chars().take(8).collect();
-            let mut last_err = String::new();
-            for attempt in 1..=2 {
-                match fetch_snapshot(&q, &item, &host_label, &replay).await {
-                    Ok(FetchOutcome::Done(lines)) => {
-                        tracing::info!(
-                            "snapshot [{host_label}] {sid_short}: {lines} 行历史就位（attempt {attempt}）"
-                        );
-                        return;
-                    }
-                    Ok(FetchOutcome::Cancelled) => {
-                        // 会话已 removed / 连接已断：静默中止（补偿归档已在
-                        // fetch 内 emit），不重试不 toast。
-                        tracing::info!(
-                            "snapshot [{host_label}] {sid_short}: 取消（会话结束/断连）"
-                        );
-                        return;
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            "snapshot [{host_label}] {sid_short} attempt {attempt} 失败: {e}"
-                        );
-                        last_err = e;
-                        if attempt == 1 {
-                            #[expect(
-                                clippy::disallowed_methods,
-                                reason = "快照读失败之后重试前停 1s，只重试一次（第一次失败之后），不是节拍。后端能回「什么时候可以再问」就改成等它、去掉这一停"
-                            )]
-                            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                        }
-                    }
-                }
-            }
-            // 那一句不夹下层原话；最后一次的原话进复制详情。
-            crate::ui_error::tell(crate::ui_error::UiError::HistoryUnfetched {
-                sid: sid_short,
-                raw: last_err,
-            });
+            snapshot_one(&q, &item, &host_label, &replay).await;
         });
     }
+}
+
+/// 一个会话的一趟快照：拉；失败隔 1s 重拉一次，仍败 ⇒ 告诉界面（`HistoryUnfetched`）。取消（会话 removed / 断连）不算失败、不重试不告诉。
+async fn snapshot_one(
+    q: &std::sync::Arc<SnapshotQueue>,
+    trip: &SnapshotTrip,
+    host_label: &str,
+    replay: &Arc<EventReplay>,
+) {
+    let sid_short: String = trip.sid.chars().take(8).collect();
+    let mut last_err = String::new();
+    for attempt in 1..=2 {
+        match fetch_snapshot(q, trip, host_label, replay).await {
+            Ok(FetchOutcome::Done(lines)) => {
+                tracing::info!(
+                    "snapshot [{host_label}] {sid_short}: {lines} 行历史就位（attempt {attempt}）"
+                );
+                return;
+            }
+            Ok(FetchOutcome::Cancelled) => {
+                // 会话已 removed / 连接已断：静默中止，不重试不告诉。
+                tracing::info!("snapshot [{host_label}] {sid_short}: 取消（会话结束/断连）");
+                return;
+            }
+            Err(e) => {
+                tracing::warn!("snapshot [{host_label}] {sid_short} attempt {attempt} 失败: {e}");
+                last_err = e;
+                if attempt == 1 {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "快照读失败之后重试前停 1s，只重试一次（第一次失败之后），不是节拍。后端能回「什么时候可以再问」就改成等它、去掉这一停"
+                    )]
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            }
+        }
+    }
+    // 停的那一秒 · 重拉那一趟里作废了 ⇒ 会话已不在这一回，不告诉。
+    if q.is_cancelled(trip) {
+        return;
+    }
+    // 那一句不夹下层原话；最后一次的原话进复制详情。
+    crate::ui_error::tell(crate::ui_error::UiError::HistoryUnfetched {
+        sid: sid_short,
+        raw: last_err,
+    });
 }
 
 /// Batch9-F30：全局快照 inflight 计数——前端 batch mode 的事件驱动信号
@@ -261,17 +303,18 @@ enum FetchOutcome {
 /// 走已有长连接：一问 `history-tail`（交 `held`）拿回那张图 · 怎么接（后端判：续传 · 尾段 · 变短 / 被改写之后的尾段 · 缺得多不读）·
 /// 第一页正文；一页装不下的照 `next` 用 `history-read` 分页接着拉到 `end`。头段 `[0, split_at)` 不读，界面往上翻时按行号 / 按偏移取回。
 ///
-/// 每个 chunk 边界查取消（会话 removed / 连接断）——中止、丢弃未 flush 的那一块（已 flush 的行不改那条会话的状态）。
+/// 每个 chunk 边界查这一趟作废了没有（会话 removed · removed 后又宣告 / 连接断）——中止、丢弃未 flush 的那一块（已 flush 的行不改那条会话的状态）。
 ///
 /// 完整性校验（审计 D-I2）：到达的可计行数必须**恰好等于** `total - from`。
 async fn fetch_snapshot(
     q: &std::sync::Arc<SnapshotQueue>,
-    item: &SnapshotItem,
+    trip: &SnapshotTrip,
     host_label: &str,
     replay: &Arc<EventReplay>,
 ) -> Result<FetchOutcome, String> {
     use crate::frame_query;
-    use cmd_wire::session::TailHow;
+    use cmd_wire::sessions::session::TailHow;
+    let item: &SnapshotItem = trip;
     let sid = &item.sid;
     let path = &item.path;
     let origin = crate::origin::Origin::named(host_label.to_string());
@@ -285,6 +328,10 @@ async fn fetch_snapshot(
         frame_query::Deadline::within(frame_query::PAGE_BUDGET),
     )
     .await?;
+    // 问的这一下里作废了 ⇒ 回话里的一样都不交（「已从头重读」那一格会让界面丢掉这个会话此刻的留存）。
+    if q.is_cancelled(trip) {
+        return Ok(FetchOutcome::Cancelled);
+    }
     let plan = tail.plan;
     // 断线期间文件变短了 / 被改写了 ⇒ 这一次读出来的是另一代的行号：先交那个会话一格「已从头重读」（前端据它整份重来、留存丢旧的一代），再读尾段。
     let changed = match tail.how {
@@ -300,8 +347,8 @@ async fn fetch_snapshot(
         replay
             .on_session_notice(crate::ui_contract::SessionFileNoticePayload {
                 session_id: sid.to_string(),
-                origin: host_label.to_string(),
-                change: change.as_wire().to_string(),
+                origin: origin.clone(),
+                change,
                 said: tail.said.clone(),
             })
             .await;
@@ -320,7 +367,7 @@ async fn fetch_snapshot(
             );
             replay.on_watch_from(
                 &origin,
-                vec![cmd_wire::watch::WatchFrom {
+                vec![cmd_wire::sessions::record::watch::WatchFrom {
                     sid: sid.to_string(),
                     path: path.to_string(),
                     seq: tail.from,
@@ -352,10 +399,11 @@ async fn fetch_snapshot(
                 end: row.end,
                 rid: None,
                 catch_up: catch_up_at(item.expected_lines, seq),
+                cells: row.cells,
             });
             seq += 1;
             if chunk.len() >= SNAPSHOT_CHUNK_LINES {
-                if q.is_cancelled(sid) {
+                if q.is_cancelled(trip) {
                     cancelled = true;
                     break 'read;
                 }
@@ -377,7 +425,7 @@ async fn fetch_snapshot(
             break;
         }
     }
-    if cancelled || q.is_cancelled(sid) {
+    if cancelled || q.is_cancelled(trip) {
         return Ok(FetchOutcome::Cancelled);
     }
     if !chunk.is_empty() {
@@ -407,7 +455,12 @@ async fn fetch_snapshot(
         }
     }
     // `[from, total)` 全到了 ⇒ 存后端给的那一份（下一次原样交回）。尾段之下的前端按需取回。
-    crate::snapshot_resume::note_done(&origin, sid, tail.held);
+    // 交最后那一批的这一下里作废了 ⇒ 续点不立（离开那一下已摘过它）。
+    if !q.settle_unless_cancelled(trip, || {
+        crate::snapshot_resume::note_done(&origin, sid, tail.held);
+    }) {
+        return Ok(FetchOutcome::Cancelled);
+    }
     Ok(FetchOutcome::Done(arrived))
 }
 

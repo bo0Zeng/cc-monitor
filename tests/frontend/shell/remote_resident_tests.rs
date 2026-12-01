@@ -9,19 +9,19 @@ fn hello(build: &str) -> String {
     )
 }
 
-fn exec(stdout: &str, stderr: &str, code: Option<u32>) -> cmd_wire::dial::Captured {
-    cmd_wire::dial::Captured {
+fn exec(stdout: &str, stderr: &str, code: Option<u32>) -> cmd_wire::machines::dial::Captured {
+    cmd_wire::machines::dial::Captured {
         stdout: stdout.into(),
         stderr: stderr.into(),
-        ended: code.map_or(cmd_wire::dial::CaptureEnd::ClosedBare, |code| {
-            cmd_wire::dial::CaptureEnd::Exited { code }
+        ended: code.map_or(cmd_wire::machines::dial::CaptureEnd::ClosedBare, |code| {
+            cmd_wire::machines::dial::CaptureEnd::Exited { code }
         }),
     }
 }
 
 /// 停那一趟（`--resident-stop`，本机那一趟同读）的失败与重连循环读 `--resident-ensure` 同一份读法
 /// （`resident_client::feed::read_one_shot`，逐格见 `feed_tests.rs::the_ensure_answer_is_read_the_same_on_both_ends`）：
-/// 那台脱离不了（`unsupported`，非 unix）⇒ **明说**「远端只支持 Unix」、那台原话 ＋ 详情进复制详情；127 ⇒ 没装；
+/// 那台脱离不了（`unsupported`，非 unix）⇒ **明说**「远端只支持 Unix」、那台那一句进原话、它写的详情照抄（原话补进它的「原话」项）；127 ⇒ 没装；
 /// 别的失败 ⇒ 那台那一句、它写的详情原样；老后端掉进流模式发 hello ⇒「太旧」。都是失败，没有「回落」那一格。
 /// 要求：「非 unix 远端（Windows 远端，不承诺）断开常驻时**明说**不支持，不静默」。
 #[test]
@@ -42,9 +42,16 @@ fn the_stop_failures_are_read_the_same_as_the_ensure_answer() {
         s.said,
         copy_text("rsRemoteResident.ensure.unsupported", &[])
     );
-    let raw = s.raw.clone().unwrap_or_default();
-    assert!(raw.contains("不是 unix"), "{raw}");
-    assert!(raw.contains("那台写的详情"), "{raw}");
+    assert_eq!(s.raw.as_deref(), Some("不是 unix"), "那台那一句进原话");
+    let written = s.written.clone().unwrap_or_default();
+    assert!(
+        written.starts_with("那台写的详情"),
+        "那台写的详情照抄：{written}"
+    );
+    assert!(
+        written.contains("不是 unix"),
+        "原话补进它的「原话」那一项：{written}"
+    );
     let s = read_stop(
         &exec(
             "",
@@ -55,13 +62,10 @@ fn the_stop_failures_are_read_the_same_as_the_ensure_answer() {
     )
     .unwrap_err();
     assert_eq!(s.said, "x");
-    assert!(
-        s.raw
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Permission denied (os error 13)"),
-        "{:?}",
-        s.raw
+    assert_eq!(
+        (s.raw.as_deref(), s.written.as_deref()),
+        (None, Some("Permission denied (os error 13)")),
+        "那台写的详情照抄，不当原话"
     );
     assert_eq!(
         read_stop(&exec("", "", Some(127)), "devbox")
@@ -77,11 +81,11 @@ fn the_stop_failures_are_read_the_same_as_the_ensure_answer() {
     );
 }
 
-/// 远端那条流的 attach 行：「我要流」＋ 时区 ＋ 名单；没有旗标、没有钥匙、没有出口声明（会话帧远端本机同一形）。
+/// 远端那条流的 attach 行：「我要流」＋ 时区 ＋ 名单（只带在看的会话 id）；没有旗标、没有钥匙、没有出口声明（会话帧远端本机同一形）。
 /// 本机远端同一处拼（`local_backend_host::attach_line`）。
 #[test]
 fn the_attach_line_asks_for_the_stream_and_nothing_else() {
-    let watch = cmd_wire::watch::WatchAsk {
+    let watch = cmd_wire::sessions::record::watch::WatchAsk {
         sids: vec!["s1".into()],
         ..Default::default()
     };
@@ -90,7 +94,7 @@ fn the_attach_line_asks_for_the_stream_and_nothing_else() {
     let v: serde_json::Value = serde_json::from_str(l.trim()).unwrap();
     assert_eq!(
         v,
-        serde_json::json!({"attach": true, "tz": "Asia/Shanghai", "watch": {"sids": ["s1"], "branch": []}})
+        serde_json::json!({"attach": true, "tz": "Asia/Shanghai", "watch": ["s1"]})
     );
     let src =
         guard_core::production_code(include_str!("../../../src/comms/resident-client/feed.rs"));
@@ -259,11 +263,13 @@ fn the_machine_stop_reply_is_read_by_its_type() {
 }
 
 /// **monitor 等那一趟的期限 > 那台停它的最长时间**（宽限期 ＋ 强杀后再等的那一段）：否则 monitor 先放弃、
-/// 那台其实停成了，界面却说「超时」。跨半边：现抠后端 `control/resident.rs` 两个毫秒字面量（各恰好一处），与 [`STOP_BUDGET`] 比。
+/// 那台其实停成了，界面却说「超时」。跨半边：现抠后端 `control/machines/resident.rs` 两个毫秒字面量（各恰好一处），与 [`STOP_BUDGET`] 比。
 /// 要求：「远端控制方只发一次『停』并拿回结局，不远程轮询」。
 #[test]
 fn the_stop_budget_outlasts_the_remote_stop() {
-    let be = guard_core::production_code(include_str!("../../../src/backend/control/resident.rs"));
+    let be = guard_core::production_code(include_str!(
+        "../../../src/backend/control/machines/resident.rs"
+    ));
     let lit = |name: &str| -> u128 {
         let anchor = format!("pub(crate) const {name}: u32 = ");
         assert_eq!(

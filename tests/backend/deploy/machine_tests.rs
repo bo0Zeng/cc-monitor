@@ -25,6 +25,7 @@ fn down_(why: Option<Why>) -> Fact {
     round(Round::Down {
         problem: RoundProblem {
             said: "拨号没成".into(),
+            raw: String::new(),
             detail: "命令：dial\n原话：raw words".into(),
             why,
             seen_key: Some("SHA256:new".into()),
@@ -43,6 +44,7 @@ fn blocked(b: Blocker) -> Fact {
             } else {
                 "起不了".into()
             },
+            raw: String::new(),
             detail: String::new(),
             why: None,
             seen_key: None,
@@ -321,6 +323,17 @@ fn every_fact_lands_on_its_state_word_sentence_and_fixes() {
             down(
                 Some(W::Jump),
                 "machineState.down.jump",
+                vec![F::ConnSettings],
+            ),
+        ),
+        (
+            // 首见：没人确认过那台的指纹（后台那一拨不问人）⇒ 照「没连上」说待确认、修法去连接设置（测试连接出确认卡），不当「钥匙变了」。
+            "host_key_unknown",
+            vec![down_(Some(W::HostKeyUnknown))],
+            true,
+            down(
+                Some(W::HostKeyUnknown),
+                "machineState.down.hostKeyUnknown",
                 vec![F::ConnSettings],
             ),
         ),
@@ -677,6 +690,46 @@ fn a_failed_round_carries_the_copy_detail() {
     ] {
         assert_eq!(of(facts, enabled).detail, None, "{name}");
     }
+}
+
+/// 这边看到的原话（没有那台写好的详情）⇒ 照这台排：对象 · 断在 · 码之后进「原话」，不当成写好的一整块照抄。
+#[test]
+fn a_raw_line_goes_into_the_raw_item() {
+    let fact = round(Round::Down {
+        problem: RoundProblem {
+            said: NO_BACKEND.into(),
+            raw: "exit: 127".into(),
+            detail: String::new(),
+            why: None,
+            seen_key: None,
+            expected_key: None,
+        },
+        blocker: Some(Blocker::NoBackend),
+    });
+    assert_eq!(
+        phone(vec![fact]).detail.as_deref(),
+        Some(format!("对象：gpu-01\n断在：{NO_BACKEND}\n码：no_backend\n原话：exit: 127").as_str())
+    );
+}
+
+/// 那台写好的详情与这边看到的原话都有（不是 Unix 那一支：那台那一句是原话）⇒ 照写好的那份，原话补进「原话」。
+#[test]
+fn a_raw_line_joins_a_written_detail() {
+    let fact = round(Round::Down {
+        problem: RoundProblem {
+            said: "起不了".into(),
+            raw: "setsid: not supported".into(),
+            detail: "命令：resident-ensure".into(),
+            why: None,
+            seen_key: None,
+            expected_key: None,
+        },
+        blocker: Some(Blocker::NotUnix),
+    });
+    assert_eq!(
+        of(vec![fact], true).detail.as_deref(),
+        Some("命令：resident-ensure\n对象：gpu-01\n断在：起不了\n码：not_unix\n原话：setsid: not supported")
+    );
 }
 
 /// ★ **登录过了、开会话被拒**（共用登录机进程数到上限那一形）那一轮：`reason = session_denied`、问题行说「{机器} 登录通过、
@@ -1081,6 +1134,38 @@ fn every_state_lands_on_its_dot_and_whether_it_is_linked() {
     let wire = serde_json::to_value(of(vec![up(Relation::Same, &[])], false)).unwrap();
     assert_eq!(wire["dot"], "off", "线上名是小写词");
     assert_eq!(wire["linked"], false);
+}
+
+/// 设置里那一行要不要问那台的账号摘要：每一态一行，只在这里定（界面照 `askSummary` 问，不照 `state` 另判）。
+/// 停用 · 还没有任何一轮结论 ⇒ 不问；别的态都问（连着问那台，没连着问一次拿上次的）。
+#[test]
+fn every_state_says_whether_the_settings_row_asks_for_the_accounts_summary() {
+    let cases: Vec<(&str, MachineState, bool)> = vec![
+        ("连着", of(vec![up(Relation::Same, &[])], true), true),
+        ("比这一版新", of(vec![up(Relation::Newer, &[])], true), true),
+        ("那台旧", of(vec![up(Relation::Older, &[])], true), true),
+        ("停用", of(vec![up(Relation::Same, &[])], false), false),
+        ("还不知道", of(vec![], true), false),
+        ("正在连", of(vec![round(Round::Connecting)], true), true),
+        (
+            "正在装",
+            of(vec![Fact::Step(Step::Place { updating: false })], true),
+            true,
+        ),
+        (
+            "正在更新",
+            of(vec![Fact::Step(Step::Place { updating: true })], true),
+            true,
+        ),
+        ("没连上", of(vec![down_(Some(Why::Timeout))], true), true),
+        ("指纹不对", of(vec![down_(Some(Why::HostKey))], true), true),
+        ("做不了", of(vec![unsupported()], true), true),
+    ];
+    for (name, got, ask) in cases {
+        assert_eq!(got.ask_summary, ask, "{name}（{:?}）", got.state);
+    }
+    let wire = serde_json::to_value(of(vec![], true)).unwrap();
+    assert_eq!(wire["askSummary"], false, "线上名是 camelCase、必带");
 }
 
 /// 待发交了没回执时那一行照摆的那一句：哪一态都带、带那台的名字；还不知道那台什么样（没轮过）⇒ 说状态不明，不说离线。

@@ -1,9 +1,9 @@
-//! `resync`（手动对齐）的入参与回包：后端 `stream/resync_face.rs` 照它答，壳的 `comms/resident-client` 照它读回那台当下的能力事实。
+//! `resync`（手动重新同步）的请求参数与响应：后端 `stream/resync_face.rs` 按它响应，桌面端的 `comms/resident-client` 按它读取该机器当前的能力信息。
 
 use crate::frame::Unavailable;
 use serde::{Deserialize, Serialize};
 
-/// `resync` 的入参。
+/// `resync` 的请求参数。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 )]
 #[serde(deny_unknown_fields)]
 pub struct ResyncReq {
-    /// 可缺：给了 ⇒ 只对那一个会话（关卡 2「对齐后重试」，不许空串）；不给 / `null` ⇒ 整机。
+    /// 可选：提供 ⇒ 只同步该会话（关卡 2「同步后重试」，不允许空串）；省略 / `null` ⇒ 整台机器。
     #[serde(default)]
     #[cfg_attr(any(test, feature = "ts"), ts(optional = nullable))]
     pub sid: Option<String>,
 }
 
-/// `resync` 的回包：这一趟的差异 ＋ 这台**当下**的能力事实（与 hello 那两格同一个函数、同形）。
+/// `resync` 的响应：本次同步的差异 ＋ 该机器**当前**的能力信息（与 hello 中的两个字段由同一函数生成、格式相同）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -26,13 +26,13 @@ pub struct ResyncReq {
     ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))
 )]
 pub struct Resynced {
-    /// 这次补宣告的会话数。
+    /// 本次补发 `session_added` 通知的会话数。
     pub added: usize,
-    /// 补移除的会话数（各份 watcher 取最大：看的是同一台机器）。
+    /// 补发移除的会话数（各 watcher 取最大值：监视的是同一台机器）。
     pub removed: usize,
-    /// 给人看的那一句（补读了几条 ＋ 差异；没人在看 ⇒ 那一句）：后端照这一趟的差异写好，界面照抄。
-    /// 写了几处 `@ccm_sid` · 补读了几行 · 几份 watcher 做完了只进这一句，不另上线（没有读者）。
+    /// 显示文案（补读的条数 ＋ 差异；无订阅者 ⇒ 对应文案）：后端按本次差异生成，界面原样显示。
+    /// 写入的 `@ccm_sid` 数 · 补读的行数 · 完成的 watcher 数只体现在该文案中，不单独上线（没有读取方）。
     pub said: String,
-    /// 这台当下接得下但做不到的命令（同 hello 那一格）：握手之后才装上 tmux 的机器，靠「重新对齐」让客户端认出来。
+    /// 该机器当前可接收但无法执行的命令（同 hello 中的对应字段）：握手之后才安装 tmux 的机器，通过「重新同步」让客户端识别。
     pub unavailable: Vec<Unavailable>,
 }

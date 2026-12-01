@@ -45,7 +45,18 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
       // 而不是命令一返回就画一张操作前的快照。
       // 回包照壳导出的类型总带 `health`；没写的用例当「无记录」那一形。
       const next = statusQueue.shift();
-      return Promise.resolve({ health: FACE["无记录"], ...(next ?? status) });
+      const st: Record<string, unknown> = { health: FACE["无记录"], ...(next ?? status) };
+      // 壳对本机那一问总带本机那一格（`local`，`LocalBackend`）、对远端给 `null`：用例只写了 `channel` 的，照它补上那一格
+      // （连着 ⇒ `up`；没连上 ⇒ 壳那一格写「离线」）。
+      if (!("local" in st)) {
+        st.local =
+          st.channel === true
+            ? { state: "up" }
+            : st.channel === false
+              ? { state: "down", dot: "failed", tone: "fail", word: copyText("machinePage.state.down"), said: "夹具·本机后端没起来", fixes: [], next: null }
+              : null;
+      }
+      return Promise.resolve(st);
     },
     backend_start: (a: unknown) => {
       calls.push({ name: "backend_start", args: a });
@@ -99,7 +110,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
   },
 }));
 
-vi.mock("../../../../src/frontend/ui/remote-config", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/remote-config", () => ({
   readRemoteConfig: () => Promise.resolve({ hosts: [{ name: "甲机", host: { label: "甲机", host: "a" } }] }),
   hostKey: (h: { label: string; host: string }) => h.label.trim() || h.host,
 }));
@@ -108,12 +119,12 @@ vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: () => {} }));
 // 「重新对齐」做完经 Tauri 事件通知主窗口；这里没有 Tauri 运行时 ⇒ 换成空的 emit。
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
 
-import { BACKEND_COLUMNS, BackendSection } from "../../../../src/frontend/ui/settings/backend-section";
-import type { MachineState } from "../../../../src/frontend/ui/settings/machine-state";
+import { BACKEND_COLUMNS, BackendSection } from "../../../../src/frontend/ui/features/machines/settings/backend-section";
+import type { MachineState } from "../../../../src/frontend/ui/features/machines/settings/machine-state";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import type { DialogRow } from "../../../../src/frontend/ui/kit/dialog";
 import { srcDirOf } from "../../../test-support/repo-root";
-import COPY_TABLE from "../../../../src/shared/copy/table.json";
+import { copyTableEntries, copyTableParts } from "../../../test-support/copy-table-files";
 // 「健康」那一格的成品金样：Rust 侧由生产的 `health_face` 现产、逐格相等（`backend_policy_tests.rs`），这里读同一份。
 import HEALTH_GOLDEN from "../../../__fixtures__/backend-health.golden.json";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
@@ -123,7 +134,8 @@ import { nonEmpty } from "../../../test-support/non-empty";
 
 // 那四句由后端出成品（`exit-policy-read` 的 `said`，判定与十格穷举住 `exit_policy_tests.rs`）；
 //   这里只取表里的原文当桩里后端回的那一句，判界面原样摆、不再判。
-const tableZhOf = (key: string): string => (COPY_TABLE.entries as Record<string, { zh: string }>)[key]!.zh;
+const COPY_ENTRIES: Record<string, { zh: string }> = copyTableEntries();
+const tableZhOf = (key: string): string => COPY_ENTRIES[key]!.zh;
 const EXIT_KILLS = tableZhOf("backendPolicy.exit.kills");
 /** 「随 cc-monitor 退出停止」那个开关（kit 开关：`aria-checked` · `aria-disabled`）。 */
 const killOf = (el: ParentNode): HTMLButtonElement => el.querySelector<HTMLButtonElement>('.backend-row-kill [role="switch"]')!;
@@ -141,16 +153,16 @@ const FACE: Record<string, GoldenFace> = Object.fromEntries(
 
 /**
  * 人群：这一区的用户可见文案今天住在哪几个文件里。**扩人群是翻转的一半。**
- * 「唯一一个家」是文案表（`table.json`），画格子的 `backend-section.ts` 里一句都不许有。
+ * 「唯一一个家」是文案表（`src/shared/copy/table/` 底下各份里的某一份），画格子的 `backend-section.ts` 里一句都不许有。
  */
-const TABLE_REL = "../../../shared/copy/table.json";
-const COPY_POPULATION = ["backend-section.ts", TABLE_REL] as const;
+const TABLE_PARTS = copyTableParts();
+const TABLE_FILES = TABLE_PARTS.map((p) => p.file);
 
 function readPopulation(): { name: string; src: string }[] {
-  return COPY_POPULATION.map((rel) => ({
-    name: rel,
-    src: readFileSync(resolve(srcDirOf(__dirname), rel), "utf8"),
-  }));
+  return [
+    { name: "backend-section.ts", src: readFileSync(resolve(srcDirOf(__dirname), "../features/machines/settings/backend-section.ts"), "utf8") },
+    ...TABLE_PARTS.map((p) => ({ name: p.file, src: p.text })),
+  ];
 }
 
 /** 只看**用户可见的字符串字面量**：剥掉整行注释（内部词汇与解释性散文不管）。 */
@@ -186,12 +198,13 @@ describe("P2s backend 开关区", () => {
     // 人群 +1：「读不出来」那一句（三句变四句）。
     // HEALTH_CRASHED / HEALTH_DETAIL 两个带占位符的模板不再是导出常量（由 copyText 填），直接取表里那一格的原文。
     const tableZh = (key: string): string =>
-      (COPY_TABLE.entries as Record<string, { zh: string }>)[key]!.zh;
+      COPY_ENTRIES[key]!.zh;
     // 健康那六句的取文口搬到了后端（`backend_policy.rs::health_face`，key 归 `rsBackendPolicy.health.*`）——
     //   `backend-section.ts` 里更不许出现它们的原文（界面只排版后端给的成品）。
     const literals = [
       EXIT_KILLS,
       EXIT_UNATTENDED,
+      tableZh("backendPolicy.exit.unattendedStays"),
       EXIT_SELF_DIES,
       EXIT_UNREADABLE,
       tableZh("rsBackendPolicy.health.unknown"),
@@ -207,8 +220,9 @@ describe("P2s backend 开关区", () => {
       expect(
         homes,
         `「${lit.slice(0, 16)}…」出现在 ${homes.length} 个文件里：${homes.join(" / ")}\n` +
-          "★ 那几句的唯一一个家是文案表（table.json）。抄进别处 = 下一次只改一处。",
-      ).toEqual([TABLE_REL]);
+          "★ 那几句的唯一一个家是文案表（table/ 底下的某一份）。抄进别处 = 下一次只改一处。",
+      ).toHaveLength(1);
+      expect(TABLE_FILES, `「${lit.slice(0, 16)}…」的家不在文案表里`).toContain(homes[0]);
     }
     // 反过来：这一区摆的是**后端的成品**（`said`），不是自己拼一份。
     const section = files.find((f) => f.name === "backend-section.ts")!.src;
@@ -217,7 +231,7 @@ describe("P2s backend 开关区", () => {
 
   it("★★ 反向锚点：后端那一处真取常驻那一句（`backendPolicy.exit.unattended`）", () => {
     // 少了它，上面那几条在一份「文案全被删光」的树上照样绿；按键认，改那句话的措辞不撞。表里有字由文案表的形状判据管。
-    const policy = readFileSync(resolve(srcDirOf(__dirname), "../../../backend/control/exit_policy.rs"), "utf8");
+    const policy = readFileSync(resolve(srcDirOf(__dirname), "../../../backend/control/sessions/launch/exit_policy.rs"), "utf8");
     expect(policy, "后端那一处不再取常驻那一句 —— 界面摆的 `said` 里就没有它了").toContain('copy_text("backendPolicy.exit.unattended"');
   });
 
@@ -262,7 +276,7 @@ describe("P2s backend 开关区", () => {
     ).toBe(true);
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
-    const src = readFileSync(resolve(srcDirOf(__dirname), "backend-section.ts"), "utf8");
+    const src = readFileSync(resolve(srcDirOf(__dirname), "../features/machines/settings/backend-section.ts"), "utf8");
     expect(
       src.split("hostKey(").length - 1,
       "backend-section.ts 里又出现了 hostKey( —— 那正是自己拼 origin 的做法",
@@ -441,7 +455,7 @@ describe("P2s backend 开关区", () => {
 });
 
 describe("〔ST2 · 第二刀 步 6〕后端开关表格式四栏：长文案进 ⓘ / [详情]", () => {
-  it("★ 每一行恰好四格、顺序与表头一致（状态 / 操作 / 退出行为 / 健康）", async () => {
+  it("★ 每一行恰好四格、顺序与表头一致（状态 / 退出行为 / 未识别内容 / 操作）", async () => {
     const s = new BackendSection({ headless: true });
     await flush();
     await flush();
@@ -545,7 +559,7 @@ describe("〔ST2 · 第二刀 步 6〕后端开关表格式四栏：长文案进
  */
 describe("〔HX1 · D-f〕停后端之前问会打断什么", () => {
   const zh = (k: string, args: Record<string, number> = {}) =>
-    (COPY_TABLE.entries as Record<string, { zh: string }>)[k].zh.replace(/\{(\w+)\}/g, (_m, n: string) => String(args[n]));
+    COPY_ENTRIES[k].zh.replace(/\{(\w+)\}/g, (_m, n: string) => String(args[n]));
 
   const said = (rows: DialogRow[]) => rows.map((r) => `${r.label}：${r.items.join(" · ")}`);
   /** 后端排好的两行（字由后端写；界面照摆、不另拼）。 */
@@ -631,7 +645,7 @@ describe("〔HX1 · D-f〕停后端之前问会打断什么", () => {
 // 要求：「monitor 发一次远端 exec、按结局出声」· 「强杀 / 没停掉出声」。
 describe("〔STOP〕停的结局在机器页那一行说一句", () => {
   const zh = (k: string, args: Record<string, string> = {}) =>
-    (COPY_TABLE.entries as Record<string, { zh: string }>)[k].zh.replace(/\{(\w+)\}/g, (_m, n: string) => String(args[n]));
+    COPY_ENTRIES[k].zh.replace(/\{(\w+)\}/g, (_m, n: string) => String(args[n]));
 
   it("接线：点「停」⇒ 那一行照抄壳回的那一句；再点一次换成新的那一句", async () => {
     const s = new BackendSection({ headless: true, confirm: () => true, interrupts: () => Promise.resolve([]) });
@@ -701,7 +715,7 @@ describe("〔GAP1〕每台一行的「日志」：问的是那一台、摆的是
   it("★ 远端那一格的在不在照后端推来的那台成品（`MachineState.linked`，与名字旁的点同一个源），成品一变这一格跟着重画", async () => {
     // 壳那一问对远端不表态：在不在只看那台的成品。
     status = { channel: null, pid: null, health: FACE["无记录"] };
-    let remote: Partial<MachineState> = { offline: true, linked: false, version: "5.0.3" };
+    let remote: Partial<MachineState> = { offline: true, linked: false, version: "5.0.3", word: copyText("machinePage.state.down") };
     const s = new BackendSection({
       headless: true,
       stateOf: (origin) => (origin === "甲机" ? (remote as MachineState) : null),
@@ -714,10 +728,28 @@ describe("〔GAP1〕每台一行的「日志」：问的是那一台、摆的是
         ?.querySelector(".backend-row-state")?.textContent;
     expect(cell()).toContain(copyText("machinePage.state.down"));
     // 那台连上了：后端推来一份新成品 ⇒ 这一格照它重画（不等人点刷新）。
-    remote = { offline: false, linked: true, version: "5.0.3" };
+    remote = { offline: false, linked: true, version: "5.0.3", word: "" };
     s.machineChanged("甲机");
     await flush();
     await flush();
     expect(cell(), "那台成品已经在线，这一格还写着离线").toContain(copyText("backend.status.connected"));
+  });
+
+  it("★ 本机远端一种判法照成品摆：那台成品还没到（stateOf 给 null）⇒「状态不明」，不说离线；本机后端没起来 ⇒ 照壳那一格的词", async () => {
+    status = { channel: null, pid: null, health: FACE["无记录"] };
+    const s = new BackendSection({ headless: true, stateOf: () => null });
+    await flush();
+    await flush();
+    const cell = (origin: string): string | null | undefined =>
+      [...s.element.querySelectorAll<HTMLElement>(".backend-row")].find((r) => r.dataset.origin === origin)?.querySelector(".backend-row-state")?.textContent;
+    expect(cell("甲机")).toBe(copyText("runs.state.unknown"));
+    expect(cell("甲机")).not.toContain(copyText("machinePage.state.down"));
+    // 本机：壳说本机后端没起来 ⇒ 照它那一格的词（不是界面自己挑「离线」）。
+    status = { channel: false, pid: null, health: FACE["无记录"], local: { state: "down", dot: "failed", tone: "fail", word: "夹具·壳写的那个词", said: "夹具", fixes: [], next: null } };
+    const t = new BackendSection({ headless: true, stateOf: () => null });
+    await flush();
+    await flush();
+    const local = t.element.querySelector<HTMLElement>(".backend-row")!;
+    expect(local.querySelector(".backend-row-state")?.textContent).toBe("夹具·壳写的那个词");
   });
 });

@@ -4,7 +4,8 @@
 //! 后端重启表就空：各台的常驻流随后端一起重起，各自重报。
 //!
 //! 成品里到那台怎么连过去的（`route`）与每条 SSH 连接那一句（复制详情末尾）不是这一轮的事实，出成品时照机器表与本进程的连接池现填
-//! （[`crate::dial::links`]；本进程起的中转去上游那一跳归本机那一行）；池里成员动了（放进一条 · 断了 · 没人用了）⇒ 每台重推一份（[`follow_pool`]，零定时器）。
+//! （[`crate::dial::links`]；本进程起的中转去上游那一跳归本机那一行）；池里成员动了（放进一条 · 断了 · 没人用了）⇒ 每台重算一份、
+//! 跟上次推出去的不一样才推（[`follow_pool`] · [`moved_since`]，零定时器）。
 
 use crate::dial::links::Links;
 use cmd_wire::machine::{FleetLines, MachineRead, MachineReadReq, MachineState, Round};
@@ -22,6 +23,16 @@ fn table() -> std::sync::MutexGuard<'static, BTreeMap<String, Entry>> {
 
 /// 上一次推出去的各台那几句（[`fleet`]）：变没变只在推的这一侧照它判一次，流连接不各算各的。
 static FLEET_WAS: Mutex<Option<FleetLines>> = Mutex::new(None);
+
+/// 上一次推出去的每台成品：重推那一下（[`table_moved`]）只推跟它不一样的那几台（[`moved_since`]）；收一件事实那一推也记进来。
+static PUSHED: Mutex<BTreeMap<String, MachineState>> = Mutex::new(BTreeMap::new());
+
+/// 记下推出去的那一份。
+fn remember(was: &Mutex<BTreeMap<String, MachineState>>, machine: &str, state: &MachineState) {
+    was.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(machine.to_string(), state.clone());
+}
 
 /// 某台的成品变了（流连接推 `changed {machine}`）。`fleet`：各台合一次写好的那几句随这一下变了 ⇒ 新的那几句
 /// （流连接再推一帧 `changed {empty}`）；没变 ⇒ `None`。
@@ -124,6 +135,7 @@ pub(crate) fn note_in(
     fold(e, fact);
     let p = product_in(e, machine, enabled, links);
     let fleet = fleet_moved(&FLEET_WAS, &t, hosts, links);
+    remember(&PUSHED, machine, &p);
     // 此刻没有流连接订它 ⇒ 发不出是正常的：表在进程里，客户端重问 `machine-read` 就有
     changes()
         .send(Moved {
@@ -136,7 +148,7 @@ pub(crate) fn note_in(
 }
 
 /// 机器表改了（`machines::ring`）· 池里的连接动了（[`follow_pool`]）：表里没了的那几台作废；
-/// 每台照「连接这台」与此刻的连接现推一帧。
+/// 每台照「连接这台」与此刻的连接现算一份，跟上次推出去的不一样才推（[`moved_since`]）。
 pub(crate) fn table_moved() {
     let (hosts, links) = hosts();
     table_moved_in(&hosts, &links);
@@ -146,23 +158,54 @@ pub(crate) fn table_moved() {
 pub(crate) fn table_moved_in(hosts: &[(String, bool)], links: &Links) {
     let mut t = table();
     t.retain(|m, _| hosts.iter().any(|(n, _)| n == m));
-    let last = hosts.len().saturating_sub(1);
-    for (i, (n, c)) in hosts.iter().enumerate() {
-        let state = product_in(t.get(n).unwrap_or(&Entry::default()), n, *c, links);
-        // 各台那几句只在最后一台那一推里判一次、带一次。
-        let fleet = if i == last {
-            fleet_moved(&FLEET_WAS, &t, hosts, links)
-        } else {
-            None
-        };
-        changes()
-            .send(Moved {
+    for m in moved_since(&PUSHED, &FLEET_WAS, &t, hosts, links) {
+        changes().send(m).discard(Why::NotAnError); // 没人订就发不出，同上
+    }
+}
+
+/// 重推那一下要推的那几帧（在表的锁里调）：机器表里每台照那张表与此刻的连接算成品，跟上次推出去的（`was`）不一样的才交出来、记下；
+/// 表外的那几台的上次那份忘掉（再加回来当新的推）。各台那几句（[`fleet_moved`]）判一次，变了 ⇒ 带在最后一推上；
+/// 没有一台变了、句子却变了 ⇒ 照推表里最后一台那一份带上它。表里一台都没有 ⇒ 不判（没有能带它的那一推，判了就记成推过了）。
+fn moved_since(
+    was: &Mutex<BTreeMap<String, MachineState>>,
+    fleet_was: &Mutex<Option<FleetLines>>,
+    t: &BTreeMap<String, Entry>,
+    hosts: &[(String, bool)],
+    links: &Links,
+) -> Vec<Moved> {
+    let mut out = Vec::new();
+    let mut last = None;
+    {
+        let mut was = was.lock().unwrap_or_else(|e| e.into_inner());
+        was.retain(|m, _| hosts.iter().any(|(n, _)| n == m));
+        for (n, c) in hosts {
+            let state = product_in(t.get(n).unwrap_or(&Entry::default()), n, *c, links);
+            last = Some((n.clone(), state.clone()));
+            if was.get(n) == Some(&state) {
+                continue;
+            }
+            was.insert(n.clone(), state.clone());
+            out.push(Moved {
                 machine: n.clone(),
                 state,
-                fleet,
-            })
-            .discard(Why::NotAnError); // 没人订就发不出，同上
+                fleet: None,
+            });
+        }
     }
+    let Some((machine, state)) = last else {
+        return out;
+    };
+    if let Some(fleet) = fleet_moved(fleet_was, t, hosts, links) {
+        match out.last_mut() {
+            Some(m) => m.fleet = Some(fleet),
+            None => out.push(Moved {
+                machine,
+                state,
+                fleet: Some(fleet),
+            }),
+        }
+    }
+    out
 }
 
 /// 机器表里每台此刻的成品（`machine-read`）。
@@ -210,7 +253,7 @@ fn fleet_over(t: &BTreeMap<String, Entry>, hosts: &[(String, bool)], links: &Lin
     deploy::machine::fleet(&all)
 }
 
-/// 本机那一行：问得到这个后端 ⇒ 连着、与手上同一份字节；版本号是这份二进制出自的那一版（`common::id::VERSION`），系统名是这份二进制所在那台的。
+/// 本机那一行：问得到这个后端 ⇒ 连着、与手上同一份字节；版本号是这份二进制出自的那一版（`common::id::version()`，叶子没交 ⇒ 不写），系统名是这份二进制所在那台的。
 /// 不经 SSH ⇒ 没有「怎么连过去的」；本进程起的中转去上游那一跳（连接表里本机那一项）进复制详情末尾那一段。
 fn local_row(links: &Links) -> MachineState {
     let mut e = Entry::default();
@@ -221,7 +264,7 @@ fn local_row(links: &Links) -> MachineState {
                 relation: cmd_wire::attach::Relation::Same,
                 differs: Vec::new(),
             },
-            version: Some(crate::common::id::VERSION.to_string()),
+            version: crate::common::id::version().map(str::to_string),
         },
     );
     // 系统名与远端部署收了记的同一个词（`Os::label`）：界面机器页只照成品的 `os` 写。

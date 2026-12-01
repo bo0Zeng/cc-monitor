@@ -7,7 +7,7 @@
 /// 在一份通篇强调「跨两处的约束必须机检」的文件里，这条自己是注释。现在不是了。
 #[test]
 fn inbound_never_reaches_into_the_observe_layer() {
-    // 人群 = 入方向整个目录（收行分派 · 规格 · 排空 · 门 · 命令表各族）。
+    // 人群 = 入方向整个目录（收行分派 · 规格 · 排空 · 门 · 登记处各功能）。
     let src: String = guard_core::addr::backend_inbound_sources()
         .into_iter()
         .map(|(_, prod)| prod)
@@ -86,7 +86,9 @@ fn hello_commands_are_the_registry_names_in_order() {
     sorted.dedup();
     assert_eq!(names, sorted, "`command_names()` 不是去重后的字典序");
     let from_registry: std::collections::BTreeSet<&str> =
-        super::REGISTRY.iter().map(|s| s.name).collect();
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .collect();
     assert_eq!(
         names
             .iter()
@@ -100,94 +102,135 @@ fn hello_commands_are_the_registry_names_in_order() {
         .expect("`stream/entry.rs` 的 hello 不再从 `inbound::command_names()` 取 `commands`");
 }
 
-/// ★ **命令表的族划分**：`registry/` 目录下的 `.rs` 文件集合 == `FAMILIES` 列的模块集合（两向，文件系统现取）；
-/// 各族的命令名两两不交；`REGISTRY` 里名字无重。
-///
-/// 为什么要它：一份族文件放进 `registry/` 却没进 `FAMILIES`，它的命令**一条都不会编进** `REGISTRY`，
-/// 而别的判据都只看编进去的那张表 —— 那几条命令会静默消失（发过去只回 `unknown_command`）。
-/// 两侧异源：一侧是盘上的文件，一侧是 `mod.rs` 里 `FAMILIES` 那张表的源码（再与编进去的族数对一次）。
+/// ★ **进程入口接上了插件名单**：读名单的那一手、常驻起来时跑的那一段、`features-set` 认名字的运行时全集，都经登记处接在
+/// `stream/entry.rs` 生产段里。少一处 ⇒ 名单里的插件在那一处不出现（全集只剩编进来的 · 写了 `start` 的不起 · 关它被当成认不得）。
 #[test]
-fn the_registry_families_are_exactly_the_files_in_the_registry_directory() {
-    let sources = guard_core::addr::backend_inbound_sources();
-    let on_disk: std::collections::BTreeSet<String> = sources
-        .iter()
-        .filter_map(|(rel, _)| rel.strip_prefix("src/backend/stream/inbound/registry/"))
-        .map(|f| f.trim_end_matches(".rs").to_string())
-        .collect();
-    let (_, mod_rs) = sources
-        .iter()
-        .find(|(rel, _)| rel == "src/backend/stream/inbound/mod.rs")
-        .expect("入方向目录里没有 mod.rs");
-    let at = guard_core::find_pinned(mod_rs, "const FAMILIES: &[&[super::CommandSpec]] = &[")
-        .expect("`mod.rs` 里锚不住 `FAMILIES`");
-    let table = &mod_rs[at..at + mod_rs[at..].find("];").expect("`FAMILIES` 没收尾")];
-    let listed: Vec<String> = table
-        .split("::SPECS")
-        .map(|head| {
-            head.chars()
-                .rev()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect::<String>()
+fn the_entry_wires_the_plugin_list_into_the_registry() {
+    let main = guard_core::production_code(include_str!("../../../src/backend/stream/entry.rs"));
+    for pin in [
+        "inbound::registry::on_read_list(control::machines::plugins::read_list)",
+        "inbound::registry::start_all(&own)",
+        "all: inbound::registry::all,",
+    ] {
+        guard_core::find_pinned(&main, pin)
+            .unwrap_or_else(|_| panic!("`stream/entry.rs` 生产段里没有 `{pin}`"));
+    }
+}
+
+/// `registry/mod.rs`（生产段）里照 `kind` 那一形声明的模块名：`pub(super) mod X;` 是功能文件，私有的 `mod X;` 是插件绑定
+/// （不登命令、不进 `FEATURES`）。两种只认 `registry/mod.rs` 这一处，不另抄清单。
+fn registry_mods(mod_rs: &str, kind: &str) -> std::collections::BTreeSet<String> {
+    guard_core::production_code(mod_rs)
+        .lines()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix(kind)?
+                .strip_suffix(';')
+                .map(str::to_string)
         })
-        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// ★ **登记处 == 盘上的功能文件**：`registry/` 下除 `mod.rs` 与插件绑定（`registry/mod.rs` 里私有的 `mod X;`）的文件名集合 == `FEATURES` 的名字集合（两向，盘上现取）；
+/// `FEATURES` 名字不重、内核全在可选前面；各功能的命令名两两不交；编进来的命令名字无重。
+///
+/// 为什么要它：一份功能文件放进 `registry/` 却没进 `FEATURES`，它的命令**一条都不会编进** `commands_in(FEATURES)`，
+/// 而别的判据都只看编进去的那张表 —— 那几条命令会静默消失（发过去只回 `unknown_command`）。
+/// 两侧异源：一侧是盘上的文件，一侧是编进去的 `FEATURES` 各行自报的名字。
+#[test]
+fn the_registry_files_are_exactly_the_features() {
+    let sources = guard_core::addr::backend_inbound_sources();
+    let all: Vec<(String, &String)> = sources
+        .iter()
+        .filter_map(|(rel, src)| {
+            rel.strip_prefix("src/backend/stream/inbound/registry/")
+                .map(|f| (f.trim_end_matches(".rs").to_string(), src))
+        })
+        .filter(|(f, _)| f != "mod")
         .collect();
-    let in_table: std::collections::BTreeSet<String> = listed.iter().cloned().collect();
+    // 盘上每一份都在 `registry/mod.rs` 里声明成功能文件或插件绑定；只拿功能文件往下比。
+    let mod_rs = sources
+        .iter()
+        .find(|(rel, _)| rel == "src/backend/stream/inbound/registry/mod.rs")
+        .map(|(_, src)| src.as_str())
+        .expect("`registry/mod.rs` 不在扫描的源码里");
+    let features_declared = registry_mods(mod_rs, "pub(super) mod ");
+    let bindings = registry_mods(mod_rs, "mod ");
+    for (f, _) in &all {
+        assert!(
+            features_declared.contains(f) || bindings.contains(f),
+            "`registry/{f}.rs` 在 `registry/mod.rs` 里既不是 `pub(super) mod`（功能文件）也不是私有 `mod`（插件绑定）"
+        );
+    }
+    let entries: Vec<(String, &String)> = all
+        .into_iter()
+        .filter(|(f, _)| features_declared.contains(f))
+        .collect();
+    // 每一份自报的名字 == 它自己的文件名（两份互换名字时集合仍相等，这一条才拦得住）。
+    for (stem, src) in &entries {
+        if let Err(why) = guard_core::find_pinned(src, &format!("name: \"{stem}\",")) {
+            panic!("`registry/{stem}.rs` 的 `FEATURE.name` 不是它自己的文件名：{why}");
+        }
+    }
+    let on_disk: std::collections::BTreeSet<String> = entries.into_iter().map(|(f, _)| f).collect();
+    let features = super::registry::FEATURES;
+    let listed: Vec<&str> = features.iter().map(|f| f.name).collect();
+    // 名字不重；先后只钉一条：内核全在可选前面（可选插件 `needs` 的都在它前头，汇总照这个先后）。
+    // 哪几个功能不在这里逐个写死 —— 盘上文件与表两向相等（下面）已经管住，加一个插件不用来改这一条。
+    let distinct: std::collections::BTreeSet<&str> = listed.iter().copied().collect();
     assert_eq!(
+        distinct.len(),
         listed.len(),
-        in_table.len(),
-        "`FAMILIES` 里有一族列了两遍：{listed:?}"
+        "`FEATURES` 里有重名：{listed:?}"
     );
-    assert_eq!(
-        listed.len(),
-        super::registry::FAMILIES.len(),
-        "从源码数出的族数与编进去的 `FAMILIES` 对不上 —— 数法坏了"
-    );
+    let first_optional = features
+        .iter()
+        .position(|f| f.tier == crate::wire::spec::Tier::Optional)
+        .unwrap_or(features.len());
     assert!(
-        on_disk.len() >= 2,
-        "`registry/` 下只扫到 {} 份 —— 遍历坏了，下面那条相等在空集上成立",
-        on_disk.len()
+        features[first_optional..]
+            .iter()
+            .all(|f| f.tier == crate::wire::spec::Tier::Optional),
+        "`FEATURES` 里内核排在了可选后面：{listed:?}"
     );
+    let in_table: std::collections::BTreeSet<String> =
+        listed.iter().map(|n| n.to_string()).collect();
     assert_eq!(
         on_disk,
         in_table,
-        "\n`registry/` 下的文件与 `FAMILIES` 列的族对不上。\n  \
-         盘上有、表里没有（🔴 **那一族的命令一条都没编进去**）：{:?}\n  \
+        "\n`registry/` 下的文件与 `FEATURES` 列的功能对不上。\n  \
+         盘上有、表里没有（🔴 **那个功能的命令一条都没编进去**）：{:?}\n  \
          表里有、盘上没有：{:?}",
         on_disk.difference(&in_table).collect::<Vec<_>>(),
         in_table.difference(&on_disk).collect::<Vec<_>>()
     );
-    // 各族两两不交，拼起来的 `REGISTRY` 不多不少、名字无重。
-    let mut seen: std::collections::BTreeMap<&str, usize> = Default::default();
-    for (i, family) in super::registry::FAMILIES.iter().enumerate() {
-        for spec in family.iter() {
-            if let Some(j) = seen.insert(spec.name, i) {
+    // 各功能两两不交，编进来的命令名字无重。
+    let mut seen: std::collections::BTreeMap<&str, &str> = Default::default();
+    for feature in features {
+        for spec in feature.commands {
+            if let Some(other) = seen.insert(spec.name, feature.name) {
                 panic!(
-                    "`{}` 同时登记在 `FAMILIES` 的第 {j} 族与第 {i} 族 —— 同一个名字只许落一族",
-                    spec.name
+                    "`{}` 同时登记在 `{other}` 与 `{}` —— 同一个名字只许落一个功能",
+                    spec.name, feature.name
                 );
             }
         }
     }
-    let total: usize = super::registry::FAMILIES.iter().map(|f| f.len()).sum();
-    assert_eq!(
-        super::REGISTRY.len(),
-        total,
-        "`REGISTRY` 的条数不是各族之和"
-    );
-    let names: std::collections::BTreeSet<&str> = super::REGISTRY.iter().map(|s| s.name).collect();
+    let names: std::collections::BTreeSet<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .collect();
     assert_eq!(
         names.len(),
-        super::REGISTRY.len(),
-        "`REGISTRY` 里有重名命令"
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count(),
+        "`commands_in(FEATURES)` 里有重名命令"
     );
 }
 
 /// ★★ **`files-read` 上线的那一组 == 它的 `Ask` 声明的那一组**，而且每一条真够得到入口、只回自己登记的码。
 ///
-/// 两张表：读族每条 `Ask` 的 `CAPABILITY`（`files::tests::CAPABILITIES` 从它们现取）与命令表 `REGISTRY`。
+/// 两张表：读族每条 `Ask` 的 `CAPABILITY`（`files::tests::CAPABILITIES` 从它们现取）与命令表 `commands_in(FEATURES)`。
 /// 两张之间没有判据 = 「上线少接一条」「表里有、分派没有」都静默（`p1t-removal-cause` 那次真 bug 的形状）。
 #[test]
 fn the_files_read_family_is_online_exactly_as_it_is_declared() {
@@ -215,30 +258,37 @@ fn the_files_read_family_is_online_exactly_as_it_is_declared() {
     }
     // 🔴 `files-` 这个线上前缀底下**从此有两族**，而它们**互不相交**：
     //   读那一族的住址是 `files::Ask`（`src/backend/files/`，整族纯读），
-    //   写那一面是 `REGISTRY` 上拿写句柄（`run.face`）的那几条（`control/`，会改变世界）。
+    //   写那一面是 `commands_in(FEATURES)` 上拿写句柄（`run.face`）的那几条（`control/`，会改变世界）。
     //   ⇒ 本条的人群必须**先把写那一面减掉**，否则它会把写那一面当成「读族漏声明了一条」
     //   （现打：不减的话逐字报 `files-create` 在 wired 里而不在 declared 里）。
     //   ⚠ 减法按命令表上的档位取，不是按名字手写一份 —— 手写第二份就是下一个漂移源。
     // 写那一族里不拿写句柄、不经写面那一扇的：撤一组复制 · 删除 · 改权限（`files/batch.rs`，只立旗、不碰盘）·
-    // 归档 · 取消归档（`files_session_face.rs`，跑那一家自己的命令、不碰盘）。
+    // 归档 · 取消归档（`files_session_face.rs`，跑那一家自己的命令、不碰盘）·
+    // 本机后端代窗口跑一组 · 存大文本与拉图（`control/files/batch_run.rs` · `text_relay.rs`，经门问那台、自己不拿写句柄）。
     let off_face = [
-        <crate::stream::inbound::files_write_face::FilesBatchStop as crate::wire::typed::Command>::NAME,
-        <crate::stream::inbound::files_session_face::FilesArchiveSession as crate::wire::typed::Command>::NAME,
-        <crate::stream::inbound::files_session_face::FilesUnarchiveSession as crate::wire::typed::Command>::NAME,
+        <crate::faces::files::files_write_face::FilesBatchStop as crate::wire::typed::Command>::NAME,
+        <crate::faces::files::files_session_face::FilesArchiveSession as crate::wire::typed::Command>::NAME,
+        <crate::faces::files::files_session_face::FilesUnarchiveSession as crate::wire::typed::Command>::NAME,
+        <crate::control::files::batch_run::FilesBatchRun as crate::wire::typed::Command>::NAME,
+        <crate::control::files::batch_run::FilesBatchAnswer as crate::wire::typed::Command>::NAME,
+        <crate::control::files::text_relay::FilesTextPart as crate::wire::typed::Command>::NAME,
+        <crate::control::files::text_relay::FilesTextSave as crate::wire::typed::Command>::NAME,
+        <crate::control::files::text_relay::FilesPull as crate::wire::typed::Command>::NAME,
+        <crate::control::files::text_relay::FilesPullPart as crate::wire::typed::Command>::NAME,
     ];
-    let write_face: std::collections::BTreeSet<String> = super::REGISTRY
-        .iter()
-        .filter(|s| s.run.face)
-        .map(|s| s.name)
-        .chain(off_face)
-        .map(str::to_string)
-        .collect();
+    let write_face: std::collections::BTreeSet<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.run.face)
+            .map(|s| s.name)
+            .chain(off_face)
+            .map(str::to_string)
+            .collect();
     assert!(
         write_face.len() >= 10,
         "拿写句柄的命令只有 {} 条 —— 下面那个减法差不多退化成恒等，本条的分家没在钉任何东西",
         write_face.len()
     );
-    // 两族**不许有交集**：同一个线上名要是两边都声明，`inbound::REGISTRY` 上那一条
+    // 两族**不许有交集**：同一个线上名要是两边都声明，`commands_in(FEATURES)` 上那一条
     // 到底调哪一族就成了「谁先被 match 到」，而那不是契约。
     let overlap: Vec<&String> = write_face.intersection(&declared).collect();
     assert!(
@@ -246,12 +296,12 @@ fn the_files_read_family_is_online_exactly_as_it_is_declared() {
         "这几个线上名同时被读族与写面声明了：{overlap:?}\n\
          ⇒ 那一条命令调哪一族取决于分派的书写顺序，而不是声明 —— 必须改掉其中一侧的名字。"
     );
-    let all_files_prefixed: std::collections::BTreeSet<String> = super::REGISTRY
-        .iter()
-        .map(|s| s.name)
-        .filter(|n| n.starts_with("files-"))
-        .map(str::to_string)
-        .collect();
+    let all_files_prefixed: std::collections::BTreeSet<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .filter(|n| n.starts_with("files-"))
+            .map(str::to_string)
+            .collect();
     let wired: std::collections::BTreeSet<String> = all_files_prefixed
         .difference(&write_face)
         .cloned()
@@ -263,17 +313,16 @@ fn the_files_read_family_is_online_exactly_as_it_is_declared() {
     );
     // ★ 写那一面的每条命令：喂空 `args` 落在它登记的码上（码表从错误枚举来）。
     for name in &write_face {
-        let spec = super::REGISTRY
-            .iter()
-            .find(|s| s.name == name)
-            .unwrap_or_else(|| panic!("`{name}` 不在 REGISTRY 上"));
+        let spec = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("`{name}` 不在编进来的命令里"));
         // 真的调一次：喂空 `args` ⇒ 落在这条命令登记的码上（不经写面那一扇的那几条不在这里调）。
         if off_face.contains(&name.as_str()) {
             continue;
         }
-        if let Err(e) =
-            crate::stream::inbound::files_write_face::write_tests::ask(name, &serde_json::json!({}))
-        {
+        if let Err(e) = crate::stream::inbound::write_tests::ask(name, &serde_json::json!({})) {
             let code = cmd_wire::failed::Failed::code_or_fallback(e.code.clone());
             assert!(
                 spec.codes.contains(&code.as_str()),
@@ -287,10 +336,11 @@ fn the_files_read_family_is_online_exactly_as_it_is_declared() {
     let mut checked = 0usize;
     for cap in crate::files::test_support::CAPABILITIES {
         let online = cap.replace('.', "-");
-        let spec = super::REGISTRY
-            .iter()
-            .find(|s| s.name == online)
-            .unwrap_or_else(|| panic!("`{online}` 不在 REGISTRY 上 —— 上面那条应该先红"));
+        let spec = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|s| s.name == online)
+        .unwrap_or_else(|| panic!("`{online}` 不在编进来的命令里 —— 上面那条应该先红"));
         checked += 1;
 
         // ④ 真的调一次：喂空 `args` ⇒ 要么成功，要么落在这条命令登记的码上；落到 `unknown_capability` 就说明能力接错了。
@@ -322,25 +372,28 @@ fn the_files_read_family_is_online_exactly_as_it_is_declared() {
 }
 
 /// 帧命令名与它们派生出来的 CLI 面里零个带宿主名 `tmux` 的（名字按「终端」叫，宿主只是实现）。
-/// 人群从 `REGISTRY` 现取；正控：同一个找法在子命令全集里认得出手写的 `--tmux-notify`（tmux 钩子入口，不由帧命令派生）。
+/// 人群从 `commands_in(FEATURES)` 现取；正控：同一个找法在子命令全集里认得出手写的 `--tmux-notify`（tmux 钩子入口，不由帧命令派生）。
 #[test]
 fn no_frame_command_or_derived_cli_flag_names_the_tmux_host() {
     let names_tmux = |s: &str| s.split(['-', '_']).any(|w| w == "tmux");
-    let frame: Vec<&str> = super::REGISTRY
-        .iter()
-        .map(|s| s.name)
-        .filter(|n| names_tmux(n))
-        .collect();
-    let derived: Vec<String> = super::REGISTRY
-        .iter()
-        .filter(|s| crate::stream::cli::cli_exposed(s))
-        .map(|s| crate::stream::cli::flag_of(s.name))
-        .filter(|f| names_tmux(f))
-        .collect();
+    let frame: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .filter(|n| names_tmux(n))
+            .collect();
+    let derived: Vec<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| crate::stream::cli::cli_exposed(s))
+            .map(|s| crate::stream::cli::flag_of(s.name))
+            .filter(|f| names_tmux(f))
+            .collect();
     assert!(
-        super::REGISTRY.len() > 50,
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count()
+            > 50,
         "只取到 {} 条帧命令 —— 人群塌了",
-        super::REGISTRY.len()
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count()
     );
     assert_eq!(frame, Vec::<&str>::new(), "帧命令名里带了宿主名 tmux");
     assert_eq!(
@@ -411,18 +464,29 @@ fn no_handler_validates_an_arg_and_then_throws_it_away() {
     );
 }
 
-/// ★ **命令表族文件只放登记行**：`registry/*.rs` 生产段没有 `impl … Command for`。
-/// 命令本体（标记类型 ＋ `Command` · `Handle`）住它那一功能包（faces · control …），族文件只写「这条命令登记在这一族、哪一档、一句话」。
+/// ★ **登记处文件只放登记行**：`registry/` 下的功能文件（`registry/mod.rs` 里 `pub(super) mod X;` 那几份）生产段没有 `impl … Command for`。
+/// 命令本体（标记类型 ＋ `Command` · `Handle`）住它那一功能包（faces · control …），登记处文件只写「这条命令登记在这个功能、哪一档、一句话」。
+/// 插件绑定（私有 `mod X;`）不是功能文件：独立进程插件命令那一形住绑定自己，不归哪个功能。
 #[test]
 fn registry_families_hold_only_registration_lines() {
     let sources = guard_core::addr::backend_inbound_sources();
+    let mod_rs = sources
+        .iter()
+        .find(|(rel, _)| rel == "src/backend/stream/inbound/registry/mod.rs")
+        .map(|(_, src)| src.as_str())
+        .expect("`registry/mod.rs` 不在扫描的源码里");
+    let features = registry_mods(mod_rs, "pub(super) mod ");
     let families: Vec<&(String, String)> = sources
         .iter()
-        .filter(|(rel, _)| rel.starts_with("src/backend/stream/inbound/registry/"))
+        .filter(|(rel, _)| {
+            rel.strip_prefix("src/backend/stream/inbound/registry/")
+                .and_then(|f| f.strip_suffix(".rs"))
+                .is_some_and(|f| features.contains(f))
+        })
         .collect();
     assert!(
         families.len() >= 5,
-        "只找到 {} 份族文件 —— 抽取坏了，本条在空转",
+        "只找到 {} 份登记处文件 —— 抽取坏了，本条在空转",
         families.len()
     );
     let hits: Vec<String> = families
@@ -436,7 +500,7 @@ fn registry_families_hold_only_registration_lines() {
         .collect();
     assert!(
         hits.is_empty(),
-        "族文件里住着命令本体：{hits:?}\n标记类型与 `impl Command` · `impl Handle` 挪进它那一功能包，族文件只留登记行。"
+        "登记处文件里住着命令本体：{hits:?}\n标记类型与 `impl Command` · `impl Handle` 挪进它那一功能包，登记处文件只留登记行。"
     );
 }
 
@@ -476,7 +540,7 @@ fn no_table_keyed_by_command_name_besides_the_registry() {
 }
 
 /// ★ **分派臂不写功能包的事**：`inbound/mod.rs` 生产段不自己造推送帧的体（`Changed::…` 那一格的成品归它那一功能包，
-/// 比如 login 收尾推的 `changed {login}` 在 `faces::login_face::start` 里造）。分派只认命令、交通道。
+/// 比如 login 收尾推的 `changed {login}` 在 `faces::accounts::login_face::start` 里造）。分派只认命令、交通道。
 #[test]
 fn the_dispatch_does_not_build_feature_frames() {
     let prod =

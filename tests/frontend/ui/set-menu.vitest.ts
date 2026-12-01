@@ -9,18 +9,18 @@ const h = vi.hoisted(() => ({
   awaitArrival: vi.fn(),
   toast: vi.fn(),
 }));
-vi.mock("../../../src/frontend/ui/profiles-reads", () => ({ readProfiles: h.readProfiles }));
-vi.mock("../../../src/frontend/ui/set-reads", () => ({ planSet: h.planSet, launchSet: h.launchSet }));
-vi.mock("../../../src/frontend/ui/session-open", () => ({ awaitArrival: h.awaitArrival }));
+vi.mock("../../../src/frontend/ui/features/sessions/launch/profiles-reads", () => ({ readProfiles: h.readProfiles }));
+vi.mock("../../../src/frontend/ui/features/sessions/launch/set-reads", () => ({ planSet: h.planSet, launchSet: h.launchSet }));
+vi.mock("../../../src/frontend/ui/features/sessions/launch/session-open", () => ({ awaitArrival: h.awaitArrival }));
 vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: h.toast }));
 
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { openSetMenu, setItem, startSetCommand, type SetMenuHost } from "../../../src/frontend/ui/set-menu";
-import { startSet } from "../../../src/frontend/ui/set-start";
-import type { SetOut } from "../../../src/frontend/ui/generated/SetOut";
-import type { SetPlan } from "../../../src/frontend/ui/generated/SetPlan";
-import type { SetLaunched } from "../../../src/frontend/ui/generated/SetLaunched";
-import type { Opened } from "../../../src/frontend/ui/generated/Opened";
+import { openSetMenu, setItem, startSetCommand, type SetMenuHost } from "../../../src/frontend/ui/features/sessions/launch/set-menu";
+import { startSet } from "../../../src/frontend/ui/features/sessions/launch/set-start";
+import type { SetOut } from "../../../src/frontend/ui/generated/sessions/SetOut";
+import type { SetPlan } from "../../../src/frontend/ui/generated/sessions/SetPlan";
+import type { SetLaunched } from "../../../src/frontend/ui/generated/sessions/SetLaunched";
+import type { Opened } from "../../../src/frontend/ui/generated/sessions/Opened";
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 16; i += 1) await Promise.resolve();

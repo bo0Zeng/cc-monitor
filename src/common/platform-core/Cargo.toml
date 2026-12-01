@@ -10,6 +10,8 @@ description = "后端与壳都要、只该有一份的平台原语：目录的�
 cmd-wire = { path = "../cmd-wire" }
 # 丢一个结果只经它的 `Discard`（理由 `Why` 住在调用处）；仓内 crate，两份 lock 里本来就有。
 copy-core = { path = "../copy-core" }
+# `/proc/<pid>/stat` 怎么切（`proc::parse_stat`）住收场核心（它只依赖 std 与 libc、不能反过来引这里）；仓内 crate。
+life-core = { path = "../life-core" }
 
 [target.'cfg(unix)'.dependencies]
 # 目录锁 `flock(LOCK_EX)`。两份 lock 里本来就有。

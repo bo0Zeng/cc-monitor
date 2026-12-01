@@ -316,4 +316,17 @@ class MdDocTest {
         assertEquals(listOf(1 until 3), t.spansOf(style.faint))
         assertNull(t.getLinkAnnotations(0, t.length).firstOrNull())
     }
+
+    /** 正文格口：没登口 · 登了的都不交 ⇒ 原树、块尾空；交了的取第一个（插件照登的先后接上）。 */
+    @Test
+    fun `正文格口取第一个交了的，都没交照原树`() {
+        val doc = Doc(listOf(MdBlock.P(listOf(Inl.Text("原文")))), emptyList())
+        val alt = Doc(listOf(MdBlock.P(listOf(Inl.Text("译文")))), emptyList())
+        assertEquals(doc, proseShow(emptyList(), doc).doc)
+        assertNull(proseShow(listOf(null), doc).tail)
+        val first = ProseShow(alt) {}
+        val shown = proseShow(listOf(null, first, ProseShow(doc)), doc)
+        assertEquals(alt, shown.doc)
+        assertTrue(shown === first)
+    }
 }

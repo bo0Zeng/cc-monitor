@@ -1,4 +1,4 @@
-//! `files/extract.rs` 的行为判据（连建链接那一下 `land_link`）。
+//! `files/extract.rs` 的行为判据（连建链接那一下：`land_link` 住写面 `files/write.rs`，解压 · 复制目录 · 改名一条链接都调它）。
 //! 要求：「复制**链接本身**（目标文本原样）」——
 //! 建链接那一下只住这里，链接自己那条路径先过路径解析、目标文本不解不判。
 
@@ -289,6 +289,136 @@ fn every_escaping_or_special_entry_refuses_the_whole_archive_and_builds_nothing(
     std::fs::remove_dir_all(&base).ok();
 }
 
+/// ★ 链接目标照落点那一台的读法判：Windows 那一读法下 `\` 是分隔符、盘符 · UNC 是绝对；unix 那一读法下 `\` 只是名字里的字。
+#[test]
+fn a_link_target_is_judged_by_the_landing_platform_s_path_rules() {
+    let at = Path::new("a/ln");
+    for bad in [
+        &b"..\\..\\evil"[..],
+        b"..\\..",
+        b"x\\..\\..\\..\\evil",
+        b"C:\\Windows",
+        b"C:/Windows",
+        b"C:evil",
+        b"c:",
+        b"\\\\srv\\share",
+        b"//srv/share",
+        b"\\evil",
+    ] {
+        assert!(
+            !link_stays_inside_on(at, bad, true),
+            "Windows 那一读法放行了 {:?}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+    for good in [&b"..\\b"[..], b"sub\\f", b"..\\x\\..\\y", b"../b"] {
+        assert!(
+            link_stays_inside_on(at, good, true),
+            "Windows 那一读法拒了 {:?}",
+            String::from_utf8_lossy(good)
+        );
+    }
+    // unix 那一读法：`\` 是名字里的字，`..\..\evil` 是一个名字（不出界）；`/` 起头照拒。
+    assert!(link_stays_inside_on(at, b"..\\..\\evil", false));
+    assert!(link_stays_inside_on(at, b"C:evil", false));
+    assert!(!link_stays_inside_on(at, b"/etc", false));
+    assert!(!link_stays_inside_on(at, b"../../evil", false));
+}
+
+/// ★★ 链接套链接：目标途中走过一级不是包里的目录（另一条链接 · 只差大小写的那一条 · 悬空 · 文件）之后又 `..` ⇒ 整趟拒、什么都不建（不管两条谁先出现）。
+/// `x/l1 -> ..` 本身在界内（指落点根），`l2 -> x/l1/..` 词法上也在界内，真解析却是落点的上一级。
+#[test]
+#[cfg(unix)]
+fn a_link_whose_target_walks_through_another_link_refuses_the_whole_archive() {
+    let base = temp_root("chain");
+    let root = base.join("r");
+    std::fs::create_dir(&root).expect("根");
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "inner-first",
+            tar_bytes(&[
+                TarItem::Dir(b"x/"),
+                TarItem::Sym(b"x/l1", b".."),
+                TarItem::Sym(b"l2", b"x/l1/.."),
+            ]),
+        ),
+        (
+            "outer-first",
+            tar_bytes(&[
+                TarItem::Sym(b"l2", b"x/l1/.."),
+                TarItem::Dir(b"x/"),
+                TarItem::Sym(b"x/l1", b".."),
+            ]),
+        ),
+        (
+            "through-down",
+            tar_bytes(&[
+                TarItem::Sym(b"l1", b"d"),
+                TarItem::Dir(b"d/"),
+                TarItem::Sym(b"d/l2", b"../l1/.."),
+            ]),
+        ),
+        // 落点不分大小写（macOS · Windows）：`x/l1` 就是包里的 `x/L1`，按字节比认不出 ⇒ 途中那一级不是包里的目录就拒。
+        (
+            "case-fold",
+            tar_bytes(&[
+                TarItem::Dir(b"x/"),
+                TarItem::Sym(b"x/L1", b".."),
+                TarItem::Sym(b"l2", b"x/l1/.."),
+            ]),
+        ),
+        // 途中那一级包里没有（悬空）· 是一份文件 ⇒ 一样拒。
+        (
+            "dangling-mid",
+            tar_bytes(&[TarItem::Sym(b"l2", b"nowhere/../f")]),
+        ),
+        (
+            "file-mid",
+            tar_bytes(&[
+                TarItem::File(b"f", b"F", 0o644),
+                TarItem::Sym(b"l2", b"f/../g"),
+            ]),
+        ),
+    ];
+    for (tag, bytes) in &cases {
+        let name = format!("{tag}.tar");
+        plant(&root, &name, bytes);
+        let e = extract(&Face::issue(), &root, Path::new(&name), Path::new(tag))
+            .expect_err(&format!("{tag}：链接套链接解成了"));
+        assert_eq!(
+            cmd_wire::failed::Failed::code_or_fallback(e.code.clone()),
+            "refused",
+            "{tag}：{e:?}"
+        );
+        assert!(
+            std::fs::symlink_metadata(root.join(tag)).is_err(),
+            "{tag}：落点目录被建了"
+        );
+    }
+    // 正控：指向另一条链接本身 · 穿过它往下走（后面没有 `..`）· 悬空的照放行。
+    plant(
+        &root,
+        "to-link.tar",
+        &tar_bytes(&[
+            TarItem::File(b"f", b"F", 0o644),
+            TarItem::Sym(b"l1", b"f"),
+            TarItem::Sym(b"l2", b"l1"),
+            TarItem::Dir(b"d/"),
+            TarItem::Sym(b"ld", b"d"),
+            TarItem::Sym(b"l3", b"ld/x"),
+            TarItem::Sym(b"l4", b"nowhere/y"),
+        ]),
+    );
+    extract(
+        &Face::issue(),
+        &root,
+        Path::new("to-link.tar"),
+        Path::new("to-link"),
+    )
+    .expect("指向链接本身被拒了");
+    std::fs::remove_dir_all(&base).ok();
+}
+
 /// 落点已在 ⇒ `exists`、已在那一份一个字节不动；认不得的后缀 ⇒ `unsupported`；超条目上限 ⇒ 整趟拒。
 #[test]
 fn the_three_whole_refusals_touch_nothing() {
@@ -416,16 +546,37 @@ fn a_taken_name_answers_exists_and_fresh_takes_the_first_free_number() {
     std::fs::remove_dir_all(&base).ok();
 }
 
-/// zip 里一条链接的目标文本超过 `LINK_TARGET_MAX_BYTES` ⇒ 整趟拒（不截一半当目标）；上限以内（Linux 建得出的最长那一档）⇒ 照收。
+/// zip 里一条链接的目标文本超过 `LINK_TARGET_MAX_BYTES` ⇒ 整趟拒（不截一半当目标），一个字节都不落盘；恰好到上限 ⇒ 照收。
+/// 上限判在计划趟（不落盘）：跑它那台的文件系统建得出多长的链接目标（XFS 只到 1024 字节）不进这条判据。
 #[test]
-#[cfg(unix)]
 fn a_zip_link_target_over_the_cap_refuses_instead_of_truncating() {
     let base = temp_root("longlink");
-    let long = "a/".repeat(LINK_TARGET_MAX_BYTES.as_len() / 2 + 1);
+    let cap = LINK_TARGET_MAX_BYTES.as_len();
+    let at_cap = "a".repeat(cap);
+    plant(
+        &base,
+        "k.zip",
+        &zip_bytes(&[("ln", None, Some(at_cap.as_str()))]),
+    );
+    let p = plan(&base.join("k.zip"), Kind::Zip, CAPS.entries, u64::MAX)
+        .expect("恰好到上限的目标被拒了");
+    assert_eq!(
+        p.entries.get(Path::new("ln")),
+        Some(&What::Link(PathBuf::from(&at_cap))),
+        "恰好到上限的目标原样进计划"
+    );
+    let over = "a".repeat(cap + 1);
     plant(
         &base,
         "l.zip",
-        &zip_bytes(&[("ln", None, Some(long.as_str()))]),
+        &zip_bytes(&[("ln", None, Some(over.as_str()))]),
+    );
+    let e = plan(&base.join("l.zip"), Kind::Zip, CAPS.entries, u64::MAX)
+        .expect_err("超长目标却进了计划");
+    assert_eq!(
+        cmd_wire::failed::Failed::code_or_fallback(e.code.clone()),
+        "refused",
+        "{e:?}"
     );
     let e = extract(&Face::issue(), &base, Path::new("l.zip"), Path::new("l"))
         .expect_err("超长目标却解成了");
@@ -435,14 +586,20 @@ fn a_zip_link_target_over_the_cap_refuses_instead_of_truncating() {
         "{e:?}"
     );
     assert!(std::fs::symlink_metadata(base.join("l")).is_err());
-    let ok = "a/".repeat(LINK_TARGET_MAX_BYTES.as_len() / 2 - 1);
-    plant(
-        &base,
-        "k.zip",
-        &zip_bytes(&[("ln", None, Some(ok.as_str()))]),
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// zip 里的链接落盘：建出来是符号链接、指向包里写的目标（短目标，哪种文件系统都建得出）。
+#[test]
+#[cfg(unix)]
+fn a_zip_link_lands_as_a_symlink_to_its_target() {
+    let base = temp_root("ziplink");
+    plant(&base, "k.zip", &zip_bytes(&[("ln", None, Some("a/b"))]));
+    extract(&Face::issue(), &base, Path::new("k.zip"), Path::new("k")).expect("解得出");
+    assert_eq!(
+        std::fs::read_link(base.join("k/ln")).expect("是符号链接"),
+        PathBuf::from("a/b")
     );
-    extract(&Face::issue(), &base, Path::new("k.zip"), Path::new("k"))
-        .expect("恰好到上限的目标被拒了");
     std::fs::remove_dir_all(&base).ok();
 }
 

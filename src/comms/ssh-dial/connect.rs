@@ -69,6 +69,8 @@ pub struct Linked {
     pub via_proxy: bool,
     /// 经跳板时各台跳板那一条（外在先，与 `_jumps` 一一对应）；跳板那几条不压（只运隧道，里面是已加密的字节）。
     pub jump_wires: Vec<JumpWire>,
+    /// 为画面单拨的那一条（用法 `picture`，窗口小）：池里只有 `Lane::Picture` 落在它上面。
+    pub picture: bool,
 }
 
 /// 经过的一台跳板那一条：地址 · 记账 · 它的 TCP 经没经代理（只有最外那一台可能经）。
@@ -86,16 +88,18 @@ impl Drop for Linked {
 }
 
 impl Linked {
-    /// 此刻的读数：这一条 ＋ 经过的各台跳板（[`crate::pool::LinkFacts`]）。
+    /// 此刻的读数：这一条 ＋ 经过的各台跳板 ＋ 这一条上有过字节的那几类通道（[`crate::pool::LinkFacts`]）。
     pub fn facts(&self) -> crate::pool::LinkFacts {
         let wire = |endpoint: &str, far: bool, via_proxy: bool, h: &crate::pool::Heard| {
-            let (bytes_in, bytes_out) = h.bytes();
+            let r = h.reading();
             crate::pool::Wire {
                 endpoint: endpoint.to_string(),
                 far,
                 via_proxy,
-                bytes_in,
-                bytes_out,
+                bytes_in: r.bytes_in,
+                bytes_out: r.bytes_out,
+                rate_in: r.rate_in,
+                rate_out: r.rate_out,
             }
         };
         crate::pool::LinkFacts {
@@ -105,6 +109,7 @@ impl Linked {
                 .iter()
                 .map(|j| wire(&j.endpoint, false, j.via_proxy, &j.heard))
                 .collect(),
+            chans: self.heard.chan_readings(),
         }
     }
 }
@@ -204,14 +209,18 @@ pub struct Trust {
     /// 这台记过的 host key（可多种类型）。非空 ⇒ 协商时这几种类型排前，握手时按协商出的类型严格比；
     /// 那一种没记过（而别的记过）⇒ 拒，同「钥匙变了」。
     pub known: Vec<PublicKey>,
+    /// 人确认过的那一枚指纹（拨号请求的 `confirmed_host_key`）：只在库里没记过这台（`known` 空）时起作用，
+    /// 出示的正是它 ⇒ 接下；缺 · 对不上 ⇒ 首见拒。记过的台只照库比，这一格不顶替。
+    pub confirmed: Option<String>,
 }
 
 impl Trust {
-    /// 现读库里这台（`addrs` = 它的全部地址）。库读不出来 ⇒ 那一句（这一趟拒，不当首见）。
-    pub fn of(addrs: &[Endpoint]) -> Result<Trust, Said> {
+    /// 现读库里这台（`addrs` = 它的全部地址）＋ 人确认过的那一枚。库读不出来 ⇒ 那一句（这一趟拒，不当首见）。
+    pub fn of(addrs: &[Endpoint], confirmed: Option<&str>) -> Result<Trust, Said> {
         let text = env::get().host_keys.read()?;
         Ok(Trust {
             known: crate::known_hosts::known(&text, addrs),
+            confirmed: confirmed.map(str::to_string),
         })
     }
 
@@ -269,6 +278,8 @@ fn key_type_of(a: &russh::keys::Algorithm) -> String {
 pub struct Offered {
     fingerprint: String,
     line: Option<String>,
+    /// 因首见拒了这一把（库里没这台、也没人确认这一枚）。
+    unknown: bool,
 }
 
 /// 一条连接握手时那一把的格（校验那一刻写，接受与否都写）。
@@ -278,7 +289,21 @@ fn fingerprint_in(seen: &Seen) -> Option<String> {
     seen.lock().ok()?.as_ref().map(|o| o.fingerprint.clone())
 }
 
-/// 鉴权过了：这台握手时给的那一把记进库（首见才追加；鉴权不过的对端写不进信任库）。写不了只记日志，不拦这条连接。
+/// 这条连接是不是因首见被拒的。
+fn refused_unknown(seen: &Seen) -> bool {
+    seen.lock().ok().and_then(|g| g.as_ref().map(|o| o.unknown)) == Some(true)
+}
+
+/// 一次握手没成停在哪一段：因首见拒的 ⇒ `host_key_unknown`（[`crate::why_of_stage`] 认它）；别的照 russh 的错分（[`stage_of_russh`]）。
+fn stage_of_handshake(e: &russh::Error, seen: &Seen) -> &'static str {
+    if refused_unknown(seen) {
+        "host_key_unknown"
+    } else {
+        stage_of_russh(e)
+    }
+}
+
+/// 鉴权过了：这台握手时给的那一把记进库（首见才追加；走到这一步的首见那一把都是人确认过的，[`Checker`]）。写不了只记日志，不拦这条连接。
 fn remember(addrs: &[Endpoint], seen: &Seen) {
     let Some(line) = seen.lock().ok().and_then(|g| g.as_ref()?.line.clone()) else {
         return;
@@ -295,7 +320,7 @@ fn remember(addrs: &[Endpoint], seen: &Seen) {
     }
 }
 
-/// host key 校验：库里记过就严格比，没记过（首见）接受并 `warn`。
+/// host key 校验：库里记过就严格比；没记过（首见）⇒ 只收人确认过的那一枚（[`Trust::confirmed`]），别的一律拒、记成首见。
 /// **无论接受与否**都把实得那一把写回共享格：报给界面展示，鉴权过了按它记（[`remember`]）。
 pub struct Checker {
     trust: Trust,
@@ -347,6 +372,7 @@ impl client::Handler for Checker {
             *slot = Some(Offered {
                 fingerprint: actual.clone(),
                 line,
+                unknown: false,
             });
         }
         // 到 host key 校验 = 该地址 TCP ＋ KEX 已过。
@@ -361,9 +387,17 @@ impl client::Handler for Checker {
             .note_key_type(server_public_key.algorithm().as_str());
         let pass = if !self.trust.known.is_empty() {
             self.trust.judge_known(server_public_key).is_ok()
-        } else {
-            tracing::warn!("dial: 首见的 host key {actual}：鉴权过了记进库");
+        } else if self.trust.confirmed.as_deref() == Some(actual.as_str()) {
+            tracing::info!("dial: 首见的 host key {actual}：人确认过这一枚，鉴权过了记进库");
             return Ok(true);
+        } else {
+            tracing::warn!("dial: 首见的 host key {actual}：没人确认过这一枚 —— 不连、不记");
+            if let Ok(mut slot) = self.observed.lock() {
+                if let Some(o) = slot.as_mut() {
+                    o.unknown = true;
+                }
+            }
+            return Ok(false);
         };
         if pass {
             tracing::info!("dial: host key 与记过的那一把相同：{actual}");
@@ -462,11 +496,32 @@ pub fn compression_for(peer: IpAddr, rtt_us: Option<u32>) -> bool {
     rtt_us.is_none_or(|us| us >= COMPRESS_RTT_FLOOR_US)
 }
 
+/// 画面那一条连接的窗口（字节）：russh 的窗口按连接给 ⇒ 画面另拨一条小窗口的（池里 `Lane::Picture`），
+/// 一阵大画面挤不动常驻流的心跳与命令；别的用法（sftp 也在内）照 russh 默认。
+pub const PICTURE_WINDOW: u32 = 256 * 1024;
+
+/// russh 默认的窗口（跳板那几条只运隧道，也照它）。
+const DEFAULT_WINDOW: u32 = 2_097_152;
+
+/// 照用法给的窗口：画面 ⇒ [`PICTURE_WINDOW`]，别的 ⇒ russh 默认。
+pub fn window_for(u: crate::Use) -> u32 {
+    match u {
+        crate::Use::Picture => PICTURE_WINDOW,
+        crate::Use::Stream
+        | crate::Use::Capture
+        | crate::Use::Forward
+        | crate::Use::Shell
+        | crate::Use::Hold => DEFAULT_WINDOW,
+    }
+}
+
 /// 生产用的 Config：保活照 [`KEEPALIVE`]，host key 算法的偏好序按这一台的信任锚排（记过的类型排前，[`Trust::preferred_keys`]）。
-fn config_for(probe: bool, compress: bool, trust: &Trust) -> Arc<client::Config> {
+/// 窗口照用法（[`window_for`]）。
+fn config_for(probe: bool, compress: bool, trust: &Trust, window: u32) -> Arc<client::Config> {
     let mut c = Arc::try_unwrap(config_with(probe, compress, KEEPALIVE))
         .unwrap_or_else(|_| unreachable!("刚建出来的 Config 只有这一个引用"));
     c.preferred.key = trust.preferred_keys();
+    c.window_size = window;
     Arc::new(c)
 }
 
@@ -489,6 +544,7 @@ pub fn config_with(probe: bool, compress: bool, keepalive: Duration) -> Arc<clie
 }
 
 /// 经代理那一跳的握手期限（代理收了连接却一直不答 ⇒ 这么久之后那一下读报错返回，拨号报 `timeout`）：一次阻塞读写的上限，不是周期唤醒。
+/// 握手那几下在阻塞线程上（`egress::open_async`），每一次读写各不超过它；拨号期限到了丢掉那一拨也收不回它们，代理一点点吐字节能占得更久。
 #[expect(
     clippy::disallowed_methods,
     reason = "经代理拨 SSH 时代理握手那几次阻塞读写的上限（出网口装在 socket 上），不是会自己醒来的构件"
@@ -506,11 +562,10 @@ async fn tcp_hop(
     out: &egress::Egress,
 ) -> Result<(tokio::net::TcpStream, bool, bool), (&'static str, std::io::Error)> {
     // 解析不出来与拨不通是两件事，原因码分开（出网口按步交回）；「测试档不许出网」那一句断言住出网口真开 TCP 的那一处。
-    let (host, port, out) = (ep.host.clone(), ep.port, out.clone());
-    let opened =
-        tokio::task::spawn_blocking(move || egress::open(&out, &host, port, Some(PROXY_HANDSHAKE)))
+    // 异步那一口：拨号期限到了丢掉这一拨，停在解析 · SYN 上的 socket 随之关掉；只有代理握手那几下在阻塞线程上（受 `PROXY_HANDSHAKE` 管）。
+    let egress::OpenedAsync { tcp, via_proxy } =
+        egress::open_async(out, &ep.host, ep.port, PROXY_HANDSHAKE)
             .await
-            .map_err(|e| ("other", std::io::Error::other(e)))?
             .map_err(|f| {
                 match f.stage {
                     // 解析出来零个地址：那一句照旧。
@@ -522,16 +577,6 @@ async fn tcp_hop(
                     egress::Stage::Connect | egress::Stage::Proxy => (stage_of_io(&f.io), f.io),
                 }
             })?;
-    let via_proxy = opened.via_proxy;
-    let std_tcp = opened.tcp;
-    // 期限只管代理握手那几下；之后这条 socket 交给异步运行时（非阻塞，期限也不再生效），照旧清掉。
-    let to_async = |s: std::net::TcpStream| -> std::io::Result<tokio::net::TcpStream> {
-        s.set_read_timeout(None)?;
-        s.set_write_timeout(None)?;
-        s.set_nonblocking(true)?;
-        tokio::net::TcpStream::from_std(s)
-    };
-    let tcp = to_async(std_tcp).map_err(|e| (stage_of_io(&e), e))?;
     let rtt = crate::tcp_rtt::rtt_us(&tcp);
     // 经代理 ⇒ 这条 socket 的对端是代理：量到的往返不是到那台的 ⇒ 照「读不到」那一格（压）。
     let far =
@@ -580,9 +625,26 @@ async fn race(
     stages: &StageSink,
     out: &egress::Egress,
 ) -> Result<Won, (Said, Option<String>)> {
+    race_in(probe, apply, trust, order, stages, out, DEFAULT_WINDOW).await
+}
+
+/// 同 [`race`]，窗口照给的（目标那一条照用法，[`window_for`]）。
+#[expect(
+    clippy::result_large_err,
+    reason = "失败带着给人看的整句（`Said`）原样往上交，一次拨号只走一次；手机那一侧共用这一形"
+)]
+async fn race_in(
+    probe: bool,
+    apply: bool,
+    trust: Trust,
+    order: Vec<Endpoint>,
+    stages: &StageSink,
+    out: &egress::Egress,
+    window: u32,
+) -> Result<Won, (Said, Option<String>)> {
     use tokio::task::JoinSet;
     let addr_list = order.iter().map(label).collect::<Vec<_>>().join(", ");
-    // 任一地址看到过的指纹（失败时也回报给界面，TOFU 展示要它）。
+    // 任一地址看到过的指纹（失败时也回报给界面：首见的确认卡 · 钥匙变了的比对框要它）。
     let seen: Arc<Mutex<Option<String>>> = Arc::default();
     let seen_for_race = Arc::clone(&seen);
     let race = async move {
@@ -598,7 +660,7 @@ async fn race(
                 let ep_label = label(&ep);
                 stages.emit(crate::stage::dialing(ep.clone(), &ep_label));
                 let heard = Arc::new(crate::pool::Heard::new());
-                let config = |compress| config_for(probe, compress, &trust);
+                let config = |compress| config_for(probe, compress, &trust, window);
                 let checker = Checker {
                     trust: trust.clone(),
                     observed: Arc::clone(&observed),
@@ -618,7 +680,7 @@ async fn race(
                         )
                         .await
                         .map(|h| (h, far, via_proxy))
-                        .map_err(|e| Said::new(stage_of_russh(&e), e.to_string()))
+                        .map_err(|e| Said::new(stage_of_handshake(&e, &observed), e.to_string()))
                     }
                     Err((stage, e)) => Err(Said::new(stage, e.to_string())),
                 };
@@ -652,10 +714,10 @@ async fn race(
             });
         }
         let mut errors: Vec<String> = Vec::new();
-        // 各地址没成的阶段：全输了按最说明问题的那一个记原因码（指纹不对 ＞ 解析不出 ＞ 拨不通 ＞ 超时 ＞ 别的）。
+        // 各地址没成的阶段：全输了按最说明问题的那一个记原因码（指纹不对 ＞ 首见 ＞ 解析不出 ＞ 拨不通 ＞ 超时 ＞ 别的）。
         let mut worst: Option<String> = None;
         let rank = |s: &str| {
-            ["hostkey", "resolve", "tcp", "timeout"]
+            ["hostkey", "host_key_unknown", "resolve", "tcp", "timeout"]
                 .iter()
                 .position(|x| *x == s)
                 .unwrap_or(9)
@@ -712,13 +774,14 @@ async fn race(
     }
 }
 
-/// 竞速全输了那一句的原因词（按最说明问题的那一格）：解析不出 · 拨不通 · 超时 · 主机指纹不符有词；别的说不清 ⇒ 原因不明。
+/// 竞速全输了那一句的原因词（按最说明问题的那一格）：解析不出 · 拨不通 · 超时 · 主机指纹不符 · 首见待确认有词；别的说不清 ⇒ 原因不明。
 pub fn race_reason(worst: Option<&str>) -> String {
     match worst {
         Some("resolve") => copy_text("reason.dial.resolve", &[]),
         Some("tcp") => copy_text("reason.dial.refused", &[]),
         Some("timeout") => copy_text("reason.link.noAnswer", &[]),
         Some("hostkey") => copy_text("reason.dial.hostKey", &[]),
+        Some("host_key_unknown") => copy_text("reason.dial.hostKeyUnknown", &[]),
         _ => copy_core::io_reason(std::io::ErrorKind::Other),
     }
 }
@@ -1021,13 +1084,16 @@ pub fn hop_chain(req: &DialRequest) -> Vec<&JumpHop> {
 }
 
 /// 跳板那一步没成：记原因码、外层那一句（哪一步、哪一台）＋ 里层那一句与原话进详情。
+/// 那台跳板是因首见被拒的 ⇒ 原因码留「首见」（人要确认的是那一台的指纹，不是「跳板断了」）。
 fn jump_failed(
     stages: &StageSink,
     said: String,
     e: Said,
     fp: Option<String>,
 ) -> (Said, Option<String>) {
-    stages.note_why(Why::Jump);
+    if stages.why() != Some(Why::HostKeyUnknown) {
+        stages.note_why(Why::Jump);
+    }
     (inner(said, e), fp)
 }
 
@@ -1069,7 +1135,8 @@ async fn through_hops(
             port: hop.port,
         }];
         stages.emit(crate::stage::dialing(hop_addrs[0].clone(), &hop_label));
-        let hop_trust = Trust::of(&hop_addrs).map_err(|e| unreadable(stages, e))?;
+        let hop_trust = Trust::of(&hop_addrs, req.confirmed_host_key.as_deref())
+            .map_err(|e| unreadable(stages, e))?;
         let (mut session, seen, wire, via_proxy) = match held.last() {
             None => {
                 let won = race(req.probe, false, hop_trust, hop_addrs.to_vec(), stages, out)
@@ -1095,12 +1162,13 @@ async fn through_hops(
                 let wire = Arc::new(crate::pool::Heard::new());
                 let tunnel = Hearing::new(tunnel, Arc::clone(&wire)).telling(stages);
                 let s = client::connect_stream(
-                    config_for(req.probe, false, &hop_trust),
+                    config_for(req.probe, false, &hop_trust, DEFAULT_WINDOW),
                     tunnel,
                     checker,
                 )
                 .await
                 .map_err(|e| {
+                    stages.note_why(crate::why_of_stage(stage_of_handshake(&e, &observed)));
                     jump_failed(
                         stages,
                         hop_dial_failed(&name),
@@ -1207,11 +1275,21 @@ pub async fn establish_via(
 ) -> Result<Linked, (Said, Option<String>)> {
     // 目标那一台的全部地址：库里按它们认这台、记也写它们（经跳板时也一样，同一台机器）。
     let addrs = crate::race_order(req);
-    let target_trust = Trust::of(&addrs).map_err(|e| unreadable(stages, e))?;
+    let target_trust =
+        Trust::of(&addrs, req.confirmed_host_key.as_deref()).map_err(|e| unreadable(stages, e))?;
     let (mut session, observed, winner, jumps, heard, far, via_proxy, jump_wires) =
         if req.jump.is_none() {
             // `apply = true` ⇒ 竞速交回的那一格就是落在这条上的答案。
-            let w = race(req.probe, true, target_trust, addrs.clone(), stages, out).await?;
+            let w = race_in(
+                req.probe,
+                true,
+                target_trust,
+                addrs.clone(),
+                stages,
+                out,
+                window_for(req.use_),
+            )
+            .await?;
             (
                 w.session,
                 w.seen,
@@ -1244,13 +1322,18 @@ pub async fn establish_via(
                 heard: Arc::clone(&heard),
             };
             let session = client::connect_stream(
-                config_for(req.probe, far_inner && RUSSH_ZLIB_SOUND, &target_trust),
+                config_for(
+                    req.probe,
+                    far_inner && RUSSH_ZLIB_SOUND,
+                    &target_trust,
+                    window_for(req.use_),
+                ),
                 Hearing::new(tunnel, Arc::clone(&heard)).telling(stages),
                 checker,
             )
             .await
             .map_err(|e| {
-                stages.note_why(crate::why_of_stage(stage_of_russh(&e)));
+                stages.note_why(crate::why_of_stage(stage_of_handshake(&e, &observed)));
                 (
                     Said::with_raw(copy_text("beConnect.jump.targetFailed", &[]), &e),
                     fingerprint_in(&observed),
@@ -1292,6 +1375,7 @@ pub async fn establish_via(
         far,
         via_proxy,
         jump_wires,
+        picture: req.use_ == crate::Use::Picture,
     })
 }
 

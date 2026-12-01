@@ -13,8 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use cmd_wire::batch::{BatchOutcome, BatchReply, Conflict, Conflicts, Decide, ItemState};
 use cmd_wire::files as wire;
+use cmd_wire::files::batch::{BatchOutcome, BatchReply, Conflict, Conflicts, Decide, ItemState};
 use copy_core::copy_text;
 
 use super::write::{
@@ -179,7 +179,7 @@ pub fn copy(
     ticketed(
         req.ticket.as_deref(),
         total,
-        |m| CopyRefused::Fail(Said::new("bad_args", m)),
+        CopyRefused::Fail,
         probe,
         |clashes, run| {
             let mut out = Vec::with_capacity(total);
@@ -343,17 +343,17 @@ pub(crate) fn delete(face: &Face, req: wire::FilesDeleteReq) -> Result<BatchRepl
         .iter()
         .any(|i| i.recursive.unwrap_or(false) && i.expect.is_some())
     {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed("`expect` and `recursive` are mutually exclusive"),
-        ));
+        return Err(crate::common::contract::malformed_said(
+            "`expect` and `recursive` are mutually exclusive",
+        )
+        .coded("bad_args"));
     }
     let total = req.items.len();
     let items = req.items;
     ticketed(
         req.ticket.as_deref(),
         total,
-        |m| Said::new("bad_args", m),
+        std::convert::identity,
         || Ok::<(), Said>(()),
         |(), run| {
             let mut out = Vec::with_capacity(total);
@@ -431,7 +431,7 @@ pub(crate) fn chmod(face: &Face, req: wire::FilesChmodReq) -> Result<BatchReply,
     ticketed(
         req.ticket.as_deref(),
         total,
-        |m| Said::new("bad_args", m),
+        std::convert::identity,
         || Ok::<(), Said>(()),
         |(), run| {
             let mut out = Vec::with_capacity(total);

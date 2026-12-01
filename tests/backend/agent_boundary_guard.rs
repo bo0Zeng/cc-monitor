@@ -93,20 +93,17 @@ mod tests {
         // `common/tmux_utf8.rs`（「tmux 的打印通道必须是 UTF-8」那个口径的家）：
         // 同 `plugin/`，新造的东西从第一天就进表 —— 本表是 opt-in 的，不在表里就**不扫**。
         "common/tmux_utf8.rs",
-        // 入方向是一个目录：其中每一份（含命令表各族）都在表里。
+        // 入方向是一个目录：其中每一份（含登记处各功能）都在表里。
         "stream/inbound/doors.rs",
         "wire/drain.rs",
         "stream/inbound/sniff.rs",
         "wire/spec.rs",
         "stream/inbound/registry/accounts.rs",
-        "stream/inbound/registry/aliases.rs",
         "stream/inbound/registry/assets.rs",
         "stream/inbound/registry/bus.rs",
-        "stream/inbound/registry/file_manager.rs",
-        "stream/inbound/registry/history.rs",
-        "stream/inbound/registry/link.rs",
-        "stream/inbound/registry/machine.rs",
-        "stream/inbound/registry/terminals.rs",
+        "stream/inbound/registry/files.rs",
+        "stream/inbound/registry/machines.rs",
+        "stream/inbound/registry/sessions.rs",
         // `agents/` 的各面：每一面的类型与按家问的入口，只认 kind 值、不认任何一家的名字与格式。
         "agents/record_face.rs",
         "agents/text_face.rs",
@@ -129,7 +126,12 @@ mod tests {
     /// 这三块是「读会话」的核心：记录怎么读成清单行 · 搜索索引 · 骨架索引 · 判活 · 起会话 / 恢复。
     /// 它们只认适配层交来的那几种行（进程状态那一份 `ProcFact` · 一行记录里会话级那几格），**不认那一家的文件格式**。
     /// 同 [`CORE_FILES`]：只增不减（`the_core_file_list_only_grows` 钉住）。
-    const CORE_TREES: &[&str] = &["observe/", "history/", "control/session_"];
+    const CORE_TREES: &[&str] = &[
+        "observe/",
+        "history/",
+        "control/sessions/session_",
+        "control/sessions/launch/session_",
+    ];
 
     fn src_dir() -> PathBuf {
         guard_core::addr::backend_src_root()
@@ -208,6 +210,10 @@ mod tests {
             .enumerate()
             .map(|(i, l)| (i + 1, l.to_string()))
             .filter(|(_, l)| !l.trim().is_empty())
+            // 挂测试的 `#[path = "…"]` 是仓里的住址（功能文件夹叫 sessions），不是哪个 agent 的盘上格式。
+            .filter(|(_, l)| !l.trim_start().starts_with("#[path = "))
+            // ts-rs 派生的落点 `…/ui/generated/<功能>/` 也是仓里的住址（生成物按功能分目录），同上。
+            .filter(|(_, l)| !(l.contains("export_to") && l.contains("/ui/generated/")))
             .collect()
     }
 
@@ -281,20 +287,17 @@ mod tests {
             "plugin/invoke.rs",
             // tmux 打印通道的口径
             "common/tmux_utf8.rs",
-            // 入方向那个目录与命令表各族
+            // 入方向那个目录与登记处各功能
             "stream/inbound/doors.rs",
             "wire/drain.rs",
             "stream/inbound/sniff.rs",
             "wire/spec.rs",
             "stream/inbound/registry/accounts.rs",
-            "stream/inbound/registry/aliases.rs",
             "stream/inbound/registry/assets.rs",
             "stream/inbound/registry/bus.rs",
-            "stream/inbound/registry/file_manager.rs",
-            "stream/inbound/registry/history.rs",
-            "stream/inbound/registry/link.rs",
-            "stream/inbound/registry/machine.rs",
-            "stream/inbound/registry/terminals.rs",
+            "stream/inbound/registry/files.rs",
+            "stream/inbound/registry/machines.rs",
+            "stream/inbound/registry/sessions.rs",
             // `agents/` 的各面
             "agents/record_face.rs",
             "agents/text_face.rs",
@@ -315,7 +318,8 @@ mod tests {
             // 读会话的核心三块整棵进表
             "observe/",
             "history/",
-            "control/session_",
+            "control/sessions/session_",
+            "control/sessions/launch/session_",
         ];
         let gone: Vec<&str> = EVER_DECLARED_TREES
             .iter()
@@ -351,6 +355,94 @@ mod tests {
         );
     }
 
+    /// 适配层（`agents/<家>/`）取文 · 写原因词的针：适配层给码 ＋ 原话，句子由核心写（ARCHITECTURE §2.9）。运行时拼，免得读到本文件自己。
+    fn said_needles() -> Vec<String> {
+        vec![
+            format!("copy_{}", "text"),
+            format!("io_{}", "reason"),
+            format!("spawn_{}", "reason"),
+        ]
+    }
+
+    /// 适配层各家的目录（相对后端源码根 `src/backend/`，与 [`CORE_FILES`] 同一个根）。
+    const ADAPTER_DIRS: &[&str] = &["agents/claudecode/", "agents/codex/"];
+
+    /// **欠账表**：适配层里还在自己取文 · 写原因词的那几份（相对 `src/backend/`）与各几行（生产段里扎到针的行数）。
+    /// 只许减：数与表上不等 ⇒ 红（少了也红，逼人把表改小）；表里登着的零处或文件没了 ⇒ 红（删掉那一行）；不在表里的扎到 ⇒ 红。
+    const ADAPTER_SAID_DEBT: &[(&str, usize)] = &[
+        ("agents/claudecode/assets.rs", 17),
+        ("agents/claudecode/footprint.rs", 7),
+        ("agents/claudecode/mcp.rs", 7),
+        ("agents/claudecode/resume.rs", 15),
+        ("agents/claudecode/rewind.rs", 2),
+        ("agents/codex/accounts.rs", 1),
+        ("agents/codex/assets.rs", 8),
+        ("agents/codex/resume.rs", 3),
+    ];
+
+    /// 一份源码的生产段里扎到取文针的行数。
+    fn said_hits(src: &str) -> usize {
+        let needles = said_needles();
+        production_lines(src)
+            .iter()
+            .filter(|(_, l)| needles.iter().any(|n| l.contains(n.as_str())))
+            .count()
+    }
+
+    /// ★ 适配层不写句子：`agents/<家>/` 的生产段不调取文 · 原因词，只放过欠账表登着的、各恰那几行。
+    #[test]
+    fn the_adapters_hand_codes_not_words() {
+        let root = src_dir();
+        let all = guard_core::files_by_extension(&root, "rs");
+        let mut seen: Vec<(String, usize)> = Vec::new();
+        let mut scanned = 0usize;
+        for rel in all
+            .iter()
+            .filter(|f| ADAPTER_DIRS.iter().any(|d| f.starts_with(d)))
+        {
+            let src = std::fs::read_to_string(root.join(rel)).expect("读得到适配层源文件");
+            scanned += 1;
+            let n = said_hits(&src);
+            if n > 0 {
+                seen.push((rel.clone(), n));
+            }
+        }
+        assert!(
+            scanned >= 20,
+            "适配层只扫到 {scanned} 份 —— 目录写错了，判据在空转"
+        );
+        seen.sort();
+        let mut want: Vec<(String, usize)> = ADAPTER_SAID_DEBT
+            .iter()
+            .map(|(f, n)| ((*f).to_string(), *n))
+            .collect();
+        want.sort();
+        assert_eq!(
+            seen, want,
+            "\n适配层里自己取文 · 写原因词的那几份与欠账表对不上。\n\
+             多出来的 ⇒ 适配层给码 ＋ 原话，句子挪进核心那一面写；\n\
+             少了 / 变少了 ⇒ 把 `ADAPTER_SAID_DEBT` 那一行改小或删掉（只许减）。"
+        );
+    }
+
+    /// ★ 取文针的正控：合成的适配层源码调它认得出；注释里写着不算；欠账表里没有零处的行。
+    #[test]
+    fn the_said_detector_catches_a_synthetic_adapter() {
+        let bad = format!(
+            "fn f() -> String {{\n    copy_core::copy_{}(\"k\", &[])\n}}\n",
+            "text"
+        );
+        assert_eq!(said_hits(&bad), 1);
+        let why = format!(
+            "fn g(e: std::io::Error) {{ let w = io_{}(e.kind()); }}\n",
+            "reason"
+        );
+        assert_eq!(said_hits(&why), 1);
+        let comment = format!("// 这里以前调 copy_{}\nfn h() {{}}\n", "text");
+        assert_eq!(said_hits(&comment), 0, "注释里的写法被当成了真代码");
+        assert!(ADAPTER_SAID_DEBT.iter().all(|(_, n)| *n > 0));
+    }
+
     /// ★ 反向夹具：**这条判据真的会红**。
     ///
     /// 没有这一格的话，`needles()` 哪天被改坏（比如返回空 vec），正题那条会**安静地全绿**。
@@ -373,7 +465,7 @@ mod tests {
             Some("会话记录的字段名"),
             "读原文字段名没认出来"
         );
-        let typed = "let f = cmd_wire::listing::ForkedFrom { label }; let t = row.ai_title;";
+        let typed = "let f = cmd_wire::sessions::history::listing::ForkedFrom { label }; let t = row.ai_title;";
         assert_eq!(
             hit_of(typed),
             None,

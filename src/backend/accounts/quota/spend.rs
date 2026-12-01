@@ -12,8 +12,8 @@
 //!   每发的开头与收尾（[`Spend::tap`] 收中转抄出来的整件）；交给判的「本会话的用速（半小时 · 5 分钟）与起伏 · 6 小时分段 · 在途 ·
 //!   上下文 · 缓存」都从这一本算，「别的会话压在这个号上的」也从它扣（[`Spend::here`] · [`Spend::others`]）。
 
-use super::rules::decide::{Me, PromptCache};
 use crate::agents::{QuotaWindow, Tier};
+use crate::rotation::rules::decide::{Me, PromptCache};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
@@ -44,12 +44,11 @@ const RUNS_KEPT: usize = 256;
 
 type Key = (String, String);
 
-/// 一个会话这一本：哪一家 · 头一次记到 · 每件用量（时刻 · 记在哪个号名下 · 折合输入 token；只留最近 [`KEEP`]）·
+/// 一个会话这一本：头一次记到 · 每件用量（时刻 · 记在哪个号名下 · 折合输入 token；只留最近 [`KEEP`]）·
 /// 最近的上下文（时刻 · token；变小 ＝ 压缩过，从头记）· 写缓存那一档（最近一次说得出的）· 每号最后一发（时刻 · 上下文 · 档）·
 /// 每发在途的那一段（还没说完的：响应号 ⇒ 开头；说完的：开头 · 收尾，只留最近 [`SHORT_SPAN`]）。
 #[derive(Debug, Clone, Default)]
 struct Trail {
-    agent: String,
     first: u64,
     last: u64,
     spent: VecDeque<(u64, String, f64)>,
@@ -203,7 +202,7 @@ struct Inner {
 
 impl Inner {
     /// 会话 `sid` 那一本（没有就开一本；记满了先丢最久没动的），记下此刻动过。
-    fn trail(&mut self, sid: &str, agent: &str, now: u64) -> &mut Trail {
+    fn trail(&mut self, sid: &str, now: u64) -> &mut Trail {
         if !self.runs.contains_key(sid) && self.runs.len() >= RUNS_KEPT {
             if let Some(old) = self
                 .runs
@@ -215,7 +214,6 @@ impl Inner {
             }
         }
         let r = self.runs.entry(sid.to_string()).or_insert_with(|| Trail {
-            agent: agent.to_string(),
             first: now,
             ..Trail::default()
         });
@@ -260,8 +258,8 @@ impl Spend {
 
     /// ★ 中转抄出来的一件（tap 口交来的整件）：0 号那一件 ＝ 这一发开了头 · 说出了用量的那几件记用量 · 收尾那一件 ＝ 说完了
     /// （断了也算）；截断的那一件不记。
-    pub fn tap(&self, ev: &crate::relay::TapEvent, now: u64) {
-        use crate::relay::TapBody;
+    pub fn tap(&self, ev: &backend_relay::TapEvent, now: u64) {
+        use backend_relay::TapBody;
         if ev.n == 0 {
             self.began(&ev.stream, ev.resp, now);
         }
@@ -290,7 +288,7 @@ impl Spend {
         let t = g.tally.entry(key.clone()).or_default();
         t.units += s.units;
         t.sends += u64::from(s.prompt.is_some());
-        let r = g.trail(stream, &key.0, now);
+        let r = g.trail(stream, now);
         r.add(&key.1, s.units, now);
         if let Some(p) = s.prompt {
             if r.prompts.back().is_some_and(|(_, k)| p.tokens < *k) {
@@ -309,10 +307,10 @@ impl Spend {
     /// 子 agent · 工作流 · 分叉请求都带本会话的标识 ⇒ 一并记在这个会话名下。
     pub(crate) fn began(&self, stream: &str, resp: u64, now: u64) {
         let mut g = self.lock();
-        let Some(agent) = g.routes.get(stream).map(|(k, _)| k.0.clone()) else {
+        if !g.routes.contains_key(stream) {
             return;
-        };
-        g.trail(stream, &agent, now).began(resp, now);
+        }
+        g.trail(stream, now).began(resp, now);
     }
 
     /// 那个响应说完了（收尾那一件；断了也算说完）。
@@ -353,34 +351,6 @@ impl Spend {
             grow: r.grow(now),
             cached,
         }
-    }
-
-    /// 这台这一家所有会话最近 [`PACE_SPAN`] 里记在 `account` 名下的用量（折合输入 token / 分）。
-    pub(crate) fn here(&self, agent: &str, account: &str, now: u64) -> f64 {
-        let from = now.saturating_sub(PACE_SPAN);
-        self.lock()
-            .runs
-            .values()
-            .filter(|r| r.agent == agent)
-            .map(|r| r.units(from, now + 1, Some(account)))
-            .sum::<f64>()
-            / (PACE_SPAN as f64 / 60.0)
-    }
-
-    /// 这台这一家除 `sid` 以外量得出用速的会话：会话标识 · 它此刻答它的号 · 用速（折合输入 token / 分）。
-    pub(crate) fn others(&self, agent: &str, sid: &str, now: u64) -> Vec<(String, String, f64)> {
-        let g = self.lock();
-        let mut out: Vec<(String, String, f64)> = g
-            .runs
-            .iter()
-            .filter(|(k, r)| *k != sid && r.agent == agent)
-            .filter_map(|(k, r)| {
-                let at = &g.routes.get(k)?.0 .1;
-                Some((k.clone(), at.clone(), r.pace(now)?))
-            })
-            .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
     }
 
     /// 这个号这个窗口刚看到的读数（回包头那一份）⇒ 量得出就交「1% ≈ 多少」（折合输入 token，取整）；量不到 ⇒ `None`。

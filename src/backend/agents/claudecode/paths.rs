@@ -2,7 +2,6 @@
 
 use crate::platform::fs::Ro;
 use cap_core::{Cap, Over};
-use copy_core::copy_text;
 use std::path::{Path, PathBuf};
 
 /// 覆盖配置根的环境变量名。**账号隔离（后端 `accounts/manage/` 建的账号库）就是靠切它**，
@@ -177,10 +176,8 @@ pub(crate) const SESSIONS_DIR: &str = "sessions";
 
 /// `<home>/projects` —— 会话记录树的根。
 ///
-/// `S3` 从 `common/paths.rs` 搬来。⚠ 它当初被建出来是为了**去重**（U2 实测五处副本，
-/// 第五处是内联的、grep 函数名找不到），那个性质**原样保留** ——
-/// 变的只是它住哪一层：目录名 `projects` 是 **Claude 的布局知识**，
-/// 而 `common/` 的三条门槛第③条逐字写着「无域知识」。它当初就不该在那儿。
+/// 拼这条路只此一处（别处一律调它，不自己 `join(PROJECTS_DIR)`）。住适配层而不住 `common/`：
+/// 目录名 `projects` 是 Claude 的布局知识，`common/` 只放无域知识。
 pub fn projects_root(home: &Path) -> PathBuf {
     home.join(PROJECTS_DIR)
 }
@@ -263,7 +260,7 @@ pub fn is_session_record_path(target: &Path) -> bool {
 /// 进程直删，远端那一支是 SFTP 直删）改成后端**一条明确的命令**。它**不收路径**：
 /// 落点由这里按 sid 在本机记录树里找，调用方连表达「另一份文件」的办法都没有。
 ///
-/// 三关，各治一形：
+/// 三关（判定与那几句都在核心 `agents::session_file_fenced`，这里只递这一家的根 · 文件名 · 找法 · 形状那一问），各治一形：
 ///
 /// 1. 找：[`super::branch::find_session_file`]（与分叉那条同一份；sid 形状不合法**先于任何 IO** 就拒，
 ///    符号链接不算命中）。
@@ -275,74 +272,14 @@ pub fn is_session_record_path(target: &Path) -> bool {
 /// `home` 由调用方给：生产侧是通用层照根表找到的、会话所在那个号的家（`agents::locate_session_for_delete_among`），
 /// 这里不自己取默认家；判据拿临时目录当 home，不碰真实配置根，也不改测试进程的环境变量。
 pub fn session_file_for_delete_in(home: &Path, sid: &str) -> Result<PathBuf, String> {
-    let root = projects_root(home);
-    // 这几句只带原因词；下层原话记一行日志（删历史会话的失败形是一句话，没有原话位）。
-    use crate::common::said::{IntoNote as _, Said};
-    let found = super::branch::find_session_file(&root, sid).map_err(|e| {
-        let said = if shell_quote_core::session_id_ok(sid) {
-            copy_text("beClaudePaths.delete.notFound", &[("id", sid)])
-        } else {
-            copy_text("beClaudePaths.delete.badId", &[("id", sid)])
-        };
-        Said::with_raw(said, e).into_note()
-    })?;
-    let real_root = Ro::canonicalize(&root).map_err(|e| {
-        Said::with_raw(
-            copy_text(
-                "beClaudePaths.delete.rootUnresolved",
-                &[
-                    ("id", sid),
-                    ("path", &root.display().to_string()),
-                    ("why", &copy_core::io_reason(e.kind())),
-                ],
-            ),
-            e,
-        )
-        .into_note()
-    })?;
-    let real = Ro::canonicalize(&found).map_err(|e| {
-        Said::with_raw(
-            copy_text(
-                "beClaudePaths.delete.fileUnresolved",
-                &[
-                    ("id", sid),
-                    ("path", &found.display().to_string()),
-                    ("why", &copy_core::io_reason(e.kind())),
-                ],
-            ),
-            e,
-        )
-        .into_note()
-    })?;
-    let rel = real.strip_prefix(&real_root).map_err(|_| {
-        copy_text(
-            "beClaudePaths.delete.outsideRoot",
-            &[
-                ("id", sid),
-                ("path", &real.display().to_string()),
-                ("root", &real_root.display().to_string()),
-            ],
-        )
-    })?;
-    let want = format!("{sid}.jsonl");
-    let segs: Vec<&std::ffi::OsStr> = rel.iter().collect();
-    if segs.len() != 2 || segs[1] != std::ffi::OsStr::new(&want) {
-        return Err(copy_text(
-            "beClaudePaths.delete.wrongShape",
-            &[
-                ("id", sid),
-                ("want", &want.to_string()),
-                ("path", &rel.display().to_string()),
-            ],
-        ));
-    }
-    if !is_session_record_path(&real) {
-        return Err(copy_text(
-            "beClaudePaths.delete.notRecord",
-            &[("id", sid), ("path", &real.display().to_string())],
-        ));
-    }
-    Ok(real)
+    // 围栏与那几句住核心（`agents::session_file_fenced`）；这里只递这一家的根 · 文件名 · 找法 · 形状那一问。
+    crate::agents::session_file_fenced(
+        &projects_root(home),
+        sid,
+        &super::records::session_file_name(sid),
+        super::branch::find_session_file,
+        |real| is_session_record_path(real),
+    )
 }
 
 #[cfg(test)]

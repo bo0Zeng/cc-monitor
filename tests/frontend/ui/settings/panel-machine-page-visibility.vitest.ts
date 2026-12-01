@@ -49,7 +49,7 @@ const captured = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -82,7 +82,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
 }));
 
 // —— 其余重子分区一律 stub 成 `{ element }`，本文件只关心「哪一块在哪一页上可见」 ——
-vi.mock("../../../../src/frontend/ui/settings/data-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/footprint/settings/data-section", () => ({
   DataSection: class {
     element = document.createElement("div");
     refresh = vi.fn();
@@ -99,7 +99,7 @@ vi.mock("../../../../src/frontend/ui/settings/mcp-section", () => ({
     element = document.createElement("div");
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class {
     element = (() => {
       const d = document.createElement("div");
@@ -151,8 +151,8 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
-import * as machineAliases from "../../../../src/frontend/ui/settings/machine-aliases";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
+import * as machineAliases from "../../../../src/frontend/ui/features/machines/settings/machine-aliases";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { factsOn } from "../../../test-support/host-facts";
 

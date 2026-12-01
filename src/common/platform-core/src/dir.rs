@@ -13,11 +13,15 @@
 //! 锁的是**那份文件所在的目录**：文件每写一次就被换成一个新 inode，锁文件等于锁一个随时会被换掉的东西；锁目录只要只读打开它。
 //!
 //! - unix：只读打开目录 ＋ `flock(LOCK_EX)`（不等 ⇒ 加 `LOCK_NB`）。锁在打开文件描述上 ⇒ 同一进程两个线程各开一次也互斥；
-//!   守卫落地即关描述即放锁；持锁进程被杀，内核替它放。
+//!   守卫落地先解锁再关描述（fork 到 exec 之间的子进程抄走的那一份描述一起放）；持锁进程被杀，内核替它放。
 //! - Windows：以目录路径（ASCII 折小写）的 FNV-1a 命名的互斥量（`Global\` 先、`Local\` 兜底；名字只由 `mutex_name` 起）；
 //!   等 ⇒ 一直等它，不等 ⇒ 等 0 毫秒。互斥量归**线程**所有、同一线程可重入 ⇒ 进程里记着此刻攥着的那几把：同一进程再
 //!   [`try_hold`] 同一把回 `None`（与 unix 两次打开互斥同一结局）；持锁时再 [`hold`] 同一把是调用方不许的嵌套（各调用方都是
-//!   一趟读—改—写）。持锁进程没了，互斥量被弃，下一个拿到的照样算拿到。🔴 真 Windows 上没跑过（本机只交叉编）。
+//!   一趟读—改—写）。持锁进程没了，互斥量被弃，下一个拿到的照样算拿到。互斥量归拿它的那条**线程** ⇒ 守卫必须在拿它的那条线程上
+//!   落地：换了线程 `ReleaseMutex` 放不掉，锁一直攥到那条线程退出。🔴 真 Windows 上没跑过（本机只交叉编）。
+//!
+//! 放锁那一下看返回值（unix `LOCK_UN` · Windows `ReleaseMutex`）：放不掉 ⇒ 交给进程里登记的回报口（[`on_release_failed`]），
+//! 本包不说话；没登 ⇒ 什么也不做。
 //!
 //! 等锁不是定时器：阻塞等一个条件（别人放锁），不醒来、不驱动循环。持锁段只有一次读—改—写。
 //! ⚠ 买不到：一个持锁的进程卡死在读—改—写中间 ⇒ 等它的那一个也跟着等（没有期限）。
@@ -37,8 +41,9 @@ fn build(dir: &Path, parents: bool) -> io::Result<()> {
         use std::os::unix::fs::DirBuilderExt as _;
         b.mode(PRIVATE_DIR_MODE);
     }
+    // 「已在」只在那条路此刻是目录时算成：那里是一份文件（或递归建时缺的某一层是文件，Windows 回的也是「已在」）⇒ 照回原错。
     match b.create(dir) {
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
         other => other,
     }
 }
@@ -51,6 +56,25 @@ pub fn private_dir(dir: &Path) -> io::Result<()> {
 /// 建目录，缺的上层一并建，建出来的每一层只给本人；已在的不动。
 pub fn private_dir_all(dir: &Path) -> io::Result<()> {
     build(dir, true)
+}
+
+/// 放锁失败的回报口（进程里至多一个）。
+static ON_RELEASE_FAILED: std::sync::OnceLock<fn(&io::Error)> = std::sync::OnceLock::new();
+
+/// 登放锁失败的回报口：先登的算，再登什么也不做。回报口拿到的是系统原话；说不说、怎么说归登它的那一方。
+pub fn on_release_failed(report: fn(&io::Error)) {
+    use copy_core::{Discard as _, Why};
+    ON_RELEASE_FAILED.set(report).discard(Why::SetOnce); // 先登的那一个留着
+}
+
+/// 放锁那一下的结局：`ok` 为假 ⇒ 把 `err()` 交给登记的回报口（没登 ⇒ 什么也不做）。
+pub(crate) fn released(ok: bool, err: impl FnOnce() -> io::Error) {
+    if ok {
+        return;
+    }
+    if let Some(report) = ON_RELEASE_FAILED.get() {
+        report(&err());
+    }
 }
 
 /// 拿锁卡在哪一步。
@@ -233,6 +257,18 @@ fn lock(dir: &Path, wait: bool) -> Result<Option<DirLock>, HoldError> {
     }
 }
 
+/// 落地先解锁、再关描述：锁挂在打开文件描述上，fork 之后到 exec 之前的子进程抄着同一个描述 ——
+/// 只关不解，那一段里锁还算攥着。解锁作用在描述上，抄走的那一份一起放。
+#[cfg(unix)]
+impl Drop for DirLock {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: `_dir` 活着、描述有效；`flock` 只读这个整数。解不开（描述坏了）交回报口，照样往下关。
+        let rc = unsafe { libc::flock(self._dir.as_raw_fd(), libc::LOCK_UN) };
+        released(rc == 0, io::Error::last_os_error);
+    }
+}
+
 #[cfg(windows)]
 impl Drop for DirLock {
     fn drop(&mut self) {
@@ -242,9 +278,11 @@ impl Drop for DirLock {
                 held.swap_remove(i);
             }
         }
-        // SAFETY: 句柄由 `lock` 拿到、只在这里放一次。
+        // SAFETY: 句柄由 `lock` 拿到、只在这里放一次。放不掉（多半是换了线程落地：互斥量归拿它的线程）⇒ 交回报口，句柄照关。
+        let ok = unsafe { ReleaseMutex(self.mutex) } != 0;
+        released(ok, io::Error::last_os_error);
+        // SAFETY: 同上；关句柄失败没有补救。
         unsafe {
-            ReleaseMutex(self.mutex);
             CloseHandle(self.mutex);
         }
     }

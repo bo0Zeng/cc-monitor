@@ -5,9 +5,9 @@
 #![cfg(unix)]
 
 use crate::accounts::manage::trust_share_exec::*;
-use crate::accounts::upstream_select::file_face;
-use crate::assets::aliases::test_support::HomeDoor;
-use crate::faces::accounts_face::{test_support::answer, KeyDoor};
+use crate::accounts::relay::file_face;
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
+use crate::faces::accounts::accounts_face::{test_support::answer, KeyDoor};
 use serde_json::{json, Value};
 use sha2::Digest;
 use std::path::PathBuf;
@@ -69,7 +69,7 @@ impl Tmp {
     }
     fn ok(&self, cmd: &str, args: Value) -> Value {
         let table = self.0.join(".cc-monitor/apikey-credentials.json");
-        let set = |v: &crate::accounts::upstream_select::file_face::KeySetReq| {
+        let set = |v: &crate::accounts::relay::file_face::KeySetReq| {
             file_face::answer_set_at(
                 &crate::platform::fs::Own::issue_data_at(table.parent().expect("表所在的那一层")),
                 v,
@@ -739,5 +739,125 @@ fn which_families_sync_trust_and_where_account_zero_lives_is_judged_once() {
         hits,
         vec![("accounts/manage/trust_share_exec.rs".to_string(), 1)],
         "取账号 0 那份配置路径的不止 `trust_families` 一处 —— 改调它"
+    );
+}
+
+/// 「哪几家声明了信任格」只判在一份里（`trust_faces`）：账号域生产源码里读账号面信任格（`.trust` 那一格，
+/// `.trust_…` · `.trusted…` 这类别的名字不算）的只有 `trust_share_exec.rs`；监听器认文件名也问它，不另存一份挑家的判法。
+#[test]
+fn which_families_declare_trust_is_judged_in_one_file() {
+    let root = guard_core::addr::backend_src_root();
+    let reads_trust_cell = |prod: &str| {
+        prod.match_indices(".trust").any(|(i, m)| {
+            !prod[i + m.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    };
+    let mut hits: Vec<String> = Vec::new();
+    for (p, src) in guard_core::scan_tree!(&root.join("accounts"), &["rs"]) {
+        if reads_trust_cell(&guard_core::production_code(&src)) {
+            hits.push(
+                p.strip_prefix(&root)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+        }
+    }
+    hits.sort();
+    assert_eq!(
+        hits,
+        vec!["accounts/manage/trust_share_exec.rs".to_string()],
+        "读账号面信任格的不止 `trust_share_exec` 一份 —— 改问 `trust_faces`"
+    );
+}
+
+/// ★ 账号 0 缺的信任（`zero_gaps_among`）：两个替身家各两个号（同上一条的两家）。每家一件，缺的恰是同一家别的号信任过、
+/// 账号 0 没记的那几格（别家号信任过的不算）；同步不写账号 0，算缺口也不写；账号 0 那份读不出 ⇒ 那一家不出、别家照出。
+#[test]
+fn account_zero_gaps_are_one_per_family_and_an_unreadable_one_is_left_out() {
+    use crate::accounts::manage::model::{Account, Entry, Manifest};
+    let t = tmp("zerogaps");
+    let fa = crate::agents::fake::family_row("fa", "CCM_FA_DIR", "fa", true, || None);
+    let fb_face = crate::agents::AccountsFace {
+        identity: &[(
+            "fake.conf",
+            crate::agents::IdentityRoot::Home,
+            crate::agents::IdentityClass::State,
+        )],
+        config_file: "fake.conf",
+        trust: Some(crate::agents::fake::LINE_TRUST_CELLS),
+        ..fa.accounts.expect("替身家有账号面")
+    };
+    let fb = crate::agents::Adapter {
+        accounts: Some(fb_face),
+        ..crate::agents::fake::family_row("fb", "CCM_FB_DIR", "fb", false, || None)
+    };
+    let registry = [fa, fb];
+    t.write(
+        "shared/fake-config.json",
+        "{\"trusted\": {\"/a0\": true}}\n",
+    );
+    t.write("fake.conf", "trust /b0\n");
+    t.write(
+        ".cc-monitor/accounts/a1/fake-config.json",
+        "{\"trusted\": {\"/a0\": true, \"/a1\": true}}\n",
+    );
+    t.write(
+        ".cc-monitor/accounts/a2/fake-config.json",
+        "{\"trusted\": {\"/a2\": true}}\n",
+    );
+    t.write(".cc-monitor/accounts/b1/fake.conf", "trust /b1\n");
+    t.write(".cc-monitor/accounts/b2/fake.conf", "trust /b0\n");
+    let row = |name: &str, kind: &str| {
+        Entry::Managed(Account {
+            name: name.to_string(),
+            email: String::new(),
+            config_dir: format!("{}/.cc-monitor/accounts/{name}", t.home()),
+            is_default: false,
+            auth_kind: None,
+            color: None,
+            agent: Some(kind.to_string()),
+            extra: Default::default(),
+        })
+    };
+    let m = Manifest {
+        entries: vec![
+            row("a1", "fa"),
+            row("b1", "fb"),
+            row("a2", "fa"),
+            row("b2", "fb"),
+        ],
+        ..Manifest::default()
+    };
+    let zero_a = sha(&t, "shared/fake-config.json");
+    let zero_b = sha(&t, "fake.conf");
+    let gaps = |m: &Manifest| -> Vec<(&'static str, Vec<String>)> {
+        zero_gaps_among(&t.home(), &registry, m)
+            .into_iter()
+            .map(|g| (g.kind, g.missing.into_iter().collect()))
+            .collect()
+    };
+    assert_eq!(
+        gaps(&m),
+        vec![
+            ("fa", vec!["/a1".to_string(), "/a2".to_string()]),
+            ("fb", vec!["/b1".to_string()]),
+        ]
+    );
+    assert_eq!(
+        sha(&t, "shared/fake-config.json"),
+        zero_a,
+        "算缺口写了 fa 的账号 0"
+    );
+    assert_eq!(sha(&t, "fake.conf"), zero_b, "算缺口写了 fb 的账号 0");
+
+    t.write("shared/fake-config.json", "{\"trusted\": ");
+    assert_eq!(
+        gaps(&m),
+        vec![("fb", vec!["/b1".to_string()])],
+        "fa 的账号 0 读不出 ⇒ fa 不出、fb 照出"
     );
 }

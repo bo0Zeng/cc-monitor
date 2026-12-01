@@ -274,3 +274,49 @@ fn every_home_has_the_dated_root_and_the_archive_root() {
     );
     assert!(records_roots(&[]).is_empty());
 }
+
+/// 记住那一层真打开文件读了几回（产品那一侧 [`super::tally_read`] 只在测试构建里调它）：按记录分开记。
+static READS: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+pub(super) fn tally_read(p: &Path) {
+    let mut t = READS.lock().unwrap_or_else(|e| e.into_inner());
+    *t.entry(p.to_path_buf()).or_default() += 1;
+}
+
+fn reads_of(p: &Path) -> u64 {
+    READS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(p)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// ★ 同一份 rollout 没变 ⇒ 再取工作目录与第一句不再打开文件；长了一行 ⇒ 重读、取到新的。
+#[test]
+fn an_unchanged_rollout_is_not_read_twice() {
+    use std::io::Write as _;
+    let home = test_home::scratch("memo");
+    let day = home.join("sessions/2026/09/25");
+    std::fs::create_dir_all(&day).unwrap();
+    let p = day.join(format!("rollout-2026-09-25T01-02-03-{SID_A}.jsonl"));
+    std::fs::write(&p, format!("{}\n", meta("/w/memo"))).unwrap();
+    let cwd = |h: &Path| -> Vec<String> { sessions_under(h).into_iter().map(|s| s.cwd).collect() };
+    assert_eq!(cwd(&home), vec!["/w/memo".to_string()]);
+    assert_eq!(first_user_excerpt(&p), "");
+    let once = reads_of(&p);
+    assert_eq!(once, 2, "头一回：工作目录 · 第一句各读一回");
+    assert_eq!(cwd(&home), vec!["/w/memo".to_string()]);
+    assert_eq!(first_user_excerpt(&p), "");
+    assert_eq!(reads_of(&p), once, "没变又打开了文件");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&p)
+        .unwrap()
+        .write_all(format!("{}\n", user(r#""长出来的那一句""#)).as_bytes())
+        .unwrap();
+    assert_eq!(first_user_excerpt(&p), "长出来的那一句");
+    assert_eq!(reads_of(&p), once + 1, "长了一行 ⇒ 重读那一回");
+    let _ = std::fs::remove_dir_all(&home);
+}

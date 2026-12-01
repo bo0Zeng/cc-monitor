@@ -72,12 +72,14 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
     {
       get: (_t, name: string) => () => {
         ipc.calls.push(name);
+        // 读 config 照壳那一口的成品答：一份读成了的（空 ⇒ 外观 · 行为照缺省）。读不成那一支在 panel-config-read 里钉。
+        if (name === "load_config") return Promise.resolve({});
         return Promise.reject(new Error("[录音机]"));
       },
     },
   ),
 }));
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -92,7 +94,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
     refresh = vi.fn().mockResolvedValue(undefined);
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class { element = document.createElement("div"); loadNow() {} },
 }));
 vi.mock("../../../../src/frontend/ui/settings/mcp-section", () => ({
@@ -121,7 +123,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn() }));
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { copyPattern } from "../../../test-support/copy-pattern";
 import { factsOn } from "../../../test-support/host-facts";
@@ -190,6 +192,8 @@ describe("ST1：设置窗关窗 ＝ 隐藏；〔ST2〕全即时：改了就落�
 
   it("★★ 拖了没松手就关窗 ⇒ 那一格顺手落掉再藏窗（不拦、不丢）", async () => {
     const p = await mount();
+    // 开窗读回 config 那一下照盘上那份画一次外观（applyTheme），不算关窗回滚：只量关窗之后的。
+    theme.apply.mockClear();
     dragColor();
     expect(p.isDirty(), "前提：拖了没松手那一格还没落").toBe(true);
     expect(nativeX()).toBe(true);
@@ -358,6 +362,7 @@ describe("主窗口用快捷键翻了「自动跟随 / 自动切到前台」⇒ 
         .querySelector<HTMLButtonElement>("[role=switch]")!;
     const on = (b: HTMLButtonElement): boolean => b.getAttribute("aria-checked") === "true";
     const [auto, front] = [sw("settingsPanel.behavior.autoFollow"), sw("settingsPanel.behavior.autoFront")];
+    expect(auto.getAttribute("aria-disabled"), "前提：config 读成了、行为那一格放开（读不成会一直禁用）").toBe("false");
     expect([on(auto), on(front)], "前提：缺省是跟随开、拉前关").toEqual([true, false]);
     const toggled = heard.get("behavior-toggled");
     expect(toggled, "设置窗没听主窗口翻开关那件事").toBeTruthy();

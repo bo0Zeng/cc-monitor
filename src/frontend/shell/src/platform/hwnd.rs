@@ -204,18 +204,25 @@ pub fn first_visible_window(_needle: &str, _matches: fn(&str, &str) -> bool) -> 
     None
 }
 
+/// 属主名下的一个可见顶层窗口：句柄 ＋ 此刻的标题（读不到 ⇒ 空）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopWindow {
+    pub hwnd: isize,
+    pub title: String,
+}
+
 /// 同一个 EnumWindows，按**属主进程号**筛：属主是 `pid` 的可见、无主（`GW_OWNER` 为空）顶层窗口 —— 任务栏上那种应用窗口；
-/// 对话框 / 工具窗有主人，不算。别处恒空。
+/// 对话框 / 工具窗有主人，不算。标题照 [`first_visible_window`] 那样读。别处恒空。
 #[cfg(windows)]
-pub fn visible_top_windows_of(pid: u32) -> Vec<isize> {
+pub fn visible_top_windows_of(pid: u32) -> Vec<TopWindow> {
     use std::cell::RefCell;
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
+        EnumWindows, GetWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
     };
 
     thread_local! {
-        static HITS: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
+        static HITS: RefCell<Vec<TopWindow>> = const { RefCell::new(Vec::new()) };
     }
 
     unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> BOOL {
@@ -228,7 +235,17 @@ pub fn visible_top_windows_of(pid: u32) -> Vec<isize> {
         let mut owner: u32 = 0;
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut owner)) }; // 同上：要的是出参里的属主 pid
         if owner as isize == lp.0 {
-            HITS.with(|h| h.borrow_mut().push(hwnd.0));
+            let title = unsafe {
+                let mut buf = vec![0u16; 512];
+                let n = GetWindowTextW(hwnd, &mut buf);
+                String::from_utf16_lossy(&buf[..n.max(0) as usize])
+            };
+            HITS.with(|h| {
+                h.borrow_mut().push(TopWindow {
+                    hwnd: hwnd.0,
+                    title,
+                })
+            });
         }
         BOOL(1)
     }
@@ -243,16 +260,19 @@ pub fn visible_top_windows_of(pid: u32) -> Vec<isize> {
 
 /// X11：`_NET_WM_PID` 是 `pid`、没有 `WM_TRANSIENT_FOR` 的那几个（同 Windows「无主的顶层窗口」）。
 #[cfg(target_os = "linux")]
-pub fn visible_top_windows_of(pid: u32) -> Vec<isize> {
+pub fn visible_top_windows_of(pid: u32) -> Vec<TopWindow> {
     x11_clients()
         .into_iter()
         .filter(|c| c.pid == pid && pid != 0 && !c.transient)
-        .map(|c| c.window as isize)
+        .map(|c| TopWindow {
+            hwnd: c.window as isize,
+            title: c.title,
+        })
         .collect()
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-pub fn visible_top_windows_of(_pid: u32) -> Vec<isize> {
+pub fn visible_top_windows_of(_pid: u32) -> Vec<TopWindow> {
     Vec::new()
 }
 

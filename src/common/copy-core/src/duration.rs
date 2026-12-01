@@ -77,6 +77,13 @@ pub fn short_duration(ms: u64) -> String {
     }
 }
 
+/// 会走的钟此刻的字：`text` 里头一个 `{dur}` 填（`to` 或此刻 `now`）− `from` 的短时长（[`short_duration`]；毫秒时刻，起点比终点还晚 ⇒ 按 0）。
+/// 手机经 JNI 调它；桌面那一个读口是 `duration-format.ts::clockNow`（J28），两边对金样 `short-duration.golden.json` 的 `clock` 段。
+pub fn clock(text: &str, from: i64, to: Option<i64>, now: i64) -> String {
+    let span = u64::try_from(to.unwrap_or(now).saturating_sub(from)).unwrap_or(0);
+    text.replacen("{dur}", &short_duration(span), 1)
+}
+
 /// 距今（只写将来）：`+12m` · `+1h50m` · `+3d` —— 短时长（[`short_duration`]）向上取整到分钟，前面加 `+`（`durationFormat.rel.ahead`）。
 /// 已到 / 已过 ⇒ `None`。
 pub fn rel_duration(ms_ahead: i64) -> Option<String> {

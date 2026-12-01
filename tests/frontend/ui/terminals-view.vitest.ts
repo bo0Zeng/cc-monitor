@@ -29,18 +29,18 @@ vi.mock("../../../src/frontend/ui/copy-table", async (orig) => {
   };
 });
 
-import { TerminalsView, type TerminalsHost } from "../../../src/frontend/ui/views/terminals-view";
+import { TerminalsView, type TerminalsHost } from "../../../src/frontend/ui/features/sessions/terminals/views/terminals-view";
 import type { TerminalsBoard } from "../../../src/frontend/ui/generated/TerminalsBoard";
 import type { BoardRow } from "../../../src/frontend/ui/generated/BoardRow";
 import type { BoardGroup } from "../../../src/frontend/ui/generated/BoardGroup";
-import type { Watched } from "../../../src/frontend/ui/terminal-page";
-import { endRows } from "../../../src/frontend/ui/terminals-board-reads";
-import { endTerminals } from "../../../src/frontend/ui/terminal-reads";
+import type { Watched } from "../../../src/frontend/ui/features/sessions/terminals/terminal-page";
+import { endRows } from "../../../src/frontend/ui/features/sessions/terminals/terminals-board-reads";
+import { endTerminals } from "../../../src/frontend/ui/features/sessions/terminals/terminal-reads";
 import { failToast, toast } from "../../../src/frontend/ui/kit/toast";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 
-vi.mock("../../../src/frontend/ui/terminal-reads", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/terminal-reads")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/terminals/terminal-reads", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/terminals/terminal-reads")>()),
   endTerminals: vi.fn(async () => ({ results: [], said: "S-结束 3 项", failed: false, lines: [], copyDetail: "" })),
 }));
 vi.mock("../../../src/frontend/ui/kit/toast", async (orig) => ({
@@ -205,6 +205,24 @@ describe("「终端」视图", () => {
     expect(w).toMatchObject({ kind: "slot", origin: "gpu", terminal: "h-g" });
     expect(rowEl("g").getAttribute("aria-selected")).toBe("true");
     view.close();
+  });
+
+  it("★ 有上一份名单时再问失败 ⇒ 旧行留着、名单上面一条 warn 带那台那一句 ＋「下面是上次读到的」；再问成了 ⇒ 那一条摘掉", async () => {
+    const r = rig(board([group("gpu", [row("g")])]));
+    await r.view.open();
+    await flush();
+    expect(document.querySelector("[data-stale]"), "读成了不标").toBeNull();
+    r.host.read.mockRejectedValueOnce(new Error("核心·本机后端没答"));
+    await r.view.refresh();
+    await flush();
+    expect(keys(), "旧行留着").toEqual(["g"]);
+    const warn = document.querySelector<HTMLElement>("[data-stale]");
+    expect(warn?.textContent).toContain("核心·本机后端没答");
+    expect(warn?.textContent).toContain(copyText("board.stale.line"));
+    await r.view.refresh();
+    await flush();
+    expect(document.querySelector("[data-stale]"), "问成了 ⇒ 摘掉").toBeNull();
+    r.view.close();
   });
 
   it("样子：空 · 某台没答（那一句 ＋ 重新连接）· 读不出", async () => {

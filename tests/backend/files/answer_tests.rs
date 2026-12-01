@@ -8,14 +8,14 @@ use cmd_wire::files as w;
 // 按能力名问的那一口住 `files::test_support`（上层的判据也用）。
 use crate::files::test_support::{answer, answer_wire, CAPABILITIES};
 
-/// 那条能力的入参类型认得的键：喂一个不认得的键，解码器拒的那一句里列着它认得的全部字段（从类型来，不另抄一份）。
+/// 那条能力的入参类型认得的键：喂一个不认得的键，解码器拒的原话（诊断）里列着它认得的全部字段（从类型来，不另抄一份）。
 fn req_fields(cap: &str) -> std::collections::BTreeSet<String> {
     let said = match answer(
         cap,
         &serde_json::json!({ "__probe__": 1 }),
         &Default::default(),
     ) {
-        Err(s) if s.code.as_deref() == Some("bad_args") => s.said,
+        Err(s) if s.code.as_deref() == Some("bad_args") => s.raw.unwrap_or_default(),
         other => panic!("`{cap}` 收下了一个不认得的键：{other:?}"),
     };
     if said.contains("there are no fields") {
@@ -299,6 +299,7 @@ fn every_declared_arg_is_really_read_by_the_parser() {
         type_text: String::new(),
         gates: None,
         shown: at,
+        hidden: false,
     })
     .expect("一行写成 JSON");
     let here_on = serde_json::to_value(w::Here::default()).expect("连着那一形");
@@ -307,6 +308,14 @@ fn every_declared_arg_is_really_read_by_the_parser() {
         unavailable: Vec::new(),
     })
     .expect("断着那一形");
+    // `files.ls` 的 `after` 那一对：子目录排好的第一项的键。
+    let first_of_sub = answer(
+        "files.ls",
+        &serde_json::json!({ "path": p(&sub) }),
+        &Default::default(),
+    )
+    .expect("列子目录")["order"][0]
+        .clone();
     // 🔴 探针表：`(能力, 被测参数, 甲, 乙)` —— 甲乙只差那一个键，答案必须不同。
     //   ⚠ 顺序承重：`files.browse` 会往 overlay 里加东西、`files.index.rebuild` 会把
     //   常驻那一份整份换掉 ⇒ 两者都排在 `files.find` 之后，免得前一条把后一条的地基抽了。
@@ -350,6 +359,13 @@ fn every_declared_arg_is_really_read_by_the_parser() {
             "range",
             serde_json::json!({ "path": p(&sub) }),
             serde_json::json!({ "path": p(&sub), "range": {"from": 0, "limit": 1} }),
+        ),
+        // 续页：从排好的第一项之后起 ⇒ 少了第一项。
+        (
+            "files.ls",
+            "after",
+            serde_json::json!({ "path": p(&sub) }),
+            serde_json::json!({ "path": p(&sub), "after": first_of_sub.clone() }),
         ),
         // 排序：同一个目录正着排与反着排，那一屏的先后必然不同。
         (
@@ -433,6 +449,13 @@ fn every_declared_arg_is_really_read_by_the_parser() {
             serde_json::json!({ "path": p(&fx.root) }),
             serde_json::json!({ "path": p(&sub) }),
         ),
+        // 折不折大小写：同一块盘上的目录答得一样，空路径拒 ⇒ 这一对证得了 `path` 被读了。
+        (
+            "files.case",
+            "path",
+            serde_json::json!({ "path": p(&fx.root) }),
+            serde_json::json!({ "path": "" }),
+        ),
         // 同族第七条：两份不同内容的文本 · 同一份在两个上限下（一个放得下、一个放不下）。
         (
             "files.read.text",
@@ -463,7 +486,8 @@ fn every_declared_arg_is_really_read_by_the_parser() {
             "files.read.chunk",
             "len",
             serde_json::json!({ "path": p(&text_a), "offset": 0, "len": 4 }),
-            serde_json::json!({ "path": p(&text_a), "offset": 0, "len": 2 }),
+            // 读回的那一块是应答后面跟着的原样体、不进 JSON：`len` 读没读，看它读到头没有（`eof`）。
+            serde_json::json!({ "path": p(&text_a), "offset": 0, "len": 64 }),
         ),
         // `files.grep` 的四个参数：那两份文本（`alpha` / `beta`）所在的目录上各差一个键，命中必然不同。
         (
@@ -490,7 +514,7 @@ fn every_declared_arg_is_really_read_by_the_parser() {
             serde_json::json!({ "path": p(&text_dir), "needle": "a", "limit": 1000 }),
             serde_json::json!({ "path": p(&text_dir), "needle": "a", "limit": 1 }),
         ),
-        // `files.menu` 的三个参数：选中空着 vs 一行文件 · 连着 vs 那台断着 · 不归计划 vs 归「T」那一格，菜单成品必然不同。
+        // `files.menu` 的四个参数：选中空着 vs 一行文件 · 连着 vs 那台断着 · 不归计划 vs 归「T」那一格 · 不带权限位 vs 带，菜单成品必然不同。
         (
             "files.menu",
             "picked",
@@ -508,6 +532,12 @@ fn every_declared_arg_is_really_read_by_the_parser() {
             "plan",
             serde_json::json!({ "picked": [menu_row.clone()], "here": here_on, "plan": null }),
             serde_json::json!({ "picked": [menu_row.clone()], "here": here_on, "plan": "T" }),
+        ),
+        (
+            "files.menu",
+            "modes",
+            serde_json::json!({ "picked": [menu_row.clone()], "here": here_on, "plan": null }),
+            serde_json::json!({ "picked": [menu_row.clone()], "here": here_on, "plan": null, "modes": [420] }),
         ),
     ];
 
@@ -548,8 +578,8 @@ fn every_declared_arg_is_really_read_by_the_parser() {
             "`{cap}` / `{arg}` 那一对入参差的不止那一个键：{diff:?}\n\
              ⇒ 答案不同可能是**别的键**造成的，这一对证不了 `{arg}` 被读了"
         );
-        let ra = format!("{:?}", answer(cap, a, &Default::default()));
-        let rb = format!("{:?}", answer(cap, b, &Default::default()));
+        let ra = format!("{:?}", answer(cap, a, &Default::default()).map(steady));
+        let rb = format!("{:?}", answer(cap, b, &Default::default()).map(steady));
         assert_ne!(
             ra, rb,
             "\n🔴 `{cap}` 的参数 `{arg}` **改了也不起作用** —— 两趟只差这一个键，答案却一模一样。\n\
@@ -570,8 +600,11 @@ fn every_declared_arg_is_really_read_by_the_parser() {
     // 25 → 26（`files.ls` 的 `sort` 一对）。
     // 26 → 28（`files.ls` 的 `held` · `range` 两对）。
     // 28 → 31（`files.menu` 的 `picked` · `here` · `plan` 三对）。
+    // 31 → 32（`files.menu` 的 `modes` 一对：给了权限位 ⇒ 回包带改权限框）。
+    // 32 → 33（`files.case` 的 `path` 一对）。
+    // 33 → 34（`files.ls` 的 `after` 一对）。
     assert_eq!(
-        checked, 31,
+        checked, 34,
         "行使的探针对数变了 —— 本条的射程跟着变了，先查探针表"
     );
     std::fs::remove_dir_all(&text_dir).ok();
@@ -588,8 +621,14 @@ fn every_declared_arg_is_really_read_by_the_parser() {
     let base = serde_json::json!({ "path": p(&fx.root), "limit": 1000 });
     let same = serde_json::json!({ "path": p(&fx.root), "limit": 1000 });
     assert_eq!(
-        format!("{:?}", answer("files.ls", &base, &Default::default())),
-        format!("{:?}", answer("files.ls", &same, &Default::default())),
+        format!(
+            "{:?}",
+            answer("files.ls", &base, &Default::default()).map(steady)
+        ),
+        format!(
+            "{:?}",
+            answer("files.ls", &same, &Default::default()).map(steady)
+        ),
         "同一份入参问两趟，答案居然变了 —— 那上面那一批「不同」证不了任何事"
     );
     assert!(
@@ -603,6 +642,14 @@ fn every_declared_arg_is_really_read_by_the_parser() {
         ),
         "`files.ls` 收下了一个它不认得的键 —— 调用方会以为那个开关生效了"
     );
+}
+
+/// 比两答时摘掉 `seen`（这一问的时刻，每问都变；不是哪个入参读出来的）。
+fn steady(mut v: serde_json::Value) -> serde_json::Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("seen");
+    }
+    v
 }
 
 // ══════════════════════ 周期可查询 ══════════════════════
@@ -709,6 +756,198 @@ fn no_lossy_decode_anywhere_in_the_family() {
            （`cmd_wire::files::WirePath` 给的两种形都是双向无损的）。",
         bad.join("\n")
     );
+}
+
+/// 🔴 **只给人看、不拿回去寻址**的那几个 `win_path_core` 函数：本族「不做有损解码」的唯一一类例外，每一项带理由。
+/// 有损发生在别的 crate 里，上面那几根针扫族内源码咬不到 ⇒ 这里按名字登记，下面那一条两向对。
+const SHOWN_ONLY: &[(&str, &str)] = &[(
+    "shown",
+    "句子里给人读的路径（`said` · `scope_text` 这一类）：非 UTF-8 的字节变替换字符，只给人读；寻址仍走回包的原始字节",
+)];
+
+/// `win_path_core` 里自身有损的那几个函数（函数体里咬得到 [`lossy_calls`] 的某一根针）。
+fn win_path_core_lossy_fns() -> std::collections::BTreeSet<String> {
+    // 整个包的源码（子模块里的也算）。
+    let dir = guard_core::addr::repo_src_root().join("common/win-path-core/src");
+    let all = guard_core::scan_tree!(&dir, &["rs"]);
+    assert!(!all.is_empty(), "读不到 {} 底下的源码", dir.display());
+    let fns: std::collections::BTreeSet<String> =
+        all.iter().flat_map(|(_, src)| lossy_fns_of(src)).collect();
+    // ★ 反空真：登记表里每一项都切得出来（切坏了 ⇒ 下面那一条对空集恒绿）。
+    for (n, _) in SHOWN_ONLY {
+        assert!(
+            fns.contains(*n),
+            "从 win-path-core 里切不出登记的 `{n}` —— 采集坏了，或那个函数已不在"
+        );
+    }
+    fns
+}
+
+fn ident_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// `word` 在 `code` 里作为一整个标识符出现的那几处（左右都不是标识符字符）。
+fn word_at<'a>(code: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
+    code.match_indices(word)
+        .map(|(at, _)| at)
+        .filter(move |&at| {
+            let left_ok = code[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !ident_char(c));
+            let right_ok = code[at + word.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !ident_char(c));
+            left_ok && right_ok
+        })
+}
+
+/// 一份源码里自身有损的那几个函数名（纯函数，好拿合成的源码验采集咬不咬得到）：
+/// 每一个 `fn`（顶格 · 缩进 · 子模块 · `impl` 块里 · 带不带 `pub` 都算），函数体算到下一个 `fn` 为止；
+/// 注释与字符串先抹掉（文档里提到 `to_string_lossy` 不算有损）。
+fn lossy_fns_of(src: &str) -> std::collections::BTreeSet<String> {
+    let code = guard_core::code_only(src);
+    // `fn` 后面跟空白才是一个函数的开头（签名里的函数指针类型是 `fn(`）。
+    let starts: Vec<usize> = word_at(&code, "fn")
+        .filter(|&at| code[at + 2..].starts_with(char::is_whitespace))
+        .collect();
+    starts
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &at)| {
+            let seg = &code[at + 2..starts.get(k + 1).copied().unwrap_or(code.len())];
+            let name: String = seg
+                .trim_start()
+                .chars()
+                .take_while(|c| ident_char(*c))
+                .collect();
+            (!name.is_empty() && !lossy_hits("win-path-core", seg).is_empty()).then_some(name)
+        })
+        .collect()
+}
+
+/// 本族用到的那几个有损的 `win_path_core` 函数。
+fn family_win_path_calls(
+    lossy: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for (_, src) in family_sources() {
+        out.extend(win_path_names_in(&src, lossy));
+    }
+    out
+}
+
+/// 一份源码里用到的 `lossy` 那几个函数（纯函数）：`win_path_core::x` · 包起了别名之后 `别名::x` · 经 `use win_path_core::…` 引进来的名字，
+/// 都算用到；同名的字段 · 局部变量不算（没经这个包的路径进来）。注释 · 串里的不算（只剩注释里那一句时不许算「调到」）。
+fn win_path_names_in(
+    src: &str,
+    lossy: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    const CRATE: &str = "win_path_core";
+    let code = guard_core::code_only(src);
+    let mut prefixes = vec![CRATE.to_string()];
+    let mut imported = std::collections::BTreeSet::new();
+    for at in word_at(&code, "use") {
+        let stmt = &code[at..code[at..].find(';').map_or(code.len(), |e| at + e)];
+        if word_at(stmt, CRATE).next().is_none() {
+            continue;
+        }
+        let words: Vec<&str> = stmt
+            .split(|c: char| !ident_char(c))
+            .filter(|w| !w.is_empty())
+            .collect();
+        // `use win_path_core as w;` ⇒ `w::x` 也是这个包。
+        for k in words.windows(3) {
+            if k[0] == CRATE && k[1] == "as" {
+                prefixes.push(k[2].to_string());
+            }
+        }
+        imported.extend(words.into_iter().map(str::to_string));
+    }
+    lossy
+        .iter()
+        .filter(|n| {
+            imported.contains(*n)
+                || prefixes
+                    .iter()
+                    .any(|p| word_at(&code, &format!("{p}::{n}")).next().is_some())
+        })
+        .cloned()
+        .collect()
+}
+
+fn names(xs: &[&str]) -> std::collections::BTreeSet<String> {
+    xs.iter().map(|s| s.to_string()).collect()
+}
+
+/// ★ 采集咬得到几种别的写法：`use` 进来直接调 · 起别名再调；同名字段 · 局部变量不算。
+#[test]
+fn family_name_scan_bites_on_use_and_alias_forms_only() {
+    let lossy = names(&["shown"]);
+    for src in [
+        "use win_path_core::shown;\nfn f(p: &[u8]) -> String { shown(p) }",
+        "use win_path_core as w;\nfn f(p: &[u8]) -> String { w::shown(p) }",
+        "use win_path_core::{self, shown as s};\nfn f(p: &[u8]) -> String { s(p) }",
+        "use win_path_core::{other, shown};\nfn f(p: &[u8]) -> String { shown(p) }",
+        "fn f(p: &[u8]) -> String { win_path_core::shown(p) }",
+    ] {
+        assert_eq!(win_path_names_in(src, &lossy), lossy, "咬不到：{src}");
+    }
+    // 同名的字段 · 局部变量不是调到它（不然「登记了却不再调」那一向永远红不了）。
+    for src in [
+        "struct S { shown: String }\nfn f(s: &S) -> &str { &s.shown }",
+        "fn f() { let shown = 1; let _ = shown; }",
+        "use win_path_core::other;\nfn f() { let shown = other(); }",
+    ] {
+        assert!(win_path_names_in(src, &lossy).is_empty(), "误报：{src}");
+    }
+    // 注释与字符串里提到的不算；名字只是更长标识符的一段也不算。
+    assert!(win_path_names_in("// shown(p)\nfn f() { let _ = \"shown\"; }", &lossy).is_empty());
+    assert!(win_path_names_in("fn f() { unshown(p); shown_at(p) }", &lossy).is_empty());
+}
+
+/// ★ 有损函数放在子模块里 · `impl` 块里 · 缩进的、不带 `pub` 的，都采集得到。
+#[test]
+fn lossy_fn_scan_bites_on_nested_and_indented_fns() {
+    let src = "\
+pub mod sub {
+    pub fn deep(p: &[u8]) -> String { String::from_utf8_lossy(p).into_owned() }
+}
+pub struct W;
+impl W {
+    pub fn method(&self, p: &std::path::Path) -> String { p.to_string_lossy().into_owned() }
+}
+fn private(p: &std::path::Path) -> String { p.display().to_string() }
+pub fn clean(p: &[u8]) -> Vec<u8> { p.to_vec() }
+pub fn via_ptr(p: &[u8], keep: fn(&[u8]) -> Vec<u8>) -> String { String::from_utf8_lossy(&keep(p)).into_owned() }
+";
+    // 签名里的函数指针类型（`fn(`）不算一个新函数的开头：函数体不被截断。
+    assert_eq!(
+        lossy_fns_of(src),
+        names(&["deep", "method", "private", "via_ptr"])
+    );
+}
+
+/// 🔴 族里经 `win_path_core` 转一手的有损解码，恰好是登记在 [`SHOWN_ONLY`] 里的那几样：
+/// 多调一个有损的没登记 ⇒ 红（新的例外要写理由）；登记了却不再有损或族里不再调 ⇒ 也红（表要跟着删）。
+#[test]
+fn every_lossy_win_path_helper_the_family_calls_is_registered_with_a_reason() {
+    let lossy = win_path_core_lossy_fns();
+    let called: std::collections::BTreeSet<String> = family_win_path_calls(&lossy)
+        .into_iter()
+        .filter(|n| lossy.contains(n))
+        .collect();
+    let registered: std::collections::BTreeSet<String> =
+        SHOWN_ONLY.iter().map(|(n, _)| n.to_string()).collect();
+    assert_eq!(
+        called, registered,
+        "族里调到的有损 `win_path_core` 函数与「只给人看」登记表对不上（左：调到且有损；右：登记的）"
+    );
+    for (n, why) in SHOWN_ONLY {
+        assert!(!why.trim().is_empty(), "`{n}` 登记了却没写理由");
+    }
 }
 
 /// **阳性对照的语料** —— 逐条**独立写出来**的有损解码调用。
@@ -961,38 +1200,42 @@ fn a_non_utf8_file_is_read_back_chunk_by_chunk_byte_for_byte() {
     let f = dir.join(std::ffi::OsStr::from_bytes(b"f\xfe.bin"));
     let body: Vec<u8> = (0..10_000u32).map(|i| (i % 253) as u8).collect();
     std::fs::write(&f, &body).expect("铺");
-    let at = serde_json::json!(w::WirePath::from(raw::path_bytes(&f)));
-    let (mut got, mut off) = (Vec::new(), 0u64);
+    let wire_at = w::WirePath::from(raw::path_bytes(&f));
+    let at = serde_json::json!(wire_at);
+    // 内容不进 JSON（过线时是应答后面跟着的原样体）：按类型问，读回的那一块在 `content`。
+    let chunk = |offset: u64, len: u64| {
+        crate::files::answer(
+            w::ReadChunkReq {
+                path: wire_at.clone(),
+                offset,
+                len,
+            },
+            &Default::default(),
+        )
+    };
+    let (mut got, mut off) = (Vec::<u8>::new(), 0u64);
     // 有界：10 000 字节 / 4096 一块 ⇒ 三块读完；多转一圈就是 `eof` 没说实话。
     for round in 0.. {
         assert!(round < 4, "读了 {round} 块还没说 eof —— eof 不实");
-        let v = answer_wire(
-            "files-read-chunk",
-            &serde_json::json!({ "path": at, "offset": off, "len": 4096 }),
-            &Default::default(),
-        )
-        .expect("读一块被拒");
-        assert_eq!(v["size"], body.len());
-        let hexed = v["content"]["b16"].as_str().expect("b16");
-        got.extend(
-            (0..hexed.len() / 2).map(|k| u8::from_str_radix(&hexed[2 * k..2 * k + 2], 16).unwrap()),
-        );
+        let v = chunk(off, 4096).expect("读一块被拒");
+        assert_eq!(v.size, body.len() as u64);
+        got.extend(&v.content);
         off = got.len() as u64;
-        if v["eof"] == true {
+        if v.eof {
             break;
         }
     }
     assert_eq!(got, body, "逐块拼回来不是盘上那份");
-    let past = answer_wire(
+    let past = chunk(99_999, 10).unwrap();
+    assert_eq!((past.content.as_slice(), past.eof), (&[][..], true));
+    // 线上那一形（JSON）里没有内容那一格。
+    let v = answer_wire(
         "files-read-chunk",
-        &serde_json::json!({ "path": at, "offset": 99_999, "len": 10 }),
+        &serde_json::json!({ "path": at, "offset": 0, "len": 4 }),
         &Default::default(),
     )
     .unwrap();
-    assert_eq!(
-        (past["content"]["b16"].as_str(), past["eof"].as_bool()),
-        (Some(""), Some(true))
-    );
+    assert!(v.get("content").is_none(), "{v}");
     let e = answer_wire(
         "files-read-chunk",
         &serde_json::json!({ "path": at, "offset": 0, "len": READ_CHUNK_MAX_BYTES.bytes + 1 }),
@@ -1289,6 +1532,182 @@ fn ls_orders_names_and_crumbs_on_the_backend() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// `files-ls` 每行的 `hidden` 由这台判：名字点开头算，`.` 开头以外的不算（窗口与手机照摆，不自己按名字判）。
+#[test]
+fn ls_marks_hidden_rows_on_the_backend() {
+    let d = f7a_dir("ls-hidden");
+    std::fs::write(d.join(".env"), b"x").unwrap();
+    std::fs::create_dir_all(d.join(".cache")).unwrap();
+    std::fs::write(d.join("a.txt"), b"x").unwrap();
+    let v = answer(
+        "files.ls",
+        &serde_json::json!({ "path": path_json(&d) }),
+        &Default::default(),
+    )
+    .expect("ls 不该失败");
+    let got: Vec<(String, Option<bool>)> = ls_rows(&v)
+        .iter()
+        .map(|e| {
+            (
+                e["name"].as_str().unwrap().to_string(),
+                e["hidden"].as_bool(),
+            )
+        })
+        .collect();
+    std::fs::remove_dir_all(&d).ok();
+    assert_eq!(
+        got,
+        [
+            (".cache".to_string(), Some(true)),
+            (".env".to_string(), Some(true)),
+            ("a.txt".to_string(), Some(false)),
+        ]
+    );
+}
+
+/// `files-ls` 带 `range`：只给排好的那一窗、每行与整份里同位置那几行逐格相等，两个总数照整份；
+/// 带着那一窗的记号再要整份 ⇒ 只补余下的那几行（那一窗里没变的不再给）。
+#[test]
+fn ls_answers_one_window_and_then_only_the_rest() {
+    let d = f7a_dir("ls-window");
+    for i in 0..7 {
+        std::fs::write(d.join(format!("f{i}.txt")), vec![0u8; i]).unwrap();
+    }
+    let ask = |extra: serde_json::Value| {
+        let mut args = serde_json::json!({ "path": path_json(&d) });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        answer("files.ls", &args, &Default::default()).expect("ls 不该失败")
+    };
+    let whole = ls_rows(&ask(serde_json::json!({})));
+    let win = ask(serde_json::json!({"range": {"from": 2, "limit": 3}}));
+    let got = ls_rows(&win);
+    assert_eq!(
+        got,
+        whole[2..5].to_vec(),
+        "那一窗与整份里同位置那几行逐格相等"
+    );
+    assert_eq!(
+        (
+            win["head"]["total"].as_u64(),
+            win["head"]["info"]["total"].as_u64()
+        ),
+        (Some(7), Some(7)),
+        "两个总数照整份"
+    );
+    let rest = ask(serde_json::json!({"held": win["held"].clone()}));
+    std::fs::remove_dir_all(&d).ok();
+    let mut up: Vec<String> = rest["up"]
+        .as_object()
+        .expect("带记号的回包带 up")
+        .keys()
+        .cloned()
+        .collect();
+    up.sort();
+    assert_eq!(
+        up,
+        ["f0.txt", "f1.txt", "f5.txt", "f6.txt"],
+        "只补那一窗以外的"
+    );
+}
+
+/// `files-ls` 续页：`limit` 截一页、`next` 是这一页最后一行的键，照它交回 `after` 续 ⇒
+/// 各页合起来恰是整份的先后、不重不漏，末页没有 `next`；`total` 恒是整份几项。按大小倒排也一样。
+#[test]
+fn ls_pages_follow_next_and_add_up_to_the_whole() {
+    let d = f7a_dir("ls-pages");
+    for i in 0..7 {
+        std::fs::write(d.join(format!("f{i}.txt")), vec![0u8; i]).unwrap();
+    }
+    let ask = |extra: serde_json::Value| {
+        let mut args = serde_json::json!({ "path": path_json(&d) });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        answer("files.ls", &args, &Default::default()).expect("ls 不该失败")
+    };
+    for sort in [
+        serde_json::json!({"by": "name"}),
+        serde_json::json!({"by": "size", "reverse": true}),
+    ] {
+        let whole: Vec<serde_json::Value> = ask(serde_json::json!({"sort": sort}))["order"]
+            .as_array()
+            .expect("整份带先后")
+            .clone();
+        assert_eq!(whole.len(), 7);
+        let mut got: Vec<serde_json::Value> = Vec::new();
+        let mut after: Option<serde_json::Value> = None;
+        let mut pages = 0;
+        loop {
+            let mut extra = serde_json::json!({"sort": sort, "limit": 3});
+            if let Some(a) = &after {
+                extra["after"] = a.clone();
+            }
+            let page = ask(extra);
+            pages += 1;
+            let order = page["order"].as_array().expect("整份带先后").clone();
+            let info = &page["head"]["info"];
+            assert_eq!(info["total"].as_u64(), Some(7), "总数恒是整份：{page}");
+            match info.get("next") {
+                Some(n) => {
+                    assert_eq!(Some(n), order.last(), "`next` 是这一页最后一行的键");
+                    assert_eq!(info["truncated"], serde_json::json!(true));
+                    assert_eq!(
+                        info["exact"],
+                        serde_json::json!(true),
+                        "整份读齐才排 ⇒ 总数是准数"
+                    );
+                    assert_eq!(order.len(), 3, "没到末页 ⇒ 满一页");
+                    after = Some(n.clone());
+                }
+                None => {
+                    assert_eq!(info["truncated"], serde_json::json!(false), "末页不算截了");
+                    assert!(info.get("exact").is_none(), "没截 ⇒ 不带 `exact`：{page}");
+                    got.extend(order);
+                    break;
+                }
+            }
+            got.extend(order);
+            assert!(pages < 5, "续不到头");
+        }
+        assert_eq!(pages, 3, "7 项、一页 3 条 ⇒ 三页");
+        assert_eq!(got, whole, "各页合起来恰是整份的先后（{sort}）");
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// 不给 `limit` 也不给 `after` ⇒ 回包里没有 `next` · `exact` 这两格（缺省上限截下的那一答也一样）；
+/// 给了 `limit`、截了才带；`after` 指着一项此刻不在这份列表里的 ⇒ `bad_args`，不猜位置、不从头列。
+#[test]
+fn ls_without_limit_or_after_has_no_next_and_a_stale_after_is_refused() {
+    let d = f7a_dir("ls-after-stale");
+    for i in 0..=DEFAULT_LIMIT {
+        std::fs::write(d.join(format!("f{i:05}")), b"").unwrap();
+    }
+    let ask = |args: serde_json::Value| answer("files.ls", &args, &Default::default());
+    let bare = ask(serde_json::json!({ "path": path_json(&d) })).expect("ls 不该失败");
+    let info = bare["head"]["info"].as_object().expect("头");
+    assert_eq!(info["truncated"], serde_json::json!(true), "缺省上限截了");
+    assert!(
+        !info.contains_key("next") && !info.contains_key("exact"),
+        "不给 `limit` · `after` ⇒ 不带 `next` · `exact`"
+    );
+    let given = ask(serde_json::json!({ "path": path_json(&d), "limit": DEFAULT_LIMIT }))
+        .expect("ls 不该失败");
+    assert_eq!(
+        given["head"]["info"]["next"],
+        serde_json::json!(format!("f{:05}", DEFAULT_LIMIT - 1)),
+        "给了 `limit`、截了 ⇒ 带 `next`"
+    );
+    let stale = ask(serde_json::json!({ "path": path_json(&d), "after": "gone.txt" }));
+    std::fs::remove_dir_all(&d).ok();
+    assert!(
+        matches!(&stale, Err(s) if s.code.as_deref() == Some("bad_args")),
+        "对不上的 `after` 该拒：{stale:?}"
+    );
+}
+
 /// 一份不带记号的 `files-ls` 回包（整份）照 `order` 摊开的那几行。
 fn ls_rows(v: &serde_json::Value) -> Vec<serde_json::Value> {
     assert_eq!(
@@ -1393,6 +1812,95 @@ fn ls_answers_what_changed_since_the_held_one() {
         serde_json::json!(["c.txt", "a.txt", "b.txt"])
     );
     std::fs::remove_dir_all(&d).ok();
+}
+
+/// `files-ls` 每一答都带 `seen`（这一问的时刻 ＋ 后端写好的「采样于 …」），它不进备忘的摘要：带记号重问、什么都没动 ⇒ 照旧 `same`，`seen` 照样带。
+#[test]
+fn ls_says_when_it_was_seen_without_breaking_same() {
+    let d = f7a_dir("ls-seen");
+    std::fs::write(d.join("a.txt"), b"1").unwrap();
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let first = answer(
+        "files.ls",
+        &serde_json::json!({ "path": path_json(&d) }),
+        &Default::default(),
+    )
+    .unwrap();
+    let at = first["seen"]["atMs"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("整份回包带 seen.atMs：{first}"));
+    assert!(at >= before, "seen 是这一问的时刻：{at} < {before}");
+    let said = first["seen"]["said"]
+        .as_str()
+        .expect("seen.said 是写好的那一句");
+    assert!(!said.is_empty());
+    let again = ls_again(&d, serde_json::json!({}), &first["held"]);
+    std::fs::remove_dir_all(&d).ok();
+    assert_eq!(
+        again["same"],
+        serde_json::json!(true),
+        "seen 进了摘要 ⇒ 带记号重问再也答不出没变：{again}"
+    );
+    assert!(
+        again["seen"]["atMs"].as_u64().is_some_and(|t| t >= at),
+        "没变的那一答也带 seen：{again}"
+    );
+}
+
+/// `files-case`：翻转一段字母大小写读得到同一个节点 ⇒ 折；读不到 · 另一个节点 ⇒ 不折；翻不出（没有字母）⇒ 判不出（调用方照平台缺省）。
+#[cfg(unix)]
+#[test]
+fn case_folding_is_judged_by_flipping_one_segment() {
+    use crate::files::case_folds_by;
+    let p = std::path::Path::new("/w/Docs");
+    let same = |q: &std::path::Path| -> Option<(u64, u64)> {
+        Some(if q.ends_with("dOCS") || q.ends_with("Docs") {
+            (1, 7)
+        } else {
+            (9, 9)
+        })
+    };
+    assert_eq!(
+        case_folds_by(p, &same),
+        Some(true),
+        "翻过的那一份是同一个节点 ⇒ 折"
+    );
+    let gone =
+        |q: &std::path::Path| -> Option<(u64, u64)> { q.ends_with("Docs").then_some((1, 7)) };
+    assert_eq!(
+        case_folds_by(p, &gone),
+        Some(false),
+        "翻过的那一份不在 ⇒ 不折"
+    );
+    let other = |q: &std::path::Path| -> Option<(u64, u64)> {
+        Some(if q.ends_with("Docs") { (1, 7) } else { (1, 8) })
+    };
+    assert_eq!(
+        case_folds_by(p, &other),
+        Some(false),
+        "翻过的那一份是另一个节点 ⇒ 不折"
+    );
+    let digits = std::path::Path::new("/1/2");
+    assert_eq!(case_folds_by(digits, &same), None, "没有字母可翻 ⇒ 判不出");
+    let missing = |_: &std::path::Path| -> Option<(u64, u64)> { None };
+    assert_eq!(case_folds_by(p, &missing), None, "原路径都读不到 ⇒ 判不出");
+    // 经命令面问：真盘上答得出一个布尔；空路径拒。
+    let d = f7a_dir("case");
+    let v = answer(
+        "files.case",
+        &serde_json::json!({ "path": path_json(&d) }),
+        &Default::default(),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(v["folds"].is_boolean(), "{v}");
+    assert!(matches!(
+        answer("files.case", &serde_json::json!({ "path": "" }), &Default::default()),
+        Err(s) if s.code.as_deref() == Some("bad_path")
+    ));
 }
 
 /// 名字不是 UTF-8 的那一行键是 `\0` ＋ 十六进制（与 UTF-8 的名字撞不上），行里照旧带原字节。

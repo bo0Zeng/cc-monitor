@@ -7,18 +7,36 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 
-vi.mock("../../../src/frontend/ui/plan-reads", () => ({ fetchMsgRefs: vi.fn() }));
+vi.mock("../../../src/frontend/ui/features/plan/plan-reads", () => ({ fetchMsgRefs: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(() => Promise.resolve()), listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 
 import { emit } from "@tauri-apps/api/event";
-import { fetchMsgRefs } from "../../../src/frontend/ui/plan-reads";
-import { askRefs, __refsSettledForTests } from "../../../src/frontend/ui/plan-refs";
+import { fetchMsgRefs } from "../../../src/frontend/ui/features/plan/plan-reads";
+import { askRefs, wirePlanRefs, __refsSettledForTests } from "../../../src/frontend/ui/features/plan/plan-refs";
 import { PLAN_OPEN_EVENT } from "../../../src/frontend/ui/window-events";
-import type { Doc } from "../../../src/frontend/ui/generated/Doc";
-import type { Inl } from "../../../src/frontend/ui/generated/Inl";
-import type { PlanMsgRefs } from "../../../src/frontend/ui/generated/PlanMsgRefs";
-import { renderMessage, type LineRecord, type RenderContext } from "../../../src/frontend/ui/cards";
+import type { Doc } from "../../../src/frontend/ui/generated/sessions/Doc";
+import type { Inl } from "../../../src/frontend/ui/generated/sessions/Inl";
+import type { PlanMsgRefs } from "../../../src/frontend/ui/generated/plan/PlanMsgRefs";
+import { renderMessage, type LineRecord, type RenderContext } from "../../../src/frontend/ui/features/sessions/record/cards";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { REPO_ROOT } from "../../test-support/repo-root";
+import { stripComments } from "../../test-support/strip-comments";
+
+// 认编号那一格照各窗接线登上（plan 登进卡上的格口；没登 ⇒ 卡上不认编号）。
+wirePlanRefs();
+
+describe("认编号那一格两扇窗都登", () => {
+  /** 那一份入口（剥了注释）里调了几次登格口那一段。 */
+  const calls = (rel: string): number => (stripComments(readFileSync(resolve(REPO_ROOT, rel), "utf8"), "ts").match(/\bwirePlanRefs\(\)/g) ?? []).length;
+
+  it("★ 查看窗也认计划编号：主窗接线与查看窗起步各调一次同一段（不在查看窗另写一份）", () => {
+    expect(calls("src/frontend/ui/features/plan/plan-wiring.ts")).toBe(1);
+    expect(calls("src/frontend/ui/entry-viewer.ts")).toBe(1);
+    expect(stripComments(readFileSync(resolve(REPO_ROOT, "src/frontend/ui/entry-viewer.ts"), "utf8"), "ts")).not.toMatch(/\bonRefs\(/);
+  });
+});
 
 const fetchMock = fetchMsgRefs as unknown as ReturnType<typeof vi.fn>;
 const emitMock = emit as unknown as ReturnType<typeof vi.fn>;

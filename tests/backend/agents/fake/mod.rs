@@ -48,7 +48,7 @@ pub(crate) const FAKE_FILE_CAP: Cap = Cap {
 // 子运行形状（与 Claude Code 每一格都不同形；通用层的运行判据拿它跑）。
 pub mod runs;
 // 回退菜单与它的一个终端（与 Claude 每一屏都不同形；通用层的回退那一串拿它跑）。
-// 终端接上控制面口子的那一半（`rewind_io.rs`）挂在 `control/rewind.rs` 底下。
+// 终端接上控制面口子的那一半（`rewind_io.rs`）挂在 `control/sessions/launch/rewind.rs` 底下。
 #[path = "rewind.rs"]
 pub mod rewind;
 
@@ -217,6 +217,7 @@ pub(crate) fn bare_row(home: fn() -> Option<PathBuf>) -> crate::agents::Adapter 
         launch: None,
         compact_request: None,
         clear_request: None,
+        shell_prefix: None,
         local: None,
         live: crate::agents::LiveBy::Unknown,
         asks: None,

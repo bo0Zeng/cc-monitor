@@ -50,4 +50,25 @@ describe("截图场景的按键是真按键", () => {
     expect(cdp).toMatch(/Runtime\.addBinding[^\n]*__shotsKey/);
     expect(cdp).toMatch(/Input\.dispatchKeyEvent/);
   });
+
+  it("场景的真鼠标（mouse）：截图工具经调试口按下 → 跑 whileHeld → 松开，再问 afterMouse", () => {
+    const run = readFileSync(path.join(__dirname, "run.mjs"), "utf8");
+    const at = (re: RegExp): number => {
+      const m = re.exec(run);
+      expect(m, `run.mjs 里没有 ${re}`).not.toBeNull();
+      return m!.index;
+    };
+    const read = at(/page\.eval\("window\.__shots\.mouse \?\? null"\)/);
+    const press = at(/type: "mousePressed"/);
+    const held = at(/page\.eval\("window\.__shots\.whileHeld\(\)"\)/);
+    const release = at(/type: "mouseReleased"/);
+    const check = at(/page\.eval\("window\.__shots\.afterMouse\(\)"\)/);
+    expect([read < press, press < held, held < release, release < check]).toEqual([true, true, true, true]);
+    expect(run.slice(read, release), "按下 · 松开都经调试口").toMatch(/Input\.dispatchMouseEvent/);
+  });
+
+  it("WebKitGTK 那一路没有调试口：带 mouse 的场景列进跳过的真输入", () => {
+    const py = readFileSync(path.join(__dirname, "webkit-shoot.py"), "utf8");
+    expect(py).toMatch(/\[[^\]]*'mouse'[^\]]*\]\.filter\(\(k\) => window\.__shots\[k\]\)/);
+  });
 });

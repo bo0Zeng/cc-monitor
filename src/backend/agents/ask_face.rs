@@ -3,7 +3,7 @@
 use super::*;
 
 /// 一家的**答题口**（[`Adapter::asks`]）：那一家的 hook 输入长什么样、答案写成什么、起会话时怎么挂上 hook，只住适配层；
-/// 待答登记表、选项怎么写字、谁先答算谁的住通用层（`control::asks`）。
+/// 待答登记表、选项怎么写字、谁先答算谁的住通用层（`control::sessions::asks`）。
 #[derive(Debug, Clone, Copy)]
 pub struct AskFace {
     /// 起会话时垫在启动器后面的那几个词（只给这一个会话挂上答题 hook，不碰用户自己的设置）；入参 ＝ 这台 `ccm` 的绝对路径。
@@ -22,8 +22,9 @@ pub struct AskFace {
     /// hook 交来的那一份 ⇒ 通用的待答请求；不是要人答的那一种（别的事件 · 形状认不出）⇒ `None`（hook 空手退）。
     pub read: fn(&serde_json::Value) -> Option<AskIn>,
     /// 人的答案 ⇒ hook 要打到 stdout 的那一整份（允许 · 拒绝 · 答了的提问各是那一家要的那一形，hook 原样打、不自己拼）；
-    /// `None` ＝ 这一家写不出这个决定（不给决定，框照常在终端里问）。
-    pub decide: fn(&AskIn, &Verdict) -> Option<serde_json::Value>,
+    /// 回 `None` ＝ 这一家写不出这个决定（不给决定，框照常在终端里问）。
+    /// 整格 `None` ＝ 这一家的钩子记下就放手、从不给决定：要人答的那一种一律照「终端里有框」记（框照常在终端里弹，app 里答经读屏按键）。
+    pub decide: Option<fn(&AskIn, &Verdict) -> Option<serde_json::Value>>,
     /// 这一家**不给经钩子答的口**的那几种请求（比如提问）：认了 ⇒ hook 即刻退（那一家照常在终端里问）、登记表不挂，
     /// 这条会话记一条需手动，原因码 `HookOff::NoAnswer`。哪一种都答得了 ⇒ [`answers_every_kind`]。
     pub cannot: fn(&AskIn) -> bool,
@@ -41,27 +42,290 @@ pub struct AskFace {
 }
 
 impl AskFace {
-    /// 这一条挡着终端，而它在终端里的那个框这一家认得出 ⇒ app 里经读屏答（成品给「允许 · 拒绝」，[`super::asks::product_of`] 照它）。
-    pub fn answers_on_screen(&self, a: &AskIn) -> bool {
-        a.blocks_terminal && self.on_screen.is_some_and(|s| (s.covers)(a))
+    /// 这一条在 app 里经读屏答时用的那一份认框（挡着终端 · 这一家认得出那个框；成品给「允许 · 拒绝」，[`super::asks::product_of`] 收它）；不是 ⇒ `None`。
+    pub fn screen_for(&self, a: &AskIn) -> Option<&OnScreen> {
+        self.on_screen
+            .as_ref()
+            .filter(|s| a.blocks_terminal && (s.covers)(a))
     }
 }
 
-/// 挡着终端的那一条在终端画面上的框（[`AskFace::on_screen`]）：认法与按键只住适配层，每家一份；
-/// 读屏 · 按 · 按完复核住通用层（读屏驱动）。
+/// 挡着终端的那一条在终端画面上的框（[`AskFace::on_screen`]）：认框 ＋ 解析成通用的选项框只住适配层，每家一份；
+/// 按哪一键 · 读屏 · 按 · 按完复核住通用层（读屏驱动）。
 #[derive(Debug, Clone, Copy)]
 pub struct OnScreen {
     /// 这一条请求的框认得出来（种类 · 工具这一家认过排法的那几种）；假 ⇒ 不给选、只写「在终端里答」。
     pub covers: fn(&AskIn) -> bool,
-    /// 此刻那一屏（纯文本行）上**正显示着的**就是这一条的框（排着的不画、不算）；认不准 ⇒ 假（一个键不按）。
-    pub seen: fn(&[String], &AskIn) -> bool,
+    /// 此刻那一屏（纯文本行）上**正显示着的**就是这一条的框（排着的不画、不算）⇒ 解析成的选项框；认不准 ⇒ `None`（一个键不按）。
+    pub read: fn(&[String], &AskIn) -> Option<ChoiceBox>,
     /// 此刻那一屏上说还排着几条（连正显示的这一条）；屏上不说（只一条 · 窗太窄不画）⇒ `None`。
     /// 比登记表认得的多 ⇒ 正显示的可能是认不得的那一条（后端重启前挂上的），一个键不按。
     pub queued: fn(&[String]) -> Option<u32>,
-    /// 允许按的那一下。
-    pub allow: Keystroke,
-    /// 拒绝（只拒这一条）按的那一下。
-    pub deny: Keystroke,
+    /// 这一家框里的确认 · 取消 · 上 · 下。
+    pub keys: BoxKeys,
+    /// 按取消那一下这一轮也停（框里没有「只拒这一条」）⇒ 成品给「拒绝并停下」、不给「拒绝」。
+    pub deny_stops: bool,
+    /// 框出来却没跑 hook 的那一种（会话说在等批准、登记表里没有）怎么从记录补出那一条：入参 ＝ 会话记录 · sid；
+    /// 记录尾最后一步是主会话链上、还没结果的那一步 ⇒（那一步的 id, 补出的那一条：挡着终端、子 agent 两格空）；不是 ⇒ `None`。
+    /// `None` 这一格 ＝ 这一家的框都经 hook 交来，没有要补的。
+    pub unhooked: Option<fn(&std::path::Path, &str) -> Option<(String, AskIn)>>,
+}
+
+/// 终端里的一个选项框（跟哪一家无关）：自上而下的几项 ＋ 光标停在第几项。「答」＝ 让光标落在要的那一项上并确认。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChoiceBox {
+    pub options: Vec<BoxOption>,
+    /// 光标在第几项（从 0 起）；画面上没有光标 ⇒ `None`。
+    pub cursor: Option<usize>,
+}
+
+/// 选项框里的一项：意思 · 框上画的编号（按数字键 n 就选中它）· 框上画的快捷键（按它就选中它）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoxOption {
+    pub meaning: Meaning,
+    pub number: Option<u32>,
+    pub shortcut: Option<Keystroke>,
+}
+
+/// 一项是什么意思。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Meaning {
+    Allow,
+    Deny,
+    Other,
+}
+
+/// 一家的选项框里那四个键。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoxKeys {
+    pub confirm: Keystroke,
+    pub cancel: Keystroke,
+    pub up: Keystroke,
+    pub down: Keystroke,
+}
+
+/// 按一下之后该看到什么：框没了（选中了 · 取消了）· 光标落到第几项（挪了一格）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expect {
+    Gone,
+    Cursor(usize),
+}
+
+/// 走向要的那一项的下一步：按哪一键 · 按完该看到什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Step {
+    pub key: Keystroke,
+    pub expect: Expect,
+}
+
+/// 数字键 1–9 的字面（编号那一项按它）。
+const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+impl ChoiceBox {
+    /// 这一框上要选 `want` 那一种 ⇒ 下一步（**走法只这一处**，跟哪一家无关；读屏驱动照它一步一步按）：
+    /// 拒绝 ⇒ 取消键；允许 ⇒ 头一项 `Allow`：带快捷键按快捷键 · 带编号（1–9）按数字 · 都不带照光标上下挪一格、正在它上就确认。
+    /// 没有那一项 · 要挪而没有光标 ⇒ `None`（不按）。
+    pub fn step(&self, keys: &BoxKeys, want: Meaning) -> Option<Step> {
+        let gone = |key| {
+            Some(Step {
+                key,
+                expect: Expect::Gone,
+            })
+        };
+        match want {
+            Meaning::Deny => return gone(keys.cancel),
+            Meaning::Other => return None,
+            Meaning::Allow => {}
+        }
+        let at = self.options.iter().position(|o| o.meaning == want)?;
+        let target = self.options[at];
+        if let Some(k) = target.shortcut {
+            return gone(k);
+        }
+        if let Some(n) = target.number {
+            let d = usize::try_from(n).ok()?.checked_sub(1)?;
+            return gone(Keystroke::Char(DIGITS.get(d)?));
+        }
+        if self.cursor? == at {
+            return gone(keys.confirm);
+        }
+        self.toward(keys, at)
+    }
+
+    /// 光标往第 `at` 项挪一格（**只这一处**；去程 [`ChoiceBox::step`] 与读屏驱动挪回起点的回程都经它）：
+    /// 在它上面 ⇒ 下、光标该到下一项；在它下面 ⇒ 上、光标该到上一项；正在它上 · 画面上没有光标 ⇒ `None`。
+    pub fn toward(&self, keys: &BoxKeys, at: usize) -> Option<Step> {
+        let now = self.cursor?;
+        match now.cmp(&at) {
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Less => Some(Step {
+                key: keys.down,
+                expect: Expect::Cursor(now + 1),
+            }),
+            std::cmp::Ordering::Greater => Some(Step {
+                key: keys.up,
+                expect: Expect::Cursor(now - 1),
+            }),
+        }
+    }
+}
+
+/// 屏上框里夹着命令的那几行（每行去掉开头的空白与框线、去掉首尾空白）依次拼回命令原文：每一行得逐字接上，
+/// 行与行之间只许原文本来有空白（按词折行丢了它）或本来就连着（硬折）；原文里别处的空白一个都不能多、不能少。
+/// 各家认框（[`OnScreen::read`]）比命令都调这一份。
+pub(crate) fn folds_into(pieces: &[&str], cmd: &str) -> bool {
+    let mut rest = cmd.trim();
+    for p in pieces.iter().filter(|p| !p.is_empty()) {
+        let Some(r) = rest.strip_prefix(*p) else {
+            return false;
+        };
+        rest = r.trim_start();
+    }
+    rest.is_empty()
+}
+
+/// 批准框里那一段选项（带编号「1. … 2. …」或不带编号）：认法只这一处（[`OptionList::find`]），各家认框（[`OnScreen::read`]）只交字面、
+/// 再照自己的字面认每一项是什么意思。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OptionList {
+    /// 选中那一项前面画的光标（它所在那一行定「选项那一列」）。
+    pub cursor: char,
+    /// 选项下面那一行（底行）的起头。
+    pub foot: &'static str,
+}
+
+/// [`OptionList::find`] 读出来的那一段：头一项那一行的下标 · 自上而下每一项（编号?, 字）· 光标在第几项。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Listed {
+    pub first: usize,
+    pub items: Vec<(Option<u32>, String)>,
+    pub cursor: usize,
+}
+
+impl OptionList {
+    /// 自下而上找那一段（全部满足才算）：底行 ＝ 最后一行以 [`Self::foot`] 起头的；它上面最近的光标行定「选项那一列」
+    /// （去掉光标与空白之后正文起头那一列）。
+    /// - 光标行正文以「N. 」起头 ⇒ 带编号：那一列上、光标行或其上最近的「1. 」起头的是头一项；从它到底行之间，
+    ///   同一列以「N. 」起头的是一项，别的非空行（更靠右的 · 同列却不是编号的）是上一项折下来的续行、拼进上一项；编号连着从 1 起。
+    /// - 否则不带编号：底行上面（跳过紧挨着的空行）那一段连着的非空行就是那几项，每一行都在那一列起头、一行一项（不带编号的那一项折了行认不出它是续行，各家只在每项一行的框上用这一形）。
+    ///
+    /// 两种都要那一段里有且只有一行带光标。认不出 ⇒ `None`。
+    pub(crate) fn find(&self, lines: &[String]) -> Option<Listed> {
+        let foot = lines
+            .iter()
+            .rposition(|l| l.trim_start().starts_with(self.foot))?;
+        let above = &lines[..foot];
+        let at = above
+            .iter()
+            .rposition(|l| l.trim_start().starts_with(self.cursor))?;
+        let (col, body) = self.lead_of(&above[at]);
+        let (first, items) = if numbered(body).is_some() {
+            self.numbered_from(above, at, col)?
+        } else {
+            self.plain_from(above, col)?
+        };
+        let marked: Vec<usize> = (first..foot)
+            .filter(|&i| lines[i].trim_start().starts_with(self.cursor))
+            .collect();
+        if marked != [at] {
+            return None;
+        }
+        let cursor = self.item_of(above, first, at, &items)?;
+        Some(Listed {
+            first,
+            items,
+            cursor,
+        })
+    }
+
+    /// 带编号那一种：（头一项那一行, 每一项）。
+    fn numbered_from(
+        &self,
+        above: &[String],
+        at: usize,
+        col: usize,
+    ) -> Option<(usize, Vec<(Option<u32>, String)>)> {
+        let first = above[..=at]
+            .iter()
+            .rposition(|l| self.head_at(l, col).is_some_and(|(n, _)| n == 1))?;
+        let mut opts: Vec<(Option<u32>, String)> = Vec::new();
+        for l in &above[first..] {
+            match self.head_at(l, col) {
+                Some((n, text)) => opts.push((Some(n), text.trim().to_string())),
+                None => {
+                    let more = self.lead_of(l).1.trim();
+                    if let Some((_, text)) = opts.last_mut().filter(|_| !more.is_empty()) {
+                        text.push(' ');
+                        text.push_str(more);
+                    }
+                }
+            }
+        }
+        opts.iter()
+            .zip(1..)
+            .all(|((n, _), i)| *n == Some(i))
+            .then_some((first, opts))
+    }
+
+    /// 不带编号那一种：（头一项那一行, 每一项）。
+    fn plain_from(
+        &self,
+        above: &[String],
+        col: usize,
+    ) -> Option<(usize, Vec<(Option<u32>, String)>)> {
+        let end = above.iter().rposition(|l| !l.trim().is_empty())?;
+        let first = above[..=end]
+            .iter()
+            .rposition(|l| l.trim().is_empty())
+            .map_or(0, |i| i + 1);
+        let mut opts = Vec::new();
+        for l in &above[first..=end] {
+            let (c, body) = self.lead_of(l);
+            if c != col {
+                return None;
+            }
+            opts.push((None, body.trim().to_string()));
+        }
+        Some((first, opts))
+    }
+
+    /// 光标那一行（下标 `at`）落在第几项：带编号的照项头那几行数，不带编号的一行一项。
+    fn item_of(
+        &self,
+        above: &[String],
+        first: usize,
+        at: usize,
+        items: &[(Option<u32>, String)],
+    ) -> Option<usize> {
+        if items.first()?.0.is_none() {
+            return Some(at - first);
+        }
+        let (col, _) = self.lead_of(&above[at]);
+        let heads = above[first..=at]
+            .iter()
+            .filter(|l| self.head_at(l, col).is_some())
+            .count();
+        heads.checked_sub(1)
+    }
+
+    /// 一行去掉光标之后：（正文起头那一列, 正文）。
+    fn lead_of<'a>(&self, l: &'a str) -> (usize, &'a str) {
+        let t = l.trim_start();
+        let body = t.strip_prefix(self.cursor).map_or(t, str::trim_start);
+        (l.chars().count() - body.chars().count(), body)
+    }
+
+    /// 这一行在选项那一列上以「N. 」起头 ⇒（N, 那一项的字）。
+    fn head_at<'a>(&self, l: &'a str, col: usize) -> Option<(u32, &'a str)> {
+        let (c, body) = self.lead_of(l);
+        numbered(body).filter(|_| c == col)
+    }
+}
+
+/// 正文以「N. 」起头 ⇒（N, 之后的字）。
+fn numbered(body: &str) -> Option<(u32, &str)> {
+    let (n, text) = body.split_once(". ")?;
+    Some((n.parse().ok()?, text))
 }
 
 /// 往终端里按的一下：键表里的一个键（`terminal-input` 键表的名字），或一个字（字面送、不带回车）。

@@ -28,6 +28,10 @@ esac
 here=${BASH_SOURCE[0]%/*}; [ "$here" = "${BASH_SOURCE[0]}" ] && here=.
 scrub=(bash "$here/session-scrub.sh")
 [ -n "${HEAVY_HELD:-}" ] && exec "${scrub[@]}" "$@"
+# 开发调度（src/devsched）：已在它的一趟作业里 ⇒ 直接跑（位与限流由调度管着）；PATH 上有 devsched ⇒ 交给它，
+#   派远端还是本机、怎么排由调度照项目配置定。PATH 上没有（CI 一类）⇒ 照下面的 scope · 槽位。
+[ -n "${DEVSCHED_JOB:-}" ] && exec "${scrub[@]}" "$@"
+command -v devsched >/dev/null 2>&1 && exec "${scrub[@]}" devsched "$@"
 slots=${HEAVY_SLOTS:-3}
 max=${HEAVY_MEM_MAX:-14G}
 high=${HEAVY_MEM_HIGH:-12G}
@@ -79,7 +83,10 @@ while :; do
         rm -f -- "$me"; exec 8>&-
         [ "$waited" -gt 0 ] && echo "heavy: 等了 ${waited} 秒拿到槽位 $i" >&2
         export HEAVY_HELD=$i
-        exec "${scrub[@]}" "${scope[@]}" "$@"
+        # 槽位锁由本进程攥着、命令跑完才放；命令起时不带它的描述符（`9>&-`）—— 命令起的长命进程（模拟器 · adb 一类）
+        #   不攥槽位，不然它活多久这个槽位就占多久（11-15 那趟门禁起的模拟器与 adb 攥着槽位与门禁锁，后来的门禁永远排不上）。
+        "${scrub[@]}" "${scope[@]}" "$@" 9>&-
+        exit $?
       fi
       exec 9>&-
     done

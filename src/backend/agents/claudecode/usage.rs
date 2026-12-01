@@ -1,6 +1,6 @@
 //! 官方 claude 报一个号的用量：`claude -p /usage`（不发模型请求、不花额度）→ 通用的额度窗口。这一家的命令行与读法只住这里。
 //!
-//! 起法：那个号的配置目录交给 `CLAUDE_CONFIG_DIR`（账号 0 ⇒ 摘掉）· `TZ=UTC`（输出里的时刻按 UTC 写，读的时候不要时区库）·
+//! 起法：通用层当 ccm 起它（号的配置目录由 ccm 照号给，经本机中转）· `TZ=UTC`（输出里的时刻按 UTC 写，读的时候不要时区库）·
 //! 摘掉会盖掉那个号自己登录的那几格。
 //!
 //! 输出里读的只有这几行（别的行 —— 本机会话的用量构成等，不是按号的 —— 不读）：
@@ -22,7 +22,6 @@ use crate::agents::{QuotaWindow, UsageFace};
 pub(crate) const FACE: UsageFace = UsageFace {
     program: "claude",
     args: &["-p", "/usage"],
-    dir_env: super::paths::CONFIG_DIR_ENV,
     env_remove: &[
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -184,6 +183,44 @@ pub(crate) fn read(out: &str, now: u64) -> Result<Vec<QuotaWindow>, String> {
         return Err("no usage line".into());
     }
     Ok(windows)
+}
+
+/// 注册表 `DefaultUpstream.once` 那一格：`-p` 一发 · 不给工具 · 不落会话记录 · 只读项目级设置 · 不起 MCP · 回话写成一行 json ·
+/// 系统提示换成一句（不换约 6.8k token，隔几小时才问一次时缓存早过期、按写缓存价付）· 那一句从 stdin 读（不给位置参数）；
+/// 最便宜那一档是 haiku；关掉思考 · 不发非必要的请求。
+pub(crate) const ONCE: crate::agents::OnceFace = crate::agents::OnceFace {
+    args: &[
+        "-p",
+        "--tools",
+        "",
+        "--no-session-persistence",
+        "--setting-sources",
+        "project",
+        "--strict-mcp-config",
+        "--output-format",
+        "json",
+        "--system-prompt",
+        "Do exactly what the message asks. Reply with the result only.",
+    ],
+    cheap: &["--model", "haiku"],
+    env_set: &[
+        ("MAX_THINKING_TOKENS", "0"),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+    ],
+    read: once_reply,
+};
+
+/// `--output-format json` 那一行 ⇒ `result`；`is_error` 为真 · 不是 json · 没有 `result` ⇒ 读不懂（说哪一处）。
+fn once_reply(out: &str) -> Result<String, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(out.trim()).map_err(|_| "reply is not one json line".to_string())?;
+    if v.get("is_error").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Err("reply says is_error".to_string());
+    }
+    v.get("result")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| "no `result` in the reply".to_string())
 }
 
 #[cfg(test)]

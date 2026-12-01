@@ -43,6 +43,10 @@ internal class HostConnectionState(
     @Volatile
     var reached: Boolean = false
 
+    /** 最近一次没连成是那台拒了（认证 · 钥匙变了），不是没够着；连成就清。有无锁读。 */
+    @Volatile
+    var refused: Boolean = false
+
     /** 跟着共用循环换连接那一次在飞（去重）。 */
     val following = AtomicBoolean(false)
 }

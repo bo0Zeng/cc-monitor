@@ -23,22 +23,22 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({
   getBehavior: vi.fn().mockResolvedValue({ resumeCommand: "cct" }),
 }));
 vi.mock("../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().mockResolvedValue(undefined) }));
 
-import { LiveCards } from "../../../src/frontend/ui/live-card";
+import { LiveCards } from "../../../src/frontend/ui/features/sessions/record/live-card";
 import type { LiveCardNow } from "../../../src/frontend/ui/generated/LiveCardNow";
 import type { SessionLiveCardsPayload } from "../../../src/frontend/ui/generated/SessionLiveCardsPayload";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import type { RunInfo } from "../../../src/frontend/ui/generated/RunInfo";
 import type { RunState } from "../../../src/frontend/ui/generated/RunState";
-import { TabManager } from "../../../src/frontend/ui/tabs";
-import { AgentsPanel } from "../../../src/frontend/ui/agents-panel";
-import { livePainter } from "../../../src/frontend/ui/live-card-view";
-import { runLabel, runLastText, runStateMark, runStateText } from "../../../src/frontend/ui/runs";
+import { TabManager } from "../../../src/frontend/ui/features/sessions/tabs";
+import { AgentsPanel } from "../../../src/frontend/ui/features/sessions/agents-panel";
+import { livePainter } from "../../../src/frontend/ui/features/sessions/record/live-card-view";
+import { kidsOf, runLabel, runLastText, runStateMark, runStateText } from "../../../src/frontend/ui/features/sessions/record/runs";
 import type { RunEnded } from "../../../src/frontend/ui/generated/RunEnded";
 import type { RunGroups } from "../../../src/frontend/ui/generated/RunGroups";
 import type { SessionRuns } from "../../../src/frontend/ui/generated/SessionRuns";
@@ -414,5 +414,19 @@ describe("真 TabManager ＋ 真 agent 面板", () => {
     res.open = true;
     res.dispatchEvent(new Event("toggle"));
     expect(res.textContent).toContain("找到两处");
+  });
+});
+
+describe("派出的那几个照那一项的 `kids`", () => {
+  it("★ 次序照 `kids`（不照 `started_ms`）；`parent` 指着它却不在 `kids` 里的不出；点名了表里没有的跳过；它不在表里 · 没有 `kids` ⇒ 空", () => {
+    const runs: RunInfo[] = [
+      { ...run("p", "running"), kids: ["b", "gone", "a"] },
+      { ...run("a", "running"), parent: "p", started_ms: 1 },
+      { ...run("b", "running"), parent: "p", started_ms: 2 },
+      { ...run("c", "running"), parent: "p", started_ms: 3 },
+    ];
+    expect(kidsOf(runs, "p").map((r) => r.run)).toEqual(["b", "a"]);
+    expect(kidsOf(runs, "a")).toEqual([]);
+    expect(kidsOf(runs, "nope")).toEqual([]);
   });
 });

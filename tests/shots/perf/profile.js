@@ -3,20 +3,20 @@
 // 挂上计时（含子调用的总时长 ＋ 次数），再给几样会逼浏览器当场排版的读（getBoundingClientRect · scrollHeight …）记时。
 // `window.__prof.dump()` 交回按总时长排的表；`window.__prof.reset()` 清零。
 const mods = {
-  TabManager: ["/src/frontend/ui/tabs.ts", "TabManager"],
-  TabStreamView: ["/src/frontend/ui/tab-stream-view.ts", "TabStreamView"],
-  TabBarView: ["/src/frontend/ui/tab-bar-view.ts", "TabBarView"],
-  MessageStream: ["/src/frontend/ui/stream.ts", "MessageStream"],
-  TurnFold: ["/src/frontend/ui/turn-fold.ts", "TurnFold"],
-  TurnRail: ["/src/frontend/ui/turn-rail.ts", "TurnRail"],
-  SessionFindPanel: ["/src/frontend/ui/views/session-find.ts", "SessionFindPanel"],
-  TasksPanel: ["/src/frontend/ui/tasks-panel.ts", "TasksPanel"],
-  AgentsPanel: ["/src/frontend/ui/agents-panel.ts", "AgentsPanel"],
-  SessionHead: ["/src/frontend/ui/session-head.ts", "SessionHead"],
-  UsageHud: ["/src/frontend/ui/usage-hud.ts", "UsageHud"],
-  SkeletonView: ["/src/frontend/ui/skeleton-view.ts", "SkeletonView"],
-  BranchFolder: ["/src/frontend/ui/branch-fold.ts", "BranchFolder"],
-  RecordTimeline: ["/src/frontend/ui/record-timeline.ts", "RecordTimeline"],
+  TabManager: ["/src/frontend/ui/features/sessions/tabs.ts", "TabManager"],
+  TabStreamView: ["/src/frontend/ui/features/sessions/tab-stream-view.ts", "TabStreamView"],
+  TabBarView: ["/src/frontend/ui/features/sessions/tab-bar-view.ts", "TabBarView"],
+  MessageStream: ["/src/frontend/ui/features/sessions/record/stream.ts", "MessageStream"],
+  TurnFold: ["/src/frontend/ui/features/sessions/record/turn-fold.ts", "TurnFold"],
+  TurnRail: ["/src/frontend/ui/features/sessions/record/turn-rail.ts", "TurnRail"],
+  SessionFindPanel: ["/src/frontend/ui/features/sessions/history/views/session-find.ts", "SessionFindPanel"],
+  TasksPanel: ["/src/frontend/ui/features/sessions/record/tasks-panel.ts", "TasksPanel"],
+  AgentsPanel: ["/src/frontend/ui/features/assets/agents-panel.ts", "AgentsPanel"],
+  SessionHead: ["/src/frontend/ui/features/sessions/session-head.ts", "SessionHead"],
+  UsageHud: ["/src/frontend/ui/features/accounts/quota/usage-hud.ts", "UsageHud"],
+  SkeletonView: ["/src/frontend/ui/features/sessions/record/skeleton-view.ts", "SkeletonView"],
+  BranchFolder: ["/src/frontend/ui/features/sessions/record/branch-fold.ts", "BranchFolder"],
+  RecordTimeline: ["/src/frontend/ui/features/sessions/record/record-timeline.ts", "RecordTimeline"],
 };
 const stats = new Map();
 const add = (k, dt) => {
@@ -88,7 +88,7 @@ for (const [proto, k] of [
 // 往收起的流里建卡的是谁（停放中的 MessageStream 上 insertNode / batchInsert）：记调用栈前几帧
 const hidden = new Map();
 try {
-  const { MessageStream } = await import("/src/frontend/ui/stream.ts");
+  const { MessageStream } = await import("/src/frontend/ui/features/sessions/record/stream.ts");
   for (const k of ["insertNode", "batchInsert"]) {
     const f = MessageStream.prototype[k];
     MessageStream.prototype[k] = function (...a) {

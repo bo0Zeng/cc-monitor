@@ -12,7 +12,7 @@
 //!
 //! 意图写在线上，两条路不可能互相静默降级：一个前缀 ＋「查不到就直通」的话，一次 `seg2` 打字错误就会从「该代入却没代入（loud 404）」
 //! 变成「静默用了下游自己的凭据」。两个前缀让这件事构造上不可能：`/s/` 永远 fail-closed，`/t/` 从来不代入。
-//! `/t/` 的流量挂在全量注入开关后面（默认开）。注入哪个地址由上游选择 `accounts/upstream_select/endpoint.rs` 拼（`relay_route_core::base_url`，与本文件切的是同一份语法）。
+//! `/t/` 的流量挂在全量注入开关后面（默认开）。注入哪个地址由上游选择 `accounts/relay/endpoint.rs` 拼（`relay_route_core::base_url`，与本文件切的是同一份语法）。
 //!
 //! # `<account>` 那一段
 //!

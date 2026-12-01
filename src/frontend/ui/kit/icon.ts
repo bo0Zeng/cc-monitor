@@ -43,6 +43,7 @@ import list from "@phosphor-icons/core/assets/regular/list.svg?raw";
 import plus from "@phosphor-icons/core/assets/regular/plus.svg?raw";
 import listChecks from "@phosphor-icons/core/assets/regular/list-checks.svg?raw";
 import robot from "@phosphor-icons/core/assets/regular/robot.svg?raw";
+import monitor from "@phosphor-icons/core/assets/regular/monitor.svg?raw";
 import gauge from "@phosphor-icons/core/assets/regular/gauge.svg?raw";
 import command from "@phosphor-icons/core/assets/regular/command.svg?raw";
 import circleDashed from "@phosphor-icons/core/assets/regular/circle-dashed.svg?raw";
@@ -112,6 +113,7 @@ const SVG = {
   plus: plus,
   tasks: listChecks,
   agent: robot,
+  screen: monitor,
   context: gauge,
   command: command,
   pending: circleDashed,

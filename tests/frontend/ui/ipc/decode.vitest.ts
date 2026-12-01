@@ -50,7 +50,7 @@ describe("严格收的小件只有一个家", () => {
  * 这几样小件只许下面这几份用（各写明收的是什么）。新添一份先答：它收的东西真的既不经指纹、也不是同一个构建吗？
  */
 const USERS: Record<string, string> = {
-  "src/frontend/ui/copy-table.ts": "调用方交的插值参数名对表（不是回包）",
+  "src/frontend/ui/copy-fill.ts": "调用方交的插值参数名对表（不是回包）",
 };
 
 describe("回包照生成类型用、不手核", () => {

@@ -1,4 +1,4 @@
-//! 退避的数（两端同一份）：首次只等下界 · 翻倍封顶 · 活过 30 s 才清零（只握上手不算）。
+//! 退避的数（两端同一份）：首次名义数在下界（真睡另带抖动） · 翻倍封顶 · 活过 30 s 才清零（只握上手不算）。
 //! 挂在 `feed` 底下：退避是那个模块私有的，子模块看得见。
 use super::*;
 
@@ -64,6 +64,81 @@ fn rounds_that_never_reached_the_far_side_stay_at_the_floor() {
         b.before_wait(false).as_secs(),
         4,
         "够到了却没站住 ⇒ 照旧翻倍"
+    );
+}
+
+/// 真睡多久 ＝ 名义数 × [0.5, 1)、不低于下界：取数定死（`spread` 的第二个参数），最小 ⇒ 下端，最大 ⇒ 刚不到名义数；
+/// 名义数在下界以上、一半落在下界以下 ⇒ 抬回下界。
+#[test]
+fn the_sleep_spreads_the_nominal_wait_into_its_upper_half_but_not_below_the_floor() {
+    assert_eq!(spread(RECONNECT_MAX, 0), RECONNECT_MAX / 2);
+    let top = spread(RECONNECT_MAX, u64::MAX);
+    assert!(
+        top < RECONNECT_MAX && top > RECONNECT_MAX - Duration::from_millis(1),
+        "取数最大 ⇒ 刚不到名义数：{top:?}"
+    );
+    let mid = spread(Duration::from_secs(16), 1 << 63);
+    assert_eq!(mid, Duration::from_secs(12), "取数一半 ⇒ 名义数的四分之三");
+    assert_eq!(
+        spread(Duration::from_secs(3), 0),
+        RECONNECT_MIN,
+        "一半落在下界以下 ⇒ 抬回下界"
+    );
+}
+
+/// 名义数在下界那一档只往上抖：睡 [下界, 下界 × 1.5)，取数最小 ⇒ 正好下界，一半 ⇒ 下界 × 1.25，最大 ⇒ 刚不到下界 × 1.5
+/// （几端同时掉线，头一轮也不撞在同一刻；首次重连不比下界快）。
+#[test]
+fn the_floor_tier_jitters_upward_only() {
+    let cap = RECONNECT_MIN * 3 / 2;
+    assert_eq!(
+        spread(RECONNECT_MIN, 0),
+        RECONNECT_MIN,
+        "取数最小 ⇒ 正好下界"
+    );
+    assert_eq!(
+        spread(RECONNECT_MIN, 1 << 63),
+        RECONNECT_MIN * 5 / 4,
+        "取数一半 ⇒ 下界 × 1.25"
+    );
+    let top = spread(RECONNECT_MIN, u64::MAX);
+    assert!(
+        top < cap && top > cap - Duration::from_millis(1),
+        "取数最大 ⇒ 刚不到下界 × 1.5：{top:?}"
+    );
+    let waits: Vec<Duration> = (0..64).map(|_| jitter(RECONNECT_MIN)).collect();
+    assert!(
+        waits.iter().all(|w| *w >= RECONNECT_MIN && *w < cap),
+        "下界那一档有一轮落在 [下界, 下界 × 1.5) 外：{waits:?}"
+    );
+    assert!(
+        waits.iter().any(|w| *w != waits[0]),
+        "下界那一档六十四轮全一样：没在抖"
+    );
+}
+
+/// 生产取数（标准库的散列种子）：名义数封顶时跑六十四轮，每轮都在 [名义数 × 0.5, 名义数) 里、不全相同
+/// （几端一起掉线不照同一串数撞在同一刻重连）。重连循环睡的是带抖动的那一份。
+#[test]
+fn the_production_jitter_varies_and_stays_in_range() {
+    let waits: Vec<Duration> = (0..64).map(|_| jitter(RECONNECT_MAX)).collect();
+    assert!(
+        waits
+            .iter()
+            .all(|w| *w >= RECONNECT_MAX / 2 && *w < RECONNECT_MAX),
+        "有一轮落在区间外：{waits:?}"
+    );
+    assert!(
+        waits.iter().any(|w| *w != waits[0]),
+        "六十四轮全一样：没在抖"
+    );
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let feed = std::fs::read_to_string(repo.join("src/comms/resident-client/feed.rs"))
+        .unwrap_or_else(|e| panic!("读不了 feed.rs：{e}"));
+    let code = guard_core::production_code(&feed);
+    assert!(
+        code.contains("let wait = jitter(backoff.before_wait(healthy));"),
+        "重连循环睡的不是带抖动的那一份"
     );
 }
 

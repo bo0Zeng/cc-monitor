@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(__dirname, "../../..");
 
 /** 拉窗的出口：排版（底部一条） · 问的那一条 · 两个入口（主窗口 tab · 记录窗口顶栏）。 */
-const EXITS = ["front-result.ts", "tab-session-actions.ts", "tabs.ts", "entry-viewer.ts"].map((f) => `src/frontend/ui/${f}`);
+const EXITS = ["front-result.ts", "features/sessions/tab-session-actions.ts", "features/sessions/tabs.ts", "entry-viewer.ts"].map((f) => `src/frontend/ui/${f}`);
 
 function hits(files: readonly string[], needles: readonly string[]): string[] {
   return files.flatMap((f) => {

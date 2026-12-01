@@ -2,7 +2,7 @@
 //! 两个号之间同步一条，另一条与写法一字不变、两把锁照声明依次拿。走一遍真文件系统（临时家目录），夹具全是现编的假值。
 #![cfg(unix)]
 
-use crate::assets::aliases::test_support::HomeDoor;
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -57,7 +57,7 @@ fn library(tag: &str) -> Tmp {
             relay_route_core::ACCOUNTS_MANIFEST_NAME
         ),
         &serde_json::to_string_pretty(&json!({
-            "version": acct_core::SUPPORTED_SCHEMA,
+            "version": crate::common::own_state::Doc::<serde_json::Value>::of(&relay_route_core::ACCOUNTS_MANIFEST_FILE).version(),
             "accounts": [row("a1", "fake"), row("a2", "fake"), row("b1", "fake2")],
         }))
         .unwrap(),

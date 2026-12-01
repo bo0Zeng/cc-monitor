@@ -21,13 +21,13 @@ const SENDERS: &[(&str, Verdict)] = &[
     //   `tests/__fixtures__/reach-collapse.golden.json` 与本侧那一份对拍（`chan/webview_tests.rs`）。
 
     // **`cc_bus.rs` 那一行退役了**：P4f 起它把 cc-bus 写面（发消息 · 收掉 · 派生 · 查在线）经后端的
-    //   `bus-*` 原语转一手、走分流器；现在界面经通道直接说（`src/frontend/ui/cc-bus-control.ts`），
+    //   `bus-*` 原语转一手、走分流器；现在界面经通道直接说（`src/frontend/ui/features/bus/cc-bus-control.ts`），
     //   monitor 的 `cc_bus.rs` 只剩读名单 / 读收件箱两条 shell 读，不再是走后端的发送端 —— 从登记表删，不留过渡格。
     //   「monitor 里写面一条路都不剩」由 `cc_bus_one_home.rs::the_monitor_has_no_cc_bus_write_path_any_more` 两向判。
     // ★ 抓屏走帧面 `capture-pane`。它**没有第二条路可回落**（没有一次性 SSH），
     //   但**照样走分流器**，理由与 `cc_bus.rs` 那条逐字相同。
     // **上面那一行（`tmux.rs`）退役了**：抓屏改由界面经通道直接问那台机器的后端
-    //   （`src/frontend/ui/terminal-reads.ts::previewShot`，`terminal-preview`），monitor 里那个发送端删了 ——
+    //   （`src/frontend/ui/features/sessions/terminals/terminal-reads.ts::previewShot`，`terminal-preview`），monitor 里那个发送端删了 ——
     //   `tmux.rs` 从此不再直连 `inbound_client`，发现阶段扫不到它，登记跟着摘。分层判定照旧只在
     //   `backend_route::layer_call_error` 一处（通道宿主 `host.rs` 用它），界面那一侧只把分好层的结果翻成一句话。
     // ★ **第七个发送端** —— 原生文件窗口那一侧的搜索

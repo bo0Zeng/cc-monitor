@@ -29,8 +29,9 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
 }));
 vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: (t: string) => toasts.push(t) }));
 
-import { askAppExitInterruptRows } from "../../../../src/frontend/ui/settings/interrupts";
-import { restartNow, restartNowButton } from "../../../../src/frontend/ui/settings/restart-now";
+import { askAppExitInterruptRows } from "../../../../src/frontend/ui/features/sessions/asks/settings/interrupts";
+import { exitInterruptsOf, restartNow, restartNowButton } from "../../../../src/frontend/ui/settings/restart-now";
+import { settings as sessionsSettings } from "../../../../src/frontend/ui/features/sessions/settings-hook";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 /** 后端排好的两行（字由后端写；这里只核界面照摆、不另拼）。 */
@@ -61,6 +62,15 @@ describe("现在重启 · 会打断什么", () => {
     filewin.now = { windows: 1, unsaved: 1, running: 2 };
     answers.delete("<local>");
     expect(await askAppExitInterruptRows()).toEqual([{ label: copyText("quitNow.dialog.unknown"), items: [] }]);
+  });
+
+  it("★ 宿主那一口：照登的先后问、行接在一起、没登的不问；sessions 登的就是问本机后端那一条", async () => {
+    const a = [{ label: "a", items: [] }];
+    const b = [{ label: "b", items: ["1"] }];
+    const ask = exitInterruptsOf([{ exitInterrupts: async () => a }, {}, { exitInterrupts: async () => b }]);
+    expect(await ask()).toEqual([...a, ...b]);
+    expect(await exitInterruptsOf([{}, {}])()).toEqual([]);
+    expect(sessionsSettings.exitInterrupts).toBe(askAppExitInterruptRows);
   });
 
   it("★ 什么都不断 ⇒ 不弹框，toast 一句、直接重启", async () => {

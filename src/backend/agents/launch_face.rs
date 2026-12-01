@@ -21,9 +21,9 @@ pub struct LaunchFace {
     pub resume_token: &'static str,
     /// flag 形 resume 的另一种写法（`claude -r <sid>`）：透传里认 resume 的那条会话时与 [`Self::resume_token`] 同等看；没有 ⇒ `None`。
     pub resume_short: Option<&'static str>,
-    /// 起**新**会话时先定好 sid 的那个旗标（`claude --session-id <uuid>`）：起会话框选了规则 ⇒ 后端起之前按这个 sid 写好来源。
-    /// 这一家不认 ⇒ `None`（那就不许起的时候带规则）。
-    pub preset_sid: Option<&'static str>,
+    /// 「接着上一条会话」的不带值旗标（`claude --continue` · `-c`）：透传里写了其中一个 ⇒ 这一发是接着的会话（`ccm_line::argv::resuming`）。
+    /// 这一家没有这种旗标 ⇒ 空。
+    pub continue_flags: &'static [&'static str],
     /// 起会话带第一句时，能不能把它作为启动参数交过去（交给那一家的那一半末尾、`--` 之后的位置参数：那一家自己排着，启动画面 · 信任框过了才交进会话）。
     /// 不能 ⇒ 带第一句的起会话回 `bad_args`。
     pub first_prompt_arg: bool,
@@ -57,58 +57,10 @@ pub struct LaunchFace {
     pub model_switch: Option<ModelSwitch>,
     /// 会话开着时怎么回退到人说过的某一句之前（编辑已发的一句）；这一家没申报 ⇒ `None`（照实回「不支持」）。
     pub rewind: Option<RewindFace>,
-    /// 一次性跑一件活那一形（不开交互界面、跑完就退）：派活只经它。这一家没有 ⇒ `None`（不能派活给它）。
-    pub task: Option<TaskFace>,
-}
-
-/// 一家**一次性跑一件活**的说法（[`LaunchFace::task`]）：交给它的那几个参数 · 结果文本从哪读。
-/// 起 · 等 · 收住通用层（`control::launch::run_task`），这里只说拼什么、读哪儿。
-#[derive(Debug, Clone, Copy)]
-pub struct TaskFace {
-    /// （说明, 结果文件）⇒ 接在启动器后面交给那一家的那几个参数（不开交互界面、跑完就退的那一形）。
-    pub args: fn(&str, &str) -> Vec<String>,
-    /// 结果文本从哪读。
-    pub text: TaskText,
-}
-
-/// 一件活的结果文本从哪读（[`TaskFace::text`]）。
-#[derive(Debug, Clone, Copy)]
-pub enum TaskText {
-    /// 那一家把结果写进交给它的结果文件（原样就是结果文本）。
-    File,
-    /// 那一家把结果印在标准输出：照这一家给的读法读；读不成 ⇒ `None`。
-    Stdout(fn(&str) -> Option<String>),
-}
-
-impl TaskText {
-    /// 结果文本：`stdout` ＝ 那个进程印的（超了上限 ⇒ `None`）；`file` ＝ 结果文件读到的（没写出 · 读不成 · 超了上限 ⇒ `None`）。
-    /// 读不到 ⇒ `None`。
-    pub fn read(&self, stdout: Option<&str>, file: Option<String>) -> Option<String> {
-        match self {
-            TaskText::File => file,
-            TaskText::Stdout(read) => stdout.and_then(read),
-        }
-    }
-}
-
-/// 跑完一件活交回的那一形（各家同一形）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskDone {
-    /// 结果文本；没读到（结果文件没写出 · 输出读不成 · 超过 4 MiB）⇒ `None`，照实说没有，不拿别的顶。
-    pub text: Option<String>,
-    /// 退出码；被信号杀掉、没有退出码 ⇒ `None`。
-    pub exit: Option<i32>,
-    /// 起到退用了多少毫秒（起止现算）。
-    pub took_ms: u64,
-}
-
-/// `kind` 那一家（在给定注册表里）一次性跑一件活的说法。认不出这一家 · 它没声明那一形 ⇒ `None`。
-pub fn task_face_among(registry: &[Adapter], kind: &str) -> Option<TaskFace> {
-    launch_face_among(registry, kind)?.task
 }
 
 /// 一家的**回退菜单**（[`LaunchFace::rewind`]）：怎么调出来 · 每一屏怎么认 · 各按哪个键 · 「怎么退」那几项在确认页上叫什么。
-/// 键都是 `terminal-input` 键表里的名字。按法 · 认法只住适配层；按的先后 · 每按一键前读屏核对住通用层（`control/rewind.rs`）。
+/// 键都是 `terminal-input` 键表里的名字。按法 · 认法只住适配层；按的先后 · 每按一键前读屏核对住通用层（`control/sessions/launch/rewind.rs`）。
 #[derive(Debug, Clone, Copy)]
 pub struct RewindFace {
     /// 在输入行（空着）上调出回退列表的那几下。
@@ -126,8 +78,8 @@ pub struct RewindFace {
     pub interrupt: Option<&'static str>,
     /// 删输入行里一个字的那一下（被打断的那一句 · 那一家填回来的原句要先删掉）；`None` ＝ 输入行有字就不退。
     pub erase: Option<&'static str>,
-    /// 此刻那一屏（纯文本行）是哪一屏。
-    pub read: fn(&[String]) -> RewindScreen,
+    /// 此刻那一屏是哪一屏。吃带属性段的行：那一家画的灰字建议 · 占位与人打的字只差在属性上。
+    pub read: fn(&[cmd_wire::sessions::session::ScreenLine]) -> RewindScreen,
     /// 「怎么退」那几项（只列这一家确认页上有的；缺省那一项恰一个）。
     pub choices: &'static [RewindChoice],
 }
@@ -135,7 +87,7 @@ pub struct RewindFace {
 /// 「怎么退」的一项在这一家那里的样子。
 #[derive(Debug, Clone, Copy)]
 pub struct RewindChoice {
-    pub how: cmd_wire::rewind::RewindHow,
+    pub how: cmd_wire::sessions::launch::rewind::RewindHow,
     /// 确认页上那一项的字（去掉序号与选中标之后逐字比；屏上没有这一项 ⇒ 不按）。
     pub label: &'static str,
     /// 写给人看的字（发送那一下的选项）。
@@ -147,20 +99,20 @@ pub struct RewindChoice {
 /// 回退那一串认得出的几屏（[`RewindFace::read`] 交出；认不出 ⇒ [`RewindScreen::Unknown`]，一个键不按）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RewindScreen {
-    /// 输入行，主 agent 空着；`typed` ＝ 输入行里此刻的字（空着 ⇒ 空串）。
-    Prompt {
-        typed: String,
-    },
-    /// 主 agent 正在这一轮里（出字 · 调工具 · 等工具结果）。
-    Busy,
-    /// 回退列表：人说过的每一句一行（先说的在上），末行是「此刻」。
-    List {
-        rows: Vec<RewindRow>,
-    },
-    /// 选中一句之后的确认页：几项、哪项选中。
+    /// 输入行，主 agent 空着；`typed` ＝ 输入行里此刻人打的字（空着 ⇒ 空串；那一家画的灰字建议 · 占位不算）。
+    Prompt { typed: String },
+    /// 主 agent 正在这一轮里（出字 · 调工具 · 等工具结果）；`typed` ＝ 输入框里此刻人打的字（在跑时也能先写着；灰字不算）。
+    Busy { typed: String },
+    /// 回退列表：屏上露出的那几句一句一行（先说的在上）；翻到底时末行是「此刻」，往上翻过了它就不在屏上。
+    List { rows: Vec<RewindRow> },
+    /// 选中一句之后的确认页：几项、哪项选中；`quote` ＝ 页上引着的那一句（认不出 ⇒ `None`，通用层不拿它核）。
     Confirm {
         items: Vec<RewindItem>,
+        quote: Option<String>,
     },
+    /// 回退菜单开着（这一家认得出是自己的菜单），认不出是哪一页：通用层照「退一层」退回输入行。
+    Menu,
+    /// 认不出是哪一屏（可能弹着别的框）：一个键不按。
     Unknown,
 }
 
@@ -203,7 +155,7 @@ impl LaunchFace {
 }
 
 /// 一家自己列模型清单的说法（[`LaunchFace::model_list`]）：照那一家的启动器跑一条子命令（不联网 · 不用登录的那一形），把它的输出读成模型。
-/// 跑在通用层（`faces::session_open_face::listed_models`）；这里只说跑哪条、怎么读。
+/// 跑在通用层（`faces::sessions::launch::session_open_face::listed_models`）；这里只说跑哪条、怎么读。
 #[derive(Debug, Clone, Copy)]
 pub struct ModelList {
     /// 接在启动器后面的那几个词（`codex debug models --bundled` 的 `debug models --bundled`）。

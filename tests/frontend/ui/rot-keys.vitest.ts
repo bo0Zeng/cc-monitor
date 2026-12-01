@@ -3,10 +3,15 @@
  * 没拿起时 Enter ＝ 点。每一步读屏念一句骨架字；不可挪的念回包那一句为什么。夹具同 `rot-order.vitest.ts` 那一形，期望手写。
  */
 import { describe, expect, it, vi } from "vitest";
-import { createOrder, type OrderActs } from "../../../src/frontend/ui/rot-order";
+import { createOrder, type OrderActs } from "../../../src/frontend/ui/features/accounts/rotation/rot-order";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { RotLine } from "../../../src/frontend/ui/generated/RotLine";
-import type { RotationViewReply } from "../../../src/frontend/ui/generated/RotationViewReply";
+import type { RotLine } from "../../../src/frontend/ui/generated/accounts/RotLine";
+import type { RotationViewReply } from "../../../src/frontend/ui/generated/accounts/RotationViewReply";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
+
+// Esc 只经层栈那一处（拿起着时那一层）：起派发（同主窗口启动时）。
+dispatcher.applyOverrides({});
+dispatcher.start();
 
 const line = (account: string, group: RotLine["group"], more: Partial<RotLine> = {}): RotLine => ({
   account,
@@ -20,7 +25,7 @@ const VIEW: RotationViewReply = {
   now: 1_800_000_000,
   nowText: "14:30",
   title: null,
-  strategy: { id: "夹具策略", description: "", summary: "", rev: "h:1", remove: { enabled: true }, forNew: false, tzUnknown: false, hand: false },
+  strategy: { id: "夹具策略", description: "", summary: "", rev: "h:1", remove: { enabled: true }, plan: false, tzUnknown: false, hand: false },
   board: { all: [], rows: [] },
   start: "team",
   current: "team",
@@ -46,7 +51,7 @@ function mount() {
   document.body.replaceChildren(o.el);
   const rs = [...o.el.querySelectorAll<HTMLElement>("[data-rot-row]")];
   rs.forEach((r, k) => (r.getBoundingClientRect = () => ({ left: 0, right: 300, top: k * 48, bottom: k * 48 + 40, width: 300, height: 40, x: 0, y: k * 48, toJSON: () => ({}) })));
-  const key = (k: string): void => void (document.activeElement ?? o.el).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  const key = (k: string): void => void (document.activeElement ?? o.el).dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }));
   const said = (): string => o.el.querySelector<HTMLElement>("[aria-live]")?.textContent ?? "";
   return { o, a, rs, key, said };
 }

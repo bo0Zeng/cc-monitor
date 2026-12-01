@@ -127,6 +127,7 @@ androidx.vectordrawable:vectordrawable:1.1.0=releaseRuntimeClasspath
 androidx.versionedparcelable:versionedparcelable:1.1.1=releaseRuntimeClasspath
 androidx.viewpager2:viewpager2:1.0.0=releaseRuntimeClasspath
 androidx.viewpager:viewpager:1.0.0=releaseRuntimeClasspath
+androidx.webkit:webkit:1.12.1=releaseRuntimeClasspath
 androidx.window:window-core-android:1.5.0=releaseRuntimeClasspath
 androidx.window:window-core:1.5.0=releaseRuntimeClasspath
 androidx.window:window:1.5.0=releaseRuntimeClasspath

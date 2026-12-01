@@ -229,6 +229,15 @@ impl Detail {
             .any(|i| matches!(i, Item::Line(l, _) if *l == label))
     }
 
+    /// 别台写好的那份补上这边看到的原话：它已有「原话」那一项 ⇒ 照它；没有 ⇒ 按项名次序插进去（[`Detail::insert`]，空 ⇒ 原样）。
+    pub fn or_raw(self, raw: &str) -> Detail {
+        if self.has(Label::Raw) {
+            self
+        } else {
+            self.insert(Label::Raw, raw)
+        }
+    }
+
     /// 有没有对端写好的一整份（那一份里有什么由写它的那一端负责）。
     pub fn has_block(&self) -> bool {
         self.items.iter().any(|i| matches!(i, Item::Block(_)))

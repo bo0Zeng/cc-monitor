@@ -2,10 +2,10 @@
 import type { LiveCardNow } from "./LiveCardNow";
 
 /**
- * 某会话某运行此刻的活卡（整份，先来的在前）：空 ⇒ 那里此刻没有卡。
+ * 某会话某运行当前的实时卡片（全量，先到的在前）：空 ⇒ 当前没有卡片。
  */
 export type LiveCards = { sid: string, 
 /**
- * 归哪个子运行；缺 ＝ 主运行。
+ * 所属的子 agent 运行；缺失 ＝ 主运行。
  */
 run?: string, cards: Array<LiveCardNow>, };

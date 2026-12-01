@@ -3,6 +3,6 @@ import type { BoardFilter } from "./BoardFilter";
 import type { BoardGroup } from "./BoardGroup";
 
 /**
- * `terminals-board` 的回包。
+ * `terminals-board` 的响应。
  */
 export type TerminalsBoard = { filters: Array<BoardFilter>, groups: Array<BoardGroup>, };

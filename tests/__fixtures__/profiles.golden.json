@@ -46,7 +46,7 @@
       {
         "from": null,
         "name": "mycc",
-        "said": "当前终端 · 在 ~ 敲进 ~/projects/notes",
+        "said": "当前终端 · 在 ~ 运行时进入 ~/projects/notes",
         "selectable": true
       },
       {
@@ -58,7 +58,7 @@
       {
         "from": null,
         "name": "pcc",
-        "said": "当前终端 · 不用账号 · 进 /srv/p · 交给 agent --model opus",
+        "said": "当前终端 · 不用账号 · 进 /srv/p · 传给 agent --model opus",
         "selectable": true
       }
     ]
@@ -110,7 +110,7 @@
           {
             "after": "tmux · 名称固定 work",
             "before": "tmux · 自动取名",
-            "label": "在哪起",
+            "label": "在哪启动",
             "slot": "tmux"
           }
         ],
@@ -148,7 +148,6 @@
     "pathShown": "~/.cc-monitor/profiles.toml",
     "profiles": [
       {
-        "accountShape": null,
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -170,7 +169,7 @@
         },
         "from": null,
         "functionLine": "写在 <HOME>/.cc-monitor/aliases.sh：cc() { ccm @cc \"$@\"; }",
-        "functionWhy": "cc 与 PATH 上的 /usr/bin/cc 同名 · 装上后在终端敲 cc 用此别名",
+        "functionWhy": "cc 与 PATH 上的 /usr/bin/cc 同名，安装后在终端中输入 cc 即使用此别名。",
         "kind": "function",
         "name": "cc",
         "own": [],
@@ -180,7 +179,6 @@
         "usable": true
       },
       {
-        "accountShape": null,
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -222,7 +220,6 @@
         "usable": true
       },
       {
-        "accountShape": null,
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -264,9 +261,6 @@
         "usable": true
       },
       {
-        "accountShape": {
-          "account": "work"
-        },
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -310,7 +304,6 @@
         "usable": true
       },
       {
-        "accountShape": null,
         "agent": [],
         "badge": null,
         "drop": {
@@ -350,9 +343,6 @@
         "usable": false
       },
       {
-        "accountShape": {
-          "account": "work"
-        },
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -396,9 +386,6 @@
         "usable": true
       },
       {
-        "accountShape": {
-          "account": "team"
-        },
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -442,9 +429,6 @@
         "usable": true
       },
       {
-        "accountShape": {
-          "account": "team"
-        },
         "agent": [],
         "badge": null,
         "drop": {
@@ -492,9 +476,6 @@
         "usable": true
       },
       {
-        "accountShape": {
-          "account": "team"
-        },
         "agent": [],
         "badge": "内置",
         "drop": null,
@@ -538,7 +519,6 @@
         "usable": true
       },
       {
-        "accountShape": null,
         "agent": [],
         "badge": null,
         "drop": {
@@ -586,12 +566,11 @@
           }
         ],
         "problem": null,
-        "said": "当前终端 · 在 ~ 敲进 ~/projects/notes",
+        "said": "当前终端 · 在 ~ 运行时进入 ~/projects/notes",
         "start": "'<HOME>/.cc-monitor/bin/ccm' @mycc",
         "usable": true
       },
       {
-        "accountShape": null,
         "agent": [],
         "badge": null,
         "drop": {
@@ -640,7 +619,6 @@
         "usable": true
       },
       {
-        "accountShape": null,
         "agent": [
           "--model",
           "opus"
@@ -700,7 +678,7 @@
           }
         ],
         "problem": null,
-        "said": "当前终端 · 不用账号 · 进 /srv/p · 交给 agent --model opus",
+        "said": "当前终端 · 不用账号 · 进 /srv/p · 传给 agent --model opus",
         "start": "'<HOME>/.cc-monitor/bin/ccm' @pcc",
         "usable": true
       }
@@ -714,7 +692,7 @@
       },
       {
         "id": "tmux",
-        "label": "在哪起"
+        "label": "在哪启动"
       },
       {
         "id": "cwdIf",
@@ -730,7 +708,7 @@
       },
       {
         "id": "args",
-        "label": "交给 agent"
+        "label": "传给 agent"
       },
       {
         "id": "launcher",
@@ -742,7 +720,7 @@
       },
       {
         "id": "detach",
-        "label": "起完不接进去"
+        "label": "启动后不附加"
       },
       {
         "id": "tab",
@@ -757,15 +735,42 @@
         "label": "第一句话"
       }
     ],
+    "start": {
+      "account": {
+        "kind": "account",
+        "name": "work"
+      },
+      "agent": "",
+      "args": "",
+      "cwd": "",
+      "cwdIf": [
+        {
+          "at": "",
+          "to": ""
+        }
+      ],
+      "detach": true,
+      "from": null,
+      "launcher": "",
+      "name": "",
+      "say": "",
+      "tab": "hide",
+      "tabGroup": "",
+      "tmux": {
+        "mode": "auto",
+        "name": ""
+      },
+      "tmuxSize": ""
+    },
     "tmux": true,
     "tmuxNaming": [
       {
         "mode": "auto",
-        "text": "名字取自工作目录（目录名-cc） · 被占用依次试 -2 -3…\n在会话窗格里敲则就地启动"
+        "text": "名字取自工作目录（目录名-cc） · 被占用依次试 -2 -3…\n在会话窗格中运行则就地启动"
       },
       {
         "mode": "fixed",
-        "text": "用填的名字 · 被占用则报错退出 · 不改名"
+        "text": "用填的名字 · 被占用则报错退出 · 不重命名"
       },
       {
         "mode": "base",
@@ -773,7 +778,7 @@
       },
       {
         "mode": "hosted",
-        "text": "名字取自工作目录（目录名-cc） · 被占用依次试 -2 -3…\n起在 cc-monitor 托管的终端里 · cch ls 列出 · cch attach <名> 接回"
+        "text": "名字取自工作目录（目录名-cc） · 被占用依次试 -2 -3…\n在 cc-monitor 托管的终端中启动 · cch ls 列出 · cch attach <名> 重新附加"
       }
     ]
   },
@@ -782,6 +787,56 @@
       "mycc",
       "mycct",
       "teamcct"
+    ],
+    "inherit": [
+      {
+        "said": "继承：未填",
+        "slot": "account"
+      },
+      {
+        "said": "继承：tmux · 自动取名（来自 mycct）",
+        "slot": "tmux"
+      },
+      {
+        "said": "继承：在 ~ 运行时进入 ~/projects/notes（来自 mycc）",
+        "slot": "cwdIf"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "cwd"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "agent"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "args"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "launcher"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "tmuxSize"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "detach"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "tab"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "tabGroup"
+      },
+      {
+        "said": "继承：未填",
+        "slot": "say"
+      }
     ],
     "line": null,
     "lineError": "账号 'team' 不可用 · 不在 <HOME>/.cc-monitor/accounts/accounts.json 或其目录不存在 · 可用 work team",
@@ -794,7 +849,7 @@
         "key": "cwd-if",
         "label": "按目录",
         "overriddenBy": null,
-        "said": "在 ~ 敲进 ~/projects/notes",
+        "said": "在 ~ 运行时进入 ~/projects/notes",
         "slot": "cwdIf",
         "vals": [
           "~",
@@ -805,7 +860,7 @@
         "from": "mycct",
         "fromSaid": "来自 mycct",
         "key": "ccm-tmux",
-        "label": "在哪起",
+        "label": "在哪启动",
         "overriddenBy": null,
         "said": "tmux · 自动取名",
         "slot": "tmux",
@@ -826,7 +881,7 @@
     ]
   },
   "writeReply": {
-    "reload": "已开的终端要运行「. <HOME>/.cc-monitor/aliases.sh」或新开一个",
+    "reload": "已打开的终端须运行「. <HOME>/.cc-monitor/aliases.sh」，或打开新终端。",
     "rev": "264-1093cf62d3b20d25"
   },
   "说明": "设置窗「别名与配置文件」五口（profiles-read / -resolve / -impact / -bases / -write）的跨语言金样：后端 page_tests.rs::the_profiles_wire_matches_the_cross_language_golden 现算对拍，界面 profiles-reads.ts 的解码器读同一份。<HOME> · <LINE> 是机器上会变的几格。"

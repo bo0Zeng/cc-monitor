@@ -342,6 +342,36 @@ async fn a_failing_remote_is_said_and_nothing_is_pushed_to_it() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// 机器表里那一台组不成拨号请求（契约错：缺用户名）⇒ 那一行只摆「请求格式不对」那一句（没有详情位，诊断记进日志、不上句子）。
+#[tokio::test]
+async fn a_machine_that_cannot_be_dialed_is_said_in_one_clean_sentence() {
+    let d = test_home::scratch("undialable");
+    let local = Machine::new(&d, "local", vec!["a"]);
+    let fakes = FakeRemotes {
+        by_host: BTreeMap::new(),
+        seen: Mutex::new(vec![]),
+        stdins: Mutex::new(vec![]),
+    };
+    let broken = <crate::dial::Host as serde::Deserialize>::deserialize(
+        &json!({ "label": "o-broken", "host": "broken", "port": 22, "user": " " }),
+    )
+    .unwrap();
+    let out = answer_with(
+        &sync_args("broken"),
+        local.fold(),
+        &fakes,
+        &Table::of(vec![broken]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out["synced"][0]["error"],
+        json!(copy_core::copy_text("beContract.malformed.say", &[]))
+    );
+    assert!(fakes.seen.lock().unwrap().is_empty(), "组不成还去问了");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[tokio::test]
 async fn half_given_arguments_are_refused() {
     let d = test_home::scratch("args");
@@ -361,10 +391,20 @@ async fn half_given_arguments_are_refused() {
             .expect_err("收下了");
         assert_eq!(e.code.as_deref(), Some("bad_args"), "{bad}");
     }
-    // 点名的那一台不在机器表里 ⇒ 明说够不到，一次都不拨。
-    let e = answer_with(&json!({"origin": "o"}), local.fold(), &fakes, &table)
+    // 点名的那一台名字认不得（不是 `<local>`、机器表里也没有）⇒ 认不得那一份（点出写的名字、列出可选的），不说够不到，一次都不拨。
+    let e = answer_with(&json!({"origin": "ghost"}), local.fold(), &fakes, &table)
         .await
         .expect_err("机器表里没有也收了");
+    assert_eq!(e.code.as_deref(), Some("unknown_machine"));
+    assert!(
+        e.said.contains("ghost") && e.said.contains("<local>"),
+        "{}",
+        e.said
+    );
+    // 点名 `<local>`：认得，但本机不同步自己 ⇒ 够不到。
+    let e = answer_with(&json!({"origin": "<local>"}), local.fold(), &fakes, &table)
+        .await
+        .expect_err("本机同步了自己");
     assert_eq!(e.code.as_deref(), Some("unreachable"));
     assert!(fakes.seen.lock().unwrap().is_empty());
     // 正控：机器表里有 ⇒ 只给 `origin` 就对那一台做一趟。
@@ -431,7 +471,7 @@ fn push_plan_chunks_under_the_cap_and_refuses_a_single_oversized_machine() {
 }
 
 /// 推那一趟的**命令行里没有载荷**：不论载荷里有什么（单引号 · 反斜杠 · `$` · 反引号 · 中文），
-/// 命令行逐字 == `command_line(后端, [--assets-catalog-merge, --stdin-line])`；载荷只经 stdin 走、恰好一行。
+/// 命令行逐字 == `relay_route_core::backend_line([--assets-catalog-merge, --stdin-line])`；载荷只经 stdin 走、恰好一行。
 ///
 /// 要求：「远端命令走 POSIX shell 管道：与 monitor 起远端后端同一个假设；远端登录 shell 是 fish 之类就不成立。
 /// 根治要给 CLI 面一个『只读一行 stdin』的入口」。此前的 `printf '%s\n' '<json>' | …` 把载荷过 POSIX 单引号拼进命令行 ——
@@ -443,10 +483,7 @@ fn the_push_command_line_carries_no_payload_and_the_payload_rides_stdin_as_one_l
     let cmd = push_command();
     assert_eq!(
         cmd,
-        crate::dial::remote_ask::command_line(&[
-            PUSH_FLAG,
-            crate::wire::cli_words::STDIN_LINE_FLAG
-        ]),
+        relay_route_core::backend_line(&[PUSH_FLAG, crate::wire::cli_words::STDIN_LINE_FLAG]),
         "推那一趟的命令行不是「后端路径 ＋ 两个旗标」"
     );
     // 命令行以固定落点打头（它自己带 `"$HOME"`）⇒ 查的是落点之后那一段。
@@ -534,13 +571,13 @@ async fn the_sync_reply_and_the_pushed_line_keep_their_bytes() {
     let wire = |v: &Value| serde_json::to_string(v).unwrap();
     assert_eq!(
         norm(&wire(&serde_json::to_value(&out).unwrap())),
-        r#"{"reach":[{"machine":"<R>","origin":"o-r"}],"self":"<L>","synced":[{"changed":true,"error":null,"origin":"o-r","peer":"<R>","pushed":1}]}"#
+        r#"{"reach":[{"machine":"<R>","origin":"o-r"}],"self":"<L>","synced":[{"changed":true,"error":null,"origin":"o-r","peer":"<R>","pushed":1,"unsure":false}]}"#
     );
     let stdins = fakes.stdins.lock().unwrap().clone();
     assert_eq!(stdins.len(), 2, "一拉一推");
     assert_eq!(
         norm(stdins[1].as_deref().unwrap()),
-        "{\"catalog\":{\"machines\":[{\"assets\":[{\"digest\":\"d-a\",\"kind\":\"skill\",\"name\":\"a\",\"summary\":{}}],\"gen\":1,\"id\":\"<L>\",\"label\":\"local\",\"notes\":{},\"projectDirs\":[],\"seenAt\":<T>,\"sharedMcp\":false}]}}\n"
+        "{\"catalog\":{\"machines\":[{\"assets\":[{\"digest\":\"d-a\",\"kind\":\"skill\",\"name\":\"a\",\"summary\":{}}],\"ccm\":{\"digest\":\"d2389b2b919f2775\",\"names\":[\"ccm\",\"ccm-rotation\",\"cc-bus\"]},\"gen\":1,\"id\":\"<L>\",\"label\":\"local\",\"notes\":{},\"projectDirs\":[],\"seenAt\":<T>,\"sharedMcp\":false}]}}\n"
     );
     // 只给 `origin`、机器表里有 ⇒ 同一形；什么都没给 ⇒ 每台各一行。
     let all = answer_with(&json!({}), local.fold(), &fakes, &table)
@@ -548,7 +585,7 @@ async fn the_sync_reply_and_the_pushed_line_keep_their_bytes() {
         .unwrap();
     assert_eq!(
         norm(&wire(&serde_json::to_value(&all).unwrap())),
-        r#"{"reach":[{"machine":"<R>","origin":"o-r"}],"self":"<L>","synced":[{"changed":false,"error":null,"origin":"o-r","peer":"<R>","pushed":0}]}"#
+        r#"{"reach":[{"machine":"<R>","origin":"o-r"}],"self":"<L>","synced":[{"changed":false,"error":null,"origin":"o-r","peer":"<R>","pushed":0,"unsure":false}]}"#
     );
     // 那一趟没办成 ⇒ `error` 是那一句、`peer` 为 `null`。
     crate::dial::remote_ask::test_peers::add(&table, far("gone"));
@@ -557,7 +594,7 @@ async fn the_sync_reply_and_the_pushed_line_keep_their_bytes() {
         .unwrap();
     assert_eq!(
         norm(&wire(&serde_json::to_value(&gone).unwrap())),
-        r#"{"reach":[{"machine":"<R>","origin":"o-r"},{"machine":null,"origin":"o-gone"}],"self":"<L>","synced":[{"changed":false,"error":"没这台","origin":"o-gone","peer":null,"pushed":0}]}"#
+        r#"{"reach":[{"machine":"<R>","origin":"o-r"},{"machine":null,"origin":"o-gone"}],"self":"<L>","synced":[{"changed":false,"error":"没这台","origin":"o-gone","peer":null,"pushed":0,"unsure":false}]}"#
     );
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -652,5 +689,124 @@ async fn a_relayed_hello_alone_runs_one_sync_against_that_machine() {
         "{seen:?}"
     );
     assert!(seen.iter().all(|(h, _)| h == "r"), "{seen:?}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 拉照常；推那一趟写出去之后链路中途断（生产那一个对面见拨号核心收全那一趟 `Dropped` 交回的就是这个码）。
+struct CutOnPush(FakeRemotes);
+
+impl Remote for CutOnPush {
+    fn run<'a>(
+        &'a self,
+        dial: &'a Value,
+        command: String,
+        stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+        self.0.run(dial, command, stdin)
+    }
+
+    fn run_coded<'a>(
+        &'a self,
+        dial: &'a Value,
+        command: String,
+        stdin: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, crate::common::said::Said>> + Send + 'a>> {
+        Box::pin(async move {
+            if command == push_command() {
+                return Err(crate::common::said::Said::new(
+                    crate::dial::remote_ask::UNSURE,
+                    "half".to_string(),
+                ));
+            }
+            self.0
+                .run(dial, command, stdin)
+                .await
+                .map_err(crate::common::said::Said::from)
+        })
+    }
+}
+
+/// ★ 推那一趟写出去之后断 ⇒ 那一行 `unsure` 为真、那一句是那台的「结果未知」，不说成读取失败；拉不成 ⇒ `unsure` 为假。
+#[tokio::test]
+async fn a_push_cut_after_it_went_out_is_unsure() {
+    let d = test_home::scratch("cut");
+    let local = Machine::new(&d, "local", vec!["a"]);
+    let remote = Machine::new(&d, "remote", vec!["b"]);
+    let cut = CutOnPush(FakeRemotes {
+        by_host: [("r".to_string(), remote.clone())].into(),
+        seen: Mutex::new(vec![]),
+        stdins: Mutex::new(vec![]),
+    });
+    let table = table_of(&["r", "gone"]);
+    let out = answer_with(&sync_args("r"), local.fold(), &cut, &table)
+        .await
+        .expect("一趟");
+    let row = &out["synced"][0];
+    assert_eq!(row["unsure"], json!(true), "{out}");
+    assert_eq!(
+        row["error"],
+        json!(copy_core::copy_text(
+            "beAssetSync.push.unsure",
+            &[
+                ("machine", "o-r"),
+                (
+                    "said",
+                    &copy_core::copy_text("beRemoteAsk.run.linkCut", &[("machine", "o-r")])
+                )
+            ]
+        )),
+        "整句后端写好、点那台的名字、说结果未知：{out}"
+    );
+    let gone = answer_with(&sync_args("gone"), local.fold(), &cut, &table)
+        .await
+        .unwrap();
+    assert_eq!(gone["synced"][0]["unsure"], json!(false), "{gone}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ★ 一趟同步只现扫本机一次：本机写口照生产那一手（`merge_with`，现扫那一手计数），对面两台各并一次，扫的只有开头那一下。
+#[tokio::test]
+async fn one_sync_scans_this_machine_exactly_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let d = test_home::scratch("scanonce");
+    let local = Machine::new(&d, "local", vec!["a"]);
+    let r1 = Machine::new(&d, "r1", vec!["one"]);
+    let r2 = Machine::new(&d, "r2", vec!["two"]);
+    let fakes = FakeRemotes {
+        by_host: [
+            ("r1".to_string(), r1.clone()),
+            ("r2".to_string(), r2.clone()),
+        ]
+        .into(),
+        seen: Mutex::new(vec![]),
+        stdins: Mutex::new(vec![]),
+    };
+    let table = table_of(&["r1", "r2"]);
+    let scans = Arc::new(AtomicUsize::new(0));
+    let fold: Fold = {
+        let scans = scans.clone();
+        let path = local.path.clone();
+        Arc::new(move |req: cat::AssetsCatalogMergeReq| {
+            let scan = || {
+                scans.fetch_add(1, Ordering::SeqCst);
+                skills(&["a"])
+            };
+            cat::merge_with(req, &own_at(&path), "local", &scan, 100)
+        })
+    };
+    let out = answer_with(&json!({}), fold.clone(), &fakes, &table)
+        .await
+        .expect("第一趟");
+    assert_eq!(out["synced"].as_array().unwrap().len(), 2, "{out}");
+    assert_eq!(
+        scans.load(Ordering::SeqCst),
+        1,
+        "第一趟（自己那一格还没有）扫了不止一次"
+    );
+    let again = answer_with(&sync_args("r1"), fold, &fakes, &table)
+        .await
+        .expect("第二趟");
+    assert_eq!(again["synced"][0]["error"], Value::Null, "{again}");
+    assert_eq!(scans.load(Ordering::SeqCst), 2, "第二趟扫了不止一次");
     let _ = std::fs::remove_dir_all(&d);
 }

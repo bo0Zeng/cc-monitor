@@ -7,6 +7,8 @@
  * - [`SHOW_RUN_CARD_EVENT`]：「回到派出它的地方」⇒ 派出它的那一方（主窗口 / 父 agent 的窗口）拉到前面、滚到派出它的那张卡、闪一下。
  * - [`PLAN_OPEN_EVENT`]：文件窗口「在计划里看」（壳 `chan/host.rs::plan_open` 发给主窗口，已拉到前面）⇒ 主窗口开计划页、选中那一格。主窗口接。
  */
+import type { PlanOpenPayload } from "./generated/PlanOpenPayload";
+
 export const SWITCH_TO_SESSION_EVENT = "switch-to-session";
 
 export interface SwitchToSession {
@@ -36,10 +38,5 @@ export interface ShowRunCard {
 /** 名字与壳那一份（`chan/host.rs::PLAN_OPEN_EVENT`）逐字相同（`plan-signs.vitest.ts` 两边抠出来比）。 */
 export const PLAN_OPEN_EVENT = "plan-open";
 
-export interface PlanOpenSaid {
-  /** 那台机器（文件窗口寻址的那一台）。 */
-  origin: string;
-  workspace: string;
-  slice: string;
-  id: string;
-}
+/** 载荷形状生成自壳那一份（`ui_contract.rs::PlanOpenPayload`）。 */
+export type PlanOpenSaid = PlanOpenPayload;

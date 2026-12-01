@@ -15,7 +15,7 @@
 //! 6. **排与窗口**：`activity` 按最后活动、`created` 按开始，`at` 就是那个键；`range` 只回那一窗、总数是整份的。
 //! 7. **分组**：有在跑的 → 有星标的 → 最近动过的；读不了的目录是一组、带原因。
 //! 8. **远端**：那台的清单由这台问那台的常驻取来记着（`remote_listing.rs`，判据在 `remote_listing_tests`），这台并 · 筛 · 排、行组带 `origin`；
-//!    够不着那台 ⇒ `unreachable`；旧的 `fresh`（同步副本归 `history-browse`）· `raw` · `listing` 几格不认（`bad_args`）。
+//!    够不着那台 ⇒ `unreachable`，名字认不得 ⇒ `unknown_machine`；旧的 `fresh`（同步副本归 `history-browse`）· `raw` · `listing` 几格不认（`bad_args`）。
 //! 10. **按会话 ID 要一行**（`sid`：独立查看窗开任意一个会话）：只回那一行（隐藏的、出了时间窗的也回）、不补父会话；
 //!     形状不对 ⇒ `bad_args`（先于 IO）；没有这个会话 ⇒ 空清单。
 //! 11. **带记号再问**（`common/views.rs`）：同一问第二次 ⇒ `same`；一条会话写了一行 ⇒ `up` 只它一行（先后没变不带 `order`）；
@@ -185,6 +185,7 @@ fn row(
         ai_title: title.map(str::to_string),
         cwd: Some(cwd.to_string()),
         is_bg: bg,
+        is_once: false,
         forked_from_session_id: fork.map(str::to_string),
         forked_from_message_uuid: fork.map(|_| "m-1".to_string()),
     }
@@ -1018,11 +1019,11 @@ fn groups_rank_by_latest_activity_and_say_it_at_the_tail() {
     );
 }
 
-/// ★ 判据 8：问那一台 ⇒ 经 `remote_listing` 取那台的清单（这台的可达表里没有它 ⇒ `unreachable`，照实说、不凭空答）；
+/// ★ 判据 8：问那一台 ⇒ 经 `remote_listing` 取那台的清单（名字认不得 ⇒ `unknown_machine`，照实说、不凭空答）；
 /// 同步副本那一格（`fresh`，归 `history-browse`）· 界面当信差的那两格（`raw` · `listing`）不认了 ⇒ `bad_args`。
 #[tokio::test]
 async fn a_remote_listing_comes_from_that_machine_or_fails_plainly() {
-    // 等多久只归发起方：问那一台却没带期限 ⇒ `bad_args`（后端不自己定一个）；带了 ⇒ 照它去问（这台够不着那台 ⇒ `unreachable`）。
+    // 等多久只归发起方：问那一台却没带期限 ⇒ `bad_args`（后端不自己定一个）；带了 ⇒ 照它去问（这台认不得那台 ⇒ `unknown_machine`）。
     let req: HistoryListReq =
         crate::wire::typed::take(&json!({"origin": "never-reached"})).unwrap();
     let e = super::answer(req.clone(), Default::default(), None)
@@ -1033,12 +1034,19 @@ async fn a_remote_listing_comes_from_that_machine_or_fails_plainly() {
         Some("bad_args"),
         "没带期限却去问了那台：{e:?}"
     );
-    assert!(e.said.contains("within_ms"), "没说缺的是哪一格：{e:?}");
+    assert!(
+        e.raw.as_deref().unwrap_or_default().contains("within_ms"),
+        "没说缺的是哪一格：{e:?}"
+    );
     let until = crate::platform::child::Until::after(crate::platform::child::Deadline::secs(5));
     let e = super::answer(req, Default::default(), until)
         .await
         .unwrap_err();
-    assert_eq!(e.code.as_deref(), Some("unreachable"), "{e:?}");
+    assert_eq!(
+        e.code.as_deref(),
+        Some(crate::dial::remote_ask::UNKNOWN_MACHINE),
+        "名字认不得 ⇒ unknown_machine：{e:?}"
+    );
     for bad in [
         json!({"origin": "never-reached", "fresh": true}),
         json!({"raw": true}),
@@ -1373,8 +1381,8 @@ fn rows_carry_the_hidden_cell_judged_from_that_machines_facts() {
             r.parent = Some(S1.to_string());
         }
         if r.session_id == S5 {
-            r.launch_tab = Some(cmd_wire::session::LaunchTab {
-                tab: cmd_wire::session::Tab::Hide,
+            r.launch_tab = Some(cmd_wire::sessions::session::LaunchTab {
+                tab: cmd_wire::sessions::session::Tab::Hide,
                 alias: Some("cct".into()),
             });
         }
@@ -1413,7 +1421,7 @@ fn rows_carry_the_hidden_cell_judged_from_that_machines_facts() {
     );
     assert!(!sids(&plain).contains(&S3.to_string()));
     // 那台偏好子会话显示 ⇒ 不隐藏；单个那一格写了「取消隐藏」⇒ 别名那一格也不算。
-    l.rules.child_tab = cmd_wire::session::Tab::Show;
+    l.rules.child_tab = cmd_wire::sessions::session::Tab::Show;
     let mut a = ann();
     a.insert(
         S5.to_string(),
@@ -1425,6 +1433,36 @@ fn rows_carry_the_hidden_cell_judged_from_that_machines_facts() {
     let v = run(&l, &a);
     assert!(find(&v, S3)["hidden"].is_null());
     assert!(find(&v, S5)["hidden"].is_null());
+}
+
+/// 一次性会话（`claude -p` 那一类）进隐藏：记录里说的（行上的 `once`）· 这台此刻活着的（`Here.once`，并进这台清单）都算；
+/// 子会话偏好显示也挡不住。
+#[test]
+fn a_one_off_row_is_hidden_from_its_record_or_its_live_process() {
+    let mut l: Listing = serde_json::from_value(listing()).unwrap();
+    l.rules.child_tab = cmd_wire::sessions::session::Tab::Show;
+    for r in &mut l.rows {
+        if r.session_id == S3 {
+            r.once = true;
+        }
+    }
+    let here = crate::history::session_hidden::Here {
+        once: [S5.to_string()].into_iter().collect(),
+        ..Default::default()
+    };
+    crate::history::history_list::with_own_rules(&mut l, &here);
+    l.rules.child_tab = cmd_wire::sessions::session::Tab::Show;
+    let v = answer_from(
+        &serde_json::to_value(&l).unwrap(),
+        None,
+        Ok(&ann()),
+        &ask(json!({"hidden": true})),
+        1_000,
+        &Default::default(),
+    );
+    assert_eq!(find(&v, S3)["hidden"]["by"], "once", "记录里说的");
+    assert_eq!(find(&v, S5)["hidden"]["by"], "once", "此刻活着的进程说的");
+    assert!(find(&v, S1)["hidden"].is_null());
 }
 
 /// 不在跑、而会话账本说它可重连（tmux 里还挂着它）⇒ 那一行 `reconnectable`、状态 `reconnectable`；在跑的照 `live`；

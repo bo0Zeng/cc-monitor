@@ -5,14 +5,14 @@
  * ⇒ 「谁变了、谁要知道」只经 [`Slice`]：`TabStore` 的 tab 集合 / 当前 tab 那两格、设置窗的当前机器、
  * 账号快照（每台一份）· 每个会话的号都是它的实例；别处不再各养一份 listeners。
  *
- * 语义两条（与原先 `machine-context.ts` 同）：**同值不通知**（每次通知都可能是一次往返，同值广播 = 变相轮询）；
+ * 语义两条：**同值不通知**（每次通知都可能是一次往返，同值广播 = 变相轮询）；
  * 一个订阅者抛异常不挡其余订阅者。零 DOM、零 IPC。
  */
-import type { AccountsState } from "./accounts";
+import type { AccountsState } from "./features/accounts/accounts";
 import { LOCAL, type Machine } from "./ipc/origin";
-import type { QuotaRead } from "./generated/QuotaRead";
-import type { RotationViewReply } from "./generated/RotationViewReply";
-import type { SessionAccountReply } from "./generated/SessionAccountReply";
+import type { QuotaRead } from "./generated/accounts/QuotaRead";
+import type { RotationViewReply } from "./generated/accounts/RotationViewReply";
+import type { SessionAccountReply } from "./generated/accounts/SessionAccountReply";
 
 /** 一格状态：取值 · 置值（同值不通知）· 订阅（回退订函数；订阅那一刻不回放当前值）。 */
 export class Slice<T> {
@@ -108,4 +108,9 @@ export function putIn<K, V>(slice: Slice<ReadonlyMap<K, V>>, key: K, value: V): 
 /** 那台的额度账此刻是哪一形（没有那一格 ⇒ 还没问回来）。 */
 export function quotaOf(origin: Machine): QuotaSlot {
   return appStore.quota.get().get(origin) ?? { state: "pending" };
+}
+
+/** 一个会话的轮换格里停发那一句（那台后端写好，连「还有多久」；没停发 ⇒ `null`）。标签页 · 会话里的提示都照它。 */
+export function holdOf(read: RotationViewReply | null | undefined): string | null {
+  return read?.hints.find((x) => x.hint.k === "hold")?.text ?? null;
 }

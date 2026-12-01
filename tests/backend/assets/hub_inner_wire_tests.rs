@@ -3,8 +3,8 @@
 //! 换形之前用旧代码跑出来，钉成字面量；换形之后逐字节比（经 `serde_json::Value` 那一跳，同帧面）。临时目录换成 `<D>`。
 //! 换形之后入参照旧用 JSON 写、经 `typed::take` 解成入参类型（同帧面那一跳）。
 
-use crate::assets::aliases::test_support::FilesHere;
 use crate::assets::mcp_sync::{Facts, There};
+use crate::control::sessions::launch::aliases::test_support::FilesHere;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -53,9 +53,9 @@ fn put(root: &Path, rel: &str, body: &str) {
 }
 
 fn ok_record(
-    _: &crate::assets::skill_ledger::RecordReq,
-) -> Result<crate::assets::skill_ledger::RecordReply, crate::common::said::Said> {
-    Ok(crate::assets::skill_ledger::RecordReply {
+    _: &crate::control::machines::skill_ledger::RecordReq,
+) -> Result<crate::control::machines::skill_ledger::RecordReply, crate::common::said::Said> {
+    Ok(crate::control::machines::skill_ledger::RecordReply {
         changed: true,
         remaining: 1,
         ..Default::default()
@@ -196,38 +196,44 @@ fn the_mcp_trio_keeps_its_wire_bytes() {
     );
 }
 
-/// cc-bus 两条：看一眼 · 装（空目录 ⇒ 全写；再装一次 ⇒ 一个字节不写）。
+/// 装整套 ccm skill 那两条：看一眼 · 装（空目录 ⇒ 全写；再装一次 ⇒ 一个字节不写）。
 #[test]
-fn the_cc_bus_pair_keeps_its_wire_bytes() {
-    let d = dir("ccbus");
+fn the_ccm_skill_pair_keeps_its_wire_bytes() {
+    let d = dir("ccm-skill");
     let skills = d.join("skills");
     std::fs::create_dir_all(&skills).unwrap();
-    let digest = crate::assets::cc_bus_install::embedded_digest();
-    let st = serde_json::to_value(crate::assets::cc_bus_install::state_at(&skills)).unwrap();
+    let set = crate::control::machines::ccm_skill::set().unwrap();
+    let digest = crate::control::machines::ccm_skill::embedded_digest(&set);
+    let st =
+        serde_json::to_value(crate::control::machines::ccm_skill::state_at(&set, &skills)).unwrap();
     let files = serde_json::to_string(&st["writes"]).unwrap();
     assert!(st["writes"].as_array().unwrap().len() > 3, "空目录该全写");
     assert_eq!(
         wire(&st, &d).replace(&digest, "<V>"),
         format!(
-            r#"{{"dest":"<D>/skills/cc-bus","existing":false,"version":"<V>","writes":{files}}}"#
+            r#"{{"dest":"<D>/skills","existing":[],"retired":[],"version":"<V>","writes":{files}}}"#
         )
     );
-    let first = crate::assets::cc_bus_install::install_at(&FilesHere, &skills, &ok_record).unwrap();
+    let first =
+        crate::control::machines::ccm_skill::install_at(&FilesHere, &set, &skills, &ok_record)
+            .unwrap();
     assert_eq!(
         wire(&first, &d),
         format!(
-            r#"{{"backup":null,"dest":"<D>/skills/cc-bus","recordFailed":null,"written":{files}}}"#
+            r#"{{"backups":[],"dest":"<D>/skills","recordFailed":null,"retired":[],"written":{files}}}"#
         )
     );
-    let again = crate::assets::cc_bus_install::install_at(&FilesHere, &skills, &ok_record).unwrap();
+    let again =
+        crate::control::machines::ccm_skill::install_at(&FilesHere, &set, &skills, &ok_record)
+            .unwrap();
     assert_eq!(
         wire(&again, &d),
-        r#"{"backup":null,"dest":"<D>/skills/cc-bus","recordFailed":null,"written":[]}"#
+        r#"{"backups":[],"dest":"<D>/skills","recordFailed":null,"retired":[],"written":[]}"#
     );
-    let st2 = crate::assets::cc_bus_install::state_at(&skills);
+    let st2 = crate::control::machines::ccm_skill::state_at(&set, &skills);
     assert_eq!(
         wire(&st2, &d).replace(&digest, "<V>"),
-        r#"{"dest":"<D>/skills/cc-bus","existing":true,"version":"<V>","writes":[]}"#
+        r#"{"dest":"<D>/skills","existing":[],"retired":[],"version":"<V>","writes":[]}"#
     );
 }
 
@@ -247,7 +253,7 @@ fn the_plugin_install_keeps_its_wire_bytes() {
         .is_err()
     );
     let run =
-        |argv: &[String]| -> Result<crate::assets::plugin_exec::Ran, crate::common::said::Said> {
+        |argv: &[String]| -> Result<crate::assets::plugin_exec::Ran, crate::platform::child::ChildFail> {
             Ok(crate::assets::plugin_exec::Ran {
                 code: Some(0),
                 stdout: if argv.last().map(String::as_str) == Some("roster") {

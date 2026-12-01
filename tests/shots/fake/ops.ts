@@ -2,8 +2,8 @@
  * 帧命令的默认答法（按 op 名）。形状照后端的跨语言金样（`tests/__fixtures__/*.golden.json`）与界面那一侧的解码器。
  */
 import type { OpHandler } from "./types";
-import type { Opened } from "../../../src/frontend/ui/generated/Opened";
-import type { ArriveAsk } from "../../../src/frontend/ui/generated/ArriveAsk";
+import type { Opened } from "../../../src/frontend/ui/generated/sessions/Opened";
+import type { ArriveAsk } from "../../../src/frontend/ui/generated/sessions/ArriveAsk";
 
 /** 新起的那一个先定好的 sid（世界里没有它 ⇒ 一直不报到）。 */
 const NEW_SID = "5e55fff0-0000-4000-8000-00000000fff0";
@@ -42,6 +42,8 @@ export function defaultOps(): Record<string, OpHandler> {
       ]),
     ),
     "tasks-list": (_o, req, w) => ({ tasks: w.sessions.find((s) => s.sid === req.sid)?.tasks ?? [] }),
+    // 输入框补全（打字时问）：场景不截补全列表 ⇒ 一律收起。
+    "compose-hint": () => ({ open: false, rows: [], said: null }),
     // 起新会话框的另两问：那个目录在不在 · 起会话那一下的结局（那份事实交真后端答）。
     "session-open-dir": (_o, req) => ({ exists: !String(req.cwd).includes("nope"), tmuxName: `${String(req.cwd).split("/").filter(Boolean).pop() ?? "session"}-cc` }),
     // 起新的 · 恢复 · 接回：那台照意图答落在哪 ＋ 那一行（新起 ⇒ tmux 里起好 / 开窗起；恢复 ⇒ 开窗起；接回 ⇒ 接上在跑的那个）。

@@ -22,8 +22,9 @@
  *
  * ## 持久化
  *
- * 每次改动立即 `setKeybindings(dispatcher.exportOverrides())` —— 没有 [保存/取消]
- * 按钮，模拟 macOS 风格"改即生效"。dispatcher 立刻 rebind，下次按键就走新映射。
+ * 每次改动立即落盘，只交这一下前后变了的那几个 id（`setKeybindings`，不整表写回：盘上别的 id 连认不出的都留着）——
+ * 没有 [保存/取消] 按钮，模拟 macOS 风格"改即生效"。dispatcher 立刻 rebind，下次按键就走新映射。
+ * 打开时照盘上重读一次（`readKeybindings`）：读不成 ⇒ 各键与「全部重置」禁用、提示行说读不成，不写；关掉再开重读。
  */
 
 import {
@@ -32,12 +33,13 @@ import {
   CATEGORY_ORDER,
   findAction,
   groupByCategory,
+  pluginOff,
   type Action,
   type ActionId,
   type Category,
 } from "./actions";
 import { dispatcher, KeybindingDispatcher, type OverlayHandle } from "./registry";
-import { setKeybindings } from "./store";
+import { readKeybindings, setKeybindings } from "./store";
 // 键位改动落盘后广播，主窗口跨窗热应用（事件名在中立模块，避免与 settings/panel 循环）。
 import { emit } from "@tauri-apps/api/event";
 import { SETTINGS_APPLIED_EVENT } from "../settings/events";
@@ -45,6 +47,7 @@ import { confirmDialog } from "../kit/dialog";
 import { failToast } from "../kit/toast";
 import { copyText } from "../copy-table";
 import { icon } from "../kit/icon";
+import { onFeaturesMoved } from "../ui-feature";
 
 export class KeybindingsEditor implements OverlayHandle {
   private overlay: HTMLElement;
@@ -59,11 +62,25 @@ export class KeybindingsEditor implements OverlayHandle {
 
   /** 每次改动落盘之后（外面据此实时重数「已改 N 项」）。 */
   private readonly onChange?: () => void;
+  /** 表身（各分组那几节）：插件开关一变照它重画。 */
+  private body!: HTMLElement;
+  /** 录着键时插件开关变了：录完 · 收起录制再重画。 */
+  private repaintLater = false;
+  /** 这一次打开时盘上那份读不成：各键与「全部重置」禁用、不写（不拿此刻分派器里那份当盘上的整表）。 */
+  private readFailed = false;
+  /** 顶上那一行：平常是用法说明，读不成时换成读不成那一句。 */
+  private hint!: HTMLElement;
+  private resetAllBtn!: HTMLButtonElement;
 
   constructor(opts: { onChange?: () => void } = {}) {
     this.onChange = opts.onChange;
     this.overlay = this.build();
     document.body.appendChild(this.overlay);
+    // 各台都不开的插件的动作不列：书一变重画表身（录着键时不打断，录完再补）。覆盖表不动，开回来照旧。
+    onFeaturesMoved(() => {
+      if (this.recordingCell) this.repaintLater = true;
+      else this.paintBody();
+    });
   }
 
   readonly modal = true;
@@ -82,6 +99,26 @@ export class KeybindingsEditor implements OverlayHandle {
     this.isOpen = true;
     this.overlay.classList.add("open");
     dispatcher.pushOverlay(this);
+    void this.reload();
+  }
+
+  /** 照盘上那份重读：读成了 ⇒ 分派器换成它、表里照它摆、放开；读不成 ⇒ 禁用、提示行说读不成，分派器里生效的那份不动。 */
+  private async reload(): Promise<void> {
+    try {
+      dispatcher.applyOverrides(await readKeybindings());
+      this.setReadFailed(false);
+    } catch (e) {
+      console.warn("[keybindings] 读不到已存的快捷键：", e);
+      this.setReadFailed(true);
+    }
+    if (this.recordingCell) this.repaintLater = true;
+    else this.paintBody();
+  }
+
+  private setReadFailed(failed: boolean): void {
+    this.readFailed = failed;
+    this.hint.textContent = failed ? copyText("keybindingEditor.reload.readFailed") : copyText("keybindingEditor.build.intro");
+    this.resetAllBtn.disabled = failed;
   }
 
   close(): void {
@@ -127,24 +164,17 @@ export class KeybindingsEditor implements OverlayHandle {
     win.appendChild(titleBar);
 
     // 提示
-    const hint = document.createElement("div");
-    hint.className = "kb-editor-hint";
-    hint.textContent =
+    this.hint = document.createElement("div");
+    this.hint.className = "kb-editor-hint";
+    this.hint.textContent =
       copyText("keybindingEditor.build.intro");
-    win.appendChild(hint);
+    win.appendChild(this.hint);
 
     // 表格容器
-    const body = document.createElement("div");
-    body.className = "kb-editor-body";
-    win.appendChild(body);
-
-    const groups = groupByCategory();
-    const ordered = CATEGORY_ORDER; // 单一源头在 actions.ts（漏加会让整组静默消失，那里有测锁）
-    for (const cat of ordered) {
-      const list = groups.get(cat);
-      if (!list || list.length === 0) continue;
-      body.appendChild(this.buildCategorySection(cat, list));
-    }
+    this.body = document.createElement("div");
+    this.body.className = "kb-editor-body";
+    win.appendChild(this.body);
+    this.paintBody();
 
     // 底部
     const footer = document.createElement("div");
@@ -154,10 +184,25 @@ export class KeybindingsEditor implements OverlayHandle {
     resetAll.className = "kb-editor-reset-all";
     resetAll.textContent = copyText("keybindingEditor.build.resetAll");
     resetAll.addEventListener("click", () => void this.onResetAll());
+    this.resetAllBtn = resetAll;
     footer.appendChild(resetAll);
     win.appendChild(footer);
 
     return overlay;
+  }
+
+  /** 表身：按分组列各动作，登它的那个插件各台都不开的不列（[`pluginOff`]）。 */
+  private paintBody(): void {
+    this.repaintLater = false;
+    this.rowRefs.clear();
+    this.body.replaceChildren();
+    const groups = groupByCategory();
+    const ordered = CATEGORY_ORDER; // 单一源头在 actions.ts（漏加会让整组静默消失，那里有测锁）
+    for (const cat of ordered) {
+      const list = (groups.get(cat) ?? []).filter((a) => !pluginOff(a));
+      if (list.length === 0) continue;
+      this.body.appendChild(this.buildCategorySection(cat, list));
+    }
   }
 
   private buildCategorySection(cat: Category, actions: Action[]): HTMLElement {
@@ -209,7 +254,7 @@ export class KeybindingsEditor implements OverlayHandle {
     recordBtn.type = "button";
     recordBtn.className = "kb-editor-btn-record";
     recordBtn.textContent = copyText("history.rename.action");
-    recordBtn.disabled = !action.available;
+    recordBtn.disabled = !action.available || this.readFailed;
     recordBtn.addEventListener("click", () => this.startRecording(action, chordCell));
     opCell.appendChild(recordBtn);
 
@@ -219,7 +264,7 @@ export class KeybindingsEditor implements OverlayHandle {
     resetBtn.appendChild(icon("reset", "compact"));
     resetBtn.title = copyText("rot.cell.reset");
     resetBtn.setAttribute("aria-label", resetBtn.title);
-    resetBtn.disabled = !action.available;
+    resetBtn.disabled = !action.available || this.readFailed;
     resetBtn.addEventListener("click", () => void this.resetOne(action));
     opCell.appendChild(resetBtn);
 
@@ -257,6 +302,7 @@ export class KeybindingsEditor implements OverlayHandle {
       this.recordingCell.classList.remove("kb-editor-recording");
       this.recordingCell = null;
     }
+    if (this.repaintLater) this.paintBody();
   }
 
   /**
@@ -268,6 +314,8 @@ export class KeybindingsEditor implements OverlayHandle {
    */
   private async applyChord(action: Action, chord: string | null): Promise<void> {
     const id = action.id as ActionId;
+    if (this.readFailed) return; // 读不成时不给改（按钮已禁用；录键回调也挡一下）
+    const before = dispatcher.exportOverrides();
 
     if (chord === null) {
       // Esc 改 overlay.close 自己时：强警告
@@ -283,7 +331,7 @@ export class KeybindingsEditor implements OverlayHandle {
         }
       }
       dispatcher.setOverride(id, null);
-      await this.persist();
+      await this.persist(before);
       this.refreshRow(id);
       return;
     }
@@ -329,32 +377,36 @@ export class KeybindingsEditor implements OverlayHandle {
     } else {
       dispatcher.setOverride(id, chord);
     }
-    await this.persist();
+    await this.persist(before);
     this.refreshRow(id);
   }
 
   /** 单条恢复默认：默认键已被别的动作占着 ⇒ 与录新键同一条撞键确认（[`applyChord`]）；默认未绑 ⇒ 直接删覆盖。 */
   private async resetOne(action: Action): Promise<void> {
+    if (this.readFailed) return;
     if (action.default !== null) {
       await this.applyChord(action, action.default);
       return;
     }
+    const before = dispatcher.exportOverrides();
     dispatcher.setOverride(action.id as ActionId, "");
-    await this.persist();
+    await this.persist(before);
     this.refreshRow(action.id as ActionId);
   }
 
   private async onResetAll(): Promise<void> {
+    if (this.readFailed) return;
     const confirm = {
       title: copyText("keybindingEditor.onResetAll.title"),
       action: copyText("rot.cell.reset"),
       body: copyText("keybindingEditor.onResetAll.confirmResetAll"),
     };
     if (!(await confirmDialog(confirm))) return;
+    const before = dispatcher.exportOverrides();
     for (const a of ACTIONS) {
       dispatcher.setOverride(a.id as ActionId, "");
     }
-    await this.persist();
+    await this.persist(before);
     // 全表刷新
     for (const a of ACTIONS) this.refreshRow(a.id as ActionId);
   }
@@ -367,9 +419,21 @@ export class KeybindingsEditor implements OverlayHandle {
     );
   }
 
-  private async persist(): Promise<void> {
+  /**
+   * 落盘：只交这一下前后变了的那几个 id（`before` 是改之前的覆盖表；这一下删掉的覆盖交 `undefined` ⇒ 删那一条回默认）。
+   * 一条没变 ⇒ 不写。
+   */
+  private async persist(before: Record<string, string | null>): Promise<void> {
+    const after = dispatcher.exportOverrides();
+    const changes: Record<string, string | null | undefined> = {};
+    for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      const was = id in before ? before[id] : undefined;
+      const now = id in after ? after[id] : undefined;
+      if (was !== now) changes[id] = now;
+    }
+    if (Object.keys(changes).length === 0) return;
     try {
-      await setKeybindings(dispatcher.exportOverrides());
+      await setKeybindings(changes);
       // 编辑器挂在独立设置窗口里，键位改动落盘后广播，主窗口 listen 后
       // applyOverrides 热生效（否则跨窗后「改即生效」退化成要重启）。同窗（本编辑器所在
       // dispatcher）已即时生效，此广播是给**别的**窗口（主窗口）用的。

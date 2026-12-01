@@ -1,0 +1,32 @@
+{
+  "groups": [
+    {
+      "kind": "首登",
+      "cells": [
+        ["src/frontend/ui/features/machines/backend-deploy.ts", "branch", 1],
+        ["src/frontend/ui/features/machines/backend-deploy.ts", "key", 2],
+        ["src/frontend/ui/features/machines/settings/add-machine.ts", "branch", 2],
+        ["src/frontend/ui/features/machines/settings/add-machine.ts", "key", 3],
+        ["src/frontend/ui/features/machines/settings/backend-section.ts", "branch", 6],
+        ["src/frontend/ui/features/machines/settings/backend-section.ts", "key", 8],
+        ["src/frontend/ui/features/machines/footprint/settings/data-page.ts", "branch", 2],
+        ["src/frontend/ui/features/machines/footprint/settings/data-page.ts", "key", 10],
+        ["src/frontend/ui/features/machines/footprint/settings/data-section.ts", "branch", 3],
+        ["src/frontend/ui/features/machines/footprint/settings/data-section.ts", "key", 4],
+        ["src/frontend/ui/features/machines/settings/machine-aliases.ts", "branch", 16],
+        ["src/frontend/ui/features/machines/settings/machine-aliases.ts", "key", 35],
+        ["src/frontend/ui/features/machines/settings/machine-card.ts", "key", 8],
+        ["src/frontend/ui/features/machines/settings/machine-launch-rows.ts", "branch", 1],
+        ["src/frontend/ui/features/machines/settings/machine-launch-rows.ts", "key", 7],
+        ["src/frontend/ui/features/machines/settings/machine-page.ts", "branch", 1],
+        ["src/frontend/ui/features/machines/settings/machine-page.ts", "key", 4],
+        ["src/frontend/ui/features/machines/settings/machines-pages.ts", "key", 1],
+        ["src/frontend/ui/features/machines/settings/port-forward.ts", "key", 2],
+        ["src/frontend/ui/features/machines/settings/remote-section.ts", "key", 5],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/machines/HostScreens.kt", "key", 5],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/machines/IdentityScreen.kt", "key", 2],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/machines/IdentityViewModel.kt", "key", 1]
+      ]
+    }
+  ]
+}

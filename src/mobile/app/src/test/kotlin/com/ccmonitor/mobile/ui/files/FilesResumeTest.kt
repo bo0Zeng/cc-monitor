@@ -111,6 +111,14 @@ class FilesResumeTest {
             holding: Boolean,
         ) = Unit
 
+        override fun branchRead(
+            handle: Long,
+            sid: String,
+            path: String,
+            at: Long,
+            sum: String,
+        ) = Unit
+
         override fun kick(
             handle: Long,
             retry: Boolean,
@@ -121,6 +129,8 @@ class FilesResumeTest {
             path: String,
             cap: Long,
             withinMs: Long,
+            bytes: (ByteArray) -> Unit,
+            end: (String?) -> Unit,
         ) = 0L
 
         override fun transferStop(id: Long) = Unit
@@ -141,6 +151,8 @@ class FilesResumeTest {
             handle: Long,
             slots: String,
         ) = false
+
+        override fun restart(handle: Long) = false
     }
 
     /** 落盘那张表的替身。 */

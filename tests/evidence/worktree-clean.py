@@ -33,11 +33,13 @@
 · **买不到**「worktree 一定是坏事」—— 并发开发时它是对的做法，
   只是**跑门禁那一刻**不该有。本格的诊断因此说的是「先清掉再跑」，不是「不许用」。
 """
-import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tests" / "scripts"))
+import tree_facts  # noqa: E402  树况的读法只住那一份
 
 # 抽样的扩展名：挑的是**那几条出事的判据真正在数的东西**，不是随手列的。
 #   `.sh`  → `shell_lint_registry` · `bus_identity_registry` · `cc_bus_deploy`
@@ -47,13 +49,16 @@ ROOT = Path(__file__).resolve().parents[2]
 EXTS = ["sh", "mjs", "rs", "ts"]
 
 # 走文件系统时要跳过的：它们**本来就**不在 git 里，也不该被任何判据数进去。
-SKIP = ["node_modules", ".build", "target", ".git"]
+SKIP = ["node_modules", ".build", "target", ".git", ".ccm-tree"]
 
 
 def tracked(ext):
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"],
-                         capture_output=True, text=True).stdout
-    return {f for f in out.split("\0") if f.endswith("." + ext)}
+    # git 认的那一份读树况的文件清单（跟踪的 ＋ 没跟踪又没忽略的；编译机上没有 .git）
+    try:
+        listed = tree_facts.files(ROOT)
+    except tree_facts.Missing as e:
+        sys.exit(f"worktree-clean: {e} —— 判不了")
+    return {f for f in listed if f.endswith("." + ext)}
 
 
 def on_disk(ext):
@@ -96,11 +101,13 @@ def main():
         #   第一版只说「清 worktree」—— 而它第二次红的原因是
         #   **我自己新建的三个文件还没 `git add`**。那时候「清 worktree」是一句误导的话。
         #   ⇒ 先现打分一次：多出来的东西里有没有**未跟踪的新文件**（`git status --porcelain` 的 `??`）。
-        untracked = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files", "--others", "--exclude-standard", "-z"],
-            capture_output=True, text=True).stdout
-        new_files = [f for f in untracked.split("\0")
-                     if f and f.rsplit(".", 1)[-1] in EXTS]
+        #   没跟踪的 ＝ 树况的 `files` 减去索引（`stage`）里的。
+        try:
+            listed, staged = tree_facts.files(ROOT), tree_facts.staged(ROOT)
+        except tree_facts.Missing as e:
+            sys.exit(f"worktree-clean: {e} —— 判不了")
+        new_files = [f for f in listed
+                     if f not in staged and f.rsplit(".", 1)[-1] in EXTS]
         print("worktree-clean: FAIL —— 文件系统与 git 对同一批扩展名看到的份数不等")
         for f in fails:
             print(f"  ✗ {f}")

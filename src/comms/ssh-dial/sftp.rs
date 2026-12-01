@@ -1,5 +1,5 @@
 //! **SFTP 住本机常驻后端**：在池里那条 SSH 连接上开 sftp 子系统 ·
-//! **远端写围栏（只许暂存区一处）** · 远端写原语（部署 `deploy::install` · 传输 `control/transfer.rs` 调它们）。
+//! **远端写围栏（只许暂存区一处）** · 远端写原语（部署 `deploy::install` · 传输 `control/files/transfer.rs` 调它们）。
 //!
 //! # 要求
 //!
@@ -13,7 +13,7 @@
 //! `readonly_guard::remote_write_layer` 钉三件：① 生产段里命中远端写能力网 / 动词网的文件 == `{ssh-dial/sftp.rs}`；
 //! ② 本文件声明的写根（[`STAGING_ROOT`]）取自契约 `relay_route_core::STAGING_DIR_REL`，那一份 == `~/.cc-monitor/staging`；
 //! ③ 本文件里每个含远端改动动词的函数，第一个改动之前先有一次 [`fenced_remote`] 调用。
-//! ⇒ **写原语只许住这里、只许从这里的函数进**；别的文件（`deploy/install.rs` · `control/transfer.rs`）只调它们。
+//! ⇒ **写原语只许住这里、只许从这里的函数进**；别的文件（`deploy/install.rs` · `control/files/transfer.rs`）只调它们。
 //!
 //! # 围栏（[`fence_lexical`] 纯函数 ＋ [`fenced_remote`] 解链接）
 //!
@@ -42,7 +42,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::connect::Linked;
 use crate::uses::{Lane, Lease};
-use crate::{pool, DialRequest, StageSink};
+use crate::{meter, pool, DialRequest, StageSink};
 
 /// 🔴 **远端写根：恰好暂存区这一处**（home 相对）。`readonly_guard::remote_write_layer` 现读本行源码逐字比。
 ///
@@ -148,8 +148,13 @@ pub async fn open(
     // 等那台答应子系统（[`crate::uses::granted`]）：回拒 ⇒ 当场说「登录通过 · 拒绝执行命令」，不去一条不答的通道上等 INIT。
     // 答复之前不会有 sftp 的字节（服务端要先收到我们的 `SSH_FXP_INIT`），先到的窗口调整之类照丢。
     crate::uses::granted(&mut channel, "subsystem sftp", subsystem_failed, stages).await?;
-    let stream = channel.into_stream();
     let linked = Arc::clone(lease.linked());
+    // 这条连接 sftp 那一格记这条通道里搬的字节（`meter::Metered`）。
+    let stream = meter::Metered::inbound(
+        channel.into_stream(),
+        Arc::clone(&linked.heard),
+        meter::Chan::Sftp,
+    );
     if lease.lane() != Lane::Transfer {
         // files 链路（部署）：用完就关。
         return Session::over(stream, Box::new((permit, linked))).await;
@@ -707,36 +712,6 @@ pub async fn put_atomic(s: &Session, path: &str, bytes: &[u8], mode: u32) -> Res
     Ok(())
 }
 
-/// **原子上传 ＋ 整份读回比对**（部署那一趟放进暂存区：`deploy` crate，桌面手机同一份；`files` 链路的 `put`（`verify`）也是它）：
-/// [`put_atomic`] 放上去 → [`read_all`] 读回 → [`verify_readback`] 判；**读回不对 ⇒ 当场删掉传坏的那一份**（删不掉也照实说）。
-///
-/// 删的理由：一份传坏的字节留着没用，下一趟按残件清还得等期限；当场删掉，下一趟从头传。
-/// 中途断了（读回之前 · 删之前）：留下的那一份是唯一名的暂存件，下次连上照计划当残件清。
-pub async fn put_verified(s: &Session, path: &str, bytes: &[u8], mode: u32) -> Result<(), Refusal> {
-    put_atomic(s, path, bytes, mode).await?;
-    let back = read_all(s, path).await;
-    let Err(bad) = verify_readback(path, bytes, back.as_deref()) else {
-        return Ok(());
-    };
-    Err(match remove(s, path).await {
-        Ok(_) => Refusal::Io {
-            said: copy_text("rsSftp.upload.badRemoved", &[("bad", &bad)]),
-            raw: None,
-        },
-        // 删也没删成：那一句说清两件事，删那一步的原话进复制详情。
-        Err(e) => Refusal::Io {
-            said: copy_text("rsSftp.upload.badKept", &[("bad", &bad)]),
-            raw: Some(
-                [Some(e.message()), e.raw()]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-        },
-    })
-}
-
 /// 判一次上传的读回（纯函数）：`actual` = 读回来的那一份（读不回 ⇒ `None`）。逐字节相同才过；
 /// 不过 ⇒ 那一句（读不回 · 长度不同 · 长度相同内容不同、首个差异在哪）。
 ///
@@ -963,7 +938,7 @@ pub async fn read_all(s: &Session, path: &str) -> Option<Vec<u8>> {
     s.sftp().read(path.to_string()).await.ok()
 }
 
-/// 台架：合成 SFTP 服务端（逐条记改动路径）。本文件的判据与后端 `control/transfer.rs` 的判据（经 `test-support`）共用。
+/// 台架：合成 SFTP 服务端（逐条记改动路径）。本文件的判据与后端 `control/files/transfer.rs` 的判据（经 `test-support`）共用。
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../../../tests/backend/sftp_rig.rs"]
 pub mod rig;

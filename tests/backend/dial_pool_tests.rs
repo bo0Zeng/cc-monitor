@@ -15,6 +15,7 @@
 //! 这里钉的是池自己的四件事：同身份复用 · 换身份另拨 · 最后一个用它的走了就收掉 · 关了的不复用。
 
 use super::*;
+use crate::meter::Metered;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 struct Fake {
@@ -25,6 +26,8 @@ struct Fake {
     held: Mutex<Vec<Arc<Fake>>>,
     /// 停着的「空闲会话」：这里只要它攥着的那一格（与 `Linked::idle_sftp` 里的 `Parked` 同一种攥法）。
     idle: Mutex<Option<Permit>>,
+    /// 为画面单拨的那一条（拨号那一下照道定）。
+    picture: bool,
 }
 
 impl Conn for Fake {
@@ -43,6 +46,9 @@ impl Conn for Fake {
     fn heard_at(&self) -> u64 {
         self.heard.load(Ordering::SeqCst)
     }
+    fn picture(&self) -> bool {
+        self.picture
+    }
 }
 
 fn fake() -> Fake {
@@ -52,6 +58,7 @@ fn fake() -> Fake {
         budget: Budget::new(),
         held: Mutex::new(Vec::new()),
         idle: Mutex::new(None),
+        picture: false,
     }
 }
 
@@ -62,7 +69,10 @@ fn fake() -> Fake {
 async fn place(pool: &Pool<Fake>, key: &str, lane: Lane, dials: &AtomicUsize) -> Placed<Fake> {
     let placing = pool.place(key, lane, || async {
         dials.fetch_add(1, Ordering::SeqCst);
-        Ok::<Fake, String>(fake())
+        Ok::<Fake, String>(Fake {
+            picture: lane == Lane::Picture,
+            ..fake()
+        })
     });
     tokio::time::timeout(guard_core::wall::CEILING, placing)
         .await
@@ -574,7 +584,7 @@ async fn a_finished_wait_takes_nobody_out() {
 /// 成品那一台的一份（判据只用到要看的那几格）。
 fn product_of(detail: Option<&str>) -> cmd_wire::machine::MachineState {
     serde_json::from_value(serde_json::json!({
-        "name": "box", "state": "up", "dot": "up", "linked": true, "offline": false, "reason": null, "stage": null,
+        "name": "box", "state": "up", "dot": "up", "linked": true, "offline": false, "askSummary": true, "reason": null, "stage": null,
         "version": null, "os": null, "word": "", "said": "",
         "offlineSaid": "box 离线", "heldSaid": "box 离线", "withdrawHeld": "box 撤着", "rewindHeld": "box 上一版撤着", "fixes": [], "seenHostKey": null, "expectedHostKey": null,
         "detail": detail,
@@ -617,5 +627,207 @@ fn a_way_puts_its_route_and_appends_its_lines_to_the_detail() {
         bare.detail.as_deref(),
         Some("原样（夹具）"),
         "没连接 ⇒ 详情不动"
+    );
+}
+
+/// 画面那一道（`Lane::Picture`）：族里没有画面那一条 ⇒ 另拨一条（不复用主连接）；再来一条 ⇒ 复用它；
+/// 长流 · 查询 · 传输都不落在它上面。
+#[tokio::test]
+async fn a_picture_gets_its_own_connection_and_the_other_lanes_keep_off_it() {
+    let pool: Pool<Fake> = Pool::new();
+    let dials = AtomicUsize::new(0);
+    let stream = place(&pool, "k", Lane::Stream, &dials).await;
+    let pic = place(&pool, "k", Lane::Picture, &dials).await;
+    assert_eq!(pic.how, How::Extra(Why::Picture), "画面另拨一条");
+    assert!(!Arc::ptr_eq(&pic.conn, &stream.conn), "画面不落在主连接上");
+    assert_eq!(dials.load(Ordering::SeqCst), 2);
+    let pic2 = place(&pool, "k", Lane::Picture, &dials).await;
+    assert_eq!(pic2.how, How::Reused);
+    assert!(
+        Arc::ptr_eq(&pic2.conn, &pic.conn),
+        "第二条画面复用画面那一条"
+    );
+    let mut others = Vec::new();
+    for lane in [Lane::Stream, Lane::Query, Lane::Transfer, Lane::Query] {
+        let p = place(&pool, "k", lane, &dials).await;
+        assert!(
+            !Arc::ptr_eq(&p.conn, &pic.conn),
+            "{lane:?} 落到了画面那一条上"
+        );
+        others.push(p);
+    }
+}
+
+/// 族里头一条就是画面：画面那一条不算主连接，之后的长流另拨一条，也不落在它上面。
+#[tokio::test]
+async fn a_picture_first_does_not_become_the_primary() {
+    let pool: Pool<Fake> = Pool::new();
+    let dials = AtomicUsize::new(0);
+    let pic = place(&pool, "k", Lane::Picture, &dials).await;
+    let stream = place(&pool, "k", Lane::Stream, &dials).await;
+    assert!(!Arc::ptr_eq(&pic.conn, &stream.conn));
+    assert_eq!(dials.load(Ordering::SeqCst), 2);
+}
+
+/// 画面那一条满了 ⇒ 再来一条画面等着、不另拨；还回一格 ⇒ 它拿到。
+#[tokio::test]
+async fn a_full_picture_connection_makes_the_next_picture_wait() {
+    let pool: Arc<Pool<Fake>> = Arc::new(Pool::new());
+    let dials = Arc::new(AtomicUsize::new(0));
+    let mut held = Vec::new();
+    for _ in 0..SESSION_CHANNEL_CAP {
+        held.push(place(&pool, "k", Lane::Picture, &dials).await);
+    }
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+    let p = Arc::clone(&pool);
+    let d = Arc::clone(&dials);
+    let waiter = tokio::spawn(async move { place(&p, "k", Lane::Picture, &d).await.how });
+    settle().await;
+    assert!(!waiter.is_finished(), "画面那一条满了还放下了");
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "画面那一条满了又另拨了");
+    drop(held.pop());
+    assert_eq!(waiter.await.unwrap(), How::Reused);
+}
+
+/// 三条普通成员都在（到顶）⇒ 画面那一条照样拨得出：它不占那三条。
+#[tokio::test]
+async fn a_picture_is_dialed_even_when_the_family_is_at_its_cap() {
+    let pool: Pool<Fake> = Pool::new();
+    let dials = AtomicUsize::new(0);
+    let conns = family_of_three(&pool, "k", &dials).await;
+    let pic = place(&pool, "k", Lane::Picture, &dials).await;
+    assert_eq!(pic.how, How::Extra(Why::Picture));
+    assert_eq!(dials.load(Ordering::SeqCst), 4);
+    assert!(conns.iter().all(|c| !Arc::ptr_eq(c, &pic.conn)));
+}
+
+// ═══ 计量：累计字节 ＋ 最近 RATE_SECS 整秒的速率（假钟，不碰墙钟）══════════════════════
+
+/// 第 `s` 秒里的某一刻（毫秒）。
+fn at(s: u64, ms: u64) -> u64 {
+    s * 1000 + ms
+}
+
+/// ★ 累计字节逐一相等；速率 ＝ 前 RATE_SECS 个整秒的字节 ÷ RATE_SECS，当前那一秒不算。
+#[test]
+fn a_meter_counts_totals_and_rates_over_whole_seconds() {
+    let m = Meter::default();
+    m.took_at(300, at(10, 100));
+    m.took_at(300, at(11, 900));
+    m.took_at(300, at(12, 0));
+    m.gave_at(60, at(12, 500));
+    // 此刻在第 13 秒：前 3 整秒（10 · 11 · 12）都算。
+    let r = m.reading_at(at(13, 1));
+    assert_eq!((r.bytes_in, r.bytes_out), (900, 60));
+    assert_eq!((r.rate_in, r.rate_out), (900 / RATE_SECS, 60 / RATE_SECS));
+    // 当前这一秒（13）里记的不算进速率，只算进累计。
+    m.took_at(3000, at(13, 2));
+    let r = m.reading_at(at(13, 999));
+    assert_eq!(r.bytes_in, 3900);
+    assert_eq!(r.rate_in, 900 / RATE_SECS);
+}
+
+/// ★ 闲过 RATE_SECS 秒归 0；更早那一桶被翻掉不再算（桶的位置被后来的那一秒占了）。
+#[test]
+fn a_meter_forgets_seconds_older_than_its_window() {
+    let m = Meter::default();
+    m.took_at(600, at(5, 0));
+    assert_eq!(m.reading_at(at(6, 0)).rate_in, 600 / RATE_SECS);
+    assert_eq!(m.reading_at(at(5 + RATE_SECS, 0)).rate_in, 600 / RATE_SECS);
+    assert_eq!(
+        m.reading_at(at(5 + RATE_SECS + 1, 0)).rate_in,
+        0,
+        "闲过窗口还有速率"
+    );
+    // 同一个桶位上后来的那一秒（5 + 桶数）先清掉旧的再记。
+    m.took_at(30, at(5 + RATE_SECS + 1, 0));
+    let r = m.reading_at(at(5 + RATE_SECS + 2, 0));
+    assert_eq!(r.rate_in, 30 / RATE_SECS);
+    assert_eq!(r.bytes_in, 630);
+}
+
+/// ★ 套在一条字节流上：读到的 · 写出去的各记进套的那一处说的那一格。
+#[tokio::test]
+async fn metered_counts_reads_and_writes_into_the_cells_it_was_told() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let heard = Arc::new(Heard::new());
+    let (a, mut b) = tokio::io::duplex(64);
+    let mut s = Metered::inbound(a, Arc::clone(&heard), Chan::Sftp);
+    s.write_all(b"12345").await.unwrap();
+    b.write_all(b"ab").await.unwrap();
+    let mut buf = [0u8; 2];
+    s.read_exact(&mut buf).await.unwrap();
+    assert_eq!(heard.chan(Chan::Sftp).bytes(), (2, 5));
+    assert_eq!(heard.chan(Chan::Picture).bytes(), (0, 0));
+    // 反着套（查看器那头读进来的要往远端发）：读到的记「发」。
+    let (c, mut d) = tokio::io::duplex(64);
+    let mut up = Metered::outgoing(c, Arc::clone(&heard), Chan::Picture);
+    d.write_all(b"xyz").await.unwrap();
+    let mut buf = [0u8; 3];
+    up.read_exact(&mut buf).await.unwrap();
+    assert_eq!(heard.chan(Chan::Picture).bytes(), (0, 3));
+}
+
+/// 一条连接的读数：自己那一句后面紧跟有字节的那几类通道，没字节的那类不出；有速率才接「此刻」那一段。
+#[test]
+fn a_link_line_is_followed_by_one_line_per_channel_kind_with_bytes() {
+    use copy_core::{copy_text, size_text};
+    let rate = |line: String, i: u64, o: u64| {
+        copy_text(
+            "beLinks.rate.line",
+            &[
+                ("line", &line),
+                (
+                    "in",
+                    &copy_text("beLinks.rate.perSec", &[("size", &size_text(i))]),
+                ),
+                (
+                    "out",
+                    &copy_text("beLinks.rate.perSec", &[("size", &size_text(o))]),
+                ),
+            ],
+        )
+    };
+    let facts = LinkFacts {
+        link: Wire {
+            endpoint: "box.test:22".into(),
+            far: false,
+            via_proxy: false,
+            bytes_in: 5000,
+            bytes_out: 600,
+            rate_in: 1000,
+            rate_out: 0,
+        },
+        jumps: vec![],
+        chans: vec![(
+            Chan::Picture,
+            Reading {
+                bytes_in: 4000,
+                bytes_out: 100,
+                rate_in: 0,
+                rate_out: 0,
+            },
+        )],
+    };
+    let link = copy_text(
+        "beLinks.row.line",
+        &[
+            ("endpoint", "box.test:22"),
+            ("packing", &copy_text("beLinks.pack.plain", &[])),
+            ("in", &size_text(5000)),
+            ("out", &size_text(600)),
+        ],
+    );
+    let chan = copy_text(
+        "beLinks.chan.line",
+        &[
+            ("chan", &copy_text("beLinks.chan.picture", &[])),
+            ("in", &size_text(4000)),
+            ("out", &size_text(100)),
+        ],
+    );
+    assert_eq!(
+        facts.lines().collect::<Vec<_>>(),
+        vec![rate(link, 1000, 0), chan]
     );
 }

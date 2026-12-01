@@ -1,12 +1,12 @@
 // 工具卡展开画什么只照后端给的 `steps[id]`（`body`：改动 · 命令；`file`：可在文件窗口定位的那份文件），不读入参的键；
 // 没有那一格 ⇒ 收着那一行只写工具名、展开照原文画入参。
 import { describe, it, expect } from "vitest";
-import { renderMessage, type RenderContext } from "../../../../src/frontend/ui/cards/index";
+import { renderMessage, type RenderContext } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
-import type { ToolStep } from "../../../../src/frontend/ui/generated/ToolStep";
-import type { LineDiffRow } from "../../../../src/frontend/ui/generated/LineDiffRow";
-import type { LineDiff } from "../../../../src/frontend/ui/generated/LineDiff";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
+import type { ToolStep } from "../../../../src/frontend/ui/generated/sessions/ToolStep";
+import type { LineDiffRow } from "../../../../src/frontend/ui/generated/sessions/LineDiffRow";
+import type { LineDiff } from "../../../../src/frontend/ui/generated/sessions/LineDiff";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 const row = (kind: LineDiffRow["kind"], text: string): LineDiffRow => ({ kind, text });

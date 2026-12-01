@@ -1,0 +1,204 @@
+/**
+ * Issue #11: Claude Code CLI 的 task 列表展示。
+ *
+ * 数据源：那台机器的后端 `tasks-list`（本机与远端同一条路，按 `origin` 问）。
+ * Tab 创建时**经通道按类型问**（`callTyped(origin, "tasks-list")`），后端出成品 `{tasks}`（状态是闭集的码、状态字与「在做的那一句」后端写好；那一家的字段怎么读只住它的适配层）；
+ * 帧里推来的那一份同 `tasks-list` 的回包，按同一个类型用。
+ * **变更推送本机远端同形**：那台后端自己盯任务目录，变了发 `changed {tasks, key: sid}` 帧；
+ * monitor 交进通道 `subscribe(origin, "changed/tasks")`（`changed-stream.ts`），界面收到那个 sid 就重问一次
+ * （`changed-stream.ts::changedItems` 读那一批格）。monitor 自己那条 notify 与 `task-update` 事件删了。
+ * 「被切到的那一刻 / 抽屉开到这一页的那一刻」现问一次（兜住订阅建立之前那一窗）：面板自己不发，叫宿主交进来的 `ask(sid)`，
+ * 问与落账只在 TabManager 那一口（一次一问 · 先写 `tasksBySid` 再交面板 · 问失败不落账）。
+ *
+ * 界面：
+ *  - **chip**：状态栏里那一枚照摆后端写好的 `chip`，悬停照摆 `hint` ＋ 键位；点了交宿主开 / 收底部抽屉的「任务」页。这个会话没有任务 ⇒ 不渲染。
+ *  - **抽屉页**：一个任务一行（状态图标 · 主题 · 在做的那一句；读屏字照摆 `statusText`），按 id 原地更新；这个会话没有任务 ⇒ 页里写空态。
+ *
+ * 全局单例：TabManager 维护 `Map<sid, TasksList>`，切 Tab / 收到 update 都同步给单例。
+ * 同 sid 只显示自己的 task，跨 Tab 不混淆。
+ */
+
+import { dispatcher, KeybindingDispatcher } from "../../../keybindings/registry";
+import { chip } from "../../../kit/chip";
+import { attachTooltip } from "../../../kit/tooltip";
+import { icon, type IconName } from "../../../kit/icon";
+import { emptyState } from "../../../kit/empty";
+import { place } from "../../../kit/morph";
+import { budgetWithin, callTyped } from "../../../ipc/chan-caller";
+import type { Task } from "../../../generated/sessions/Task";
+import type { TaskStatus } from "../../../generated/sessions/TaskStatus";
+import type { TasksList } from "../../../generated/sessions/TasksList";
+import type { Machine } from "../../../ipc/origin";
+import type { Tab } from "../tab-model";
+
+import { copyText } from "../../../copy-table";
+
+/**
+ * `tasks-list` 成品里的一个任务：形状从后端类型生成（`observe/tasks_query.rs::Task`）。
+ * 问回来的与帧里推来的同一个类型（形状由握手指纹管）。
+ */
+export type TaskEntry = Task;
+
+/** 没有任务（还没问到 · 问不到 · 没有活动 Tab）那一份。 */
+export const NO_TASKS: TasksList = { tasks: [], chip: "", hint: "" };
+
+
+/** 一个任务行前面那颗图标（状态码 ⇒ 图标名；闭集，一码一颗）。 */
+const STATUS_ICON: Record<TaskStatus, IconName> = {
+  completed: "check",
+  in_progress: "inProgress",
+  deleted: "failed",
+  pending: "pending",
+  other: "pending",
+};
+
+/** chip 前面那颗图标。 */
+const CHIP_ICON: IconName = "tasks";
+
+export class TasksPanel {
+  /** 挂到 status-bar 里当 chip：点了交宿主（开 / 收底部抽屉的「任务」页）。 */
+  readonly summaryElement: HTMLButtonElement;
+  /** 底部抽屉「任务」页的内容。 */
+  readonly pageElement: HTMLElement;
+  /** chip 被点了（宿主接到抽屉上）。 */
+  onChip: (() => void) | null = null;
+  /** chip 上的字变了（宿主同步到抽屉页签）。 */
+  onLabel: ((label: string) => void) | null = null;
+  /** 要那个会话此刻的任务清单（宿主那一口问、落账，回来经 `setSession` 交进来）；没接上 ⇒ 不问。 */
+  ask: ((sid: string) => void) | null = null;
+
+  private summaryText: HTMLElement;
+  /** chip 悬停那一句（后端的 `hint` ＋ 此刻的键位）。 */
+  private hint = "";
+  private list: HTMLUListElement;
+  private empty: HTMLElement;
+  /** 画出来的行按任务 id 留着：任务表又来一份时原地改，不整表重建。 */
+  private readonly rows = new Map<string, HTMLLIElement>();
+
+  private got: TasksList = NO_TASKS;
+  /** 当前显示的 session（来自 TabManager.activeId）。`null` = 无 active Tab。 */
+  private activeSid: string | null = null;
+  /** 抽屉此刻开在这一页。 */
+  private visible = false;
+
+  constructor() {
+    // === summary chip（C6）：`任务 2/4`；悬停分项与键位 ===
+    this.summaryElement = chip({ text: "", icon: CHIP_ICON, onClick: () => this.onChip?.() }) as HTMLButtonElement;
+    this.summaryElement.classList.add("status-tasks");
+    this.summaryElement.style.display = "none"; // 这个会话没有任务 ⇒ 不渲染
+    this.summaryElement.setAttribute("aria-expanded", "false");
+    this.summaryText = this.summaryElement.querySelector("span") as HTMLElement;
+    attachTooltip(this.summaryElement, () => this.hint);
+
+    // === 抽屉页 ===
+    this.pageElement = document.createElement("div");
+    this.pageElement.className = "tasks-page";
+    this.list = document.createElement("ul");
+    this.list.className = "tasks-list";
+    this.empty = emptyState({ icon: "tasks", text: copyText("tasksPanel.page.empty") });
+    this.render();
+  }
+
+  /** 页签上的字（有任务 ⇒ 与 chip 同字；没有 ⇒ 页名）。 */
+  get label(): string {
+    return this.got.tasks.length > 0 && this.activeSid !== null ? (this.summaryText.textContent ?? "") : copyText("tasksPanel.page.title");
+  }
+
+  /** 抽屉开到 / 离开这一页（宿主调）。开到的那一刻叫宿主现问一次（看的就是这一刻的列表）。 */
+  setVisible(on: boolean): void {
+    if (on === this.visible) return;
+    this.visible = on;
+    this.summaryElement.setAttribute("aria-expanded", String(on));
+    if (on && this.activeSid !== null) this.ask?.(this.activeSid);
+  }
+
+  /**
+   * 切换当前显示的 session（TabManager.switchTo 或新 Tab 创建时调）。
+   * `null` 表示无 active Tab —— summary 隐藏。
+   */
+  setSession(sid: string | null, got: TasksList): void {
+    const switched = sid !== this.activeSid;
+    this.activeSid = sid;
+    this.got = got;
+    this.render();
+    // 被切到的那一刻叫宿主现问一次（本机远端同一条路；兜住订阅建立之前那一窗）。同一个会话又交来一份（推来的 · 问回来的）⇒ 照它画，不再问。
+    if (sid !== null && switched) this.ask?.(sid);
+  }
+
+  private render(): void {
+    const total = this.activeSid === null ? 0 : this.got.tasks.length;
+    this.summaryElement.style.display = total === 0 ? "none" : "";
+    const body = total > 0 ? this.list : this.empty;
+    if (this.pageElement.firstChild !== body) this.pageElement.replaceChildren(body);
+    if (total === 0) {
+      place(this.list, []);
+      this.rows.clear();
+      this.onLabel?.(this.label);
+      return;
+    }
+
+    this.summaryText.textContent = this.got.chip;
+    const chord = dispatcher.effectiveChord("panel.toggle-tasks");
+    this.hint = chord ? `${this.got.hint} · ${KeybindingDispatcher.prettyChord(chord)}` : this.got.hint;
+    this.onLabel?.(this.label);
+    const items = this.got.tasks.map((t) => this.row(t));
+    place(this.list, items);
+    const keep = new Set(items);
+    for (const [id, el] of this.rows) if (!keep.has(el)) this.rows.delete(id);
+  }
+
+  /** 一个任务一行（按 id 留着，字与状态原地换）。 */
+  private row(t: TaskEntry): HTMLLIElement {
+    let row = this.rows.get(t.id);
+    if (!row) {
+      row = document.createElement("li");
+      row.dataset.taskId = t.id;
+      this.rows.set(t.id, row);
+    }
+    row.className = `tasks-item status-${t.status}`;
+    const sig = JSON.stringify([t.status, t.statusText, t.subject, t.activeForm ?? null, t.description ?? null]);
+    if (row.dataset.sig === sig) return row;
+    row.dataset.sig = sig;
+    const ic = icon(STATUS_ICON[t.status], "compact");
+    ic.setAttribute("aria-hidden", "false");
+    ic.setAttribute("role", "img");
+    ic.setAttribute("aria-label", t.statusText);
+    const subject = document.createElement("span");
+    subject.className = "tasks-subject one-line";
+    subject.textContent = t.subject;
+    row.replaceChildren(ic, subject);
+    if (t.activeForm) {
+      const now = document.createElement("span");
+      now.className = "tasks-now one-line";
+      now.textContent = t.activeForm;
+      row.appendChild(now);
+    }
+    if (t.description) row.title = t.description;
+    else row.removeAttribute("title");
+    return row;
+  }
+}
+
+/** 这一问的期限：与它上一个住址（monitor `frame_query::LINES_BUDGET`）同值 —— 读一个小目录 ＋ 回程。 */
+const TASKS_BUDGET_MS = 30_000;
+
+/**
+ * 向那台机器的后端拉一次 task 快照（本机逐字 `LOCAL`）。没问成 ⇒ `null`（不是「没有任务」：调用方手上那一份照旧）。
+ *
+ * 第二个参数必填：本机与远端同一条路，差别只在问哪台。它收的是 **Tab 自己那一格**
+ * （`Tab["origin"]`）而不是另写一份类型。那一格已收成 `Machine`（本机 = `LOCAL`），
+ * 原样过线 —— 上一版这里那个 `?? LOCAL` 随之删了。
+ */
+export async function fetchSessionTasks(
+  sessionId: string,
+  tabOrigin: Tab["origin"],
+): Promise<TasksList | null> {
+  const origin: Machine = tabOrigin;
+  try {
+    const budget = budgetWithin(TASKS_BUDGET_MS);
+    return await callTyped(origin, "tasks-list", { sid: sessionId }, budget);
+  } catch (e) {
+    console.warn(`[tasks-panel] fetch ${sessionId}@${origin} failed:`, e);
+    return null;
+  }
+}

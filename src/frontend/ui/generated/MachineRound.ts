@@ -4,6 +4,6 @@ import type { MachineRoundProblem } from "./MachineRoundProblem";
 import type { VersionRelation } from "./VersionRelation";
 
 /**
- * 接常驻那一段的一轮结论（宿主把通信层交出的那一态原样转给后端，只有事实）。
+ * 连接常驻后端的一轮结果（宿主进程将通信层给出的状态原样转发给后端，只包含事实）。
  */
 export type MachineRound = { "state": "connecting" } | { "state": "up", relation: VersionRelation, differs: Array<string>, } | { "state": "down", problem: MachineRoundProblem, blocker: MachineBlocker | null, };

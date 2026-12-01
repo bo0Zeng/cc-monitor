@@ -92,7 +92,7 @@ pub enum RestTo {
     Ccm,
 }
 
-/// 一条别名调的是谁、argv 里哪个词把两半分开。**通用层给**（`control::ccm` 那两个常量），方言只照着写：
+/// 一条别名调的是谁、argv 里哪个词把两半分开。**通用层给**（`control::sessions::launch::ccm` 那两个常量），方言只照着写：
 /// 适配层不往上依赖。
 #[derive(Debug, Clone, Copy)]
 pub struct Call<'a> {
@@ -273,7 +273,7 @@ fn ask_get_alias() -> PsAliases {
 /// 找法只住 `platform::shell::find_session_command`；这里只多一条：我们自己放的别名链接不算撞名。
 fn on_path(name: &str, windows: bool) -> Option<PathBuf> {
     let path = std::env::var("PATH").ok();
-    // 我们自己放的别名链接（`~/.cc-monitor/bin/<名>` → `ccm`，`assets/aliases/links.rs`）不算撞名：那就是这条别名本身。
+    // 我们自己放的别名链接（`~/.cc-monitor/bin/<名>` → `ccm`，`control/sessions/launch/aliases/links.rs`）不算撞名：那就是这条别名本身。
     let ccm = relay_route_core::BACKEND_LANDING_REL.rsplit('/').next();
     let theirs = |cand: &std::path::Path| {
         cand.is_file() && !Ro::read_link(cand).is_ok_and(|t| t.to_str() == ccm)
@@ -331,7 +331,7 @@ const POSIX_ALIAS_FILE_REL: &str = relay_route_core::POSIX_ALIASES_REL;
 
 /// 一个 POSIX 词要不要加引号，**全仓只此一处判**：只由「安全字符」（`[A-Za-z0-9_./:@%+=,-]`）组成的原样放，
 /// 空的与别的一律 POSIX 单引号（引号器只有一份：`shell_quote_core::posix_quote`）。
-/// 别名文件那几行 · 待办复制那一行（`footprint/chores/gather.rs`）· 交出去的 `ccm …` 那一行（`control/launch_render/ccm_invocation.rs`）· `--ccm-print` 与 exec 前那一行（`control/ccm/plan.rs`）· 探针 `self=`（`control/ccm/mod.rs`）都经它。
+/// 别名文件那几行 · 待办复制那一行（`footprint/chores/gather.rs`）· 交出去的 `ccm …` 那一行（`control/sessions/launch/launch_render/ccm_invocation.rs`）· `--ccm-print` 与 exec 前那一行（`control/sessions/launch/ccm/plan.rs`）· 探针 `self=`（`control/sessions/launch/ccm/mod.rs`）都经它。
 pub fn posix_word(w: &str) -> String {
     let safe = !w.is_empty()
         && w.chars().all(|c| {

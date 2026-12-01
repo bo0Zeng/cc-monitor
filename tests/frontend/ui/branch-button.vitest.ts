@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach } from "vitest";
 
-import { attachBranchButton, isOffMainCard, FOLD_WRAP_SELECTOR } from "../../../src/frontend/ui/branch-button";
+import { attachBranchButton, isOffMainCard, FOLD_WRAP_SELECTOR } from "../../../src/frontend/ui/features/sessions/record/branch-button";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 
 function card(): HTMLElement {

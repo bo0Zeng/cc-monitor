@@ -76,6 +76,7 @@ fn replacing_a_file_another_program_holds_is_busy_not_denied() {
 }
 
 /// 改权限不跟链接：普通文件与目录改得上；那一格是链接 ⇒ 失败，链接指着的那一份权限不动。
+/// 设的值都不带 x 位：测试源码里设可执行位只在 `test_home::write_exe` 一处，判「改得上」用哪个值都一样。
 #[cfg(unix)]
 #[test]
 fn set_permissions_changes_the_cell_and_refuses_a_link() {
@@ -88,24 +89,24 @@ fn set_permissions_changes_the_cell_and_refuses_a_link() {
     std::fs::set_permissions(d.join("f"), Perms::from_mode(0o644)).unwrap();
     face.set_permissions(
         &Resolved::vouch(d.join("f")).unwrap(),
-        Perms::from_mode(0o751),
+        Perms::from_mode(0o640),
     )
     .expect("改普通文件");
-    assert_eq!(mode(&d.join("f")), 0o751);
+    assert_eq!(mode(&d.join("f")), 0o640);
     std::fs::create_dir(d.join("sub")).unwrap();
     face.set_permissions(
         &Resolved::vouch(d.join("sub")).unwrap(),
-        Perms::from_mode(0o700),
+        Perms::from_mode(0o600),
     )
     .expect("改目录");
-    assert_eq!(mode(&d.join("sub")), 0o700);
+    assert_eq!(mode(&d.join("sub")), 0o600);
     std::os::unix::fs::symlink(d.join("f"), d.join("l")).unwrap();
     face.set_permissions(
         &Resolved::vouch(d.join("l")).unwrap(),
         Perms::from_mode(0o600),
     )
     .expect_err("改权限穿过了链接");
-    assert_eq!(mode(&d.join("f")), 0o751, "链接指着的那一份被改了");
+    assert_eq!(mode(&d.join("f")), 0o640, "链接指着的那一份被改了");
     std::os::unix::fs::symlink(d.join("gone"), d.join("dangling")).unwrap();
     face.set_permissions(
         &Resolved::vouch(d.join("dangling")).unwrap(),

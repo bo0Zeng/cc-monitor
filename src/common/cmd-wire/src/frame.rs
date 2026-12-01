@@ -1,21 +1,22 @@
-//! **后端发给客户端的帧**的线上形 —— 两侧同一份：后端按这里的类型发（判定与写字在后端 `wire` 的扩展特征里），客户端按这里的类型解（[`decode`]）。
+//! **后端发给客户端的帧**的线上格式 —— 两端共用同一份：后端按这里的类型发送（判定与文案生成在后端 `wire` 的扩展 trait 中），客户端按这里的类型解码（[`decode`]）。
 //!
-//! 一帧一行 JSON，`kind` 是标签、写在最前，其余格平铺；每种帧一个具名结构（变体名就是 `kind` 的驼峰写法）。
-//! 记录那一格（`line.record`）是类型参数 `R`：后端用 [`Record`]；原文照转的一端用 `Box<RawValue>`（不建树）；
-//! 手机核心用 `record::OrUnread`（解不开的那一条成认不出那一条，整帧不失败）。
-//! TS 名带 `Wire` 前缀的那几样（只进形状指纹，不导出）：界面另有壳给的同名形状。
-//! 体格 `Probe.cell` · `Reply.data` · `Changed.body` 仍是 JSON 值（各自的形状在那条命令 / 那一格的生成类型里）。
+//! 每帧一行 JSON，`kind` 是标签、写在最前，其余字段平铺；每种帧一个具名结构（变体名即 `kind` 的驼峰写法）。
+//! 记录字段（`line.record`）是类型参数 `R`：后端用 [`Record`]；原样转发的一端用 `Box<RawValue>`（不构建树）；
+//! 手机核心用 `record::OrUnread`（无法解码的记录变为无法识别的记录，整帧不失败）。
+//! TS 名带 `Wire` 前缀的类型（只计入形状指纹，不导出）：界面另有桌面端提供的同名类型。
+//! 消息体字段 `Probe.cell` · `Reply.data` · `Changed.body` 仍是 JSON 值（各自的格式在对应命令 / 字段的生成类型中）。
 
 use crate::cells::{Tone, Words};
 use crate::files::WirePath;
 use crate::live::LiveCard;
-use crate::record::Record;
-use crate::session::Hidden;
+use crate::sessions::record::cells::RecordCell;
+use crate::sessions::record::Record;
+use crate::sessions::session::Hidden;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// 后端发给客户端的一帧；`kind` 是标签，例如 `{"kind":"hello","build_id":…,...}`。
+/// 后端发给客户端的帧；`kind` 是标签，例如 `{"kind":"hello","build_id":…,...}`。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Frame<R = Record> {
@@ -40,19 +41,30 @@ pub enum Frame<R = Record> {
     TerminalScreen(TerminalScreen),
     TerminalFollowEnd(TerminalFollowEnd),
     Relayed(Relayed),
-    /// 本机那一台会话簿里变了的那几条（只给 attach 行要了成品的连接，紧跟折进它的那一帧；别台的走 [`Relayed::Seats`]）。
+    /// 本机会话列表中发生变化的条目（只发给在 attach 行中请求了视图数据的连接，紧跟在被归并的那一帧之后；其他机器的经 [`Relayed::Seats`]）。
     SessionSeats(SessionSeats),
-    /// 本机那一台活卡板上变了的那一处（只给要了成品的连接，顶替 `live_card`；别台的走 [`Relayed::Live`]）。
+    /// 本机实时卡片面板中发生变化的位置（只发给请求了视图数据的连接，取代 `live_card`；其他机器的经 [`Relayed::Live`]）。
     LiveNow(LiveNow),
-    /// 这条连接上一条会话的未读变了（只给这一条连接；每条连接各数各的）。
+    /// 本连接上某个会话的未读数发生变化（只发给该连接；每条连接各自计数）。
     SessionUnread(SessionUnread),
 }
 
-/// `line` 帧的 `kind`（[`decode`] 认它走直解那一路）。
+impl<R> Frame<R> {
+    /// 读取方读完该行及其后附带的原始消息体（行协议 `resident_client::line`）：消息体放入响应帧（[`Reply::body`]）；
+    /// 其他帧不带消息体（即使后面跟着数据也不属于它，丢弃）。
+    pub fn with_body(mut self, body: Option<Vec<u8>>) -> Self {
+        if let Frame::Reply(r) = &mut self {
+            r.body = body;
+        }
+        self
+    }
+}
+
+/// `line` 帧的 `kind`（[`decode`] 据此走直接解码分支）。
 const LINE: &str = "line";
 
-/// 一行 ⇒ 一帧。`line` 那一种直接解它自己的结构（记录那一格可能是进不了内部标签枚举的 `RawValue`），别的经枚举。
-/// 标签照例在行首（`{"kind":"…"`），不在行首就整行扫一次找它。
+/// 一行 ⇒ 一帧。`line` 直接解码为其自身结构（记录字段可能是无法放入内部标签枚举的 `RawValue`），其他帧经枚举解码。
+/// 标签通常在行首（`{"kind":"…"`），不在行首时扫描整行查找。
 pub fn decode<'a, R: Deserialize<'a>>(line: &'a str) -> serde_json::Result<Frame<R>> {
     let kind = kind_of(line)?;
     if kind == LINE {
@@ -62,13 +74,13 @@ pub fn decode<'a, R: Deserialize<'a>>(line: &'a str) -> serde_json::Result<Frame
     }
 }
 
-/// 帧表里 `line` 那一行按它算：记录那一格不进帧的指纹（记录认不认得一条一条判：手机核心的 `record::OrUnread` · 界面认不出那张卡）。
+/// 帧表中 `line` 一行按它计算：记录字段不计入帧的指纹（记录能否识别逐条判断：手机核心的 `record::OrUnread` · 界面的无法识别卡片）。
 #[cfg(any(test, feature = "ts"))]
 #[derive(ts_rs::TS)]
 #[ts(type = "unknown", export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))]
 pub struct OpaqueRecord;
 
-/// 进帧表的每种帧（`hello` 除外：门靠它）与它的 TS 形状。变体多一种这里编不过（`all` 那张 `match` 是穷尽的）。
+/// 计入帧表的每种帧（`hello` 除外：版本检查依赖它）及其 TS 类型。新增变体时此处编译失败（`all` 中的 `match` 是穷尽的）。
 #[cfg(any(test, feature = "ts"))]
 pub fn gated_tys() -> Vec<(&'static str, crate::fingerprint::Ty)> {
     use crate::fingerprint::ty_of;
@@ -113,7 +125,7 @@ pub fn gated_tys() -> Vec<(&'static str, crate::fingerprint::Ty)> {
     }
 }
 
-/// 一行的 `kind`（不解别的格）：照例在行首就直接切出来，不在就整行扫一次。
+/// 一行的 `kind`（不解码其他字段）：在行首时直接截取，否则扫描整行。
 pub fn kind_of(line: &str) -> serde_json::Result<String> {
     match line
         .strip_prefix(r#"{"kind":""#)
@@ -129,15 +141,15 @@ struct KindOnly {
     kind: String,
 }
 
-/// hello 的头：版本门第一步只解它（全形解不开时也认得出是不是我们的后端、是哪一版）。
+/// hello 的头部：版本检查第一步只解码它（完整格式无法解码时，也能识别是否为 cc-monitor 后端及其版本）。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct HelloHead {
-    /// 这份后端二进制的身份（`BUILD_ID`）。
+    /// 该后端二进制的标识（`BUILD_ID`）。
     pub build_id: String,
 }
 
 impl HelloHead {
-    /// 这一行是 hello、头那一格解得出 ⇒ `Some`；别的 ⇒ `None`（那头不是我们的后端）。
+    /// 该行是 hello 且头部字段可解码 ⇒ `Some`；否则 ⇒ `None`（对端不是 cc-monitor 后端）。
     pub fn of(line: &str) -> Option<HelloHead> {
         if kind_of(line).ok()? != "hello" {
             return None;
@@ -146,108 +158,122 @@ impl HelloHead {
     }
 }
 
-/// 握手：连上之后那台发的第一帧。
+/// 握手：连接建立后目标机器发送的第一帧。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct Hello {
-    /// 这份后端二进制的身份（`BUILD_ID`）；换不换后端按它判。
+    /// 该后端二进制的标识（`BUILD_ID`）；是否替换后端据此判断。
     pub build_id: String,
-    /// 这台机器的架构（`x86_64` / `aarch64` …）。
+    /// 该机器的架构（`x86_64` / `aarch64` …）。
     pub host_arch: String,
-    /// 这份后端出自的那一版（仓根 `package.json` 的 `version`）；机器页那台的版本号就是它。没带 ⇒ 说不出是哪一版。
+    /// 该后端所属的版本（仓库根目录 `package.json` 的 `version`）；机器页显示的版本号即为它。缺失 ⇒ 版本未知。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub version: Option<String>,
-    /// 这台后端接受的入方向命令；空 ⇒ 它不读命令。
+    /// 该后端接受的入方向命令；空 ⇒ 不读取命令。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<Vec<String>>"))]
     pub commands: Vec<String>,
-    /// 接得下、但这台做不到的命令与原因（见 [`Unavailable`]）；空 ＝ 没有「做不到」的把握。是提示不是闸门。
+    /// 可接收但该机器无法执行的命令及原因（见 [`Unavailable`]）；空 ＝ 没有确定无法执行的命令。仅作提示，不作强制限制。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(
         any(test, feature = "ts"),
         ts(optional, as = "Option<Vec<Unavailable>>")
     )]
     pub unavailable: Vec<Unavailable>,
-    /// 起它的宿主交给它的那几格环境，原样回显（`{名: 值}`，名单住后端 `wire::HOST_ECHO_ENVS`）。一格都没被交 ⇒ 省略。
+    /// 启动它的宿主进程传入的环境变量，原样回显（`{名: 值}`，变量列表在后端 `wire::HOST_ECHO_ENVS`）。没有传入任何一项 ⇒ 省略。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(
         any(test, feature = "ts"),
         ts(optional, as = "Option<BTreeMap<String, String>>")
     )]
     pub host_env: BTreeMap<String, String>,
-    /// typed 命令的形状指纹 `{命令: 8 位十六进制}`（[`crate::shapes::SHAPES`]）。客户端拿它自己编进来的那一张比：
-    /// 对得上就直接按类型用，对不上就说「那台后端版本不同」、一个字节不发。没有 typed 命令 ⇒ 省略。
+    /// typed 命令的形状指纹 `{命令: 8 位十六进制}`（[`crate::shapes::SHAPES`]）。客户端与自己编译进来的那张表比较：
+    /// 一致则直接按类型使用，不一致则提示「该机器的后端版本不同」、不发送任何字节。没有 typed 命令 ⇒ 省略。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(
         any(test, feature = "ts"),
         ts(optional, as = "Option<BTreeMap<String, String>>")
     )]
     pub shapes: BTreeMap<String, String>,
-    /// 每种帧（`hello` 除外）的形状指纹 `{kind: 8 位十六进制}`（[`crate::frame_shapes::FRAMES`]）。客户端拿它自己编进来的那一张比：
-    /// 对不上的那几种不解、说一次「那台后端版本不同」，别的照常。空 ⇒ 省略（那就是一种都对不上）。
+    /// 每种帧（`hello` 除外）的形状指纹 `{kind: 8 位十六进制}`（[`crate::frame_shapes::FRAMES`]）。客户端与自己编译进来的那张表比较：
+    /// 不一致的帧种类不解码、提示一次「该机器的后端版本不同」，其他照常处理。空 ⇒ 省略（即没有任何一种一致）。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(
         any(test, feature = "ts"),
         ts(optional, as = "Option<BTreeMap<String, String>>")
     )]
     pub frames: BTreeMap<String, String>,
+    /// 该机器编译进来的每个插件当前是否启用（[`crate::machines::features::FeatureState`]）：两端据此显示入口。空 ⇒ 省略（旧后端没有该字段）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        any(test, feature = "ts"),
+        ts(optional, as = "Option<Vec<crate::machines::features::FeatureState>>")
+    )]
+    pub features: Vec<crate::machines::features::FeatureState>,
 }
 
-/// 会话记录里的一行 —— 带的是**成品**：这一行在界面里是什么（`record`，缺 ＝ 不进界面、照占号）与它自己的 `cwd`。
+/// 会话记录中的一行 —— 携带的是**视图数据**：该行在界面中的表示（`record`，缺失 ＝ 不进入界面、仍占用序号）与其自身的 `cwd`。
 ///
-/// **两个前端共同的契约面**：`session_id` · `path` · `seq` · `byte_offset` 四格在冻结表里（`wire_tests::the_shapes_the_second_frontend_reads_stay_put`）。
+/// **两个前端共同的契约字段**：`session_id` · `path` · `seq` · `byte_offset` 四个字段在冻结表中（`wire_tests::the_shapes_the_second_frontend_reads_stay_put`）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct Line<R = Record> {
     /// 会话 id。
     pub session_id: String,
-    /// 这份会话记录在那台机器上的绝对路径。
+    /// 该会话记录在目标机器上的绝对路径。
     pub path: String,
-    /// 这一行在本条流里的序号（按文件单调递增）；不是续传键，续传用 `byte_offset`。
+    /// 该行在本条流中的序号（按文件单调递增）；不是续传键，续传用 `byte_offset`。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub seq: u64,
-    /// 这一行的通用记录；缺 ＝ 不进界面、照占号。
+    /// 该行的通用记录；缺失 ＝ 不进入界面、仍占用序号。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub record: Option<R>,
-    /// 这条记录自己的工作目录。
+    /// 该记录自身的工作目录。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub cwd: Option<String>,
-    /// 本行末尾（含 `\n`）在文件中的**累计原始字节 offset** ＝ 下一行的起点，两端拿它续读：
+    /// 本行末尾（含 `\n`）在文件中的**累计原始字节 offset** ＝ 下一行的起点，两端据此续读：
     /// 计 CRLF 的 `\r`、含 `\n`、残行不计；从 N 续读 ⇒ `tail -c +(N+1)`。
     #[serde(default)]
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub byte_offset: u64,
-    /// 这一行的对账键（适配层给；流的「开始」带同一个值）。没有 ⇒ 不上线。
+    /// 该行的核对键（由适配层提供；流的「开始」带同一个值）。没有 ⇒ 不上线。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub rid: Option<String>,
+    /// 已启用的插件为该行附加的字段（[`RecordCell`]，同读取记录命令中各行的 `cells`）；没有 ⇒ 不上线。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        any(test, feature = "ts"),
+        ts(optional, as = "Option<Vec<RecordCell>>")
+    )]
+    pub cells: Vec<RecordCell>,
 }
 
 /// A new session file appeared.
 ///
-/// 附带 pidfile 元信息（`cwd` · `name` …）；缺的格不上线。
+/// 附带 pidfile 元信息（`cwd` · `name` …）；缺失的字段不上线。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionAdded {
     /// 会话 id。
     pub sid: String,
-    /// 会话属哪一家（注册表里那一家的 kind：`"claude"` · `"codex"` …）。每条都带。
+    /// 会话所属的 agent 类型（注册表中该类型的 kind：`"claude"` · `"codex"` …）。每条都携带。
     pub agent_kind: String,
-    /// 是不是后台会话（不是人坐在终端里对话的那种）。适配层判，客户端只读这一格；只在 `true` 时上线。
+    /// 是否为后台会话（不是用户在终端中交互的会话）。由适配层判断，客户端只读取该字段；只在 `true` 时上线。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
     pub background: bool,
-    /// pidfile 记的 `cwd`：进程起在哪个目录（客户端认「我刚起的那条起来了」用）。
+    /// pidfile 记录的 `cwd`：进程的启动目录（客户端用于确认「刚启动的会话已就绪」）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub cwd: Option<String>,
-    /// 会话的项目目录：会话起在哪个目录（tab 标题 · 打开工作目录 · 分组都用它）。
+    /// 会话的项目目录：会话的启动目录（标签页标题 · 打开工作目录 · 分组都使用它）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub project_dir: Option<String>,
@@ -255,41 +281,41 @@ pub struct SessionAdded {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub name: Option<String>,
-    /// 可选字段（additive）：该会话 jsonl 的远端绝对路径（同 sid 多文件时取 mtime 最新者）；宣告时还没写首行 ⇒ 缺。
+    /// 可选字段（additive）：该会话 jsonl 在远程机器上的绝对路径（同一 sid 有多个文件时取 mtime 最新者）；发送 `session_added` 时尚未写入首行 ⇒ 缺失。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub path: Option<String>,
-    /// 宣告时这条会话的整份脸。
+    /// 发送 `session_added` 时该会话的完整视图数据。
     pub face: SessionFace,
-    /// 叫这条会话什么（[`NameFace`]，平铺在帧上）。
+    /// 该会话的名称（[`NameFace`]，平铺在帧上）。
     #[serde(flatten)]
     pub name_face: NameFace,
-    /// 隐藏那一格（不占标签页）；不隐藏 ⇒ 不上线。之后变了经主题 `session_hidden` 推。
+    /// 隐藏字段（不占用标签页）；不隐藏 ⇒ 不上线。之后的变化经主题 `session_hidden` 推送。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub hidden: Option<Hidden>,
-    /// 〔additive〕这条会话住在什么容器里（见 [`SessionContainer`]）。**判不了 ⇒ 不上线**（缺席是「不知道」，不是 `none`）。
+    /// 〔additive〕该会话所在的容器（见 [`SessionContainer`]）。**无法判断 ⇒ 不上线**（缺失表示「未知」，不是 `none`）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub container: Option<SessionContainer>,
-    /// 那个 claude 进程的 **pid**（恒在）。不要它的出口在声明里去掉（`omit: {session_added: ["pid"]}`）。
+    /// 该 claude 进程的 **pid**（始终存在）。不需要它的出口在声明中去掉（`omit: {session_added: ["pid"]}`）。
     pub pid: u32,
 }
 
-/// 这条会话的记录读完了（宣告之后后台那一趟预读做完）：从这一帧起它的 `line` 帧从第 `lines` 行起、连续地来。
+/// 该会话的记录已读取完成（`session_added` 之后的后台预读已完成）：从该帧起，其 `line` 帧从第 `lines` 行开始连续到达。
 ///
-/// 会话没有记录（刚起还没写首行）⇒ 两格都缺：之后的行天然从 0 起全量到。
+/// 会话没有记录（刚启动、尚未写入首行）⇒ 两个字段都缺失：之后的行自然从 0 开始全量到达。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionPrimed {
     /// 会话 id。
     pub sid: String,
-    /// 读完的那份记录（修改时刻最新的那份）。
+    /// 已读取完成的记录文件（修改时间最新的那份）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub path: Option<String>,
-    /// 那份记录此刻的完整行数 L（之后的第一帧 `line` 的 `seq` 就是它）。
+    /// 该记录当前的完整行数 L（之后第一帧 `line` 的 `seq` 即为它）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
     pub lines: Option<u64>,
@@ -302,42 +328,42 @@ pub struct SessionPrimed {
 pub struct SessionStatus {
     /// 会话 id。
     pub sid: String,
-    /// 此刻这条会话的整份脸。
+    /// 该会话当前的完整视图数据。
     pub face: SessionFace,
-    /// 叫这条会话什么（同 `session_added` 那两格；改了名、来了标题 / 第一句也发这一帧）。
+    /// 该会话的名称（同 `session_added` 中的两个字段；重命名、获得标题 / 第一条消息时也发送该帧）。
     #[serde(flatten)]
     pub name_face: NameFace,
-    /// 这条会话的记录路径（同 `session_added` 那一格）：宣告之后才定下来 · 换了一份 ⇒ 带上最新的；没变 ⇒ 不上线。
+    /// 该会话的记录路径（同 `session_added` 中的对应字段）：在 `session_added` 之后才确定 · 换成了另一个文件 ⇒ 携带最新路径；未变化 ⇒ 不上线。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub path: Option<String>,
 }
 
-/// **一条会话离开「活」的那一帧**（只这一帧）：去向就是 `face.life`（可重连 · 已结束〔被顶替带新 sid〕· 记录已不在）。
-/// 那台的会话账本裁好才发：在 tmux 里的等摘除之后那份 tmux 观测回来，不在的当场发。
+/// **会话离开「运行中」状态时发送的帧**（仅此一帧）：去向即 `face.life`（可重连 · 已结束〔被取代时带新 sid〕· 记录已不存在）。
+/// 目标机器的会话记录更新完成后才发送：在 tmux 中的会话等待移除后的 tmux 观测结果返回，不在 tmux 中的立即发送。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionLeft {
     /// 会话 id。
     pub sid: String,
-    /// 离开「活」之后这条会话的整份脸（一生在 `face.life`）。
+    /// 离开「运行中」状态后该会话的完整视图数据（生命周期状态在 `face.life`）。
     pub face: SessionFace,
 }
 
-/// 这条连接拥塞丢过帧：那台写好的那一句（只丢了行 · 会话状态已重新对齐 · 两样都有）。
-/// 丢了会话状态那一类的，那台紧跟着在同一条连接上把此刻的样子整份重报一次，客户端不判、不重接。
+/// 该连接因拥塞丢弃过帧：目标机器生成的说明文本（只丢弃了行 · 会话状态已重新同步 · 两者都有）。
+/// 丢弃了会话状态类帧时，目标机器紧接着在同一连接上重新全量上报一次当前状态，客户端无需判断、无需重新连接。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct Overflow {
-    /// 那一句。
+    /// 说明文本。
     pub said: Words,
 }
 
-/// **入方向命令的应答**。`id` 是客户端给的不透明串，backend **原样回显、不解析**。
+/// **入方向命令的响应**。`id` 是客户端提供的不透明字符串，后端**原样回显、不解析**。
 ///
-/// 失败时 `code` · `said` · `detail` · `data` 四格就是 [`crate::failed::Failed`] 那一形（[`Reply::refused`] 装 · [`Reply::failed`] 取），不发明第二种错误 JSON。成功时前三格都省略。
+/// 失败时 `code` · `said` · `detail` · `data` 四个字段即 [`crate::failed::Failed`] 的格式（[`Reply::refused`] 写入 · [`Reply::failed`] 读取），不另定义第二种错误 JSON。成功时前三个字段都省略。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -346,15 +372,15 @@ pub struct Reply {
     pub id: String,
     /// 成功与否。
     pub ok: bool,
-    /// 失败时的码（协议级或命令级）。
+    /// 失败时的错误码（协议级或命令级）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub code: Option<String>,
-    /// 失败时给人看的那一句（不含下层原话与码：那些进 `detail`）。
+    /// 失败时的显示文案（不含下层原始错误信息与错误码：它们写入 `detail`）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub said: Option<String>,
-    /// 失败时「复制详情」那几行（时刻 · 机器 · 命令 · 码 · 原话），后端写好、界面原样复制。成功时省略。
+    /// 失败时「复制详情」的文本行（时刻 · 机器 · 命令 · 错误码 · 原始错误信息），由后端生成、界面原样复制。成功时省略。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub detail: Option<String>,
@@ -362,10 +388,29 @@ pub struct Reply {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "unknown"))]
     pub data: Option<Value>,
+    /// 跟在响应行之后的原始消息体（`files-read-chunk` 读取的数据块）：不进入 JSON、不计入形状指纹，行协议据此写成带消息体的一行
+    /// （`resident_client::line`）；读取方读完该行后连同消息体一起放入。不带消息体 ⇒ `None`。
+    #[serde(skip)]
+    #[cfg_attr(any(test, feature = "ts"), ts(skip))]
+    pub body: Option<Vec<u8>>,
+}
+
+/// 请求成功时返回的结果：响应数据（[`Reply::data`]）＋ 跟在响应行之后的原始消息体（[`Reply::body`]）。
+/// 后端分派层的结果与常驻客户端返回给请求方的结果都使用它。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Answer {
+    pub data: Option<Value>,
+    pub body: Option<Vec<u8>>,
+}
+
+impl From<Option<Value>> for Answer {
+    fn from(data: Option<Value>) -> Self {
+        Answer { data, body: None }
+    }
 }
 
 impl Reply {
-    /// 失败应答：那一份失败的四格原样装进来。
+    /// 失败响应：将失败信息的四个字段原样写入。
     pub fn refused(id: String, f: crate::failed::Failed) -> Reply {
         Reply {
             id,
@@ -374,10 +419,11 @@ impl Reply {
             said: Some(f.said),
             detail: Some(f.detail),
             data: f.data,
+            body: None,
         }
     }
 
-    /// 失败应答里的那一份失败（成功 ⇒ `None`）；码缺着 ⇒ 兜底码，那一句 · 详情缺着 ⇒ 空串。
+    /// 失败响应中的失败信息（成功 ⇒ `None`）；缺少错误码 ⇒ 兜底码，说明文本 · 详情缺失 ⇒ 空串。
     pub fn failed(&self) -> Option<crate::failed::Failed> {
         (!self.ok).then(|| crate::failed::Failed {
             code: crate::failed::Failed::code_or_fallback(self.code.clone()),
@@ -388,19 +434,19 @@ impl Reply {
     }
 }
 
-/// 某个在跑的命令**已被取消**。取消是一条普通命令（`cmd:"cancel"`）、不是带外信号。
+/// 某个运行中的命令**已被取消**。取消是一条普通命令（`cmd:"cancel"`），不是带外信号。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct Cancelled {
-    /// 被取消的那条命令的 `id`。
+    /// 被取消命令的 `id`。
     pub id: String,
 }
 
-/// **这台的某样东西变了，客户端重读那一份**：按主题（[`Topic`]，线上 `topic`）分臂，每臂只有那个主题带的那几格。
+/// **该机器上的某项数据已变化，客户端重新读取**：按主题（[`Topic`]，线上 `topic`）分变体，每个变体只包含该主题携带的字段。
 ///
-/// `key` 说是哪一个（会话 · 工作区 · 作业 · 机器 · 目录）；`rev` 说变成了哪一版；`body` 是那一样的小成品，类型就是那一臂的
-/// （超了上限 · 断线之后补报 ⇒ 不带，客户端重问）。体换了形 ⇒ 整帧解不开（两端契约对不上），不交给读口去猜。
+/// `key` 指明对象（会话 · 工作区 · 作业 · 机器 · 目录）；`rev` 指明新版本；`body` 是该对象的精简视图数据，类型由该变体定义
+/// （超过上限 · 断线后补发 ⇒ 不携带，客户端重新查询）。消息体格式变化 ⇒ 整帧解码失败（两端契约不一致），不交给读取方推断。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -410,21 +456,21 @@ pub enum Changed {
     Accounts {},
     /// 配置文件。
     Profiles {},
-    /// 额度账（体 ＝ `quota-read` 的回包）。
+    /// 额度记录（消息体 ＝ `quota-read` 的响应）。
     Quota {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-        body: Option<crate::quota::QuotaRead>,
+        body: Option<crate::accounts::quota::QuotaRead>,
     },
     /// 某个会话的轮换（`key` ＝ sid）。
     Rotation { key: String },
-    /// 策略目录（体 ＝ `rotation-strategies` 的回包）。
+    /// 策略目录（消息体 ＝ `rotation-strategies` 的响应）。
     RotationStrategies {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-        body: Option<crate::rotation::RotationStrategiesReply>,
+        body: Option<crate::accounts::rotation::RotationStrategiesReply>,
     },
-    /// 某个 pb 工作区的计划（`key` ＝ 工作区根；`rev` ＝ 新的输出摘要，断线补报不带）。
+    /// 某个 pb 工作区的计划（`key` ＝ 工作区根目录；`rev` ＝ 新的输出摘要，断线补发时不携带）。
     Plan {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -434,71 +480,87 @@ pub enum Changed {
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         body: Option<PlanNeeds>,
     },
-    /// 某个会话的任务清单（`key` ＝ sid；体 ＝ `tasks-list` 的回包）。
+    /// 某个会话的任务列表（`key` ＝ sid；消息体 ＝ `tasks-list` 的响应）。
     Tasks {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-        body: Option<crate::tasks::TasksList>,
+        body: Option<crate::sessions::record::tasks::TasksList>,
     },
-    /// 需手动可能变了（`key` ＝ 那个会话的 sid；不带 ＝ 不止一条会话 / 会话外那几项，整份重问）。
+    /// 需手动处理事项可能已变化（`key` ＝ 该会话的 sid；不携带 ＝ 涉及多个会话 / 会话以外的事项，全量重新查询）。
     Needs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         key: Option<String>,
     },
-    /// 一份登录作业自己收了（`key` ＝ 作业号）。
+    /// 一个登录作业已自行结束（`key` ＝ 作业编号）。
     Login {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-        body: Option<crate::quota::SignInState>,
+        body: Option<crate::accounts::quota::SignInState>,
     },
-    /// 这一端的机器表。
+    /// 本端的机器表。
     Machines {},
-    /// 这一端连的某台远端此刻的状态（`key` ＝ 那台的名字）。
+    /// 本端连接的某台远程机器的当前状态（`key` ＝ 该机器的名称）。
     Machine {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         body: Option<crate::machine::MachineState>,
     },
-    /// 这一端各台合一次写好的那几句：首屏那一句 ＋ 机器列表计数那一句（体 ＝ `machine-read` 回包的 `empty`）。
+    /// 本端汇总所有机器后生成的文案：首屏文案 ＋ 机器列表计数文案（消息体 ＝ `machine-read` 响应的 `empty`）。
     Empty {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         body: Option<crate::machine::FleetLines>,
     },
-    /// 某个活会话隐不隐藏变了（`key` ＝ sid）。
+    /// 某个运行中会话的隐藏状态已变化（`key` ＝ sid）。
     SessionHidden {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         body: Option<HiddenNow>,
     },
-    /// 某个正被浏览的目录里有了动静（`key` ＝ 那个目录的 `WirePath::key`）。
+    /// 某个正在浏览的目录中有变化（`key` ＝ 该目录的 `WirePath::key`）。
     FilesDir { key: String },
-    /// 会话清单可能动了。
+    /// 会话列表可能已变化。
     HistoryList {},
-    /// 这台的组那一半动了。
+    /// 该机器上的分组数据已变化。
     Groups {},
-    /// 某条会话的输入队（`key` ＝ sid；体 ＝ `session-queue-read` 的回包：整份名单）。
+    /// 某个会话的输入队列（`key` ＝ sid；消息体 ＝ `session-queue-read` 的响应：完整列表）。
     SessionQueue {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-        body: Option<crate::queue::QueueList>,
+        body: Option<crate::sessions::record::queue::QueueList>,
     },
-    /// 桌面一条草稿那一排附件（`key` ＝ 草稿号；体 ＝ 本机后端写好的那一排，同 `attach-draft-view` 的回包）。
+    /// 桌面端某个草稿的附件栏（`key` ＝ 草稿编号；消息体 ＝ 本机后端生成的附件栏，同 `attach-draft-view` 的响应）。
     Attach {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-        body: Option<crate::attachment::AttachDraftShown>,
+        body: Option<crate::sessions::record::attachment::AttachDraftShown>,
+    },
+    /// 桌面端某个会话的待发送队列（`key` ＝ sid；消息体 ＝ 本机后端生成的数据，同 `outbox-view` 的响应，目标机器在消息体中）。
+    Outbox {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+        body: Option<crate::sessions::record::queue::OutboxShown>,
+    },
+    /// 该机器的屏幕列表可能已变化（不带消息体：客户端重新查询 `screen-list`）。
+    Screens {},
+    /// 某个会话的译文（`key` ＝ sid；消息体 ＝ `TranslateNow`，`cells` 只包含本次变化的字段）。
+    Translate {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+        body: Option<crate::translate::TranslateNow>,
     },
 }
 
-/// `changed {plan}` 的体：这个工作区此刻要你看的数（没认可的、不含 agent 问人那一种，同 `plan-read` 的 `needCount`）。
+/// `changed {plan}` 的消息体：该工作区当前的待审阅数（未确认的、不含 agent 向用户提问的事项，同 `plan-read` 的 `needCount`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -508,7 +570,7 @@ pub struct PlanNeeds {
     pub needs: u64,
 }
 
-/// `changed {session_hidden}` 的体：那个会话隐藏那一格此刻的样子（不隐藏 ⇒ `null`）。
+/// `changed {session_hidden}` 的消息体：该会话隐藏字段的当前值（不隐藏 ⇒ `null`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -518,7 +580,7 @@ pub struct HiddenNow {
 }
 
 impl Changed {
-    /// 哪一样变了。
+    /// 发生变化的主题。
     pub fn topic(&self) -> Topic {
         match self {
             Changed::Accounts {} => Topic::Accounts,
@@ -539,10 +601,13 @@ impl Changed {
             Changed::Groups {} => Topic::Groups,
             Changed::SessionQueue { .. } => Topic::SessionQueue,
             Changed::Attach { .. } => Topic::Attach,
+            Changed::Outbox { .. } => Topic::Outbox,
+            Changed::Screens {} => Topic::Screens,
+            Changed::Translate { .. } => Topic::Translate,
         }
     }
 
-    /// 哪一个；主题不带 `key` ⇒ `None`。
+    /// 发生变化的对象；主题不携带 `key` ⇒ `None`。
     pub fn key(&self) -> Option<&str> {
         match self {
             Changed::Needs { key } => key.as_deref(),
@@ -554,120 +619,132 @@ impl Changed {
             | Changed::Machine { key, .. }
             | Changed::SessionHidden { key, .. }
             | Changed::SessionQueue { key, .. }
-            | Changed::Attach { key, .. } => Some(key),
+            | Changed::Attach { key, .. }
+            | Changed::Outbox { key, .. }
+            | Changed::Translate { key, .. } => Some(key),
             _ => None,
         }
     }
 }
 
-/// **这台机器的活会话清单报完了**：观察那一侧第一趟扫完、对每个活会话发过 `session_added` 之后发**一次**。
+/// **该机器的运行中会话列表已上报完成**：观测端首次扫描完成、对每个运行中会话发送 `session_added` 之后发送**一次**。
 ///
-/// 无载荷：清单本身就是它前面那些 `session_added`（同一条有序的流）。
+/// 无载荷：列表本身即为它之前的各条 `session_added`（同一条有序的流）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionsReplayed {}
 
-/// **活会话的记录文件不见了**（被删 / 被改名走了）。每次「在 → 不在」只发一帧。
+/// **运行中会话的记录文件已消失**（被删除 / 被重命名）。每次「存在 → 不存在」只发送一帧。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionFileGone {
     /// 会话 id。
     pub session_id: String,
-    /// 不见了的那份记录文件。
+    /// 消失的记录文件。
     pub path: String,
-    /// 给人看的那一句（后端写好，两端照摆）。
+    /// 显示文案（由后端生成，两端原样显示）。
     pub said: Words,
 }
 
-/// **活会话的记录文件被改过了，已从头重读**（截短 · 或游标之前被原地改写）。
+/// **运行中会话的记录文件已被修改，已从头重新读取**（被截短 · 或游标之前的内容被原地改写）。
 ///
-/// 重读那一趟照读照数、不逐行上流；行号从 0 重数 ⇒ 下游据这一帧把这个会话旧的一代整份作废，照宣告那样从尾段取到第 `lines` 行。
+/// 重新读取时照常读取与计数，但不逐行上报；行号从 0 重新计数 ⇒ 下游据该帧将该会话的旧数据全部作废，按 `session_added` 时的方式从尾部读取到第 `lines` 行。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionFileReread {
     /// 会话 id。
     pub session_id: String,
-    /// 被改过、已从头重读的那份记录文件。
+    /// 被修改、已从头重新读取的记录文件。
     pub path: String,
-    /// 为什么从头重读。
+    /// 从头重新读取的原因。
     pub why: RereadWhy,
-    /// 重读完那份记录的完整行数 L（之后的第一帧 `line` 的 `seq` 就是它）。
+    /// 重新读取后该记录的完整行数 L（之后第一帧 `line` 的 `seq` 即为它）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub lines: u64,
-    /// 给人看的那一句（照 `why` 写好，两端照摆）。
+    /// 显示文案（按 `why` 生成，两端原样显示）。
     pub said: Words,
 }
 
-/// **一组（同一台上的复制 · 删除 · 改权限，两台之间的复制）此刻做到哪了**。每一帧都是一整份快照；结局在那一问的应答里。
+/// **批量操作（同一台机器上的复制 · 删除 · 修改权限，两台机器之间的复制）的当前进度**。每一帧都是完整快照；最终结果在该请求的响应中。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct FilesBatch {
-    /// 那一组的票（发起时交来的，后端只当不透明的串回填）。
+    /// 该批量操作的幂等键（发起时传入，后端只作为不透明字符串回填）。
     pub ticket: String,
-    /// 做完了几项。
+    /// 已完成的项数。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub done: u64,
-    /// 一共几项。
+    /// 总项数。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub total: u64,
-    /// 手上那一项（根底下的相对段）；做完了缺席。
+    /// 当前处理的项（相对于根目录的路径）；全部完成后缺失。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub current: Option<WirePath>,
-    /// 整组按字节已传几个（只有搬字节的那一种报：两台之间的复制）；不报 ⇒ 缺席。
+    /// 整组已传输的字节数（只有传输字节的操作上报：两台机器之间的复制）；不上报 ⇒ 缺失。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
     pub bytes_done: Option<u64>,
-    /// 整组按字节一共几个（同 `bytes_done`，两格同在同缺）。
+    /// 整组的总字节数（同 `bytes_done`，两个字段同时存在或同时缺失）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
     pub bytes_total: Option<u64>,
-    /// 还要多久的成品字（本机后端照这一组的平均速度写好，`common::batch_book::left_text`）；说不出 ⇒ 缺席。
+    /// 剩余时间的显示文本（本机后端按该组的平均速度生成，`common::batch_book::left_text`）；无法估计 ⇒ 缺失。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub left_text: Option<String>,
+    /// 本机后端代窗口执行的批量操作（`files-batch-run`）额外的字段：标题 · 断开说明行 · 同名冲突询问；其他缺失。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub dress: Option<crate::files::batch::BatchDress>,
 }
 
-/// 〔「测试连接的进度不许倒退」〕**测试连接那一趟的一格进度**（`remote-probe` 在跑时才出现）。
+/// 〔「测试连接的进度不许倒退」〕**测试连接的一次进度更新**（仅在 `remote-probe` 运行时出现）。
 ///
-/// `cell` 是后端 `dial::probe::ProbeCell`：写好的那一句 · 语气 · 四段；最后一格带结局（`end`）。
+/// `cell` 是后端 `dial::probe::ProbeCell`：已生成的文本 · 语气 · 四个阶段；最后一次更新携带结果（`end`）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct Probe {
-    /// 测试连接那一趟的票（`remote-probe` 交来的）。
+    /// 本次测试连接的关联标识（由 `remote-probe` 传入，进度帧原样回填，用于对应到订阅）。
     pub ticket: String,
-    /// 一格进度：`said` · `tone` · `segs` · `end`（只最后一格有）。
+    /// 一次进度：`said` · `tone` · `segs` · `end`（仅最后一次有）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "unknown"))]
     pub cell: Value,
 }
 
-/// 一个会话的运行表（主运行之外的那几个子运行）。表变了就整份发一次；`ended`：被挤出运行表的已收场子运行。
+/// 会话的运行表（主运行之外的子 agent 运行）。表变化时全量发送一次；`ended`：被移出运行表的已结束子 agent 运行。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[serde(rename_all = "camelCase")]
 pub struct SessionRuns {
     /// 会话 id。
     pub sid: String,
-    /// 在表里的子运行（整份）。
+    /// 表中的子 agent 运行（全量）。
     pub runs: Vec<RunInfo>,
-    /// 被挤出表的已收场子运行。
+    /// 被移出表的已结束子 agent 运行。
     pub ended: Vec<RunEnded>,
-    /// 列表的三组（各是 `runs` 里的运行 id，最近动过的在前）：出口照这三组排，不按 `state` 分。
+    /// 列表的三组（各为 `runs` 中的运行 id，最近有活动的在前）：出口按这三组排列，不按 `state` 分组。
     #[serde(default)]
     pub groups: RunGroups,
-    /// 这条会话的 agent 那一枚写好的字（「agent n · m 在跑」·「agent n」）；表是空的 ⇒ 不上线。
+    /// 该会话 agent 标签的已生成文本（「agent n · m 在跑」·「agent n」）；表为空 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub summary: Option<Words>,
+    /// 目标机器写出该帧的时刻（目标机器时钟，毫秒），同会话视图数据的 `sentAt`：写出时标记（后端 `wire::FrameExit::stamp_at`）；
+    /// 接收端换算为本机时间基准后去掉它（[`Frame::received_at`]）。后端内部传递时 ⇒ 不上线。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
+    pub sent_at: Option<u64>,
 }
 
-/// 运行表分成的三组（[`SessionRuns::groups`]）：在跑的全列 · 最近结束的至多几个 · 其余（连状态不明的）。
-/// 三组只列第一层（主运行派的，或派它的那个已不在表里的）；更深的挂在上一层的 [`RunInfo::kids`] 底下。
+/// 运行表分成的三组（[`SessionRuns::groups`]）：运行中的全部列出 · 最近结束的至多若干个 · 其余（含状态未知的）。
+/// 三组只列出第一层（由主运行启动的，或启动它的运行已不在表中的）；更深层的挂在上一层的 [`RunInfo::kids`] 下。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -678,26 +755,26 @@ pub struct RunGroups {
     pub running: Vec<String>,
     pub recent: Vec<String>,
     pub older: Vec<String>,
-    /// 更早那一组的组头字（「更早 ×n」），两端照抄；那一组空 ⇒ 不上线。开合归界面。
+    /// 「更早」组的组标题文本（「更早 ×n」），两端原样显示；该组为空 ⇒ 不上线。展开 / 折叠由界面处理。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub older_text: Option<Words>,
-    /// 监控板格子上 agent 那一枚（「在跑 · agent n」，n 是在跑那一组的个数），两端照抄；没有在跑的 ⇒ 不上线。
+    /// 监控面板格子上的 agent 标签（「在跑 · agent n」，n 为运行中组的数量），两端原样显示；没有运行中的 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub running_text: Option<Words>,
-    /// 监控板 peek 列的那几个（三组序：在跑 ++ 最近 ++ 更早，取前几个，几个由后端定）；表是空的 ⇒ 不上线。
+    /// 监控面板 peek 列显示的运行（按三组顺序：运行中 ++ 最近 ++ 更早，取前若干个，数量由后端决定）；表为空 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub peek: Option<Vec<String>>,
-    /// peek 没列的余下几个那一截（「+n」）；都列下了 ⇒ 不上线。
+    /// peek 未列出的剩余数量文本（「+n」）；全部已列出 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub peek_more_text: Option<Words>,
 }
 
-/// 写好的一截字。随时钟变的那一截是会走的钟：`text` 里的 `{dur}` 是空位，出口照（此刻 − `from`）用共用的时长格式填；
-/// 没有 `from` ⇒ 整句写好了，照抄。
+/// 一段已生成的文本。随时间变化的部分是动态计时：`text` 中的 `{dur}` 是占位符，出口按（当前时刻 − `from`）用共享的时长格式填入；
+/// 没有 `from` ⇒ 整句已生成，原样显示。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -711,7 +788,7 @@ pub struct RunLine {
     pub from: Option<u64>,
 }
 
-/// 说明那一块（[`RunInfo::explain`]）：为什么是这个样子。
+/// 说明区块（[`RunInfo::explain`]）：解释当前状态的原因。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -719,22 +796,22 @@ pub struct RunLine {
     ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))
 )]
 pub struct RunExplain {
-    /// 打头那一格（状态不明那一种单独写状态字）；别的 ⇒ 不上线。
+    /// 开头字段（状态未知时单独写出状态文本）；其他 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub lead: Option<Words>,
     pub line: RunLine,
-    /// 小一号的补一句。
+    /// 字号较小的补充说明。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub note: Option<Words>,
-    /// 带［刷新］（状态不明）。
+    /// 显示［刷新］按钮（状态未知时）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
     pub refresh: bool,
 }
 
-/// 尾巴上的结束线（[`RunInfo::end`]）：状态字（图标由出口照 `state` 画）＋ 一句。
+/// 末尾的结束行（[`RunInfo::end`]）：状态文本（图标由出口按 `state` 绘制）＋ 一句说明。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -746,31 +823,31 @@ pub struct RunEndLine {
     pub sub: RunLine,
 }
 
-/// 一份会话记录的**主线外清单**（用户回退重发后留在文件里的旧那一支）：那几条记录的 `id`。
+/// 会话记录的**主线外列表**（用户回退重发后留在文件中的旧分支）：这些记录的 `id`。
 ///
-/// **「前 `at` 条照旧，其后换成 `off`」**：变了才发，只发变了的那一截；整份从 `at = 0` 起、按页切成几帧接着发。
-/// `at` 恒落在段首：起在第 `at` 条之前的段照旧，其后的段换成 `runs`（客户端不并段）。
+/// **「前 `at` 条不变，其后替换为 `off`」**：变化时才发送，只发送变化的部分；全量时从 `at = 0` 开始、分页切成多帧连续发送。
+/// `at` 始终位于段首：起点在第 `at` 条之前的段不变，其后的段替换为 `runs`（客户端不合并段）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionBranch {
     /// 会话 id。
     pub sid: String,
-    /// 这份会话记录在那台机器上的绝对路径。
+    /// 该会话记录在目标机器上的绝对路径。
     pub path: String,
-    /// 前几条照旧。
+    /// 前若干条不变。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub at: u64,
-    /// 第 `at` 条起的那几条 `id`（之后没有了：清单到此为止）。
+    /// 从第 `at` 条起的记录 `id`（之后没有更多：列表到此结束）。
     pub off: Vec<String>,
-    /// 段首落在这一帧那几条里的段（[`BranchRun`]，`at` 是整份清单里的下标；`n` 是整段，可越过这一帧的末尾）。
+    /// 段首位于本帧记录中的段（[`BranchRun`]，`at` 是在完整列表中的下标；`n` 是整段长度，可超出本帧末尾）。
     pub runs: Vec<BranchRun>,
-    /// 清单前 `at + off.len()` 条的摘要：客户端在 `stream-watch` 的 `branch` 里原样交回，后端照它判手上那份前缀还对不对。
+    /// 列表前 `at + off.len()` 条的摘要：客户端在 `stream-watch` 的 `branch` 中原样传回，后端据此判断客户端持有的前缀是否仍然有效。
     pub sum: String,
 }
 
-/// 主线外清单里的**一段**（一次 Esc 回退掉的、文件里连着的那几条）：段里那几条 ＝ 清单 `off[at..at + n]`，框头照 `said` 摆。
-/// 分段与数数只在后端（链索引一处）；`history-branch` 回包与 `session_branch` 帧同一形。
+/// 主线外列表中的**一段**（一次 Esc 回退掉的、文件中连续的若干条）：段内记录 ＝ 列表 `off[at..at + n]`，框标题按 `said` 显示。
+/// 分段与计数只在后端进行（链索引一处）；`history-branch` 的响应与 `session_branch` 帧格式相同。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -778,72 +855,72 @@ pub struct SessionBranch {
     ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))
 )]
 pub struct BranchRun {
-    /// 段首在整份清单里第几条（0 起）。
+    /// 段首在完整列表中的位置（从 0 开始）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub at: u64,
-    /// 段里几条。
+    /// 段内记录数。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub n: u64,
-    /// 框头那一句（写好的）。
+    /// 框标题文本（已生成）。
     pub said: Words,
 }
 
-/// **一个终端此刻的一整屏**（终端实时预览；`terminal-follow` 之后才出现）。
+/// **一个终端的当前整屏内容**（终端实时预览；在 `terminal-follow` 之后才出现）。
 ///
-/// `view` 与 `terminal-preview` 的回话同一份成品；每帧整屏、不是增量；一帧在途（客户端回执之后才推下一帧）。
+/// `view` 与 `terminal-preview` 的响应是同一种视图数据；每帧为整屏而非增量；同时只有一帧在途（客户端确认后才推送下一帧）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct TerminalScreen {
-    /// 订阅票（`terminal-follow` 时客户端给的，后端只当不透明的串回填）。
+    /// 订阅标识（`terminal-follow` 时由客户端提供，后端只作为不透明字符串回填）。
     pub ticket: String,
-    /// 这条订阅里第几帧（从 1 连续）。
+    /// 本订阅中的帧序号（从 1 开始连续）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub seq: u64,
-    /// 那一屏（同 `terminal-preview` 的回话）。
-    pub view: crate::session::Preview,
-    /// 输入怎么进（同名单那一格）：托管那一形写此刻的持有者，持有者变了画面没变也推一帧；tmux 那一形恒 `shared`。
-    pub input: crate::session::TermInput,
+    /// 屏幕内容（同 `terminal-preview` 的响应）。
+    pub view: crate::sessions::session::Preview,
+    /// 输入方式（同终端列表中的对应字段）：托管终端写当前持有者，持有者变化时即使画面未变也推送一帧；tmux 终端恒为 `shared`。
+    pub input: crate::sessions::session::TermInput,
 }
 
-/// **一条终端订阅停了**（不会再有画面）；后端已经忘掉这张票。客户端自己退订的不发这一帧。
+/// **终端订阅已停止**（不会再有画面）；后端已丢弃该订阅标识。客户端主动退订时不发送该帧。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct TerminalFollowEnd {
-    /// 订阅票。
+    /// 订阅标识。
     pub ticket: String,
-    /// 为什么停了（给程序认）。
+    /// 停止原因（供程序识别）。
     pub why: FollowEnd,
-    /// 给人看的那一句（后端写好，界面原样上屏）。
+    /// 显示文案（由后端生成，界面原样显示）。
     pub said: String,
 }
 
-/// **本机后端转来的别台那条常驻流上的事**（各台的常驻流归本机后端，`control/feeds.rs`；壳只读本机这一条）。
-/// 每条连接先来它的 hello（一行 `line`），接着是那台流上的帧（`reply` · `cancelled` 以外的，一行一帧），断了来一帧 `ended`。
-/// 丢不得：挤丢了一行 ⇒ 那条连接在下一帧之前先收那台一格 `gap`。
+/// **本机后端转发的其他机器常驻流上的事件**（各机器的常驻流由本机后端管理，`control/feeds.rs`；桌面端只读取本机这一条）。
+/// 每条连接先发送其 hello（一行 `line`），然后是该机器流上的帧（`reply` · `cancelled` 以外的，每行一帧），断开时发送一帧 `ended`。
+/// 不允许静默丢失：因拥塞丢弃一行 ⇒ 该连接在下一帧之前先收到该机器的一个 `gap`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(tag = "what", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Relayed {
-    /// 那台流上的一行，原样（不建树、不改一个字节）。
+    /// 该机器流上的一行，原样转发（不构建树、不修改任何字节）。
     Line { machine: String, line: String },
-    /// 那台流上有一行超长、整行丢了（或这一端转的时候挤丢了一行）。
+    /// 该机器流上有一行超长、整行被丢弃（或本端转发时因拥塞丢弃了一行）。
     Gap { machine: String },
-    /// 那台这一条连接断了（下一条从它的 hello 起）。
+    /// 该机器的这条连接已断开（下一条连接从其 hello 开始）。
     Ended { machine: String },
-    /// 本机后端照那台的会话簿折好的（`control/feeds.rs`）：紧跟在折进它的那一行后面；新连上来的流在那台 hello 之后收一格整本。
+    /// 本机后端按该机器的会话列表归并的结果（`control/feeds.rs`）：紧跟在被归并的那一行之后；新连接的流在该机器的 hello 之后收到一份全量。
     Seats {
         machine: String,
         seats: SessionSeats,
     },
-    /// 本机后端照那台的活卡板折好的一处（顶替那台流上原样的 `live_card` 那一行）。
+    /// 本机后端按该机器的实时卡片面板归并的一处变化（取代该机器流上原始的 `live_card` 行）。
     Live { machine: String, live: LiveNow },
 }
 
 impl Relayed {
-    /// 说的是哪一台。
+    /// 所指的机器。
     pub fn machine(&self) -> &str {
         match self {
             Relayed::Line { machine, .. }
@@ -855,24 +932,24 @@ impl Relayed {
     }
 }
 
-/// **这条连接上一条会话的未读**：这条连接没在看它的时候，那台扇出来的该建卡的行有几条，写好的字（只经 [`SessionUnread::counted`]）。
-/// 那台后端按连接数（进它的在看名单清零、出名单从 0 起数）；只给这一条连接，挤丢了照「要重新对齐」，重报那一份里带此刻的。
+/// **本连接上某个会话的未读数**：本连接未订阅该会话期间，目标机器推送的需建卡片的行数，以及已生成的文本（只经 [`SessionUnread::counted`] 生成）。
+/// 目标机器后端按连接计数（加入订阅列表时清零、移出时从 0 开始计数）；只发给该连接，因拥塞丢失时按「需要重新同步」处理，重新上报的数据中包含当前值。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(deny_unknown_fields)]
 pub struct SessionUnread {
     pub sid: String,
-    /// 写好的字（超 99 写「99+」）；缺 ⇒ 没有未读（不显示）。
+    /// 已生成的文本（超过 99 写「99+」）；缺失 ⇒ 没有未读（不显示）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<String>"))]
     pub said: Option<Words>,
 }
 
 impl SessionUnread {
-    /// **未读数 ⇒ 写好的字**（全仓唯一的写法）：0 ⇒ 不给；超 99 ⇒「99+」。
+    /// **未读数 ⇒ 显示文本**（全仓库唯一实现）：0 ⇒ 不提供；超过 99 ⇒「99+」。
     pub fn counted(sid: &str, n: u64) -> SessionUnread {
-        /// 写成数的上限：超过它写「{上限}+」。
+        /// 显示为数字的上限：超过时写「{上限}+」。
         const UNREAD_CAP: u64 = 99;
         let said = match n {
             0 => None,
@@ -886,40 +963,40 @@ impl SessionUnread {
     }
 }
 
-/// **一台会话簿里变了的那几条此刻的整条**（[`Relayed::Seats`] · 本机那一台 [`Frame::SessionSeats`] 的体）：桌面壳只照它换手上那一份、照它重放，不折。
+/// **某台机器会话列表中变化条目的当前完整数据**（[`Relayed::Seats`] · 本机 [`Frame::SessionSeats`] 的消息体）：桌面端只按它更新本地副本、按它重放，不自行归并。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(deny_unknown_fields)]
 pub struct SessionSeats {
-    /// 变了的那几条（`whole` ⇒ 那一本里的全部）。
+    /// 变化的条目（`whole` ⇒ 该列表中的全部条目）。
     pub seats: Vec<SessionSeat>,
-    /// 那台在这一条连接上说过活会话清单报完了。
+    /// 该机器已在本连接上报告运行中会话列表上报完成。
     pub listed: bool,
-    /// 整本：照它换掉手上那台的整份（不在里面的就是不在了）。
+    /// 全量：按它替换本地副本中该机器的全部数据（不在其中的即已不存在）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
     pub whole: bool,
 }
 
-/// 一条会话在那一本里此刻的整条。
+/// 某个会话在该列表中的当前完整数据。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(deny_unknown_fields)]
 pub struct SessionSeat {
     pub sid: String,
-    /// 缺 ⇒ 那一本里不再有它。
+    /// 缺失 ⇒ 该列表中已不再包含它。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub seat: Option<Seat>,
-    /// 这条连接上它的未读（同 [`SessionUnread::said`]）；缺 ⇒ 没有。
+    /// 本连接上它的未读数（同 [`SessionUnread::said`]）；缺失 ⇒ 没有。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<String>"))]
     pub unread: Option<Words>,
 }
 
-/// 活着（宣告那一帧，之后的状态换上脸 · 标题 · 路径；连同最新的运行表）或走了（那台答的去向）。
+/// 运行中（`session_added` 帧，之后的状态更新视图数据 · 标题 · 路径；连同最新的运行表）或已离开（目标机器返回的去向）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -937,7 +1014,7 @@ pub enum Seat {
 }
 
 impl SessionSeat {
-    /// 照簿里那几格拼一条（全仓只经这里）：活的在前；都没有 ⇒ 不在了（未读照带）。
+    /// 按会话列表中的字段拼成一条（全仓库只经此处）：运行中的在前；都没有 ⇒ 已不存在（未读数照常携带）。
     pub fn of(
         sid: &str,
         live: Option<&SessionAdded>,
@@ -961,7 +1038,7 @@ impl SessionSeat {
     }
 }
 
-/// **一台活卡板上变了的那一处**（[`Relayed::Live`] · 本机那一台 [`Frame::LiveNow`] 的体）：怎么变的 ＋ 那一处此刻整份（订阅丢过格时交整份，壳不折）。
+/// **某台机器实时卡片面板上的一处变化**（[`Relayed::Live`] · 本机 [`Frame::LiveNow`] 的消息体）：变化方式 ＋ 该位置的当前全量数据（订阅丢失过更新时发送全量，桌面端不自行归并）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -973,60 +1050,82 @@ pub struct LiveNow {
 
 // ───────────────────────────── 帧里的零件 ─────────────────────────────
 
-/// 一条活会话此刻在干什么（与哪一家无关的几态；适配层从那一家的进程状态翻过来，翻不出 ⇒ 不给）。
-/// 线上整份脸 `face.live.activity` 送它。
+/// 运行中会话当前的活动（与 agent 类型无关的几种状态；由适配层从该 agent 的进程状态转换而来，无法转换 ⇒ 不提供）。
+/// 线上通过完整视图数据的 `face.live.activity` 传输。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(rename_all = "snake_case")]
 pub enum SessionActivity {
-    /// 一轮在跑。
+    /// 一轮正在运行。
     Working,
-    /// 在等人（批准 · 回答 · 弹窗）。
+    /// 等待用户处理（批准 · 回答 · 弹窗）。
     NeedsYou,
-    /// 闲着，等下一句输入。
+    /// 空闲，等待下一条输入。
     Idle,
-    /// 一轮停了，它在后台起的命令还在跑（跑完多半会接着干）。
+    /// 当前轮次已停止，但其在后台启动的命令仍在运行（运行结束后通常会继续工作）。
     BackgroundWork,
 }
 
-/// **一条会话此刻的整份脸**（会话三帧 · 清单行 · 需手动行 · 计划 · 血缘都带它，嵌一格 `face`）：点 · 短名 · 悬停句 · 状态一句 · 序 · 能做什么。
-/// 只由后端那一处造（`SessionFace::of`，判据 `the_written_faces_are_built_in_one_place_only` 守）；两端只取同一 sid 最新那一份来画。
+/// **会话当前的完整视图数据**（会话三种帧 · 列表行 · 需手动处理行 · 计划 · 会话关系都携带它，嵌入 `face` 字段）：状态点 · 短名称 · 悬停文本 · 状态文本 · 排序 · 可执行的操作。
+/// 只由后端一处构造（`SessionFace::of`，由测试 `the_written_faces_are_built_in_one_place_only` 保证）；两端只取同一 sid 的最新一份显示。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionFace {
     pub dot: SessionDot,
-    /// 这条会话的一生（在干什么只住在「活」那一支里）。
+    /// 该会话的生命周期状态（当前活动只存在于「运行中」分支）。
     pub life: Life,
-    /// 那台看不见时照旧作数（已结束 · 记录已不在）。
+    /// 目标机器不可见时仍然有效（已结束 · 记录已不存在）。
     pub settled: bool,
-    /// 短名（运行中 · 需手动 · 已结束 …）。
+    /// 短名称（运行中 · 需手动 · 已结束 …）。
     pub name: Words,
-    /// 悬停那一句。
+    /// 悬停文本。
     pub tip: Words,
-    /// 状态一句（定格的字，不带时长）：活着、记录读得到 ⇒ 那台照记录写（在跑的那一步 · 等的种类 · 后台那一句 …）；否则是那一态的那一句。
+    /// 状态文本（静态文本，不含时长）：运行中且记录可读 ⇒ 目标机器按记录生成（正在执行的步骤 · 等待的类型 · 后台状态说明 …）；否则为该状态的固定文本。
     pub line: Words,
-    /// 会走的那一截（同一句、时长那一截留 `{dur}` ＋ 起点，出口按此刻填）；没有 ⇒ 不上线，照 `line`。
+    /// 动态计时部分（同一句文本，时长部分保留 `{dur}` ＋ 起点，由出口按当前时刻填入）；没有 ⇒ 不上线，使用 `line`。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub clock: Option<Clock>,
-    /// 悬停卡那一句（在等 ⇒ 等的那一步 · 在跑 ⇒ 那一步 · 空闲 / 后台 ⇒ 最后一句）；没有 ⇒ 不上线。
+    /// 悬停卡片文本（等待中 ⇒ 等待的步骤 · 运行中 ⇒ 当前步骤 · 空闲 / 后台 ⇒ 最后一条消息）；没有 ⇒ 不上线。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub peek: Option<Words>,
     pub tone: Tone,
-    /// 监控板 · 组内的序（小的在前）：等人 0 · 在干活 1 · 后台 2 · 闲着 / 说不清 3 · Claude 已退出 4 · 已结束 / 记录已不在 5。
+    /// 监控面板 · 组内的排序（小的在前）：等待用户 0 · 工作中 1 · 后台 2 · 空闲 / 未知 3 · Claude 已退出 4 · 已结束 / 记录已不存在 5。
     pub order: u8,
     pub can: SessionCan,
-    /// 跑在账号库里哪个号下：那台后端宣告时读会话进程环境判一次，这条会话之后的脸（含离开「活」的那几张）都带它。
-    /// 那一家没有账号库 · 判不了 · 冷读出来的脸（清单行 · 需手动行 · 血缘）⇒ 不上线。
+    /// 运行时使用账号库中的哪个账号：目标机器后端在发送 `session_added` 时读取会话进程环境判断一次，该会话之后的视图数据（含离开「运行中」后的）都携带它。
+    /// 该 agent 类型没有账号库 · 无法判断 · 非实时读取的视图数据（列表行 · 需手动处理行 · 会话关系）⇒ 不上线。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub account: Option<String>,
+    /// 等待中的请求（格式同会话信息的 `needs`）：只经状态文本的生成入口（后端 `saying`）填写，界面据此显示回答区块；
+    /// 携带它 ⇒ 状态点为等待用户（待处理请求 · 需手动处理）。其他状态 · 不经状态文本生成的视图数据（列表行 · 终端面板 · 目标机器不可见时的数据）⇒ 不上线。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub needs: Option<crate::sessions::asks::needs::Needs>,
+    /// 上一条请求的结束方式（格式同会话信息的 `askEnd`，`id` 指明是哪一条）：只经后端 `ended` 入口填写（运行中会话的视图数据，与 `needs` 同时到达），
+    /// 界面据此显示回答区块的结束行。该会话尚无已结束的请求 · 又有新的挂起请求 · 不经运行中会话构造的视图数据（列表行 · 终端面板 · 目标机器不可见时的数据）⇒ 不上线。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub ask_end: Option<crate::sessions::asks::needs::AskEnd>,
+    /// 目标机器写出携带该视图数据的帧的时刻（目标机器时钟，毫秒）：只在写出会话三种帧时标记（后端 `wire::FrameExit::stamp_at`）；
+    /// 接收端（本机后端接收其他机器的 · 手机核心）据此将视图数据中目标机器的时刻换算为本机时间基准并去掉它（[`Frame::received_at`]），出口不读取它。后端内部传递的 · 响应中的视图数据 ⇒ 不上线。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
+    pub sent_at: Option<u64>,
+    /// 机器标签：其他机器的会话 ⇒ 该机器的名称（机器表中的键）；本机后端自己构造的视图数据 ⇒ 不上线。只经后端 `wire::stamp::Received::from_machine`
+    /// 标记：本机后端接收其他机器的会话三种帧时 · 该机器断开后转为未知状态的视图数据转发之前（`control::feeds`）。出口据此显示机器标签，不按来源区分本机与远程；
+    /// 尚未收到视图数据的标签页不显示。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub machine: Option<String>,
 }
 
-/// 会走的一句：字里的 `{dur}` 填 现在 − `from`（epoch ms），由出口那一个读口填。
+/// 动态计时文本：其中的 `{dur}` 填入 当前时刻 − `from`（epoch ms），由出口的统一读取入口填写。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
@@ -1044,9 +1143,9 @@ pub struct Clock {
     pub from: u64,
 }
 
-/// **一条会话的一生**（线上只此一处说活不活）：`{is: "live", activity?}`（判得出在干什么才带）·
-/// `{is: "reconnectable"}` 程序退了、tmux 会话还在 · `{is: "ended", by?}` 进程没了（被顶替 ⇒ `by` 是顶替它的那条）·
-/// `{is: "gone"}` 已结束、记录也不在了 · `{is: "unclear"}` 说不清（判不了 · 那台看不见）。
+/// **会话的生命周期状态**（线上只在此处表示是否运行中）：`{is: "live", activity?}`（能判断当前活动时才携带）·
+/// `{is: "reconnectable"}` 程序已退出、tmux 会话仍在 · `{is: "ended", by?}` 进程已不存在（被取代 ⇒ `by` 为取代它的会话）·
+/// `{is: "gone"}` 已结束、记录也已不存在 · `{is: "unclear"}` 未知（无法判断 · 目标机器不可见）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1067,16 +1166,16 @@ pub enum Life {
     Unclear,
 }
 
-/// 会话那颗点（线上名与界面状态点同一套）。
+/// 会话状态点（线上名称与界面状态点使用同一套）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(rename_all = "kebab-case")]
 pub enum SessionDot {
     Running,
-    /// 待答请求：在等人、挂着的那一条界面答得了（会话事实 `needs.ask` 在）。同 `needs-you` 都是在等人，只是能在这里答。
+    /// 待处理请求：等待用户处理、挂起的请求可在界面中回答（会话信息 `needs.ask` 存在）。与 `needs-you` 同为等待用户，区别是可在此处回答。
     Asks,
-    /// 需手动：在等人、界面答不了（`needs.ask` 为空，那一句在 `manualText`）；状态一句还没算出来那一下也照它。
+    /// 需手动处理：等待用户处理、界面无法回答（`needs.ask` 为空，说明在 `manualText`）；状态文本尚未计算出时也使用它。
     NeedsYou,
     Background,
     Idle,
@@ -1087,49 +1186,49 @@ pub enum SessionDot {
 }
 
 impl SessionDot {
-    /// 说在等人的那几颗：待答请求（界面答得了）与需手动（答不了）。界面照它现生成的 `WAITING_DOTS`（`generated/judgment-rules.ts`）查，不另写一份。
+    /// 表示等待用户的状态点：待处理请求（界面可回答）与需手动处理（界面无法回答）。界面按由它生成的 `WAITING_DOTS`（`generated/judgment-rules.ts`）查询，不另写一份。
     pub const WAITING: [SessionDot; 2] = [SessionDot::Asks, SessionDot::NeedsYou];
 
-    /// 这颗点说在等人（在 [`Self::WAITING`] 里）。Rust 这一侧照它判。
+    /// 该状态点表示等待用户（在 [`Self::WAITING`] 中）。Rust 端据此判断。
     pub fn waits_for_human(self) -> bool {
         Self::WAITING.contains(&self)
     }
 }
 
-/// 这条会话此刻能做什么（界面照 `can` 灰不灰、照 `why` 写跳过的理由，不自己判）。
+/// 该会话当前可执行的操作（界面按 `can` 决定是否禁用、按 `why` 显示原因，不自行判断）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 pub struct SessionCan {
-    /// 关掉它的标签页。
+    /// 关闭其标签页。
     pub close: CanClose,
-    /// 恢复（起一个新进程接着那份记录）。
+    /// 恢复（启动一个新进程继续该记录）。
     pub resume: Allow,
-    /// 拉前：把它住的那个外部终端窗口拉到前面（tab 行尾 ↗ · 右键 · 会话头 · 快捷键）。活着 · 读记录中 · 程序退了 tmux 会话还在 ⇒ 能，
-    /// 宿主是哪种都一样（本机会话与远端会话同一条：远端的窗口是看的这台上开着 ssh 的那个终端）；看的这一端的壳拉不拉得了窗由那一端自己判，不写在这里。
+    /// 前置：将其所在的外部终端窗口切换到前台（标签页行末 ↗ · 右键菜单 · 会话头部 · 快捷键）。运行中 · 正在读取记录 · 程序已退出但 tmux 会话仍在 ⇒ 可以，
+    /// 与宿主类型无关（本机会话与远程会话相同：远程会话的窗口是查看端上运行 ssh 的终端）；查看端的桌面端能否前置窗口由其自行判断，不在此处表达。
     pub front: Allow,
-    /// 在终端里打开：另开一个终端窗口接进它住的那个终端（tmux 会话 · 托管终端）。不在宿主里 · 住哪说不清（终端名单里没有挂着它的那一行）·
-    /// 已结束 · pidfile 说接不进 ⇒ 不能。
+    /// 在终端里打开：另开一个终端窗口附加到其所在的终端（tmux 会话 · 托管终端）。不在宿主中 · 所在位置未知（终端列表中没有运行它的行）·
+    /// 已结束 · pidfile 表明无法附加 ⇒ 不可以。
     pub attach: Allow,
-    /// 看它的终端：在看的这一端开它的终端页（桌面底部抽屉 · 手机终端屏），见 [`CanView`]。
+    /// 查看其终端：在查看端打开其终端页（桌面底部抽屉 · 手机终端屏幕），见 [`CanView`]。
     pub view: CanView,
-    /// 程序退了、tmux 会话还在 ⇒ 接回。
+    /// 程序已退出、tmux 会话仍在 ⇒ 附加到会话。
     pub reattach: Allow,
     /// 换模型（`session-model`）。
     pub model: Allow,
-    /// 切权限档（`session-permission`）。
+    /// 切换权限模式（`session-permission`）。
     pub permission: Allow,
-    /// 停下这一轮（往那条会话送 Esc）：只在一轮在跑时能。
+    /// 停止当前轮次（向该会话发送 Esc）：只在一轮正在运行时可用。
     pub stop: Allow,
-    /// 说一句（消息流底下那个输入框，`session-queue-put`）：在终端宿主里活着 · 那台看不见（成待发）· 已结束能恢复（先恢复再说）⇒ 能、
-    /// `hint` 是框里那一句占位；不在任何宿主里（非 cc-monitor 起的）· 程序退了 · 记录已不在 · 说不清 ⇒ 不能、`why` 写好。界面照摆，不另判。
+    /// 发送消息（消息流下方的输入框，`session-queue-put`）：在终端宿主中运行 · 目标机器不可见（进入待发送队列）· 已结束但可恢复（先恢复再发送）⇒ 可以，
+    /// `hint` 为输入框的占位文本；不在任何宿主中（非 cc-monitor 启动的）· 程序已退出 · 记录已不存在 · 未知 ⇒ 不可以，`why` 已生成。界面原样显示，不另行判断。
     pub say: CanSay,
-    /// 结束它（右键 · 多选 · 终端名单 · 占位同一个确认框，交 `sessions-stop`）：活着且住在终端宿主里（住哪判不了 ⇒ 交了由那台认）·
-    /// 程序退了 tmux 会话还在 ⇒ 能；不在任何宿主里 · 已结束 · 记录已不在 · 说不清 · 看不见 ⇒ 不能、`why` 写好。
+    /// 结束会话（右键菜单 · 多选 · 终端列表 · 占位页使用同一个确认对话框，提交 `sessions-stop`）：运行中且在终端宿主中（无法判断所在位置 ⇒ 提交后由目标机器确认）·
+    /// 程序已退出但 tmux 会话仍在 ⇒ 可以；不在任何宿主中 · 已结束 · 记录已不存在 · 未知 · 不可见 ⇒ 不可以，`why` 已生成。
     pub end: Allow,
 }
 
-/// 一样此刻能不能做：`{can: "yes"}` · `{can: "no", why: 写好的那一句}`。
+/// 某项操作当前是否可执行：`{can: "yes"}` · `{can: "no", why: 已生成的原因文本}`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1139,7 +1238,7 @@ pub enum Allow {
     No { why: Words },
 }
 
-/// 说不说得了一句：`{can: "yes", hint: 框里的占位那一句}` · `{can: "no", why: 写好的那一句}`。
+/// 能否发送消息：`{can: "yes", hint: 输入框的占位文本}` · `{can: "no", why: 已生成的原因文本}`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1149,7 +1248,7 @@ pub enum CanSay {
     No { why: Words },
 }
 
-/// 关不关得掉：`quiet` × · 中键 · W · 批量都关得掉 · `menu` 只在右键菜单里关（那台看不见时界面自己给的那一形）· `no`。
+/// 能否关闭：`quiet` × · 中键 · W · 批量操作都可关闭 · `menu` 只能在右键菜单中关闭（目标机器不可见时界面自行使用的取值）· `no`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1160,7 +1259,7 @@ pub enum CanClose {
     No { why: Words },
 }
 
-/// 看不看得了它的终端：`{can: "yes", said: 悬停那一句, open: 开哪个}` · `{can: "no", why: 写好的那一句}`（灰着、悬停 / 长按出它）。
+/// 能否查看其终端：`{can: "yes", said: 悬停文本, open: 打开的目标}` · `{can: "no", why: 已生成的原因文本}`（禁用状态，悬停 / 长按时显示）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1170,8 +1269,8 @@ pub enum CanView {
     No { why: Words },
 }
 
-/// 在这一端开哪个终端：`attach` 接进它住的那个终端（`terminal` ＝ `terminals-list` 里那一行的句柄；容器不带句柄 ⇒ 缺）·
-/// `resume` 它的终端已经不在：先恢复再开。
+/// 在本端打开哪个终端：`attach` 附加到其所在的终端（`terminal` ＝ `terminals-list` 中对应行的句柄；容器不带句柄 ⇒ 缺失）·
+/// `resume` 其终端已不存在：先恢复再打开。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1185,8 +1284,8 @@ pub enum TermOpen {
     Resume,
 }
 
-/// **这条会话叫什么那两格**（`session_added` · `session_status` 都带它，平铺在帧上；一轮结束的通知标题也读它）：
-/// `label` ＝ 名字（与历史清单 · 全文搜索同一个函数算）；`title` ＝ 写好的整行标题（项目 · 分叉 · 后台那几个记号 · 名字），界面照抄。
+/// **会话名称的两个字段**（`session_added` · `session_status` 都携带它，平铺在帧上；一轮结束时的通知标题也读取它）：
+/// `label` ＝ 名称（与历史列表 · 全文搜索使用同一函数计算）；`title` ＝ 已生成的整行标题（项目 · 分叉 · 后台等标记 · 名称），界面原样显示。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
@@ -1195,19 +1294,19 @@ pub struct NameFace {
     pub title: Words,
 }
 
-/// 终端住在哪种宿主里（线上 `host`）。容器那一格（[`SessionContainer`]）与 `terminals-list` 每一行的 `host` 同一套词。
+/// 终端所在的宿主类型（线上 `host`）。容器字段（[`SessionContainer`]）与 `terminals-list` 每一行的 `host` 使用同一套取值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(rename_all = "snake_case")]
 pub enum TerminalHost {
     Tmux,
-    /// cc-monitor 自己持伪终端的终端（后端 `host/managed.rs` 报的行）。
+    /// 由 cc-monitor 自己持有伪终端的终端（后端 `host/managed.rs` 上报的行）。
     Managed,
 }
 
 impl TerminalHost {
-    /// 线上那个词（`terminals-list` 的 `host` 那一格是串，从这里取）。
+    /// 线上取值（`terminals-list` 的 `host` 字段是字符串，从这里取）。
     pub const fn as_wire(self) -> &'static str {
         match self {
             TerminalHost::Tmux => "tmux",
@@ -1216,58 +1315,58 @@ impl TerminalHost {
     }
 }
 
-/// `session_added` 的 `container`：**这条活着的会话住在什么容器里**，词与 `terminals-list` 同一套。
+/// `session_added` 的 `container`：**该运行中会话所在的容器**，取值与 `terminals-list` 相同。
 ///
 /// 线上是对象：`{"host":"tmux","terminal":"tmux-3-7"}` · `{"host":"managed","terminal":"<id>"}` · `{"host":"none"}`。
-/// 在 tmux 里的，claude 退了终端还在（「可重连」）；托管的与不在宿主里的，只能 resume。`terminal` 是 `terminals-list` 里那一行的句柄；打标那一刻算不出 ⇒ 不写这一格。
+/// 在 tmux 中的会话，claude 退出后终端仍在（「可重连」）；托管终端中的与不在宿主中的，只能 resume。`terminal` 是 `terminals-list` 中对应行的句柄；标记时无法计算 ⇒ 不写该字段。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(tag = "host", rename_all = "snake_case")]
 pub enum SessionContainer {
-    /// 在 tmux 的终端里（`TMUX_PANE` 核过形状、tmux 认得那个 pane）。
+    /// 在 tmux 终端中（`TMUX_PANE` 格式已校验、tmux 能识别该 pane）。
     Tmux {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         terminal: Option<String>,
     },
-    /// 在托管终端里（进程环境里的 `CCM_HOST` 认得那个托管终端，`terminal` 是它的句柄）。claude 一退终端跟着收 ⇒ 没有「可重连」。
+    /// 在托管终端中（进程环境中的 `CCM_HOST` 能识别该托管终端，`terminal` 是其句柄）。claude 退出后终端随之关闭 ⇒ 没有「可重连」状态。
     Managed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "ts"), ts(optional))]
         terminal: Option<String>,
     },
-    /// 环境读得到、不在任何宿主里。
+    /// 环境可读取、不在任何宿主中。
     None,
 }
 
-/// `hello.unavailable` 的一项 —— **这条命令我接得下，但在这台机器上做不到，以及为什么**
-///（用户定的：做不到的事先协商）。
+/// `hello.unavailable` 的一项 —— **该命令可以接收，但在该机器上无法执行，以及原因**
+///（用户的决定：无法执行的操作事先协商）。
 ///
-/// # 它为什么是一张**负向**表（这一格是本结构最贵的判断，不是口味）
+/// # 为什么是一张**负向**表（这是本结构最关键的设计决定，不是风格偏好）
 ///
-/// 既有的两条面（`emits` · `commands`）都是**正向**清单。正向在这里**结构上表达不了「我什么都做不到」**：
-/// additive 要求空表省略（`skip_serializing_if`），而「省略」必须等于**旧后端的语义**。
-/// 于是正向表的空集只有两种读法，两种都坏：
-/// ① 空=「一条都做不到」⇒ 每台旧后端都变成「什么都不能干」，功能当场全消失；
-/// ② 空=「全都做得到」⇒ 一台**真的什么都做不到**的机器无法把这件事说出口。
-/// 负向表没有这个二选一：**空 = 我没有任何「做不到」的把握** ——
-/// 这**逐字就是今天的语义**（客户端照发、点了才由命令级 code 兜底），旧后端天然落在这一格。
+/// 已有的两个字段（`emits` · `commands`）都是**正向**列表。正向列表在这里**结构上无法表达「什么都无法执行」**：
+/// additive 要求空表省略（`skip_serializing_if`），而「省略」必须等同于**旧后端的语义**。
+/// 于是正向表的空集只有两种解读，两种都有问题：
+/// ① 空=「全部无法执行」⇒ 每台旧后端都变成「什么都不能执行」，功能全部消失；
+/// ② 空=「全部可以执行」⇒ 一台**确实什么都无法执行**的机器无法表达这一点。
+/// 负向表没有这个两难：**空 = 没有确定无法执行的命令** ——
+/// 这**正是现有的语义**（客户端照常发送、执行时由命令级 code 兜底），旧后端自然符合。
 ///
-/// # `code` 为什么与**调用时**的错误码同一套取值空间
+/// # 为什么 `code` 与**调用时**的错误码使用同一取值空间
 ///
-/// 「做不到」这件事今天**已经**有表达手段，只是发生在调用之后：`kill`/`launch` 回 `no_tmux`
-/// （`control/kill.rs` · `control/gate.rs` · `control/launch.rs`），`bus-*` 回 `not_installed`。
-/// 事前那一句要是自造一套词，客户端就得维护**两张**「这句话怎么翻成人话」的表 ——
-/// 而 monitor 侧那张表已经写好了（`backend/control/backend_launch.rs` 等三处逐字「远端未安装 tmux」）。
-/// ⇒ 复用同一套 code，**事前与事后是同一句话，只是来得早**。
-/// 这一条由 `main_fourth_face_tests.rs::the_declared_code_is_one_the_registry_already_declares` 钉住：
-/// 本表只许说 `inbound::REGISTRY` 里那条命令**自己登记过**的 code。
+/// 「无法执行」**已经**有表达方式，只是发生在调用之后：`kill`/`launch` 返回 `no_tmux`
+/// （`control/sessions/terminals/kill.rs` · `control/sessions/terminals/gate.rs` · `control/sessions/launch/mod.rs`），`bus-*` 返回 `not_installed`。
+/// 若事前提示另定义一套取值，客户端就要维护**两张**「错误码到显示文案」的映射表 ——
+/// 而 monitor 侧的映射表已经存在（`backend/control/backend_launch.rs` 等三处「远端未安装 tmux」）。
+/// ⇒ 复用同一套 code，**事前与事后提示相同，只是更早出现**。
+/// 这一点由测试 `main_fourth_face_tests.rs::the_declared_code_is_one_the_registry_already_declares` 保证：
+/// 本表只允许使用 `commands_in(FEATURES)` 中该命令**自己注册过**的 code。
 ///
-/// # 置灰那一句（`said`）谁写
+/// # 禁用说明（`said`）由谁生成
 ///
-/// 本机后端写：发本机 hello · `resync` 回包按本机的名字填，转别台 hello · 别台 `resync` 回包时换成那台的名字（都经 `copy_core::unavailable`）；
-/// 壳与界面原样摆，不按码取字。**要诊断细节的场合走真调用**，那条路的 `said` 说得更细。
+/// 由本机后端生成：发送本机 hello · `resync` 响应时填本机名称，转发其他机器的 hello · `resync` 响应时替换为该机器的名称（都经 `copy_core::unavailable`）；
+/// 桌面端与界面原样显示，不按错误码取文案。**需要诊断细节时执行实际调用**，其 `said` 更详细。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -1275,13 +1374,13 @@ pub enum SessionContainer {
     ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))
 )]
 pub struct Unavailable {
-    /// 哪条命令 —— 取值空间与 `Hello.commands` **同一套**（`inbound::command_names`）。
-    /// ⚠ 它**必须**同时出现在 `commands` 里：本表说的是「接得下但做不到」，
-    /// 「根本不接」那一格由不在 `commands` 里表达（客户端 `accepts()` 一个字节都不发）。
+    /// 命令名 —— 取值空间与 `Hello.commands` **相同**（`inbound::command_names`）。
+    /// ⚠ 它**必须**同时出现在 `commands` 中：本表表达的是「可接收但无法执行」，
+    /// 「完全不接收」由不在 `commands` 中表达（客户端 `accepts()` 不发送任何字节）。
     pub command: String,
-    /// 为什么做不到 —— **就是真调用那一刻会回的那个命令级 code**（如 `no_tmux`）。
+    /// 无法执行的原因 —— **即实际调用时会返回的命令级 code**（如 `no_tmux`）。
     pub code: String,
-    /// 置灰时说的那一句（称呼那台、码不上屏），本机后端写好（见上「置灰那一句谁写」）。
+    /// 禁用时的说明文本（包含机器名、不显示错误码），由本机后端生成（见上「禁用说明由谁生成」）。
     pub said: String,
 }
 
@@ -1294,78 +1393,87 @@ pub struct Unavailable {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Topic {
-    /// 这台的账号清单（账号 manifest 被改写）。清单每号带的「5h 那一格」跟着额度走：那一格变了推的是 [`Topic::Quota`]。
+    /// 该机器的账号列表（账号 manifest 被改写）。列表中每个账号的「5h」字段随额度变化：该字段变化时推送的是 [`Topic::Quota`]。
     Accounts,
-    /// 这台的配置文件（`~/.cc-monitor/profiles.toml`）。
+    /// 该机器的配置文件（`~/.cc-monitor/profiles.toml`）。
     Profiles,
-    /// 这台的额度账显示得出来的那几格。
+    /// 该机器额度记录中可显示的字段。
     Quota,
-    /// 这台某个会话的轮换（`key` ＝ sid）：那一条 · 它用的那份策略 · 事实变了。
+    /// 该机器上某个会话的轮换（`key` ＝ sid）：会话本身 · 其使用的策略 · 相关信息发生变化。
     Rotation,
-    /// 这台的策略目录 · 新会话用哪份 · 哪个会话用哪份。
+    /// 该机器的策略目录 · 本机使用的策略 · 哪些会话在账号池中。
     RotationStrategies,
-    /// 这台某个 pb 工作区的计划（`key` ＝ 工作区根，`rev` ＝ 新的输出摘要，与手上那一份相同 ⇒ 不用问；
-    /// `body` ＝ `{needs}`：这个工作区此刻要你看的数，没认可的、不含 agent 问人那一种，同 `plan-read` 的 `needCount`）。
+    /// 该机器上某个 pb 工作区的计划（`key` ＝ 工作区根目录，`rev` ＝ 新的输出摘要，与本地副本相同 ⇒ 无需查询；
+    /// `body` ＝ `{needs}`：该工作区当前的待审阅数，未确认的、不含 agent 向用户提问的事项，同 `plan-read` 的 `needCount`）。
     Plan,
-    /// 这台某个会话的任务清单（`key` ＝ sid）。
+    /// 该机器上某个会话的任务列表（`key` ＝ sid）。
     Tasks,
-    /// 这台的需手动可能变了（`key` ＝ sid：那条会话挂着的请求挂上 · 撤掉 · 答掉 · 「无人答时自动答」改了 · 进出等人 · 离开「活」，
-    /// 重问 `sessions-needs` 与那个会话的 `history-facts`；不带 `key` ＝ 会话外那几项（账号要登录 · MCP 要登录 · 登录作业收了）或计划要人看的数变了，重问 `sessions-needs`）。
+    /// 该机器的需手动处理事项可能已变化（`key` ＝ sid：该会话的请求被挂起 · 撤回 · 回答 · 「无人回答时自动回答」设置变化 · 进入或离开等待状态 · 离开「运行中」，
+    /// 重新查询 `sessions-needs` 与该会话的 `history-facts`；不带 `key` ＝ 会话以外的事项（账号需要登录 · MCP 需要登录 · 登录作业已结束）或计划的待审阅数变化，重新查询 `sessions-needs`）。
     Needs,
-    /// 一份登录作业自己收了（`key` ＝ 作业号；`body` ＝ `{state: done | failed, said?, detail?}`）。只推给发起它的那条连接。
+    /// 一个登录作业已自行结束（`key` ＝ 作业编号；`body` ＝ `{state: done | failed, said?, detail?}`）。只推送给发起它的连接。
     Login,
-    /// 这一端的机器表（`machines.json` 被改写；重问 `machines-read`）。
+    /// 本端的机器表（`machines.json` 被改写；重新查询 `machines-read`）。
     Machines,
-    /// 这一端连的某台远端此刻的状态（`key` ＝ 那台的名字；`body` ＝ 那台的成品 `MachineState`；丢了重问 `machine-read`）。
+    /// 本端连接的某台远程机器的当前状态（`key` ＝ 该机器的名称；`body` ＝ 该机器的视图数据 `MachineState`；丢失时重新查询 `machine-read`）。
     Machine,
-    /// 这一端各台合一次写好的那几句（首屏那一句 ＋ 机器列表计数那一句；`body` ＝ `FleetLines`，各台的成品与报完了没有合的；丢了重问 `machine-read`）。
+    /// 本端汇总所有机器后生成的文案（首屏文案 ＋ 机器列表计数文案；`body` ＝ `FleetLines`，由各机器的视图数据与上报完成状态汇总生成；丢失时重新查询 `machine-read`）。
     Empty,
-    /// 这台某个活会话隐不隐藏变了（`key` ＝ sid；`body` ＝ `{hidden}`：那一格，不隐藏 ⇒ `null`）：
-    /// 注解 · 这台偏好 · 会话血缘动了之后判出来的。不重读整份清单，收到就换（丢了重问 `history-list {sid}` 那一行）。
+    /// 该机器上某个运行中会话的隐藏状态已变化（`key` ＝ sid；`body` ＝ `{hidden}`：隐藏字段，不隐藏 ⇒ `null`）：
+    /// 由注解 · 该机器偏好 · 会话关系变化后判定。不重新读取整个列表，收到即替换（丢失时重新查询 `history-list {sid}` 的对应行）。
     SessionHidden,
-    /// 这台某个正被浏览的目录里有了动静（`key` ＝ 那个目录的 `WirePath::key`；名单由 `files-browse` 交）：
-    /// 正开着那个目录的那一屏带着手上的记号重问 `files-ls`，只拿变了的那几行。
+    /// 该机器上某个正在浏览的目录中有变化（`key` ＝ 该目录的 `WirePath::key`；目录列表由 `files-browse` 提交）：
+    /// 正在显示该目录的页面带着本地版本标记重新查询 `files-ls`，只获取变化的行。
     FilesDir,
-    /// 这台的会话清单可能动了（会话来去 · 名字 / 状态变 · 记录长了 · 注解 · 隐藏规则；同一个会话在这台答下一份清单之前只说一次）：
-    /// 正看着清单的那一屏带着手上的记号重问 `history-list`（远端那台由本机后端带 `fresh` 去同步），只拿变了的那几行。
+    /// 该机器的会话列表可能已变化（会话增减 · 名称 / 状态变化 · 记录增长 · 注解 · 隐藏规则；同一会话在该机器返回下一份列表之前只通知一次）：
+    /// 正在显示列表的页面带着本地版本标记重新查询 `history-list`（远程机器由本机后端带 `fresh` 同步），只获取变化的行。
     HistoryList,
-    /// 这台的组那一片动了（这台有组员的组改名 · 解散，或这台会话进出组 · 固定变了）：看着组的那一屏重问本机后端 `groups-read`。
+    /// 该机器上的分组数据已变化（含该机器会话的分组被重命名 · 解散，或该机器会话加入 / 离开分组 · 固定状态变化）：正在显示分组的页面重新查询本机后端 `groups-read`。
     Groups,
-    /// 这台某条会话的输入队动了（`key` ＝ sid；`body` ＝ 整份名单，同 `session-queue-read` 的回包）：投进 · 撤 · 送进 · 标未送达，
-    /// 哪一端投的都算。各端只照这一份画队，不各自记；超了上限不带体 ⇒ 重问 `session-queue-read`。
+    /// 该机器上某个会话的输入队列已变化（`key` ＝ sid；`body` ＝ 完整列表，同 `session-queue-read` 的响应）：加入 · 撤回 · 发送 · 标记未送达，
+    /// 由任一端加入的都计入。各端只按这一份显示队列，不各自记录；超过上限不带消息体 ⇒ 重新查询 `session-queue-read`。
     SessionQueue,
-    /// 桌面一条草稿那一排附件变了（`key` ＝ 草稿号；`body` ＝ 本机后端写好的那一排，同 `attach-draft-view` 的回包）：
-    /// 界面只照这一份画 chip；超了上限不带体 ⇒ 重问 `attach-draft-view`。
+    /// 桌面端某个草稿的附件栏已变化（`key` ＝ 草稿编号；`body` ＝ 本机后端生成的附件栏，同 `attach-draft-view` 的响应）：
+    /// 界面只按这一份显示 chip；超过上限不带消息体 ⇒ 重新查询 `attach-draft-view`。
     Attach,
+    /// 桌面端某个会话的待发送队列已变化（`key` ＝ sid；`body` ＝ 本机后端生成的数据，同 `outbox-view` 的响应，目标机器在消息体中）：
+    /// 加入 · 移除 · 开始发送 · 送达 · 撤回 · 目标机器断开或连接；界面只按这一份显示待发送队列；超过上限不带消息体 ⇒ 重新查询 `outbox-view`。
+    Outbox,
+    /// 该机器的屏幕列表可能已变化（屏幕数据目录增减 · 元数据写入 · 输入控制获取或释放；watcher 监视数据目录的 `screens/`，一批变化合并为一帧）：
+    /// 不带消息体，正在显示屏幕的页面重新查询 `screen-list`。
+    Screens,
+    /// 该机器上某个会话的译文已变化（`key` ＝ sid；`body` ＝ `TranslateNow`：是否开启翻译 · 目标语言 · 本次变化的字段）：
+    /// 一次翻译返回（成功或失败）· `translate-set` · 切换目标语言时各推送一帧；可以丢失，丢失 · 超过上限不带消息体 ⇒ 带上当前显示的段落重新查询 `translate-want`。
+    Translate,
 }
 
-/// [`Frame::SessionFileReread`] 的「为什么从头重读」。线上两个字面量。
+/// [`Frame::SessionFileReread`] 的「从头重新读取的原因」。线上为两个字面量。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(rename_all = "snake_case")]
 pub enum RereadWhy {
-    /// 变短了（比读到过的最长还短）。
+    /// 文件变短（比读取过的最大长度还短）。
     Truncated,
-    /// 没变短，但游标之前那一截被原地改写过（末尾指纹对不上）。
+    /// 未变短，但游标之前的内容被原地改写（末尾指纹不一致）。
     Rewritten,
 }
 
-/// 一条终端订阅为什么停了（[`Frame::TerminalFollowEnd`] 的 `why`）。
+/// 终端订阅停止的原因（[`Frame::TerminalFollowEnd`] 的 `why`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
 #[serde(rename_all = "snake_case")]
 pub enum FollowEnd {
-    /// 那个终端没了（窗格 / tmux 会话关了）。
+    /// 该终端已不存在（窗格 / tmux 会话已关闭）。
     Gone,
-    /// 看着它的那条路断了（tmux 控制模式客户端退了、抓屏失败），终端也许还在。
+    /// 监视它的通道已断开（tmux 控制模式客户端已退出、截屏失败），终端可能仍存在。
     Lost,
-    /// 那一屏大过一帧的上限。
+    /// 屏幕内容超过单帧上限。
     TooBig,
 }
 
-/// 被挤出运行表的一个已收场子运行（[`Frame::SessionRuns`] 的 `ended` 一项）：是哪个 · 派出它的那次工具调用 · 终态。
+/// 被移出运行表的一个已结束子 agent 运行（[`Frame::SessionRuns`] 的 `ended` 一项）：标识 · 启动它的工具调用 · 最终状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -1376,12 +1484,12 @@ pub struct RunEnded {
     pub run: String,
     pub tool: String,
     pub state: RunState,
-    /// 终态写好的字（同 [`RunInfo::status_text`]）。
+    /// 最终状态的已生成文本（同 [`RunInfo::status_text`]）。
     #[serde(default)]
     pub status_text: Words,
 }
 
-/// 一个子运行此刻的样子（[`Frame::SessionRuns`] 的一项）。三个时刻是自 1970 起的毫秒（记录自己写着的时刻；记录里没写 ⇒ 读到它的时刻）。
+/// 子 agent 运行的当前状态（[`Frame::SessionRuns`] 的一项）。三个时刻是自 1970 年起的毫秒数（记录中写明的时刻；记录中没有 ⇒ 读取到它的时刻）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -1396,91 +1504,91 @@ pub struct RunInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub kind: Option<String>,
-    /// 派出它的那次工具调用（父侧 id）；还没对上 ⇒ 不上线。
+    /// 启动它的工具调用（父侧 id）；尚未关联 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub tool: Option<String>,
-    /// 派出它的那个子运行；主运行派的（或还没对上派出它的那次调用）⇒ 不上线。
+    /// 启动它的子 agent 运行；由主运行启动（或尚未关联到启动它的调用）⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub parent: Option<String>,
     pub state: RunState,
-    /// 状态写好的字（在跑 · 完成 · 失败 · 已中止 · 状态不明）：出口照抄，不按 `state` 挑字。出帧那一下写（`observe::runs`）。
+    /// 状态的已生成文本（运行中 · 完成 · 失败 · 已中止 · 状态未知）：出口原样显示，不按 `state` 选择文案。在输出帧时生成（`observe::runs`）。
     #[serde(default)]
     pub status_text: Words,
-    /// 收场了用了多久那一句（「用时 6m」：`ended_ms` − `started_ms`，两头都定了）；在跑 · 状态不明 · 缺一头 ⇒ 不上线。出帧那一下写，出口照抄。
+    /// 结束后的耗时文本（「用时 6m」：`ended_ms` − `started_ms`，两端时刻都已确定）；运行中 · 状态未知 · 缺少任一端 ⇒ 不上线。在输出帧时生成，出口原样显示。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub took_text: Option<Words>,
-    /// 名字写好的字：`label`，没有 ⇒ 通称（「agent」）。
+    /// 名称的已生成文本：`label`，没有 ⇒ 通用名称（「agent」）。
     #[serde(default)]
     pub label_text: Words,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub last: Option<RunDid>,
-    /// `last` 写好的字（写回复中 · 思考中 · 调用 X）；没有 `last` ⇒ 不上线。
+    /// `last` 的已生成文本（写回复中 · 思考中 · 调用 X）；没有 `last` ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub last_text: Option<Words>,
-    /// 在等哪个工具的结果（它最近一条记录是一次还没拿到结果的工具调用、且还在跑）。
+    /// 正在等待结果的工具（其最近一条记录是尚未获得结果的工具调用，且仍在运行）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub waiting: Option<String>,
-    /// 开始：派出它的那条记录（没见到 ⇒ 它自己最早的一条）。
+    /// 开始：启动它的那条记录（未找到 ⇒ 其自身最早的一条）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
     pub started_ms: Option<u64>,
-    /// 「几点起」那一句（`started_ms` 在看的那一台钟上的钟面，推出去那一下按这条流的时区写，[`Frame::stamp`]；界面照抄、不换算）：事实那一行的头一截。
+    /// 「开始时间」文本（`started_ms` 按查看端时区显示的时刻，推送时按该流的时区生成，[`Frame::stamp`]；界面原样显示、不换算）：信息行的第一部分。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub started_text: Option<String>,
-    /// 最近动静：它自己最近一条记录。
+    /// 最近活动：其自身最近一条记录。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "number"))]
     pub active_ms: Option<u64>,
-    /// 为什么是这个结局（在跑 ⇒ 不上线）。
+    /// 产生该结果的原因（运行中 ⇒ 不上线）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub why: Option<RunWhy>,
-    /// 失败收场时的报错原话（说得出才有；至多 `observe::runs::ERROR_CHARS` 个字）。
+    /// 以失败结束时的原始错误信息（可获取时才有；至多 `observe::runs::ERROR_CHARS` 个字符）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub error: Option<String>,
-    /// 派出那一方没等它、接着做自己的事（后台派出；否则不上线）。
+    /// 启动方未等待它、继续执行自己的任务（后台启动；否则不上线）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
     pub background: bool,
-    /// 事实那一行的各截（已跑 · 用时 · 最近 · 工具 ×n · agent ×n · 后台派出；「几点起」在 `started_text`）；一截都没有 ⇒ 不上线。
+    /// 信息行的各部分（已运行 · 用时 · 最近 · 工具 ×n · agent ×n · 后台启动；「开始时间」在 `started_text`）；一部分都没有 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<Vec<RunLine>>"))]
     pub facts: Vec<RunLine>,
-    /// 说明（在跑且没在等 ⇒ 不上线）。
+    /// 说明（运行中且未在等待 ⇒ 不上线）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub explain: Option<RunExplain>,
-    /// 结束线（在跑 ⇒ 不上线）。
+    /// 结束行（运行中 ⇒ 不上线）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub end: Option<RunEndLine>,
-    /// 它挂着的待答请求（同会话事实的 `needs` 那一形，最早挂上的那一条）；没有 ⇒ 不上线。
+    /// 其挂起的待处理请求（格式同会话信息的 `needs`，取最早挂起的一条）；没有 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-    pub needs: Option<crate::needs::Needs>,
-    /// 它直接派出、还在表里的那几个（按开始的先后）：agent 页照它挂在它底下；没派过 ⇒ 不上线。
+    pub needs: Option<crate::sessions::asks::needs::Needs>,
+    /// 由它直接启动、仍在表中的子 agent 运行（按开始顺序）：agent 页据此将它们挂在其下；没有启动过 ⇒ 不上线。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<Vec<String>>"))]
     pub kids: Vec<String>,
-    /// 收着时那一行写的（「下面 n 个 · m 个在跑」，数它底下整棵）；没派过 ⇒ 不上线。出帧那一下写，出口照抄。
+    /// 折叠时显示的文本（「下面 n 个 · m 个在跑」，统计其下整棵子树）；没有启动过 ⇒ 不上线。在输出帧时生成，出口原样显示。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub kids_text: Option<Words>,
-    /// 页一打开它底下开着没有：第一层开，第二层起收；下层有事也不变。开合之后归界面、不记住（页关了再开回这一格）。
+    /// 页面打开时其子项是否展开：第一层展开，第二层起折叠；下层有活动也不改变。之后的展开 / 折叠由界面处理、不保存（页面关闭后重新打开时恢复为该值）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
     pub kids_open: bool,
 }
 
-/// 子运行的五态。收场的三态以派出那一方说的为准（子记录自己写出终局也算，先到先算）。
+/// 子 agent 运行的五种状态。三种结束状态以启动方的报告为准（子记录自己写出最终结果也算，以先到者为准）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -1493,13 +1601,13 @@ pub enum RunState {
     Running,
     Done,
     Failed,
-    /// 被叫停。
+    /// 被中止。
     Stopped,
-    /// 没有任何收场信号、子记录又久未再写（`observe::runs::STALE_AFTER`）：不当它在跑。
+    /// 没有任何结束信号、子记录长时间未更新（`observe::runs::STALE_AFTER`）：不视为运行中。
     Unknown,
 }
 
-/// 一个子运行为什么是这个结局（[`RunInfo::why`]）。
+/// 子 agent 运行产生该结果的原因（[`RunInfo::why`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -1508,17 +1616,17 @@ pub enum RunState {
 )]
 #[serde(rename_all = "lowercase")]
 pub enum RunWhy {
-    /// 派出它的那一方说的（拿到了结果 / 收到了收场通知）。
+    /// 由启动方报告（已获得结果 / 已收到结束通知）。
     Reported,
-    /// 它自己的记录写出了终局。
+    /// 其自身的记录写出了最终结果。
     Own,
-    /// 没有收场信号、它的记录久未再写（状态不明）。
+    /// 没有结束信号、其记录长时间未更新（状态未知）。
     Quiet,
-    /// 派出它的会话退了，再也等不到收场信号（状态不明）。
+    /// 启动它的会话已退出，无法再收到结束信号（状态未知）。
     Orphaned,
 }
 
-/// 一个运行最近做的那件事（通用的值域；某一家的哪种记录算哪一件由那一家判）。
+/// 运行最近的活动（通用取值；某种 agent 的哪类记录对应哪种活动由该 agent 的适配层判断）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -1527,12 +1635,121 @@ pub enum RunWhy {
 )]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum RunDid {
-    /// 在写回复。
+    /// 正在写回复。
     Say,
-    /// 在想。
+    /// 正在思考。
     Think,
     /// 调用了一个工具。
     Tool { name: String },
+}
+
+// ═══ 收下那一侧：那台的时刻换成本机起点（只这一份）════════════════════════════════════════════════════
+// 那台写出带时刻的东西那一下盖 `sentAt`（那台的钟）；收下的那一端（本机后端收别台的 · 手机核心收它直连的那台）收下那一刻照
+// [`here_of`] 把那台的时刻换成本机的、去掉 `sentAt`，之后交出去的都是本机的时刻：界面只算「此刻 − from」，不另写换算式。
+
+/// 将目标机器的时刻 `t` 换算为本机时刻：本机接收时刻 `now` −（目标机器发送时刻 `sent` − `t`）。相减的两个时刻都在目标机器时钟上，不用本机时钟减目标机器的时刻。
+/// 时刻换算只经此处（后端 `wire::stamp` · 手机核心 `resident` 都使用它）。
+pub fn here_of(t: u64, sent: u64, now: u64) -> u64 {
+    now.saturating_sub(sent.saturating_sub(t))
+}
+
+impl<R> Frame<R> {
+    /// 将接收到的帧换算为本机时间基准（`now` ＝ 接收时刻）：会话三种帧（`session_added` · `session_status` · `session_left`）视图数据中的
+    /// `clock.from` · `needs.sinceMs`；运行表（`session_runs`）每个运行的 `started_ms` · `active_ms` · 信息行各部分 · 说明 · 结束行的 `from` ·
+    /// 待处理请求的 `sinceMs`（`started_text` 是目标机器生成的时刻文本，不修改）。换算后去掉 `sentAt`；不带 `sentAt` 的 · 其他帧保持原样。
+    pub fn received_at(mut self, now: u64) -> Self {
+        match &mut self {
+            Frame::SessionAdded(x) => rebase_face(&mut x.face, now),
+            Frame::SessionStatus(x) => rebase_face(&mut x.face, now),
+            Frame::SessionLeft(x) => rebase_face(&mut x.face, now),
+            Frame::SessionRuns(x) => rebase_runs(x, now),
+            _ => {}
+        }
+        self
+    }
+}
+
+/// 将视图数据中目标机器的时刻换算为本机时间基准（[`Frame::received_at`] 的实现）：不带 `sentAt` ⇒ 保持原样。
+fn rebase_face(face: &mut SessionFace, now: u64) {
+    let Some(sent) = face.sent_at.take() else {
+        return;
+    };
+    let here = |t: u64| here_of(t, sent, now);
+    if let Some(c) = &mut face.clock {
+        c.from = here(c.from);
+    }
+    if let Some(n) = &mut face.needs {
+        n.since_ms = n.since_ms.map(here);
+    }
+}
+
+/// 将运行表中目标机器的时刻换算为本机时间基准（[`Frame::received_at`] 的实现）：不带 `sentAt` ⇒ 保持原样。
+fn rebase_runs(runs: &mut SessionRuns, now: u64) {
+    let Some(sent) = runs.sent_at.take() else {
+        return;
+    };
+    let here = |t: u64| here_of(t, sent, now);
+    for r in &mut runs.runs {
+        r.started_ms = r.started_ms.map(here);
+        r.active_ms = r.active_ms.map(here);
+        let lines = r
+            .facts
+            .iter_mut()
+            .chain(r.explain.as_mut().map(|e| &mut e.line))
+            .chain(r.end.as_mut().map(|e| &mut e.sub));
+        for l in lines {
+            l.from = l.from.map(here);
+        }
+        if let Some(n) = &mut r.needs {
+            n.since_ms = n.since_ms.map(here);
+        }
+    }
+}
+
+/// 接收到的 `history-turns` 响应（带 `turns`、`sentAt` 为数值，即目标机器响应的时刻）⇒ 过程行右端部分（`turns[].folds[].span`）的 `from` · `to`
+/// 分别换算为本机时间基准，并去掉 `sentAt`。没有起点的部分 · 不带 `sentAt` 的 · `sentAt` 不是数值的 · 格式不符的响应保持原样。
+/// 接收端只转发、不解码为类型（目标机器的格式原样传递），此函数只修改这几个字段。
+pub fn received_turns(reply: &mut Value, now: u64) {
+    let Some(obj) = reply.as_object_mut() else {
+        return;
+    };
+    let Some(sent) = obj.get("sentAt").and_then(Value::as_u64) else {
+        return;
+    };
+    if !obj.get("turns").is_some_and(Value::is_array) {
+        return;
+    }
+    obj.remove("sentAt");
+    let here = |t: u64| here_of(t, sent, now);
+    let Some(turns) = reply.get_mut("turns").and_then(|t| t.as_array_mut()) else {
+        return;
+    };
+    let folds = turns
+        .iter_mut()
+        .filter_map(|t| t.get_mut("folds").and_then(|f| f.as_array_mut()))
+        .flatten();
+    for span in folds.filter_map(|f| f.get_mut("span")) {
+        for k in ["from", "to"] {
+            if let Some(slot) = span.get_mut(k) {
+                if let Some(t) = slot.as_u64() {
+                    *slot = here(t).into();
+                }
+            }
+        }
+    }
+}
+
+/// 接收到的 `sessions-needs` 响应：将等待中会话各项的 `needs.sinceMs` 换算为本机时间基准，并去掉 `sentAt`；不带 `sentAt` 的保持原样。
+pub fn received_needs(list: &mut crate::sessions::asks::needs::NeedsList, now: u64) {
+    use crate::sessions::asks::needs::NeedsItem;
+    let Some(sent) = list.sent_at.take() else {
+        return;
+    };
+    for item in &mut list.items {
+        if let NeedsItem::Session { session, .. } = item {
+            session.needs.since_ms = session.needs.since_ms.map(|t| here_of(t, sent, now));
+        }
+    }
 }
 
 #[cfg(test)]

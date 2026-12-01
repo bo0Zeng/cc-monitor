@@ -1,8 +1,7 @@
 /**
  * **`INVARIANTS.md` 讲前端那五条的量具**（判与登记住
- * `tests/frontend/ui/invariants-frontend-guard.vitest.ts`，分家的理由同 `class-ledger.ts` / `css-conventions.ts`：
- * `scanning-guard-registry.vitest.ts` 的 `WALKER_CEILING` 不许测试文件再多一个遍历者，
- * 而本文件不是 `*.vitest.ts`/`*.test.ts` ⇒ 不进那条棘轮的人群）。
+ * `tests/frontend/ui/invariants-frontend-guard.vitest.ts`，分家的理由同 `class-ledger.ts` / `css-conventions.ts`）。
+ * 读目录经 `tests/test-support/production-sources.ts`，剥注释经 `tests/test-support/strip-comments.ts`。
  *
  * # 它量三件事实
  *
@@ -62,7 +61,7 @@ export function styleSheet(): string {
     const text = readFileSync(resolve(REPO_ROOT, html), "utf8");
     for (const m of text.matchAll(/<link rel="stylesheet" href="\/([^"]+)"/g)) files.add(m[1]);
   }
-  return [...files].map((f) => stripComments(readFileSync(resolve(REPO_ROOT, f), "utf8"), "ts")).join("\n");
+  return [...files].map((f) => stripComments(readFileSync(resolve(REPO_ROOT, f), "utf8"), "css")).join("\n");
 }
 
 /** 一条 CSS 规则：选择器串 ＋ 声明体。 */

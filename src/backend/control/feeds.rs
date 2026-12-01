@@ -3,13 +3,14 @@
 //!
 //! - 怎么够到一台只看这一端的机器表（按名字组请求，[`crate::dial::dial_named`]），链路是池里那条 SSH（[`Pool`]）。
 //! - 装后端只在 connect 那一支里（[`Transport::install`]）：接不上或接上的不是这一版 ⇒ 先 `deploy-install` 那一趟
-//!   （`control/deploy_plan.rs::answer_install`，每一步记进机器状态），再 `--resident-ensure [--replace]`。
+//!   （`control/machines/deploy_plan.rs::answer_install`，每一步记进机器状态），再 `--resident-ensure [--replace]`。
 //!   带着哪几格后端字节是 monitor 落在盘上的那一份清单（[`deploy_contract::SLOTS_MANIFEST`]）。
 //! - 机器表一改（`machines::ring`）就对齐（[`align`]）：新来的起、没了的收；机器页「停」那一台停着（[`hold`]），「起」/［重试］叫醒（[`resume`]）。
 //! - 版本号：那台 hello 自报的那一格（`version`；没带 ⇒ 空）。
 //! - 那台流上的事原样转给连着本机后端的每条流连接（[`Relay`]，生产 ＝ 每一份 watcher 的出方向，由 `stream/entry.rs` 接上）：
 //!   每条连接先它的 hello、再流上的帧、丢了一行一格 `gap`、断了一帧 `ended`（`relayed` 帧，`cmd_wire::frame::Relayed`）。
 //!   断的那一刻先给那台活的 · 可重连的每一条转一帧 `session_left`（说不清），这一端记着那台说过的会话（共享核心的会话簿）。
+//!   转出去之前，每一格 `relayed` 先交挂着的每一只看（`wire::relay_tap`；谁挂、挂来做什么 feeds 不认得）。
 //! - 那台的会话簿 · 活卡板由这一端折（[`Folds`]，壳不折）：每一行会话帧原样转，改整条的那几种（宣告 · 状态 · 离开 · 运行表 · 清单报完了）紧跟一格 `seats`（那一条此刻整条）；
 //!   `live_card` 不原样转、折好转一格 `live`（[`fold_line`]）；断的那一刻板清空、清单报完了作废（[`ended_now`]）。
 //!   新连上来的流先收此刻接着的各台的 hello、紧跟那台整本（[`attached_hellos`]），不然它收不到那台这一条连接的开头。
@@ -18,12 +19,13 @@
 //!   （`stream-watch` 信封带 `machine`，[`watch_at`]），并起来交那张台；那条流走了它那一份摘掉（[`Watching`]）。
 
 use crate::common::time::Tz;
+use crate::wire::stamp::Received as _;
 use crate::wire::{Frame, FrameMake as _};
-use cmd_wire::dial::Captured;
 use cmd_wire::frame::SessionSeats;
 use cmd_wire::frame::{Changed, Relayed};
 use cmd_wire::machine::{MachineState, MachineStopReq, MachineStopped, MachineWakeReq};
-use cmd_wire::watch::{BranchHeld, WatchAsk, WatchFrom};
+use cmd_wire::machines::dial::Captured;
+use cmd_wire::sessions::record::watch::{BranchHeld, WatchAsk, WatchFrom};
 use face_core::book::SessionBook;
 use face_core::live::Board;
 use resident_client::feed::{self, Boxed, Config, Event, Feed, Problem, Progress, Transport};
@@ -68,6 +70,17 @@ fn relay_out() -> Relay {
 }
 
 static RELAY: std::sync::OnceLock<Relay> = std::sync::OnceLock::new();
+
+/// 转出口外面套一层：`relayed` 那几格先交挂着的每一只看（`wire::relay_tap`），再转出去。
+fn tapped(relay: &Relay) -> Relay {
+    let relay = Arc::clone(relay);
+    Arc::new(move |f: Frame| {
+        if let Frame::Relayed(r) = &f {
+            crate::wire::relay_tap::seen(r);
+        }
+        relay(f)
+    })
+}
 
 /// 一台的链路：名字 ＋ 下面那条 SSH。本机后端自己装后端（`install` 回这一轮放成没有）。
 struct Link {
@@ -141,6 +154,8 @@ pub fn start(relay: Relay) {
         tracing::warn!("[feeds] start 被调了第二次：转出口照第一次那一份");
     }
     HOSTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    // 之后本进程问那几台的常驻（`remote_ask::ask_resident` · `hop`）先经这几条流，不另开 exec。
+    crate::dial::remote_ask::REACH.hold_streams(Arc::new(Held));
     align();
 }
 
@@ -232,10 +247,16 @@ fn folds() -> &'static Mutex<HashMap<String, Folds>> {
     F.get_or_init(Default::default)
 }
 
-/// **那台流上一行 ⇒ 转出去哪几件**：会话帧折进簿、原样那一行之后紧跟一格 `seats`（那一条此刻整条；清单报完了那一帧只带 `listed`）；
+/// **那台流上一行 ⇒ 转出去哪几件**：会话帧折进簿、那一行（带 `sentAt` 的运行表是换成本机起点后重编的那一行，别的原样）之后紧跟一格 `seats`
+/// （那一条此刻整条；清单报完了那一帧只带 `listed`）；
 /// `live_card` 折进板、变了转一格 `live`（变了的那一处 ＋ 那一处整份），原样那一行不转；别的原样。
-/// 回的 `bool` ＝ 这一行是「活会话清单报完了」（调用方记进机器状态：首屏那一句照它）。
-pub(crate) fn fold_line(f: &mut Folds, machine: &str, line: &str) -> (Vec<Relayed>, bool) {
+/// 回的 `bool` ＝ 这一行是「活会话清单报完了」（调用方记进机器状态：首屏那一句照它）。`now` ＝ 收到这一行那一刻（本机的钟）。
+pub(crate) fn fold_line(
+    f: &mut Folds,
+    machine: &str,
+    line: &str,
+    now: u64,
+) -> (Vec<Relayed>, bool) {
     use cmd_wire::frame::Frame as F;
     let as_is = || Relayed::Line {
         machine: machine.to_string(),
@@ -263,13 +284,34 @@ pub(crate) fn fold_line(f: &mut Folds, machine: &str, line: &str) -> (Vec<Relaye
             false,
         );
     }
+    // 机器那一枚：会话三帧盖那台的名字（`stamp::Received::from_machine`）；收下这一刻换成本机起点（`cmd_wire::frame`，`now` ＝ 收到这一行那一刻）。
+    // 转出去的那一行 · 簿里存的 · `seats` 交出去的都是换过的那一份：不带那台的 `sentAt`，界面只算「此刻 − from」。
+    let runs_there = matches!(&frame, F::SessionRuns(r) if r.sent_at.is_some());
+    let frame = frame.from_machine(machine).received_at(now);
+    let line_of = |line: String| Relayed::Line {
+        machine: machine.to_string(),
+        line,
+    };
+    // 会话三帧（盖过名字）与带过 `sentAt` 的运行表重编成行转出去；别的照原样那一行。
+    let relay = || {
+        let typed = match &frame {
+            F::SessionAdded(x) => serde_json::to_string(&F::<()>::SessionAdded(x.clone())).ok(),
+            F::SessionStatus(x) => serde_json::to_string(&F::<()>::SessionStatus(x.clone())).ok(),
+            F::SessionLeft(x) => serde_json::to_string(&F::<()>::SessionLeft(x.clone())).ok(),
+            F::SessionRuns(r) if runs_there => {
+                serde_json::to_string(&F::<()>::SessionRuns(r.clone())).ok()
+            }
+            _ => None,
+        };
+        typed.map_or_else(as_is, line_of)
+    };
     let Some(seats) = f.book.step(&frame) else {
         // 别的会话帧（预读完了 · 主线外清单 · 记录文件怎么了）不改整条：折进簿、原样转。
-        return (vec![as_is()], false);
+        return (vec![relay()], false);
     };
     (
         vec![
-            as_is(),
+            relay(),
             Relayed::Seats {
                 machine: machine.to_string(),
                 seats,
@@ -295,9 +337,14 @@ pub(crate) fn ended_now(f: &mut Folds, machine: &str) -> Vec<Relayed> {
         .collect();
     for l in left {
         let sid = l.sid.clone();
-        let Ok(line) =
-            serde_json::to_string(&cmd_wire::frame::Frame::<serde_json::Value>::SessionLeft(l))
-        else {
+        // 机器那一枚：说不清那一张是这一端造的，同收下的会话三帧一样盖那台的名字，折回簿（整条也带）再转。
+        let frame =
+            cmd_wire::frame::Frame::<serde_json::Value>::SessionLeft(l).from_machine(machine);
+        let seats = f
+            .book
+            .step(&frame)
+            .map_or_else(|| vec![f.book.seat_now(&sid)], |s| s.seats);
+        let Ok(line) = serde_json::to_string(&frame) else {
             continue;
         };
         out.push(Relayed::Line {
@@ -307,7 +354,7 @@ pub(crate) fn ended_now(f: &mut Folds, machine: &str) -> Vec<Relayed> {
         out.push(Relayed::Seats {
             machine: machine.to_string(),
             seats: SessionSeats {
-                seats: vec![f.book.seat_now(&sid)],
+                seats,
                 listed: false,
                 whole: false,
             },
@@ -332,7 +379,7 @@ fn start_one(machine: &str, ssh: &Arc<dyn Ssh>, relay: &Relay, tz: &Tz) -> Arc<F
     let seen: Mutex<Seen> = Mutex::new(Seen::default());
     // 起一台 ⇒ 那台的簿与板从空的起（机器表里摘了又加回来的那一台不接旧的）。
     lock(folds()).insert(name.clone(), Folds::default());
-    let relay = Arc::clone(relay);
+    let relay = tapped(relay);
     Feed::start(
         Config {
             machine: name.clone(),
@@ -367,6 +414,7 @@ fn start_one(machine: &str, ssh: &Arc<dyn Ssh>, relay: &Relay, tz: &Tz) -> Arc<F
                         lock(folds()).entry(machine.clone()).or_default(),
                         &machine,
                         &line,
+                        crate::common::time::now_ms(),
                     );
                     if listed {
                         crate::control::machine_state::note(&name, deploy::machine::Fact::Listed);
@@ -429,11 +477,19 @@ pub(crate) fn name_gaps(hello: &str, machine: &str) -> String {
     serde_json::to_string(&v).unwrap_or_else(|_| hello.to_string())
 }
 
-/// 那台 `resync` 的回包转回来之前（它带那台当下的 `unavailable`，与 hello 同形）：同 [`name_gaps`] 按那台的名字重写；别的命令的回包不碰。
+/// 那台的回包转回来之前按那台的名字补写：`resync`（它带那台当下的 `unavailable`，与 hello 同形）同 [`name_gaps`] 重写置灰句；
+/// `session-arrive` 没报到那一份（`kind: missed`）盖机器那一枚（`machine`，同会话脸那一格）。别的命令的回包不碰。
 pub(crate) fn name_reply(cmd: &str, data: &mut Option<serde_json::Value>, machine: &str) {
+    let Some(v) = data else {
+        return;
+    };
     if cmd == resident_client::client::RESYNC_OP {
-        if let Some(v) = data {
-            name_in(v, machine);
+        name_in(v, machine);
+    } else if cmd == <cmd_wire::sessions::session::ArriveAsk as cmd_wire::call::Call>::NAME
+        && v.get("kind").and_then(|k| k.as_str()) == Some("missed")
+    {
+        if let Some(o) = v.as_object_mut() {
+            o.insert("machine".into(), serde_json::Value::String(machine.into()));
         }
     }
 }
@@ -608,7 +664,7 @@ impl Pool {
         extra: serde_json::Value,
     ) -> Result<crate::dial::DialRequest, Problem> {
         crate::dial::dial_named(&crate::dial::machines_now(), machine, use_, extra)
-            .map_err(|f| Problem::new(f.said, ""))
+            .map_err(|f| Problem::new(f.said, f.raw.unwrap_or_default()))
     }
 }
 
@@ -640,7 +696,7 @@ impl Ssh for Pool {
             "capture",
             serde_json::json!({}),
         )
-        .map_err(|f| Problem::new(f.said, ""));
+        .map_err(|f| Problem::new(f.said, f.raw.unwrap_or_default()));
         Box::pin(async move {
             crate::dial::remote_ask::capture_full(&dial?, command)
                 .await
@@ -652,10 +708,10 @@ impl Ssh for Pool {
         let machine = machine.to_string();
         Box::pin(async move {
             // 带着哪几个槽由那一趟自己照这台的槽目录读（读不了 ⇒ 那一句照实记进那台的成品，照样接已有的后端）。
-            let req = crate::control::deploy_plan::DeployInstallReq {
+            let req = crate::control::machines::deploy_plan::DeployInstallReq {
                 machine: machine.clone(),
             };
-            match crate::control::deploy_plan::answer_install(req).await {
+            match crate::control::machines::deploy_plan::answer_install(req).await {
                 Ok(_) => true,
                 Err(e) => {
                     tracing::warn!("[feeds] {machine} 没装上（照样接已有的后端）：{e:?}");
@@ -672,19 +728,34 @@ impl Ssh for Pool {
     }
 }
 
-/// `machine-wake` · `machine-stop` 入参里那台的名字（空白 ⇒ `bad_args`）。
-fn named(machine: &str) -> Result<&str, String> {
+/// `machine-wake` · `machine-stop` 入参里那台的名字（空白 ⇒ 契约错，诊断在原话）。
+fn named(machine: &str) -> Result<&str, crate::common::said::Said> {
     let m = machine.trim();
     if m.is_empty() {
-        return Err(crate::common::contract::malformed(
+        return Err(crate::common::contract::malformed_said(
             "missing `machine` (non-empty string)",
         ));
     }
     Ok(m)
 }
 
+/// 起停那一台名字认不得：同问远端那一跳认不得那一份（码 `cmd_wire::failed::UNKNOWN_MACHINE`，那一句只经
+/// `remote_ask::unknown_machine_said` 写）；可选的是那一刻成品表里的各台（键序），本机不在其中（起停只认别台）。
+fn unknown_in(
+    machine: &str,
+    states: &std::collections::BTreeMap<String, MachineState>,
+) -> crate::common::said::Said {
+    let names: Vec<&str> = states
+        .keys()
+        .map(String::as_str)
+        .filter(|k| *k != cmd_wire::machine::LOCAL)
+        .collect();
+    crate::dial::remote_ask::unknown_machine_said(machine, &names)
+}
+
 crate::wire::typed::codes! {
     /// `machine-wake` 的码：机器表里没有那台 · 那台停用着（「连接这台」关着）· 正在连 / 装 / 更新（带那一刻的成品）。
+    /// `unknown_machine` 那一码的值即 `cmd_wire::failed::UNKNOWN_MACHINE`（码表只收字面量）。
     pub enum MachineWakeErr {
         UnknownMachine = "unknown_machine",
         Disabled = "disabled",
@@ -735,15 +806,12 @@ pub(crate) fn wake_in(
         .get(machine)
         .filter(|_| machine != cmd_wire::machine::LOCAL)
     else {
-        return Err(MachineWakeErr::UnknownMachine(copy_core::copy_text(
-            "beMachineWake.refuse.unknown",
-            &[("machine", machine)],
-        )));
+        return Err(MachineWakeErr::UnknownMachine(unknown_in(machine, states)));
     };
     match m.state {
-        K::Disabled => Err(MachineWakeErr::Disabled(m.said.clone())),
+        K::Disabled => Err(MachineWakeErr::Disabled(m.said.clone().into())),
         K::Connecting | K::Installing | K::Updating => {
-            Err(MachineWakeErr::Busy(m.said.clone(), m.clone()))
+            Err(MachineWakeErr::Busy(m.said.clone().into(), m.clone()))
         }
         _ => {
             wake(machine);
@@ -753,7 +821,7 @@ pub(crate) fn wake_in(
 }
 
 crate::wire::typed::codes! {
-    /// `machine-stop` 的码：机器表里没有那台（同 `machine-wake` 那一码那一句）· 在那台上停没成（够不到 · 那台说的那一句）。
+    /// `machine-stop` 的码：机器表里没有那台（同 `machine-wake` 那一码那一句，值即 `cmd_wire::failed::UNKNOWN_MACHINE`）· 在那台上停没成（够不到 · 那台说的那一句）。
     pub enum MachineStopErr {
         UnknownMachine = "unknown_machine",
         StopFailed = "stop_failed",
@@ -767,10 +835,7 @@ pub(crate) fn stop_in(
     hold: impl FnOnce(&str),
 ) -> Result<(), MachineStopErr> {
     if machine == cmd_wire::machine::LOCAL || !states.contains_key(machine) {
-        return Err(MachineStopErr::UnknownMachine(copy_core::copy_text(
-            "beMachineWake.refuse.unknown",
-            &[("machine", machine)],
-        )));
+        return Err(MachineStopErr::UnknownMachine(unknown_in(machine, states)));
     }
     hold(machine);
     Ok(())
@@ -806,7 +871,11 @@ pub(crate) async fn stop_with(
     machine: &str,
 ) -> Result<MachineStopped, crate::common::said::Said> {
     let fail = |p: Problem| {
-        crate::wire::spec::fail("stop_failed", p.said).and_raw(Some(p.detail.as_str()))
+        let s = crate::common::said::Said::new("stop_failed", p.said.clone()).and_raw(Some(&p.raw));
+        match p.copy_detail() {
+            Some(d) => s.with_written(d),
+            None => s,
+        }
     };
     let exec = ssh
         .capture(
@@ -823,63 +892,75 @@ pub(crate) async fn stop_with(
     })
 }
 
-/// 那一跳断开（那台没有在跑的一条 · 等到期限还没接上 · 接着的时候断了）：与问那台的别处同一个码。
-pub const UNREACHABLE: &str = "unreachable";
+/// 本进程持有的各台常驻流交给问远端那一跳的那一份（[`start`] 交进 `remote_ask::REACH`；[`forward`] 也经它）：
+/// 只管找到那台的那一条、等它接上、经它发出去；码 · 三态 · 那一句都在 `remote_ask::over_stream`。
+struct Held;
 
-/// 发起方没带期限时，转过去那一问等多久（帧面的调用方都带 `within_ms`；这只是兜底）。
-#[expect(
-    clippy::disallowed_methods,
-    reason = "不是本后端的定时器：交给连常驻那一层（客户端那一侧）当这一问的期限；帧面的调用方都带自己的期限"
-)]
-const FORWARD_WITHOUT_DEADLINE: Duration = Duration::from_secs(60);
+impl crate::dial::remote_ask::Streams for Held {
+    fn ask<'a>(
+        &'a self,
+        machine: &'a str,
+        ask: crate::dial::remote_ask::StreamAsk<'a>,
+        deadline: tokio::time::Instant,
+    ) -> Option<crate::dial::remote_ask::StreamGot<'a>> {
+        use crate::dial::remote_ask::StreamFail;
+        let feed = lock(table()).get(machine).cloned()?;
+        Some(Box::pin(async move {
+            let client = feed.client_by(deadline).await.ok_or(StreamFail::NotUp)?;
+            client
+                .relay_until(ask.cmd, ask.args, ask.body, ask.view, ask.tz, deadline)
+                .await
+                .map_err(StreamFail::Call)
+        }))
+    }
+}
 
 /// **问那台的一问经它的常驻流转过去**（请求信封带 `machine` 的那一形，分派在 `stream/inbound`）：命令 · 入参 · 出口声明原样交那台，
 /// 那台的回包原样回来；那台拒了 ⇒ 码 · 那一句 · 那台写好的复制详情 · 按码定形的 `data` 原样交回。能不能发（那台认不认 · 形状对不对得上）
-/// 由这一端连那台的客户端判（`InboundClient::relay_until`），判下来的那几种照码说。期限 · 时区都是发起方那一份（`within_ms` · `tz`）。
-#[expect(
-    clippy::disallowed_methods,
-    reason = "不是本后端的定时器：发起方那一份期限（`within_ms` 换成的截止时刻）原样换成连那台的客户端要的那一刻，交它去等"
-)]
+/// 由这一端连那台的客户端判（`InboundClient::relay_until`），判下来的那几种照码说。期限 · 时区都是发起方那一份（`within_ms` · `tz`）；
+/// 截止时刻（没带期限时的兜底）在问远端那一跳算（`remote_ask::stream_deadline_of`）。
 pub async fn forward(machine: String, req: crate::wire::Request) -> crate::wire::spec::Outcome {
-    use resident_client::client::CallError;
-    let left = req.until.map_or(FORWARD_WITHOUT_DEADLINE, |u| {
-        Duration::from_millis(u.left_ms())
-    });
-    let deadline = tokio::time::Instant::now() + left;
-    let feed = lock(table()).get(&machine).cloned();
-    let unreachable = || crate::wire::spec::fail(UNREACHABLE, copy_core::offline(&machine));
-    let Some(feed) = feed else {
-        return Err(unreachable());
-    };
-    let Some(client) = feed.client_by(deadline).await else {
-        return Err(unreachable());
-    };
+    forward_on(&crate::dial::remote_ask::REACH, machine, req).await
+}
+
+/// [`forward`] 的本体，认名字照给的那张可达表（生产 ＝ `remote_ask::REACH`；判据给一张固定的）。
+async fn forward_on(
+    reach: &crate::dial::remote_ask::Table,
+    machine: String,
+    req: crate::wire::Request,
+) -> crate::wire::spec::Outcome {
+    let deadline = crate::dial::remote_ask::stream_deadline_of(req.until);
     // 看的人的时区照请求交下去：那台照它写回包里的「几点」（这条连那台的客户端自己没登记时区）。
     let view = (!req.view.is_null()).then_some(&req.view);
-    let got = client
-        .relay_until(&req.cmd, req.args, view, &req.tz.iana_name(), deadline)
+    let zone = req.tz.iana_name();
+    // 请求那一行后面跟着的体照带过去，那台应答后面跟着的体照带回来（行协议的原样体）。
+    let ask = crate::dial::remote_ask::StreamAsk {
+        cmd: &req.cmd,
+        args: req.args,
+        body: req.body,
+        view,
+        tz: &zone,
+    };
+    // 找流 · 等接上 · 没问成换成三态都在问远端那一跳（`over_stream`）；本进程没有那台的流 ⇒ 不发：
+    //   名字认不得 ⇒ 说认不得、列出可选的名字（`Table::unknown`），认得 ⇒ 同没接上那一码那一句。
+    let mut a = crate::dial::remote_ask::over_stream(&Held, &machine, ask, deadline)
         .await
-        .map(|mut data| {
-            name_reply(&req.cmd, &mut data, &machine);
-            data
-        });
-    got.map_err(|e| match e {
-        CallError::Remote(r) => {
-            // 那台写好的复制详情原样带回（原样透传：不当原话、不再按这台写一份）。
-            let f = crate::wire::spec::fail(&r.code, r.said).with_written(r.detail);
-            match r.data {
-                Some(d) => f.with_data(d),
-                None => f,
-            }
-        }
-        CallError::Disconnected => unreachable(),
-        // 连那台的客户端没问成的别几种：那一句是它自己的（`CallError` 的 `Display` 照文案表写），码是它自己的（`CallError::code`）。
-        other => crate::wire::spec::fail(other.code(), other.to_string()),
-    })
+        .unwrap_or_else(|| {
+            Err(reach
+                .unknown(&machine)
+                .unwrap_or_else(|| crate::dial::remote_ask::not_up(&machine)))
+        })?;
+    name_reply(&req.cmd, &mut a.data, &machine);
+    // 带 `sentAt` 的回包（那台答出那一刻）收下这一刻换成本机起点（`cmd_wire::frame::received_turns`），界面拿到的不带那台的钟。
+    if let Some(v) = &mut a.data {
+        cmd_wire::frame::received_turns(v, crate::common::time::now_ms());
+    }
+    Ok(a)
 }
 
 /// **本机后端自己问那台一条有类型的命令**（并好再答的那几条用它：界面只问本机后端一次）：与 [`forward`] 同一条路
-/// （经那台的常驻流），入参 · 回包照那条命令的类型；期限是发起方那一份（`until`）。那台的回包对不上类型 ⇒ 说读不懂那台的回包。
+/// （经那台的常驻流），入参 · 回包照那条命令的类型；期限是发起方那一份（`until`）。那台的回包对不上类型 ⇒ 同问远端常驻那一跳
+/// （`remote_ask::reply_of`）：码 `backend_differs`、说那台后端版本不同，解码器那一句进原话。
 pub async fn call<C>(
     machine: &str,
     req: &C::Req,
@@ -891,7 +972,33 @@ where
     C::Reply: serde::de::DeserializeOwned,
 {
     let got = call_passing::<C>(machine, req, until).await?;
-    serde_json::from_value(got).map_err(|_| unreadable(machine))
+    crate::dial::remote_ask::reply_of(machine, C::NAME, got)
+}
+
+/// 问那台一条命令（名字 · 入参 · 跟在那一行后面的原样体）经它的常驻流（[`forward`]），回包的 `data` 原样交回：
+/// 只按名字问、不按类型的那几处用（聊天附件草稿 · 代窗口跑一组）。
+pub fn ask_there(
+    machine: &cmd_wire::Machine,
+    cmd: &'static str,
+    args: serde_json::Value,
+    body: Option<Vec<u8>>,
+) -> std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = Result<serde_json::Value, crate::common::said::Said>>
+            + Send
+            + 'static,
+    >,
+> {
+    let name = machine.host_name().unwrap_or_default().to_string();
+    Box::pin(async move {
+        let line = serde_json::json!({ "id": "", "cmd": cmd, "args": args });
+        let mut req: crate::wire::Request = serde_json::from_value(line).map_err(|_| {
+            crate::common::said::Said::new("failed", copy_core::reply_unreadable(&name))
+        })?;
+        req.body = body;
+        let got = forward(name, req).await?;
+        Ok(got.data.unwrap_or(serde_json::Value::Null))
+    })
 }
 
 /// [`call`] 那一问，回包不收成类型、原样交回：这一侧只转交、不读的那几条用（`ext-list` 带各台那一格 `mcp-read`）。
@@ -914,12 +1021,13 @@ where
         serde_json::from_value(line).map_err(|_| unreadable(machine))?;
     asked.until = until;
     let got = forward(machine.to_string(), asked).await?;
-    Ok(got.unwrap_or(serde_json::Value::Null))
+    Ok(got.data.unwrap_or(serde_json::Value::Null))
 }
 
-/// 读不懂那台的回包那一句。
+/// 这一问在本端就拼不成（入参转不成线上那一形 · 组不成请求信封，[`call_passing`] 用）：码 `failed`，那一句照文案表那一条
+/// （`reply_unreadable`）。那台的回包对不上类型不走这里，走 `remote_ask::reply_of`（[`call`]）。
 fn unreadable(machine: &str) -> crate::common::said::Said {
-    crate::wire::spec::fail("failed", copy_core::reply_unreadable(machine))
+    crate::common::said::Said::new("failed", copy_core::reply_unreadable(machine))
 }
 
 #[cfg(test)]

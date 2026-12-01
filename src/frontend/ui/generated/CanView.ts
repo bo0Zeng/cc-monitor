@@ -3,6 +3,6 @@ import type { TermOpen } from "./TermOpen";
 import type { Words } from "./Words";
 
 /**
- * 看不看得了它的终端：`{can: "yes", said: 悬停那一句, open: 开哪个}` · `{can: "no", why: 写好的那一句}`（灰着、悬停 / 长按出它）。
+ * 能否查看其终端：`{can: "yes", said: 悬停文本, open: 打开的目标}` · `{can: "no", why: 已生成的原因文本}`（禁用状态，悬停 / 长按时显示）。
  */
 export type CanView = { "can": "yes", said: Words, open: TermOpen, } | { "can": "no", why: Words, };

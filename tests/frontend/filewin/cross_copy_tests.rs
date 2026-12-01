@@ -1,18 +1,15 @@
 //! `filewin/cross_copy.rs` 的判据 —— **复制到另一台机器**那一问。做的那一半住本机后端（`transfer-copy`，判据
-//! `tests/backend/control/transfer_copy_tests.rs`）；窗口发一条的那一层（带票 · 冲突框 · 断了再问 · 撤）判据在 `batch_tests.rs`。
+//! `tests/backend/control/files/transfer_copy_tests.rs`）；窗口交一组的那一层（带票 · 冲突框照帧 · 断了再问 · 撤）判据在 `batch_tests.rs`。
 //!
 //! | 判据 | 钉的那一形 | 两侧异源在哪 |
 //! |---|---|---|
 //! | [`the_window_spells_the_local_address_only_as_cmd_wire_local`] | 窗口包的生产码里本机地址只经 `cmd_wire::LOCAL` | 扫整个包 |
-//! | [`the_box_sends_to_the_key_it_keeps_and_titles_it_by_machine_word`] | 框里那台的键 ⇒ 发出去的 `to` 就是那个键，落点是选择器上那一处；「到哪」那一段是 `machine_word(那台):落点` | 合成对端记下的入参 · 看板上的计划 |
+//! | [`the_box_sends_to_the_key_it_keeps`] | 框里那台的键 ⇒ 交本机后端那一组的 `to` 就是那个键，落点是选择器上那一处（标题「到哪」本机后端写） | 合成本机后端记下的入参 |
 //! | [`the_box_keeps_the_key_and_only_machine_word_names_it`] | 第二道：包里不自取本机那一词 | 扫整个包 |
 
-/// 框里存的是那台的键：选了 `gpu-01`、落点 `/home/u/in` ⇒ 通道上那一条 `transfer-copy` 发到 `gpu-01`，
-/// 「进度」那一行的「到哪」是 `machine_word(gpu-01):/home/u/in`。
-/// ⚠ 框里只列远端，远端的 `machine_word` 就是键 ⇒ 这一条分不出「经 machine_word」与「直接拼键」；
-/// 本机那一词不自取由下面那道字面扫描管。
+/// 框里存的是那台的键：选了 `gpu-01`、落点 `/home/u/in` ⇒ 交本机后端那一组（`transfer-copy`）的 `to` 是 `gpu-01`。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_box_sends_to_the_key_it_keeps_and_titles_it_by_machine_word() {
+async fn the_box_sends_to_the_key_it_keeps() {
     let (mut w, log) = crate::transfer::tests::one_line_window(Default::default());
     *w.listing.rows.lock().unwrap() = vec![crate::source::Listed::from(crate::source::Row {
         name: "a.bin".into(),
@@ -27,26 +24,18 @@ async fn the_box_sends_to_the_key_it_keeps_and_titles_it_by_machine_word() {
     // 选择器停在那台的 `/home/u/in`（下拉选中 gpu-01 那一下做的同一件）。
     w.cross_pick.go(&h, &line, "gpu-01", "/home/u/in", None);
     assert!(w.confirm_cross(None), "答完那一问没起来");
-    let (_, args) = crate::transfer::tests::step_of(&log, crate::transfer::CMD_TRANSFER).await;
+    let job = crate::transfer::tests::the_job(&log).await;
+    assert_eq!(job["order"]["cmd"], "transfer-copy");
+    let args = &job["order"]["args"];
     assert_eq!(args["to"], "gpu-01", "发出去的不是框里那台的键：{args}");
     assert_eq!(
         args["to_dir"], "/home/u/in",
         "落点不是选择器上那一处：{args}"
     );
-    let into: Vec<Option<String>> = w
-        .progress
-        .jobs()
-        .into_iter()
-        .map(|j| match j.trip {
-            crate::progress::Trip::Batch { board, .. } => board.plan().into,
-            _ => None,
-        })
-        .collect();
-    let word = copy_core::machine_word(&cmd_wire::Machine::named("gpu-01"));
     assert_eq!(
-        into,
-        [Some(format!("{word}:/home/u/in"))],
-        "「到哪」那一段不是那台的名字 ＋ 落点"
+        job["machine"],
+        serde_json::json!(w.source.label()),
+        "那一组记的不是源那一台（断开那一行写它）"
     );
 }
 

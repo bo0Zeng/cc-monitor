@@ -6,11 +6,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import { NeedsBook } from "../../../src/frontend/ui/needs-book";
-import type { NeedsMerged } from "../../../src/frontend/ui/generated/NeedsMerged";
-import type { NeedsColumn } from "../../../src/frontend/ui/generated/NeedsColumn";
+import { NeedsBook } from "../../../src/frontend/ui/features/sessions/asks/needs-book";
+import type { NeedsMerged } from "../../../src/frontend/ui/generated/sessions/NeedsMerged";
+import type { NeedsColumn } from "../../../src/frontend/ui/generated/sessions/NeedsColumn";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
-import type { NeedsAt } from "../../../src/frontend/ui/generated/NeedsAt";
+import type { NeedsAt } from "../../../src/frontend/ui/generated/sessions/NeedsAt";
 
 /** 一条在等的会话（簿只读 kind · session.sid）。 */
 const at = (sid: string): NeedsAt => ({ origin: LOCAL, item: { kind: "session", rank: 1, session: { sid } } }) as unknown as NeedsAt;
@@ -39,6 +39,24 @@ describe("NeedsBook 读失败退避再问", () => {
     expect(book.total("manual")).toBe(2);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(merge).toHaveBeenCalledTimes(2);
+  });
+
+  it("★ 问到一份、下一问没成 ⇒ 列照上一份、记一笔「上次的」带那一问的那一句；再问成了就撤", async () => {
+    let fail = false;
+    const merge = vi.fn(async (): Promise<NeedsMerged> => {
+      if (fail) throw new Error("核心·本机后端问不到");
+      return { ...EMPTY, manual: { ...NONE, total: 3 } };
+    });
+    const book = new NeedsBook(merge);
+    await book.again();
+    expect(book.stale()).toEqual([]);
+    fail = true;
+    await book.again();
+    expect(book.total("manual"), "照上一份").toBe(3);
+    expect(book.stale()).toEqual([{ said: "核心·本机后端问不到" }]);
+    fail = false;
+    await book.again();
+    expect(book.stale()).toEqual([]);
   });
 
   it("一直没问到 ⇒ 间隔翻倍、封顶 30s", async () => {

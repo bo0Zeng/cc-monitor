@@ -334,7 +334,7 @@ fn hx2_the_config_writer_takes_the_cross_process_lock_before_it_reads() {
 }
 
 /// 🔴 临时件先落盘再换名（反过来 ⇒ 断电后换上去的可能是一份空文件，用户配置全丢）：写口落盘恰好经 `own.write` 一处，
-/// 它落到全仓那一份原子写（`platform_core::atomic::write_atomic`），而那一份里 `sync_all` 排在换上去之前。
+/// 它落到全仓那一份原子写（`platform_core::atomic::write_atomic`），顺着转交到本体（`write_atomic_core`），本体里 `sync_all` 排在换上去之前。
 #[test]
 fn the_config_writer_syncs_the_temp_file_before_it_renames() {
     let prod =
@@ -351,12 +351,38 @@ fn the_config_writer_syncs_the_temp_file_before_it_renames() {
     let core = guard_core::production_code(include_str!(
         "../../../src/common/platform-core/src/atomic.rs"
     ));
-    let at = guard_core::find_pinned(&core, "pub fn write_atomic(").expect("原子写那一口不在了");
-    let body = &core[at..];
-    let body = &body[..body.find("\n}").expect("函数体没收尾")];
+    // 对外那一口一层层转交到做事的那一层（`write_atomic` → `_via` → `_via_settled` → `_core`）：每层恰好转交一处，对外那一口给的换上去是平台那一份 `replace`，
+    // 落盘那一档（给了 `settle`）交到本体。
+    let fn_body = |sig: &str| -> &str {
+        let at = guard_core::find_pinned(&core, sig)
+            .unwrap_or_else(|e| panic!("原子写的 `{sig}` 不在了：{e}"));
+        let body = &core[at..];
+        &body[..body.find("\n}").expect("函数体没收尾")]
+    };
+    guard_core::find_pinned(
+        fn_body("pub fn write_atomic("),
+        "write_atomic_via(path, tmp, create_tmp, fill, replace)",
+    )
+    .expect("对外那一口不是恰好一处转交、换上去给的不是平台那一份 `replace`");
+    guard_core::find_pinned(
+        fn_body("pub(crate) fn write_atomic_via("),
+        "write_atomic_via_settled(path, tmp, create_tmp, fill, swap, settle_dir)",
+    )
+    .expect("中间那一层不是恰好一处转交到下一层");
+    guard_core::find_pinned(
+        fn_body("pub(crate) fn write_atomic_via_settled("),
+        "write_atomic_core(path, tmp, create_tmp, fill, swap, Some(settle))",
+    )
+    .expect("落盘那一档不是恰好一处转交到本体、交的不是落盘那一档（`Some(settle)`）");
+    let body = fn_body("fn write_atomic_core(");
     let sync = guard_core::find_pinned(body, ".sync_all()").expect("原子写里落盘不是恰好一处");
+    // 落盘照「给了 `settle`」那一档开：开关写反，落盘那一档就不落盘。
+    guard_core::find_pinned(body, "let synced = settle.is_some();")
+        .expect("落盘那一档的开关不是恰好一处照「给了 `settle`」定");
+    guard_core::find_pinned(body, "if synced { f.sync_all() }")
+        .expect("落盘不是恰好一处、只在落盘那一档做");
     let swap =
-        guard_core::find_pinned(body, "replace(tmp, path)").expect("原子写里换上去不是恰好一处");
+        guard_core::find_pinned(body, "swap(tmp, path)").expect("原子写里换上去不是恰好一处");
     assert!(
         sync < swap,
         "落盘排在换上去之后 —— 换上去的那一份可能还没写到盘上"

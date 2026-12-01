@@ -112,6 +112,15 @@ pub(crate) const FACE: AccountsFace = AccountsFace {
     shared_root: shared_root_in,
     email_in: |root| oauth_email_in(&config_path_in(root)),
     login: Some(super::LOGIN),
+    // key 号：`.claude.json` 顶层 `primaryApiKey`（选 Console 登录写的就是它；2.1.332 实测外头写进去的照认）。
+    api_key: Some(crate::agents::KeyStore {
+        file: CONFIG_FILE_NAME,
+        cell: "primaryApiKey",
+        onboarded: Some("hasCompletedOnboarding"),
+        // 2.1.332 实测：带的是 `x-api-key: <key>`，不带 `Authorization`。
+        head: ("x-api-key", ""),
+        cap: CONFIG_CAP,
+    }),
     sign_in: Some(super::sign_in::FACE),
     session_env: super::paths::SESSION_ENV_KEYS,
     trust: Some(TRUST_CELLS),
@@ -129,19 +138,15 @@ pub(crate) const MCP_CELLS: crate::agents::McpCells = crate::agents::McpCells {
 
 /// `.claude.json` 原文 ⇒ 用户级 MCP 服务器表（那一键不在 ⇒ 空表）。
 fn mcp_servers_in(text: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    use copy_core::copy_text;
+    use crate::agents::ConfigFault;
     use serde_json::Value;
-    let v: Value = serde_json::from_str(text.strip_prefix(BOM).unwrap_or(text)).map_err(|e| {
-        copy_text(
-            "beAcctMcpShare.read.unreadable",
-            &[("line", &e.line().to_string())],
-        )
-    })?;
+    let v: Value = serde_json::from_str(text.strip_prefix(BOM).unwrap_or(text))
+        .map_err(|e| ConfigFault::Syntax { line: e.line() })?;
     match v.get(super::assets::SERVERS_KEY) {
-        _ if !v.is_object() => Err(copy_text("reason.content.unparsable", &[])),
+        _ if !v.is_object() => Err(ConfigFault::Unparsable.into()),
         None => Ok(serde_json::Map::new()),
         Some(Value::Object(m)) => Ok(m.clone()),
-        Some(_) => Err(copy_text("beAcctMcpShare.read.serversNotObject", &[])),
+        Some(_) => Err(ConfigFault::ServersNotTable.into()),
     }
 }
 
@@ -168,7 +173,7 @@ fn mcp_server_set(
         }
     };
     crate::common::json_patch::set_checked(text, &[(&path, v)])
-        .ok_or_else(|| copy_core::copy_text("reason.content.unparsable", &[]))
+        .ok_or_else(|| crate::agents::ConfigFault::Unparsable.into())
 }
 
 /// 文件开头可能带的那个字节序标记（读时跳过、改时原样留着）。

@@ -3,8 +3,8 @@
  * 一屏一屏从底滚到顶再滚回底：已建卡数一路不过上界、交回前后总高不变、滚回来同一处还是那几张卡。
  */
 import { describe, expect, it } from "vitest";
-import type { SkeletonFacts } from "../../../src/frontend/ui/height-estimate";
-import { SkeletonView } from "../../../src/frontend/ui/skeleton-view";
+import type { SkeletonFacts } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
+import { SkeletonView } from "../../../src/frontend/ui/features/sessions/record/skeleton-view";
 import { VIEW_H, cardsIn, makeFetchingHost, setup } from "../../test-support/skeleton-view-rig";
 
 describe("🔴 视口外的卡交回占位", () => {

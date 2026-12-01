@@ -7,7 +7,7 @@ use jni::sys::jstring;
 use jni::JNIEnv;
 use russh::keys::ssh_key::{Algorithm, EcdsaCurve};
 
-use crate::{guarded, new_jstring, string};
+use crate::{guarded_text, string};
 
 /// 算法给人看的名字；不在这几样里的照 ssh 名。
 fn algorithm_name(a: &Algorithm) -> String {
@@ -55,9 +55,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_keyLine<'l>(
     _class: JClass<'l>,
     line: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let line = string(&mut env, &line).unwrap_or_default();
-        new_jstring(&env, key_line(&line))
+    guarded_text(&mut env, |env| {
+        let line = string(env, &line).unwrap_or_default();
+        key_line(&line)
     })
 }
 

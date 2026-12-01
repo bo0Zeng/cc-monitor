@@ -8,7 +8,29 @@
  * - ［取消］· ✕ · Esc · 点遮罩 ⇒ `login-cancel {job}`，不确认；作业已经没了 ⇒ 不发。
  * - 推来的 `changed {login, key: job}`：`done` ⇒ 抽屉自己关；`failed` ⇒ 红条 ＋［重新开始］。
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
+
+/**
+ * 这份文件起的一次性定时器（［复制链接］那一勾换回 · 焦点停够才出的提示 …）：文件跑完时还挂着的，会在环境拆掉之后才响、
+ * 去碰已经没有的 `document`（慢的跑法里报成未处理错误）。记下还没响 · 没撤的，收尾时等它们走完再交环境。
+ */
+const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
+{
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const h: ReturnType<typeof setTimeout> = realSet(() => {
+      pendingTimers.delete(h);
+      fn(...args);
+    }, ms);
+    pendingTimers.add(h);
+    return h;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((h?: ReturnType<typeof setTimeout>) => {
+    if (h !== undefined) pendingTimers.delete(h);
+    realClear(h);
+  }) as typeof clearTimeout;
+}
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { pushes } = vi.hoisted(() => ({ pushes: [] as { origin: string; onChanged: (o: string, topic: string, c: { cells: { key: string | null; rev: null; body: unknown }[]; all: boolean }) => void }[] }));
@@ -21,10 +43,16 @@ vi.mock("../../../src/frontend/ui/events", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { openLoginDrawer } from "../../../src/frontend/ui/login-drawer";
+import { openLoginDrawer } from "../../../src/frontend/ui/features/accounts/login-drawer";
 import { LOCAL, type Machine } from "../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { chanArgsJson, chanReply, refusedReply, type ChanCallArgs } from "../../test-support/chan-fake";
+import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 起会话框 · 恢复菜单 · 登录抽屉经各窗起步时装的口问对方功能：替身摆好之后照窗口那样装上。
+installPorts(PORTS);
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -46,6 +74,12 @@ const opened = (): string[] => invokeMock.mock.calls.filter(([c]) => c === "os_o
 
 /** 开过的抽屉（每条判据之前关掉上一条留下的，不让它的撤单落进这一条）。 */
 const handles: { close(): Promise<boolean> }[] = [];
+
+afterAll(async () => {
+  for (const h of handles.splice(0)) await h.close();
+  // 等那几个一次性定时器走完（最长的是［复制链接］那一勾换回，1.5 秒）再交环境。
+  await vi.waitFor(() => expect(pendingTimers.size, "文件跑完时还挂着定时器：环境拆掉之后它们才响").toBe(0), UNTIL_CEILING);
+});
 
 beforeEach(async () => {
   for (const h of handles.splice(0)) await h.close();

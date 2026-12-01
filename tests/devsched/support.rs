@@ -8,7 +8,7 @@ pub(crate) fn entries_of(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
-/// 写一份可执行夹具（假 sccache · 假 srun · 假 ssh …），写完当场 exec 得了。
+/// 写一份可执行夹具（假 sccache · 假换身前缀 · 假 ssh …），写完当场 exec 得了。
 /// 本进程里直接 `fs::write` 的那份，写端开着时同一进程里别的测试正 fork 的子进程（exec 之前）也攥着它，
 /// 紧接着 exec ⇒ ETXTBSY。改成先写到旁边一份、由一个子进程 `cp` 到目标：目标的写端只在那个已退出的子进程里开过。
 #[allow(dead_code)] // e2e · thread_cap · thread_cap_drop 不用

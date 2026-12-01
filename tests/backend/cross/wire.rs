@@ -9,3 +9,9 @@ mod topic_tests;
 // typed 命令的形状表 · 界面命令表（读登记表）· 走登记表跑一条（各族的测试经它问）。
 #[path = "../wire/typed_tests.rs"]
 pub(crate) mod typed_tests;
+// 生成物按功能分份：命令参考 · 形状表 · 界面命令表每份只含它那个功能登的命令，拼回 == 登记表。
+#[path = "../wire/generated_split_tests.rs"]
+mod generated_split_tests;
+// cmd-wire 按功能分文件夹：根上只剩登了的公共，别的文件夹都是功能名。
+#[path = "../wire/cmd_wire_layout_tests.rs"]
+mod cmd_wire_layout_tests;

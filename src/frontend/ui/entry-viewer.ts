@@ -22,31 +22,40 @@ import { bindErrorToast } from "./backend-errors";
 import { dispatcher } from "./keybindings/registry";
 import { getKeybindings } from "./keybindings/store";
 import { copyText } from "./copy-table";
-import { fetchList, type HistoryRow } from "./history-list-reads";
-import { SessionViewer } from "./views/session-viewer";
+import { fetchList, type HistoryRow } from "./features/sessions/history/history-list-reads";
+import { SessionViewer } from "./features/sessions/record/views/session-viewer";
 import { button, setBusy, setDisabled } from "./kit/button";
 import { tag } from "./kit/badge";
 import { banner } from "./kit/banner";
 import { detailOf } from "./kit/detail";
 import { icon } from "./kit/icon";
 import { splitButton } from "./kit/split-button";
-import { defaultPick, pickAsk, resumeAccounts, resumeHint, resumeMenuItems, resumeOff, type ResumeAccounts, type ResumePick } from "./resume-menu";
-import { openSession } from "./session-open";
-import { standingOf } from "./sessions-where";
-import type { Launch } from "./generated/Launch";
-import { openNewSession } from "./new-session";
+import { defaultPick, pickAsk, resumeAccounts, resumeHint, resumeMenuItems, resumeOff, type ResumeAccounts, type ResumePick } from "./features/sessions/launch/resume-menu";
+import { openSession } from "./features/sessions/launch/session-open";
+import { standingOf } from "./features/sessions/sessions-where";
+import type { Launch } from "./generated/sessions/Launch";
+import { openNewSession } from "./features/sessions/launch/new-session";
 import { revealInFolder } from "./reveal-in-folder";
-import { bringTerminalToFront } from "./tab-session-actions";
-import { frontAskFailed, frontView, showFrontResult } from "./front-result";
+import { bringTerminalToFront } from "./features/sessions/tab-session-actions";
+import { frontAskFailed, showFrontTold } from "./front-result";
 import type { FrontTold } from "./generated/FrontTold";
+import type { FrontWindow } from "./generated/FrontWindow";
 import { onMachineState } from "./machine-feed";
 import { openSettingsWindow } from "./open-settings";
 import { connectTerminalOf } from "./settings-dest";
 import { SWITCH_TO_SESSION_EVENT } from "./window-events";
-import { windowStatus, windowTitle } from "./viewer-window-text";
-import { frontBlocked, isLive, isUnclear } from "./face-can";
-import { bootstrapAgentWindow } from "./views/agent-window";
+import { windowStatus, windowTitle } from "./features/sessions/record/viewer-window-text";
+import { frontBlocked, isLive, isUnclear } from "./features/sessions/face-can";
+import { bootstrapAgentWindow } from "./features/sessions/views/agent-window";
 import { displayNameOf } from "./agent-profile";
+import { PORTS } from "./features/ports";
+import { installPorts } from "./feature-ports";
+import { wirePlanRefs } from "./features/plan/public";
+
+// 功能之间的口（sessions ↔ accounts）：本窗起步先装上（恢复菜单的号 · 登录抽屉 · 新建都要）。
+installPorts(PORTS);
+// 卡上的格口：正文里的计划编号跟主窗同一段接线登（查看窗也认）。
+wirePlanRefs();
 
 // Vite HMR：任何热更新一律整页重载（理由见 `main.ts` 同名那段）。
 if (import.meta.hot) {
@@ -202,25 +211,29 @@ function crumbsOf(r: HistoryRow, live: boolean): Node[] {
 }
 
 /**
- * 顶栏「终端」拉窗：切过去了 ⇒ 什么都不出；其余结局底部一条（这扇窗做得了的那几颗按钮；更新 · 重新连接 · 在 cc-monitor 里打开在主窗口做）。
+ * 顶栏「终端」拉窗：切过去了 ⇒ 什么都不出；分不清是哪个窗口 ⇒ 候选列成菜单（锚在这颗按钮上），挑一个带着它再拉一次；
+ * 其余结局底部一条（这扇窗做得了的那几颗按钮；更新 · 重新连接 · 在 cc-monitor 里打开在主窗口做）。
  * 连那一张都没问到（壳那一问失败）⇒ 照壳交来的那一句进失败提示（详情可复制）。
  */
-async function viewerFront(b: HTMLElement, r: HistoryRow, origin: Machine): Promise<void> {
+async function viewerFront(b: HTMLElement, r: HistoryRow, origin: Machine, pick: FrontWindow | null = null): Promise<void> {
   let res: FrontTold;
   try {
-    res = await bringTerminalToFront(origin, r.sessionId);
+    res = await bringTerminalToFront(origin, r.sessionId, pick);
   } catch (e) {
     frontAskFailed(e);
     return;
   }
-  const view = frontView(res);
-  if (view === null) return;
-  const acts = view.acts.filter((a) => a.kind !== "update" && a.kind !== "reconnect" && a.kind !== "open-here");
-  showFrontResult({ ...view, acts }, async (a) => {
-    if (a.kind === "retry") await viewerFront(b, r, origin);
-    else if (a.kind === "connect") await openSettingsWindow(undefined, connectTerminalOf(LOCAL));
-    else if (a.kind === "open-in-terminal") await openSession(origin, { what: { kind: "look", sid: r.sessionId }, local: isLocalOrigin(origin) });
-  });
+  showFrontTold(
+    res,
+    { el: b },
+    (w) => viewerFront(b, r, origin, w),
+    async (a) => {
+      if (a.kind === "retry") await viewerFront(b, r, origin);
+      else if (a.kind === "connect") await openSettingsWindow(undefined, connectTerminalOf(LOCAL));
+      else if (a.kind === "open-in-terminal") await openSession(origin, { what: { kind: "look", sid: r.sessionId }, local: isLocalOrigin(origin) });
+    },
+    (a) => a.kind !== "update" && a.kind !== "reconnect" && a.kind !== "open-here",
+  );
 }
 
 /** 右端：［恢复 ▾］或［切过去］· 打开目录（本机）· Windows 上在跑的「终端」。 */

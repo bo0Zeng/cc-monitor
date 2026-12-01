@@ -1,43 +1,37 @@
 {
   "说明": [
     "测试源码里与文案表某条 zh 逐字相同、却不该换成文案键的中文字面量（判据：tests/copy/copy-test-literals.vitest.ts）。",
-    "按 文件 · 那句 · 用途 认；用途取自判据里的闭集（输入 · 回显 · 用例名 · 非文案 · 词义）。那份文件里已没有这句（或表值变了）⇒ 死豁免红，删掉这条。"
+    "按 文件 · 那句 · 用途 认；用途取自判据里的闭集（输入 · 回显 · 用例名 · 非文案 · 词义）。那份文件里已没有这句（或表值变了）⇒ 死豁免红，删掉这条。",
+    "debt：手机 Kotlin 测试里还照抄着表值、没改成 CopyTableForTests.shown(键) 的那几句（只许 .kt，按文件列、排好序）。只许删：改成按键断言了就删那一句（否则死账红）；欠账与豁免以外多出一处当场红。"
   ],
   "files": {
     "tests/backend/agents/fake/mod.rs": [
       { "text": "账号", "use": "非文案" }
     ],
-    "tests/backend/assets/cc_bus_install_tests.rs": [
+    "tests/backend/agents/record_tests.rs": [
+      { "text": "工具结果", "use": "用例名" }
+    ],
+    "tests/backend/assets/asset_catalog_tests.rs": [
+      { "text": "备注", "use": "输入" }
+    ],
+    "tests/common/face-core/column_tests.rs": [
+      { "text": "今天", "use": "输入" },
+      { "text": "昨天", "use": "输入" }
+    ],
+    "tests/backend/control/machines/ccm_skill_tests.rs": [
       { "text": "失败", "use": "词义" },
       { "text": "拒绝", "use": "词义" }
     ],
-    "tests/backend/control/ccm/plan_tests.rs": [
+    "tests/backend/control/sessions/launch/ccm/plan_tests.rs": [
       { "text": "项目", "use": "输入" }
     ],
-    "tests/backend/control/machine_state_tests.rs": [
-      { "text": "要更新", "use": "用例名" },
-      { "text": "无应答", "use": "用例名" },
-      { "text": "说明", "use": "非文案" }
-    ],
-    "tests/backend/faces/quota_rows_tests.rs": [
-      { "text": "说明", "use": "非文案" }
-    ],
-    "tests/common/cmd-wire/reply_goldens_tests.rs": [
-      { "text": "说明", "use": "非文案" }
-    ],
-    "tests/common/guard-core/no_outside_refs_tests.rs": [
-      { "text": "说明", "use": "非文案" }
-    ],
-    "tests/frontend/ui/rot-mount.vitest.ts": [
-      { "text": "说明", "use": "输入" }
-    ],
-    "tests/backend/control/deploy_plan_tests.rs": [
+    "tests/backend/control/machines/deploy_plan_tests.rs": [
       { "text": "本机", "use": "输入" }
     ],
     "tests/backend/plan/book_tests.rs": [
       { "text": "超时", "use": "输入" }
     ],
-    "tests/backend/control/exit_policy_tests.rs": [
+    "tests/backend/control/sessions/launch/exit_policy_tests.rs": [
       { "text": "类型不对", "use": "用例名" }
     ],
     "tests/frontend/ui/settings/accounts-section.vitest.ts": [
@@ -50,9 +44,6 @@
       { "text": "替换", "use": "输入" },
       { "text": "原话", "use": "输入" },
       { "text": "待定", "use": "输入" }
-    ],
-    "tests/backend/assets/aliases/dialect_tests.rs": [
-      { "text": "缺省号", "use": "输入" }
     ],
     "tests/backend/platform/cfgless_guard.rs": [
       { "text": "路径", "use": "非文案" }
@@ -101,14 +92,10 @@
     "tests/frontend/ui/agent-window.vitest.ts": [
       { "text": "主会话", "use": "输入" }
     ],
-    "tests/frontend/ui/cc-bus-control.vitest.ts": [
-      { "text": "被拒", "use": "用例名" }
-    ],
     "tests/frontend/ui/config-persist-failure.vitest.ts": [
       { "text": "分组", "use": "用例名" },
       { "text": "固定", "use": "用例名" },
-      { "text": "快捷键", "use": "用例名" },
-      { "text": "顺序", "use": "用例名" }
+      { "text": "快捷键", "use": "用例名" }
     ],
     "tests/frontend/ui/design-tokens.vitest.ts": [
       { "text": "颜色", "use": "非文案" },
@@ -155,17 +142,14 @@
       { "text": "机器", "use": "输入" }
     ],
     "tests/frontend/ui/kit/toast-messages.vitest.ts": [
-      { "text": "已复制", "use": "输入" },
-      { "text": "重试", "use": "输入" },
-      { "text": "查看", "use": "输入" }
+      { "text": "已复制", "use": "输入" }
     ],
     "tests/frontend/ui/kit/toast.vitest.ts": [
       { "text": "已复制", "use": "输入" }
     ],
     "tests/frontend/ui/kit/tooltip.vitest.ts": [
       { "text": "下一个", "use": "输入" },
-      { "text": "刷新", "use": "输入" },
-      { "text": "说明", "use": "输入" }
+      { "text": "刷新", "use": "输入" }
     ],
     "tests/frontend/ui/main-window-fixes.vitest.ts": [
       { "text": "结束", "use": "输入" },
@@ -180,14 +164,8 @@
     "tests/frontend/ui/settings/data-page.vitest.ts": [
       { "text": "名字", "use": "输入" }
     ],
-    "tests/frontend/ui/settings/diagnostics-section.vitest.ts": [
-      { "text": "本机", "use": "输入" }
-    ],
     "tests/frontend/ui/settings/ext-section.vitest.ts": [
       { "text": "本机", "use": "输入" }
-    ],
-    "tests/frontend/ui/settings/machine-state.vitest.ts": [
-      { "text": "要更新", "use": "用例名" }
     ],
     "tests/frontend/ui/settings/panel-block-isolation.vitest.ts": [
       { "text": "本机", "use": "输入" }
@@ -208,10 +186,6 @@
       { "text": "保存", "use": "词义" },
       { "text": "取消", "use": "词义" }
     ],
-    "tests/frontend/ui/settings/profiles-list.vitest.ts": [
-      { "text": "按目录", "use": "回显" },
-      { "text": "在哪起", "use": "回显" }
-    ],
     "tests/frontend/ui/settings/router.vitest.ts": [
       { "text": "机器", "use": "输入" },
       { "text": "未命名机器", "use": "输入" },
@@ -225,6 +199,11 @@
     ],
     "tests/frontend/ui/kit/detail-in-view.vitest.ts": [
       { "text": "读取画面失败", "use": "输入" }
+    ],
+    "tests/frontend/ui/status-messages-log.vitest.ts": [
+      { "text": "已复制", "use": "输入" },
+      { "text": "重试", "use": "输入" },
+      { "text": "查看", "use": "输入" }
     ],
     "tests/frontend/ui/tabs.vitest.ts": [
       { "text": "预览", "use": "输入" }
@@ -259,6 +238,92 @@
     ],
     "tests/test-support/session-viewer-rig.ts": [
       { "text": "加载失败", "use": "词义" }
+    ],
+    "tests/backend/wire/stamp_tests.rs": [
+      { "text": "完成", "use": "输入" }
+    ],
+    "tests/backend/control/feeds_tests.rs": [
+      { "text": "本机", "use": "输入" }
+    ],
+    "tests/backend/stream/remote_ask_tests.rs": [
+      { "text": "本机", "use": "输入" }
+    ],
+    "tests/backend/stream/skill_map_tests.rs": [
+      { "text": "只读", "use": "非文案" }
+    ],
+    "tests/backend/accounts/rotation/setup/editor_tests.rs": [
+      { "text": "按量计费", "use": "非文案" }
+    ],
+    "tests/backend/observe/watcher_tests.rs": [
+      { "text": "已有人答过", "use": "回显" }
+    ],
+    "tests/backend/wire/on_upper_tests.rs": [
+      { "text": "已有人答过", "use": "回显" }
+    ],
+    "tests/common/cmd-wire/frame_tests.rs": [
+      { "text": "已有人答过", "use": "回显" }
+    ],
+    "tests/backend/history/groups_tests.rs": [
+      { "text": "固定", "use": "用例名" },
+      { "text": "最近结束", "use": "用例名" }
+    ],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/ProductsTest.kt": [
+      { "text": "无法识别 agent 类型", "use": "回显" },
+      { "text": "请求未处理，处理后再切换。", "use": "回显" }
     ]
+  },
+  "debt": {
+    "src/mobile/app/src/androidTest/kotlin/com/ccmonitor/mobile/ui/sessions/asks/NeedsSheetShotTest.kt": ["不回答", "允许", "拒绝", "拒绝并停下", "提交答案", "等回答"],
+    "src/mobile/app/src/androidTest/kotlin/com/ccmonitor/mobile/ui/settings/PluginsShotTest.kt": ["本机"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/copy/MobileLiteralsTest.kt": ["命令"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/DeleteWarningTest.kt": ["不可恢复"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/Faces.kt": ["已登录"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/accounts/LoginFlowTest.kt": ["不支持", "登录未完成 · 需重新开始"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/accounts/quota/UsageViewTest.kt": ["已登录", "无采样", "未读到", "订阅", "读取中", "超额", "需登录"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/accounts/rotation/RotFixture.kt": ["原话", "除数为 0"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/accounts/rotation/RotationBoardTest.kt": ["原话"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/claude/MdDocTest.kt": ["原文"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/drawer/DrawerTest.kt": ["会话", "打开终端", "文件", "新建会话", "最近", "终端名单", "计划"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/nav/NavRoutesTest.kt": ["新建会话"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/asks/NeedsBoardTest.kt": ["原话", "等批准"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/asks/NeedsDeskTest.kt": ["只能在终端里答", "已在终端答过或已关闭", "拒绝并说明", "未找到该请求", "等回答", "等批准"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/ChatsBoardTest.kt": ["今天", "隐藏"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/ChatsViewTest.kt": ["Claude 已退出", "今天", "后台任务运行中", "已结束", "昨天", "状态不明", "离线", "空闲", "详情", "请求格式不对", "需手动"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/HostChatsSyncTest.kt": ["今天"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/RecentEntriesTest.kt": ["空闲"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/RowMenuTest.kt": ["空闲"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/history/UiWordlistTest.kt": ["设置", "连接失败"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/launch/DirBrowserTest.kt": ["文件夹", "路径不存在"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/launch/NewSessionPickerTest.kt": ["已登录", "需登录"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatBoundTest.kt": ["过程"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatInfoTest.kt": ["等批准", "运行中", "进行中"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatInputLogicTest.kt": ["先确认", "内置", "带参数", "换模型结果未知", "本轮结束后可换模型", "本项目", "模型"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatOpenByIdTest.kt": ["未找到此会话的记录"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatQueueTest.kt": ["离线", "等确认"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatSessionMidTest.kt": ["本轮结束后可换模型", "自动接受编辑", "规划模式", "逐个确认", "默认"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatSessionTest.kt": ["命令已发出 · 会话未报到", "终端已不在"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/ChatTurnsTest.kt": ["过程"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/FakeCoreLink.kt": ["命令已发出 · 会话未报到"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/HistoryErrorLinesTest.kt": ["上滑重试"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/record/SaidEditTest.kt": ["不支持", "此句之后未改动代码"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/terminals/CommandPaletteTest.kt": ["扩展", "模型", "自定义"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/terminals/KeyDispatchTest.kt": ["常用"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/sessions/terminals/keys/KeysModelTest.kt": ["常用", "粘贴"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/settings/MachineSettingsTest.kt": ["已登录", "需登录"],
+    "src/mobile/app/src/test/kotlin/com/ccmonitor/mobile/ui/settings/PluginsBoardTest.kt": ["本机"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/AsksTest.kt": ["允许", "只能在终端里答", "已在终端答过或已关闭", "等批准", "需手动"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/FilesTest.kt": ["文件夹", "文本", "链接"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/NewSessionReadsTest.kt": ["已登录", "文件夹", "昨天", "链接", "需登录"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/ProductsTest.kt": ["今天", "等回答", "隐藏", "需手动"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/ResidentFeedTest.kt": ["下载", "会话清单未报完", "离线"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/SessionsMidTest.kt": ["先确认", "内置", "带参数", "本项目", "清空", "规划模式", "默认"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/SessionsTest.kt": ["未报到", "画面已变", "终端已不在"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/link/TerminalsTest.kt": ["属于别的前端 · 只读"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/model/RecordUnitsTest.kt": ["代码", "未识别结果 · 原文"],
+    "src/mobile/core-claude/src/test/kotlin/com/ccmonitor/mobile/core/claude/model/TurnFoldsTest.kt": ["过程"],
+    "src/mobile/core-data/src/androidTest/kotlin/com/ccmonitor/mobile/core/data/db/MigrationTest.kt": ["常用"],
+    "src/mobile/core-data/src/androidTest/kotlin/com/ccmonitor/mobile/core/data/db/RestoreDefaultKeysTest.kt": ["常用"],
+    "src/mobile/core-data/src/test/kotlin/com/ccmonitor/mobile/core/data/db/DefaultKeysTest.kt": ["常用"],
+    "src/mobile/core-ssh/src/test/kotlin/com/ccmonitor/mobile/core/ssh/SshConnectionRefcountTest.kt": ["复用已有连接"]
   }
 }

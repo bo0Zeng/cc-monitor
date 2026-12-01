@@ -705,6 +705,7 @@ fn backend_ls_fields() -> std::collections::BTreeSet<String> {
             view: None,
             edit: cmd_wire::files::Gate::Cap(1),
         }),
+        hidden: true,
     };
     let full: LsReply = cmd_wire::sync::Patch {
         held: cmd_wire::sync::Held("h".to_string()),
@@ -724,7 +725,13 @@ fn backend_ls_fields() -> std::collections::BTreeSet<String> {
                 at_home: false,
                 by: cmd_wire::files::LsSortBy::Name,
                 descending: false,
+                next: Some("a".to_string()),
+                exact: Some(true),
             },
+        }),
+        seen: Some(cmd_wire::cells::SeenAt {
+            at_ms: 1,
+            said: cmd_wire::cells::Words(String::new()),
         }),
     };
     let v = serde_json::to_value(&full).unwrap();
@@ -756,6 +763,10 @@ fn the_field_by_field_table_between_backend_and_window_is_a_judge() {
         ("same", "Shown::apply（只换记号）"),
         ("order", "那一屏有几行 · 先后（screen_of 照它摊开）"),
         ("head", "Shown::head（截断那几格从它来）"),
+        (
+            "seen",
+            "Listing::seen（断线条「离线 · 采样于 …」那一句，原样；缺 ＝ 只说离线）",
+        ),
         ("info", "LsHead（截断 · 一共几项 · 读不出几项）"),
         ("kind", "is_dir ＋ link"),
         ("link_dir", "link_dir（缺 ＝ 否）"),
@@ -789,11 +800,20 @@ fn the_field_by_field_table_between_backend_and_window_is_a_judge() {
         ("class", "class（画哪种图标，原样）"),
         ("type_text", "type_text（「类型」那一列，原样）"),
         ("gates", "gates（预览 · 看图 · 编辑那几道门，原样）"),
+        (
+            "hidden",
+            "hidden（淡一级 · 切成不显示时收起，原样；缺 ＝ 否）",
+        ),
         ("truncated", "界面上那句「只拿到了前 N 条」"),
         ("unreadable", "界面上那句「有 n 项读不出来」"),
         ("at_home", "左栏「家」那一项亮不亮"),
         ("by", "表头箭头画在哪一列（Cut::caret）"),
         ("descending", "表头那一列的箭头朝哪（Cut::caret）"),
+        (
+            "next",
+            "窗口不读（续页游标给命令行逐页取；窗口按 `range` 取可见那一窗）",
+        ),
+        ("exact", "窗口不读（跟 `next` 同进同出）"),
     ];
     let declared: std::collections::BTreeSet<String> =
         TABLE.iter().map(|(k, _)| (*k).to_string()).collect();
@@ -852,6 +872,14 @@ fn the_field_by_field_table_between_backend_and_window_is_a_judge() {
         serde_json::json!({ "path": "/a/s", "shown": "/a/s", "name": "s", "kind": "file", "size": 42, "class": "other", "type_text": "" }),
     );
     assert_eq!((s.size, file.size), (42, 0));
+    // hidden：原样（窗口不按名字判）；缺 ⇒ 否。
+    let veiled = one(
+        serde_json::json!({ "path": "/a/v", "shown": "/a/v", "name": "v", "kind": "file", "hidden": true, "class": "other", "type_text": "" }),
+    );
+    let dotted = one(
+        serde_json::json!({ "path": "/a/.d", "shown": "/a/.d", "name": ".d", "kind": "file", "class": "other", "type_text": "" }),
+    );
+    assert_eq!((veiled.hidden, dotted.hidden), (true, false));
     // name：那台切好的末段；有损那一格跟着**名字那一段**的字节走（目录有损、名字干净 ⇒ 名字照样能用）。
     let lossy = one(
         serde_json::json!({ "path": { "b16": "2f612f66ff" }, "shown": { "b16": "2f612f66ff" }, "name": { "b16": "66ff" }, "kind": "file", "class": "other", "type_text": "" }),
@@ -931,10 +959,10 @@ fn every_place_that_splits_a_remote_path_is_declared() {
 #[test]
 fn every_place_that_joins_a_remote_path_is_declared() {
     const DECLARED: &[(&str, &str, &str)] = &[
-        ("cmd-wire/files.rs", "child", "拼路径的那一处"),
+        ("cmd-wire/mod.rs", "child", "拼路径的那一处"),
         ("source.rs", "breadcrumbs", "面包屑那一摞前缀"),
         (
-            "cmd-wire/files.rs",
+            "cmd-wire/mod.rs",
             "common_dir",
             "两条路径按段比出来的公共前缀",
         ),
@@ -947,6 +975,11 @@ fn every_place_that_joins_a_remote_path_is_declared() {
             "fonts.rs",
             "ruler_self_check",
             "自检那一句里的「几 / 几」，不是路径",
+        ),
+        (
+            "cmd-wire/attachment.rs",
+            "rel_of",
+            "附件相对工作目录的落点 `.ccm-attach/<编号>/<原名>`：编号是本仓发的、原名交来前已验成恰好一段，不拼远端目录",
         ),
     ];
     sites_match(
@@ -1031,11 +1064,11 @@ fn fn_name_on(line: &str, fn_word: &str) -> Option<String> {
 }
 
 /// 🔴 **那台送来的文件时间窗口不换算**：生产代码里叫本机钟的 [`mtime_text`] 的地方 == 下面这张登记表（逐文件计数，两向）。
-/// 登记的三处都是**这台窗口自己记下的时刻**：断线于（`chrome.rs`）· 一件传输收尾于（`progress.rs`）· 保存于（`shell/edit.rs`：编辑页）。
-/// 列表 · 搜索结果 · 属性 · 预览 · 同名冲突框两头的时刻照抄后端写好的字，谁把它们改回 `mtime_text(…)`，这里多出一处就红。
+/// 登记的两处都是**这台窗口自己记下的时刻**：一件传输收尾于（`progress.rs`）· 保存于（`shell/edit.rs`：编辑页）。
+/// 列表 · 搜索结果 · 属性 · 预览 · 同名冲突框两头 · 断线条「离线 · 采样于」的时刻照抄后端写好的字，谁把它们改回 `mtime_text(…)`，这里多出一处就红。
 #[test]
 fn only_this_machines_own_moments_go_through_the_local_clock() {
-    const REGISTERED: &[(&str, usize)] = &[("chrome.rs", 1), ("edit.rs", 1), ("progress.rs", 1)];
+    const REGISTERED: &[(&str, usize)] = &[("edit.rs", 1), ("progress.rs", 1)];
     let mut got: Vec<(String, usize)> =
         guard_core::scan_tree_excluding(&guard_core::addr::filewin_src_root(), &["rs"], &[])
             .into_iter()
@@ -1133,36 +1166,19 @@ fn a_failure_carries_the_detail_the_peer_wrote_or_the_window_writes_its_own() {
     );
 }
 
-/// ［复制详情］只在有详情时出：复制出去的首行是屏上那一句；一行汇总底下几件各一段，没一件带详情 ⇒ 不出。
+/// ［复制详情］只在有详情时出：复制出去的首行是屏上那一句，排法住 `copy_core::detail::one`。
 #[test]
 fn the_copy_body_exists_only_when_there_is_a_detail() {
-    assert_eq!(batch_core::copy_body("那一句", ""), None);
-    assert_eq!(batch_core::copy_body("那一句", "  \n"), None);
+    use crate::kit::detail_body;
+    assert_eq!(detail_body("那一句", ""), None);
+    assert_eq!(detail_body("那一句", "  \n"), None);
     assert_eq!(
-        batch_core::copy_body("那一句", "码：x"),
-        Some("那一句\n码：x".to_string())
+        detail_body("那一句", "码：x"),
+        Some(copy_core::detail::one("那一句", "码：x"))
     );
-    let with = Failed {
-        detail: "码：a".into(),
-        ..Failed::local("句 A".into())
-    };
-    let without: Failed = "句 B".to_string().into();
-    assert_eq!(
-        batch_core::copy_many("头", &[("b".into(), without.clone())]),
-        None
-    );
-    let body = batch_core::copy_many("头", &[("a".into(), with), ("b".into(), without)]).unwrap();
-    assert_eq!(
-        body,
-        format!(
-            "头\n\n{}\n码：a",
-            copy_text(
-                "rsFilewinProgress.detail.failedOne",
-                &[("name", "a"), ("why", "句 A")]
-            )
-        ),
-        "排法同 `copy_core::detail::many`（跨语言金样）"
-    );
+    assert!(detail_body("那一句", "码：x")
+        .unwrap()
+        .starts_with("那一句"));
 }
 
 /// 对端拒了、拒绝体却不是 JSON：句子只说被拒，那段原文不上句子、进复制详情的「原话」那一项。
@@ -1232,8 +1248,9 @@ async fn the_read_requests_the_window_sends_keep_their_wire_bytes() {
     let plain = RemotePath::plain("/srv/a b");
     let lossy = RemotePath::from_bytes(b"/srv/d\xff");
     for p in [&plain, &lossy] {
-        let _ = list_via_backend_at(&line, &o, p.path(), LS_LIMIT, Sort::default(), None).await;
-        let _ = crate::size::size_remote(&line, &o, &p.path(), "n").await;
+        let _ =
+            list_via_backend_at(&line, &o, p.path(), LS_LIMIT, Sort::default(), None, None).await;
+        let _ = crate::size::size_remote(&line, &o, &p.path()).await;
         let _ = crate::editor::read_text_at(&line, &o, p, 8388608).await;
     }
     let board = crate::find::SearchBoard::default();
@@ -1383,4 +1400,150 @@ fn a_row_opens_as_a_directory_only_when_the_backend_drew_it_as_a_folder() {
         serde_json::json!({ "path": "/a/m", "shown": "/a/m", "name": "m", "kind": "symlink", "link_dir": true, "class": "folder", "type_text": "" }),
     );
     assert!(folder_link.opens_as_dir(), "那台画成文件夹的链接点不进去");
+}
+
+/// 进一个目录（手上没有记号）：先只要排好的头一窗（`range` 0..`FIRST_PAGE`），头上的总数比这一窗多 ⇒ 同一趟接着带那一窗的记号
+/// 要整份（不带 `range`）；两趟之后手上是整份。两万项的目录首屏只等那一窗。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn entering_a_directory_asks_the_first_window_then_the_rest_with_its_token() {
+    use crate::find::testing::{synth_fs, window_on, wire_up, Declared, FakeBackend};
+    const CMD_LS: &str = <cmd_wire::files::LsReq as cmd_wire::Call>::NAME;
+    let root = format!("/srv/ccm-filewin-page-{}", std::process::id());
+    synth_fs::remove_all(&root);
+    let n = crate::source::FIRST_PAGE as usize + 3;
+    for i in 0..n {
+        synth_fs::write(format!("{root}/f{i:04}.txt"), b"x");
+    }
+    let wired = wire_up(
+        "source-page",
+        FakeBackend::new(&[CMD_LS], Declared::default()),
+    )
+    .await;
+    let mut w = window_on(&wired, "/");
+    w.navigate_to(root.clone());
+    while w.listing.is_loading() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let rows = w.listing.rows.lock().unwrap().len();
+    let asks: Vec<serde_json::Value> = wired
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r["cmd"].as_str() == Some(CMD_LS))
+        .map(|r| r["args"].clone())
+        .collect();
+    synth_fs::remove_all(&root);
+    assert_eq!(rows, n, "两趟之后手上该是整份");
+    assert_eq!(asks.len(), 2, "该是头一窗 ＋ 余下那一趟：{asks:?}");
+    assert_eq!(
+        (asks[0].get("range"), asks[0].get("held")),
+        (
+            Some(&serde_json::json!({"from": 0, "limit": crate::source::FIRST_PAGE})),
+            None
+        ),
+        "头一趟只要头一窗、不带记号"
+    );
+    assert!(
+        asks[1].get("range").is_none() && asks[1]["held"].is_string(),
+        "第二趟带着头一窗的记号要整份：{}",
+        asks[1]
+    );
+}
+
+/// 一窗 ＋ 头（总数照整份）的回包。
+fn window_reply(names: &[&str], hidden: &[&str], total: u32) -> cmd_wire::files::LsReply {
+    let rows: Vec<cmd_wire::files::LsEntry> = names
+        .iter()
+        .map(|n| {
+            let mut e = serde_json::from_value::<cmd_wire::files::LsEntry>(serde_json::json!({
+                "path": format!("/d/{n}"), "shown": format!("/d/{n}"), "name": n, "kind": "file",
+                "class": "other", "type_text": ""
+            }))
+            .unwrap();
+            e.hidden = hidden.contains(n);
+            e
+        })
+        .collect();
+    crate::find::testing::ls_window(
+        total,
+        rows,
+        crate::find::testing::plain_head(total as usize),
+    )
+}
+
+/// 余下那一趟只在「还是这一趟、手上那一窗没满」时要：整份已到手 ⇒ 不要；中间换了目录（号变了）⇒ 不要。
+#[test]
+fn the_rest_of_a_directory_is_asked_only_while_the_window_still_shows_that_first_page() {
+    use crate::shell::listing::{store_listed_if_current, Listing};
+    let l = Listing::default();
+    let mine = l.start();
+    assert!(store_listed_if_current(
+        &l,
+        mine,
+        Ok(window_reply(&["a", "b"], &[], 5))
+    ));
+    assert!(l.follow_on(mine).is_some(), "五项只到了两项，该接着要");
+    let l = Listing::default();
+    let mine = l.start();
+    assert!(store_listed_if_current(
+        &l,
+        mine,
+        Ok(window_reply(&["a", "b"], &[], 2))
+    ));
+    assert!(l.follow_on(mine).is_none(), "整份已到手，不该再要");
+    let l = Listing::default();
+    let mine = l.start();
+    assert!(store_listed_if_current(
+        &l,
+        mine,
+        Ok(window_reply(&["a", "b"], &[], 5))
+    ));
+    l.invalidate();
+    assert!(
+        l.follow_on(mine).is_none(),
+        "换了目录，上一个目录余下的不该再要"
+    );
+}
+
+/// 头一窗落地、余下那一趟还没发出去的那一下：列表仍在加载（不在两趟之间闪成「列完了」）；不要余下的了 ⇒ 还回去、列完。
+#[test]
+fn the_listing_stays_loading_between_the_first_window_and_the_rest() {
+    use crate::shell::listing::{store_listed_if_current, Listing};
+    let l = Listing::default();
+    let mine = l.start();
+    l.hold_for_rest();
+    assert!(store_listed_if_current(
+        &l,
+        mine,
+        Ok(window_reply(&["a", "b"], &[], 5))
+    ));
+    assert!(l.is_loading(), "头一窗落了地、余下那一趟还没发，就说列完了");
+    l.release_rest();
+    assert!(!l.is_loading());
+}
+
+/// 隐藏照回包那一格（后端判）：名字点开头而那一格说不是的照常显示，那一格说是的收起；切回来插回原处。
+#[test]
+fn hidden_rows_follow_the_backends_flag_not_the_name() {
+    use crate::shell::listing::{store_listed_if_current, Listing};
+    let l = Listing::default();
+    let mine = l.start();
+    assert!(store_listed_if_current(
+        &l,
+        mine,
+        Ok(window_reply(&[".keep", "a", "veiled"], &["veiled"], 3))
+    ));
+    let names = |l: &Listing| -> Vec<String> {
+        l.rows
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.name.clone())
+            .collect()
+    };
+    l.set_show_hidden(false);
+    assert_eq!(names(&l), [".keep", "a"]);
+    l.set_show_hidden(true);
+    assert_eq!(names(&l), [".keep", "a", "veiled"]);
 }

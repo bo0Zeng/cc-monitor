@@ -1,8 +1,8 @@
-//! 控制面的 CLI 入口：与 SSH 帧入口共用 [`crate::stream::inbound::REGISTRY`] 里同一个 `run`。给本机脚本与 skill 集成用。
+//! 控制面的 CLI 入口：与 SSH 帧入口共用这台开着的命令（[`crate::stream::inbound::live`]）里同一个 `run`。给本机脚本与 skill 集成用。
 //!
 //! # 它不实现任何一条命令
 //!
-//! 把 `--<name>` 还原成 `<name>`，去 `REGISTRY` 查那条 `CommandSpec`，跑它自己的 `run` —— 两个入口在类型上落到同一个闭包。
+//! 把 `--<name>` 还原成 `<name>`，去开着的命令里查那条 `CommandSpec`，跑它自己的 `run` —— 两个入口在类型上落到同一个闭包。
 //! 由此：后端 clippy 起进程那一组的放行点一处不增（本模块零 `Child::new`）；
 //! `launch.rs` 那条「argv 直传，不过 shell」原样继承 —— CLI 面收 stdin JSON，不把参数摊进 argv。
 //!
@@ -30,7 +30,6 @@
 
 use crate::common::contract;
 use crate::common::said::Said;
-use crate::stream::inbound::REGISTRY;
 use crate::wire::detail::Failed;
 use crate::wire::spec::CommandSpec;
 use crate::wire::spec::Settle as _;
@@ -46,25 +45,26 @@ use crate::wire::cli_args::{bad_args, read_args, within_of, STDIN_QUIET};
 /// 天然 1:1、没有并发的第二条请求可混淆 ⇒ 这里给一个固定值，不假装有号段。
 const CLI_REQUEST_ID: &str = "cli";
 
-/// 一条命令**上不上 CLI 面** —— 从 `REGISTRY` 派生，不是手抄一张表。
+/// 一条命令**上不上 CLI 面** —— 从它那一行登记派生，不是手抄一张表。
 ///
 /// 判据是帧面硬臂（`Typed::on_frame_arm`：登记行写 `How::Frame` / `How::FrameBlocking` 的那一档）：那种命令的实现住在 `inbound::dispatch` 的硬臂里，
 /// 要 `replies` 通道与在飞表才能跑，而**一次性 exec 里两样都不存在**。
 ///
 /// 另一条：派生出来的名字是 ccm 自己的诊断口（`--ccm-print` 这类）⇒ 不上。二进制叫 `ccm` 时
-/// 按子命令集合分流（`control::ccm::route`），占了 ccm 的词就把 `ccm --ccm-print` 抢进后端。
+/// 按子命令集合分流（`control::sessions::launch::ccm::route`），占了 ccm 的词就把 `ccm --ccm-print` 抢进后端。
 /// 第三条：登记行上写了 `.stream_only(..)`（一次性进程里结构上答不了）或 `.ui_only(..)`（答得了、只是除了界面没人用）⇒ 不上，
-/// 理由就写在那一行（[`crate::wire::spec::Cli`]）。
+/// 理由就写在那一行（[`crate::wire::spec::Cli`]）。第四条：登记行上标了 `.local_only()`（写这一端独有那几份 ④）⇒ 不上：别的后端经 ssh 跑
+/// `ccm -- --<命令>`（`remote_ask`）与本机人敲的走同一个 CLI 面、分不出谁在敲；敲了回 `not_available_in_cli`（[`refuse_unknown_to`]）。
 pub(crate) fn cli_exposed(spec: &CommandSpec) -> bool {
     runs_once(spec) && !crate::ccm_line::argv::is_ccm_word(&flag_of(spec.name))
 }
 
-/// [`cli_exposed`] 除掉「是不是 ccm 的词」那一问：一次性进程里跑得了、也不是只给界面的。
+/// [`cli_exposed`] 除掉「是不是 ccm 的词」那一问：一次性进程里跑得了、也不是只给界面的、也不是只收本端的。
 fn runs_once(spec: &CommandSpec) -> bool {
-    !spec.run.on_frame_arm() && spec.cli == crate::wire::spec::Cli::Open
+    !spec.run.on_frame_arm() && spec.cli == crate::wire::spec::Cli::Open && !spec.local_only
 }
 
-/// 手写的那几条一次性子命令（不从 `REGISTRY` 派生的）：`stream::oneshot::ONESHOTS` 那张表。
+/// 手写的那几条一次性子命令（不从登记的帧命令派生的）：`stream::oneshot::all()` 那个全集。
 fn cli_only(word: &str) -> bool {
     crate::stream::oneshot::oneshot(word).is_some()
 }
@@ -79,17 +79,20 @@ pub(crate) fn flag_of(name: &str) -> String {
     crate::wire::cli_words::cli_flag(name)
 }
 
-/// CLI 子命令 → 它在 `REGISTRY` 上的那条登记。
+/// CLI 子命令 → 它在这台开着的命令（`inbound::live`）里的那条登记。
 pub(crate) fn spec_for(flag: &str) -> Option<&'static CommandSpec> {
-    REGISTRY
-        .iter()
-        .find(|s| cli_exposed(s) && flag_of(s.name) == flag)
+    crate::stream::inbound::live().find(|s| cli_exposed(s) && flag_of(s.name) == flag)
 }
 
 /// 这条命令要不要读 stdin：读 `spec.takes_input`（每条命令自己说，理由在 `CommandSpec::takes_input` 头注）。
 /// 无条件读会让 `--ping` 这类探活口在一条不关的 stdin 上永远挂住；拿「有没有字段」代用也不对（`bus-list` 无输入、有输出字段）。
 pub(crate) fn reads_stdin(spec: &CommandSpec) -> bool {
     spec.takes_input
+}
+
+/// 这个 flag 是不是一条只收本端的帧命令（不上 CLI 面，[`cli_exposed`] 第四条）。
+fn local_only_spec(flag: &str) -> Option<&'static CommandSpec> {
+    crate::stream::inbound::live().find(|s| s.local_only && flag_of(s.name) == flag)
 }
 
 /// 本入口认不认这个 flag。`main` 的分派臂只问它，**不写命令字面量** ——
@@ -120,24 +123,27 @@ pub(crate) fn refuse_unknown_to(
         .iter()
         .skip(1)
         .any(|a| a == crate::wire::cli_words::TEXT_FLAG);
-    let f = crate::wire::detail::failed(
-        None,
-        cmd_wire::UNKNOWN_COMMAND,
-        contract::malformed(&format!("unknown CLI flag {flag}")),
-        None,
-        None,
-    );
+    // 只收本端的那几条是帧面命令、只是不上 CLI 面（[`cli_exposed`] 第四条）：照实说这条面上不跑，不说不认识。
+    let local_only = local_only_spec(flag);
+    let f = match local_only {
+        Some(s) => contract::malformed_said(&format!(
+            "{flag} only takes this end's own callers; the CLI face cannot tell who is typing"
+        ))
+        .coded("not_available_in_cli")
+        .settle(s.name),
+        None => crate::wire::detail::failed_said(
+            None,
+            cmd_wire::UNKNOWN_COMMAND,
+            contract::malformed_said(&format!("unknown CLI flag {flag}")),
+        ),
+    };
     emit_failed(err, &f, text, tz)
 }
 
 /// 流模式起参的声明（`--stream --view <声明>`）认不出：不起流，stderr 一行失败信封（与别的 CLI 出口同一处出）、退出 2。
 pub fn refuse_stream_view(why: Option<&str>, tz: &crate::common::time::Tz) -> i32 {
     let detail = why.unwrap_or_default().to_string();
-    let f = crate::wire::spec::fail(
-        "bad_args",
-        crate::common::contract::malformed(&format!("stream: {detail}")),
-    )
-    .and_raw(Some(&detail));
+    let f = contract::malformed_said(&format!("stream: {detail}")).coded("bad_args");
     emit_failed(&mut std::io::stderr(), &f.settle("stream"), false, tz)
 }
 
@@ -203,10 +209,7 @@ pub(crate) async fn run_io<R: Read + Send + 'static>(
         // 不收入参的命令带 argv 载荷：用法错，不悄悄忽略（同 `--text`）。
         return refuse(
             err,
-            Said::new(
-                "bad_args",
-                contract::malformed(&format!("{flag} takes no args")),
-            ),
+            contract::malformed_said(&format!("{flag} takes no args")).coded("bad_args"),
         );
     }
     let trimmed = input.trim();
@@ -218,7 +221,8 @@ pub(crate) async fn run_io<R: Read + Send + 'static>(
             Err(e) => {
                 return refuse(
                     err,
-                    Said::new("bad_request", format!("args JSON parse failed: {e}")),
+                    contract::malformed_said(&format!("args JSON parse failed: {e}"))
+                        .coded("bad_request"),
                 )
             }
         }
@@ -238,37 +242,46 @@ pub(crate) async fn run_io<R: Read + Send + 'static>(
     };
     // 总期限与帧面同一处装：登记了上限的（都在阻塞档）按上限与发起方期限里早的那个装；别的命令不装（`None`）。
     let total = crate::stream::inbound::install_total(&req);
-    // 这几行是本模块的全部：派发落到 `REGISTRY` 自己的 `run`。
-    let outcome: Result<Option<serde_json::Value>, Said> =
+    // 这几行是本模块的全部：派发落到那条登记自己的 `run`。
+    let outcome: crate::wire::spec::Outcome =
         match crate::wire::spec::invoke(spec.run, &crate::stream::inbound::hands(Some(own))) {
             Some(crate::wire::spec::Prepared::Blocking(f)) => f(req),
             Some(crate::wire::spec::Prepared::Async(f)) => f(req).await,
             None => {
                 return refuse(
                     err,
-                    Said::new(
-                        "not_available_in_cli",
-                        contract::malformed("this command is only served on the frame channel"),
-                    ),
+                    contract::malformed_said("this command is only served on the frame channel")
+                        .coded("not_available_in_cli"),
                 )
             }
         };
     drop(total);
     match outcome {
-        Ok(v) => {
-            let v = plan.apply(v).unwrap_or_else(|| serde_json::json!({}));
+        Ok(a) => {
+            let v = plan.apply(a.data).unwrap_or_else(|| serde_json::json!({}));
             // 成功的回包里也可能带复制详情（读不出那一形的 `detail`）：那一行时刻按 `--tz` 填。
             let line = if text {
-                crate::wire::ship_text::ship_text(&v)
+                match text_or_json(&v, spec.write) {
+                    Ok(l) => l,
+                    Err(f) => return refuse(err, f),
+                }
             } else {
                 v.to_string()
             };
-            writeln!(out, "{}", crate::common::time::fill_at(&line, tz)).discard(Why::Diag); // CLI 面的应答写 stdout（JSON 那一形与 `--text` 那一形同一行）：写不进去 ⇒ 调用方已经走了（管道断），没有第二个地方可以说
+            let line = crate::common::time::fill_at(&line, tz);
+            // CLI 面的应答写 stdout（JSON 那一形与 `--text` 那一形同一行）：写不进去 ⇒ 调用方已经走了（管道断），没有第二个地方可以说。
+            // 回包带体（`files-read-chunk`）⇒ 照行协议写成带体的一帧（`resident_client::line`）；`--text` 只出那一句，不出体。
+            match a.body.filter(|_| !text) {
+                None => writeln!(out, "{line}"),
+                Some(b) => out.write_all(&resident_client::line::frame_bytes(&line, Some(&b))),
+            }
+            .discard(Why::Diag);
             0
         }
         // 失败那一份与帧面同一处出（复制详情 · 按码定形的 `data`）。
         // 一个入参都没给就缺了格 ⇒ 原话里再说一句入参从哪给（一次性模式的入参只从这两处来）。
         Err(f) => {
+            let f = with_forms(spec.name, f);
             let f =
                 if f.code.as_deref() == Some("bad_args") && trimmed.is_empty() && reads_stdin(spec)
                 {
@@ -285,7 +298,83 @@ pub(crate) async fn run_io<R: Read + Send + 'static>(
     }
 }
 
-/// 声明口 [`crate::wire::cli_words::VIEW_FLAG`]（位置不限）⇒ 声明那一团（缺 ＝ `null` ＝ 全量）。值以 `{` 打头 ＝ JSON 原样，否则当 base64 解。
+/// `--text` 那一形的成功那一行：回包里有可拼的格（顶上的 `text` · 各处 `rows`）⇒ 拼出来的字（`wire/ship_text.rs`）；
+/// 一样都没有 ⇒ 不出空行：档是只读的回 `no_text`（没做任何事，说清去掉 `--text` 拿 JSON）；档不是只读的已经做成了，不说失败，出那一行 JSON。
+pub(crate) fn text_or_json(
+    v: &serde_json::Value,
+    tier: Option<crate::wire::spec::Write>,
+) -> Result<String, Said> {
+    let joined = crate::wire::ship_text::ship_text(v);
+    if !joined.trim().is_empty() {
+        return Ok(joined);
+    }
+    if tier == Some(crate::wire::spec::Write::Read) {
+        return Err(contract::malformed_said(&format!(
+            "this reply has no text cells (`text` · `rows`) to join; drop {} to get the JSON",
+            crate::wire::cli_words::TEXT_FLAG
+        ))
+        .coded("no_text"));
+    }
+    Ok(v.to_string())
+}
+
+/// 入参形表：有的入参（或它的某一格）是几种对象形之一（serde 的 untagged 枚举），一种都对不上时 serde 只说
+/// `data did not match any variant of untagged enum X`。表照命令名 ⇒ `[{at, enum, forms}]`（`at` 那一格，空 ＝ 整份入参）。
+///
+/// **生成物，勿手改**：判据照各条入参类型的 TS 声明现打、与这一段逐字比（`cli_tests.rs` 的
+/// `the_arg_forms_table_is_what_the_types_generate`，红了它印出现打的那一段，照抄回来）。
+pub(crate) const ARG_FORMS: &str = r#"{
+  "history-facts": [{"at":"","enum":"HistoryFactsReq","forms":["{ path: string, limit?: number, after?: FactsAfter }","{ sid: string, limit?: number, after?: FactsAfter }"]}],
+  "rotation-view": [{"at":"target","enum":"RotTarget","forms":["{ sid: string }","{ strategy: string }","{ pool: AgentKind | null }"]}]
+}"#;
+
+/// [`ARG_FORMS`] 的一行。
+#[derive(Debug, serde::Deserialize)]
+struct FormsAt {
+    at: String,
+    #[serde(rename = "enum")]
+    name: String,
+    forms: Vec<String>,
+}
+
+/// 入参一种形都对不上（原话是 serde 的 untagged 那一句）⇒ 原话换成「哪一格 · 各种入参形」；别的失败原样交回。
+fn with_forms(cmd: &str, f: Said) -> Said {
+    const UNTAGGED: &str = "untagged enum ";
+    let Some(name) = f
+        .raw
+        .as_deref()
+        .and_then(|r| r.split_once(UNTAGGED))
+        .map(|(_, rest)| {
+            rest.trim_start()
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+    else {
+        return f;
+    };
+    let table: std::collections::BTreeMap<String, Vec<FormsAt>> =
+        serde_json::from_str(ARG_FORMS).unwrap_or_default();
+    let Some(hit) = table
+        .get(cmd)
+        .and_then(|rows| rows.iter().find(|r| r.name == name))
+    else {
+        return f;
+    };
+    let forms = hit.forms.join(", ");
+    let why = if hit.at.is_empty() {
+        format!("args match none of their forms; they take one of: {forms}")
+    } else {
+        format!(
+            "`{}` matches none of its forms; it takes one of: {forms}",
+            hit.at
+        )
+    };
+    bad_args(&why)
+}
+
+/// 声明口 [`crate::wire::cli_words::VIEW_FLAG`]（位置不限）⇒ 声明那一团（缺 ＝ `null` ＝ 全量）。值以 `{` 打头 ＝ JSON 原样；一个小写词 ＝ 具名预设（交字符串）；否则当 base64 解。
 /// 缺值 · 给两次 · 解不出 ⇒ `bad_args`；声明本身认不认得由登记处那一处判（`stream/inbound/views.rs`，同帧面）。
 pub(crate) fn view_of(opts: &[String]) -> Result<serde_json::Value, Said> {
     let flag = crate::wire::cli_words::VIEW_FLAG;
@@ -307,11 +396,19 @@ pub(crate) fn view_of(opts: &[String]) -> Result<serde_json::Value, Said> {
     let Some(v) = seen else {
         return Ok(serde_json::Value::Null);
     };
+    // 一个小写词 ⇒ 具名预设（`agent`）：交字符串，认不认得由登记处那一处判（`parse_view`）。
+    if !v.is_empty() && v.bytes().all(|b| b.is_ascii_lowercase()) {
+        return Ok(serde_json::Value::String(v.to_string()));
+    }
     let text = if v.trim_start().starts_with('{') {
         v.to_string()
     } else {
-        let bytes = crate::wire::b64_decode(v)
-            .map_err(|e| bad_args(&format!("{flag}: neither JSON nor base64 ({e})")))?;
+        let bytes = crate::wire::b64_decode(v).map_err(|e| {
+            bad_args(&format!(
+                "{flag}: neither JSON nor base64 ({})",
+                e.raw.unwrap_or_default()
+            ))
+        })?;
         String::from_utf8(bytes).map_err(|e| bad_args(&format!("{flag} is not UTF-8: {e}")))?
     };
     serde_json::from_str(&text).map_err(|e| bad_args(&format!("{flag}: not JSON ({e})")))
@@ -338,7 +435,8 @@ pub fn split_stream_flags(mut args: Vec<String>) -> Result<(Vec<String>, StreamW
     }
     let subcommand = args.first().is_some_and(|a| is_subcommand(a));
     if !subcommand && args.iter().any(|a| a == crate::wire::cli_words::VIEW_FLAG) {
-        let decl = view_of(&args).map_err(|f| f.said)?;
+        // 解不开交诊断本身（原话）：起不成那一句由 `refuse_stream_view` 写。
+        let decl = view_of(&args).map_err(|f| f.raw.unwrap_or(f.said))?;
         wants.view = StreamView::parse(&decl)?;
         let i = args
             .iter()
@@ -366,7 +464,8 @@ pub fn is_query_mode(args: &[String]) -> bool {
     match args.first() {
         None => false,
         Some(first) => {
-            if is_subcommand(first) {
+            // 只收本端的那几条不是子命令，但敲了是明确在要那条命令 ⇒ 进查询分支回 `not_available_in_cli`（不当未知旗标起流）。
+            if is_subcommand(first) || local_only_spec(first).is_some() {
                 return true;
             }
             // 不是子命令：这两种都算**明确的调用错误**，交给查询分支报 unknown argument + exit 2。

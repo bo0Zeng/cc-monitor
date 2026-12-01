@@ -35,6 +35,8 @@ data class MachineSettingsUi(
     /** 这台的新会话默认号（那台判的）。 */
     val defaultAccount: String? = null,
     val accountsFailed: Problem? = null,
+    /** 那台的账号库说不清那一句（`accounts-list` 的 `meta.error`：清单读不懂 · 家目录说不出，那台写好）；说得清 ⇒ `null`。 */
+    val accountsUnclear: String? = null,
     /** 号列表答过一次了（[accounts] 是那台答的，空 ＝ 真没有号）；没答过 ⇒ `false`（读中）。 */
     val accountsRead: Boolean = false,
     /** 那台的额度账（用量屏整份画；账号卡 · 账号一览那一格在 [accounts] 那一行里）。 */
@@ -118,7 +120,7 @@ class MachineSettings(
             if (list == null) {
                 it.copy(accountsFailed = failed(r, AccountsList.COMMAND))
             } else {
-                it.copy(accounts = list.accounts, defaultAccount = list.meta.effectiveDefault, accountsFailed = null, accountsRead = true)
+                it.copy(accounts = list.accounts, defaultAccount = list.meta.effectiveDefault, accountsFailed = null, accountsUnclear = list.meta.error, accountsRead = true)
             }
         }
     }

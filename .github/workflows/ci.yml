@@ -2,14 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main, next]
-    tags: ['v*']
+    branches: [next]
   pull_request:
     branches: [main]
 
-# `next` 是候选分支：合并好的提交先强推到 `next`，这里跑与 main 同一套 job；全绿了才把 main 快进到同一个提交。
-#   ⇒ main 只收 CI 绿过的提交。本文件因此不许按分支 / 事件分叉（不写 `if:` · `github.ref`），也不写仓、不打标签、不发版
-#   （发版只走 release.yml 的标签触发）。判据：`shared_crate_registry_tests.rs::ci_runs_the_same_jobs_on_the_candidate_branch_and_never_releases_from_it`。
+# `next` 是候选分支：合并好的提交先强推到 `next`，这里跑一整套 job；全绿了才把 main 快进到同一个提交。
+#   ⇒ main 只收 CI 在 next 上绿过的提交；main 与标签上都不起本文件（同一个提交不跑第二遍；release.yml 的 ci-gate 照 head_sha 认 next 那一趟）。
+#   本文件因此不许按分支 / 事件分叉（不写 `github.ref` 之类），也不写仓、不打标签、不发版（发版只走 release.yml 的标签触发）。
+#   判据：`shared_crate_registry_tests.rs::ci_runs_on_the_candidate_branch_only_and_never_releases_from_it`。
 
 # 两种 runner：Windows（monitor 那棵 · 前端）与 Linux（后端 · Linux 版界面 · 静态格 · 手机端）。macOS 不在支持面里。
 
@@ -57,8 +57,37 @@ jobs:
   #   判据：`shared_crate_registry_tests.rs::every_apt_install_in_ci_sits_in_a_step_with_its_own_timeout`
   #   （两份 workflow 里零处直写 `apt-get`、装包的每一步有自己的 `timeout-minutes`，比脚本总时限长、比 job 短）
   #   · `every_job_that_installs_apt_packages_restores_the_deb_cache_first`（装包的 job 前面都有算键与缓存那两步）。
+  # ── 照改到的路径起 job：影响表只住 tests/scripts/gate-affected/map 一处 ─────────────
+  # changes 跑 plan.py --ci-jobs（跟本机门禁挑格同一张表）：相对 origin/main 改到的路径 ⇒ 盖到挑上的格的那几个 job
+  #   （`--base` 交同一个基：只改了版本号那几行的文件不算改动，不然每一版打的版本号就把全部 job 都起了）；
+  #   表不认识的路径 ⇒ 全部 job。别的 job 只许按它的输出起（`if:` 只读 needs.changes.outputs.jobs），不按分支 / 事件分叉。
+  #   没起的 job 记 skipped，push-candidate 算过。
+  changes:
+    name: Pick jobs by changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # plan.py 读树况的索引（`.ccm-tree/`，`.gitignore` 挡着、检出里没有）：先在这台问 git 写好，读不到它退 2、整趟别的 job 全不起。
+      - id: plan
+        run: |
+          git fetch -q origin main
+          bash tests/scripts/tree-facts.sh >/dev/null
+          base=$(git merge-base HEAD origin/main)
+          plan=$(git -c core.quotepath=false diff --name-status -M "$base...HEAD" \
+            | python3 tests/scripts/gate-affected/plan.py . --quiet --base "$base" --ci-jobs)
+          jobs=$(printf '%s\n' "$plan" | sed -n 's/^PLAN-CI-JOBS: //p')
+          echo "起这几个 job：$jobs"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
   rust:
     name: Rust lint + test
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' rust ')
     runs-on: windows-latest
     timeout-minutes: 35
     defaults:
@@ -102,10 +131,10 @@ jobs:
       # 生成物必须最新：上一步的 `cargo test --workspace` 跑了 ts-rs 导出、把各 `generated/` 重写过一遍，
       # 与已提交的不同或多出没跟踪的 ⇒ 红（判据本体 `generated-drift.sh`，quick-check 与门禁 `generated` 格同一份）。
       # 另一半「TS 消费方 == 已提交的生成物」由 frontend job 的 tsc 盖：没有哪个 job 同时有 Rust 与 node。
-      - name: 生成物必须最新（改了 Rust 就得重新生成并提交）
+      - name: 生成物必须最新（改了 Rust 就得在合并树里重打并提交）
         run: |
           bash ../../../tests/scripts/generated-drift.sh || {
-            echo "::error::上面这几份生成物与 Rust 源不一致：跑 'npm run gen:types' 并一起提交。"
+            echo "::error::上面这几份生成物与 Rust 源不一致：生成物只在合并树里重打（'npm run gen:types'），重打后一起提交。"
             exit 1
           }
 
@@ -122,6 +151,8 @@ jobs:
   # ⚠ 门禁的 `cargo` 那一格带 `--lib`（不跑 doctest 与 bin 的测试档）；那两档由 `rust` job 在 Windows 上跑全量。
   rust-linux:
     name: Rust test (Linux, gate cells)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' rust-linux ')
     runs-on: ubuntu-latest
     timeout-minutes: 55      # 35 ＋ 装 apt 包最坏 20 分钟；口径见 `rust` 那一格的头注末尾
     env:
@@ -167,6 +198,8 @@ jobs:
 
   frontend:
     name: Frontend typecheck + build
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' frontend ')
     runs-on: windows-latest
     timeout-minutes: 20      # 实测 4–5m（三趟）；口径见 `rust` 那一格的头注
     steps:
@@ -205,6 +238,11 @@ jobs:
       - name: stylelint (advisory, baseline)
         run: npm run lint:css || true
 
+      # 树况（`.ccm-tree/`）：有几份 vitest 读它要文件清单，检出里没有 ⇒ 先在这台问 git 写好（浅检出找不到起点也照样写）。
+      #   下面 coverage 那一步重跑 vitest，读的是同一份。
+      - name: 树况（vitest 读的文件清单）
+        run: bash tests/scripts/tree-facts.sh >/dev/null
+
       # 全部前端单测：① 纯函数 node 测试（branching 主线折叠 #8/#22/#25/#26、diff 渲染 #14、
       # API 报错卡 #21、remote-health 节流）；② tabs 生命周期 DOM 测试
       # （vitest+jsdom，守护 resume 复活 / 归档-only 关闭 / origin 门控等 bug 高发区）。
@@ -233,6 +271,8 @@ jobs:
   # fmt / clippy / test 调门禁；跨 target 到 `x86_64-pc-windows-msvc` 的 check 门禁做不了（本机没有 MSVC 那一套），留在这里。
   backend:
     name: Remote backend (Linux) lint + test
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' backend ')
     runs-on: ubuntu-latest
     timeout-minutes: 15      # 实测 0–1m（三趟）；口径见 `rust` 那一格的头注
     steps:
@@ -316,6 +356,8 @@ jobs:
   # 刻意只 build 不 bundle。`npm run build`（tsc ＋ vite）先产出 `dist/`，app crate 编译时要它。
   linux-app-build:
     name: Linux app build (no bundle)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' linux-app-build ')
     runs-on: ubuntu-latest
     timeout-minutes: 35      # 实测 1–2m（三趟）⇒ 15，＋ 装 apt 包最坏 20 分钟；口径见 `rust` 那一格的头注
     env:
@@ -362,6 +404,8 @@ jobs:
   # 门禁里只读盘上文本的那几格（shellcheck · py 语法与可执行位 · 发版守卫 · 平台承诺）。
   static-gate:
     name: Gate static cells
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' static-gate ')
     runs-on: ubuntu-latest
     timeout-minutes: 15      # 全是读盘上文本的判据，本机以秒计；口径见 `rust` 那一格的头注
     steps:
@@ -376,6 +420,8 @@ jobs:
   # 门禁自己先编后端二进制（e2e 的被测对象），再逐套跑；判法是退出码 0 ＋ `合计 PASS=<n> FAIL=0` ＋ `n > 0`。
   e2e:
     name: E2E real-machine (tmux + backend, gate)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' e2e ')
     runs-on: ubuntu-latest
     timeout-minutes: 50      # e2e-tmux-rust 那几套实测 6m（三趟），这里还有别的几套 ⇒ 30，＋ 装 apt 包最坏 20 分钟；口径见 `rust` 那一格的头注
     env:
@@ -420,6 +466,8 @@ jobs:
 
   weak-net:
     name: E2E weak-net rig (docker + netem, gate)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' weak-net ')
     runs-on: ubuntu-latest
     timeout-minutes: 15      # 实测 0m（三趟）；口径见 `rust` 那一格的头注
     steps:
@@ -434,6 +482,8 @@ jobs:
   # 不起模拟器：要设备的 androidTest 不在 CI（runner 上没有 KVM 模拟器）；本机全量门禁的 `android-device` 格起模拟器跑它（入口 `src/mobile/scripts/android-test.sh`）。
   mobile:
     name: Mobile app (Gradle build + JVM tests, gate)
+    needs: changes
+    if: contains(needs.changes.outputs.jobs, ' mobile ')
     runs-on: ubuntu-latest
     timeout-minutes: 30      # 本机暖缓存约 2 分钟、冷编约 10 分钟；口径见 `rust` 那一格的头注
     steps:
@@ -472,6 +522,13 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --quiet pytest
+
+      # `:app:stageNoVnc` 从仓根的 `node_modules/@novnc/novnc` 拷远程屏幕的查看器进手机包 ⇒ Gradle 之前先装好。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
 
       - name: 门禁 · 手机端
         env:

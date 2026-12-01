@@ -6,7 +6,7 @@ use crate::client::{split_and_park, BackendHello, ParkedWriter};
 use crate::line::Downstream;
 use cap_core::{Cap, Over};
 use cmd_wire::attach::{AttachLine, AttachReply, Relation, Yes, REFUSE_MALFORMED};
-use cmd_wire::watch::WatchAsk;
+use cmd_wire::sessions::record::watch::WatchAsk;
 use comms_inward::line::{read_capped_line, CappedLine};
 use copy_core::copy_text;
 use std::time::Duration;
@@ -39,7 +39,17 @@ pub fn folded_attach_line(tz: Option<&str>, watch: WatchAsk) -> String {
     line_of(tz, None, Some(watch), false, true)
 }
 
-/// attach 行只在这一处拼（本机 · 远端 · 手机）；`deflate` ⇒ 要那台把回话之后的字节整条压过来；`folded` ⇒ 要折好的成品。
+/// 只问新旧那一行（桌面壳探本机口问口上那一份别的构建）：手上这一版 ＋ `probe`，别的格不带；那台回完回话就关（回话由 [`probe_relation`] 读）。
+pub fn probe_line(mine: &str) -> String {
+    AttachLine {
+        mine: Some(mine.to_string()),
+        probe: true,
+        ..AttachLine::default()
+    }
+    .line()
+}
+
+/// 要流的 attach 行只在这一处拼（本机 · 远端 · 手机；名单只拼 `sids`）；`deflate` ⇒ 要那台把回话之后的字节整条压过来；`folded` ⇒ 要折好的成品。
 fn line_of(
     tz: Option<&str>,
     mine: Option<&str>,
@@ -52,8 +62,12 @@ fn line_of(
         tz: tz.map(str::to_string),
         mine: mine.map(str::to_string),
         deflate,
-        watch,
+        // attach 行只带在看的会话 id；主线外清单 · 留着的接上之后经 `stream-watch` 报（`watch::Desk::up`）。
+        watch: watch.map(|w| w.sids),
         folded,
+        probe: false,
+        // 经没经小中继由小中继置，客户端不报。
+        via_attach: false,
     }
     .line()
 }
@@ -72,6 +86,24 @@ pub fn attach_reply(line: &str) -> Result<(Relation, bool), AttachFail> {
                 &copy_text("rsRemoteResident.handshake.notAttachReply", &[]),
             )],
         ))),
+    }
+}
+
+/// 同 [`attach_reply`]，另认「那台认不得这一形 attach 行」（拒成 [`REFUSE_MALFORMED`]）⇒ 那台比这一形早 ⇒ [`AttachFail::Old`]。
+/// 「拒成 malformed 就当旧」只在这里判：握手（[`handshake`]）与只问新旧（[`probe_relation`]）都经它。
+pub fn reply_or_old(line: &str) -> Result<(Relation, bool), AttachFail> {
+    match attach_reply(line) {
+        Err(AttachFail::Refused(r)) if r == REFUSE_MALFORMED => Err(AttachFail::Old),
+        r => r,
+    }
+}
+
+/// 只问新旧那一问的回话 ⇒ 那台相对手上这一版的新旧：回话里那一格（没带 ⇒ 不可比）· 旧（[`reply_or_old`]）· 拒成别的 · 不是回话 ⇒ 不可比。
+pub fn probe_relation(line: &str) -> Relation {
+    match reply_or_old(line) {
+        Ok((relation, _)) => relation,
+        Err(AttachFail::Old) => Relation::Older,
+        Err(_) => Relation::Incomparable,
     }
 }
 
@@ -138,6 +170,7 @@ pub struct Attached<S> {
     pub writer: ParkedWriter<WriteHalf<S>>,
     pub hello: Hello,
     pub relation: Relation,
+    /// attach 行交过去的名单（只有 `sids`；没交 ⇒ `None`）：接上之后交 `watch::Desk::up`。
     pub carried: Option<WatchAsk>,
 }
 
@@ -214,10 +247,7 @@ where
     let first = first?;
     let hello = Hello::parse(&first).ok_or_else(|| AttachFail::NotOurs(first.clone()))?;
     let reply = line_within(&mut reader, false, within).await?;
-    let (relation, deflated) = match attach_reply(&reply) {
-        Err(AttachFail::Refused(r)) if r == REFUSE_MALFORMED => return Err(AttachFail::Old),
-        r => r?,
-    };
+    let (relation, deflated) = reply_or_old(&reply)?;
     Ok(Attached {
         reader: Downstream::new(reader, deflate && deflated),
         writer,
@@ -227,7 +257,11 @@ where
         } else {
             Relation::Incomparable
         },
-        carried: watch,
+        // 那台知道的只有 id（attach 行只带这一样）。
+        carried: watch.map(|w| WatchAsk {
+            sids: w.sids,
+            ..WatchAsk::default()
+        }),
     })
 }
 

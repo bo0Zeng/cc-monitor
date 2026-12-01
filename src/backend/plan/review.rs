@@ -7,8 +7,8 @@
 //! - 问图用的别名：这台一条（问图框里最近选的那条，下次预选）。
 //!
 //! 读三态（不在 ＝ 什么都没记 · 读不懂 ＝ 不覆盖、照没记算，写的那一刻回错）；读—改—写在跨进程锁里、原子写。
-//! 全仓唯一的写口是本模块的 `answer_*` 三个与 [`ask_at`]：认可两个只从 `faces/plan_review_face.rs` 进，记退回那一个只从 `faces/plan_return_face.rs` 进，
-//! 问图用的别名只从 `faces/plan_ask_face.rs` 进。
+//! 全仓唯一的写口是本模块的 `answer_*` 三个与 [`ask_at`]：认可两个只从 `faces/plan/plan_review_face.rs` 进，记退回那一个只从 `faces/plan/plan_return_face.rs` 进，
+//! 问图用的别名只从 `faces/plan/plan_ask_face.rs` 进。
 
 use super::needs::{self, Returned};
 use crate::common::said::Said;
@@ -129,11 +129,12 @@ pub fn current_at(own: &Own) -> Review {
 
 /// 读—改—写一次（跨进程锁里；读不懂的不覆盖）。
 fn edit_at(own: &Own, f: impl FnOnce(&mut Review)) -> Result<(), Said> {
-    let no_home = |_| crate::wire::spec::fail("io_failed", copy_text("bePlan.review.noHome", &[]));
+    let no_home =
+        |_| crate::common::said::Said::new("io_failed", copy_text("bePlan.review.noHome", &[]));
     let dir = own.home_dir().map_err(no_home)?;
     let file = own.at_home(DOC.rel).map_err(no_home)?;
     own.ensure_dir(&dir).map_err(|e| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "io_failed",
             crate::common::said::Said::with_raw(
                 copy_text(
@@ -146,17 +147,17 @@ fn edit_at(own: &Own, f: impl FnOnce(&mut Review)) -> Result<(), Said> {
     })?;
     let held = own
         .lock(&dir)
-        .map_err(|e| crate::wire::spec::fail("io_failed", e))?;
+        .map_err(|e| crate::common::said::Said::new("io_failed", e))?;
     let mut r = match read_at(file.as_path()) {
         crate::common::own_state::Read::Absent => Review::default(),
         crate::common::own_state::Read::Present(r) => r,
         crate::common::own_state::Read::Unreadable(why) => {
-            return Err(crate::wire::spec::fail("review_unreadable", why))
+            return Err(crate::common::said::Said::new("review_unreadable", why))
         }
     };
     f(&mut r);
     DOC.write(own, &dir, &held, &r)
-        .map_err(|e| crate::wire::spec::fail("io_failed", e))
+        .map_err(|e| crate::common::said::Said::new("io_failed", e))
 }
 
 /// 认可一条：那一片只留此刻还在的键（`live`）＋ 这一条。
@@ -214,7 +215,7 @@ pub(crate) fn returned_at(
     })
 }
 
-/// `plan-ack` 的写口（**只从 `faces/plan_review_face.rs` 进**）。
+/// `plan-ack` 的写口（**只从 `faces/plan/plan_review_face.rs` 进**）。
 pub fn answer_ack(
     own: &Own,
     ws: &str,
@@ -230,7 +231,7 @@ pub fn answer_unack(own: &Own, ws: &str, slice: &str, key: &str) -> Result<(), S
     unack_at(own, ws, slice, key)
 }
 
-/// `plan-return` 送出去之后记那一次的写口（**只从 `faces/plan_return_face.rs` 进**）。
+/// `plan-return` 送出去之后记那一次的写口（**只从 `faces/plan/plan_return_face.rs` 进**）。
 pub fn answer_returned(
     own: &Own,
     ws: &str,
@@ -241,7 +242,7 @@ pub fn answer_returned(
     returned_at(own, ws, slice, cell, rec)
 }
 
-/// 记这台问图用的那条别名（盖掉上一条；**只从 `faces/plan_ask_face.rs` 进**）。
+/// 记这台问图用的那条别名（盖掉上一条；**只从 `faces/plan/plan_ask_face.rs` 进**）。
 pub fn ask_at(own: &Own, alias: &str) -> Result<(), Said> {
     edit_at(own, |r| r.ask = Some(alias.to_string()))
 }

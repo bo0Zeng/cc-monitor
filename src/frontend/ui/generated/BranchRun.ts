@@ -2,19 +2,19 @@
 import type { Words } from "./Words";
 
 /**
- * 主线外清单里的**一段**（一次 Esc 回退掉的、文件里连着的那几条）：段里那几条 ＝ 清单 `off[at..at + n]`，框头照 `said` 摆。
- * 分段与数数只在后端（链索引一处）；`history-branch` 回包与 `session_branch` 帧同一形。
+ * 主线外列表中的**一段**（一次 Esc 回退掉的、文件中连续的若干条）：段内记录 ＝ 列表 `off[at..at + n]`，框标题按 `said` 显示。
+ * 分段与计数只在后端进行（链索引一处）；`history-branch` 的响应与 `session_branch` 帧格式相同。
  */
 export type BranchRun = { 
 /**
- * 段首在整份清单里第几条（0 起）。
+ * 段首在完整列表中的位置（从 0 开始）。
  */
 at: number, 
 /**
- * 段里几条。
+ * 段内记录数。
  */
 n: number, 
 /**
- * 框头那一句（写好的）。
+ * 框标题文本（已生成）。
  */
 said: Words, };

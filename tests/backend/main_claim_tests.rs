@@ -9,6 +9,69 @@ fn own_of(env: &dyn Fn(&str) -> Option<String>) -> crate::platform::Own {
     crate::platform::Own::issue_with(env)
 }
 
+/// 攥锁的子进程那一半：只由 [`Holder::hold`] 起（标记变量带着门牌目录）。
+const HOLDER_MARK: &str = "CCM_CLAIM_HOLDER_DIR";
+/// 子进程攥上锁之后印的那一句。
+const HELD: &str = "ccm-claim-holder: held";
+
+#[test]
+#[ignore = "只由 a_late_starter_that_cannot_claim_never_touches_the_log_or_the_socket 在子进程里起"]
+fn claim_holder() {
+    let Some(dir) = std::env::var_os(HOLDER_MARK) else {
+        return;
+    };
+    let _held = own_chan::try_hold(std::path::Path::new(&dir))
+        .expect("锁")
+        .expect("拿到");
+    // libtest 带 `--nocapture` 时先印「test <名> ... 」不换行，这一句接在它后面 ⇒ 那一头按「含」认。
+    println!("{HELD}");
+    // 攥到 stdin 关上为止。
+    std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new()).expect("读 stdin");
+}
+
+/// 「已在跑的那一个」：另一个进程攥着门牌锁。本进程不开那把锁的描述 ⇒ 同一进程里别的判据 fork 带不走它；
+/// 放锁 ＝ 关它的 stdin、等它退出（退了锁一定放了）。
+struct Holder {
+    child: std::process::Child,
+    /// 它的 stdout 读到「攥上了」为止；余下的放锁时读完（早关了它收尾那几行会写进断掉的管道）。
+    out: std::io::BufReader<std::process::ChildStdout>,
+}
+
+impl Holder {
+    /// 起子进程攥锁，等它说攥上了才回。
+    fn hold(dir: &std::path::Path) -> Holder {
+        use std::io::{BufRead as _, Read as _};
+        let mut child = std::process::Command::new(std::env::current_exe().expect("测试二进制"))
+            .args([
+                "stream::claim::tests::claim_holder",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(HOLDER_MARK, dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("起攥锁的子进程");
+        let mut out = std::io::BufReader::new(child.stdout.take().expect("子进程 stdout"));
+        let held = out
+            .by_ref()
+            .lines()
+            .any(|l| l.is_ok_and(|l| l.contains(HELD)));
+        assert!(held, "攥锁的子进程没说攥上就退了");
+        Holder { child, out }
+    }
+
+    /// 放锁：关 stdin、读完它的输出、等它退出。
+    fn release(mut self) {
+        drop(self.child.stdin.take());
+        std::io::Read::read_to_end(&mut self.out, &mut Vec::new()).expect("读完子进程输出");
+        let st = self.child.wait().expect("等攥锁的子进程");
+        assert!(st.success(), "攥锁的子进程没好好退：{st}");
+    }
+}
+
 /// 锁被攥着 ⇒ 交回「已有人在听」、日志一下都没接、套接字文件原样；配置不成立 ⇒ 也不接；
 /// 正控：锁放了 ⇒ 抢到、接了、套接字在听；不走常驻的那条载体不用抢 ⇒ 接。
 #[tokio::test]
@@ -29,12 +92,12 @@ async fn a_late_starter_that_cannot_claim_never_touches_the_log_or_the_socket() 
         stderr_log::Installed::NotAsked
     };
 
-    // 在跑的那一个：攥着锁、套接字文件在。
+    // 在跑的那一个：攥着锁（在另一个进程里）、套接字文件在。
     let dir = relay_route_core::listen_dir_for(&data);
     std::fs::create_dir_all(&dir).expect("门牌目录");
     let sock = relay_route_core::listen_socket_for(&data);
     std::fs::write(&sock, "在跑那一个的").expect("占位");
-    let held = own_chan::try_hold(&dir).expect("锁").expect("拿到");
+    let held = Holder::hold(&dir);
 
     let got = claim_then_log(&own_of(&env), &env, None, install).await;
     assert_eq!(got.err(), Some(listen::EXIT_ADDR_IN_USE));
@@ -58,7 +121,7 @@ async fn a_late_starter_that_cannot_claim_never_touches_the_log_or_the_socket() 
     );
     assert_eq!(installs.get(), 0, "常驻配置不成立也接了日志");
 
-    drop(held);
+    held.release();
     let (listening, _) = claim_then_log(&own_of(&env), &env, None, install)
         .await
         .expect("锁放了却没抢到");

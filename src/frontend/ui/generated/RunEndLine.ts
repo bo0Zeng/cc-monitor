@@ -3,6 +3,6 @@ import type { RunLine } from "./RunLine";
 import type { Words } from "./Words";
 
 /**
- * 尾巴上的结束线（[`RunInfo::end`]）：状态字（图标由出口照 `state` 画）＋ 一句。
+ * 末尾的结束行（[`RunInfo::end`]）：状态文本（图标由出口按 `state` 绘制）＋ 一句说明。
  */
 export type RunEndLine = { head: Words, sub: RunLine, };

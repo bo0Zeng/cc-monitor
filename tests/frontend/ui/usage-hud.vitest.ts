@@ -1,10 +1,10 @@
 // 状态栏「上下文」chip 的 jsdom 测试：字照抄核心写好的（百分比 / 用了多少）· 颜色按核心的语气 · 无 usage 不渲染 · 点开浮层与再点关。
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { UsageHud } from "../../../src/frontend/ui/usage-hud";
+import { UsageHud } from "../../../src/frontend/ui/features/accounts/quota/usage-hud";
 import { closePopover } from "../../../src/frontend/ui/kit/popover";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { UsageFact } from "../../../src/frontend/ui/session-reads";
+import type { UsageFact } from "../../../src/frontend/ui/features/sessions/session-reads";
 
 const text = (hud: UsageHud): string => hud.summaryElement.textContent ?? "";
 const intent = (hud: UsageHud): string | undefined => hud.summaryElement.dataset.intent;

@@ -1,13 +1,17 @@
 /**
  * 截图工具：把 cc-monitor 的每个界面、每种状态真画出来截图，出一页图集（`index.html`）。
  *
- *   npm run shots -- [--out <目录>] [--only <正则>] [--repeat <N>] [--no-filewin] [--no-web] [--webkit]
+ *   npm run shots -- [--out <目录>] [--only <正则>] [--from <文件…>] [--repeat <N>] [--no-filewin] [--no-web] [--webkit]
+ *
+ * `--from <文件…>`：只截这几份场景文件定义的场景（相对 `tests/shots/`，如 `scenes/acct.ts` · `filewin.mjs`）；
+ *   照收 `plan.py <仓根> --shots` 印的那一行（`PLAN-SHOTS: all` ⇒ 全部 · 列表 ⇒ 那几份 · 空 ⇒ 一张不截）。截图组里没有的名字 ⇒ 说清、退 2（`from.mjs`）。
  *
  * `--webkit`：网页场景换 WebKitGTK 截（Linux 桌面版壳的那一个引擎；`webkit.mjs`），图默认落 `.build/shots-webkit/`。
  *   系统没有 python-gi WebKit2 ⇒ 照实说缺哪一样、跳过，不装。
  *
- * `--repeat N`：每个网页场景连拍 N 次（同一份代码、同一份世界），各次的 PNG 与消息流的 scrollTop 要逐字节相同，
- *   不同 ⇒ 记进问题表（同一份输入画出两种样子 = 先后不定）。图只存第一次的。
+ * `--repeat N`：每个网页场景连拍 N 次（同一份代码、同一份世界），各次的画面要相同（只比可视区里的图：差 1px 的落点与抗锯齿不算，
+ *   视口外占位撑出来的 scrollTop 不比，见 `same-picture.mjs`），不同 ⇒ 记进问题表（同一份输入画出两种样子 = 先后不定）。
+ *   图存第一次的，画面不同的那几次另存 `<场景>.rep<N>.png`。
  *
  * - 网页那三扇窗：仓里那份 vite ＋ 无头 Chromium ＋ 页里的假适配层（`fake/`，站在壳的位置）＋ 真后端（`real/pool.mjs`：每个场景每台机器一个，
  *   读场景造的盘上原始文件 `disk/`）。场景见 `scenes/`。
@@ -28,9 +32,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Cdp, Page, sleep } from "./cdp.mjs";
 import { FILEWIN_SCENES, shootFilewin } from "./filewin.mjs";
+import { FILEWIN_FILE, parseFrom, shotFiles, unknownFiles } from "./from.mjs";
 import { findChrome } from "./host-tools.mjs";
 import { writeIndex } from "./index-page.mjs";
 import { buildBins, pinDateSource, scrubbedEnv, SHOTS_TZ } from "./real/pool.mjs";
+import { picturesDiffer } from "./same-picture.mjs";
 import { shootWebkit, webkitMissing } from "./webkit.mjs";
 
 // 等页里起好的上限：兜底的那一个数（与 `tests/test-support/wall-ceiling.ts` · Rust `guard_core::wall::CEILING_SECS` 同值，
@@ -47,6 +53,17 @@ if (!Number.isInteger(repeat) || repeat < 1) {
   console.error(`--repeat 要一个正整数（给的是 ${args.repeat}）`);
   process.exit(2);
 }
+// `null` ＝ 全部；文件列表 ＝ 只那几份。
+const from = args.from === undefined ? null : parseFrom(args.from);
+const strays = unknownFiles(from, shotFiles(repo));
+if (strays.length > 0) {
+  console.error(`--from 点的这几份不是截图组里的场景文件：${strays.join(" ")}（认得的见 tests/scripts/gate-affected/map 的 @shot- 那几行）`);
+  process.exit(2);
+}
+const webWanted = !args["no-web"] && (from === null || from.some((f) => f !== FILEWIN_FILE));
+const filewinWanted = !args["no-filewin"] && (from === null || from.includes(FILEWIN_FILE));
+/** 清单页：带 `from` ⇒ 只列那几份文件里的场景。 */
+const manifestPath = `tests/shots/manifest.html${from === null ? "" : `?from=${encodeURIComponent(from.join(","))}`}`;
 
 const children = [];
 const cleanup = () => {
@@ -82,8 +99,8 @@ const NO_CARET = `\ndocument.addEventListener("DOMContentLoaded", () => { const 
 const results = [];
 const problems = [];
 
-if (!args["no-web"]) await shootWeb();
-if (!args["no-filewin"]) {
+if (webWanted) await shootWeb();
+if (filewinWanted) {
   const scenes = FILEWIN_SCENES.filter((s) => !only || only.test(s.id));
   if (scenes.length > 0) {
     const r = await shootFilewin({ repo, sandbox, out, scenes, env: isolatedEnv(), buildEnv: scrubbedEnv(), children });
@@ -136,7 +153,7 @@ async function shootWeb() {
   const base = `http://127.0.0.1:${port}`;
 
   if (args.webkit) {
-    const r = await shootWebkit({ repo, base, out, sandbox, only: args.only, boot: pinDateSource() + NO_CARET, env: isolatedEnv(), children, ceilingMs: WALL_CEILING_MS });
+    const r = await shootWebkit({ repo, base, out, sandbox, manifestPath, only: args.only, boot: pinDateSource() + NO_CARET, env: isolatedEnv(), children, ceilingMs: WALL_CEILING_MS });
     results.push(...r.results);
     problems.push(...r.problems);
     if (r.skipped.length > 0) console.log(`\nWebKitGTK 跳过 ${r.skipped.length} 幕（要调试口那一套真输入）：\n${r.skipped.map((s) => `  - ${s}`).join("\n")}`);
@@ -157,7 +174,6 @@ async function shootWeb() {
       "--disable-gpu",
       // 钥匙用浏览器自己的明文存储，不问桌面钥匙环（它的登录集合锁着时网络进程一直等，每个 http 页面都挂着）
       "--password-store=basic",
-      "--hide-scrollbars",
       "--force-device-scale-factor=1",
       "--force-color-profile=srgb",
       "--lang=zh-CN",
@@ -171,8 +187,8 @@ async function shootWeb() {
   const cdp = await Cdp.connect(wsUrl);
 
   // 清单
-  const probe = await Page.open(cdp, 800, 600, 1, { boot: pinDateSource() + NO_CARET, reducedMotion: true });
-  await probe.goto(`${base}/tests/shots/manifest.html`);
+  const probe = await Page.open(cdp, 800, 600, 1, { boot: pinDateSource() + NO_CARET, reducedMotion: true, hideScrollbars: true });
+  await probe.goto(`${base}/${manifestPath}`);
   await probe.waitFor("window.__shotsManifest", WALL_CEILING_MS);
   const manifest = await probe.eval("window.__shotsManifest");
   await probe.close();
@@ -180,21 +196,21 @@ async function shootWeb() {
   const scenes = manifest.filter((s) => !only || only.test(s.id));
   console.log(`网页场景 ${scenes.length} 个`);
   // 先热一次：vite 第一次按需编译整张模块图要几秒，别算进第一张图的时限。
-  const warm = await Page.open(cdp, 1280, 800, 1, { boot: pinDateSource() + NO_CARET, reducedMotion: true });
+  const warm = await Page.open(cdp, 1280, 800, 1, { boot: pinDateSource() + NO_CARET, reducedMotion: true, hideScrollbars: true });
   await warm.goto(`${base}/index.html?scene=`);
   await pageFinished(warm).catch(() => {});
   await warm.goto(`${base}/settings.html?scene=`);
   await pageFinished(warm).catch(() => {});
   await warm.close();
 
-  // 连拍（`--repeat`）：每个场景第一次拍的 PNG 与流的 scrollTop，后几次拿来比。
+  // 连拍（`--repeat`）：每个场景第一次拍的 PNG，后几次拿来比（`same-picture.mjs`）。
   const firstShot = new Map();
   shooting: for (const s of scenes) for (let rep = 0; rep < repeat; rep++) {
     const file = path.join(out, s.dir, `${s.id}.png`);
     mkdirSync(path.dirname(file), { recursive: true });
     let page;
     try {
-      page = await Page.open(cdp, s.width, s.height, s.scale ?? 1, { boot: pinDateSource() + NO_CARET, reducedMotion: true });
+      page = await Page.open(cdp, s.width, s.height, s.scale ?? 1, { boot: pinDateSource() + NO_CARET, reducedMotion: true, hideScrollbars: s.scrollbars !== true });
     } catch (e) {
       // 连新页都开不出：浏览器不回话了，余下的每一张都会照样等满上限 ⇒ 这一趟到此为止，说清还剩几张。
       const why = e instanceof Error ? e.message : String(e);
@@ -210,21 +226,24 @@ async function shootWeb() {
       await page.goto(`${base}/${s.page}.html?scene=${encodeURIComponent(s.id)}${s.query ? `&${s.query}` : ""}`);
       await pageFinished(page);
       const h = await page.eval("({ state: window.__shots.state, error: window.__shots.error, unhandled: window.__shots.unhandled, layout: window.__shots.layout ?? [] })");
-      const drag = await page.eval("window.__shots.drag ?? null");
-      if (drag) {
-        // 真鼠标拖（页里派的指针事件不算）：按下 · 分几步移过去 · 松开；松开之后问场景对不对。
-        // 横着也走（号牌那一排）：松在 `to` 横向的正中、顶边往里 3px；竖着的列表两者同一列，横坐标不动。
-        const x1 = drag.x1 ?? drag.x0;
-        const at = (k, extra) => page.send("Input.dispatchMouseEvent", { x: drag.x0 + ((x1 - drag.x0) * k) / 8, y: drag.y0 + ((drag.y1 - drag.y0) * k) / 8, ...extra });
+      const mouse = await page.eval("window.__shots.mouse ?? null");
+      if (mouse) {
+        // 真鼠标（页里派的指针事件不算）：按下 ·（有终点就分几步移过去）· 按着时跑场景那一段 · 松开；松开之后问场景对不对。
+        // 拖：松在 `to` 横向的正中、顶边往里 3px（号牌那一排横着走；竖着的列表两者同一列）。点：原地松开。
+        const x1 = mouse.x1 ?? mouse.x0;
+        const y1 = mouse.y1 ?? mouse.y0;
+        const steps = mouse.x1 === undefined && mouse.y1 === undefined ? 0 : 8;
+        const at = (k, extra) => page.send("Input.dispatchMouseEvent", { x: mouse.x0 + (steps ? ((x1 - mouse.x0) * k) / steps : 0), y: mouse.y0 + (steps ? ((y1 - mouse.y0) * k) / steps : 0), ...extra });
         await at(0, { type: "mouseMoved" });
         await at(0, { type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
-        for (let k = 1; k <= 8; k++) {
+        for (let k = 1; k <= steps; k++) {
           await sleep(30);
           await at(k, { type: "mouseMoved", button: "left", buttons: 1 });
         }
-        await at(8, { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1 });
-        const why = await page.eval("window.__shots.afterDrag()");
-        if (why) problems.push(`${s.id}：拖了一下 —— ${why}`);
+        await page.eval("window.__shots.whileHeld()");
+        await at(steps, { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1 });
+        const why = await page.eval("window.__shots.afterMouse()");
+        if (why) problems.push(`${s.id}：真鼠标那一下 —— ${why}`);
       }
       const pt = await page.eval("window.__shots.pointer ?? null");
       if (pt) {
@@ -241,17 +260,19 @@ async function shootWeb() {
       // 让最后一帧落定（过渡动画、字体）
       await sleep(350);
       const png = await page.png();
-      const top = await page.eval("document.querySelector('.stream.active')?.scrollTop ?? null");
       if (rep === 0) {
         writeFileSync(file, png);
-        firstShot.set(s.id, { png, top });
+        firstShot.set(s.id, png);
       } else {
-        const f = firstShot.get(s.id);
-        if (f && (f.top !== top || !f.png.equals(png))) {
-          problems.push(`${s.id}：连拍第 ${rep + 1} 次与第 1 次不同（流的 scrollTop ${f.top} → ${top}${f.png.equals(png) ? "" : "，图不同"}）`);
+        const first = firstShot.get(s.id);
+        const off = first ? picturesDiffer(first, png) : 0;
+        if (off > 0) {
+          // 不同的那一次也存下（`<场景>.rep<N>.png`），问题表点名它，两张摆在一起看得出差在哪。
+          const other = file.replace(/\.png$/, `.rep${rep + 1}.png`);
+          writeFileSync(other, png);
+          problems.push(`${s.id}：连拍第 ${rep + 1} 次与第 1 次画面不同（${off === Infinity ? "尺寸不同" : `${off} 个像素对不上`}）：${path.relative(out, other)}`);
         }
       }
-      if (repeat > 1) console.log(`  ${s.id} 第 ${rep + 1} 次：流的 scrollTop ${top}`);
       // 排版量出了问题：图照存（看得见哪里不对），这一张算没过。
       if (h.layout.length > 0) {
         ok = false;
@@ -378,7 +399,11 @@ function parseArgs(argv) {
     if (!a.startsWith("--")) continue;
     const k = a.slice(2);
     if (["out", "only", "repeat"].includes(k)) o[k] = argv[++i];
-    else o[k] = true;
+    else if (k === "from") {
+      // 收到下一个 `--` 打头的为止（文件可以一个都没有：`PLAN-SHOTS:` 后面是空的 ⇒ 一张不截）。
+      o.from = [];
+      while (i + 1 < argv.length && !argv[i + 1].startsWith("--")) o.from.push(argv[++i]);
+    } else o[k] = true;
   }
   return o;
 }

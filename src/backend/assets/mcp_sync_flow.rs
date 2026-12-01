@@ -14,7 +14,6 @@
 use super::ext::{ExtLoc, ExtSlot};
 use super::mcp_edit::{project_mcp_of, project_servers, upsert_mcp_server_value};
 use super::skill_install::family_of;
-use super::skill_ledger::{Record, RecordReq};
 use crate::agents::{Adapter, McpCells, REGISTRY};
 use crate::assets::asset_catalog::ExtKind;
 use crate::assets::asset_catalog::MCP_KEYS_ONLY_FIELDS;
@@ -25,6 +24,7 @@ use crate::assets::hub_wire::{
 use crate::assets::mcp_sync::{candidates, judge, servers_of, Facts, There};
 use crate::common::door::{self, Door, Refused};
 use crate::common::said::Said;
+use crate::control::machines::public::{Record, RecordReq};
 use cmd_wire::AgentKind;
 use copy_core::copy_text;
 use serde_json::{Map, Value};
@@ -92,10 +92,13 @@ fn source_spot(
         ExtLoc::Project { dir } => Spot::project(reg, dir, family),
         ExtLoc::User => {
             let f = user_mcp.ok_or_else(|| {
-                crate::wire::spec::fail("io_failed", copy_text("beExt.uninstall.noHome", &[]))
+                crate::common::said::Said::new(
+                    "io_failed",
+                    copy_text("beExt.uninstall.noHome", &[]),
+                )
             })?;
             let (Some(dir), Some(name)) = (f.parent(), f.file_name()) else {
-                return Err(crate::wire::spec::fail(
+                return Err(crate::common::said::Said::new(
                     "io_failed",
                     copy_text("beExt.uninstall.noHome", &[]),
                 ));
@@ -130,9 +133,9 @@ fn source_among(
     let at = req.at.here()?;
     let family = family_of(reg, req.agent.as_ref())?;
     let spot = source_spot(reg, &at, family.as_ref(), user_mcp)?;
-    let got = door::peek(d, &spot.root, &spot.rel).map_err(|m| Said::new("refused", m))?;
+    let got = door::peek(d, &spot.root, &spot.rel).map_err(|e| e.recoded("refused"))?;
     let text = got.text.ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "missing",
             copy_text("beMcpSyncFlow.source.missing", &[("path", &got.path)]),
         )
@@ -143,7 +146,7 @@ fn source_among(
         &copy_text("beMcpSync.answerWith.sourceSide", &[]),
     )?;
     let def = servers.get(name).ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "missing",
             copy_text(
                 "beExt.uninstall.noEntry",
@@ -166,15 +169,15 @@ fn source_among(
 /// 被写那台：`args.def` 必须是一条对象、且装密钥的那几格一个值都没有（来源交出来就该是空位）。
 fn def_arg(def: &Value) -> Result<Value, Said> {
     let def = Some(def.clone()).filter(Value::is_object).ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("missing `def` (an object)"),
+            crate::common::contract::malformed_said("missing `def` (an object)"),
         )
     })?;
     if redact(&def).0 != def {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`def` carries values in env / headers"),
+            crate::common::contract::malformed_said("`def` carries values in env / headers"),
         ));
     }
     Ok(def)
@@ -202,7 +205,7 @@ fn target_of(
             }
         }
     };
-    let tgt = door::peek(d, &spot.root, &spot.rel).map_err(|m| Said::new("refused", m))?;
+    let tgt = door::peek(d, &spot.root, &spot.rel).map_err(|e| e.recoded("refused"))?;
     let servers = spot.servers(
         &tgt.path,
         tgt.text.as_deref(),
@@ -293,7 +296,7 @@ fn apply_among(
     let seen = req.target.as_deref();
     let now = tgt.text.as_deref().map(crate::common::digest::fnv_digest);
     if now.as_deref() != seen {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "stale",
             copy_text("beMcpSyncFlow.apply.stale", &[]),
         ));
@@ -311,7 +314,7 @@ fn apply_among(
         let value = typed
             .or_else(|| has_value(existing, &field, &key))
             .ok_or_else(|| {
-                crate::wire::spec::fail(
+                crate::common::said::Said::new(
                     "needs_input",
                     copy_text(
                         "beExt.apply.needsValue",
@@ -344,9 +347,9 @@ fn apply_among(
     }
     // 项目级那一份恒带格式（[`Spot::project`] 照那一家取过一次，这里不再取）。
     let Some(cells) = spot.cells else {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("project MCP without a config format"),
+            crate::common::contract::malformed_said("project MCP without a config format"),
         ));
     };
     let next = upsert_mcp_server_value(&cells, &at_path, tgt.text.as_deref(), name, &full)
@@ -356,7 +359,7 @@ fn apply_among(
     let noted = record(&RecordReq::McpAdd {
         file: at_path.clone(),
         name: name.to_string(),
-        digest: crate::assets::skill_ledger::mcp_digest(&full),
+        digest: crate::control::machines::public::mcp_digest(&full),
         before: tgt.text.clone(),
         after: after.clone(),
     })?;
@@ -373,9 +376,9 @@ fn apply_among(
         undo_noted(record, &at_path, Some(&after), noted.prior);
         match e {
             Refused::Stale(_) => {
-                crate::wire::spec::fail("stale", copy_text("beMcpSyncFlow.apply.stale", &[]))
+                crate::common::said::Said::new("stale", copy_text("beMcpSyncFlow.apply.stale", &[]))
             }
-            e => crate::wire::spec::fail("refused", e.said()),
+            e => crate::common::said::Said::new("refused", e.said()),
         }
     })?;
     Ok(McpApplied {
@@ -390,7 +393,7 @@ pub(crate) fn undo_noted(
     record: Record,
     file: &str,
     after: Option<&str>,
-    prior: Option<crate::assets::skill_ledger::McpPrior>,
+    prior: Option<crate::control::machines::public::McpPrior>,
 ) {
     let Some(prior) = prior else { return };
     if let Err(e) = record(&RecordReq::McpUndo {
@@ -411,31 +414,34 @@ pub(crate) fn revert_project(
     record: Record,
     file: &str,
 ) -> Result<super::ext::McpReverted, Said> {
-    let book = crate::assets::skill_ledger::load_at(ledger)?;
+    let book = crate::control::machines::public::load_at(ledger)?;
     let touched = book.touched.get(file).ok_or_else(|| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "not_found",
             copy_text("beMcpSyncFlow.revert.notRecorded", &[]),
         )
     })?;
     let p = std::path::Path::new(file);
     let (Some(root), Some(rel)) = (p.parent(), p.file_name()) else {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`file` is not a file path"),
+            crate::common::contract::malformed_said("`file` is not a file path"),
         ));
     };
     let (root, rel) = (
         root.display().to_string(),
         rel.to_string_lossy().into_owned(),
     );
-    let changed_since =
-        || crate::wire::spec::fail("stale", copy_text("beMcpSyncFlow.revert.changedSince", &[]));
-    let got = door::peek(d, &root, &rel).map_err(|m| Said::new("refused", m))?;
-    let now = got.text.ok_or_else(changed_since)?;
-    if crate::common::digest::fnv_digest(&now) != touched.after {
+    let changed_since = || {
+        crate::common::said::Said::new("stale", copy_text("beMcpSyncFlow.revert.changedSince", &[]))
+    };
+    let got = door::peek(d, &root, &rel).map_err(|e| e.recoded("refused"))?;
+    if crate::control::machines::public::revert_of(touched, got.text.as_deref())
+        == crate::control::machines::public::ProjectRevert::ChangedSince
+    {
         return Err(changed_since());
     }
+    let now = got.text.ok_or_else(changed_since)?;
     // 先在装记录的锁里核「最后写进去的摘要」还是读到的那一份、摘掉（只摘这一回改动带进来的），再写文件；
     // 文件写不上 ⇒ 记录放回（摘掉之前的那两格在回包里）。
     let noted = record(&RecordReq::McpRevert {
@@ -450,13 +456,35 @@ pub(crate) fn revert_project(
         undo_noted(record, file, None, noted.prior);
         return Err(match e {
             Refused::Stale(_) => changed_since(),
-            e => crate::wire::spec::fail("refused", e.said()),
+            e => crate::common::said::Said::new("refused", e.said()),
         });
     }
     Ok(super::ext::McpReverted {
         path: file.to_string(),
         removed: touched.before.is_none(),
     })
+}
+
+/// 不再列出 cc-monitor 改过的一份项目级 MCP 配置：装记录里「改过」那一格摘掉（改之前那份原文一起丢），那份文件不碰，
+/// 装过的那几条仍记着（以后照记录卸）。只认装记录里记过的那几份（没记过 ⇒ `not_found`）；摘在装记录的锁里、核记着的
+/// 「最后写进去的摘要」还是读到的那一个（之间又被别的一趟改了 ⇒ `stale`、不动）。
+pub(crate) fn forget_project(
+    ledger: &std::path::Path,
+    record: Record,
+    file: &str,
+) -> Result<(), Said> {
+    let book = crate::control::machines::public::load_at(ledger)?;
+    let touched = book.touched.get(file).ok_or_else(|| {
+        crate::common::said::Said::new(
+            "not_found",
+            copy_text("beMcpSyncFlow.revert.notRecorded", &[]),
+        )
+    })?;
+    record(&RecordReq::McpForget {
+        file: file.to_string(),
+        after: touched.after.clone(),
+    })?;
+    Ok(())
 }
 
 #[cfg(test)]

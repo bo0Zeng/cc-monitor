@@ -1,6 +1,6 @@
 //! **§34 杀会话 · 送键只在后端过门**：monitor 里没有第二条路。
 //!
-//! 门本身（身份门 `admit` · 窗口门 `admit_destructive`、谁过哪道门）由后端 `tests/backend/control/gate_tests.rs` 钉；
+//! 门本身（身份门 `admit` · 窗口门 `admit_destructive`、谁过哪道门）由后端 `tests/backend/control/sessions/terminals/gate_tests.rs` 钉；
 //! 这里只钉 monitor 这一侧：
 //! [`tests::the_monitor_has_no_second_path_that_kills_a_session`]（monitor 里一处杀会话的 shell 串都没有）
 //! ＋ [`tests::the_front_end_ends_terminals_only_through_one_module`]（界面说结束只经一处）

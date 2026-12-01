@@ -1,9 +1,9 @@
 //! 待答请求的**成品**（会话 `needs.ask`）与它怎么写字：通用、不认是哪一家（那一家的 hook 输入由各家适配层翻成 [`super::AskIn`]）。
-//! 住 `agents/` 这一层（同过程里那张提问卡 [`super::StepAsk`]）：登记表（`control::asks`）与会话事实（`observe::recognize::facts` 的 `needs`）都要它，
+//! 住 `agents/` 这一层（同过程里那张提问卡 [`super::StepAsk`]）：登记表（`control::sessions::asks`）与会话事实（`observe::recognize::facts` 的 `needs`）都要它，
 //! 而那两层彼此不引。
 
 use super::{AskIn, AskKind};
-pub use cmd_wire::needs::{
+pub use cmd_wire::sessions::asks::needs::{
     Ask, AskRun, Choice, ChoiceLook, ChoiceRow, NoteNeed, Question, QuestionOption,
 };
 
@@ -25,7 +25,7 @@ impl Asked {
     }
 }
 
-/// 会话级答题 hook 叫 ccm 的那个子命令（`control::asks::hook`；那一家的 hook 设置里写的就是它）。
+/// 会话级答题 hook 叫 ccm 的那个子命令（`control::sessions::asks::hook`；那一家的 hook 设置里写的就是它）。
 pub const ANSWER_HOOK_FLAG: &str = "--answer-hook";
 /// 那一家的 hook 叫 ccm 的那几个词（打头的 `--`：后面是后端的词），后面再接那一家的 kind。
 pub(crate) const ANSWER_HOOK_WORDS: [&str; 2] = ["--", ANSWER_HOOK_FLAG];
@@ -223,13 +223,14 @@ fn run_words(label: Option<&str>, kind: Option<&str>) -> Words {
 
 /// 成品：选项按种类写好字；`stop_on_deny` ＝ 那一家拒绝时写得出停下这一轮（[`super::AskFace::stop_on_deny`]，假 ⇒ 不带「拒绝并停下」）；
 /// `label` ＝ 子运行发的那一条派出时的标签（[`run_label`]，主会话 / 查不到 ⇒ `None`）。
-/// 挡着终端的那一种（终端里有框）：`screen` ＝ 那一家认得出那个框（[`super::AskFace::answers_on_screen`]）⇒ 只给「允许 · 拒绝」
-/// （app 里经读屏按，附话 · 以后不再问 · 停下这一轮按不出来）；认不得 ⇒ 一项都不给选、在终端里答。
+/// 挡着终端的那一种（终端里有框）：`screen` ＝ 那一家认那个框的那一份（[`super::AskFace::screen_for`]）⇒ 只给「允许」与拒绝那一项
+/// （app 里经读屏按，附话 · 以后不再问按不出来）：拒绝那一下这一轮也停（[`super::OnScreen::deny_stops`]）⇒「拒绝并停下」，否则「拒绝」；
+/// 认不得 ⇒ 一项都不给选、在终端里答。
 pub fn product_of(
     id: &str,
     a: &AskIn,
     stop_on_deny: bool,
-    screen: bool,
+    screen: Option<&super::OnScreen>,
     label: Option<&str>,
 ) -> Ask {
     let quiz = !a.questions.is_empty();
@@ -244,19 +245,28 @@ pub fn product_of(
     // 每一种的第一颗是主按钮（照做那一段第一颗，只这一颗）；停下整轮 ⇒ 危险；有题时的不回答 ⇒ 弱。
     let mut choices = Vec::new();
     match a.kind {
-        _ if screen => {
+        _ if screen.is_some() => {
             choices.push(c(
                 "allow",
                 copy_text("beAsk.choice.allow", &[]),
                 ChoiceLook::Main,
                 NoteNeed::None,
             ));
-            choices.push(c(
-                "deny",
-                copy_text("beAsk.choice.deny", &[]),
-                ChoiceLook::Plain,
-                NoteNeed::None,
-            ));
+            choices.push(if screen.is_some_and(|s| s.deny_stops) {
+                c(
+                    "deny-stop",
+                    copy_text("beAsk.choice.denyStop", &[]),
+                    ChoiceLook::Danger,
+                    NoteNeed::None,
+                )
+            } else {
+                c(
+                    "deny",
+                    copy_text("beAsk.choice.deny", &[]),
+                    ChoiceLook::Plain,
+                    NoteNeed::None,
+                )
+            });
         }
         _ if a.blocks_terminal => {}
         AskKind::Approve => {
@@ -404,7 +414,7 @@ pub fn specimen() -> Ask {
             input: Value::Null,
         },
         true,
-        false,
+        None,
         Some("l"),
     )
 }

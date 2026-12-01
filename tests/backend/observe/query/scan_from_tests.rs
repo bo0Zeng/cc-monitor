@@ -14,7 +14,10 @@ fn from_past_eof_is_an_error_not_an_empty_list() {
     let len = std::fs::metadata(&p).unwrap().len();
     let ps = p.to_string_lossy().into_owned();
     let err = scan_from(&tmp, &ps, len + 1).expect_err("越过 EOF 必须报错");
-    assert!(err.contains("past EOF"), "{err}");
+    assert!(
+        err.raw.as_deref().is_some_and(|r| r.contains("past EOF")),
+        "{err:?}"
+    );
     assert!(scan_from(&tmp, &ps, len).is_ok());
     let outside = tmp.join("secret.jsonl");
     std::fs::write(&outside, "x\n").unwrap();

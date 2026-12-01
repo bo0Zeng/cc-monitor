@@ -1,13 +1,12 @@
-//! 解压（`files-extract`）＋ 「建链接」那一个动词（`Face::make_link`）的调用方。
+//! 解压（`files-extract`）。包里的链接经写面原语 [`land_link`] 建（住 `write.rs`，复制目录与解压共用那一处）。
 //!
-//! - 复制链接本身（不跟进去，目标文本原样；= GNU `cp -R` 缺省的 `-P`）⇒ [`land_link`]（复制目录与解压共用）。
 //! - 「解压到这里」：用 Rust 库（`tar` · `flate2` · `zip`，不调外部命令）解到同目录下以包名命名的新目录；每一条先过路径解析
 //!   （挡 zip-slip：`..` / 绝对路径 / 链接出根），撞名就问；支持 zip · tar · tar.gz · tgz，其余格式说「不认这种包」。
 //!
 //! # 两趟，照复制目录（`write::copy_tree`）
 //!
 //! 1. 计划（只读，[`plan`]）：逐条目判路径 —— 只许普通段（`..` / 绝对 / 盘符 ⇒ 整趟拒；`.` 与空段剥掉）；链接的目标必须相对、
-//!    且从它所在的目录起算词法上不出落点；硬链接只许指向包里前面出现过的普通文件（落成一份拷贝）；
+//!    且从它所在的目录起算词法上不出落点（落点是 Windows ⇒ `\` 也是分隔符、盘符与 UNC 算绝对）、途中不拿包里另一条链接当目录走；硬链接只许指向包里前面出现过的普通文件（落成一份拷贝）；
 //!    设备 / 管道 ⇒ 整趟拒；条目挂在包里一条链接或一份文件底下 ⇒ 整趟拒；同名文件两次 ⇒ 整趟拒；条目数 ≤ `TREE_ENTRY_CAP`。
 //!    包里没写出来的上级目录补成目录。一个改动都没有。
 //! 2. 执行：建落点目录（已在 ⇒ `exists`，一个字节不动）→ 目录 → 文件（`O_EXCL` 新建 · 写满 · 权限位只取 rwx 低 9 位）→
@@ -19,7 +18,7 @@
 //!
 //! 认下的：修改时间 / 扩展属性 / 属主 / 特殊权限位都不还原。库自带的「一步解到盘上」不用（不经我们的路径解析）。
 
-use super::write::{walk_in_root, wire_of, Act, Last, WriteRefusal, TREE_ENTRY_CAP};
+use super::write::{land_link, links_supported, walk_in_root, wire_of, Act, Last, TREE_ENTRY_CAP};
 use crate::common::said::Said;
 use crate::platform::fs::{Face, Ro, RoFile};
 use cmd_wire::files as wire;
@@ -30,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 //
 // ══════════════════════════════════════════════════════════════════════════
-// 建链接（复制目录与解压共用）
+// 上限
 // ══════════════════════════════════════════════════════════════════════════
 
 /// zip 里一条链接的目标文本最多多长（Linux `PATH_MAX` 同量级）；超了整趟拒、不截断。
@@ -75,43 +74,6 @@ fn over_bytes(cap: u64) -> Said {
         "beFilesExtract.plan.overBytes",
         &[("cap", &copy_core::size_text(cap))],
     ))
-}
-
-/// 这台此刻建不建得了链接（计划趟据此决定「链接 ⇒ 记下来」还是「链接 ⇒ 整趟拒」）：unix 恒能；
-/// Windows 要开发者模式或建链接的特权（平台层只读地判，`platform::fs::links_creatable`）。
-pub fn links_supported() -> bool {
-    crate::platform::fs::links_creatable()
-}
-
-/// 在 `root ＋ rel` 上建一条链接，目标文本 ＝ `target`（原样，不解、不判 —— 它指到哪是它的内容，同 `cp -P`）。
-/// 链接自己那条路径先过 [`walk_in_root`]；已在（含一条链接）⇒ 系统拒，一个字节不动。
-/// 这台建不了链接（[`links_supported`] 为假；计划趟已整趟拒，到这里是兜底）⇒ 说清、不建。
-pub fn land_link(
-    face: &Face,
-    root: &Path,
-    rel: &Path,
-    target: &Path,
-) -> Result<PathBuf, WriteRefusal> {
-    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
-    if !links_supported() {
-        return Err(WriteRefusal::Refused(copy_text(
-            "beFilesLink.land.unsupported",
-            &[("path", &at.display().to_string())],
-        )));
-    }
-    face.make_link(target, &at).map_err(|e| {
-        WriteRefusal::io(
-            copy_text(
-                "reason.fs.writeFailed",
-                &[
-                    ("path", &at.display().to_string()),
-                    ("why", &io_reason(e.kind())),
-                ],
-            ),
-            &e,
-        )
-    })?;
-    Ok(at.into_path_buf())
 }
 
 //
@@ -218,13 +180,22 @@ pub fn entry_rel(name: &[u8], zip: bool) -> Result<Option<PathBuf>, String> {
     }
 }
 
-/// 链接目标从链接所在目录起算，词法上不出落点（相对 · 不以 `/` 起头 · 逐段 `..` 不越过落点）。
+/// 链接目标从链接所在目录起算，词法上不出落点（相对 · 不以 `/` 起头 · 逐段 `..` 不越过落点），照这一台的读法（[`link_stays_inside_on`]）。
 pub fn link_stays_inside(link_rel: &Path, target: &[u8]) -> bool {
+    link_stays_inside_on(link_rel, target, cfg!(windows))
+}
+
+/// [`link_stays_inside`] 的本体，落点是不是 Windows 是参数（判据两种读法都喂）。
+/// Windows 那一读法：`\` 也是分隔符；`\` 起头（当前盘的根 · UNC `\\服务器`）与盘符起头（`C:\` · `C:x` 盘符相对）都不是相对 ⇒ 拒。
+pub fn link_stays_inside_on(link_rel: &Path, target: &[u8], windows: bool) -> bool {
     if target.is_empty() || target.first() == Some(&b'/') {
         return false;
     }
+    if windows && (target[0] == b'\\' || has_drive(target)) {
+        return false;
+    }
     let mut depth: i64 = link_rel.components().count() as i64 - 1;
-    for seg in target.split(|b| *b == b'/') {
+    for seg in target.split(|b| *b == b'/' || (windows && *b == b'\\')) {
         match seg {
             b"" | b"." => {}
             b".." => {
@@ -237,6 +208,11 @@ pub fn link_stays_inside(link_rel: &Path, target: &[u8]) -> bool {
         }
     }
     true
+}
+
+/// 盘符起头（`C:` 后面跟什么都算：`C:\` 绝对 · `C:x` 落在那块盘此刻的目录里，都不是从链接所在目录起算）。
+fn has_drive(target: &[u8]) -> bool {
+    target.len() >= 2 && target[0].is_ascii_alphabetic() && target[1] == b':'
 }
 
 /// 包里一条条目的种类（两种包各自翻成这一个口径）。
@@ -360,6 +336,40 @@ fn close_plan(plan: &mut Plan, cap: usize) -> Result<(), Said> {
             "beFilesExtract.plan.overCap",
             &[("cap", &cap.to_string())],
         )));
+    }
+    no_link_through_link(plan, cfg!(windows))
+}
+
+/// 一条链接的目标途中走过一级不是包里的目录（链接 · 文件 · 包里没有的）之后又有 `..` ⇒ 拒：挡「`x/l1 -> ..` · `l2 -> x/l1/..`」
+/// （每一条词法上都在界内，真解析时 `..` 照 `l1` 指的地方往上走，就出了落点）。只有 `..` 会让词法与真解析分岔：
+/// 每一条链接自己的目标都判过在界内，换进去之后往下走的普通段仍在界内。照白名单判、不照「是不是链接」判：
+/// 落点不分大小写（macOS · Windows）· 不分 Unicode 写法时，`x/l1` 与包里的 `x/L1` 是同一条，按字节比认不出。
+/// 包里的条目都收齐了才判得了（两条谁先出现都一样）。指向另一条链接本身 · 悬空的链接（`a/b`，后面没有 `..`）照放。
+fn no_link_through_link(plan: &Plan, windows: bool) -> Result<(), Said> {
+    for (rel, what) in &plan.entries {
+        let What::Link(to) = what else {
+            continue;
+        };
+        let target = to.as_os_str().as_encoded_bytes();
+        let mut at: PathBuf = rel.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut off_plan = false;
+        for seg in target.split(|b| *b == b'/' || (windows && *b == b'\\')) {
+            off_plan |=
+                !at.as_os_str().is_empty() && !matches!(plan.entries.get(&at), Some(What::Dir));
+            if off_plan && seg == b".." {
+                return Err(refused(copy_text(
+                    "beFilesExtract.entry.linkEscapes",
+                    &[("name", &rel.display().to_string()), ("to", &shown(target))],
+                )));
+            }
+            match seg {
+                b"" | b"." => {}
+                b".." => {
+                    at.pop();
+                }
+                _ => at.push(crate::files::raw::to_path_buf(seg)),
+            }
+        }
     }
     Ok(())
 }

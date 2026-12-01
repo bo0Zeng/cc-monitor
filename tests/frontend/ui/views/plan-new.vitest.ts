@@ -11,8 +11,8 @@ vi.mock("../../../../src/frontend/ui/copy-table", () => ({
   copyText: (k: string, a?: Record<string, unknown>) => (a ? `${k}(${Object.entries(a).map(([x, y]) => `${x}=${String(y)}`).join(",")})` : k),
 }));
 
-import { openNewPlan, refusal, type NewPlanHost } from "../../../../src/frontend/ui/views/plan-new.ts";
-import type { PlanNewForm } from "../../../../src/frontend/ui/plan-reads.ts";
+import { openNewPlan, refusal, type NewPlanHost } from "../../../../src/frontend/ui/features/plan/views/plan-new.ts";
+import type { PlanNewForm } from "../../../../src/frontend/ui/features/plan/plan-reads.ts";
 import { ControlError } from "../../../../src/frontend/ui/control-said.ts";
 
 type Pb = PlanNewForm["pb"];

@@ -199,6 +199,38 @@ const QUEUE_SCENES: Scene[] = [
   },
 ];
 
+// ---------- shell 模式 ----------
+
+/** 输入框的 shell 模式：`compose-hint` 照真后端的答法合成（字以 `!` 开头 ⇒ 带 `shell`，句子照文案表里后端那两条的样子写）。 */
+function shellWorld(): World {
+  const w = liveWorld();
+  w.ops["compose-hint"] = (_o, req) =>
+    String(req.text).startsWith("!")
+      ? { open: false, rows: [], said: null, shell: { prefix: "!", mark: "Shell 命令", hint: "Shell 命令 · 在本机上跑 · 输出交给 agent" } }
+      : { open: false, rows: [], said: null };
+  return w;
+}
+
+const SHELL_SCENES: Scene[] = [
+  {
+    id: "compose-shell-mode",
+    page: "index",
+    dir: "输入框",
+    title: "输入框 · shell 模式",
+    desc: "空框打 `!` ⇒ 框左头出标、`!` 不留在框里、占位换那台那一句；［＋］灰；框空时还是 ➤",
+    width: W,
+    height: H,
+    storage: STORAGE,
+    world: shellWorld,
+    act: async () => {
+      await openComposer();
+      await type(`${COMPOSER} textarea`, "!");
+      await waitFor('[data-role="composer-shell-mark"]:not([style*="none"])');
+      await sleep(900);
+    },
+  },
+];
+
 // ---------- 一组起会话 ----------
 
 const EXTRA = [
@@ -351,4 +383,4 @@ const RENAME_SCENES: Scene[] = [
   }),
 ];
 
-export const COMPOSE_SCENES: Scene[] = [...ATTACH_SCENES, ...QUEUE_SCENES, ...SET_SCENES, ...RENAME_SCENES];
+export const COMPOSE_SCENES: Scene[] = [...ATTACH_SCENES, ...QUEUE_SCENES, ...SHELL_SCENES, ...SET_SCENES, ...RENAME_SCENES];

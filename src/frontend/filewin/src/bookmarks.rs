@@ -1,4 +1,4 @@
-//! 文件窗口的**书签**：书签归那台后端（`bookmarks-read` · `bookmarks-edit`，本体 `control/bookmarks.rs`），
+//! 文件窗口的**书签**：书签归那台后端（`bookmarks-read` · `bookmarks-edit`，本体 `control/files/bookmarks.rs`），
 //! 窗口只按这台的机器名问、照回包画 —— 本机与远端同一形，窗口进程不碰任何书签文件。
 //!
 //! - 读：开窗时与每次换目录时问一次 `bookmarks-read`（别的窗口 · 手机刚加的那几条从这里进来；不上定时器、不 watch）。
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cmd_wire::bookmarks::{BookmarkOp, Bookmarks, BookmarksEditReq, BookmarksReadReq};
+use cmd_wire::files::bookmarks::{BookmarkOp, Bookmarks, BookmarksEditReq, BookmarksReadReq};
 use copy_core::copy_text;
 
 use super::source::{Line, Origin};

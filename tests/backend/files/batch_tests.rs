@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::common::batch_book::{listen, stop};
-use cmd_wire::batch::{Decide, ItemState, OnExists};
+use cmd_wire::files::batch::{Decide, ItemState, OnExists};
 use cmd_wire::files::{
     ChmodItem, CopyItem, DeleteItem, FilesChmodReq, FilesCopyReq, FilesDeleteReq, WirePath,
 };
@@ -330,4 +330,26 @@ fn a_single_copy_takes_one_plain_name_and_refuses_the_rest_as_bad_name() {
     )
     .expect("不带 single 的多段目标照常");
     assert!(root.join("d/a3").exists());
+}
+
+/// 票的形状不对（契约错）：拒成 `bad_args`，那一句只有「请求格式不对」，诊断进原话。
+#[test]
+fn a_bad_ticket_is_refused_with_its_diagnostic_as_raw() {
+    let root = temp_root("badticket");
+    let got = copy(
+        &Face::issue(),
+        copy_req(&root, &[("a", "a2")], OnExists::Ask, Some("no spaces")),
+    );
+    let Err(CopyRefused::Fail(s)) = got else {
+        panic!("坏票没拒：{got:?}")
+    };
+    assert_eq!(s.code.as_deref(), Some("bad_args"));
+    assert_eq!(
+        s.said,
+        copy_core::copy_text("beContract.malformed.say", &[])
+    );
+    assert!(
+        s.raw.as_deref().unwrap_or_default().contains("ticket"),
+        "{s:?}"
+    );
 }

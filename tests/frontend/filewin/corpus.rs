@@ -202,6 +202,7 @@ pub fn synth_rows(n: usize, seed: u64) -> Vec<super::source::Listed> {
                 type_text: String::new(),
                 gates: None,
                 size_text: (!is_dir).then(|| copy_core::size_text(size)),
+                hidden: false,
                 row: Row {
                     name,
                     path: p,

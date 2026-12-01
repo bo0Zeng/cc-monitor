@@ -24,8 +24,9 @@ import com.ccmonitor.mobile.link.HostBackends
 import com.ccmonitor.mobile.link.Problem
 import com.ccmonitor.mobile.ssh.HostConnector
 import com.ccmonitor.mobile.ssh.JumpBroken
+import com.ccmonitor.mobile.ssh.dialProblem
 import com.ccmonitor.mobile.ssh.machineName
-import com.ccmonitor.mobile.ui.chat.newsession.DirBrowser
+import com.ccmonitor.mobile.ui.sessions.launch.DirBrowser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -195,7 +196,7 @@ class FilesViewModel(
                 } catch (e: FileOps.Failed) {
                     FilesUi.Error(e.problem)
                 } catch (e: Exception) {
-                    FilesUi.Error(Problem(e.message ?: e.toString(), ""), (e as? JumpBroken)?.fixHostId)
+                    FilesUi.Error(e.dialProblem(), (e as? JumpBroken)?.fixHostId)
                 }
         }
     }

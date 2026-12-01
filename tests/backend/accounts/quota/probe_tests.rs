@@ -13,6 +13,17 @@ const NOW: u64 = 1_772_712_000;
 /// 额度账里记在哪一家名下（假 agent 不进注册表，通用层只当不透明的键）。
 const AGENT: &str = "fake";
 
+/// 假 ccm 的文件名。
+const FAKE_CCM: &str = "ccm";
+
+/// 假 ccm（POSIX sh）：把交给它的每个参数记成 `argv.txt` 一行，再换成同目录那个报用量程序（stdin · stdout 原样接着）。
+fn fake_ccm() -> String {
+    format!(
+        "#!/bin/sh\nd=$(dirname \"$0\")\n: > \"$d/argv.txt\"\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$d/argv.txt\"; done\nexec \"$d/{}\"\n",
+        upstream::PROGRAM
+    )
+}
+
 struct Home {
     root: std::path::PathBuf,
     bin: std::path::PathBuf,
@@ -31,6 +42,9 @@ impl Home {
         test_home::write_exe(&prog, upstream::ECHO_PROGRAM);
         #[cfg(not(unix))]
         std::fs::write(&prog, upstream::ECHO_PROGRAM).expect("echo program");
+        // 假 ccm：记下交给它的那一行，再当那一家的报用量程序跑（同目录那个回显小程序）。
+        #[cfg(unix)]
+        test_home::write_exe(&bin.join(FAKE_CCM), &fake_ccm());
         std::fs::create_dir_all(root.join("accts").join("b")).expect("mkdir");
         let quota = Ledger::at(Some(root.join(ledger::FILE_NAME)));
         Self { root, bin, quota }
@@ -49,7 +63,7 @@ impl Home {
     fn row(&self, id: &str, agent: Option<&str>, api: bool) -> acct_core::ManifestAccount {
         acct_core::ManifestAccount {
             agent: agent.map(str::to_string),
-            ..crate::accounts::upstream_select::rotate::test_support::book_row(
+            ..crate::accounts::relay::rotate::test_support::book_row(
                 id,
                 Some(self.root.join("accts").join(id)),
                 api,
@@ -57,7 +71,7 @@ impl Home {
         }
     }
 
-    /// 在注册表 `reg` · 号表 `lib` 上用 `agent` 那一家的号 `account` 照 `face` 查一次。
+    /// 在注册表 `reg` · 号表 `lib` 上用 `agent` 那一家的号 `account` 照 `face` 查一次（这台 key 表里没有一行）。
     fn probe_in(
         &self,
         reg: &[crate::agents::Adapter],
@@ -66,7 +80,20 @@ impl Home {
         agent: &str,
         account: &str,
     ) -> Result<Probe, crate::common::said::Said> {
-        let path = format!("{}:/usr/bin:/bin", self.bin.display());
+        self.probe_keyed(reg, lib, face, agent, account, &[])
+    }
+
+    /// 同 [`Self::probe_in`]，这台 key 表里 `agent` 那一家有 `rows` 那几行。
+    fn probe_keyed(
+        &self,
+        reg: &[crate::agents::Adapter],
+        lib: &acct_core::AccountBook,
+        face: UsageFace,
+        agent: &str,
+        account: &str,
+        rows: &[String],
+    ) -> Result<Probe, crate::common::said::Said> {
+        let path = self.bin.display().to_string();
         let ask = Ask {
             route: crate::agents::pick_route(None).expect("默认那一家"),
             kind: agent,
@@ -81,8 +108,21 @@ impl Home {
             &crate::platform::fs::Own::issue_data_at(&self.root),
             face,
             agent,
+            &Kinds {
+                home: Some(&self.root),
+                in_table: &|a| rows.iter().any(|r| r == a),
+            },
             &ask,
         )
+    }
+
+    /// 假 ccm 上一次收到的那一行（一个参数一行）。
+    fn argv(&self) -> Vec<String> {
+        std::fs::read_to_string(self.bin.join("argv.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
     }
 
     /// 回显程序收到的那几行（它一行都没收到 ⇒ 空）。
@@ -199,13 +239,12 @@ fn the_probe_finds_the_account_by_family_and_name() {
 
     // 账号 0（不设号目录）哪一家都算：清单没写是哪一家，别家查它也找得到。
     let mut lib = lib;
-    lib.accounts.push(
-        crate::accounts::upstream_select::rotate::test_support::book_row(
+    lib.accounts
+        .push(crate::accounts::relay::rotate::test_support::book_row(
             acct_core::BARE_ACCOUNT,
             None,
             false,
-        ),
-    );
+        ));
     let bare = home.probe_in(&reg, &lib, upstream::USAGE, other, acct_core::BARE_ACCOUNT);
     assert!(
         matches!(bare, Ok(Probe::Read(_))),
@@ -235,4 +274,152 @@ fn the_unsupported_refusal_names_that_family_not_its_kind() {
         assert_eq!(got.code.as_deref(), Some("unsupported"), "{kind}");
         assert_eq!(got.said, want, "{kind}");
     }
+}
+
+/// ★ 查用量那一发经 ccm 走本机中转：交给 ccm 的那一行是 `<那一家报用量的参数> -- --ccm-agent <kind> --account <号> --cwd <家里不出会话的目录> --no-rotation`；
+/// 账号 0（不设号目录）⇒ `--base`、不带 `--account`；替身家起之前定不了会话号也带 `--no-rotation`（怎么钉由 ccm 照绑号形办）。
+#[cfg(unix)]
+#[test]
+fn the_probe_goes_through_ccm_naming_the_account() {
+    let home = Home::new("ccm");
+    home.probe(upstream::USAGE).expect("查得成");
+    let argv = home.argv();
+    let end = argv.iter().position(|a| a == "--").expect("有 --");
+    assert_eq!(
+        &argv[..end],
+        upstream::USAGE.args,
+        "左边是那一家报用量的参数"
+    );
+    let right = &argv[end + 1..];
+    let at = |flag: &str| right.iter().position(|a| a == flag);
+    let kind = crate::agents::kind_of_route_among(&[crate::agents::fake::full_row(|| None)], AGENT);
+    assert_eq!(
+        at("--ccm-agent").map(|i| right[i + 1].as_str()),
+        Some(kind),
+        "{right:?}"
+    );
+    assert_eq!(
+        at("--account").map(|i| right[i + 1].as_str()),
+        Some("b"),
+        "{right:?}"
+    );
+    let cwd = at("--cwd").map(|i| right[i + 1].clone()).expect("带 --cwd");
+    assert!(
+        cwd.ends_with(crate::common::own_dir::HIDDEN_WORK_DIR),
+        "工作目录是家里不出会话的那一个：{cwd}"
+    );
+    assert!(
+        at("--no-rotation").is_some(),
+        "替身家起之前定不了会话号（按来处绑号）也钉号不轮换：{right:?}"
+    );
+
+    let lib = acct_core::AccountBook {
+        accounts: vec![crate::accounts::relay::rotate::test_support::book_row(
+            acct_core::BARE_ACCOUNT,
+            None,
+            false,
+        )],
+    };
+    let reg = [crate::agents::fake::full_row(|| None)];
+    home.probe_in(&reg, &lib, upstream::USAGE, AGENT, acct_core::BARE_ACCOUNT)
+        .expect("账号 0 查得成");
+    let argv = home.argv();
+    assert!(
+        argv.iter().any(|a| a == "--base"),
+        "账号 0 用 --base：{argv:?}"
+    );
+    assert!(!argv.iter().any(|a| a == "--account"), "{argv:?}");
+}
+
+/// ★ 号是不是按量号照号的种类那三样认：清单没写 `authKind`、号目录里只放 key 的 Codex 号（目录 key 号）·
+/// 这台 key 表里有它那一行的号 ⇒ `unsupported`，官方客户端（假 ccm）没被起；同一家登了订阅的号照查。key 是造的。
+#[cfg(unix)]
+#[test]
+fn a_key_account_by_any_of_the_three_is_refused_without_running_the_client() {
+    let home = Home::new("keyed");
+    let put = |id: &str, doc: serde_json::Value| {
+        let d = home.root.join("accts").join(id);
+        std::fs::create_dir_all(&d).expect("mkdir");
+        std::fs::write(d.join("auth.json"), doc.to_string()).expect("auth.json");
+    };
+    put(
+        "k",
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-probe-key", "tokens": null}),
+    );
+    put("t", serde_json::json!({"tokens": {"access_token": "a"}}));
+    put("s", serde_json::json!({"tokens": {"access_token": "a"}}));
+    let codex = crate::agents::codex::AGENT_KIND;
+    let lib = acct_core::AccountBook {
+        accounts: ["k", "t", "s"]
+            .into_iter()
+            .map(|id| home.row(id, Some(codex), false))
+            .collect(),
+    };
+    let rows = vec!["t".to_string()];
+    for id in ["k", "t"] {
+        let got = home.probe_keyed(
+            crate::agents::REGISTRY,
+            &lib,
+            upstream::USAGE,
+            codex,
+            id,
+            &rows,
+        );
+        let code = got.err().and_then(|e| e.code);
+        assert_eq!(code.as_deref(), Some("unsupported"), "{id} 是按量号");
+        assert!(home.argv().is_empty(), "{id}：官方客户端没被起");
+    }
+    let sub = home.probe_keyed(
+        crate::agents::REGISTRY,
+        &lib,
+        upstream::USAGE,
+        codex,
+        "s",
+        &rows,
+    );
+    assert!(
+        sub.as_ref().err().and_then(|e| e.code.as_deref()) != Some("unsupported"),
+        "订阅号照查：{:?}",
+        sub.err()
+    );
+    assert!(!home.argv().is_empty(), "订阅号起了官方客户端");
+}
+
+/// ★ 账号 0 的号目录照交进来的家推、照问的那一家（账号 0 哪一家都算，清单那一格没写也一样）的共享根：
+/// 家里 `.codex/auth.json` 只放 key ⇒ 问 Codex 时是按量号、拒，官方客户端没被起。不问这台自己的家目录。key 是造的。
+#[cfg(unix)]
+#[test]
+fn account_zero_is_judged_in_the_home_handed_in() {
+    let home = Home::new("zero-key");
+    let codex = crate::agents::codex::AGENT_KIND;
+    let shared = home.root.join(".codex");
+    std::fs::create_dir_all(&shared).expect("mkdir");
+    std::fs::write(
+        shared.join("auth.json"),
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-probe-key"}).to_string(),
+    )
+    .expect("auth.json");
+    let lib = acct_core::AccountBook {
+        accounts: vec![acct_core::ManifestAccount {
+            agent: None,
+            ..crate::accounts::relay::rotate::test_support::book_row(
+                acct_core::BARE_ACCOUNT,
+                None,
+                false,
+            )
+        }],
+    };
+    let got = home.probe_in(
+        crate::agents::REGISTRY,
+        &lib,
+        upstream::USAGE,
+        codex,
+        acct_core::BARE_ACCOUNT,
+    );
+    assert_eq!(
+        got.err().and_then(|e| e.code).as_deref(),
+        Some("unsupported"),
+        "账号 0 号目录里只放 key ⇒ 按量号"
+    );
+    assert!(home.argv().is_empty(), "官方客户端没被起");
 }

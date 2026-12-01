@@ -1,5 +1,5 @@
 /**
- * CP2a · 抽表机制（四个决定）的判据。表住 `src/shared/copy/table.json`，
+ * CP2a · 抽表机制（四个决定）的判据。表住 `src/shared/copy/table/` 底下各份（各份互不相交，并起来就是那一张表），
  * 取文口住 `src/frontend/ui/copy-table.ts::copyText`。
  *
  * # 判什么
@@ -29,15 +29,16 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { copyText, type CopyKey } from "../../src/frontend/ui/copy-table.ts";
-import { productionTsFiles } from "../test-support/production-sources.ts";
+import { copyText } from "../../src/frontend/ui/copy-table.ts";
+import { COMMON_PART, featureOf, registeredFeatures } from "../test-support/feature-of.ts";
 import { REPO_ROOT } from "../test-support/repo-root.ts";
-import { loadTable, NAMED_PH, type Ref, type Table } from "./copy-support.ts";
+import { isUiPublic } from "../test-support/ui-public.ts";
+import { loadParts, loadTable, NAMED_PH, type Ref, type Table } from "./copy-support.ts";
 import { KT_HOME, kotlinRefsIn, kotlinRefsOfTree } from "./kotlin-refs.ts";
 import { RS_DEFINITIONS, RS_HOME, rustRefsIn, rustRefsOfTree } from "./rust-refs.ts";
+import { refsIn, TS_HOME, tsRefsOfTree } from "./ts-refs.ts";
 import { nonEmpty } from "../test-support/non-empty.ts";
 
 // 第六档 aria：只进 aria-label 的无障碍名。
@@ -84,9 +85,6 @@ export function roleProblems(table: Table): { bad: string[]; unused: string[] } 
   return { bad, unused };
 }
 const KEY_RE = /^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/;
-/** 取文口自己住的文件：它里头的 `copyText` 是定义，不是引用。 */
-const HOME = "src/frontend/ui/copy-table.ts";
-const FN = "copyText";
 
 /** 表自己的形状问题。 */
 export function tableProblems(table: Table): string[] {
@@ -122,45 +120,6 @@ export function sameTextKeys(table: Table): string[] {
     .sort();
 }
 
-/** 用 TypeScript 编译器读一份源码里的全部 `copyText` 调用点。 */
-export function refsIn(file: string, text: string): { refs: Ref[]; problems: string[] } {
-  const refs: Ref[] = [];
-  const problems: string[] = [];
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const at = (n: ts.Node): string => `${file}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
-  const visit = (n: ts.Node): void => {
-    if (ts.isImportSpecifier(n) && (n.propertyName ?? n.name).text === FN && n.propertyName)
-      problems.push(`${at(n)}：把 ${FN} 改名导入 —— 改了名的调用本判据看不见`);
-    if (ts.isIdentifier(n) && n.text === FN && file !== HOME) {
-      const parent = n.parent;
-      const isCallee = ts.isCallExpression(parent) && parent.expression === n;
-      const isImport = ts.isImportSpecifier(parent);
-      if (!isCallee && !isImport) problems.push(`${at(n)}：${FN} 被当值用了（不是直接调用）—— 本判据看不见它会被拿去取哪条`);
-    }
-    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === FN && file !== HOME) {
-      const [k, a] = n.arguments;
-      if (!k || !(ts.isStringLiteral(k) || ts.isNoSubstitutionTemplateLiteral(k))) {
-        problems.push(`${at(n)}：${FN} 的 key 不是字面量`);
-      } else {
-        const args: string[] = [];
-        if (a !== undefined) {
-          if (!ts.isObjectLiteralExpression(a)) problems.push(`${at(n)}：${FN} 的参数不是对象字面量`);
-          else
-            for (const prop of a.properties) {
-              if ((ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) && !ts.isComputedPropertyName(prop.name))
-                args.push(prop.name.getText(sf).replace(/^["']|["']$/g, ""));
-              else problems.push(`${at(n)}：${FN} 的参数对象里有展开或计算属性名`);
-            }
-        }
-        refs.push({ file: at(n), key: k.text, args });
-      }
-    }
-    ts.forEachChild(n, visit);
-  };
-  visit(sf);
-  return { refs, problems };
-}
-
 /** 表 ↔ 引用的两向差，加上参数对不上的调用点。 */
 export function crossCheck(table: Table, refs: Ref[]): { unreferenced: string[]; unknown: string[]; badArgs: string[] } {
   const used = new Set(refs.map((r) => r.key));
@@ -171,6 +130,49 @@ export function crossCheck(table: Table, refs: Ref[]): { unreferenced: string[];
     .filter((r) => [...r.args].sort().join(",") !== [...table[r.key].args].sort().join(","))
     .map((r) => `${r.file} ${r.key}：给了 [${r.args.join(",")}]，表里要 [${table[r.key].args.join(",")}]`);
   return { unreferenced, unknown, badArgs };
+}
+
+/*
+ * 文案表按功能分份：一份是一个功能（`<功能>.json`）或公共（`common.json`）。功能名（`registeredFeatures`）与文件属哪个功能（`featureOf`）都照 `feature-of.ts`
+ * （认不出 ⇒ 这一处不判）；挪进一个功能的文件取了住在别的功能那份的键 ⇒ 这里红，键跟着挪。
+ */
+
+/** ① 同一个键住在两份以上。 */
+export function overlappingKeys(parts: readonly { name: string; entries: Record<string, unknown> }[]): string[] {
+  const at = new Map<string, string[]>();
+  for (const p of parts) for (const k of Object.keys(p.entries)) at.set(k, [...(at.get(k) ?? []), p.name]);
+  return [...at.entries()].filter(([, ps]) => ps.length > 1).map(([k, ps]) => `${k}：住在 ${ps.join(" · ")}`).sort();
+}
+
+/**
+ * ③ 键住错了份：功能 f 那份里的键被认得出属别的功能的文件取了，或被公共件（界面公共表 `ui-public.ts` 里登的）取了；`common` 里的键，取它的文件全认得出、又全属同一个功能。
+ * `judged` = 取它的文件全认得出的键数（正控用：0 ⇒ 这一条在空集上绿）。
+ */
+export function misplacedKeys(
+  parts: readonly { name: string; entries: Record<string, unknown> }[],
+  refs: readonly Ref[],
+): { wrong: string[]; judged: number } {
+  const features = new Set(registeredFeatures());
+  const takers = new Map<string, string[]>();
+  for (const r of refs) takers.set(r.key, [...(takers.get(r.key) ?? []), r.file]);
+  const wrong: string[] = [];
+  let judged = 0;
+  for (const p of parts)
+    for (const k of Object.keys(p.entries)) {
+      const files = takers.get(k) ?? [];
+      const feats = files.map((f) => featureOf(f, features));
+      if (files.length > 0 && feats.every((f) => f !== undefined)) judged++;
+      if (p.name !== COMMON_PART) {
+        const other = files.filter((_, i) => feats[i] !== undefined && feats[i] !== p.name);
+        if (other.length) wrong.push(`${k}：住 ${p.name}，可 ${other.join(" · ")} 属别的功能 ⇒ 挪进 ${COMMON_PART}（几个功能共用）或那个功能那份`);
+        const pub = files.filter(isUiPublic);
+        if (pub.length) wrong.push(`${k}：住 ${p.name}，可公共件 ${pub.join(" · ")} 取它 ⇒ 挪进 ${COMMON_PART}`);
+      } else {
+        const only = new Set(feats);
+        if (files.length > 0 && only.size === 1 && !only.has(undefined)) wrong.push(`${k}：住 ${COMMON_PART}，可只有 ${[...only][0]} 取它 ⇒ 挪进那一份`);
+      }
+    }
+  return { wrong: wrong.sort(), judged };
 }
 
 describe("CP2a · 文案表：形状", () => {
@@ -202,10 +204,8 @@ describe("CP2a · 文案表：形状", () => {
 
 describe("CP2a · 文案表 ↔ 生产代码引用", () => {
   const table = loadTable();
-  const files = productionTsFiles("src");
-  const all = files
-    .filter((f) => new RegExp(`\\b${FN}\\b`).test(f.text))
-    .map((f) => refsIn(f.file, f.text));
+  // TS 读口的调用点（读法住 `ts-refs.ts`；取文口自己那一份进文件列表、不进引用人群）。
+  const { files, refs: tsRefs, problems: tsProblems } = tsRefsOfTree();
   // Rust 读口的调用点（射程与读法住 `rust-refs.ts`：常驻后端 · 两个前端 · 子 crate；取文实现本身是定义，不进人群）。
   const { files: rsFiles, refs: rsRefs, problems: rsProblems } = rustRefsOfTree();
   // 手机端 Kotlin 读口的调用点（射程与读法住 `kotlin-refs.ts`：`src/mobile/*/src/main/**.kt`）。
@@ -213,8 +213,8 @@ describe("CP2a · 文案表 ↔ 生产代码引用", () => {
   const KT_TOOL = "src/mobile/detekt-rules/";
   const { files: ktAll, refs: ktRefs, problems: ktProblems } = kotlinRefsOfTree();
   const ktFiles = ktAll.filter((f) => !f.file.startsWith(KT_TOOL));
-  const refs = [...all.flatMap((x) => x.refs), ...rsRefs, ...ktRefs.filter((r) => !r.file.startsWith(KT_TOOL))];
-  const problems = [...all.flatMap((x) => x.problems), ...rsProblems, ...ktProblems.filter((p) => !p.startsWith(KT_TOOL))];
+  const refs = [...tsRefs, ...rsRefs, ...ktRefs.filter((r) => !r.file.startsWith(KT_TOOL))];
+  const problems = [...tsProblems, ...rsProblems, ...ktProblems.filter((p) => !p.startsWith(KT_TOOL))];
 
   it("正控（Kotlin）：扫到了手机端生产源码、Kotlin 取文口自己，也读到了 Kotlin 调用点", () => {
     nonEmpty(ktFiles);
@@ -238,7 +238,7 @@ describe("CP2a · 文案表 ↔ 生产代码引用", () => {
   });
 
   it("正控：扫到了生产源码，也扫到了取文口自己", () => {
-    expect(files.map((f) => f.file)).toContain(HOME);
+    expect(files.map((f) => f.file)).toContain(TS_HOME);
     nonEmpty(refs);
   });
 
@@ -254,6 +254,69 @@ describe("CP2a · 文案表 ↔ 生产代码引用", () => {
 
   it("★ 每个调用点给的参数 == 表里登记的 args", () => {
     expect(crossCheck(table, refs).badArgs).toEqual([]);
+  });
+
+  // 文案小份：表是 `src/shared/copy/table/` 底下各份的并（上面两向相等对的就是这个并）。
+  const parts = loadParts();
+
+  it("[小份①] 各份的键两两不相交；有公共那一份，也有功能的份", () => {
+    expect(parts.map((p) => p.name)).toContain(COMMON_PART);
+    expect(parts.length, "只有公共那一份 —— 没按功能分").toBeGreaterThan(1);
+    expect(overlappingKeys(parts)).toEqual([]);
+  });
+
+  it("[小份③] 只被一个功能取的键住它那份，几个功能共用的住 common；今天判得了的键不为 0", () => {
+    const { wrong, judged } = misplacedKeys(parts, refs);
+    expect(judged, "取文的文件一份都认不出属哪个功能 —— 这一条在空集上绿").toBeGreaterThan(0);
+    expect(wrong.slice(0, 20), `住错了份的键 ${wrong.length} 条（印前 20 条）`).toEqual([]);
+  });
+});
+
+describe("文案小份判据自己会不会死（正控）", () => {
+  const e = { kind: "body", role: "说明", zh: "x", args: [] };
+  const parts = [
+    { name: COMMON_PART, entries: { "c.c.c": e } },
+    { name: "plan", entries: { "p.p.p": e } },
+    { name: "files", entries: { "f.f.f": e } },
+  ];
+  const ok: Ref[] = [
+    { file: "src/backend/plan/a.rs:1", key: "p.p.p", args: [] },
+    { file: "src/frontend/ui/features/files/x.ts:3", key: "f.f.f", args: [] },
+    { file: "src/backend/plan/a.rs:2", key: "c.c.c", args: [] },
+    { file: "src/frontend/ui/kit/y.ts:4", key: "c.c.c", args: [] },
+  ];
+
+  it("认功能：整包 · 功能文件夹 · 手机 ui/<f>/ · 命令表认得出；包里登成公共的那一份与不是功能名的文件夹认不出", () => {
+    const fs = new Set(["plan", "files", "machines", "accounts"]);
+    expect(featureOf("src/backend/plan/dump.rs:9", fs)).toBe("plan");
+    expect(featureOf("src/frontend/ui/features/files/a.ts", fs)).toBe("files");
+    expect(featureOf("src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/plan/P.kt:1", fs)).toBe("plan");
+    expect(featureOf("src/backend/stream/inbound/registry/accounts.rs", fs)).toBe("accounts");
+    expect(featureOf("src/backend/dial/remote_ask.rs:5", fs)).toBeUndefined();
+    expect(featureOf("src/backend/dial/probe.rs", fs)).toBe("machines");
+    expect(featureOf("src/backend/control/asks/x.rs", fs)).toBeUndefined();
+    expect(featureOf("src/frontend/ui/kit/a.ts", fs)).toBeUndefined();
+  });
+
+  it("住对了 ⇒ 空；五种错各红一次", () => {
+    expect(overlappingKeys(parts)).toEqual([]);
+    expect(misplacedKeys(parts, ok)).toEqual({ wrong: [], judged: 2 });
+    // 同键两份
+    expect(overlappingKeys([...parts, { name: "bus", entries: { "p.p.p": e } }])).toEqual(["p.p.p：住在 plan · bus"]);
+    // common 里只一功能取
+    const onlyPlan = ok.filter((r) => !r.file.includes("/kit/"));
+    expect(misplacedKeys(parts, onlyPlan).wrong.join()).toMatch(/c\.c\.c：住 common，可只有 plan 取它/);
+    // common 里只被一个没有自己那份的功能取：功能集取自登记处，不取自文案份名
+    const onlyAccounts: Ref[] = [{ file: "src/frontend/ui/features/accounts/a.ts:1", key: "c.c.c", args: [] }];
+    expect(misplacedKeys(parts, onlyAccounts).wrong.join()).toMatch(/c\.c\.c：住 common，可只有 accounts 取它/);
+    // 功能份里别的功能取
+    const crossed = [...ok, { file: "src/backend/files/z.rs:7", key: "p.p.p", args: [] }];
+    expect(misplacedKeys(parts, crossed).wrong.join()).toMatch(/p\.p\.p：住 plan，可 src\/backend\/files\/z\.rs:7 属别的功能/);
+    // 功能份里公共件取（公共表里登的）；认不出的（不在公共表、也不属功能）照旧不判
+    const byPublic = [...ok, { file: "src/frontend/ui/kit/menu.ts:2", key: "f.f.f", args: [] }];
+    expect(misplacedKeys(parts, byPublic).wrong.join()).toMatch(/f\.f\.f：住 files，可公共件 src\/frontend\/ui\/kit\/menu\.ts:2 取它/);
+    const byUnknown = [...ok, { file: "src/backend/control/asks/x.rs:2", key: "f.f.f", args: [] }];
+    expect(misplacedKeys(parts, byUnknown).wrong).toEqual([]);
   });
 });
 
@@ -308,6 +371,10 @@ describe("CP2a · 文案表判据自己会不会死（正控）", () => {
     expect(rustRefsIn("x.rs", "let f = copy_text;").problems.join()).toMatch(/当值用了/);
     expect(rustRefsIn("x.rs", 'copy_text("a.b.c", &[(name, n)]);').problems.join()).toMatch(/参数项/);
     expect(rustRefsIn("x.rs", "use copy_core::copy_text;").problems).toEqual([]);
+    // 改名导入：之后的 `say("…")` 本判据看不见 ⇒ 同 TS · Kotlin 报出来（花括号里的那一形也算）。
+    expect(rustRefsIn("x.rs", "use copy_core::copy_text as say;").problems.join()).toMatch(/改名导入/);
+    expect(rustRefsIn("x.rs", "use copy_core::{copy_static, copy_text as t};").problems.join()).toMatch(/改名导入/);
+    expect(rustRefsIn("x.rs", "use copy_core::{copy_text, said::Said};").problems).toEqual([]);
     expect(rustRefsIn("x.rs", "ui.ctx().copy_text(s.to_string());").refs).toEqual([]);
     // 行里前面有个以 use 结尾的标识符（Misuse）不是 `use` 导入 —— 这个调用点照样得认出来。
     expect(rustRefsIn("x.rs", 'Fault::Misuse => copy_text("a.b.c", &[]),').refs.map((r) => r.key)).toEqual(["a.b.c"]);
@@ -362,9 +429,9 @@ describe("[C-L5] 值与汉字之间的空格随值定", () => {
     const spacedH = new RegExp(`(?!${HANV})${HAN} ${HANV}|${HANV} (?!${HANV})${HAN}`);
     const bad: string[] = [];
     for (const k of keys) {
-      const a = copyText(k as CopyKey, fill(table[k], ASCII));
+      const a = copyText(k, fill(table[k], ASCII));
       if (tightA.test(a)) bad.push(`${k}（ASCII 值紧贴汉字）：${a}`);
-      const h = copyText(k as CopyKey, fill(table[k], HANV));
+      const h = copyText(k, fill(table[k], HANV));
       if (spacedH.test(h)) bad.push(`${k}（汉字值与汉字之间多了空格）：${h}`);
     }
     expect(bad).toEqual([]);
@@ -399,7 +466,7 @@ describe("DUP2 · 两个读口的插值对拍（金样 copy-interpolation.golden
     const wrong: string[] = [];
     for (const c of golden.cases) {
       expect(table[c.key]?.zh, `${c.key} 在表里的原文变了 —— 照新句子改金样的 zh 与 want`).toBe(c.zh);
-      const got = copyText(c.key as CopyKey, c.args);
+      const got = copyText(c.key, c.args);
       if (got !== c.want) wrong.push(`${c.key}: ${JSON.stringify(got)}`);
     }
     expect(wrong).toEqual([]);

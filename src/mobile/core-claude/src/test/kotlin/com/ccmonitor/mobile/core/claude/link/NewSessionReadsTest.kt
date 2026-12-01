@@ -6,25 +6,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 新建会话那几屏问那台的几条：入参照协议的格，回包照 `IPC-COMMANDS.md` 那一形解，缺必填格 ⇒ 解不出。 */
+/** 新建会话那几屏问那台的几条：入参照协议的格，回包照 `src/shared/ccm/<功能>.md` 那一形解，缺必填格 ⇒ 解不出。 */
 class NewSessionReadsTest {
     private val what = mapOf("kind" to "new", "agent" to "claude", "cwd" to "~/proj", "prompt" to "你好")
     private val base = mapOf("what" to what, "local" to false, "ticket" to "t-1", "client" to "mobile")
 
     @Test
-    fun `session-open 新起：账号 · 轮换只在改过时交；改了交那一形（named · strategy，不轮换 ＝ null）`() {
-        assertEquals(base, SessionOpen.newIn(cwd = "~/proj", ticket = "t-1", agent = "claude", prompt = "你好", account = null, rotation = null))
+    fun `session-open 新起：账号只在改过时交（named）；关了轮换交 noRotation ＝ true，开着不交`() {
+        assertEquals(base, SessionOpen.newIn(cwd = "~/proj", ticket = "t-1", agent = "claude", prompt = "你好", account = null, noRotation = false))
         assertEquals(
             base + ("account" to mapOf("kind" to "named", "name" to "work")),
             SessionOpen.newIn(cwd = "~/proj", ticket = "t-1", agent = "claude", prompt = "你好", account = "work"),
         )
         assertEquals(
-            base + ("what" to what + ("rotation" to mapOf("strategy" to null))),
-            SessionOpen.newIn(cwd = "~/proj", ticket = "t-1", agent = "claude", prompt = "你好", rotation = SessionOpen.Rotation(null)),
-        )
-        assertEquals(
-            base + ("what" to what + ("rotation" to mapOf("strategy" to "night"))),
-            SessionOpen.newIn(cwd = "~/proj", ticket = "t-1", agent = "claude", prompt = "你好", rotation = SessionOpen.Rotation("night")),
+            base + ("what" to what + ("noRotation" to true)),
+            SessionOpen.newIn(cwd = "~/proj", ticket = "t-1", agent = "claude", prompt = "你好", noRotation = true),
         )
     }
 
@@ -99,7 +95,7 @@ class NewSessionReadsTest {
         val data =
             mapOf(
                 "accounts" to listOf(row("0", false, true, 0), row("work", true, true, 3), row("team", true, false, 1)),
-                "meta" to mapOf("enabled" to true, "acctsDir" to "/h/.cc", "manifestPath" to "/h/.cc/accounts.json", "count" to 3, "effectiveDefault" to "work"),
+                "meta" to mapOf("enabled" to true, "acctsDir" to "/h/.cc", "manifestPath" to "/h/.cc/accounts.json", "count" to 3, "effectiveDefault" to "work", "face" to "ready", "colorsActive" to true, "summary" to ""),
                 "notice" to null,
             )
         val a = AccountsList.of(data)!!
@@ -119,20 +115,20 @@ class NewSessionReadsTest {
     }
 
     @Test
-    fun `rotation-strategies：每份 id · 描述第一行 · 新会话用不用；新会话用的那份 id 照 forNew`() {
+    fun `rotation-strategies：每份 id · 描述第一行 · 本机用不用；本机用的那份 id 照 plan`() {
         val r =
             RotationStrategies.of(
                 mapOf(
                     "strategies" to
                         listOf(
-                            mapOf("id" to "night", "description" to "夜里只用 personal\n第二行", "summary" to "夜里只用 personal", "rev" to "r", "remove" to mapOf("enabled" to true), "forNew" to false, "tzUnknown" to false, "hand" to false),
-                            mapOf("id" to "spread", "description" to "", "summary" to "", "rev" to "r", "remove" to mapOf("enabled" to true), "forNew" to true, "tzUnknown" to false, "hand" to false),
+                            mapOf("id" to "night", "description" to "夜里只用 personal\n第二行", "summary" to "夜里只用 personal", "rev" to "r", "remove" to mapOf("enabled" to true), "plan" to false, "tzUnknown" to false, "hand" to false),
+                            mapOf("id" to "spread", "description" to "", "summary" to "", "rev" to "r", "remove" to mapOf("enabled" to true), "plan" to true, "tzUnknown" to false, "hand" to false),
                         ),
-                    "forNew" to "spread",
+                    "plan" to "spread",
                     "oldScripts" to 0.0,
                 ),
             )!!
-        assertEquals("spread", r.forNew)
+        assertEquals("spread", r.plan)
         assertEquals(listOf("night", "spread"), r.strategies.map { it.id })
         assertEquals("夜里只用 personal", r.strategies[0].summary)
         assertNull(RotationStrategies.of(mapOf("strategies" to emptyList<Any>())))
@@ -145,9 +141,9 @@ class NewSessionReadsTest {
             FilesLs.dirsOf(
                 lsWhole(
                     listOf(
-                        mapOf("path" to "/h/work/billing", "shown" to "~/work/billing", "name" to "billing", "kind" to "dir", "class" to "folder", "type_text" to "文件夹"),
-                        mapOf("path" to mapOf("b16" to "ff"), "shown" to mapOf("b16" to "ff"), "name" to mapOf("b16" to "ff"), "kind" to "dir", "class" to "folder", "type_text" to "文件夹"),
-                        mapOf("path" to "/h/work/notes", "shown" to "~/work/notes", "name" to "notes", "kind" to "symlink", "class" to "link", "type_text" to "链接", "link_dir" to true),
+                        mapOf("path" to "/h/work/billing", "shown" to "~/work/billing", "name" to "billing", "kind" to "dir", "class" to "folder", "type_text" to "文件夹", "hidden" to false),
+                        mapOf("path" to mapOf("b16" to "ff"), "shown" to mapOf("b16" to "ff"), "name" to mapOf("b16" to "ff"), "kind" to "dir", "class" to "folder", "type_text" to "文件夹", "hidden" to false),
+                        mapOf("path" to "/h/work/notes", "shown" to "~/work/notes", "name" to "notes", "kind" to "symlink", "class" to "link", "type_text" to "链接", "hidden" to false, "link_dir" to true),
                     ),
                     mapOf(
                         "shown" to "~/work",
@@ -166,7 +162,7 @@ class NewSessionReadsTest {
         assertEquals("/h", got.up)
         assertEquals("这一层的绝对路径是面包屑最后一段（问 `~/work` 时那台展开的）", "/h/work", got.at)
         assertEquals("~/work", FilesLs.dirs("~/work")["path"])
-        assertNull(FilesLs.dirsOf(lsWhole(listOf(mapOf("kind" to "dir", "class" to "folder", "type_text" to "文件夹")), mapOf("up" to null, "crumbs" to emptyList<Any>(), "truncated" to false, "total" to 1.0))))
+        assertNull(FilesLs.dirsOf(lsWhole(listOf(mapOf("kind" to "dir", "class" to "folder", "type_text" to "文件夹", "hidden" to false)), mapOf("up" to null, "crumbs" to emptyList<Any>(), "truncated" to false, "total" to 1.0))))
     }
 
     @Test

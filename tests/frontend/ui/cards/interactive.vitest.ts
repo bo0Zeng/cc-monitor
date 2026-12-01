@@ -21,12 +21,12 @@
 // 判据 `tests/backend/agents/claudecode/cards_tests.rs` 逐名钉着这两个），随 assistant 记录的 `toolCards` 带来；
 // 界面这一半只剩「**照卡型办**」：卡型是 `interactive` ⇒ 整条消息走 `kind: "card"`（不进过程那几步），没有卡型 ⇒ 过程里的几步。
 import { describe, it, expect } from "vitest";
-import { buildInteractiveCard, settleInteractive } from "../../../../src/frontend/ui/cards/interactive";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
+import { buildInteractiveCard, settleInteractive } from "../../../../src/frontend/ui/features/sessions/record/cards/interactive";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import type { StepAsk } from "../../../../src/frontend/ui/generated/StepAsk";
+import type { StepAsk } from "../../../../src/frontend/ui/generated/sessions/StepAsk";
 
 describe("交互等待类工具：不许被折进过程那几步", () => {
   const ctx = () => ({

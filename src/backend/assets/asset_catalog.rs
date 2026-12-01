@@ -17,6 +17,7 @@
 //!
 //! FNV-1a 64（[`crate::common::digest::Fnv`]）—— 稳定、零新依赖。只答「相同 / 不同」，不防篡改。
 
+use crate::common::digest::canonical;
 use crate::common::said::IntoNote as _;
 use crate::common::time::now_secs;
 use crate::platform::fs::{Own, OwnLock, OwnPath};
@@ -30,7 +31,7 @@ use serde_json::{json, Map, Value};
 /// 目录的线上形（条目 · 备注 · 行 · 一台 · 整份回包 · 两条的入参）住 cmd-wire：两端照同一份写、照同一份解。
 pub use cmd_wire::assets::{
     Asset, AssetsCatalogMergeReq, AssetsCatalogReq, CatalogFrom, CatalogIn, CatalogMachine,
-    CatalogReply, CatalogRow, ExtKind, Note,
+    CatalogReply, CatalogRow, ExtKind, Note, OwnSet,
 };
 
 /// 「这台对那一条」的三态闭集（线上 `rows[].state`）。
@@ -43,8 +44,8 @@ pub(crate) const HERE_DIFFERS: &str = "differs";
 /// 这台有一条同名且摘要相同的。
 pub(crate) const HERE_SAME: &str = "same";
 
-/// 一个 skill 最多走这么多个文件（超了 `summary.truncated`，摘要按已走到的算）。
-pub(crate) const SKILL_MAX_FILES: usize = 512;
+// 一个 skill 最多走这么多个文件（超了 `summary.truncated`，摘要按已走到的算）：与装记录一趟收的上限同一个数（住装记录）。
+use crate::control::machines::public::SKILL_MAX_FILES;
 /// 一个文件最多读这么多字节进摘要（超了只记长度 ＋ `truncated`；装的那一侧那一个 `text = null` ＋ `why`）。
 pub(crate) const SKILL_FILE_CAP: cap_core::Cap = cap_core::Cap {
     bytes: 4 * 1024 * 1024,
@@ -83,6 +84,24 @@ pub struct Snapshot {
     /// 这台的用户级 MCP 是各账号共用的那一份（这台有账号库）⇒ 全局那一级能装、能卸；否则只读。随整份同步。
     #[serde(default, skip_serializing_if = "is_false")]
     pub shared_mcp: bool,
+    /// 那台自己的整套 ccm skill（名单 · 摘要；那台扫目录时自己记，[`refresh_self`]）。随整份同步；旧后端的快照没有这一格。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ccm: Option<OwnSet>,
+}
+
+/// 一套 ccm skill 的名单与摘要（摘要照 `embedded_digest`，扩展页 ccm 那一行就拿它比那台用户级那几份折出来的）。
+pub(crate) fn own_set_of(set: &[&crate::control::machines::public::Skill]) -> OwnSet {
+    OwnSet {
+        names: set.iter().map(|s| s.name.to_string()).collect(),
+        digest: crate::control::machines::public::embedded_digest(set),
+    }
+}
+
+/// 这台自己的整套（进程入口接上的那一手；没接上 ⇒ 缺）。
+fn own_set_here() -> Option<OwnSet> {
+    crate::control::machines::public::set()
+        .ok()
+        .map(|set| own_set_of(&set))
 }
 
 fn is_false(b: &bool) -> bool {
@@ -120,13 +139,33 @@ pub(crate) struct Scanned {
     pub shared_mcp: bool,
 }
 
-/// 一个条目的键（家 ＋ 种类 ＋ 名字）：「新见到」· 备注按它记，扩展页一行也按它分。
-/// 缺省那一家（`agent` = `None`）⇒ `种类/名字`（同只有一家时那一形）；别的家 ⇒ `家/种类/名字`，同名不相撞。
-pub(crate) fn entry_key(agent: Option<&str>, kind: ExtKind, name: &str) -> String {
-    match agent {
+/// 一个条目的键（家 ＋ 种类 ＋ 名字 ＋ 来源键）：「新见到」· 备注按它记，与扩展页一行一一对上。
+/// 缺省那一家（`agent` = `None`）⇒ `种类/名字`（同只有一家时那一形）；别的家 ⇒ `家/种类/名字`，同名不相撞；
+/// 有来源键（同名插件几个来源各一行，[`super::ext::source_key`]）⇒ 后面接 `|来源键`（那一家的写法里常带 `@`，分隔不用它）。
+pub(crate) fn entry_key(
+    agent: Option<&str>,
+    kind: ExtKind,
+    name: &str,
+    source: Option<&str>,
+) -> String {
+    let base = match agent {
         None => format!("{}/{name}", kind.as_str()),
         Some(a) => format!("{a}/{}/{name}", kind.as_str()),
+    };
+    match source {
+        None => base,
+        Some(s) => format!("{base}|{s}"),
     }
+}
+
+/// 一条条目的键（[`entry_key`]，来源键照 [`super::ext::source_key`]）。
+pub(crate) fn asset_key(a: &Asset) -> String {
+    entry_key(
+        a.agent.as_deref(),
+        a.kind,
+        &a.name,
+        super::ext::source_key(a).as_deref(),
+    )
 }
 
 /// 一家的条目带上家（线上那一格经 [`crate::agents::family_tag`]：缺省那一家不写、别的家写上它，判在 [`crate::agents::unless_default`]）。
@@ -159,26 +198,6 @@ pub(crate) fn assets_of_families(
 }
 
 // ───────────────────────── 摘要（纯） ─────────────────────────
-
-/// JSON 的规范写法：对象按键排序（不依赖 `serde_json` 开没开 `preserve_order`）。
-pub(crate) fn canonical(v: &Value) -> String {
-    match v {
-        Value::Object(m) => {
-            let mut keys: Vec<&String> = m.keys().collect();
-            keys.sort();
-            let body: Vec<String> = keys
-                .iter()
-                .map(|k| format!("{}:{}", Value::String((*k).clone()), canonical(&m[*k])))
-                .collect();
-            format!("{{{}}}", body.join(","))
-        }
-        Value::Array(a) => format!(
-            "[{}]",
-            a.iter().map(canonical).collect::<Vec<_>>().join(",")
-        ),
-        other => other.to_string(),
-    }
-}
 
 /// 一条 MCP 定义 → 目录条目。`digest` 按**整条原文**（含密钥值）的规范写法算；`summary` 去掉密钥值。
 pub(crate) fn mcp_asset(
@@ -245,7 +264,7 @@ pub(crate) fn skill_asset(
     let mut binary = false;
     // 摘要没能按全部内容算的那几处（降级要说清是哪一个，不是只给一个布尔）。
     let mut notice: Vec<String> = Vec::new();
-    let walk = walkdir::WalkDir::new(dir)
+    let walk = crate::platform::fs::walk(dir)
         .follow_links(false)
         .min_depth(1)
         .sort_by_file_name();
@@ -482,17 +501,23 @@ pub(crate) fn fresh(self_id: String) -> Catalog {
     }
 }
 
-/// 把这台刚扫出来的那一份放进自己那一格。**真变了**（条目 · 项目清单 · 称呼有一样不同）才 `gen + 1`、记时刻，回 `true`。
+/// 把这台刚扫出来的那一份（连这台自己的整套 ccm skill）放进自己那一格。**真变了**（条目 · 项目清单 · 称呼 · 整套有一样不同）
+/// 才 `gen + 1`、记时刻，回 `true`。
 pub(crate) fn refresh_self(
     cat: &mut Catalog,
     assets: Vec<Asset>,
     projects: Vec<String>,
     label: &str,
+    ccm: Option<OwnSet>,
     now: u64,
 ) -> bool {
     let id = cat.self_id.clone();
     if let Some(cur) = cat.machines.get(&id) {
-        if cur.assets == assets && cur.project_dirs == projects && cur.label == label {
+        if cur.assets == assets
+            && cur.project_dirs == projects
+            && cur.label == label
+            && cur.ccm == ccm
+        {
             return false;
         }
     }
@@ -512,6 +537,7 @@ pub(crate) fn refresh_self(
             project_dirs: projects,
             notes,
             shared_mcp,
+            ccm,
         },
     );
     true
@@ -576,11 +602,7 @@ pub(crate) fn note_known(cat: &mut Catalog, now: u64) -> bool {
     let keys: Vec<String> = cat
         .machines
         .values()
-        .flat_map(|s| {
-            s.assets
-                .iter()
-                .map(|a| entry_key(a.agent.as_deref(), a.kind, &a.name))
-        })
+        .flat_map(|s| s.assets.iter().map(asset_key))
         .collect();
     let mut noted = false;
     for k in keys {
@@ -680,6 +702,7 @@ pub(crate) fn wire(
             project_dirs: s.project_dirs.clone(),
             notes: s.notes.clone(),
             shared_mcp: s.shared_mcp,
+            ccm: s.ccm.clone(),
         })
         .collect();
     CatalogReply {
@@ -695,13 +718,14 @@ pub(crate) fn wire(
 /// 收进来的各台 ⇒ 快照（解码器管形状；种类不在闭集也是解码器拒；这里只判解码器判不了的：id 空 / 太长 ⇒ `bad_args`，不猜）。
 pub(crate) fn machines_of(
     incoming: Vec<CatalogMachine>,
-) -> Result<BTreeMap<String, Snapshot>, String> {
+) -> Result<BTreeMap<String, Snapshot>, crate::common::said::Said> {
     let mut out = BTreeMap::new();
     for m in incoming {
         if m.id.is_empty() || m.id.len() > MAX_ID_BYTES {
-            return Err(crate::common::contract::malformed(
+            return Err(crate::common::contract::malformed_said(
                 "a machine `id` is missing, empty or too long",
-            ));
+            )
+            .coded("bad_args"));
         }
         out.insert(
             m.id,
@@ -713,6 +737,7 @@ pub(crate) fn machines_of(
                 project_dirs: m.project_dirs,
                 notes: m.notes,
                 shared_mcp: m.shared_mcp,
+                ccm: m.ccm,
             },
         );
     }
@@ -725,21 +750,6 @@ fn home() -> Option<PathBuf> {
     crate::platform::paths::home_dir()
 }
 
-/// 这台自报的称呼：`user@host`（环境里取；取不到的那一半写 `?`）。只给人看，不参与任何判定。
-pub(crate) fn machine_label() -> String {
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "?".into());
-    // ⚠ 只从环境取（`HOSTNAME` 在非交互 SSH 里常常没导出 ⇒ `?`）：读主机名的平台原语只许住 `platform/`，
-    //   而这一格只给人看 —— 界面上够得到的机器用 monitor 那边的配置名称呼它，这里不为它开平台口子。
-    let host = std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "?".into());
-    format!("{user}@{host}")
-}
-
 /// 生成这台的 id：（家目录, 称呼, 纳秒, pid）的摘要。只在目录文件不存在时调一次。
 fn new_machine_id() -> String {
     let nanos = crate::common::time::now()
@@ -748,7 +758,7 @@ fn new_machine_id() -> String {
         .unwrap_or(0);
     machine_id_of(
         home().as_deref(),
-        &machine_label(),
+        &crate::common::id::machine_label(),
         nanos,
         std::process::id(),
     )
@@ -812,36 +822,76 @@ pub(crate) fn update_with(
     visit: bool,
     now: u64,
 ) -> Result<(Catalog, Vec<String>, bool), crate::common::said::Said> {
-    update_core(own, scanned, label, incoming, visit, None, now)
+    update_core(own, Some(scanned), label, incoming, visit, None, now)
 }
 
-/// [`update_with`] 再加一笔备注（`(条目键, 正文)`，见 [`set_note`]）：同一把锁里现扫 · 记备注 · 落盘。
-pub(crate) fn update_noting(
+/// 这台自己那一格在不在目录里（读一次文件；读不出来 ⇒ 当不在，交给要现扫的那一路去判读不出来）。
+fn self_slot_present(own: &Own) -> bool {
+    let Ok(file) = own.at_home(DOC.rel) else {
+        return false;
+    };
+    matches!(read_at(file.as_path()), Read::Present(c) if c.machines.contains_key(&c.self_id))
+}
+
+/// 要不要现扫这台：只在刷新自己那一格时 —— 调用方要刷新（`refresh`），或者自己那一格还没有。
+fn scan_if(own: &Own, refresh: bool, scan: &dyn Fn() -> Scanned) -> Option<Scanned> {
+    (refresh || !self_slot_present(own)).then(scan)
+}
+
+/// 并别处的整份（`assets-catalog-merge` 的本体，现扫那一手可喂）：并的是空的一份 ＝ 只刷新自己那一格（现扫一次）；
+/// 非空的只改元数据，自己那一格还没有才先现扫一次。
+pub(crate) fn merge_with(
+    req: AssetsCatalogMergeReq,
     own: &Own,
-    scanned: Scanned,
     label: &str,
-    note: (&str, &str),
+    scan: &dyn Fn() -> Scanned,
+    now: u64,
+) -> Result<CatalogReply, crate::common::said::Said> {
+    let incoming = machines_of(req.catalog.machines)?;
+    let scanned = scan_if(own, incoming.is_empty(), scan);
+    let (cat, problems, changed) =
+        update_core(own, scanned, label, Some(incoming), false, None, now)?;
+    let path = own.at_home(DOC.rel).ok();
+    Ok(wire(
+        &cat,
+        &problems,
+        changed,
+        path.as_ref().map(OwnPath::as_path),
+    ))
+}
+
+/// 记一笔备注（`(条目键, 正文)`，见 [`set_note`]）进这台自己那一格、落盘（现扫那一手可喂）：只改元数据，
+/// 自己那一格还没有才先现扫一次。回（整份, 目录真变了没有）。
+pub(crate) fn note_with(
+    key: &str,
+    text: &str,
+    own: &Own,
+    label: &str,
+    scan: &dyn Fn() -> Scanned,
     now: u64,
 ) -> Result<(Catalog, bool), crate::common::said::Said> {
-    update_core(own, scanned, label, None, false, Some(note), now).map(|(c, _, ch)| (c, ch))
+    let scanned = scan_if(own, false, scan);
+    update_core(own, scanned, label, None, false, Some((key, text)), now).map(|(c, _, ch)| (c, ch))
 }
 
+/// 读—改—写一趟。`scanned` 是这台刚现扫的那一份：有 ⇒ 刷新自己那一格；没有 ⇒ 自己那一格原样留（纯元数据写）。
 fn update_core(
     own: &Own,
-    scanned: Scanned,
+    scanned: Option<Scanned>,
     label: &str,
     incoming: Option<BTreeMap<String, Snapshot>>,
     visit: bool,
     note: Option<(&str, &str)>,
     now: u64,
 ) -> Result<(Catalog, Vec<String>, bool), crate::common::said::Said> {
-    let no_home =
-        |_| crate::wire::spec::fail("io_failed", copy_text("beAssetCatalog.write.noHome", &[]));
+    let no_home = |_| {
+        crate::common::said::Said::new("io_failed", copy_text("beAssetCatalog.write.noHome", &[]))
+    };
     let dir = own.home_dir().map_err(no_home)?;
     let file = own.at_home(DOC.rel).map_err(no_home)?;
     let path = file.as_path();
     own.ensure_dir(&dir).map_err(|e| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "io_failed",
             crate::common::said::Said::with_raw(
                 copy_text(
@@ -857,20 +907,27 @@ fn update_core(
     })?;
     let held = own
         .lock(&dir)
-        .map_err(|e| crate::wire::spec::fail("io_failed", e))?;
+        .map_err(|e| crate::common::said::Said::new("io_failed", e))?;
     let mut cat = match read_at(path) {
         Read::Present(c) => c,
         Read::Absent => fresh(new_machine_id()),
-        Read::Unreadable(why) => return Err(crate::wire::spec::fail("catalog_unreadable", why)),
+        Read::Unreadable(why) => {
+            return Err(crate::common::said::Said::new("catalog_unreadable", why))
+        }
     };
-    let Scanned {
+    let mut changed = false;
+    let mut problems = Vec::new();
+    if let Some(Scanned {
         assets,
         projects,
-        problems,
+        problems: seen,
         shared_mcp,
-    } = scanned;
-    let mut changed = refresh_self(&mut cat, assets, projects, label, now);
-    changed |= mark_shared_mcp(&mut cat, shared_mcp, now);
+    }) = scanned
+    {
+        changed |= refresh_self(&mut cat, assets, projects, label, own_set_here(), now);
+        changed |= mark_shared_mcp(&mut cat, shared_mcp, now);
+        problems = seen;
+    }
     if let Some(inc) = incoming {
         changed |= merge(&mut cat, inc);
     }
@@ -886,16 +943,10 @@ fn update_core(
         dirty = true;
     }
     if dirty || !path.exists() {
-        write_at(own, &dir, &held, &cat).map_err(|e| crate::wire::spec::fail("io_failed", e))?;
+        write_at(own, &dir, &held, &cat)
+            .map_err(|e| crate::common::said::Said::new("io_failed", e))?;
     }
     Ok((cat, problems, changed))
-}
-
-fn update_now(
-    own: &Own,
-    incoming: Option<BTreeMap<String, Snapshot>>,
-) -> Result<CatalogReply, crate::common::said::Said> {
-    update_at(own, scan_here(), &machine_label(), incoming)
 }
 
 /// 扩展页那一问（**写口**，只从 `stream/inbound/` 递出去）：这台现扫一次、记下，交回并好的整份（`visit` 见 [`update_with`]）。
@@ -903,29 +954,48 @@ pub fn answer_current(
     visit: bool,
     own: &Own,
 ) -> Result<(Catalog, Vec<String>), crate::common::said::Said> {
-    let (cat, problems, _) =
-        update_with(own, scan_here(), &machine_label(), None, visit, now_secs())?;
+    let (cat, problems, _) = update_with(
+        own,
+        scan_here(),
+        &crate::common::id::machine_label(),
+        None,
+        visit,
+        now_secs(),
+    )?;
     Ok((cat, problems))
 }
 
-/// 扩展页写备注那一问（**写口**，只从 `stream/inbound/` 递出去）：这台现扫一次、把备注记进自己那一格，交回整份。
+/// 扩展页写备注那一问（**写口**，只从 `stream/inbound/` 递出去）：把备注记进自己那一格（只改元数据，见 [`note_with`]），交回整份。
 pub fn answer_note(key: &str, text: &str, own: &Own) -> Result<Catalog, crate::common::said::Said> {
-    update_noting(own, scan_here(), &machine_label(), (key, text), now_secs()).map(|(c, _)| c)
+    note_with(
+        key,
+        text,
+        own,
+        &crate::common::id::machine_label(),
+        &scan_here,
+        now_secs(),
+    )
+    .map(|(c, _)| c)
 }
 
 /// `assets-catalog`：这台现扫一次、记下（变了才写），回整份目录 ＋「这台缺什么」。
 pub fn answer_catalog(own: &Own) -> Result<CatalogReply, crate::common::said::Said> {
-    update_now(own, None)
+    update_at(own, scan_here(), &crate::common::id::machine_label(), None)
 }
 
-/// `assets-catalog-merge`：同上，再把 `catalog`（别的后端的整份）并进来。
+/// `assets-catalog-merge`：把 `catalog`（别的后端的整份）并进来，回整份目录 ＋「这台缺什么」。
+/// 空的一份 ＝ 只刷新这台自己那一格（现扫一次）；非空的只改元数据（见 [`merge_with`]）。
 pub fn answer_merge(
     req: AssetsCatalogMergeReq,
     own: &Own,
 ) -> Result<CatalogReply, crate::common::said::Said> {
-    let incoming = machines_of(req.catalog.machines)
-        .map_err(|e| crate::common::said::Said::new("bad_args", e))?;
-    update_now(own, Some(incoming))
+    merge_with(
+        req,
+        own,
+        &crate::common::id::machine_label(),
+        &scan_here,
+        now_secs(),
+    )
 }
 
 #[cfg(test)]

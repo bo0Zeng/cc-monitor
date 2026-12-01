@@ -257,6 +257,74 @@ fn every_declared_file_is_consistent_and_declared_once() {
     }
 }
 
+/// ★ 每行三格：去抖只在写法是缓存的行；按会话清的落点都带 `<sid>`；账本行旁边有它的日志行（纯日志写法）；
+/// 补过三格的那几行照声明（清单缓存 · 远端清单副本 · 上次值去抖；消息队 · 译文按会话；血缘账本）。
+#[test]
+fn every_row_has_its_shape_timing_and_retention() {
+    for r in OWN_FILES {
+        if let Timing::Debounce { ms } = r.timing {
+            assert_eq!(r.shape, Shape::Cached, "{}：去抖的不是缓存写法", r.rel);
+            assert!(ms > 0, "{}", r.rel);
+        }
+        if r.kind() == Kind::State {
+            assert_ne!(r.shape, Shape::Cached, "{}：状态写成了缓存写法", r.rel);
+        }
+        if let Retain::SessionEnded { .. } = r.retain {
+            assert!(r.rel.contains("<sid>"), "{}：按会话清却不带 <sid>", r.rel);
+        }
+    }
+    let debounced: Vec<&str> = OWN_FILES
+        .iter()
+        .filter(|r| matches!(r.timing, Timing::Debounce { .. }))
+        .map(|r| r.rel)
+        .collect();
+    assert_eq!(
+        debounced,
+        [
+            LAST_SEEN_REL,
+            LISTING_CACHE_REL,
+            REMOTE_LISTING_FILE.row.rel
+        ],
+        "去抖的就这三份缓存"
+    );
+    let by_session: std::collections::BTreeSet<&str> = OWN_FILES
+        .iter()
+        .filter(|r| matches!(r.retain, Retain::SessionEnded { .. }))
+        .map(|r| r.rel)
+        .collect();
+    assert_eq!(
+        by_session,
+        [SESSION_QUEUE_FILE.row.rel, TRANSLATE_ALTS_FILE.row.rel]
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(LINEAGE_FILE.row.shape, Shape::Ledger);
+    assert_eq!(LINEAGE_JOURNAL_FILE.row.shape, Shape::Journal);
+    assert_eq!(ROTATION_FILE.row.shape, Shape::Ledger);
+    assert_eq!(
+        ROTATION_FILE.row.retain,
+        Retain::EntryAge { ms: 7 * 86_400_000 },
+        "轮换清旧会话按条龄 7 天"
+    );
+    assert_eq!(ROTATION_JOURNAL_FILE.row.shape, Shape::Journal);
+    assert_eq!(SEEN_FLUSH_MS, 6 * 3_600_000, "看见时刻 6 小时落一次");
+    assert_eq!(CC_BUS_INBOX_FILE.row.shape, Shape::Journal);
+    assert_eq!(PREFS_FILE.row.shape, Shape::Snapshot, "状态默认快照");
+    assert_eq!(PREFS_FILE.row.timing, Timing::Through, "状态一律写穿");
+}
+
+/// 退役名单不与家里那几样 · 声明重名（名字 · 落点都不重）。
+#[test]
+fn retired_entries_are_not_declared_or_listed_twice() {
+    for (id, rel, _) in RETIRED_HOME_ENTRIES {
+        assert!(
+            OWN_HOME_ENTRIES.iter().all(|e| e.0 != *id && e.1 != *rel),
+            "{id} 与家里那几样重了"
+        );
+        assert!(OWN_FILES.iter().all(|r| r.rel != *rel), "{rel} 还有声明");
+    }
+}
+
 /// 落点 · 主人类 · 等迁到哪一版：后端家里那几份（[`OWN_FILES`]）＋ 客户端那几处（[`CLIENT_SPOTS`]）排成一张。
 fn every_spot() -> Vec<Spot> {
     OWN_FILES
@@ -677,5 +745,149 @@ fn home_entries_list_the_history_annotations_and_the_api_key_table() {
     assert_eq!(
         file_name_of(APIKEY_CREDENTIALS_REL),
         "apikey-credentials.json"
+    );
+}
+
+/// 家里那几样的目录行不比它底下的声明松：目录底下有一份声明是状态（删了会丢）⇒ 那一行也记「删了会丢」。
+/// 「清缓存 · 卸载」照目录行说话，目录行说「能重建」而底下住着用户录的步骤 · 派的活，就是叫人删掉真相。
+/// 经 `dir_of` 的行由同一条规则推出，这里拦的是手写元组的目录行；独立的分量是末尾三格钉值。
+/// 盲区：底下没有声明、又绕过 `bare_dir` 手写的目录行看不见（`bare_dir` 在编译期拒底下有声明的）。
+#[test]
+fn a_directory_row_is_never_looser_than_the_declarations_under_it() {
+    let mut with_decls = 0;
+    for &(id, rel, dir, kept) in OWN_HOME_ENTRIES {
+        if !dir {
+            continue;
+        }
+        let prefix = format!("{rel}/");
+        let under: Vec<&Row> = OWN_FILES
+            .iter()
+            .filter(|r| r.rel.starts_with(&prefix))
+            .collect();
+        if under.is_empty() {
+            continue;
+        }
+        with_decls += 1;
+        let state: Vec<&str> = under
+            .iter()
+            .filter(|r| r.kind() == Kind::State)
+            .map(|r| r.rel)
+            .collect();
+        assert_eq!(
+            kept,
+            !state.is_empty(),
+            "{id}（{rel}）：目录行「删了会丢」那一格要照底下的声明推（底下的状态：{state:?}）"
+        );
+    }
+    assert!(
+        with_decls >= 8,
+        "底下有声明的目录行只有 {with_decls} 行：下面的比较是空真"
+    );
+    let kept_of = |id: &str| OWN_HOME_ENTRIES.iter().find(|e| e.0 == id).map(|e| e.3);
+    assert_eq!(kept_of("screens"), Some(true), "屏的家底下住着录制与派的活");
+    assert_eq!(
+        kept_of("launchNotes"),
+        Some(true),
+        "便条目录底下住着各会话的上游描述"
+    );
+    assert_eq!(kept_of("skeleton"), Some(false));
+}
+
+/// 账号库清单 · 各号共用的 MCP 两份各一行声明（落点 · 版本 · 读上限只住这里），家里那一格照声明取。
+#[test]
+fn the_account_manifest_and_the_shared_mcp_are_declared() {
+    assert_eq!(
+        ACCOUNTS_MANIFEST_FILE.row.rel,
+        format!("{ACCOUNTS_DIR_REL}/{ACCOUNTS_MANIFEST_NAME}")
+    );
+    assert_eq!(ACCOUNTS_MCP_FILE.row.rel, ACCOUNTS_MCP_REL);
+    for d in [&ACCOUNTS_MANIFEST_FILE, &ACCOUNTS_MCP_FILE] {
+        assert_eq!(
+            d.row.format,
+            Format::Json {
+                version: 1,
+                floor: 1
+            },
+            "{}",
+            d.row.rel
+        );
+        assert!(d.kept(), "{}：状态", d.row.rel);
+        assert!(
+            OWN_FILES.iter().any(|r| r.rel == d.row.rel),
+            "{} 没进声明表",
+            d.row.rel
+        );
+    }
+    let row = OWN_HOME_ENTRIES.iter().find(|e| e.0 == "accountsMcp");
+    assert_eq!(row.map(|e| e.1), Some(ACCOUNTS_MCP_FILE.row.rel));
+}
+
+/// 别台清单副本是我们写的带版本 JSON（`{version, atMs, hand}`）：版本住声明，写它的那一份从声明取。
+#[test]
+fn the_remote_listing_copy_is_a_versioned_cache() {
+    assert!(
+        matches!(
+            REMOTE_LISTING_FILE.row.format,
+            Format::Json { version, floor } if version >= 1 && floor == version
+        ),
+        "{:?}",
+        REMOTE_LISTING_FILE.row.format
+    );
+    assert_eq!(REMOTE_LISTING_FILE.row.owner, Owner::Cache);
+}
+
+/// 后端 · 通信层生产段里，整串就是 `.cc-monitor` 打头的路径字面（`".cc-monitor"` · `".cc-monitor/…"` · `"~/.cc-monitor…"`）只许在
+/// 这张名单里（只许减）；新写一处 ⇒ 红，改引本 crate 的常量（落点常量本身就带着这一段）。名单里的每一处都还在（删了就从名单划掉）。
+/// 盲区：只去 `//` 打头的整行（块注释 · 行尾注释不去）；只认整串打头的三种写法，拼出来的（`format!("{h}/.cc-monitor")` ·
+/// `"$HOME/.cc-monitor"` · 拆成两段）看不见；只扫 `src/backend` · `src/comms`。
+#[test]
+fn the_own_dir_name_is_spelled_only_where_listed() {
+    const STILL_SPELLED: &[&str] = &[
+        // 后端家目录那一段的本名（写句柄）：等迁到本 crate。
+        "src/backend/platform/fs/own.rs",
+        // 「文件与数据」那一页写给人看的 `~/.cc-monitor`。
+        "src/backend/footprint/data.rs",
+        // 从落点常量里摘掉打头那一段：改成像 `history/remote_listing.rs` 那样按段摘（`history/listing.rs` 等 P388）。
+        "src/backend/history/listing.rs",
+        "src/backend/observe/skeleton.rs",
+        // 远端有没有家那一问。
+        "src/backend/control/files/transfer.rs",
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    // 遍历口径同全仓判据那一份（`guard_core::walk_tree`）；只留住在这两棵目录底下的。
+    let trees = [root.join("src/backend"), root.join("src/comms")];
+    let files: std::collections::BTreeSet<std::path::PathBuf> = trees
+        .iter()
+        .flat_map(|t| guard_core::walk_tree(t, &["rs"]))
+        .map(|(p, _)| p)
+        .filter(|p| trees.iter().any(|t| p.starts_with(t)))
+        .collect();
+    assert!(files.len() > 100, "只扫到 {} 份：人群不对", files.len());
+    let spelled = |src: &str| {
+        src.lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .any(|l| {
+                ["\".cc-monitor\"", "\".cc-monitor/", "\"~/.cc-monitor"]
+                    .iter()
+                    .any(|n| l.contains(n))
+            })
+    };
+    let mut hit = std::collections::BTreeSet::new();
+    for p in &files {
+        let src = std::fs::read_to_string(p).unwrap();
+        if spelled(&src) {
+            let rel = p
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            hit.insert(rel);
+        }
+    }
+    let listed: std::collections::BTreeSet<String> =
+        STILL_SPELLED.iter().map(|s| s.to_string()).collect();
+    assert_eq!(
+        hit, listed,
+        "左边是此刻整串写着 `.cc-monitor` 打头路径的生产文件，右边是名单：多的改引本 crate 的常量，少的从名单划掉"
     );
 }

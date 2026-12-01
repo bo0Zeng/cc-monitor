@@ -1,0 +1,102 @@
+/* 一排按钮的编辑清单（`row-editor.ts`）：标题 · 灰字 · 两段清单 · 「更多」固定 · 底部灰字 ＋［恢复默认］。 */
+@layer components {
+  .rowEdit {
+    width: 300px;
+    font-size: var(--font-size-base);
+  }
+
+  .rowEditTitle {
+    font-weight: var(--font-weight-strong);
+  }
+
+  .rowEditHint {
+    color: var(--text-2);
+    font-size: var(--font-size-small);
+  }
+
+  .rowEditList {
+    position: relative;
+    margin: var(--space-3) calc(-1 * var(--space-3)) 0;
+  }
+
+  .rowEditRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 28px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-m);
+  }
+
+  .rowEditRow:hover {
+    background: var(--state-hover);
+  }
+
+  .rowEditRow:focus-visible {
+    outline: var(--focus-ring) solid var(--state-focus);
+    outline-offset: calc(-1 * var(--focus-ring));
+  }
+
+  .rowEditRow > input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .rowEditRow > svg {
+    flex: none;
+    color: var(--text-2);
+  }
+
+  .rowEditGrip {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 12px;
+    color: var(--text-faint);
+    cursor: grab;
+  }
+
+  .rowEditName {
+    composes: one-line from global;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rowEditNote {
+    flex: none;
+    color: var(--text-2);
+    font-size: var(--font-size-small);
+  }
+
+  .rowEditFixed {
+    color: var(--text-2);
+  }
+
+  .rowEditRow[data-lifted] {
+    opacity: 0.45;
+  }
+
+  .rowEditSep {
+    height: 1px;
+    margin: var(--space-2) var(--space-3);
+    background: var(--border-soft);
+  }
+
+  /* 拖动时的插入线：2px accent（同标签页栏）。 */
+  .rowEditLine {
+    position: absolute;
+    right: var(--space-3);
+    left: var(--space-3);
+    height: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+
+  .rowEditFoot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-top: var(--space-4);
+  }
+}

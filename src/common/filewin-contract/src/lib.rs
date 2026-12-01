@@ -15,8 +15,9 @@ pub use theme::{parse_css_color, parse_shadow, Rgba, Shadow, Theme, THEME_TOKENS
 /// 覆盖「那份二进制在哪」的环境变量。
 ///
 /// 🔴 它存在的理由与 `local_backend::BACKEND_BIN_ENV` / `CCM_DIAL_PROXY` 逐字同形：
-/// **判据跑在 `target/<档>/deps/` 里**（`current_exe()` 给的是那条测试二进制），
-/// 而 `[[bin]]` 的产物在它的上一级 ⇒ 判据必须说得出「用这一份」。
+/// **判据跑在测试二进制所在的那一处**（`current_exe()` 给的是那条测试二进制：cargo 1.100 之前在
+/// `target/<档>/deps/`，之后在 `target/<档>/build/<包>/<哈希>/out/`），而 `[[bin]]` 的产物在 `target/<档>/`
+/// ⇒ 判据不能从自己的位置推，必须说得出「用这一份」。
 /// ⚠ 它**不是** fail-open 的开关：给了但那份文件不在，照旧是一条响亮的失败。
 pub const BIN_ENV: &str = "CCM_FILEWIN_BIN";
 
@@ -199,6 +200,28 @@ pub fn terminal_open_cwd(args: &serde_json::Value) -> Option<&serde_json::Value>
     args.get("cwd")
 }
 
+/// 通道上带体的一问 · 一答（文件内容走原样体的那几条：`files-read-chunk` 的回包 · `files-stage-chunk` 的入参）：
+/// 一份 JSON，后面跟一个 `\n` 与原样体；不带体 ⇒ 只那一份 JSON。JSON 里没有裸换行，第一个 `\n` 就是分界。
+/// 窗口那一口拼、壳那一跳拆（再交常驻客户端照行协议带体发），应答反过来；拼与拆只在这里。
+pub fn join_body(json: &[u8], body: Option<&[u8]>) -> Vec<u8> {
+    let Some(body) = body else {
+        return json.to_vec();
+    };
+    let mut out = Vec::with_capacity(json.len() + 1 + body.len());
+    out.extend_from_slice(json);
+    out.push(b'\n');
+    out.extend_from_slice(body);
+    out
+}
+
+/// [`join_body`] 的逆：JSON 那一段 ＋ 跟在它后面的体（没有 `\n` ⇒ 不带体）。
+pub fn split_body(bytes: &[u8]) -> (&[u8], Option<&[u8]>) {
+    match bytes.iter().position(|&c| c == b'\n') {
+        Some(i) => (&bytes[..i], Some(&bytes[i + 1..])),
+        None => (bytes, None),
+    }
+}
+
 /// 窗口进程挑不出一块能画窗口的显卡时，那一句原话里带的记号（Windows：DX12 与 OpenGL 都没有可用的适配器，连系统自带的软件渲染也没有）。
 /// 窗口进程说（`render::none_line`），monitor 认（`filewin/proc.rs::exit_said`），形状只许有这一份。
 pub const NO_GRAPHICS_ADAPTER: &str = "no usable graphics adapter";
@@ -207,3 +230,7 @@ pub const NO_GRAPHICS_ADAPTER: &str = "no usable graphics adapter";
 #[cfg(test)]
 #[used]
 static TEST_HOME: fn() = test_home::linked;
+
+#[cfg(test)]
+#[path = "../../../../tests/common/filewin-contract/body_tests.rs"]
+mod body_tests;

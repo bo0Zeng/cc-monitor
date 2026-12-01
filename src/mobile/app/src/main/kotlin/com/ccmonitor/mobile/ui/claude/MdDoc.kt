@@ -26,12 +26,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import com.ccmonitor.mobile.core.claude.link.CoreLink
 import com.ccmonitor.mobile.core.ui.icon.Ph
 import com.ccmonitor.mobile.core.ui.icon.PhIcon
 import com.ccmonitor.mobile.core.ui.theme.AppTokens
@@ -68,6 +71,7 @@ import com.ccmonitor.mobile.core.ui.theme.monoBody
 import com.ccmonitor.mobile.core.ui.theme.monoSmall
 import com.ccmonitor.mobile.core.wire.gen.AlertKind
 import com.ccmonitor.mobile.core.wire.gen.Doc
+import com.ccmonitor.mobile.core.wire.gen.FeatureState
 import com.ccmonitor.mobile.core.wire.gen.HlCode
 import com.ccmonitor.mobile.core.wire.gen.Inl
 import com.ccmonitor.mobile.core.wire.gen.InlNode
@@ -75,10 +79,12 @@ import com.ccmonitor.mobile.core.wire.gen.MathBox
 import com.ccmonitor.mobile.core.wire.gen.MdAlign
 import com.ccmonitor.mobile.core.wire.gen.MdBlock
 import com.ccmonitor.mobile.core.wire.gen.MdItem
+import com.ccmonitor.mobile.core.wire.gen.RecordCell
 import com.ccmonitor.mobile.core.wire.gen.SegHl
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.StateFlow
 
-// 正文排版器：后端解析好的块树（`cmd_wire::md::Doc`）→ Compose。只照树排，不解析 Markdown、不判高亮类别。
+// 正文排版器：后端解析好的块树（`cmd_wire::sessions::record::md::Doc`）→ Compose。只照树排，不解析 Markdown、不判高亮类别。
 //
 // - 两层：[layoutSeg] 把一段的块排成 [MdPiece]（字是 `AnnotatedString`：`SpanStyle` ＋ `LinkAnnotation`），纯函数、JVM 上就测得了；
 //   [MdDocView] 照 [MdPiece] 画（段落 · 标题 · 列表 · 引用 · 提示块 · 代码块 · 表格网格 · 公式 · 脚注）。
@@ -89,7 +95,7 @@ import kotlinx.coroutines.CompletableDeferred
 // - 图也占一个行内槽（[IMG_TAG] 标着地址）：按地址取（`MdImage.kt`），取到了换成真图，取到之前 · 取不到照替代字。
 // - 长正文按 `segs` 分段：[MdDocState] 只建第 0 段；点了「展开」（[MdDocState.expand]）才 [MdDocState.buildNext] 一段段往下接。
 
-/** 排版要的几样样式（主题给，测试里另给一份好认的）。`hl` 的下标就是 `HlClass` 的序号（`src/common/cmd-wire/src/md.rs`）。 */
+/** 排版要的几样样式（主题给，测试里另给一份好认的）。`hl` 的下标就是 `HlClass` 的序号（`src/common/cmd-wire/src/sessions/record/md.rs`）。 */
 @Stable
 data class MdStyle(
     val code: SpanStyle,
@@ -402,6 +408,47 @@ fun rememberMdStyle(): MdStyle {
         )
     }
 }
+
+/**
+ * 会话头槽与正文格口交给插件的那一份：这条会话在哪台（[host] 是这台的键、[machine] 是它在手机上的名字）· [sid] ·
+ * 那台 hello 说的插件开没开（[features]，判法见 `featureOn`）· 这条会话读页带来的行上的格（[cells]）。
+ * 插件拿 [link] 问那台、收那台推的 `changed`。
+ */
+class ChatHead(
+    val link: CoreLink,
+    val host: String,
+    val machine: String,
+    val sid: String,
+    val features: StateFlow<List<FeatureState>?>,
+    val cells: StateFlow<Map<String, List<RecordCell>>>,
+)
+
+/** 这一屏对着的那条会话（起好之前 ⇒ `null`）：正文卡上的格口要它。 */
+val LocalChatHead = compositionLocalOf<ChatHead?> { null }
+
+/**
+ * 正文格口那一块在哪：哪条会话（[head]）· 记录 id · 块号（记录 `blocks` 的下标；块里再按 `Doc.segs` 分段）。
+ */
+data class ProseAt(
+    val head: ChatHead,
+    val record: String,
+    val block: Int,
+)
+
+/** 插件交的那一块：排哪棵树 ＋ 块尾放什么（没有 ⇒ `null`）。 */
+class ProseShow(
+    val doc: Doc,
+    val tail: (@Composable () -> Unit)? = null,
+)
+
+/** 正文格口：插件经自己登记处那一行的 `host` 往这里接一个（接在已有的后面）；交 `null` ⇒ 这一块它不管。内核不认插件名字。 */
+val LocalProsePorts = staticCompositionLocalOf<List<@Composable (ProseAt, Doc) -> ProseShow?>> { emptyList() }
+
+/** 照先后取第一个交了的；都没交 ⇒ 原树、不带块尾。 */
+fun proseShow(
+    shows: List<ProseShow?>,
+    doc: Doc,
+): ProseShow = shows.firstNotNullOfOrNull { it } ?: ProseShow(doc)
 
 /** 一份正文的排版状态（树或主题变了重建，只建第 0 段）。 */
 @Composable

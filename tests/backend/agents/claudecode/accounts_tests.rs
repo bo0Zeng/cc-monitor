@@ -130,3 +130,37 @@ fn reading_and_rewriting_the_identity_does_not_build_the_whole_body() {
         "换身份时本线程分配峰值 {peak} 字节（体长 {len}）—— 该只多出一份新体"
     );
 }
+
+/// ★ MCP 那一键读不懂的那几句由账号面的码写（`ConfigFault::said`），这一家只交码：
+/// 解不开 ⇒ `Syntax { line }`；顶层不是对象 ⇒ `Unparsable`；`mcpServers` 不是对象 ⇒ `ServersNotTable`。
+#[test]
+fn mcp_read_faults_are_codes_worded_by_the_accounts_face() {
+    use crate::agents::ConfigFault;
+    let read = super::MCP_CELLS.read;
+    let t = |k: &str, a: &[(&str, &str)]| copy_core::copy_text(k, a);
+    assert_eq!(
+        ConfigFault::Syntax { line: 3 }.said(),
+        t("beAcctMcpShare.read.unreadable", &[("line", "3")])
+    );
+    assert_eq!(
+        ConfigFault::Unparsable.said(),
+        t("reason.content.unparsable", &[])
+    );
+    assert_eq!(
+        ConfigFault::ServersNotTable.said(),
+        t("beAcctMcpShare.read.serversNotObject", &[])
+    );
+    assert_eq!(
+        ConfigFault::LoginsNotObject.said(),
+        t("beOauthStore.read.notJson", &[])
+    );
+    assert_eq!(
+        read("{\n\n  x").unwrap_err(),
+        ConfigFault::Syntax { line: 3 }.said()
+    );
+    assert_eq!(read("[1]").unwrap_err(), ConfigFault::Unparsable.said());
+    assert_eq!(
+        read(r#"{"mcpServers": 1}"#).unwrap_err(),
+        ConfigFault::ServersNotTable.said()
+    );
+}

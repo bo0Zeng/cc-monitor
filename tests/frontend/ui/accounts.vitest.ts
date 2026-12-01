@@ -10,15 +10,15 @@ vi.mock("../../../src/frontend/ui/config", async (orig) => (await import("./conf
 // 账号选不了的那句提示由 `withAccount` 自己出（调用方不各带「账号不可用」回调）。
 vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn() }));
 // 上次值交本机后端记那一跳另有判据（`last-seen.vitest.ts`）；这里数的是账号那一问。
-vi.mock("../../../src/frontend/ui/last-seen", () => ({ rememberSeen: vi.fn(async () => {}), recallSeen: vi.fn(async () => null) }));
+vi.mock("../../../src/frontend/ui/features/machines/footprint/last-seen", () => ({ rememberSeen: vi.fn(async () => {}), recallSeen: vi.fn(async () => null) }));
 
 import { invoke } from "@tauri-apps/api/core";
 import { loadConfig } from "../../../src/frontend/ui/config";
-import { deriveUi, defaultAccount, accountColorsActive, selectableAccounts, type AccountsState, type Account } from "../../../src/frontend/ui/accounts";
-import { accountsAgentProfile, fetchAccounts } from "../../../src/frontend/ui/account-reads";
+import { deriveUi, defaultAccount, accountColorsActive, type AccountsState, type Account } from "../../../src/frontend/ui/features/accounts/accounts";
+import { accountsAgentProfile, fetchAccounts } from "../../../src/frontend/ui/features/accounts/account-reads";
 import { AGENT_PROFILE_TABLE } from "../../../src/frontend/ui/generated/agent-profile-table";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { chosenAccount } from "../../../src/frontend/ui/launch-account";
+import { chosenAccount } from "../../../src/frontend/ui/features/sessions/launch/launch-account";
 import {
   accountReadCalls,
   chanArgsJson,
@@ -63,6 +63,9 @@ function state(p: Partial<AccountsState>, effectiveDefault: string | null = null
       count: 0,
       error: null,
       effectiveDefault,
+      // 账号块那一形 · 号色开不开是那台写好的格（判法住后端 `library::list_faces`）：夹具照成品给，用例要别的值自己写。
+      face: "ready",
+      colorsActive: false,
     },
     accounts: [],
     ...p,
@@ -77,9 +80,9 @@ describe("deriveUi 降级矩阵（DESIGN §7）", () => {
   // 🔴 没有「daemonless → hidden」这一档：`accounts.rs::cfg_for` 不产出那条错误串（定框 `K35`），
   //    `AccountsUi` 没有 `hidden`。
   // 要求：「后端需更新在任何查询失败时都显示」⇒「只在真的版本不够时显示；查询失败按码说查询失败」。
-  it("🔴 K-R59 · WF2：`available:false` 按失败种类分 —— 对端不认 ⇒ needs-update；其余 ⇒ query-failed（原因原样）；不再有「安静隐藏」那一档", () => {
+  it("🔴 K-R59 · WF2：`available:false` 按失败种类分 —— 对端不认 ⇒ needs-update；其余 ⇒ query-failed；不再有「安静隐藏」那一档", () => {
     const failed = deriveUi(state({ available: false, error: "壳·离线" }));
-    expect(failed).toEqual({ kind: "query-failed", reason: "壳·离线" });
+    expect(failed).toEqual({ kind: "query-failed" });
     // 原因串里碰巧有「过旧」也不算（不按串猜）：种类只看 `oldBackend`。
     expect(deriveUi(state({ available: false, error: "版本过旧？" })).kind).toBe("query-failed");
   });
@@ -87,19 +90,21 @@ describe("deriveUi 降级矩阵（DESIGN §7）", () => {
     const ui = deriveUi(state({ available: false, oldBackend: true, error: "远端后端不支持账号查询（版本过旧）——请更新 backend" }));
     expect(ui.kind).toBe("needs-update");
   });
-  it("未启用（enabled:false）→ not-enabled，带 manifest 路径", () => {
+  it("未启用（face:notEnabled）→ not-enabled；成品里没有清单路径那一格", () => {
     const ui = deriveUi(
-      state({ meta: { enabled: false, manifestPath: "/h/.claude-alt/accounts.json", updatedAt: null, count: 0, error: "manifest 不可读", effectiveDefault: null } }),
+      state({ meta: { enabled: false, manifestPath: "/h/.claude-alt/accounts.json", updatedAt: null, count: 0, error: "manifest 不可读", effectiveDefault: null, face: "notEnabled", colorsActive: false } }),
     );
-    expect(ui.kind).toBe("not-enabled");
-    if (ui.kind === "not-enabled") {
-      expect(ui.manifestPath).toBe("/h/.claude-alt/accounts.json");
-      expect(ui.reason).toContain("manifest");
-    }
+    expect(ui).toEqual({ kind: "not-enabled" });
   });
-  it("enabled 但零账号 → not-enabled", () => {
-    const ui = deriveUi(state({ accounts: [] }));
-    expect(ui.kind).toBe("not-enabled");
+  it("★ 不能用的三形只交那一形、不另带原因（没人读；没问到的原因各处直接读 `error`）", () => {
+    const meta = { ...state({}).meta!, face: "notEnabled" as const };
+    expect(deriveUi(state({ meta }))).toEqual({ kind: "not-enabled" });
+    expect(deriveUi(state({ available: false, oldBackend: true, error: "不认" }))).toEqual({ kind: "needs-update" });
+  });
+  it("★ 那一形照那台写好的 meta.face：说 notEnabled ⇒ not-enabled（哪怕夹具里列着号、enabled 为真：界面不自己数）", () => {
+    const meta = { ...state({}).meta!, face: "notEnabled" as const };
+    expect(deriveUi(state({ meta, accounts: [acct({ name: "z", isDefault: true })] })).kind).toBe("not-enabled");
+    expect(deriveUi(state({ accounts: [] })).kind, "说 ready 就是 ready（数号是那台的事）").toBe("ready");
   });
   it("有账号 → ready", () => {
     const ui = deriveUi(state({ accounts: [acct({ name: "z", isDefault: true })] }));
@@ -111,9 +116,10 @@ describe("deriveUi 降级矩阵（DESIGN §7）", () => {
 /**
  * 「这个号能不能选 · 默认号是谁」跨三处的金样（`tests/__fixtures__/account-default.golden.json`）：
  * 后端清单成品逐号写 `selectable`、`meta` 写 `effectiveDefault`（`library_tests` 钉）；命令行不带号落的是同一个（`plan_tests` 钉）；
- * 界面只照抄那两格 —— 这里按金样的期望造成品，界面读出的能选的号与默认号逐格相等（不另判：`isDefault` 与 `selectable` 故意反着也照成品）。
+ * 界面只照抄那两格 —— 这里按金样的期望造成品，界面读出的默认号与金样相等（不另判：`isDefault` 与 `selectable` 故意反着也照成品）。
+ * 能选的号各处直接读成品的 `selectable`，界面不另算一份，这里不再钉。
  */
-describe("默认号 · 能选的号照那台写好的格（跨三处金样）", () => {
+describe("默认号照那台写好的格（跨三处金样）", () => {
   const golden = JSON.parse(readFileSync(resolve(__dirname, "../../__fixtures__/account-default.golden.json"), "utf8")) as {
     cases: { what: string; accounts: { name: string; hasDir: boolean; isDefault: boolean; mode: string; authReady: boolean; exists: boolean }[]; effectiveDefault: string | null; selectable: string[] }[];
   };
@@ -127,43 +133,25 @@ describe("默认号 · 能选的号照那台写好的格（跨三处金样）", 
       );
       const s = state({ accounts }, c.effectiveDefault);
       expect(defaultAccount(s)?.name ?? null).toBe(c.effectiveDefault);
-      expect(selectableAccounts(s).map((a) => a.name)).toEqual(c.selectable);
     });
   }
   it("界面不另判：成品说谁就是谁（与 isDefault · 鉴权那几格反着给也照成品）", () => {
     const s = state({ accounts: [acct({ name: "z", isDefault: true, selectable: false }), acct({ name: "b", authReady: false, selectable: true })] }, "b");
     expect(defaultAccount(s)?.name).toBe("b");
-    expect(selectableAccounts(s).map((a) => a.name)).toEqual(["b"]);
   });
 });
 
 
 describe("accountColorsActive（account-ux U8：单账号/降级时账号色系统休眠）", () => {
   const sel = (name: string): Account => acct({ name });
-  it("≥2 个可选账号 → 激活（颜色此时才能区分东西）", () => {
-    expect(accountColorsActive(state({ accounts: [sel("wei"), sel("amy")] }))).toBe(true);
+  /** 那台写好的号色开不开（判法：能选的号至少两个，住后端 `library::list_faces`）。 */
+  const colors = (on: boolean, p: Partial<AccountsState> = {}) => state({ ...p, meta: { ...state({}).meta!, colorsActive: on } });
+  it("★ 照那台写好的 meta.colorsActive：说开就开、说关就关（界面不数能选的号）", () => {
+    expect(accountColorsActive(colors(true, { accounts: [sel("wei")] }))).toBe(true);
+    expect(accountColorsActive(colors(false, { accounts: [sel("wei"), sel("amy")] }))).toBe(false);
   });
-  it("只有 1 个可选账号 → 休眠（颜色区分不了任何东西，纯噪音）", () => {
-    expect(accountColorsActive(state({ accounts: [sel("wei")] }))).toBe(false);
-  });
-  it("零账号 → 休眠", () => {
-    expect(accountColorsActive(state({ accounts: [] }))).toBe(false);
-  });
-  it("有 2 个账号但只有 1 个**可选** → 休眠（数的是可选数，不是总数）", () => {
-    const s = state({ accounts: [sel("wei"), acct({ name: "amy", loggedIn: false, authReady: false, selectable: false })] });
-    expect(s.accounts.length).toBe(2); // 总数够
-    expect(accountColorsActive(s)).toBe(false); // 但可选数不够
-  });
-  it("available=false（老 backend / 查询失败）→ 休眠，哪怕账号数够", () => {
-    expect(
-      accountColorsActive(state({ available: false, accounts: [sel("wei"), sel("amy")] })),
-    ).toBe(false);
-  });
-  it("selectableAccounts 只留成品说选得了的", () => {
-    const s = state({
-      accounts: [sel("wei"), acct({ name: "amy", mode: "in-place", selectable: false }), acct({ name: "p", exists: false, selectable: false })],
-    });
-    expect(selectableAccounts(s).map((a) => a.name)).toEqual(["wei"]);
+  it("available=false（老 backend / 查询失败）→ 休眠，哪怕那一格说开", () => {
+    expect(accountColorsActive(colors(true, { available: false, accounts: [sel("wei"), sel("amy")] }))).toBe(false);
   });
 });
 
@@ -227,13 +215,6 @@ describe("fetchAccounts：要用时问后端，界面不存一份", () => {
 
 
 describe("Z01 账号 0（configDir 缺席）", () => {
-  const zero = () =>
-    acct({ name: "0", configDir: null, mode: "bare", loggedIn: true, exists: true, selectable: false });
-
-  it("暂不可选：从 UI 起它需要 unset 注入，launch-plan 今天只会 export", () => {
-    expect(selectableAccounts(state({ accounts: [zero()] }))).toEqual([]);
-  });
-
   it("deriveUi 把降级说明透传出去（绝不静默）", () => {
     const st = state({ accounts: [acct({})], notice: "远端后端版本较旧：…" });
     const ui = deriveUi(st);
@@ -245,11 +226,6 @@ describe("Z01 账号 0（configDir 缺席）", () => {
     const ui = deriveUi(state({ accounts: [acct({})] }));
     if (ui.kind === "ready") expect(ui.notice).toBeNull();
   });
-
-  it("账号 0 在列不影响既有账号的解析", () => {
-    const st = state({ accounts: [acct({ name: "z" }), zero()] });
-    expect(selectableAccounts(st).map((a) => a.name)).toEqual(["z"]);
-  });
 });
 
 
@@ -257,11 +233,8 @@ describe("Z01 账号 0（configDir 缺席）", () => {
 // 鉴权方式那一维
 // ============================================================================
 //
-// ★ **为什么这一族必须落在 TS 这一侧**：那条级联整个住在这里 ——
-// 成品 `selectable` 为假 ⇒ `selectableAccounts` 不收它 ⇒ 不能设为当前号 ·
-// 进不了 resume/restart 菜单 ·
-// `accountColorsActive` 因为「可选账号 ≥ 2」不成立而连账号色一起休眠。
-// **Rust 全绿而这一条没改，用户看到的还是「这个号不能用」。**
+// 能不能选 · 号色开不开都由那台写好（`selectable` · `meta.colorsActive`，规则与金样在 Rust 的 `acct_core`）；
+// 界面这一侧只剩：api-key 号缺凭据文件也照成品当得了默认号。
 describe("K-A1 鉴权方式：api-key 号不再因为缺凭据文件而不可用", () => {
   /** api-key 号，**目录里没有 `.credentials.json`**（⇒ `loggedIn:false`）。 */
   const apiKey = (name = "api") =>
@@ -274,41 +247,11 @@ describe("K-A1 鉴权方式：api-key 号不再因为缺凭据文件而不可用
       authReady: true,
       selectable: true,
     });
-  /** 订阅号，**同样没有凭据文件** —— `KAY3` 的阴性对照。 */
-  const subNoCred = (name = "sub") =>
-    acct({
-      name,
-      configDir: `/h/.claude-alt/${name}`,
-      loggedIn: false,
-      authKind: "subscription",
-      authReady: false,
-      selectable: false,
-    });
-
-  it("★ KAY3：订阅号缺凭据 —— 进不了可选列表（规则在 Rust：`acct_core` 的金样）", () => {
-    const st = state({ accounts: [subNoCred()] });
-    expect(selectableAccounts(st)).toEqual([]);
-  });
-
-  it("★ KAY2 级联①：selectableAccounts 收它", () => {
-    const st = state({ accounts: [apiKey(), subNoCred()] });
-    expect(selectableAccounts(st).map((a) => a.name)).toEqual(["api"]);
-  });
 
   it("★ KAY2 级联③：能当默认号（跟随选中它 · 与会话的号比都由那台后端判）", () => {
     const st = state({ accounts: [apiKey()] }, "api");
     expect(defaultAccount(st)?.name).toBe("api");
   });
-
-  it("★ KAY2 级联④：它算进「可选账号 ≥ 2」⇒ 账号色不再休眠", () => {
-    // 一个订阅号（正常）+ 一个 api-key 号（缺凭据）= 2 个可选。
-    expect(accountColorsActive(state({ accounts: [acct({ name: "z" }), apiKey()] }))).toBe(true);
-    // 阴性对照：把 api-key 换成缺凭据的订阅号 ⇒ 只剩 1 个可选 ⇒ 仍休眠。
-    expect(accountColorsActive(state({ accounts: [acct({ name: "z" }), subNoCred()] }))).toBe(
-      false,
-    );
-  });
-
 });
 
 

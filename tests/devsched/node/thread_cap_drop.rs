@@ -10,9 +10,17 @@ fn command_that_hit_the_line_reports_threads_even_if_the_account_dropped_back() 
     assert_line_tests_judgeable();
     let _one_at_a_time = line_test_lock();
     let r = TestRoot::new();
-    let now = limits::account_threads().expect("读得到账号线程数");
+    let now = life_core::probe::account_threads().expect("读得到账号线程数");
     let cap = (now + 60).to_string();
-    let mut n = Node::start(&r.0, &["--nproc-limit", &cap, "--user-margin", "0"]);
+    let mut n = Node::start(
+        &r.0,
+        &[
+            "--nproc-limit",
+            &cap,
+            "--on",
+            "threads>=nproc-0:refuse,threads>=nproc-0:shed",
+        ],
+    );
     n.hello();
     // 子 shell 起 sleep 直到 fork 被拒（子 shell 退 2）；外层只用内建命令（不 fork）：
     // 停掉其中 8 个、空转一下等垫片收掉它们，再退 2

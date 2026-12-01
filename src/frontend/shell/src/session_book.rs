@@ -299,7 +299,7 @@ impl Book {
         &self,
         origin: &crate::origin::Origin,
         sids: &std::collections::BTreeSet<String>,
-    ) -> Vec<cmd_wire::watch::BranchHeld> {
+    ) -> Vec<cmd_wire::sessions::record::watch::BranchHeld> {
         let mine = self.branch.get(origin);
         sids.iter()
             .map(|sid| match mine.and_then(|m| m.get(sid)) {
@@ -308,13 +308,13 @@ impl Book {
                     off,
                     sum: Some(sum),
                     ..
-                }) => cmd_wire::watch::BranchHeld {
+                }) => cmd_wire::sessions::record::watch::BranchHeld {
                     sid: sid.clone(),
                     path: Some(path.clone()),
                     at: off.len() as u64,
                     sum: Some(sum.clone()),
                 },
-                _ => cmd_wire::watch::BranchHeld {
+                _ => cmd_wire::sessions::record::watch::BranchHeld {
                     sid: sid.to_string(),
                     ..Default::default()
                 },

@@ -321,3 +321,49 @@ mod on_disk {
         assert!(manifest_text_at(&accts.join(MANIFEST_FILE)).is_err());
     }
 }
+
+/// 门说不出家目录：那一份整份交上来（码 · 那一句 · 原话），不压成一句、原话不只进日志。
+#[test]
+fn a_home_the_door_cannot_tell_keeps_its_raw() {
+    use crate::common::said::Said;
+    use cmd_wire::files as w;
+    struct NoHome;
+    impl crate::common::door::Door for NoHome {
+        fn home(&self, _: w::HomeReq) -> Result<w::FilesPathReply, Said> {
+            Err(Said::with_raw("那一句".to_string(), "door-raw").coded("io_failed"))
+        }
+        fn stat(&self, _: w::StatReq) -> Result<w::StatReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn ls(&self, _: w::LsReq) -> Result<w::LsReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn peek(&self, _: w::FilesPeekReq) -> Result<w::FilesPeekReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn put(&self, _: w::FilesPutReq) -> Result<w::FilesPutReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn delete(&self, _: w::FilesDeleteReq) -> Result<w::batch::BatchReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn copy(&self, _: w::FilesCopyReq) -> Result<w::batch::BatchReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn mkdir(&self, _: w::FilesMkdirReq) -> Result<w::FilesPathReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn link(&self, _: w::FilesLinkReq) -> Result<w::FilesPathReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn rename_to(&self, _: w::FilesRenameReq) -> Result<w::FilesPathReply, Said> {
+            unreachable!("只问家目录")
+        }
+        fn chmod(&self, _: w::FilesChmodReq) -> Result<w::batch::BatchReply, Said> {
+            unreachable!("只问家目录")
+        }
+    }
+    let e = home(&NoHome).unwrap_err();
+    assert_eq!(e.said, "那一句");
+    assert_eq!(e.raw.as_deref(), Some("door-raw"));
+}

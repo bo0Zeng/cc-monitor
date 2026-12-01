@@ -25,6 +25,7 @@ fn line(seq: u64) -> Frame {
         cwd: None,
         byte_offset: 0,
         rid: None,
+        cells: Vec::new(),
     })
 }
 
@@ -55,7 +56,7 @@ async fn a_flooded_tap_never_costs_or_reorders_a_content_frame() {
     drop(tap_tx);
     let mut out: Vec<u8> = Vec::new();
     writer_task(
-        &mut out,
+        Down::new(&mut out, false),
         rx,
         reply_rx,
         Fed(tap_rx),
@@ -116,7 +117,15 @@ async fn pushed_frames_get_their_clock_faces_in_the_stream_zone() {
     drop(tx);
     let mut out: Vec<u8> = Vec::new();
     let sh = Tz::named("Asia/Shanghai").unwrap();
-    writer_task(&mut out, rx, reply_rx, Fed(tap_rx), sh, None).await;
+    writer_task(
+        Down::new(&mut out, false),
+        rx,
+        reply_rx,
+        Fed(tap_rx),
+        sh,
+        None,
+    )
+    .await;
     drop(reply_tx);
     let text = String::from_utf8(out).unwrap();
     let started = copy_core::copy_text("agentWindow.facts.started", &[("time", "04:30")]);
@@ -139,7 +148,15 @@ async fn written_record(rec: crate::agents::record::BackRecord) -> serde_json::V
     drop(tx);
     let mut out: Vec<u8> = Vec::new();
     let sh = Tz::named("Asia/Shanghai").unwrap();
-    writer_task(&mut out, rx, reply_rx, Fed(tap_rx), sh, None).await;
+    writer_task(
+        Down::new(&mut out, false),
+        rx,
+        reply_rx,
+        Fed(tap_rx),
+        sh,
+        None,
+    )
+    .await;
     drop(reply_tx);
     let text = String::from_utf8(out).unwrap();
     let v: serde_json::Value = serde_json::from_str(text.lines().next().expect("一帧")).unwrap();
@@ -192,6 +209,7 @@ fn page(id: &str) -> Frame {
         said: None,
         detail: None,
         data: Some(serde_json::json!({ "pad": pad })),
+        body: None,
     })
 }
 
@@ -211,7 +229,7 @@ async fn a_live_line_goes_out_before_the_next_page_of_a_paged_reply() {
     let mut out: Vec<u8> = Vec::new();
     // 出方向关了 ⇒ 写者在出方向排空之后把排着的页写完再寿终；判的是写出去的那几帧的先后。
     writer_task(
-        &mut out,
+        Down::new(&mut out, false),
         rx,
         reply_rx,
         Fed(tap_rx),
@@ -317,7 +335,15 @@ async fn a_queued_burst_goes_out_whole_in_one_flush() {
     drop(tx);
     let out = Flushed::default();
     let mut w = out.clone();
-    writer_task(&mut w, rx, reply_rx, Fed(tap_rx), Default::default(), None).await;
+    writer_task(
+        Down::new(&mut w, false),
+        rx,
+        reply_rx,
+        Fed(tap_rx),
+        Default::default(),
+        None,
+    )
+    .await;
     drop(reply_tx);
     assert_eq!(
         seqs(&out.sent_lines()),
@@ -341,7 +367,15 @@ async fn a_lone_frame_goes_out_at_once() {
     let out = Flushed::default();
     let w = out.clone();
     let task = tokio::spawn(async move {
-        writer_task(w, rx, reply_rx, Fed(tap_rx), Default::default(), None).await;
+        writer_task(
+            Down::new(w, false),
+            rx,
+            reply_rx,
+            Fed(tap_rx),
+            Default::default(),
+            None,
+        )
+        .await;
         drop(reply_tx);
     });
     tx.try_send(line(1)).expect("line 灌");
@@ -370,6 +404,7 @@ async fn a_long_flood_is_flushed_every_64k() {
             cwd: None,
             byte_offset: 0,
             rid: None,
+            cells: Vec::new(),
         })
     };
     let (tx, rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
@@ -381,7 +416,15 @@ async fn a_long_flood_is_flushed_every_64k() {
     drop(tx);
     let out = Flushed::default();
     let mut w = out.clone();
-    writer_task(&mut w, rx, reply_rx, Fed(tap_rx), Default::default(), None).await;
+    writer_task(
+        Down::new(&mut w, false),
+        rx,
+        reply_rx,
+        Fed(tap_rx),
+        Default::default(),
+        None,
+    )
+    .await;
     drop(reply_tx);
     assert_eq!(
         seqs(&out.sent_lines()),
@@ -436,7 +479,15 @@ async fn the_writer_says_whether_it_stopped_because_the_peer_left() {
     let (_tap_tx, tap_rx) = tokio::sync::mpsc::channel::<Frame>(1);
     tx.try_send(line(0)).unwrap();
     assert_eq!(
-        writer_task(PeerLeft, rx, reply_rx, Fed(tap_rx), sh.clone(), None).await,
+        writer_task(
+            Down::new(PeerLeft, false),
+            rx,
+            reply_rx,
+            Fed(tap_rx),
+            sh.clone(),
+            None
+        )
+        .await,
         WriterEnd::PeerGone
     );
     drop(tx);
@@ -447,7 +498,15 @@ async fn the_writer_says_whether_it_stopped_because_the_peer_left() {
     drop(tx);
     let mut out: Vec<u8> = Vec::new();
     assert_eq!(
-        writer_task(&mut out, rx, reply_rx, Fed(tap_rx), sh, None).await,
+        writer_task(
+            Down::new(&mut out, false),
+            rx,
+            reply_rx,
+            Fed(tap_rx),
+            sh,
+            None
+        )
+        .await,
         WriterEnd::Closed
     );
 }
@@ -541,7 +600,14 @@ async fn ends_with(out: Breaks, frames: Vec<Frame>, close: bool) -> WriterEnd {
     let keep = (!close).then_some(tx);
     let end = tokio::time::timeout(
         guard_core::wall::CEILING,
-        writer_task(out, rx, reply_rx, Fed(tap_rx), Default::default(), None),
+        writer_task(
+            Down::new(out, false),
+            rx,
+            reply_rx,
+            Fed(tap_rx),
+            Default::default(),
+            None,
+        ),
     )
     .await
     .expect("写者该停却没停");
@@ -589,6 +655,7 @@ fn fat(seq: u64) -> Frame {
         cwd: None,
         byte_offset: 0,
         rid: None,
+        cells: Vec::new(),
     })
 }
 
@@ -651,6 +718,7 @@ fn reply(id: &str) -> Frame {
         said: None,
         detail: None,
         data: None,
+        body: None,
     })
 }
 
@@ -665,7 +733,14 @@ async fn replies_then_closed(out: impl tokio::io::AsyncWrite + Unpin, n: usize) 
     drop(tx);
     let end = tokio::time::timeout(
         guard_core::wall::CEILING,
-        writer_task(out, rx, reply_rx, Fed(tap_rx), Default::default(), None),
+        writer_task(
+            Down::new(out, false),
+            rx,
+            reply_rx,
+            Fed(tap_rx),
+            Default::default(),
+            None,
+        ),
     )
     .await
     .expect("写者该停却没停");
@@ -768,7 +843,7 @@ async fn the_tail_of_queued_replies_is_bounded_while_replies_keep_coming() {
     let end = tokio::time::timeout(
         guard_core::wall::CEILING,
         writer_task(
-            Yields(false),
+            Down::new(Yields(false), false),
             rx,
             reply_rx,
             Fed(tap_rx),
@@ -780,4 +855,117 @@ async fn the_tail_of_queued_replies_is_bounded_while_replies_keep_coming() {
     .expect("一直有应答送进来，写者就停不下来");
     assert_eq!(end, WriterEnd::Closed);
     feeder.await.unwrap();
+}
+
+/// 带体的应答写出去是 `<n> <JSON>\n<体>`（行协议的原样体）：体里的换行照原样，JSON 里没有体；不带体的照旧一行。
+#[tokio::test]
+async fn a_reply_with_a_body_goes_out_as_a_bodied_frame() {
+    let out = Flushed::default();
+    let (tx, rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let (reply_tx, reply_rx) = tokio::sync::mpsc::channel::<Frame>(4);
+    let (_tap_tx, tap_rx) = tokio::sync::mpsc::channel::<Frame>(1);
+    let body = b"a\nb\n\x00\xff".to_vec();
+    let Frame::Reply(mut r) = reply("b") else {
+        unreachable!()
+    };
+    r.body = Some(body.clone());
+    reply_tx.try_send(Frame::Reply(r)).unwrap();
+    reply_tx.try_send(reply("plain")).unwrap();
+    drop(tx);
+    let end = tokio::time::timeout(
+        guard_core::wall::CEILING,
+        writer_task(
+            Down::new(out.clone(), false),
+            rx,
+            reply_rx,
+            Fed(tap_rx),
+            Default::default(),
+            None,
+        ),
+    )
+    .await
+    .expect("写者该停却没停");
+    assert_eq!(end, WriterEnd::Closed);
+    let sent = out.0.lock().unwrap().sent.clone();
+    let head = format!("{} ", body.len());
+    assert!(
+        sent.starts_with(head.as_bytes()),
+        "{:?}",
+        String::from_utf8_lossy(&sent)
+    );
+    let nl = sent.iter().position(|&c| c == b'\n').unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&sent[head.len()..nl]).unwrap();
+    assert_eq!(json["id"], "b");
+    assert!(json.get("body").is_none());
+    assert_eq!(
+        &sent[nl + 1..nl + 1 + body.len()],
+        &body[..],
+        "体逐字节原样"
+    );
+    let rest: serde_json::Value =
+        serde_json::from_slice(sent[nl + 1 + body.len()..].strip_suffix(b"\n").unwrap()).unwrap();
+    assert_eq!(rest["id"], "plain");
+}
+
+/// 常驻那条压的时候，帧在哪儿完由写者说（`Down::end_frame`）：带多行文本体的一帧整帧一个上下文（行与行互相回指，压到原样的十分之一以下）；
+/// 两帧一模一样，第二帧也回指不到第一帧（线上约是一帧的两倍）——写者没说「这一帧完了」就会连成一个上下文。客户端照读回逐字节相同。
+#[tokio::test]
+async fn a_compressing_writer_cuts_after_each_whole_frame() {
+    use tokio::io::AsyncReadExt as _;
+    let text: Vec<u8> = (0..400)
+        .flat_map(|i| {
+            format!("    let value_{} = compute(input, {});\n", i % 4, i % 4).into_bytes()
+        })
+        .collect();
+    async fn run(copies: usize, text: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let out = Flushed::default();
+        let (tx, rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+        let (reply_tx, reply_rx) = tokio::sync::mpsc::channel::<Frame>(4);
+        let (_tap_tx, tap_rx) = tokio::sync::mpsc::channel::<Frame>(1);
+        for _ in 0..copies {
+            let Frame::Reply(mut r) = reply("b") else {
+                unreachable!()
+            };
+            r.body = Some(text.to_vec());
+            reply_tx.try_send(Frame::Reply(r)).unwrap();
+        }
+        drop(tx);
+        drop(reply_tx);
+        tokio::time::timeout(
+            guard_core::wall::CEILING,
+            writer_task(
+                Down::new(out.clone(), true),
+                rx,
+                reply_rx,
+                Fed(tap_rx),
+                Default::default(),
+                None,
+            ),
+        )
+        .await
+        .expect("写者该停却没停");
+        let sent = out.0.lock().unwrap().sent.clone();
+        let mut back = Vec::new();
+        resident_client::line::Inflate::new(tokio::io::BufReader::new(&sent[..]))
+            .read_to_end(&mut back)
+            .await
+            .unwrap();
+        (sent, back)
+    }
+    let (one, back) = run(1, &text).await;
+    assert!(back.ends_with(&text), "客户端解出来的不是那份体");
+    assert!(
+        one.len() * 10 < back.len(),
+        "一帧线上 {} 字节、原样 {}：体在换行处被切开了",
+        one.len(),
+        back.len()
+    );
+    let (two, back2) = run(2, &text).await;
+    assert_eq!(back2, [back.clone(), back].concat(), "两帧解出来不对");
+    assert!(
+        two.len() * 10 >= one.len() * 18,
+        "两帧线上 {}、一帧 {}：第二帧回指了第一帧",
+        two.len(),
+        one.len()
+    );
 }

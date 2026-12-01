@@ -4,7 +4,7 @@
  * 树与汇总句是后端写好的（`kids` · `kids_text` · `kids_open`，三组只列第一层）：面板照摆，不自己数、不自己判开不开。
  */
 import { describe, it, expect } from "vitest";
-import { AgentsPanel } from "../../../src/frontend/ui/agents-panel";
+import { AgentsPanel } from "../../../src/frontend/ui/features/sessions/agents-panel";
 import type { RunInfo } from "../../../src/frontend/ui/generated/RunInfo";
 import type { RunState } from "../../../src/frontend/ui/generated/RunState";
 import type { SessionRuns } from "../../../src/frontend/ui/generated/SessionRuns";

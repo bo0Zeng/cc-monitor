@@ -85,6 +85,10 @@ mod local_backend;
 #[cfg(test)]
 #[path = "../../../../tests/frontend/shell/payload_judgment_rules.rs"]
 mod judgment_rules;
+// 状态点的形色表的生成物（`src/frontend/ui/generated/dot-looks.ts` · 手机 `DotLooks.kt`）：只读 `cmd_wire::dot_look`。
+#[cfg(test)]
+#[path = "../../../../tests/frontend/shell/dot_looks_export.rs"]
+mod dot_looks_export;
 // 「创建路径不许铸出主路杀不掉的名字」与它的发现口径（原挂 `backend/control/` 那一层的测试段，改挂壳根）。
 #[cfg(test)]
 #[path = "../../../../tests/frontend/shell/backend_kill_creation_detect.rs"]
@@ -151,7 +155,7 @@ mod launch;
 mod local_backend_host; // P2s（C8）：本机后端的生命周期（起/停/状态）——命令不能与 IPC 命令清单同模块，理由见该模块头注
 mod logging;
 mod platform; // C10：平台相关的 fs 原语的唯一住址，注入给平台无关的 backend
-              // 分叉的 monitor 这一侧（整个模块）删了：界面经通道直说那台后端 `session-fork`（`src/frontend/ui/session-writes.ts`）。
+              // 分叉的 monitor 这一侧（整个模块）删了：界面经通道直说那台后端 `session-fork`（`src/frontend/ui/features/sessions/session-writes.ts`）。
 mod files_batch_relay; // 后端的 `files_batch` 帧（一组做到哪了）按票转给文件窗口订的 `files-batch/<票>`
 mod remote_resident; // 远端常驻后端：起 · 找（`--resident-ensure`）→ 隧道 → 握手；停（`--resident-stop`）
 mod session_book;
@@ -196,7 +200,7 @@ mod parity_ledger; // L5：本地/远端平价对账表（§40 的机制那半�
 mod quote_singleton_guard; // U8c-2b-0：POSIX 单引号 quote 在 Rust 侧只许有一个实现（账本 S5）
 
 // 大纲清单与会话内查找两个模块（`session_outline` / `session_find`）删了：
-//   界面经通道直接说帧命令 `history-user-inputs` / `history-find`，后端出成品（`src/frontend/ui/session-reads.ts`）。
+//   界面经通道直接说帧命令 `history-user-inputs` / `history-find`，后端出成品（`src/frontend/ui/features/sessions/session-reads.ts`）。
 // 远端流断线重连后，旁路快照从续点接着拉（不再从第 0 行整份重拉）。
 mod snapshot_resume;
 // `tasks` 模块（本机任务 notify ＋ `task-update`）删了：监视进后端，界面经通道订 `changed/tasks`。
@@ -380,7 +384,8 @@ pub(crate) fn center_window_in_work_area(w: &tauri::WebviewWindow) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 被当成借控制台的一次性小助手起的那一趟（本二进制的隐藏子命令，`platform::console::helper_main`）：做完就退，不起 monitor。
-    if let Some(code) = platform::console::helper_main() {
+    // 切标签页那一件的规则由这里交给它（`bind::tab_rule`），平台层不认识规则。
+    if let Some(code) = platform::console::helper_main(bind::tab_rule) {
         std::process::exit(code);
     }
     // 真机诊断子命令 `--ccm-pick <pid>`（与 `--ccm-console` 同族）：照 ↗ 本机那一格算一次结局、印成一行 JSON，做完就退。
@@ -399,7 +404,7 @@ pub fn run() {
     // dispatcher 锁死，且我们要捕获 setup() 期间的所有 log。
     //
     // logging 模块内部把所有复杂度（rolling file appender / non_blocking writer /
-    // ErrorEmitterLayer / EnvFilter reload）封死，对外只暴露 init + state。
+    // EnvFilter reload）封死，对外只暴露 init + state。
     //
     // **monitor_data_dir 必须能解析**：家目录按两侧同一条规矩（`relay_route_core::home_dir`）推，不依赖任何
     // 配置（避免 log 初始化跟 config 初始化循环依赖）；推不出退到临时目录。
@@ -461,10 +466,11 @@ pub fn run() {
         }
         use tauri::Manager;
         let app = window.app_handle();
-        // 窗口没了 ⇒ 它的订阅整份作废（终端画面流顺手替它向那台退订）。
+        // 窗口没了 ⇒ 它的订阅整份作废（终端画面流顺手替它向那台退订）、它开着的流全收。
         if let Some(replay) = app.try_state::<Arc<event_replay::EventReplay>>() {
             replay.drop_webview(window.label());
         }
+        chan::webview::drop_streams(window.label());
         let alive: Vec<String> = app.webview_windows().keys().cloned().collect();
         let alive: Vec<&str> = alive.iter().map(String::as_str).collect();
         for label in windows_to_destroy_after(window.label(), &alive) {
@@ -492,6 +498,8 @@ pub fn run() {
         if let Some(replay) = webview.try_state::<Arc<event_replay::EventReplay>>() {
             replay.drop_webview(webview.label());
         }
+        // 页面重载：上一页开着的流没人收了，全收。
+        chan::webview::drop_streams(webview.label());
     });
 
     builder
@@ -537,8 +545,7 @@ pub fn run() {
             let own = platform::own_fs::OwnState::issue().ok_or("no data dir")?;
             tracing::info!("monitor_data_dir: {}", own.root().display());
 
-            // v2.0.0：把 AppHandle 注入给 ErrorEmitterLayer（之前一直是 None，
-            // setup 期间的 ERROR 只写 log；从这里开始 ERROR 才会弹前端 toast）
+            // 把 AppHandle 装成 `ui_error` 的出口（`ui_error::tell` 那几种出错从这里起才推给界面，之前只进日志）。
             logging_state.install_error_emitter(app.handle().clone());
 
             // v1.7.1：把当前 exe 路径记到 auto-launch.json，让 cc function 能在用户启用
@@ -662,7 +669,7 @@ pub fn run() {
             //   （`mcp-read` · `mcp-sync-source` / `-preview` / `-apply`，`src/frontend/ui/mcp-reads.ts` · `src/frontend/ui/mcp-sync-reads.ts`）。
             // 资产目录同步（`assets_sync`）与 skill 装 / 卸三条退役：界面经通道直问那台后端
             //   （`assets-sync` 问 `<local>` · `skill-read` / `skill-install-plan` / `skill-install-apply` / `skill-uninstall-apply`，
-            //   `src/frontend/ui/assets-sync-reads.ts` · `src/frontend/ui/skill-install-reads.ts`）。
+            //   `src/frontend/ui/features/assets/assets-sync-reads.ts` · `src/frontend/ui/skill-install-reads.ts`）。
             forget_session,
             watch_sessions,
             kept_sessions,
@@ -687,7 +694,7 @@ pub fn run() {
             // 历史清单住本机常驻后端（`history-list`，远端那一支代问）；注解跟着会话住在那台（`history-annotate` 问那台；会话的号问那台的 `session-account`），
             //   界面经通道问（`history-list-reads.ts` · `history-reads.ts`）。
             // 会话正文四条（整份读 · 子 agent · 按偏移 · 按行号）退役：那台后端出记录行，
-            //   界面经通道直问（`src/frontend/ui/record-reads.ts`：`history-page` · `history-subagent` · `history-lines`）。
+            //   界面经通道直问（`src/frontend/ui/features/sessions/record/record-reads.ts`：`history-page` · `history-subagent` · `history-lines`）。
             // 接上骨架的会话，重放缓冲只留尾巴
             // 远端装 / 卸别名块那两条命令并进上面 `aliases_block_install` / `_remove`（带 `origin`），删。
             // F08c：部署 / 卸载远端后端（SFTP 写 ~/.cc-monitor/bin，SS-G 部署写豁免）。
@@ -710,8 +717,7 @@ pub fn run() {
             filewin::entry::open_file_window,
             // 退出 / 重启 cc-monitor 之前现读各文件窗口说的「会打断什么」（`chan/host.rs::busy`）。
             chan::host::filewin_interrupts,
-            // skill 接入面三条（收件箱的列 / 读 / 写）退役：界面经通道直问那台后端
-            //   （`skill-host-list` / `-read` / `-write`，声明与围栏住后端 `agents/claudecode/skill_host.rs`）。
+            // skill 接入面三条（收件箱的列 / 读 / 写）退役，后端那一侧也已删掉。
             // **主界面说 `call` 的那一跳**：webview ⇒ 通道 ⇒ 注入的后端句柄。
             chan::webview::chan_call,
             // 会话内容经通道的 `subscribe`（本地撤单 · credit）。
@@ -719,6 +725,10 @@ pub fn run() {
             chan::webview::chan_subscribe,
             chan::webview::chan_want,
             chan::webview::chan_stop,
+            chan::webview::chan_stream,
+            chan::webview::chan_stream_bytes,
+            chan::webview::chan_stream_credit,
+            chan::webview::chan_stream_shut,
             // 聊天附件那一份的字节放进本机暂存区、回路径（交 `attach-draft-put`）。
             attach_stage::attach_stage,
             // issue #6: 历史全文搜索那三条命令（本机索引）删了：本机远端都经通道说 `history-search`。
@@ -857,6 +867,7 @@ pub(crate) fn batch_to_payloads(
                     end: line.end,
                     rid: line.rid,
                     catch_up: line.catch_up,
+                    cells: line.cells,
                 });
             }
             None => {
@@ -1189,7 +1200,7 @@ async fn open_settings_window(
             w.set_focus().discard(Why::WindowBestEffort);
             if let Some(t) = target {
                 let to = tauri::EventTarget::webview_window(label);
-                if let Err(e) = app.emit_to(to, "settings-target", t) {
+                if let Err(e) = app.emit_to(to, crate::ui_contract::events::SETTINGS_TARGET, t) {
                     tracing::warn!("settings target not delivered: {e}");
                 }
             }
@@ -1246,13 +1257,16 @@ const FRONT_HOP: std::time::Duration = std::time::Duration::from_secs(5);
 /// ↗ 拉会话的终端窗口（本机会话与远端会话同一条）：问本机后端一次这条会话在这台电脑上的哪儿（`session-window`：窗口标签 · 进程链，
 /// 或写好的那一张，连同窗口那一跳没成时每一种结局码的那一张）⇒ 先按标签、再沿链每一级先问它显示在哪个窗口（Windows 问控制台 ·
 /// Linux 查握手表）、再看属主的窗口，校验、拉前（`bind::bring_session_window`）⇒ 切过去了，或照结局码在回包里挑的那一张
-/// （`bind::told`）；标签没对上、链又空 ⇒ 回包的那一张。壳不写字。问本机后端没问成 ⇒ 那一份失败原样（连接层写的那一句）。
+/// （`bind::told`）；标签没对上、链又空 ⇒ 回包的那一张；分不清 ⇒ 那一张连候选窗口，界面列出来挑。
+/// 带着挑回来的那个（`pick`）⇒ 不再认，照它的指纹核过、拉前（`bind::bring_picked`），结局照常照码挑那一张。
+/// 壳不写字。问本机后端没问成 ⇒ 那一份失败原样（连接层写的那一句）。
 ///
 /// **必须 async + spawn_blocking** 隔离 Win32 sync 调用（v1.6.5 的教训）。
 #[tauri::command]
 async fn bring_terminal_to_front(
     origin: crate::origin::Origin,
     sid: cmd_wire::Sid,
+    pick: Option<cmd_wire::front::FrontWindow>,
     app: tauri::AppHandle,
 ) -> Result<cmd_wire::front::FrontTold, cmd_wire::failed::Failed> {
     // 状态经 `AppHandle` 取、不收 `tauri::State<'_, …>` 参数：带引用参数的 async 命令，`#[tauri::command]` 的展开里
@@ -1261,7 +1275,7 @@ async fn bring_terminal_to_front(
     origin
         .route("bring_terminal_to_front")
         .map_err(|b| Said::from(chan::said::blank_origin(&b)).named("bring_terminal_to_front"))?;
-    let req = cmd_wire::session::SessionWindowReq {
+    let req = cmd_wire::sessions::session::SessionWindowReq {
         machine: origin,
         sid,
     };
@@ -1270,8 +1284,10 @@ async fn bring_terminal_to_front(
         crate::frame_query::ask(&crate::origin::Origin::local(), &req, None, deadline).await?;
     let r: Result<cmd_wire::front::FrontTold, Said> = async move {
         let (labels, chain) = (window.labels.clone(), window.chain.clone());
-        let hop =
-            tokio::task::spawn_blocking(move || bind::bring_session_window(&labels, &chain, &bind));
+        let hop = tokio::task::spawn_blocking(move || match pick {
+            Some(w) => Some(bind::bring_picked(&w, &chain)),
+            None => bind::bring_session_window(&labels, &chain, &bind),
+        });
         let outcome = match tokio::time::timeout(FRONT_HOP, hop).await {
             Ok(joined) => joined.map_err(Said::crashed)?,
             Err(_) => Some(bind::FrontOutcome::TimedOut),
@@ -1371,46 +1387,56 @@ enum OsOpen {
     LogFile,
 }
 
-/// 壳起本机程序「打开 / 在文件夹中显示」的唯一一门：界面不拿 opener 插件，打开路径 · 网址 · 日志都经这里；挑程序住 `platform/proc.rs`。
+/// [`os_open`] 起什么：`(程序, 实参)`；`None` ⇒ 不起（显示那一样总线答上了）。**纯函数**（日志那一份 · 总线那一问都是注入的）。
+/// 路径只认绝对路径；网址只收 `openable_url` 收的；显示先问总线（`bus`，只有 Linux 真问），答不上照 `os_revealer` 挑；打开照 `os_opener` 挑。
+fn os_open_plan(
+    what: OsOpen,
+    log: impl FnOnce() -> Option<std::path::PathBuf>,
+    bus: impl FnOnce(&str) -> bool,
+) -> Result<Option<(&'static str, Vec<String>)>, Said> {
+    let local = |p: String| -> Result<String, Said> {
+        if std::path::Path::new(&p).is_absolute() {
+            Ok(p)
+        } else {
+            Err(Said::crashed(format!(
+                "os_open takes an absolute local path: {p:?}"
+            )))
+        }
+    };
+    let target = match what {
+        OsOpen::Reveal { path } => {
+            let target = local(path)?;
+            return Ok((!bus(&target)).then(|| platform::proc::os_revealer(&target)));
+        }
+        OsOpen::Path { path } => local(path)?,
+        OsOpen::Url { url } if platform::proc::openable_url(&url) => url,
+        OsOpen::Url { url } => {
+            return Err(Said::crashed(format!(
+                "os_open opens only http, https and mailto URLs: {url:?}"
+            )))
+        }
+        OsOpen::LogFile => log()
+            .ok_or_else(|| Said::of("rsLib.log.none", &[]))?
+            .to_string_lossy()
+            .into_owned(),
+    };
+    Ok(Some(platform::proc::os_opener(&target)))
+}
+
+/// 壳起本机程序「打开 / 在文件夹中显示」的唯一一门：界面不拿 opener 插件，打开路径 · 网址 · 日志都经这里；起什么照 [`os_open_plan`]，挑程序住 `platform/proc.rs`。
 #[tauri::command]
 async fn os_open(app: tauri::AppHandle, what: OsOpen) -> Result<(), cmd_wire::failed::Failed> {
     let r: Result<(), Said> = async move {
-        let local = |p: &str| -> Result<String, Said> {
-            if std::path::Path::new(p).is_absolute() {
-                Ok(p.to_string())
-            } else {
-                Err(Said::crashed(format!(
-                    "os_open takes an absolute local path: {p:?}"
-                )))
-            }
-        };
-        let (reveal, target) = match what {
-            OsOpen::Path { path } => (false, local(&path)?),
-            OsOpen::Reveal { path } => (true, local(&path)?),
-            OsOpen::Url { url } if platform::proc::openable_url(&url) => (false, url),
-            OsOpen::Url { url } => {
-                return Err(Said::crashed(format!(
-                    "os_open opens only http, https and mailto URLs: {url:?}"
-                )))
-            }
-            OsOpen::LogFile => {
-                let state = app.state::<Arc<logging::LoggingState>>().inner().clone();
-                let path = state
-                    .current_log_file()
-                    .ok_or_else(|| Said::of("rsLib.log.none", &[]))?;
-                (false, path.to_string_lossy().into_owned())
-            }
-        };
+        let state = app.state::<Arc<logging::LoggingState>>().inner().clone();
         Ok(tokio::task::spawn_blocking(move || {
-            if reveal {
-                if platform::proc::reveal_on_bus(&target) {
-                    return Ok(());
-                }
-                let (bin, args) = platform::proc::os_revealer(&target);
-                return open_with(bin, &args);
+            match os_open_plan(
+                what,
+                || state.current_log_file(),
+                platform::proc::reveal_on_bus,
+            )? {
+                Some((bin, args)) => open_with(bin, &args),
+                None => Ok(()),
             }
-            let (bin, args) = platform::proc::os_opener(&target);
-            open_with(bin, &args)
         })
         .await
         .map_err(Said::crashed)??)
@@ -1458,6 +1484,10 @@ mod env_scrub_tests;
 #[cfg(test)]
 #[path = "../../../../tests/frontend/shell/lib_batch_tests.rs"]
 mod batch_tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/frontend/shell/lib_os_open_tests.rs"]
+mod os_open_tests;
 
 #[cfg(test)]
 #[path = "../../../../tests/frontend/shell/agent_window_label_tests.rs"]

@@ -352,6 +352,10 @@ pub fn return_freed_pages_at_once() {
 #[path = "../../../tests/backend/platform/freed_memory_tests.rs"]
 mod freed_memory_tests;
 
+#[cfg(test)]
+#[path = "../../../tests/backend/platform/glibc_floor_tests.rs"]
+mod glibc_floor_tests;
+
 /// [`raise_open_files_limit`] 的结局（`Display` 是记进日志的那一句）。
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenFiles {
@@ -470,9 +474,10 @@ pub fn lower_this_thread() -> bool {
     {
         // Linux 上 nice 值按线程记：`setpriority(PRIO_PROCESS, 线程号)` 只动这一条。
         // 已经比这还低（整个进程被 `nice` 起来的）⇒ 不动（往高调要特权，也不该）。
+        // 线程号经裸系统调用取：glibc 的同名函数 2.30 才有，直接调它老 glibc 的编译机上链不起来（判据 glibc_floor_tests）。
         // SAFETY: 纯系统调用，参数是本线程号与一个常数，不碰内存。
         unsafe {
-            let tid = libc::gettid() as libc::id_t;
+            let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
             if libc::getpriority(libc::PRIO_PROCESS, tid) >= BACKGROUND_NICE {
                 return true;
             }

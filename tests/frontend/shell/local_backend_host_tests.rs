@@ -12,6 +12,7 @@
 //! ⚠ 按字样数会把注释 / 字符串里的测试属性字样也数成判据；族内真判据 49 条。
 
 use super::*;
+use cmd_wire::attach::Relation;
 
 /// M2：**两条载体起本机后端时交的是同一份环境**：中转端口 ＋（隔离跑时）家；没有另指凭据 / 注解位置的格。
 ///
@@ -2068,8 +2069,8 @@ fn a_local_backend_being_started_reads_as_starting() {
     let _g = crate::inbound_client::local_origin_test_lock();
     super::note_local_foreign(None);
     super::note_local_starting(true);
-    let starting = super::local_backend(false, Some("p8c-mine"));
-    let attached = super::local_backend(true, Some("p8c-mine"));
+    let starting = super::local_backend(false);
+    let attached = super::local_backend(true);
     super::note_local_starting(false);
     let stage = copy_text("machineState.stage.attach", &[]);
     assert!(
@@ -2077,33 +2078,24 @@ fn a_local_backend_being_started_reads_as_starting() {
         "{starting:?}"
     );
     assert_eq!(attached, L::Up);
-    assert!(matches!(
-        super::local_backend(false, Some("p8c-mine")),
-        L::Down { .. }
-    ));
+    assert!(matches!(super::local_backend(false), L::Down { .. }));
 }
 
-/// 口上占着别的构建 ⇒ 按两边构建的序说旧 / 新；解不出序、或手上没带后端字节（开发构建）⇒ 照没起来说。
+/// 口上占着别的构建 ⇒ 照那台答的新旧说旧 / 新；不可比 ⇒ 照没起来说。
 #[test]
 fn a_foreign_build_on_the_port_reads_by_its_order() {
     use crate::ui_contract::LocalBackend as L;
     let _g = crate::inbound_client::local_origin_test_lock();
-    let at = |foreign: Option<&str>, mine: Option<&str>| {
-        super::note_local_foreign(foreign.and_then(|b| foreign_in(b, true)));
-        let got = super::local_backend(false, mine);
+    let at = |relation: Relation| {
+        super::note_local_foreign(foreign_in(relation, true));
+        let got = super::local_backend(false);
         super::note_local_foreign(None);
         got
     };
-    assert!(matches!(
-        at(Some("p7a-old"), Some("p8c-mine")),
-        L::Older { .. }
-    ));
-    assert!(matches!(
-        at(Some("p9a-new"), Some("p8c-mine")),
-        L::Newer { .. }
-    ));
-    assert!(matches!(at(Some("odd"), Some("p8c-mine")), L::Down { .. }));
-    assert!(matches!(at(Some("p7a-old"), None), L::Down { .. }));
+    assert!(matches!(at(Relation::Older), L::Older { .. }));
+    assert!(matches!(at(Relation::Newer), L::Newer { .. }));
+    assert!(matches!(at(Relation::Incomparable), L::Down { .. }));
+    assert!(matches!(at(Relation::Same), L::Down { .. }));
 }
 
 /// 起本机后端的失败分两档：动得了手的（删文件 / 停进程 / 改权限位）把下一步交给本机那一台的状态成品；
@@ -2304,11 +2296,11 @@ fn the_host_never_writes_the_resident_dir_and_carries_no_key() {
         }
     }
     assert_eq!(
-        crate::local_backend_host::attach_line(None, None, None),
+        resident_client::attach::attach_line(None, None, None),
         "{\"attach\":true}\n"
     );
     assert_eq!(
-        crate::local_backend_host::attach_line(Some("Asia/Shanghai"), None, None),
+        resident_client::attach::attach_line(Some("Asia/Shanghai"), None, None),
         "{\"attach\":true,\"tz\":\"Asia/Shanghai\"}\n",
         "看的这一台的时区跟在旁边一格（后端按 `cmd_wire::attach::AttachLine` 读 `tz`）"
     );
@@ -3317,9 +3309,7 @@ fn three_fake_backends_land_in_three_different_cells() {
 /// 这一类判据从此永远读不到那句话 —— 字搬了家，尺子跟着去新家量。
 fn with_copy(code: impl AsRef<str>) -> String {
     let code = code.as_ref();
-    let table: serde_json::Value =
-        serde_json::from_str(include_str!("../../../src/shared/copy/table.json"))
-            .expect("文案表读不懂");
+    let table: serde_json::Value = serde_json::json!({ "entries": copy_core::table() });
     let mut out = code.to_string();
     let needle = "copy_text(";
     let mut rest = code;
@@ -3890,7 +3880,7 @@ fn the_local_backend_words_come_from_the_words_table() {
     let _g = crate::inbound_client::local_origin_test_lock();
     note_local_foreign(None);
     note_local_refused(Some("结束口上那个进程再重开（结构夹具）"));
-    let got = local_backend(false, Some("p8c-mine"));
+    let got = local_backend(false);
     note_local_refused(None);
     assert_eq!(
         got,
@@ -3924,25 +3914,19 @@ fn the_local_backend_says_its_dot_and_tone() {
     };
     note_local_foreign(None);
     note_local_starting(true);
-    let starting = local_backend(false, Some("p8c-mine"));
+    let starting = local_backend(false);
     note_local_starting(false);
     assert_eq!(face(&starting), Some((D::Pending, Tone::Busy)));
-    assert_eq!(
-        face(&local_backend(false, Some("p8c-mine"))),
-        Some((D::Failed, Tone::Fail))
-    );
-    note_local_foreign(foreign_in("p7a-old", true));
-    assert_eq!(
-        face(&local_backend(false, Some("p8c-mine"))),
-        Some((D::Warn, Tone::Warn))
-    );
+    assert_eq!(face(&local_backend(false)), Some((D::Failed, Tone::Fail)));
+    note_local_foreign(foreign_in(Relation::Older, true));
+    assert_eq!(face(&local_backend(false)), Some((D::Warn, Tone::Warn)));
     // 口上占着更新的构建：没连着、出错 ⇒ 画成没连着（比这一版新而连着的那台是绿点，与出错那一句对不上）。
-    note_local_foreign(foreign_in("p9a-new", true));
-    let newer = local_backend(false, Some("p8c-mine"));
+    note_local_foreign(foreign_in(Relation::Newer, true));
+    let newer = local_backend(false);
     assert!(matches!(newer, L::Newer { .. }), "{newer:?}");
     assert_eq!(face(&newer), Some((D::Failed, Tone::Fail)));
     note_local_foreign(None);
-    assert_eq!(face(&local_backend(true, Some("p8c-mine"))), None);
+    assert_eq!(face(&local_backend(true)), None);
 }
 
 /// 起本机后端被拒（口上有东西、接不上）：下一步那一句跟着走，直到再起一次把它清掉；接上了不说。
@@ -3957,19 +3941,19 @@ fn a_refused_local_start_carries_the_next_step() {
     note_local_foreign(None);
     note_local_refused(Some("停掉那个进程再重开"));
     assert_eq!(
-        next(local_backend(false, Some("p8c-mine"))).as_deref(),
+        next(local_backend(false)).as_deref(),
         Some("停掉那个进程再重开")
     );
-    note_local_foreign(foreign_in("p7a-old", false));
+    note_local_foreign(foreign_in(Relation::Older, false));
     assert_eq!(
-        next(local_backend(false, Some("p8c-mine"))).as_deref(),
+        next(local_backend(false)).as_deref(),
         Some("停掉那个进程再重开"),
         "口上是另一个家里的旧版那一形也带着（自家的上一版给［更新］、不带这一句：`an_older_backend_in_our_home_offers_update_not_retry`）"
     );
     note_local_foreign(None);
-    assert_eq!(local_backend(true, Some("p8c-mine")), L::Up, "接上了就不说");
+    assert_eq!(local_backend(true), L::Up, "接上了就不说");
     note_local_refused(None);
-    assert_eq!(next(local_backend(false, Some("p8c-mine"))), None);
+    assert_eq!(next(local_backend(false)), None);
 }
 
 /// 壳里不造机器状态成品（各台的成品在后端 `deploy::machine` 定）。
@@ -4050,9 +4034,9 @@ fn a_failed_local_start_says_why_on_the_local_row() {
     let _g = crate::inbound_client::local_origin_test_lock();
     super::note_local_foreign(None);
     super::note_local_failed(Some("没带本机后端 · 测试那一句"));
-    let failed = super::local_backend(false, Some("p8c-mine"));
+    let failed = super::local_backend(false);
     super::note_local_failed(None);
-    let plain = super::local_backend(false, Some("p8c-mine"));
+    let plain = super::local_backend(false);
     assert!(
         matches!(&failed, L::Down { said, .. } if said == "没带本机后端 · 测试那一句"),
         "{failed:?}"
@@ -4072,9 +4056,9 @@ fn a_failed_local_start_says_why_on_the_local_row() {
 }
 
 /// 口上那一份别的构建（判据造它的那一处）。
-fn foreign_in(build: &str, same_home: bool) -> Option<Foreign> {
+fn foreign_in(relation: Relation, same_home: bool) -> Option<Foreign> {
     Some(Foreign {
-        build: build.into(),
+        relation,
         same_home,
     })
 }
@@ -4086,10 +4070,10 @@ fn an_older_backend_in_our_home_offers_update_not_retry() {
     use crate::ui_contract::LocalBackend as L;
     use cmd_wire::machine::MachineFix as F;
     let _g = crate::inbound_client::local_origin_test_lock();
-    let at = |build: &str, same_home: bool| {
+    let at = |relation: Relation, same_home: bool| {
         note_local_refused(Some("结束进程 1 再重试"));
-        note_local_foreign(foreign_in(build, same_home));
-        let got = local_backend(false, Some("p8c-mine"));
+        note_local_foreign(foreign_in(relation, same_home));
+        let got = local_backend(false);
         note_local_foreign(None);
         note_local_refused(None);
         got
@@ -4106,14 +4090,14 @@ fn an_older_backend_in_our_home_offers_update_not_retry() {
         ),
         L::Up | L::Starting { .. } => panic!("{l:?}"),
     };
-    let ours = at("p7a-old", true);
+    let ours = at(Relation::Older, true);
     assert!(matches!(ours, L::Older { .. }), "{ours:?}");
     assert_eq!(
         fixes_next(&ours),
         (vec![(F::Update, copy_text("front.act.update", &[]))], None),
         "同一个家里的上一版：只给［更新］，不叫人去结束进程"
     );
-    let other = at("p7a-old", false);
+    let other = at(Relation::Older, false);
     assert_eq!(
         fixes_next(&other),
         (
@@ -4122,7 +4106,7 @@ fn an_older_backend_in_our_home_offers_update_not_retry() {
         ),
         "另一个家里的旧版不是这个 app 的上一版：不替它换"
     );
-    let newer = at("p9a-new", true);
+    let newer = at(Relation::Newer, true);
     assert!(matches!(newer, L::Newer { .. }), "{newer:?}");
     assert_eq!(
         fixes_next(&newer).0,
@@ -4143,24 +4127,79 @@ fn the_foreign_build_remembers_whether_it_lives_in_our_home() {
     };
     let env = vec![("CCM_RELAY_PORT".to_string(), "7000".to_string())];
     let mine = Some("p8c-mine");
+    // 问那台的那一下：记下被问了几次、交过去的是哪一版，答一个跟构建序对不上的值（壳要是自己比，就比不出这一格）。
+    let asked = std::cell::RefCell::new(Vec::<String>::new());
+    let ask = |m: &str| {
+        asked.borrow_mut().push(m.to_string());
+        Relation::Newer
+    };
     assert_eq!(
-        foreign_of(&hello("p7a-old", "7000"), mine, &env),
-        foreign_in("p7a-old", true)
+        foreign_of(&hello("p7a-old", "7000"), mine, &env, ask),
+        foreign_in(Relation::Newer, true)
     );
     assert_eq!(
-        foreign_of(&hello("p7a-old", "7001"), mine, &env),
-        foreign_in("p7a-old", false)
+        foreign_of(&hello("p7a-old", "7001"), mine, &env, ask),
+        foreign_in(Relation::Newer, false)
     );
-    assert_eq!(foreign_of(&hello("p8c-mine", "7001"), mine, &env), None);
-    assert_eq!(foreign_of(&hello("p7a-old", "7000"), None, &env), None);
-    assert_eq!(foreign_of("HTTP/1.1 200 OK", mine, &env), None);
+    assert_eq!(asked.borrow().as_slice(), ["p8c-mine", "p8c-mine"]);
+    assert_eq!(
+        foreign_of(&hello("p8c-mine", "7001"), mine, &env, ask),
+        None
+    );
+    assert_eq!(foreign_of(&hello("p7a-old", "7000"), None, &env, ask), None);
+    assert_eq!(foreign_of("HTTP/1.1 200 OK", mine, &env, ask), None);
+    assert_eq!(
+        asked.borrow().len(),
+        2,
+        "是这一版 · 手上没带 · 不是后端 ⇒ 不问"
+    );
     let me = guard_core::production_code(include_str!(
         "../../../src/frontend/shell/src/local_backend_host.rs"
     ));
     let probe = body_of(&me, "fn probe_listen_socket(");
+    // 去掉空白再比：排版怎么折行都认。
+    let flat: String = probe.split_whitespace().collect();
+    let want = "note_local_foreign(foreign_of(&line,mine,want_env,|m|{ask_relation(&sock,m)}))";
     assert!(
-        probe.contains("note_local_foreign(foreign_of(&line, mine, want_env))"),
-        "探口那一趟没经 `foreign_of` 记 ⇒ 本机那一行分不出是不是自家的上一版：{probe}"
+        flat.contains(want),
+        "探口那一趟没经 `foreign_of` 记、没在那条连接上问那台 ⇒ 本机那一行分不出是不是自家的上一版：{probe}"
+    );
+}
+
+/// 对着一个假口（读一行 attach、回一行）问：递过去的是只问新旧那一行（带 `probe` 与手上这一版），问回来的就是回话里那一格。
+#[cfg(unix)]
+#[test]
+fn asking_the_foreign_build_sends_mine_and_takes_its_answer() {
+    use std::io::{BufRead, Write};
+    let dir = std::env::temp_dir().join(format!("lbh-ask-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("建临时目录");
+    let path = dir.join("listen.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).expect("绑假口");
+    let server = std::thread::spawn(move || {
+        let (s, _) = listener.accept().expect("接");
+        let mut line = String::new();
+        std::io::BufReader::new(&s)
+            .read_line(&mut line)
+            .expect("读 attach 行");
+        let reply = cmd_wire::attach::AttachReply::Ok {
+            relation: Some(Relation::Older),
+            deflate: false,
+        }
+        .line();
+        (&s).write_all(reply.as_bytes()).expect("回");
+        line
+    });
+    let sock = own_chan::connect_blocking(&path).expect("连假口");
+    let got = ask_relation(&sock, "p8c-mine");
+    let sent = server.join().expect("假口收尾");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(got, Relation::Older);
+    let line: cmd_wire::attach::AttachLine = serde_json::from_str(sent.trim()).expect("attach 行");
+    assert_eq!(line.mine.as_deref(), Some("p8c-mine"));
+    assert!(
+        line.probe,
+        "递过去的是只问新旧那一行（那台回完就关、不当流客户）"
     );
 }
 
@@ -4275,20 +4314,20 @@ fn every_local_backend_case_is_the_shared_machine_table_cell() {
             said: said.clone(),
         }),
     };
-    let at = |foreign: Option<&str>| {
-        super::note_local_foreign(foreign.and_then(|b| foreign_in(b, false)));
-        let got = super::local_backend(false, Some("p8c-mine"));
+    let at = |foreign: Option<Relation>| {
+        super::note_local_foreign(foreign.and_then(|r| foreign_in(r, false)));
+        let got = super::local_backend(false);
         super::note_local_foreign(None);
         got
     };
     super::note_local_failed(None);
     super::note_local_starting(true);
-    let starting = super::local_backend(false, Some("p8c-mine"));
+    let starting = super::local_backend(false);
     super::note_local_starting(false);
     for (got, want) in [
         (starting, Local::Starting),
-        (at(Some("p7a-old")), Local::Older),
-        (at(Some("p9a-new")), Local::Newer),
+        (at(Some(Relation::Older)), Local::Older),
+        (at(Some(Relation::Newer)), Local::Newer),
         (at(None), Local::Down { failed: None }),
     ] {
         assert_eq!(look(&got), Some(local(want, &machine)), "{want:?}：{got:?}");
@@ -4304,5 +4343,26 @@ fn every_local_backend_case_is_the_shared_machine_table_cell() {
             },
             &machine
         ))
+    );
+}
+
+/// 壳不比构建序（R3：判定只在核心算一次）：口上那一份别的构建相对这一版的新旧由那台接 attach 行时判（后端 `wire::listen::admit`），
+/// 本文件生产段 `build_relation(` 零命中。正控：同一把尺子在合成的一行上认得出它。
+#[test]
+fn the_shell_never_orders_builds_itself() {
+    let me = guard_core::production_code(include_str!(
+        "../../../src/frontend/shell/src/local_backend_host.rs"
+    ));
+    let needle = format!("{}_relation(", "build");
+    let hits = |code: &str| code.lines().filter(|l| l.contains(&needle)).count();
+    assert_eq!(
+        hits(&me),
+        0,
+        "壳又自己比起了构建序 —— 新旧要照那台 attach 回话里那一格（`resident_client::attach::probe_relation`）"
+    );
+    assert_eq!(
+        hits("let r = deploy_contract::build_relation(&theirs, mine);"),
+        1,
+        "尺子瞎了"
     );
 }

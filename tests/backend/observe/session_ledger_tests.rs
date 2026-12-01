@@ -636,3 +636,103 @@ fn a_reconnectable_announced_as_unattachable_cannot_be_attached() {
         attach.get("b")
     );
 }
+
+/// 后端常驻整台、会话来来去去：说过已结束的至多记 [`LEDGER_ENDED_KEEP`] 条（先进先出，挤出的那条问记录在不在不再翻帧）；
+/// 出已结束那一刻号与「接不进去」那两格摘掉，号随已结束那一格留着（翻帧照旧带它）；可重连的照旧带这两格。
+#[test]
+fn the_ended_ledger_is_bounded_and_an_ending_drops_its_account_and_attach_cells() {
+    let mut l = SessionLedger::new();
+    let gone = |sid: &str| match removed(sid, Cause::Superseded) {
+        Ev::F(f) => f,
+        _ => unreachable!(),
+    };
+    let n = LEDGER_ENDED_KEEP + 3;
+    for i in 0..n {
+        let sid = format!("s{i}");
+        let Ev::F(Frame::SessionAdded(mut a)) = added(&sid) else {
+            unreachable!()
+        };
+        a.face = a.face.under(Some(format!("acct{i}")));
+        l.announced(&sid, Some(false));
+        l.on_frame(&Frame::SessionAdded(a));
+        l.on_frame(&gone(&sid));
+        assert!(
+            !l.accounts.contains_key(&sid),
+            "结束了号那一格还留着：{sid}"
+        );
+        assert!(
+            !l.unattachable.contains(&sid),
+            "结束了接不进去那一格还留着：{sid}"
+        );
+    }
+    assert_eq!(l.ended.len(), LEDGER_ENDED_KEEP, "已结束那一格没封顶");
+    assert_eq!(
+        l.ended_order.len(),
+        l.ended.len(),
+        "先后那一列与已结束那一格对不上"
+    );
+    for i in 0..3 {
+        assert!(
+            l.on_record(&format!("s{i}"), false).is_empty(),
+            "挤出去的 s{i} 还在翻帧"
+        );
+    }
+    let last = format!("s{}", n - 1);
+    let out = l.on_record(&last, false);
+    let [Frame::SessionLeft(s)] = out.as_slice() else {
+        panic!("最近那条记录不在没翻一帧：{out:?}")
+    };
+    assert_eq!(
+        s.face.account.as_deref(),
+        Some(format!("acct{}", n - 1).as_str())
+    );
+    assert_eq!(s.face.life, WireLife::Gone);
+    // 又活了 ⇒ 不再是说过已结束的（两列一起摘）。
+    let Ev::F(back) = added(&last) else {
+        unreachable!()
+    };
+    l.on_frame(&back);
+    assert!(!l.ended.contains_key(&last) && !l.ended_order.contains(&last));
+}
+
+/// 可重连那一帧带号与「接不进去」：等裁成可重连的 · 收割成已结束之后又被 tmux 推回可重连的，帧上与半路接上来补的那一份都带。
+#[test]
+fn a_reconnectable_keeps_its_account_and_attach_cells_even_after_it_was_ended() {
+    let mut l = SessionLedger::new();
+    let Ev::F(Frame::SessionAdded(mut a)) = added("r") else {
+        unreachable!()
+    };
+    a.face = a.face.under(Some("acct-r".into()));
+    l.announced("r", Some(false));
+    l.on_frame(&Frame::SessionAdded(a));
+    let here = row("$9", "tr", &["r"]);
+    l.on_tmux(&here, None);
+    let Ev::F(left) = removed("r", Cause::Gone) else {
+        unreachable!()
+    };
+    l.on_frame(&left);
+    l.observing();
+    let faces = |fs: Vec<Frame>| -> Vec<(WireLife, Option<String>, bool)> {
+        fs.into_iter()
+            .filter_map(|f| match f {
+                Frame::SessionLeft(s) if s.sid == "r" => Some((
+                    s.face.life.clone(),
+                    s.face.account.clone(),
+                    matches!(s.face.can.view, crate::wire::CanView::No { .. }),
+                )),
+                _ => None,
+            })
+            .collect()
+    };
+    let want = (WireLife::Reconnectable, Some("acct-r".to_string()), true);
+    assert_eq!(faces(l.on_tmux(&here, None)), vec![want.clone()]);
+    // 连着两份都不挂它 ⇒ 收割成已结束（号挪进已结束那一格）。
+    l.on_tmux(&row("$9", "tr", &[]), None);
+    let reaped = faces(l.on_tmux(&row("$9", "tr", &[]), None));
+    assert_eq!(reaped.len(), 1);
+    assert!(matches!(reaped[0].0, WireLife::Ended { .. }), "{reaped:?}");
+    assert_eq!(reaped[0].1.as_deref(), Some("acct-r"));
+    // 又挂上 ⇒ 推回可重连：帧上 · 补的那一份都带号与接不进去。
+    assert_eq!(faces(l.on_tmux(&here, None)), vec![want.clone()]);
+    assert_eq!(faces(l.snapshot()), vec![want]);
+}

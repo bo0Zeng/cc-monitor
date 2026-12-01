@@ -1,4 +1,4 @@
-//! issue #28：全文搜索（帧命令 `history-search`，宿主 `faces/read_face.rs`）与会话内查找的内核。
+//! issue #28：全文搜索（帧命令 `history-search`，宿主 `faces/sessions/record/read_face.rs`）与会话内查找的内核。
 //!
 //! backend 在会话所在那台的 CPU 上扫记录树与各家合成历史面的根（[`Trees`]）、做服务端搜索（避免拉
 //! 整库回本地），输出**每命中会话一行** camelCase JSON（与 monitor `search::SessionHits`
@@ -24,13 +24,12 @@ use crate::wire::SessionFaceExt as _;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use walkdir::WalkDir;
 
 // 🔴 口径常量**一个都不在这里**——它们就是口径本身，本文件再写一个同样的
 // 字面量 = 又开了第二份。`MAIN_CAP` / `TOOL_CAP` / `SNIPPET_CTX` / `PER_SESSION_CAP` /
 // `DEFAULT_LIMIT` 住 `history/search_rules.rs`。
 
-/// 查询选项（帧面 `history-search` 的入参按类型收好以后交进来，`faces/search_face.rs`）。
+/// 查询选项（帧面 `history-search` 的入参按类型收好以后交进来，`faces/sessions/history/search_face.rs`）。
 pub struct SearchOpts {
     pub include_tools: bool,
     /// None=全部；Some("user")/Some("assistant")/Some("report")=只搜该类型。
@@ -51,15 +50,16 @@ impl SearchOpts {
     }
 }
 
-// 一个命中会话的那一行 · 一条命中：线上形住 `cmd_wire::search`（手机核心合几台的结果按同一份解）。
-pub(crate) use cmd_wire::search::{SearchHit, SessionHits};
+// 一个命中会话的那一行 · 一条命中：线上形住 `cmd_wire::sessions::history::search`（手机核心合几台的结果按同一份解）。
+pub(crate) use cmd_wire::sessions::history::search::{SearchHit, SessionHits};
 
-/// 帧面那条（`history-search`）的入口：每命中会话一行交给 `push`。回「读不动、没搜到」的会话数（帧面那条把它交给界面说出来）。
+/// 帧面那条（`history-search`）的入口：每命中会话一行交给 `push`，连同那份记录说这条会话的那两样
+/// （判隐藏那一格要，[`crate::history::session_hidden::Own`]；不上线）。回「读不动、没搜到」的会话数（帧面那条把它交给界面说出来）。
 pub fn search_into(
     agent_home: impl crate::agents::IntoHomes,
     query: &str,
     opts: &SearchOpts,
-    push: &mut dyn FnMut(SessionHits) -> Result<(), String>,
+    push: &mut dyn FnMut(SessionHits, crate::history::session_hidden::Own) -> Result<(), String>,
 ) -> Result<usize, String> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
@@ -84,7 +84,7 @@ pub(crate) fn search_counting(
     agent_home: impl crate::agents::IntoHomes,
     query: &str,
     opts: &SearchOpts,
-    push: &mut dyn FnMut(SessionHits) -> Result<(), String>,
+    push: &mut dyn FnMut(SessionHits, crate::history::session_hidden::Own) -> Result<(), String>,
 ) -> Result<usize, String> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
@@ -96,9 +96,9 @@ pub(crate) fn search_counting(
         return Ok(0);
     }
     // 锁只管取放：借出那一棵就放锁，读盘 · 逐份搜 · 交行都在锁外，同时来的会话内查找不排在这一问后面。
-    // 那一棵已被前一问借走 ⇒ 这一问拿一棵空的现扫（答案逐字相同，只是整份读、不留），不等它。
+    // 那一棵已被前一问全文搜索借走 ⇒ 这一问等它还回再借（[`lend_when_back`]），不拿一棵空的整份冷读。
     let root = trees.key.clone();
-    let borrowed = lend(&mut resident(), &root);
+    let borrowed = lend_when_back(resident(), &root);
     let mut held = Lent::of(borrowed, |back| hand_back(&mut resident(), &root, back));
     let index = &mut held.index;
     let live = crate::history::live_table::now(agent_home);
@@ -229,7 +229,7 @@ impl Trees {
             }
         }
         for (kind, f) in &self.synth {
-            let found = WalkDir::new(f.root())
+            let found = crate::platform::fs::walk(f.root())
                 .into_iter()
                 .filter_map(Result::ok)
                 .filter(|e| {
@@ -266,12 +266,36 @@ fn lend(table: &mut BTreeMap<PathBuf, SearchIndex>, root: &Path) -> Option<Searc
 }
 
 /// 借出的那一棵还回表上；`None`（借的那一问半路 panic）⇒ 那一格丢掉，下一问重建，不带着半截状态答。
+/// 还回 · 丢掉都叫醒等着借的那几问（[`lend_when_back`]）。
 fn hand_back(table: &mut BTreeMap<PathBuf, SearchIndex>, root: &Path, back: Option<SearchIndex>) {
     match back {
         Some(index) => table.insert(root.to_path_buf(), index),
         None => table.remove(root),
     };
+    LENT_BACK.notify_all();
 }
+
+/// 全文搜索借 `root` 那一棵（`table` 是入口拿着的那张表）：借出去了 ⇒ 等前一问还回（或半路 panic 丢掉那一格）再借。
+/// 会话内查找不走这里、不等。
+fn lend_when_back(
+    mut table: std::sync::MutexGuard<'static, BTreeMap<PathBuf, SearchIndex>>,
+    root: &Path,
+) -> Option<SearchIndex> {
+    loop {
+        if let Some(index) = lend(&mut table, root) {
+            return Some(index);
+        }
+        LEND_WAITING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        table = LENT_BACK.wait(table).unwrap_or_else(cleared);
+        LEND_WAITING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// 还回 · 丢掉那一格时叫醒等着借的。
+static LENT_BACK: std::sync::Condvar = std::sync::Condvar::new();
+
+/// 此刻几问全文搜索在等借出的那一棵还回（判据看它认「在等」）。
+static LEND_WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// 一问手里的那一棵：借来的落下时交给 `back`（正常 ⇒ 那一棵，panic 中 ⇒ `None`）；没借到的是一棵空的，用完就丢。
 struct Lent<B: FnMut(Option<SearchIndex>)> {
@@ -313,17 +337,22 @@ pub(crate) const RESIDENT_MAX_BYTES: cap_core::Cap = cap_core::Cap {
 
 /// 中毒（某一问 panic 在半路）⇒ 整张表丢掉重建，不带着半截状态答。
 fn resident() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, SearchIndex>> {
-    RESIDENT.lock().unwrap_or_else(|p| {
-        let mut g = p.into_inner();
-        g.clear();
-        RESIDENT.clear_poison();
-        g
-    })
+    RESIDENT.lock().unwrap_or_else(cleared)
+}
+
+/// 中毒的那张表：整张清掉、解毒，接着用。
+fn cleared(
+    p: std::sync::PoisonError<std::sync::MutexGuard<'static, BTreeMap<PathBuf, SearchIndex>>>,
+) -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, SearchIndex>> {
+    let mut g = p.into_inner();
+    g.clear();
+    RESIDENT.clear_poison();
+    g
 }
 
 /// 一棵 projects 下的会话文件（不排序：[`Trees::files`] 几棵并成一列后统一按最近优先排）。
 fn session_files(kind: &str, fence: &Fence) -> Vec<(PathBuf, i64)> {
-    WalkDir::new(fence.root())
+    crate::platform::fs::walk(fence.root())
         .max_depth(2)
         .into_iter()
         .filter_map(Result::ok)
@@ -718,7 +747,10 @@ impl SearchIndex {
         q: &str,
         opts: &SearchOpts,
         live: &crate::history::live_table::LiveTable,
-        push: &mut dyn FnMut(SessionHits) -> Result<(), String>,
+        push: &mut dyn FnMut(
+            SessionHits,
+            crate::history::session_hidden::Own,
+        ) -> Result<(), String>,
     ) -> Result<usize, String> {
         let files = trees.files();
 
@@ -729,7 +761,7 @@ impl SearchIndex {
         let mut unreadable = 0usize;
         // 按最近优先留到上界（`files` 已是这个序；正文层优先，见 [`SearchIndex::retain`]）；留不下的这一问照样搜，只是不留。
         let mut kept = Retained::default();
-        let mut found: Vec<SessionHits> = Vec::new();
+        let mut found: Vec<(SessionHits, crate::history::session_hidden::Own)> = Vec::new();
         // 命中的活会话住在哪（这一问至多列一次名单，一条活的都没命中就不列）。
         let housing = crate::host::Housing::here();
         // 〔perfC2〕一批批带到这一问：每批在几条线程上同时读（常驻装不下的那几份每问整份重读重解，这是大头），再按最近优先逐份搜。
@@ -761,7 +793,10 @@ impl SearchIndex {
                     (Some(e), None) => session_hits_in(&path, e, q, opts, &mut budget, updated_at),
                     _ => None,
                 };
-                let bg = entry.as_ref().is_some_and(|e| e.session().bg());
+                let own = entry
+                    .as_ref()
+                    .map(|e| e.session().own())
+                    .unwrap_or_default();
                 if let Some(e) = entry {
                     self.retain(&mut kept, path.clone(), e);
                 }
@@ -777,14 +812,15 @@ impl SearchIndex {
                         &life,
                         housing.live(&session.session_id, &life).as_ref(),
                     );
-                    session.is_bg = bg;
-                    session.can = crate::history::listing::can_of(Some(&session.agent), &life, bg);
-                    found.push(session);
+                    session.is_bg = own.bg;
+                    session.can =
+                        crate::history::listing::can_of(Some(&session.agent), &life, own.bg);
+                    found.push((session, own));
                 }
             }
         }
-        for session in found {
-            push(session)?;
+        for (session, own) in found {
+            push(session, own)?;
         }
         Ok(unreadable)
     }
@@ -824,7 +860,7 @@ fn bring_up_as(
         may_append,
         &mut last.bytes,
     )?;
-    // 「没变」与「只读尾巴」只在有上一次那本账时出（[`Tailed::step`]）。
+    // 「没变」与「只读尾巴」只在有上一次那本账时出（[`Tailed::step`]）；没有那本账 ⇒ 一律整份读。
     match (step, prev) {
         (Step::Same, Some(e)) => {
             last.reused += 1;
@@ -836,7 +872,7 @@ fn bring_up_as(
             last.bytes += new.read();
             got.map(|()| e)
         }
-        (Step::Appended(_), None) | (Step::Whole, _) => {
+        (Step::Same | Step::Appended(_), None) | (Step::Whole, _) => {
             let mut blocks = Blocks::open(path)?;
             last.full += 1;
             let mut e = FileEntry::empty(kind, tools);
@@ -844,9 +880,6 @@ fn bring_up_as(
             last.bytes += blocks.read();
             got.map(|()| e)
         }
-        (Step::Same, None) => Err(crate::common::contract::malformed(
-            "Tailed::step answered Same without a previous entry",
-        )),
     }
 }
 
@@ -1202,7 +1235,7 @@ fn find_hit(
 /// 会话内查找的一条命中（`history-find` 的 `hits[]`）。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(rename_all = "camelCase")]
 pub struct FindHit {
     /// 命中的那条记录的 uuid（界面按它找卡）。

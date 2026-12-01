@@ -21,7 +21,7 @@ static LIVE: Mutex<Option<Watching>> = Mutex::new(None);
 /// 这个路径的最后一段是不是值得同步一趟的那几个名字之一。
 /// 文件名取自各家，认哪几家与那几趟同步挑家同一个判法：同步服务器的那几家（[`super::mcp_share_exec::families`]）各号的 MCP 配置
 /// （[`crate::agents::McpCells::file`]）· 同步登录的那几家（[`super::mcp_logins_exec::login_families`]）各号的 MCP 登录文件
-/// （[`crate::agents::McpLogins::file`]）· 声明了信任格的每一家的配置文件（[`trust_families`]，信任读它）· 账号清单。
+/// （[`crate::agents::McpLogins::file`]）· 声明了信任格的每一家的配置文件（[`super::trust_share_exec::trust_faces`]，信任读它）· 账号清单。
 fn relevant(p: &std::path::Path) -> bool {
     p.file_name()
         .and_then(|n| n.to_str())
@@ -34,19 +34,8 @@ pub(crate) fn relevant_among(reg: &[crate::agents::Adapter], n: &str) -> bool {
         .iter()
         .any(|f| f.cells.file == n)
         || super::mcp_logins_exec::login_families(reg).any(|(_, _, l)| l.file == n)
-        || trust_families(reg).any(|(_, f)| f.config_file == n)
+        || super::trust_share_exec::trust_faces(reg).any(|(_, f, _)| f.config_file == n)
         || n == super::scan::MANIFEST_FILE
-}
-
-/// 注册表里声明了信任格的每一家（家名 ＋ 账号面），与信任那一趟（[`super::trust_share_exec::sync_among`]）挑家同一个判法。
-fn trust_families(
-    reg: &[crate::agents::Adapter],
-) -> impl Iterator<Item = (&'static str, crate::agents::AccountsFace)> + '_ {
-    reg.iter().filter_map(|a| {
-        a.accounts
-            .filter(|f| f.trust.is_some())
-            .map(|f| (a.kind, f))
-    })
 }
 
 /// 此刻该盯的目录：账号库目录 ＋ 清单里每个号的目录（在的那几个）＋ 有账号库时，清单里有号、声明了信任格的每一家
@@ -91,7 +80,7 @@ fn sync_once(d: &'static (dyn Door + Sync), own: &crate::platform::fs::Own) {
     let home = match super::scan::home(d) {
         Ok(h) => h,
         Err(e) => {
-            tracing::warn!("账号之间同步 MCP：家目录说不出来：{e}");
+            tracing::warn!("账号之间同步 MCP：家目录说不出来：{}", e.logged());
             return;
         }
     };

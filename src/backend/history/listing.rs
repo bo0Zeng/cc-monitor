@@ -14,7 +14,7 @@ use crate::common::append_read::{Blocks, Step, Tailed};
 use crate::common::fence::Fence;
 use crate::platform::fs::{Own, OwnPath, Ro};
 use crate::wire::WireLife;
-pub(crate) use cmd_wire::listing::{Can, CanDelete, CanResume};
+pub(crate) use cmd_wire::sessions::history::listing::{Can, CanDelete, CanResume};
 use copy_core::copy_text;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,7 +61,10 @@ pub fn can_of(kind: Option<&str>, life: &WireLife, bg: bool) -> Can {
 
 /// **这份会话记录在菜单里的归档那一项**：归的那一家声明了归档面 ⇒ 此刻是不是已归档照它判，那一项的字与没成那一句照文案表写
 /// （`label` ＝ 这一行显示的标题）；没声明 ⇒ `None`（界面不出那一项）。历史清单的行经它填。
-pub fn archive_item(p: &Path, label: &str) -> Option<cmd_wire::listing::RowArchive> {
+pub fn archive_item(
+    p: &Path,
+    label: &str,
+) -> Option<cmd_wire::sessions::history::listing::RowArchive> {
     archive_item_among(crate::agents::REGISTRY, p, label)
 }
 
@@ -70,7 +73,7 @@ pub fn archive_item_among(
     registry: &[crate::agents::Adapter],
     p: &Path,
     label: &str,
-) -> Option<cmd_wire::listing::RowArchive> {
+) -> Option<cmd_wire::sessions::history::listing::RowArchive> {
     let archived = crate::agents::archive_state_among(registry, p)?;
     let (item, failed) = if archived {
         (
@@ -83,7 +86,7 @@ pub fn archive_item_among(
             copy_text("history.archive.failed", &[("label", label)]),
         )
     };
-    Some(cmd_wire::listing::RowArchive {
+    Some(cmd_wire::sessions::history::listing::RowArchive {
         archived,
         label: cmd_wire::cells::Words(item),
         failed: cmd_wire::cells::Words(failed),
@@ -108,23 +111,17 @@ pub fn list_projects(homes: impl crate::agents::IntoHomes) -> Result<Option<Vec<
     let registry = crate::agents::REGISTRY;
     let homes_v = homes.into_homes_among(registry);
     let homes: &[crate::agents::AgentHome] = &homes_v;
-    let mut out: Option<Vec<Project>> = None;
-    for (home, root) in tree_roots_among(registry, homes) {
-        let entries = match Ro::read_dir(&root) {
-            Ok(it) => it,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(unreadable_dir(&root, &e)),
-        };
-        let got = out.get_or_insert_with(Vec::new);
-        for entry in entries.flatten() {
-            let dir = entry.path();
-            if dir.is_dir() {
-                // 空目录（全删过/只剩本机后端）不展示；一个记录目录里会话的真实目录不止一个 ⇒ 一组一项。
-                got.extend(project_rows(registry, home, &dir));
-            }
-        }
-    }
-    Ok(out)
+    let roots = tree_roots_among(registry, homes);
+    let Some(listed) = listed_dirs(&roots)? else {
+        return Ok(None);
+    };
+    // 空目录（全删过/只剩本机后端）不展示；一个记录目录里会话的真实目录不止一个 ⇒ 一组一项。
+    Ok(Some(
+        listed
+            .iter()
+            .flat_map(|(i, home, name, _)| project_rows(registry, home, &roots[*i].1.join(name)))
+            .collect(),
+    ))
 }
 
 /// `homes` 里住记录树的每一家与它家下那棵树的根（注册序 · `homes` 的次序；树根照 `registry`）。
@@ -185,15 +182,35 @@ const HIDDEN_DIR: &str = crate::common::own_dir::HIDDEN_WORK_DIR;
 
 /// 工作目录是 [`HIDDEN_DIR`] 的会话不出。**判据只在这一处**（项目清单按它摘组、观测侧按 pidfile 的目录不宣告）。
 pub fn hidden_cwd(cwd: &str) -> bool {
-    crate::platform::paths::data_home().is_some_and(|home| hidden_cwd_in(&home, cwd))
+    HiddenCwd::here().is_some_and(|h| h.hides(cwd))
 }
 
-/// [`hidden_cwd`] 的本体：`data_home` 由调用方给（判据喂夹具）。记录里的目录是那一家解析过链接的那一形 ⇒ 两形都认
-/// （解开链接经 observe 唯一那道路径解析 [`crate::common::fence::Fence`]）。
-pub(crate) fn hidden_cwd_in(data_home: &Path, cwd: &str) -> bool {
-    let dir = data_home.join(HIDDEN_DIR);
-    let cwd = Path::new(cwd);
-    cwd == dir || crate::common::fence::Fence::at(&dir).is_ok_and(|f| cwd == f.root())
+/// 藏起来的那个目录的两形：字面 · 解开链接的（记录里的目录是那一家解析过链接的那一形；解开链接经 observe 唯一那道路径解析
+/// [`crate::common::fence::Fence`]）。算一次、逐行比（一份清单几千行，不逐行再取数据目录 · 再解链接）。
+pub(crate) struct HiddenCwd {
+    dir: PathBuf,
+    real: Option<PathBuf>,
+}
+
+impl HiddenCwd {
+    /// 这台的（没有数据目录 ⇒ `None`：什么都不藏）。
+    pub(crate) fn here() -> Option<Self> {
+        crate::platform::paths::data_home().map(|h| Self::at(&h))
+    }
+
+    /// 数据目录由调用方给。
+    pub(crate) fn at(data_home: &Path) -> Self {
+        let dir = data_home.join(HIDDEN_DIR);
+        let real = crate::common::fence::Fence::at(&dir)
+            .ok()
+            .map(|f| f.root().to_path_buf());
+        Self { dir, real }
+    }
+
+    pub(crate) fn hides(&self, cwd: &str) -> bool {
+        let cwd = Path::new(cwd);
+        cwd == self.dir || self.real.as_deref() == Some(cwd)
+    }
 }
 
 /// [`project_rows`] 的本体：`hide(目录)` ⇒ 那一组不出；认会话文件 · 读项目目录照 `registry`。
@@ -302,52 +319,84 @@ pub(crate) fn sessions_by_dir_among(
     homes: &[AgentHome],
     only: Option<&str>,
 ) -> Result<Option<DirSessions>, String> {
-    let mut dirs: Vec<(AgentHome, String)> = Vec::new();
-    let mut any = false;
-    for (home, root) in tree_roots_among(registry, homes) {
-        let entries = match Ro::read_dir(&root) {
-            Ok(it) => it,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(unreadable_dir(&root, &e)),
-        };
-        any = true;
-        dirs.extend(
-            entries
-                .flatten()
-                .filter(|e| e.path().is_dir())
-                .map(|e| (home.clone(), e.file_name().to_string_lossy().into_owned())),
-        );
-    }
-    if !any {
+    let Some(listed) = listed_dirs(&tree_roots_among(registry, homes))? else {
         return Ok(None);
-    }
+    };
+    let dirs: Vec<(AgentHome, String)> = listed
+        .into_iter()
+        .map(|(_, home, name, _)| (home, name))
+        .collect();
     // 〔perfC〕按目录分给几条线程扫（冷的时候是整台每份会话从头扫一遍，单线程要几秒）；结果最后按目录名排，与单线程逐字相同。
-    let mut out: Vec<_> = crate::common::par::par_in_order(dirs, |(home, dir_name)| {
-        rows_of_dir(registry, &home, &dir_name, only).map(|got| (dir_name, got))
-    })
-    .into_iter()
-    .flatten()
-    .collect();
+    let raw = crate::common::par::par_in_order(dirs, |(home, dir_name)| {
+        let got = raw_rows_of_dir(registry, &home, &dir_name, only);
+        (dir_name, got)
+    });
+    let hidden = HiddenCwd::here();
+    let mut out: Vec<_> = raw
+        .into_iter()
+        .filter_map(|(dir_name, got)| finish_dir(got, hidden.as_ref()).map(|got| (dir_name, got)))
+        .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     if only.is_none() {
-        save();
+        save(crate::common::time::now_ms());
     }
     Ok(Some(out))
 }
 
-/// 一个记录目录的会话行（`None` ＝ 这一目录一行都没有，不出）。
-fn rows_of_dir(
+/// 列出来的一个记录目录：第几个记录根 · 那一家 · 目录名 · 修改时刻（取不到 ⇒ `None`）。
+type Listed = (usize, AgentHome, String, Option<std::time::SystemTime>);
+
+/// **记录根 → 记录目录只在这里列**（现扫 [`sessions_by_dir_among`] 与成品 [`kept_tree`] 都经它）：
+/// 各记录根底下的每个目录（跟链接认目录，一个目录取一次元数据）；根不在 ⇒ 跳过；根读不了 ⇒ `Err`；一个根都不在 ⇒ `Ok(None)`。
+fn listed_dirs(roots: &[(&AgentHome, PathBuf)]) -> Result<Option<Vec<Listed>>, String> {
+    let mut listed = Vec::new();
+    let mut any = false;
+    for (i, (home, root)) in roots.iter().enumerate() {
+        let entries = match Ro::read_dir(root) {
+            Ok(it) => it,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(unreadable_dir(root, &e)),
+        };
+        any = true;
+        for e in entries.flatten() {
+            let Ok(meta) = Ro::metadata(e.path()) else {
+                continue;
+            };
+            if !meta.is_dir() {
+                continue;
+            }
+            listed.push((
+                i,
+                (*home).clone(),
+                e.file_name().to_string_lossy().into_owned(),
+                meta.modified().ok(),
+            ));
+        }
+    }
+    Ok(any.then_some(listed))
+}
+
+/// 一个记录目录的会话行，还没分组（读不了 ⇒ [`Unread`]，带上扫它的那一家）。
+fn raw_rows_of_dir(
     registry: &[crate::agents::Adapter],
     home: &AgentHome,
     dir_name: &str,
     only: Option<&str>,
+) -> Result<Vec<SessionRow>, Unread> {
+    list_sessions_among(registry, std::slice::from_ref(home), dir_name, only).map_err(|why| {
+        Unread {
+            kind: home.kind,
+            why,
+        }
+    })
+}
+
+/// 一个记录目录出的那一形：按真实目录分组（[`group_by_cwd`]），归到藏起来的那个目录的不出；一行都没有 ⇒ `None`（不出）。
+fn finish_dir(
+    raw: Result<Vec<SessionRow>, Unread>,
+    hidden: Option<&HiddenCwd>,
 ) -> Option<Result<Vec<SessionRow>, Unread>> {
-    let rows = list_sessions_among(registry, std::slice::from_ref(home), dir_name, only);
-    let rows = rows.map_err(|why| Unread {
-        kind: home.kind,
-        why,
-    });
-    let rows = rows.map(|mut rows| {
+    let rows = raw.map(|mut rows| {
         let keys: Vec<(Option<String>, i64)> = rows
             .iter()
             .map(|r| (r.cwd.clone(), r.updated_at_ms))
@@ -355,13 +404,261 @@ fn rows_of_dir(
         for (r, cwd) in rows.iter_mut().zip(group_by_cwd(&keys)) {
             r.cwd = Some(cwd);
         }
-        rows.retain(|r| !hidden_cwd(r.cwd.as_deref().unwrap_or_default()));
+        rows.retain(|r| !hidden.is_some_and(|h| h.hides(r.cwd.as_deref().unwrap_or_default())));
         rows
     });
     if matches!(&rows, Ok(r) if r.is_empty()) {
         return None;
     }
     Some(rows)
+}
+
+// ───────────────────────── 成品缓存（不按 sid 的那一问） ─────────────────────────
+
+/// 离上一次整台逐份核过了这么久 ⇒ 这一问整台逐份核一遍（兜住没响的变化：没经观测的追加 · 改写）。
+/// 毫秒。只在问的那一下比，不是定时器。
+pub(crate) const FULL_EVERY: u64 = 60_000;
+
+/// 目录修改时刻离此刻不到这么久（毫秒）⇒ 拿不准（同一个时钟刻度里又建了一份，修改时刻不变），每问重列它。
+const RACY: u64 = 2_000;
+
+/// 一问在哪一刻（毫秒，`common::time::now_ms`）：判整核到没到 · 目录是不是刚动过（[`RACY`]）。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct At {
+    pub now_ms: u64,
+}
+
+impl At {
+    pub(crate) fn now() -> Self {
+        Self {
+            now_ms: crate::common::time::now_ms(),
+        }
+    }
+}
+
+/// 一个修改时刻离纪元的毫秒数（早于纪元 ⇒ `None`）。
+fn ms_of(t: std::time::SystemTime) -> Option<u64> {
+    t.duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+}
+
+/// 这一问该不该整核：没核过 · 离上一次整核过了 [`FULL_EVERY`] · 钟往回拨了。记录树与合成历史两侧同一个判法。
+pub(crate) fn full_due(full_at: Option<u64>, now_ms: u64) -> bool {
+    full_at.is_none_or(|t| now_ms < t || now_ms - t >= FULL_EVERY)
+}
+
+/// 一个目录的修改时刻信得过：离此刻至少 [`RACY`]（刚动过的那一刻里再建一份，修改时刻不变）。记录树与合成历史两侧同一个判法。
+pub(crate) fn settled(m: std::time::SystemTime, now_ms: u64) -> bool {
+    ms_of(m).is_some_and(|ms| ms.saturating_add(RACY) <= now_ms)
+}
+
+/// **成品的架**：锁里只做两样 —— 取上一份成品与欠着的响 · 换上新的一份；扫（读盘 · 整核 · 落盘）在锁外，几问并着扫不互等。
+/// - 并着扫：先扫完的上架；晚扫完的（扫的时候架上已换过）只答自己那一问、不上架。
+/// - 响过的会话（连 `all`）记在架上欠着，每一笔带一个序号；一份核过它的成品上架才销那一笔。
+///   核的时候又响了的（序号变了）留着；扫失败不销 ⇒ 下一问照样重核那几份，响过的会话不会丢。
+pub(crate) struct Shelf<T> {
+    inner: std::sync::Mutex<Shelved<T>>,
+}
+
+struct Shelved<T> {
+    made: std::sync::Arc<T>,
+    /// 上架过几回：扫之前记下，扫完对得上才上架。
+    gen: u64,
+    /// 欠着的每一笔的序号从这里取（只增）。
+    seq: u64,
+    /// 欠着的 `all`（那一笔的序号）。
+    all: Option<u64>,
+    /// 欠着的会话 ⇒ 那一笔的序号。
+    sids: std::collections::BTreeMap<String, u64>,
+}
+
+impl<T: Default> Default for Shelf<T> {
+    fn default() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(Shelved {
+                made: std::sync::Arc::default(),
+                gen: 0,
+                seq: 0,
+                all: None,
+                sids: std::collections::BTreeMap::new(),
+            }),
+        }
+    }
+}
+
+impl<T> Shelf<T> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shelved<T>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 问一次：`fresh`（清单节点这一下交来的）记进欠着的，`make(上一份成品, 欠着的全部)` 在锁外扫出新的一份与这一问的答案。
+    /// `make` 失败 ⇒ 照实失败，架上不换、欠着的不销。
+    pub(crate) fn ask<R, E>(
+        &self,
+        fresh: crate::history::list_node::Moved,
+        make: impl FnOnce(&T, &crate::history::list_node::Moved) -> Result<(T, R), E>,
+    ) -> Result<R, E> {
+        let (base, gen, all, sids) = {
+            let mut s = self.lock();
+            if fresh.all {
+                s.seq += 1;
+                s.all = Some(s.seq);
+            }
+            for sid in fresh.sids {
+                s.seq += 1;
+                let n = s.seq;
+                s.sids.insert(sid, n);
+            }
+            (std::sync::Arc::clone(&s.made), s.gen, s.all, s.sids.clone())
+        };
+        let owed = crate::history::list_node::Moved {
+            all: all.is_some(),
+            sids: sids.keys().cloned().collect(),
+        };
+        let (next, out) = make(&base, &owed)?;
+        let mut s = self.lock();
+        if s.gen == gen {
+            s.made = std::sync::Arc::new(next);
+            s.gen += 1;
+            if s.all == all {
+                s.all = None;
+            }
+            for (sid, n) in &sids {
+                if s.sids.get(sid) == Some(n) {
+                    s.sids.remove(sid);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// 本台清单的成品（[`kept_tree`] 照它出）：哪组记录根 · 每个记录目录（修改时刻 · 还没分组的行）· 上一次整核在哪一刻。
+#[derive(Default, Clone)]
+pub(crate) struct KeptTree {
+    roots: Vec<(&'static str, PathBuf)>,
+    dirs: Vec<KeptDir>,
+    full_at: Option<u64>,
+}
+
+#[derive(Clone)]
+struct KeptDir {
+    /// 第几个记录根（[`KeptTree::roots`] 里的次序）。
+    root: usize,
+    name: String,
+    /// 列它那一刻的修改时刻；拿不准（取不到 · 刚动过）⇒ `None`，下一问重列。
+    mtime: Option<std::time::SystemTime>,
+    raw: Result<Vec<SessionRow>, Unread>,
+}
+
+impl KeptTree {
+    /// 成品里有没有这个会话（合成历史那一侧判「响的是不是记录树里的」）。
+    pub(crate) fn holds(&self, sid: &str) -> bool {
+        self.dirs
+            .iter()
+            .filter_map(|d| d.raw.as_ref().ok())
+            .flatten()
+            .any(|r| r.session_id == sid)
+    }
+}
+
+/// **平铺清单那一份，照成品出**（[`sessions_by_dir_among`] 不按 sid 的那一形；记录目录同经 [`listed_dirs`] 列）：
+/// - 每问读一遍各记录根、每个记录目录取一次元数据；新出的 · 修改时刻变了的 · 刚动过的 · 读不了的目录 ⇒ 那一目录整个重列；
+/// - `moved` 里的会话 ⇒ 只重核那一份（[`analyze_session_cached`]）；别的照上一份，不逐份取元数据；
+/// - `moved.all` · 离上一次整核过了 [`FULL_EVERY`] ⇒ 每个目录都重列（逐份核，没变的不读）；
+/// - 记录根那一组变了 ⇒ 成品作废重来。
+///
+/// **答案不与现扫逐字相同**：没经清单节点响过的追加 · 改写（记录追加不改目录的修改时刻）照上一份出，至多旧 [`FULL_EVERY`]，
+/// 下一次整核补上；这是有意接受的旧，回包不带核对时刻（要不要带，图上待定）。
+/// 读不了记录根 ⇒ `Err`：调用方（[`Shelf`]）不换成品、欠着的响不销，下一问照样重核。
+pub(crate) fn kept_tree(
+    registry: &[crate::agents::Adapter],
+    homes: &[AgentHome],
+    moved: &crate::history::list_node::Moved,
+    at: At,
+    kept: &mut KeptTree,
+) -> Result<Option<DirSessions>, String> {
+    let roots = tree_roots_among(registry, homes);
+    let key: Vec<(&'static str, PathBuf)> =
+        roots.iter().map(|(h, r)| (h.kind, r.clone())).collect();
+    if kept.roots != key {
+        *kept = KeptTree {
+            roots: key,
+            ..KeptTree::default()
+        };
+    }
+    let full = moved.all || full_due(kept.full_at, at.now_ms);
+    let Some(mut listed) = listed_dirs(&roots)? else {
+        kept.dirs.clear();
+        return Ok(None);
+    };
+    // 刚动过的不信（同一个刻度里再建一份，修改时刻不变）：记成拿不准，下一问重列。
+    for (_, _, _, mtime) in &mut listed {
+        *mtime = mtime.filter(|m| settled(*m, at.now_ms));
+    }
+    let mut old: std::collections::HashMap<(usize, String), KeptDir> = kept
+        .dirs
+        .drain(..)
+        .map(|d| ((d.root, d.name.clone()), d))
+        .collect();
+    let mut slots: Vec<Result<KeptDir, Listed>> = Vec::with_capacity(listed.len());
+    for (i, home, name, mtime) in listed {
+        match old.remove(&(i, name.clone())) {
+            Some(d) if !full && mtime.is_some() && d.mtime == mtime && d.raw.is_ok() => {
+                slots.push(Ok(d));
+            }
+            _ => slots.push(Err((i, home, name, mtime))),
+        }
+    }
+    // 要重列的那几个目录并着列（同 [`sessions_by_dir_among`]）；留着的那几个只重核响过的会话。
+    let todo: Vec<(usize, Listed)> = slots
+        .iter()
+        .enumerate()
+        .filter_map(|(n, s)| s.as_ref().err().map(|t| (n, t.clone())))
+        .collect();
+    let fresh = crate::common::par::par_in_order(todo, |(n, (root, home, name, mtime))| {
+        let raw = raw_rows_of_dir(registry, &home, &name, None);
+        (
+            n,
+            KeptDir {
+                root,
+                name,
+                mtime,
+                raw,
+            },
+        )
+    });
+    // 留着的目录里响过的会话逐份重核（重列的那几个目录刚核过，不再核）。
+    if !moved.sids.is_empty() {
+        for row in slots
+            .iter_mut()
+            .filter_map(|s| s.as_mut().ok())
+            .filter_map(|d| d.raw.as_mut().ok())
+            .flatten()
+            .filter(|r| moved.sids.contains(&r.session_id))
+        {
+            let SessionRow { jsonl_path, .. } = &*row;
+            let p = PathBuf::from(jsonl_path);
+            *row = analyze_session_cached(&p);
+        }
+    }
+    for (n, d) in fresh {
+        slots[n] = Ok(d);
+    }
+    kept.dirs = slots.into_iter().filter_map(Result::ok).collect();
+    if full {
+        kept.full_at = Some(at.now_ms);
+    }
+    let hidden = HiddenCwd::here();
+    let mut out: DirSessions = kept
+        .dirs
+        .iter()
+        .filter_map(|d| finish_dir(d.raw.clone(), hidden.as_ref()).map(|got| (d.name.clone(), got)))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    save(at.now_ms);
+    Ok(Some(out))
 }
 
 /// 一份记录扫出的那一行，连同扫到哪了（[`ListingEntry`]）：没变不再扫，变长只扫新增的那一段。
@@ -390,7 +687,7 @@ fn tally_read(p: &Path, n: u64) {
 }
 
 /// 盘上那一份的格式：形状或读法变了就在表里（`LISTING_CACHE_FILE`）加一（对不上 ⇒ 当没有，照记录重扫、覆盖）。
-const STORE_VERSION: u32 = STORE_DOC.version();
+const STORE_VERSION: u32 = STORE_CACHE.doc.version();
 
 /// 启动时装一次（拿启动时造的写句柄）：之后重启照盘上那一份接着认 —— 没变的记录不读、变长的只读追加的那一截。
 pub fn install(own: &Own) {
@@ -427,28 +724,30 @@ fn table() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<PathBuf,
     SESSION_META.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 落盘那一份：缓存（读不出来 · 版本对不上 ⇒ 当没有，照记录重扫；落点 · 版本 · 读上限照表）。
-const STORE_DOC: crate::common::own_state::Doc<Saved> =
-    crate::common::own_state::Doc::of(&relay_route_core::LISTING_CACHE_FILE);
+/// 落盘那一份：缓存（读不出来 · 版本对不上 ⇒ 当没有，照记录重扫；落点 · 版本 · 读上限 · 去抖照表）；
+/// 落盘经缓存口（写回器去抖合写 · 字节一样不写 · 正常退出冲刷 · 只在开着写回器的进程落）。
+const STORE_CACHE: crate::common::own_state::Cached<Saved> =
+    crate::common::own_state::Cached::of(&relay_route_core::LISTING_CACHE_FILE);
 
-/// 落盘那一份的（目录, 文件）。
-fn store_at(own: &Own) -> Option<(OwnPath, OwnPath)> {
-    let rel = STORE_DOC.rel.strip_prefix(".cc-monitor/")?;
+/// 落盘那一份从数据目录往下的那几层（最后一层是它所在那层）与它本身。
+fn store_at(own: &Own) -> Option<(Vec<OwnPath>, OwnPath)> {
+    let rel = STORE_CACHE.doc.rel.strip_prefix(".cc-monitor/")?;
     let (dir, name) = rel.rsplit_once('/')?;
+    let root = own.root()?;
     let dir = own.path(dir).ok()?;
     let file = dir.join(name).ok()?;
-    Some((dir, file))
+    Some((vec![root, dir], file))
 }
 
 /// 把盘上那一份装进内存（内存里已有的那几份不动）。没有 · 读不出 · 版本对不上 ⇒ 什么都不装。
 pub(crate) fn load_from(own: &Own) {
-    let Some((_, file)) = store_at(own) else {
+    let Some((dirs, file)) = store_at(own) else {
         return;
     };
     let parse = |r: &mut dyn std::io::Read| {
         serde_json::from_reader(r).map_err(|e| crate::common::said::Said::from(e.to_string()))
     };
-    let saved: Saved = match STORE_DOC.read_stream(file.as_path(), parse) {
+    let saved: Saved = match STORE_CACHE.doc.read_stream(file.as_path(), parse) {
         crate::common::own_state::Read::Present(s) => s,
         _ => return,
     };
@@ -465,21 +764,42 @@ pub(crate) fn load_from(own: &Own) {
             last_bytes: 0,
         });
     }
+    // 装回的这一份就是盘上那一份：没变就不再写它（先放表锁再交写回器：写回器那一格的锁里会回头取表，锁序只一个方向）。
+    let body = body_of(&t);
+    drop(t);
+    if let Ok(body) = body {
+        STORE_CACHE.loaded(own, &dirs, &file, &body);
+    }
 }
 
-/// 内存那一份变过 ⇒ 整份落盘（已经不在的记录不落）。没装家 ⇒ 不落。
-fn save() {
+/// 内存那一份变过 ⇒ 交缓存口（去抖 · 字节一样不写 · 正常退出冲刷都归写回器；已经不在的记录不落）。没装家 ⇒ 不落。
+fn save(now: u64) {
     if let Some(own) = STORE.get() {
-        save_to(own);
+        write_to(own, now);
     }
 }
 
-/// [`save`] 的本体（家是参数）。写不成只记一笔调试日志：缓存，下一次照记录重扫。
-pub(crate) fn save_to(own: &Own) {
+/// [`save`] 的本体（家是参数）：变过 ⇒ 登记一次脏，出字节那一手在写的那一刻取此刻那张表。回这一下落了几字节（没落 ⇒ `None`）。
+fn write_to(own: &Own, now: u64) -> Option<u64> {
     if !DIRTY.swap(false, Ordering::Relaxed) {
-        return;
+        return None;
     }
-    let rows: Vec<SavedRow> = table()
+    let Some((dirs, file)) = store_at(own) else {
+        tracing::debug!("listing cache not stored: no data dir");
+        return None;
+    };
+    STORE_CACHE.mark_dirty_at(own, &dirs, &file, now, || match body_of(&table()) {
+        Ok(b) => Some(b),
+        Err(e) => {
+            tracing::debug!("listing cache not stored: {e}");
+            None
+        }
+    })
+}
+
+/// 要落盘的那一份字节（已经不在的记录不落）。
+fn body_of(t: &std::collections::BTreeMap<PathBuf, ListingEntry>) -> Result<Vec<u8>, String> {
+    let rows: Vec<SavedRow> = t
         .iter()
         .filter(|(p, _)| p.to_str().is_some())
         .map(|(p, e)| SavedRow {
@@ -495,18 +815,7 @@ pub(crate) fn save_to(own: &Own) {
         version: STORE_VERSION,
         rows,
     };
-    let written = (|| -> Result<(), String> {
-        let (dir, file) = store_at(own).ok_or("no data dir")?;
-        let root = own.root().ok_or("no data dir")?;
-        own.ensure_dir(&root).map_err(|e| e.to_string())?;
-        own.ensure_dir(&dir).map_err(|e| e.to_string())?;
-        let held = own.lock(&dir).map_err(|e| format!("{e:?}"))?;
-        let body = serde_json::to_vec(&saved).map_err(|e| e.to_string())?;
-        own.write(&file, &held, &body).map_err(|e| e.to_string())
-    })();
-    if let Err(e) = written {
-        tracing::debug!("listing cache not stored: {e}");
-    }
+    serde_json::to_vec(&saved).map_err(|e| e.to_string())
 }
 
 /// 清单缓存里的一份：读到哪了（与全文搜索索引共用的 [`Tailed`]）· 完整行累计的那几格 · 末尾半行的那几格 · 成品行。
@@ -724,6 +1033,8 @@ impl Drop for Scanning<'_> {
 /// [`analyze_session`] 过一层 [`SESSION_META`]：没变 ⇒ 上次那一行；变长且前面没被改写 ⇒ 只扫新增的；其余整份重扫。
 /// 同一份正在扫 ⇒ 等它扫完，照它留下的那一行起步（不并发扫两遍）。
 fn analyze_session_cached(p: &Path) -> SessionRow {
+    #[cfg(test)]
+    kept_tests::tally_check(p);
     let _scanning = Scanning::begin(p);
     let prev = table().remove(p);
     // 读到过读不动的一行（之后的都不算）⇒ 不追加读：那一行之后的内容要整份重扫才对得上。
@@ -849,3 +1160,7 @@ mod tests;
 #[cfg(test)]
 #[path = "../../../tests/backend/history/listing_kr83_tests.rs"]
 mod kr83_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/backend/history/listing_kept_tests.rs"]
+mod kept_tests;

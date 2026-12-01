@@ -73,7 +73,7 @@ fn an_unknown_sid_is_no_such_session_with_the_machine_sentence() {
         Err(HistoryFactsErr::NoSuchSession(said)) => {
             assert_eq!(
                 said,
-                copy_core::copy_text("beSessionCommands.session.noRecord", &[])
+                copy_core::copy_text("beSessionCommands.session.noRecord", &[]).into()
             );
         }
         other => panic!("不认得的 sid 该是 no_such_session：{other:?}"),

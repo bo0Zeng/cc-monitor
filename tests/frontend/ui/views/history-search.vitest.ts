@@ -1,5 +1,5 @@
 /**
- * 历史全文搜索（`src/frontend/ui/views/history-search.ts`）：只问本机后端一次 `history-search-merge {machines, search}` ——
+ * 历史全文搜索（`src/frontend/ui/features/sessions/history/views/history-search.ts`）：只问本机后端一次 `history-search-merge {machines, search}` ——
  * 它自己问到各台、合成一份再答（扇出 · 合并的判法在后端判据里）。界面不逐台问、不把各台回包原样交回去（不当信差）。
  *
  * typed 帧命令（`callTyped`）：入参 · 回包的类型从 Rust 生成，形状由握手指纹核过 ⇒ 这里只核「问了谁 · 交了什么 · 回包原样用」。
@@ -14,9 +14,9 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { searchArgs, searchAllMachines, type FullTextQuery } from "../../../../src/frontend/ui/views/history-search";
+import { searchArgs, searchAllMachines, type FullTextQuery } from "../../../../src/frontend/ui/features/sessions/history/views/history-search";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { Merged } from "../../../../src/frontend/ui/generated/Merged";
+import type { Merged } from "../../../../src/frontend/ui/generated/sessions/Merged";
 import { chanArgsJson, chanReply, isChanCall, NO_CHANNEL, type ChanCallArgs } from "../../../test-support/chan-fake";
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;

@@ -4,8 +4,9 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { MainEmpty } from "../../../src/frontend/ui/main-empty";
-import type { Readiness } from "../../../src/frontend/ui/settings/readiness-reads";
+import type { Readiness } from "../../../src/frontend/ui/features/machines/footprint/settings/readiness-reads";
 import type { FleetLines } from "../../../src/frontend/ui/generated/FleetLines";
+import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 
 const ready = (terminalDone: boolean, over: Partial<Readiness> = {}): Readiness => ({
   steps: [
@@ -64,6 +65,26 @@ describe("主窗口空态", () => {
     e.readiness(all);
     expect(card(e), "都做完").toBeNull();
     expect(lines(e)).toEqual([face.line, face.hint]);
+  });
+
+  it("★ 推送重画不丢点击（R25）：按着「开始用」卡上的按钮时推来新的一句 ⇒ 那颗按钮还在页里、点得着；松手后换成新的一句", async () => {
+    const h = host();
+    const e = new MainEmpty(h);
+    document.body.replaceChildren(e.el);
+    try {
+      e.face({ line: "核心·旧那一句", hint: "", count: "", allListed: false });
+      e.readiness(ready(false));
+      const b = card(e)!.querySelector<HTMLButtonElement>("[data-go]")!;
+      b.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      e.face({ line: "核心·新那一句", hint: "", count: "", allListed: false });
+      expect(b.isConnected, "按着的那颗不该被换掉").toBe(true);
+      b.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+      b.click();
+      expect(h.open).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(lines(e)[0]).toBe("核心·新那一句"), UNTIL_CEILING);
+    } finally {
+      document.body.replaceChildren();
+    }
   });
 
   it("文案是纯字：后端那一句里有尖括号也照字摆", () => {

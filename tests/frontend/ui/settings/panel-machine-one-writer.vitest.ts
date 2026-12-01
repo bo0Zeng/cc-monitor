@@ -43,6 +43,8 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
         switch (name) {
           case "backend_status":
             captured.asked.status++;
+            // 与线上同形（`BackendStatus`）：本机那一格与连接只本机有，远端 `null`。
+            if ((args as { origin: string }).origin !== "<local>") return Promise.resolve({ channel: null, pid: null, health: HEALTH_GOLDEN.cases[0].face, local: null });
             return Promise.resolve({ channel: captured.localBackend.state === "up", pid: 7, health: HEALTH_GOLDEN.cases[0].face, local: captured.localBackend });
           case "chan_call": {
             const op = (args as { op?: unknown } | undefined)?.op;
@@ -60,7 +62,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
   ),
 }));
 
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -96,7 +98,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
   },
 }));
 
-vi.mock("../../../../src/frontend/ui/settings/data-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/footprint/settings/data-section", () => ({
   DataSection: class {
     element = document.createElement("div");
     refresh = vi.fn();
@@ -113,7 +115,7 @@ vi.mock("../../../../src/frontend/ui/settings/mcp-section", () => ({
     element = document.createElement("div");
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class {
     element = document.createElement("div");
   },
@@ -162,11 +164,11 @@ vi.mock("@tauri-apps/api/window", () => ({
 vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: () => {}, failToast: () => {}, undoToast: () => {} }));
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import type { MachineState } from "../../../../src/frontend/ui/settings/machine-state";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import type { MachineState } from "../../../../src/frontend/ui/features/machines/settings/machine-state";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { factsOn } from "../../../test-support/host-facts";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import { machineMeta as machineMetaReal } from "../../../../src/frontend/ui/settings/machine-page";
+import { machineMeta as machineMetaReal } from "../../../../src/frontend/ui/features/machines/settings/machine-page";
 
 /** 那台的状态（结构夹具：只填界面读的那几格；字是夹具自己的）。 */
 const state = (over: Partial<MachineState> = {}): MachineState => ({
@@ -175,6 +177,7 @@ const state = (over: Partial<MachineState> = {}): MachineState => ({
   dot: "warn",
   linked: true,
   offline: false,
+  askSummary: true,
   reason: null,
   stage: null,
   version: "9.9.9",
@@ -274,7 +277,10 @@ describe("设置窗那台的几格只由那台状态写", () => {
     const dev = copyText("machineState.word.incomparable");
     captured.machine!("devbox", state({ state: "up", dot: "up", word: dev, said: "", version: null }));
     await settle();
-    const head = pageOf(REMOTE_PAGE).querySelector<HTMLElement>(".machine-head")?.textContent ?? "";
+    // 卡头里「这台上的 cc-monitor」那一折照那台成品另摆一份（折叠头 · 状态格），不算卡头补的那一句。
+    const box = pageOf(REMOTE_PAGE).querySelector<HTMLElement>(".machine-head")!.cloneNode(true) as HTMLElement;
+    box.querySelector(".machine-monitor-fold")?.remove();
+    const head = box.textContent ?? "";
     expect(headWord(REMOTE_PAGE)).toBe(dev);
     expect(head.split(dev).length - 1, `卡头「${head}」里「${dev}」出了不止一次`).toBe(1);
   });
@@ -297,9 +303,9 @@ describe("设置窗那台的几格只由那台状态写", () => {
 
   it("★ 那台从离线变成连着 ⇒ 后端那一行重问一次，状态格照新的写", async () => {
     await mount();
-    captured.machine!("devbox", state({ state: "down", dot: "failed", linked: false, offline: true, word: "", said: "" }));
+    captured.machine!("devbox", state({ state: "down", dot: "failed", linked: false, offline: true, word: "核心·离线", said: "" }));
     await settle();
-    expect(ccState(REMOTE_PAGE)).toContain(copyText("machinePage.state.down"));
+    expect(ccState(REMOTE_PAGE)).toContain("核心·离线");
     const before = captured.asked.status;
     captured.machine!("devbox", state({ state: "up", dot: "up", word: "", said: "" }));
     await settle();

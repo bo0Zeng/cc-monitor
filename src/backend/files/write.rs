@@ -57,7 +57,8 @@ pub enum WriteRefusal {
     /// 这一次的参数本身不成立（路径解析拒：越根 · 上跳 · 父目录不在 · 解完链接跑出根；
     /// 或者形状不对：不是普通文件 · 权限位越界）。线上码 `refused`。
     /// 旧名 `Fenced`：它今天不代表任何数据围栏，名字跟着线上码走。
-    Refused(String),
+    /// 装整份 [`Said`]：那一句 ＋ 下层原话（契约错的诊断就在原话里，进应答的复制详情）。
+    Refused(Said),
     /// 参数成立，盘上这一步没成（目标已存在 · 父目录不可写 · 盘满 …）。
     Io(String),
     /// **这个平台上没有这件事**（非 unix 上改 unix 权限位）。
@@ -88,7 +89,7 @@ pub const BAD_NAME: &str = "bad_name";
 /// 命令级码：**这个平台没有 unix 权限位**。只有 `files-chmod` 声明它。
 ///
 /// ⚠ 这是这个字面量在后端的**第二份**（另一份是帧面零件那个包的 `wire::NO_UNIX_MODE`，填 `hello.unavailable` 用），
-/// 但它**不是第二个源头** —— 真相是 `inbound::REGISTRY` 里 `files-chmod` 自己登记的 `codes`。
+/// 但它**不是第二个源头** —— 真相是 `commands_in(FEATURES)` 里 `files-chmod` 自己登记的 `codes`。
 /// 不去借 `wire` 那一份：文件管理那一块是独立的包，只依赖纯工具与平台两层，
 /// 够不到帧面零件那一层。
 /// 两份逐字相等由 `target_parity_guard::every_target_has_the_same_commands_except_the_registered_gaps` 钉着。
@@ -97,7 +98,7 @@ pub const NO_UNIX_MODE: &str = "no_unix_mode";
 impl From<LandErr> for WriteRefusal {
     fn from(e: LandErr) -> Self {
         match e {
-            LandErr::Refused(m) => WriteRefusal::Refused(m),
+            LandErr::Refused(m) => WriteRefusal::refused(m),
             LandErr::Exists(m) => WriteRefusal::Exists(m),
             LandErr::Stale(m) => WriteRefusal::Stale(m),
             LandErr::Io { said, raw } => WriteRefusal::IoSaid { said, raw },
@@ -106,7 +107,7 @@ impl From<LandErr> for WriteRefusal {
 }
 
 impl WriteRefusal {
-    /// 线上错误码。**闭集四个**，与各条错误枚举（`stream/inbound/files_write_face.rs`）的码对得上
+    /// 线上错误码。**闭集四个**，与各条错误枚举（`faces/files/files_write_face.rs`）的码对得上
     /// （第三个只有 `files-chmod` 会回，也只有它声明；第四个 `stale` 只有 `Door::put` 会回
     /// ——`files-delete` 带 `expect` 那一形也回它，也声明了）。
     pub fn code(&self) -> &'static str {
@@ -122,8 +123,8 @@ impl WriteRefusal {
     /// 给人看的那句话（原样来自路径解析／系统，本层不改写）。
     pub fn message(&self) -> &str {
         match self {
-            WriteRefusal::Refused(m)
-            | WriteRefusal::Io(m)
+            WriteRefusal::Refused(s) => s.said.as_str(),
+            WriteRefusal::Io(m)
             | WriteRefusal::Unsupported(m)
             | WriteRefusal::Stale(m)
             | WriteRefusal::Exists(m)
@@ -152,7 +153,7 @@ impl WriteRefusal {
     /// 其余都是 `io_failed`；这一条带着的原话跟过去（不在外层丢掉）。
     pub fn restated(self, said: String) -> WriteRefusal {
         match self {
-            WriteRefusal::Refused(_) => WriteRefusal::Refused(said),
+            WriteRefusal::Refused(s) => WriteRefusal::Refused(s.wrap(|_| said)),
             WriteRefusal::IoSaid { raw, .. } => WriteRefusal::IoSaid { said, raw },
             WriteRefusal::Io(_)
             | WriteRefusal::Unsupported(_)
@@ -161,10 +162,16 @@ impl WriteRefusal {
         }
     }
 
-    /// 下层原话（只有 [`WriteRefusal::IoSaid`] 带；交给应答的复制详情）。
+    /// 拒：那一句（或已带原话的整份 [`Said`]）。线上码 `refused`。
+    pub fn refused(said: impl Into<Said>) -> WriteRefusal {
+        WriteRefusal::Refused(said.into())
+    }
+
+    /// 下层原话（[`WriteRefusal::IoSaid`] · 带原话的 [`WriteRefusal::Refused`]；交给应答的复制详情）。
     pub fn raw(&self) -> Option<&str> {
         match self {
             WriteRefusal::IoSaid { raw, .. } => Some(raw.as_str()),
+            WriteRefusal::Refused(s) => s.raw.as_deref(),
             _ => None,
         }
     }
@@ -184,7 +191,7 @@ pub fn create_new_file(
     bytes: &[u8],
 ) -> Result<PathBuf, WriteRefusal> {
     use std::io::Write as _;
-    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let mut f = face.create_new(&target).map_err(|e| {
         let said = copy_text(
             "beFilesWrite.create.failed",
@@ -285,7 +292,7 @@ fn rename_no_clobber(
 /// 新建一个目录。**只建最后那一段**：父目录不在 ⇒ 路径解析② 那一步就拒
 /// （「顺手把中间几层补出来」是另一件事，没人裁过）。
 pub fn make_dir(face: &Face, root: &Path, rel: impl AsRef<Path>) -> Result<PathBuf, WriteRefusal> {
-    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     face.make_dir(&target).map_err(|e| {
         let said = copy_text(
             "reason.fs.writeFailed",
@@ -353,12 +360,12 @@ fn rename_entry_as(
     cross: bool,
 ) -> Result<PathBuf, WriteRefusal> {
     let (src, dst, done) = if cross {
-        let src = walk_in_root(Last::Link, root, from).map_err(WriteRefusal::Refused)?;
-        let dst = walk_in_root(Last::Link, root, to).map_err(WriteRefusal::Refused)?;
+        let src = walk_in_root(Last::Link, root, from).map_err(WriteRefusal::refused)?;
+        let dst = walk_in_root(Last::Link, root, to).map_err(WriteRefusal::refused)?;
         let e = std::io::Error::from(std::io::ErrorKind::CrossesDevices);
         (src.into_path_buf(), dst.into_path_buf(), Err(e))
     } else {
-        rename_no_clobber(face, root, from, to, between, false).map_err(WriteRefusal::Refused)?
+        rename_no_clobber(face, root, from, to, between, false).map_err(WriteRefusal::refused)?
     };
     match done {
         Ok(()) => Ok(dst),
@@ -436,12 +443,50 @@ fn copy_then_remove(
     plan_tree(root, from).map_err(wrap)?;
     if is_link {
         let target = Ro::read_link(src).map_err(|e| wrap(unread(src, e)))?;
-        super::extract::land_link(face, root, to, &target).map_err(wrap)?;
+        land_link(face, root, to, &target).map_err(wrap)?;
     } else {
         copy_tree(face, root, from, to).map_err(wrap)?;
     }
     delete_tree(face, root, from).map_err(wrap)?;
     Ok(())
+}
+
+/// 这台此刻建不建得了链接（复制目录与解压的计划趟据此决定「链接 ⇒ 记下来」还是「链接 ⇒ 整趟拒」）：unix 恒能；
+/// Windows 要开发者模式或建链接的特权（平台层只读地判，`platform::fs::links_creatable`）。
+pub fn links_supported() -> bool {
+    crate::platform::fs::links_creatable()
+}
+
+/// 在 `root ＋ rel` 上建一条链接，目标文本 ＝ `target`（原样，不解、不判 —— 它指到哪是它的内容，同 `cp -P`）。
+/// 复制目录 · 改名一条链接 · 解压包里的链接都经这一处。
+/// 链接自己那条路径先过 [`walk_in_root`]；已在（含一条链接）⇒ 系统拒，一个字节不动。
+/// 这台建不了链接（[`links_supported`] 为假；计划趟已整趟拒，到这里是兜底）⇒ 说清、不建。
+pub fn land_link(
+    face: &Face,
+    root: &Path,
+    rel: &Path,
+    target: &Path,
+) -> Result<PathBuf, WriteRefusal> {
+    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
+    if !links_supported() {
+        return Err(WriteRefusal::refused(copy_text(
+            "beFilesLink.land.unsupported",
+            &[("path", &at.display().to_string())],
+        )));
+    }
+    face.make_link(target, &at).map_err(|e| {
+        WriteRefusal::io(
+            copy_text(
+                "reason.fs.writeFailed",
+                &[
+                    ("path", &at.display().to_string()),
+                    ("why", &io_reason(e.kind())),
+                ],
+            ),
+            &e,
+        )
+    })?;
+    Ok(at.into_path_buf())
 }
 
 /// 删一个文件或一个**空**目录。**删的是链接本身**（不跟过去）。
@@ -455,7 +500,7 @@ pub fn delete_entry(
     root: &Path,
     rel: impl AsRef<Path>,
 ) -> Result<PathBuf, WriteRefusal> {
-    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let is_dir = Ro::symlink_metadata(&target)
         .map(|m| m.is_dir())
         .map_err(|e| {
@@ -506,7 +551,7 @@ pub fn delete_file_expecting(
     rel: impl AsRef<Path>,
     expect: &[u8],
 ) -> Result<PathBuf, WriteRefusal> {
-    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let md = match Ro::symlink_metadata(&target) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -529,7 +574,7 @@ pub fn delete_file_expecting(
         }
     };
     if !md.is_file() {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.delete.notRegular",
             &[("path", &target.display().to_string())],
         )));
@@ -588,7 +633,7 @@ pub fn delete_empty_dir(
     root: &Path,
     rel: impl AsRef<Path>,
 ) -> Result<PathBuf, WriteRefusal> {
-    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let target = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let md = match Ro::symlink_metadata(&target) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -611,7 +656,7 @@ pub fn delete_empty_dir(
         }
     };
     if !md.is_dir() {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.rmdir.notDir",
             &[("path", &target.display().to_string())],
         )));
@@ -661,7 +706,7 @@ pub fn change_mode_reporting(
     rel: impl AsRef<Path>,
     mode: u32,
 ) -> Result<(PathBuf, Option<u32>), WriteRefusal> {
-    let real = walk_in_root(Last::Follow, root, rel).map_err(WriteRefusal::Refused)?;
+    let real = walk_in_root(Last::Follow, root, rel).map_err(WriteRefusal::refused)?;
     #[cfg(unix)]
     {
         let before = Ro::metadata(&real)
@@ -694,27 +739,6 @@ pub fn change_mode_reporting(
     }
 }
 
-/// 覆盖写一份**已经在**的普通文件（跟链接：改真文件）。不在 ⇒ `Stale`；不是普通文件 ⇒ `Refused`。
-/// 新建一份请走 [`create_new_file`]（那条是 `O_EXCL`：「新建」与「改既有」是两件风险不同的事）。怎么换住 [`land`]。
-pub fn overwrite_text(
-    face: &Face,
-    root: &Path,
-    rel: impl AsRef<Path>,
-    bytes: &[u8],
-) -> Result<PathBuf, WriteRefusal> {
-    land(
-        face,
-        root,
-        rel.as_ref(),
-        Content::Bytes(bytes),
-        None,
-        Was::Old,
-        &mut || {},
-    )
-    .map(|(p, _)| p)
-    .map_err(WriteRefusal::from)
-}
-
 // ══════════════════════════════════════════════════════════════════════════
 // CAS 的**摘要形**：`expect: {"sha256": "<64 位小写十六进制>"}`
 // ══════════════════════════════════════════════════════════════════════════
@@ -730,13 +754,13 @@ pub fn overwrite_text(
 
 pub use crate::files::content_sha256;
 
-/// **带 CAS 的覆盖写**：盘上那份的摘要 == `expect_sha256` 才交给 [`overwrite_text`]，否则一个字节不写。
+/// **带 CAS 的覆盖写**：盘上那份的摘要 == `expect_sha256` 才覆盖写（跟链接改真文件，怎么换住 [`land`]），否则一个字节不写。
 ///
-/// - 目标不在 ⇒ `Stale`（看的时候还在）；不是普通文件 ⇒ `Refused`（同 [`overwrite_text`]）；
+/// - 目标不在 ⇒ `Stale`（看的时候还在）；不是普通文件 ⇒ `Refused`；
 ///   「盘上有字节、读出来却是空的」⇒ `Io`（同读改写那一句，继续走就是拿新内容盖掉一份没读到的原文）。
 /// - 摘要不等 ⇒ `Stale`：调用方该让人决定（重开 / 仍然覆盖），不是重试同一份。
 /// - 比对与写之间仍有窗（TOCTOU，同本模块头注诚实边界第 1 条）：CAS 缩小的是「窗口读 → 后端写」那一整趟往返的窗。
-/// - **写法本身不在这里**：比完交给 [`overwrite_text`] 那一个原语（它怎么落盘由那一处定）。
+/// - **写法本身不在这里**：比完交给 [`land`]（它怎么落盘由那一处定）。
 pub fn overwrite_text_expecting(
     face: &Face,
     root: &Path,
@@ -744,8 +768,20 @@ pub fn overwrite_text_expecting(
     bytes: &[u8],
     expect_sha256: &str,
 ) -> Result<PathBuf, WriteRefusal> {
-    let rel = rel.as_ref();
-    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    overwrite_text_expecting_racing(face, root, rel.as_ref(), bytes, expect_sha256, &mut || {})
+}
+
+/// [`overwrite_text_expecting`] 的本体；`between` 交给 [`land`]（比对完、旁名写满之后，换名上位之前）。
+fn overwrite_text_expecting_racing(
+    face: &Face,
+    root: &Path,
+    rel: &Path,
+    bytes: &[u8],
+    expect_sha256: &str,
+    between: &mut dyn FnMut(),
+) -> Result<PathBuf, WriteRefusal> {
+    let _held = held::hold(held::key_of(root, rel));
+    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     match Ro::symlink_metadata(&at) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(WriteRefusal::Stale(copy_text(
@@ -767,7 +803,7 @@ pub fn overwrite_text_expecting(
         }
         Ok(_) => {}
     }
-    let real = walk_in_root(Last::Follow, root, rel).map_err(WriteRefusal::Refused)?;
+    let real = walk_in_root(Last::Follow, root, rel).map_err(WriteRefusal::refused)?;
     let md = Ro::metadata(&real).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -781,7 +817,7 @@ pub fn overwrite_text_expecting(
         )
     })?;
     if !md.is_file() {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.overwrite.notRegular",
             &[("path", &real.display().to_string())],
         )));
@@ -810,7 +846,18 @@ pub fn overwrite_text_expecting(
             &[("path", &real.display().to_string())],
         )));
     }
-    overwrite_text(face, root, rel, bytes)
+    // 盘上那份必在、跟链接改真文件；`between` 递给 `land`。
+    land(
+        face,
+        root,
+        rel,
+        Content::Bytes(bytes),
+        None,
+        Was::Old,
+        between,
+    )
+    .map(|(p, _)| p)
+    .map_err(WriteRefusal::from)
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -867,7 +914,7 @@ pub fn plan_tree(root: &Path, rel: impl AsRef<Path>) -> Result<Vec<Planned>, Wri
 
 /// [`plan_tree`] 的本体，上限由调用方给（判据拿一个小上限验「超了整趟拒」，不必真铺十万条）。
 pub fn plan_tree_within(root: &Path, rel: &Path, cap: usize) -> Result<Vec<Planned>, WriteRefusal> {
-    let top = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let top = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let (top_is_dir, top_dev) = kind_and_device(&top).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -890,7 +937,7 @@ pub fn plan_tree_within(root: &Path, rel: &Path, cap: usize) -> Result<Vec<Plann
         Vec::new()
     };
     while let Some(dir_rel) = pending.pop() {
-        let dir_at = walk_in_root(Last::Link, root, &dir_rel).map_err(WriteRefusal::Refused)?;
+        let dir_at = walk_in_root(Last::Link, root, &dir_rel).map_err(WriteRefusal::refused)?;
         let listing = Ro::read_dir(&dir_at).map_err(|e| {
             WriteRefusal::io(
                 copy_text(
@@ -919,7 +966,7 @@ pub fn plan_tree_within(root: &Path, rel: &Path, cap: usize) -> Result<Vec<Plann
             let child_rel = dir_rel.join(item.file_name());
             // ★ **逐条目过路径解析**：这一条就是本函数存在的理由。
             let at = walk_in_root(Last::Link, root, &child_rel).map_err(|m| {
-                WriteRefusal::Refused(copy_text(
+                WriteRefusal::refused(copy_text(
                     "beFilesWrite.deleteTree.entryRefused",
                     &[("why", &m)],
                 ))
@@ -937,7 +984,7 @@ pub fn plan_tree_within(root: &Path, rel: &Path, cap: usize) -> Result<Vec<Plann
                 )
             })?;
             if dev != top_dev {
-                return Err(WriteRefusal::Refused(copy_text(
+                return Err(WriteRefusal::refused(copy_text(
                     "beFilesWrite.deleteTree.crossMount",
                     &[("path", &at.display().to_string())],
                 )));
@@ -947,7 +994,7 @@ pub fn plan_tree_within(root: &Path, rel: &Path, cap: usize) -> Result<Vec<Plann
                 is_dir,
             });
             if plan.len() > cap {
-                return Err(WriteRefusal::Refused(copy_text(
+                return Err(WriteRefusal::refused(copy_text(
                     "beFilesWrite.deleteTree.overCap",
                     &[
                         ("path", &top.display().to_string()),
@@ -967,7 +1014,7 @@ pub fn plan_tree_within(root: &Path, rel: &Path, cap: usize) -> Result<Vec<Plann
 ///
 /// 删的是链接本身（不跟过去）；目录只用「删空目录」—— 里面还有计划之外的东西 ⇒ 系统报错、停。
 pub fn remove_planned(face: &Face, root: &Path, p: &Planned) -> Result<PathBuf, WriteRefusal> {
-    let at = walk_in_root(Last::Link, root, &p.rel).map_err(WriteRefusal::Refused)?;
+    let at = walk_in_root(Last::Link, root, &p.rel).map_err(WriteRefusal::refused)?;
     let is_dir = Ro::symlink_metadata(&at).map(|m| m.is_dir()).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -1029,7 +1076,7 @@ pub fn delete_tree_upto(
     limit: Option<usize>,
 ) -> Result<(PathBuf, usize, usize), WriteRefusal> {
     let rel = rel.as_ref();
-    let top = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let top = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let plan = plan_tree(root, rel)?;
     let mut removed = 0usize;
     for p in plan.iter().rev() {
@@ -1081,10 +1128,10 @@ fn copy_entry_racing(
     overwrite: bool,
     between: &mut dyn FnMut(),
 ) -> Result<(PathBuf, u64), WriteRefusal> {
-    let src = walk_in_root(Last::Follow, root, from).map_err(WriteRefusal::Refused)?;
-    let dst = walk_in_root(Last::Link, root, to).map_err(WriteRefusal::Refused)?;
+    let src = walk_in_root(Last::Follow, root, from).map_err(WriteRefusal::refused)?;
+    let dst = walk_in_root(Last::Link, root, to).map_err(WriteRefusal::refused)?;
     if src == dst {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.copy.same",
             &[("path", &dst.display().to_string())],
         )));
@@ -1102,7 +1149,7 @@ fn copy_entry_racing(
         )
     })?;
     if !src_md.is_file() {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.copy.notRegular",
             &[("path", &src.display().to_string())],
         )));
@@ -1196,9 +1243,9 @@ fn shown(p: &Path) -> String {
 
 /// **复制目录的计划趟（只读）**。整趟拒的几形都**一个字节不动**（本函数一个改动都没有）。
 pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan, WriteRefusal> {
-    let real = walk_in_root(Last::Follow, root, from).map_err(WriteRefusal::Refused)?;
+    let real = walk_in_root(Last::Follow, root, from).map_err(WriteRefusal::refused)?;
     let real_root = Ro::canonicalize(root).map_err(|e| {
-        WriteRefusal::Refused(copy_text(
+        WriteRefusal::refused(copy_text(
             "beFilesWrite.copyTree.rootUnresolved",
             &[("path", &shown(root)), ("why", &io_reason(e.kind()))],
         ))
@@ -1208,7 +1255,7 @@ pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan
         .map(Path::to_path_buf)
         .unwrap_or_default();
     if src.as_os_str().is_empty() {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.copyTree.srcIsRoot",
             &[("path", &shown(&real))],
         )));
@@ -1223,7 +1270,7 @@ pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan
         )
     })?;
     let top_is_dir = top_kind.map_err(|what| {
-        WriteRefusal::Refused(copy_text(
+        WriteRefusal::refused(copy_text(
             "beFilesWrite.copyTree.cannotCopy",
             &[("path", &shown(&real)), ("what", &kind_words(what))],
         ))
@@ -1240,7 +1287,7 @@ pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan
     };
     while let Some(tail) = pending.pop() {
         let dir_at = walk_in_root(Last::Link, &real_root, join_tail(&src, &tail))
-            .map_err(WriteRefusal::Refused)?;
+            .map_err(WriteRefusal::refused)?;
         let listing = Ro::read_dir(&dir_at).map_err(|e| {
             WriteRefusal::io(
                 copy_text(
@@ -1263,7 +1310,7 @@ pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan
             let child_tail = tail.join(item.file_name());
             // ★ **逐条目过路径解析**。
             let at = walk_in_root(Last::Link, &real_root, src.join(&child_tail)).map_err(|m| {
-                WriteRefusal::Refused(copy_text(
+                WriteRefusal::refused(copy_text(
                     "beFilesWrite.copyTree.entryRefused",
                     &[("why", &m)],
                 ))
@@ -1279,31 +1326,29 @@ pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan
             })?;
             // 链接 ⇒ 记下它的目标文本（原样，不跟进去）；平台建不了链接时照旧整趟拒。
             let link_to = match kind {
-                Err("link") if super::extract::links_supported() => {
-                    Some(Ro::read_link(&at).map_err(|e| {
-                        WriteRefusal::io(
-                            copy_text(
-                                "reason.fs.readFailed",
-                                &[("path", &shown(&at)), ("why", &io_reason(e.kind()))],
-                            ),
-                            &e,
-                        )
-                    })?)
-                }
+                Err("link") if links_supported() => Some(Ro::read_link(&at).map_err(|e| {
+                    WriteRefusal::io(
+                        copy_text(
+                            "reason.fs.readFailed",
+                            &[("path", &shown(&at)), ("why", &io_reason(e.kind()))],
+                        ),
+                        &e,
+                    )
+                })?),
                 _ => None,
             };
             let is_dir = if link_to.is_some() {
                 false
             } else {
                 kind.map_err(|what| {
-                    WriteRefusal::Refused(copy_text(
+                    WriteRefusal::refused(copy_text(
                         "beFilesWrite.copyTree.entryUncopyable",
                         &[("path", &shown(&at)), ("what", &kind_words(what))],
                     ))
                 })?
             };
             if dev != top_dev {
-                return Err(WriteRefusal::Refused(copy_text(
+                return Err(WriteRefusal::refused(copy_text(
                     "beFilesWrite.copyTree.crossMount",
                     &[("path", &shown(&at))],
                 )));
@@ -1314,7 +1359,7 @@ pub fn plan_copy_within(root: &Path, from: &Path, cap: usize) -> Result<CopyPlan
                 link_to,
             });
             if entries.len() > cap {
-                return Err(WriteRefusal::Refused(copy_text(
+                return Err(WriteRefusal::refused(copy_text(
                     "beFilesWrite.copyTree.overCap",
                     &[("path", &shown(&real)), ("cap", &cap.to_string())],
                 )));
@@ -1339,8 +1384,8 @@ pub fn copy_planned(
     dst_rel: &Path,
 ) -> Result<u64, WriteRefusal> {
     let src = walk_in_root(Last::Link, &plan.root, join_tail(&plan.src, &p.tail))
-        .map_err(WriteRefusal::Refused)?;
-    let dst = walk_in_root(Last::Link, &plan.root, dst_rel).map_err(WriteRefusal::Refused)?;
+        .map_err(WriteRefusal::refused)?;
+    let dst = walk_in_root(Last::Link, &plan.root, dst_rel).map_err(WriteRefusal::refused)?;
     let unreadable = |e: std::io::Error| {
         WriteRefusal::io(
             copy_text(
@@ -1351,7 +1396,7 @@ pub fn copy_planned(
         )
     };
     let (kind, _) = copy_kind(&src).map_err(unreadable)?;
-    // 链接：当场再核「仍是链接、目标文本没变」，再建一条同文本的链接（住 `extract::land_link`）。
+    // 链接：当场再核「仍是链接、目标文本没变」，再建一条同文本的链接（[`land_link`]）。
     if let Some(to) = &p.link_to {
         let now = Ro::read_link(&src).map_err(unreadable)?;
         if kind != Err("link") || &now != to {
@@ -1360,7 +1405,7 @@ pub fn copy_planned(
                 &[("path", &shown(&src))],
             )));
         }
-        super::extract::land_link(face, &plan.root, dst_rel, to)?;
+        land_link(face, &plan.root, dst_rel, to)?;
         return Ok(0);
     }
     if kind != Ok(p.is_dir) {
@@ -1403,8 +1448,8 @@ fn copy_dir_mode(
     dst_rel: &Path,
 ) -> Result<(), WriteRefusal> {
     let src = walk_in_root(Last::Link, &plan.root, join_tail(&plan.src, &p.tail))
-        .map_err(WriteRefusal::Refused)?;
-    let dst = walk_in_root(Last::Link, &plan.root, dst_rel).map_err(WriteRefusal::Refused)?;
+        .map_err(WriteRefusal::refused)?;
+    let dst = walk_in_root(Last::Link, &plan.root, dst_rel).map_err(WriteRefusal::refused)?;
     let perms = Ro::metadata(&src)
         .map_err(|e| {
             WriteRefusal::io(
@@ -1480,11 +1525,11 @@ pub fn copy_tree_with(
     to: &Path,
     cap: usize,
 ) -> Result<TreeCopied, WriteRefusal> {
-    let dst_top = walk_in_root(Last::Link, root, to).map_err(WriteRefusal::Refused)?;
+    let dst_top = walk_in_root(Last::Link, root, to).map_err(WriteRefusal::refused)?;
     let plan = plan_copy_within(root, from, cap)?;
     let src_top = plan.root.join(&plan.src);
     if dst_top.starts_with(&src_top) {
-        return Err(WriteRefusal::Refused(copy_text(
+        return Err(WriteRefusal::refused(copy_text(
             "beFilesWrite.copyTree.intoItself",
             &[("dst", &shown(&dst_top)), ("src", &shown(&src_top))],
         )));
@@ -1493,7 +1538,7 @@ pub fn copy_tree_with(
         .strip_prefix(&plan.root)
         .map(Path::to_path_buf)
         .map_err(|_| {
-            WriteRefusal::Refused(copy_text(
+            WriteRefusal::refused(copy_text(
                 "beFilesWrite.copyTree.outsideRoot",
                 &[("dst", &shown(&dst_top)), ("root", &shown(&plan.root))],
             ))
@@ -1774,7 +1819,8 @@ fn put_text_racing(
     if parents {
         make_parents(face, root, rel)?;
     }
-    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let _held = held::hold(held::key_of(root, rel));
+    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     let existed = match Ro::symlink_metadata(&at) {
         Ok(_) => true,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
@@ -1792,7 +1838,7 @@ fn put_text_racing(
         }
     };
     let (dst, current, perms) = if existed {
-        let real = walk_in_root(Last::Follow, root, rel).map_err(WriteRefusal::Refused)?;
+        let real = walk_in_root(Last::Follow, root, rel).map_err(WriteRefusal::refused)?;
         let md = Ro::metadata(&real).map_err(|e| {
             WriteRefusal::io(
                 copy_text(
@@ -1806,7 +1852,7 @@ fn put_text_racing(
             )
         })?;
         if !md.is_file() {
-            return Err(WriteRefusal::Refused(copy_text(
+            return Err(WriteRefusal::refused(copy_text(
                 "beFilesWrite.overwrite.notRegular",
                 &[("path", &real.display().to_string())],
             )));
@@ -1947,11 +1993,11 @@ fn make_parents(face: &Face, root: &Path, rel: &Path) -> Result<(), WriteRefusal
     let mut acc = PathBuf::new();
     for comp in parent.components() {
         acc.push(comp);
-        let at = walk_in_root(Last::Link, root, &acc).map_err(WriteRefusal::Refused)?;
+        let at = walk_in_root(Last::Link, root, &acc).map_err(WriteRefusal::refused)?;
         match Ro::metadata(&at) {
             Ok(m) if m.is_dir() => continue,
             Ok(_) => {
-                return Err(WriteRefusal::Refused(copy_text(
+                return Err(WriteRefusal::refused(copy_text(
                     "beFilesWrite.mkdirs.notDir",
                     &[("path", &at.display().to_string())],
                 )))
@@ -2011,7 +2057,7 @@ fn land_backup(
 ) -> Result<PathBuf, WriteRefusal> {
     use std::io::Write as _;
     let name = rel.file_name().ok_or_else(|| {
-        WriteRefusal::Refused(copy_text(
+        WriteRefusal::refused(copy_text(
             "beFilesWrite.path.noName",
             &[("path", &rel.display().to_string())],
         ))
@@ -2020,7 +2066,7 @@ fn land_backup(
     let seq = SWAP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let bak_name = crate::platform::fs::side_name::backup(name, ms, seq);
     let bak_rel = rel.with_file_name(bak_name);
-    let bak = walk_in_root(Last::Link, root, &bak_rel).map_err(WriteRefusal::Refused)?;
+    let bak = walk_in_root(Last::Link, root, &bak_rel).map_err(WriteRefusal::refused)?;
     let mut f = face.create_new(&bak).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -2100,7 +2146,7 @@ fn keep_mode(
 
 /// 回滚那一支：删掉**这一趟自己刚建出来**的那一份（只在「原来不存在」时调）。
 fn remove_created(face: &Face, root: &Path, rel: &Path) -> Result<(), WriteRefusal> {
-    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::Refused)?;
+    let at = walk_in_root(Last::Link, root, rel).map_err(WriteRefusal::refused)?;
     face.delete_file(&at).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -2157,7 +2203,7 @@ pub fn delete_session_with(
     file_name: impl FnOnce(&Path, &str) -> Option<String>,
 ) -> Result<PathBuf, WriteRefusal> {
     let target =
-        fenced_session_file(sid, locate, is_record, file_name).map_err(WriteRefusal::Refused)?;
+        fenced_session_file(sid, locate, is_record, file_name).map_err(WriteRefusal::refused)?;
     face.delete_file(&target).map_err(|e| {
         WriteRefusal::io(
             copy_text(
@@ -2227,7 +2273,7 @@ fn fenced_session_file(
 //
 // 🔴 **「窄」不是靠命令面窄。**
 //   `stream::cli::cli_exposed` 只看 `spec.run.on_frame_arm()` 那一族 ——
-//   一条命令进了 `inbound::REGISTRY` 且不是那个硬臂，CLI 面就**自动**认得它
+//   一条命令进了 `commands_in(FEATURES)` 且不是那个硬臂，CLI 面就**自动**认得它
 //  （`--files-create` 也在其中）。⇒ 两个宿主共用同一个 `run`，
 //   那正是说的「一份代码两种宿主」。
 //   ⇒ **窄在别的地方**：写要 `Face`，而 `Face` 只递给命令表文件管理那一族（typed 的 `Facing` 那一档），
@@ -2287,10 +2333,9 @@ acts! {
 /// 目标根（或别的绝对路径那一格）⇒ `PathBuf`。空的 ⇒ `bad_path`（缺 · 形状不对在解入参那一步就回了 `bad_args`）。
 pub fn root_of(p: &wire::WirePath, key: &str) -> Result<PathBuf, Said> {
     if p.0.is_empty() {
-        return Err(Said::new(
-            "bad_path",
-            crate::common::contract::malformed(&format!("`{key}` is empty")),
-        ));
+        return Err(
+            crate::common::contract::malformed_said(&format!("`{key}` is empty")).coded("bad_path"),
+        );
     }
     Ok(crate::files::raw::to_path_buf(&p.0))
 }
@@ -2451,6 +2496,93 @@ pub fn delete_session_of(
     Ok(wire::FilesPathReply {
         path: wire_of(&done),
     })
+}
+
+/// **带期望值的存按路径排队**：同一个后端进程里，比对 → 上位 → 回读（回滚）这一整段同一格只许一个在走。
+///
+/// 两个窗口拿着同一份期望值同时存，CAS 各比各的都过、后写的盖掉先写的（审计 02-S20）；攥着这把锁，后到的那一个等前一个落完再比，
+/// 比出「变了」回 `stale`。键是跟到底的真路径（链接与它指的那份排同一把），解不出就是那一格本身。
+/// 只管这一个进程：别的进程只有 CAS 挡。锁表只装正在走的那几格，放锁那一刻摘掉，不随存过的文件变长。
+/// 键在拿锁之前算：悬空链接与它将来的目标、Windows 上不在的末段只差大小写，会算成两格（各排各的，CAS 照旧挡）。
+/// 等锁会堵住调用它的那条线程：写面的命令跑在阻塞档（`stream/inbound/registry` 的 `blocking`），不占异步工作线程。
+mod held {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Condvar, Mutex};
+
+    /// 一格：有没有人在走 · 排着等的有几个。
+    #[derive(Default)]
+    struct Slot {
+        busy: bool,
+        waiting: usize,
+    }
+
+    /// 正在走或有人排着的那几格。
+    static TABLE: Mutex<Option<HashMap<PathBuf, Slot>>> = Mutex::new(None);
+    static FREED: Condvar = Condvar::new();
+
+    fn table() -> std::sync::MutexGuard<'static, Option<HashMap<PathBuf, Slot>>> {
+        TABLE.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// `root` 下 `rel` 那一格排队用的键。
+    pub(super) fn key_of(root: &Path, rel: &Path) -> PathBuf {
+        use super::{walk_in_root, Last};
+        walk_in_root(Last::Follow, root, rel)
+            .or_else(|_| walk_in_root(Last::Link, root, rel))
+            .map_or_else(|_| root.join(rel), |r| r.into_path_buf())
+    }
+
+    /// 攥着这一格；放手（drop）时摘掉、叫醒排着的。
+    pub(super) struct Held(PathBuf);
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            let mut g = table();
+            let t = g.get_or_insert_with(HashMap::new);
+            if let Some(s) = t.get_mut(&self.0) {
+                s.busy = false;
+                if s.waiting == 0 {
+                    t.remove(&self.0);
+                }
+            }
+            FREED.notify_all();
+        }
+    }
+
+    /// 等到这一格没人在走，再攥住它。
+    pub(super) fn hold(key: PathBuf) -> Held {
+        let mut g = table();
+        let s = g
+            .get_or_insert_with(HashMap::new)
+            .entry(key.clone())
+            .or_default();
+        let queued = s.busy;
+        if queued {
+            s.waiting += 1;
+            while g.as_ref().and_then(|t| t.get(&key)).is_some_and(|s| s.busy) {
+                g = FREED.wait(g).unwrap_or_else(|p| p.into_inner());
+            }
+        }
+        let s = g
+            .get_or_insert_with(HashMap::new)
+            .entry(key.clone())
+            .or_default();
+        if queued {
+            s.waiting -= 1;
+        }
+        s.busy = true;
+        Held(key)
+    }
+
+    /// 此刻在 `key` 那一格上排着等的有几个（判据照它等「后一个已经在排」）。
+    #[cfg(test)]
+    pub(super) fn waiting_on(key: &Path) -> usize {
+        table()
+            .as_ref()
+            .and_then(|t| t.get(key))
+            .map_or(0, |s| s.waiting)
+    }
 }
 
 // 写面判据（挂在上层的命令那一层）够到的那几样内部项。

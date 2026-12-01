@@ -32,6 +32,17 @@ fn a_step_is_tool_main_arg_and_note() {
     assert!(step_of("TodoWrite", &json!({"todos": []})).known);
     let s = step_of("mcp__x__y", &json!({"q": "甲"}));
     assert_eq!((s.known, s.arg), (false, None));
+    // 认不出的那一句由记录面写（哪一家出 `ToolStep` 都取它），认得的 ⇒ 缺。
+    assert_eq!(s.text, Some(crate::agents::unknown_step_text()));
+    assert_eq!(step_of("TodoWrite", &json!({"todos": []})).text, None);
+    assert_eq!(
+        crate::agents::unknown_step_text().0,
+        copy_core::copy_text("stream.step.unknown", &[])
+    );
+    assert_eq!(
+        crate::agents::diff_segment_text(3),
+        copy_core::copy_text("cards.diff.segment", &[("n", "3")])
+    );
     // 主参数一行、截长。
     let long = "a".repeat(ARG_MAX + 50);
     assert!(step_of("Grep", &json!({"pattern": long}))
@@ -148,9 +159,19 @@ fn plan_and_question_answers_come_out_as_facts_not_english() {
     assert_eq!((r.rejected, r.answer), (true, None));
 }
 
+/// claude 记下的那一句报错：`API Error: <码> <体>`，体是中转自己回的传输失败（最后一行是记号 ＋ 原因头那个词）。
+fn relay_failed_text(status: &str, reason: &str) -> String {
+    format!(
+        "API Error: 502 {status}\n上游 x:443 判据 · 卡在判据\n{} {reason}\n",
+        comms_outward::FAILED_MARK
+    )
+}
+
 #[test]
 fn api_reason_maps_status_and_error_kinds() {
     use ApiReason::*;
+    let failed_502 = relay_failed_text("502 Bad Gateway", "upstream-connect");
+    let failed_504 = relay_failed_text("504 Gateway Timeout", "upstream-no-answer");
     let cases: Vec<(Option<u32>, Option<serde_json::Value>, &str, ApiReason)> = vec![
         (Some(529), None, "API Error: Overloaded", Overloaded),
         (
@@ -193,6 +214,31 @@ fn api_reason_maps_status_and_error_kinds() {
             Unknown,
         ),
         (None, None, "", Unknown),
+        // 余额用完：402 · billing_error · credit balance（形状照上游回错，正文现编）。
+        (Some(402), None, "API Error: 402", Billing),
+        (
+            None,
+            Some(json!({"status": 400, "error": {"error": {"type": "billing_error"}}})),
+            "",
+            Billing,
+        ),
+        (
+            Some(400),
+            Some(json!("invalid_request")),
+            "API Error: 400 Your credit balance is too low to access the Anthropic API.",
+            Billing,
+        ),
+        // 中转自己回的 502 / 504（体末尾带记号）⇒ 网络，不说过载；不带记号的 502 · 529 照旧过载。
+        (Some(502), None, &failed_502, Network),
+        (Some(504), None, &failed_504, Network),
+        (Some(502), None, "API Error: 502 Bad Gateway", Overloaded),
+        // 连接错误带着 5xx ⇒ 网络。
+        (
+            None,
+            Some(json!({"status": 503, "connection": {"code": "ECONNRESET"}})),
+            "",
+            Network,
+        ),
     ];
     for (st, e, text, want) in cases {
         assert_eq!(
@@ -530,7 +576,7 @@ fn a_write_step_carries_what_changed() {
         vec![row(Add, "l1"), row(Add, "l2")],
         "新写整份：整份都是加的；行尾 CRLF 与末尾一个换行不成行"
     );
-    let seg = |n: &str| copy_core::copy_text("cards.diff.segment", &[("n", n)]);
+    let seg = |n: usize| crate::agents::diff_segment_text(n);
     assert_eq!(
         rows(
             "MultiEdit",
@@ -540,10 +586,10 @@ fn a_write_step_carries_what_changed() {
             ]})
         ),
         vec![
-            row(Head, &seg("1")),
+            row(Head, &seg(1)),
             row(Del, "a"),
             row(Add, "b"),
-            row(Head, &seg("2")),
+            row(Head, &seg(2)),
             row(Del, "c"),
             row(Add, "d")
         ]

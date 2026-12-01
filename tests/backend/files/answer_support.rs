@@ -31,6 +31,9 @@ impl Named for w::ReadTextReq {
 impl Named for w::HomeReq {
     const CAPABILITY: &'static str = "files.home";
 }
+impl Named for w::CaseReq {
+    const CAPABILITY: &'static str = "files.case";
+}
 impl Named for w::SizeReq {
     const CAPABILITY: &'static str = "files.size";
 }
@@ -56,6 +59,7 @@ pub const CAPABILITIES: &[&str] = &[
     <w::ReadTextReq as Named>::CAPABILITY,
     <w::ReadChunkReq as Named>::CAPABILITY,
     <w::SizeReq as Named>::CAPABILITY,
+    <w::CaseReq as Named>::CAPABILITY,
     <w::GrepReq as Named>::CAPABILITY,
     <w::HomeReq as Named>::CAPABILITY,
     <w::IndexStatusReq as Named>::CAPABILITY,
@@ -87,7 +91,7 @@ pub fn answer(
         let req: A = serde_json::from_value(v).map_err(|e| {
             Said::new(
                 "bad_args",
-                crate::common::contract::malformed(&e.to_string()),
+                crate::common::contract::malformed_said(&e.to_string()),
             )
         })?;
         crate::files::answer(req, tz).map(|r| serde_json::to_value(r).expect("回包总能序列化"))
@@ -106,7 +110,7 @@ pub fn answer(
             let req: w::BrowseReq = serde_json::from_value(v).map_err(|e| {
                 Said::new(
                     "bad_args",
-                    crate::common::contract::malformed(&e.to_string()),
+                    crate::common::contract::malformed_said(&e.to_string()),
                 )
             })?;
             crate::files::browse(TEST_CONN, req)
@@ -115,13 +119,14 @@ pub fn answer(
         n if n == <w::ReadTextReq as Named>::CAPABILITY => one::<w::ReadTextReq>(args, tz),
         n if n == <w::ReadChunkReq as Named>::CAPABILITY => one::<w::ReadChunkReq>(args, tz),
         n if n == <w::SizeReq as Named>::CAPABILITY => one::<w::SizeReq>(args, tz),
+        n if n == <w::CaseReq as Named>::CAPABILITY => one::<w::CaseReq>(args, tz),
         n if n == <w::GrepReq as Named>::CAPABILITY => one::<w::GrepReq>(args, tz),
         n if n == <w::HomeReq as Named>::CAPABILITY => one::<w::HomeReq>(args, tz),
         n if n == <w::IndexStatusReq as Named>::CAPABILITY => one::<w::IndexStatusReq>(args, tz),
         n if n == <w::FilesMenuReq as Named>::CAPABILITY => one::<w::FilesMenuReq>(args, tz),
         other => Err(Said::new(
             "unknown_capability",
-            crate::common::contract::malformed(&format!("unknown capability `{other}`")),
+            crate::common::contract::malformed_said(&format!("unknown capability `{other}`")),
         )),
     }
 }

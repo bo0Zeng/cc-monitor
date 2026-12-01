@@ -1,12 +1,26 @@
-//! 后端零定时器（判活由内核事件驱动：pidfile inotify ＋ pidfd · socket 目录 inotify · tmux hook → SIGUSR1），两面：
-//! 代码那一面里**编译器看不见的那两格**，与措辞那一面 —— 散文不许许诺一条定时 / 轮询兜底。
+//! 后端靠事件醒、不靠定时器（判活由内核事件驱动：pidfile inotify ＋ pidfd · socket 目录 inotify · tmux hook → SIGUSR1）；
+//! 到点自己醒的逐处登记在下面（[`self_wake`] 钉住登记的还在；新添一处它认不出，要添的人自己来登记）。两面：
+//! 代码那一面里**编译器看不见的那几格**，与措辞那一面 —— 散文不许许诺一条定时 / 轮询兜底。
 //!
 //! # 代码那一面
 //!
 //! 「会让线程 / 任务自己醒来的构件」（sleep · 带期限的等待 · interval · 掐表 · 造 `Duration`）由 clippy 挡：
 //! `src/backend/clippy.toml` 的 `disallowed-methods`，后端与拨号核心两个包的 `[lints.clippy]` 都定成 deny；
-//! 每用一处在那一处 `#[expect(clippy::disallowed_methods, reason = "…")]` 写清它为什么不是定时器。
-//! 期限 · 有界等待 · 掐表 · 一次性子命令的等待 · 常驻队列线程都走那些就地放行，这里不另设逐处登记的表。
+//! 每用一处在那一处 `#[expect(clippy::disallowed_methods, reason = "…")]` 写清为什么要它（不是定时器 · 或那一刻没有事件来）。
+//! 期限 · 有界等待 · 掐表 · 一次性子命令的等待 · 常驻队列线程都走那些就地放行，不逐处登记；逐处登记的只有到点自己醒的那几处。
+//!
+//! 到点自己醒（那一刻没有事件来，不到点醒就卡住）的几处，各在那一处就地放行、理由说清，[`self_wake`] 逐处钉住：
+//! - 闲多久退：`stream/entry.rs::serve_listening`（没有哪个事件能报「太久没人连」）。
+//! - 子运行久未动静判状态不明：`observe/runs.rs::next_event`。
+//! - 额度到重置时刻重读：`accounts/quota/reread.rs::sleep_until`。
+//! - 会话输入队到点再看：`faces/sessions/record/session_queue_deliver.rs::sleep_until`。
+//! - 翻译攒批静了就发：`faces/translate/ask_face.rs`。
+//! - 不在常驻后端进程里的两处：瘦客户端 `ccm --attach` 状态行的整分拍 `host/managed/attach.rs` · 托管进程合帧的窗口 `host/managed/run.rs`。
+//!
+//! 为闲多久退放行的恰好两处 —— `serve_listening` 那一处（取此刻与睡到点）· `control/sessions/launch/exit_policy.rs` 里阈值折成时长的那个小函数；
+//! [`resident_wake`] 钉这两处。
+//! 一次性子命令（`--resident-stop` 等）有界、跑完就退，不归这一条管，在调用处就地放行。
+//! 在管的会话数照事件推、不现扫（`observe::watcher::sessions_here`，判据住 `observe/watcher_tests.rs`）。
 //!
 //! clippy 看不见、留在这里的：
 //! - [`f09_external_beat`]：产出一段自带循环的 shell 串交给别人跑，节拍由外部进程给 —— 那是字符串内容，不是调用。
@@ -19,8 +33,9 @@
 //! # 措辞那一面
 //!
 //! - [`stale_fallback_prose`]：后端生产段里（会到日志 / 用户眼前的串）承诺「退回定时探测」「由 ticker 兜」这一族退路的话只许变少。
-//!   零定时器之下那条退路不存在；「不可用但有兜底」与「不可用而且没兜底」是两件事，写着前者的那句话会骗下一个读者。
-//!   今天还剩的两处登在只许变短的存量清单上：`control/tmux_hook.rs` · `observe/watcher.rs` 各一句 warn。
+//!   没有定时探测，那条退路就不存在；「不可用但有兜底」与「不可用而且没兜底」是两件事，写着前者的那句话会骗下一个读者。
+//!   今天还剩的一处登在只许变短的存量清单上：`observe/watcher.rs` 一句 warn；
+//!   清单的处数之和记在 `STALE_FALLBACK_CAP`，那个上限登在 guard-core 的 `exit_debt_base_tests::CEILINGS`，对着与 main 的分叉点只许变小。
 
 #[cfg(test)]
 mod f09_external_beat {
@@ -264,9 +279,42 @@ mod f09_external_beat {
         );
     }
 
-    /// 这条 shell 串**自带节拍**吗（含循环关键字）—— 正题与合成夹具量同一把尺子。
+    /// 这条 shell 串**自带节拍**吗（命令位上有循环关键字）—— 正题与合成夹具量同一把尺子。
+    ///
+    /// 只认命令位：句子里的 for / while（「no side name for {key}」）不是 shell 的循环。
     fn is_beat(s: &str) -> bool {
-        loop_words().iter().any(|w| s.contains(w.as_str()))
+        loop_words().iter().any(|w| {
+            let w = w.trim_end();
+            s.match_indices(w)
+                .any(|(at, _)| at_command_start(&s[..at]) && followed_by_space(&s[at + w.len()..]))
+        })
+    }
+
+    /// 关键字后面紧跟空白（`for` 之后不是 `foreach`）。
+    fn followed_by_space(after: &str) -> bool {
+        after.starts_with([' ', '\t']) || after.starts_with("\\n") || after.starts_with('\n')
+    }
+
+    /// `before` 之后开始的是不是一条命令：串首，或前面（跳过空白）是分隔符、换行（真的或转义的），或 `do` · `then` · `else`。
+    fn at_command_start(before: &str) -> bool {
+        let t = before.trim_end_matches([' ', '\t']);
+        // 引号与反引号打头的也是一条命令（`sh -c 'while …'` · `run-shell "for …"` · `` `while …` ``）。
+        if t.is_empty()
+            || t.ends_with([';', '&', '|', '(', '{', '!', '\n', '\'', '"', '`'])
+            || t.ends_with("\\n")
+        {
+            return true;
+        }
+        let word: String = t
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let head = &t[..t.len() - word.len()];
+        ["do", "then", "else"].contains(&word.as_str()) && at_command_start(head)
     }
 
     /// 一段生产文本里自带节拍的那几条 shell 串。
@@ -341,6 +389,33 @@ mod f09_external_beat {
         );
     }
 
+    /// ★★ 循环关键字只在**命令位**上算：一句话里的 for 不是节拍。
+    ///
+    /// 命令位 = 串首，或前面（跳过空白）是 `;` `&` `|` `(` `{` `!`、换行或转义的 `\n`，或 `do` · `then` · `else`。
+    #[test]
+    fn a_loop_word_counts_only_where_a_command_starts() {
+        for prose in [
+            "no side name for {key}",
+            "waiting while the lock is held",
+            "held until it is let go",
+        ] {
+            assert!(!is_beat(prose), "句中的关键字被认成了节拍：{prose}");
+        }
+        for beat in [
+            "x; for i in 1 2; do sleep 1; done",
+            "while true; do sleep 1; done",
+            "a && (for i in 1 2; do b; done)",
+            "x\\n  until false; do y; done",
+            "if a; then while true; do b; done; fi",
+            "sh -c 'while true; do x; done'",
+            "tmux run-shell \\\"for i in 1 2; do x; done\\\"",
+            "sh -c \\\"until false; do x; done\\\"",
+            "x=`while true; do y; done`",
+        ] {
+            assert!(is_beat(&beat), "命令位上的循环没认出来：{beat}");
+        }
+    }
+
     /// ★★ 词法自检：**字符字面量与生命周期分得开** —— 分不开就整段失步。
     #[test]
     fn the_lexer_tells_char_literals_from_lifetimes() {
@@ -413,6 +488,218 @@ mod f09_external_beat {
 }
 
 #[cfg(test)]
+mod resident_wake {
+    //! 闲多久退那一个计时：为它放行零定时器的恰好两处（理由都说「太久没人连」），`serve_listening` 里不另有放行。
+
+    const MARK: &str = "clippy::disallowed_methods";
+    pub(super) const WHY: &str = "太久没人连";
+
+    /// 一份生产段里每一处零定时器放行的理由（`#[expect(clippy::disallowed_methods, reason = "…")]` 那一截）。
+    pub(super) fn reasons(prod: &str) -> Vec<String> {
+        prod.match_indices(MARK)
+            .map(|(i, _)| {
+                let rest = &prod[i..];
+                rest[..rest.find(")]").unwrap_or(rest.len())].to_string()
+            })
+            .collect()
+    }
+
+    /// `fn <name>(` 那个函数的体（配平花括号）。
+    fn body_of<'a>(prod: &'a str, name: &str) -> &'a str {
+        let at = prod
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("找不到 `fn {name}(` —— 锚点变了，先修锚点"));
+        let open = at + prod[at..].find('{').expect("函数之后没有块");
+        let mut depth = 0i32;
+        for (i, b) in prod.as_bytes()[open..].iter().enumerate() {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &prod[open..open + i + 1];
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("`{name}` 的块没配平")
+    }
+
+    #[test]
+    fn the_idle_trigger_is_released_at_exactly_two_sites() {
+        let root = guard_core::addr::backend_src_root();
+        let mut hits = Vec::new();
+        let mut files = 0usize;
+        for (p, src) in guard_core::scan_tree_excluding(&root, &["rs"], &[]) {
+            files += 1;
+            let rel = p
+                .strip_prefix(&root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let prod = guard_core::strip_comment_lines(&guard_core::production_code(&src));
+            for r in reasons(&prod) {
+                if r.contains(WHY) {
+                    hits.push(rel.clone());
+                }
+            }
+        }
+        assert!(files > 200, "只扫到 {files} 份 .rs —— 遍历坏了");
+        hits.sort();
+        assert_eq!(
+            hits,
+            vec![
+                "control/sessions/launch/exit_policy.rs".to_string(),
+                "stream/entry.rs".to_string(),
+            ],
+            "为闲多久退放行零定时器的只许 `serve_listening` 那一处与阈值折成时长那一处"
+        );
+    }
+
+    #[test]
+    fn serve_listening_releases_only_the_idle_clock() {
+        let prod = guard_core::production_code(include_str!("../../src/backend/stream/entry.rs"));
+        let body = body_of(&prod, "serve_listening");
+        let rs = reasons(body);
+        assert_eq!(
+            rs.len(),
+            1,
+            "`serve_listening` 里放行零定时器的不是恰好一处：{rs:?}"
+        );
+        assert!(rs[0].contains(WHY), "那一处的理由没说「{WHY}」：{}", rs[0]);
+        // 正控：同一份切法在一段合成的源码上数得出两处。
+        let fake = format!("fn f() {{ #[expect({MARK}, reason = \"a\")] x(); #[expect({MARK}, reason = \"{WHY}\")] y(); }}");
+        assert_eq!(reasons(body_of(&fake, "f")).len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod self_wake {
+    //! 到点自己醒（那一刻没有事件来）的几处逐处钉住：每一处在那份生产段里有一处零定时器放行、理由里带着登记的那一截；
+    //! 头注那一段点名的文件与 [`SELF_WAKE`] 两向相等。认不出：新添一处、理由里不带登记的那几截的。
+
+    /// `(相对 src/backend 的文件, 放行理由里的那一截, 哪一类)`。
+    const SELF_WAKE: &[(&str, &str, &str)] = &[
+        ("stream/entry.rs", super::resident_wake::WHY, "闲多久退"),
+        ("observe/runs.rs", "要到点就判", "子运行久未动静判状态不明"),
+        (
+            "accounts/quota/reread.rs",
+            "到点重读要在重置时刻那一下醒",
+            "额度到重置时刻重读",
+        ),
+        (
+            "faces/sessions/record/session_queue_deliver.rs",
+            "到点就要再看",
+            "会话输入队到点再看",
+        ),
+        (
+            "faces/translate/ask_face.rs",
+            "静了 300 毫秒就该发",
+            "翻译攒批静了就发",
+        ),
+        (
+            "host/managed/attach.rs",
+            "按整分重画",
+            "瘦客户端状态行的整分拍（不在常驻后端进程里）",
+        ),
+        (
+            "host/managed/run.rs",
+            "托管终端合帧",
+            "托管终端合帧的窗口（不在常驻后端进程里）",
+        ),
+    ];
+
+    /// 登记的那几处里，生产段已经没有那一处放行（或理由不再带那一截）的。
+    fn missing(sites: &[(&str, &str, &str)], prod_of: impl Fn(&str) -> String) -> Vec<String> {
+        sites
+            .iter()
+            .filter(|(file, cut, _)| {
+                !super::resident_wake::reasons(&prod_of(file))
+                    .iter()
+                    .any(|r| r.contains(cut))
+            })
+            .map(|(file, cut, kind)| format!("{file}（{kind}）：没有理由带「{cut}」的零定时器放行"))
+            .collect()
+    }
+
+    #[test]
+    fn every_registered_self_wake_is_still_released_there() {
+        let root = guard_core::addr::backend_src_root();
+        let bad = missing(SELF_WAKE, |file| {
+            let src = std::fs::read_to_string(root.join(file))
+                .unwrap_or_else(|e| panic!("`{file}` 读不动：{e} —— 它搬家了，`SELF_WAKE` 跟着改"));
+            guard_core::strip_comment_lines(&guard_core::production_code(&src))
+        });
+        assert_eq!(bad, Vec::<String>::new(), "到点自己醒的登记与生产段对不上");
+    }
+
+    /// 正控：同一份判法在合成的源码上认得出「没了」与「理由改了」。
+    #[test]
+    fn the_check_sees_a_site_gone_or_reworded() {
+        let sites = &[
+            ("a.rs", "到点", "甲"),
+            ("b.rs", "到点", "乙"),
+            ("c.rs", "到点", "丙"),
+        ];
+        let bad = missing(sites, |file| match file {
+            "a.rs" => "#[expect(clippy::disallowed_methods, reason = \"到点再看\")]\nfn f() {}"
+                .to_string(),
+            "b.rs" => "#[expect(clippy::disallowed_methods, reason = \"有界等待\")]\nfn f() {}"
+                .to_string(),
+            _ => "fn f() {}".to_string(),
+        });
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(
+            bad[0].starts_with("b.rs") && bad[1].starts_with("c.rs"),
+            "{bad:?}"
+        );
+    }
+
+    /// 头注里「到点自己醒」那一段（从打头那一行到下一个空的 `//!` 行）点名的 `.rs` 文件。
+    fn head_listed(src: &str) -> Vec<String> {
+        // 标记运行时拼 —— 免得本条自己这一行被当成头注那一行。
+        let mark = format!("//! 到点自己{}（", "醒");
+        let mut lines = src.lines().skip_while(|l| !l.starts_with(mark.as_str()));
+        let mut out = Vec::new();
+        if let Some(first) = lines.next() {
+            for l in std::iter::once(first).chain(lines.take_while(|l| l.trim() != "//!")) {
+                for (i, tok) in l.split('`').enumerate() {
+                    let path = tok.split("::").next().unwrap_or(tok);
+                    if i % 2 == 1 && path.ends_with(".rs") {
+                        out.push(path.to_string());
+                    }
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    #[test]
+    fn the_head_note_names_exactly_the_registered_sites() {
+        let listed = head_listed(include_str!("no_timer_guard.rs"));
+        let mut want: Vec<String> = SELF_WAKE.iter().map(|(f, _, _)| (*f).to_string()).collect();
+        want.sort();
+        assert_eq!(
+            listed, want,
+            "头注「到点自己醒」那一段点名的文件与 `SELF_WAKE` 对不上：读头注的人会照它认哪几处会自己醒"
+        );
+        // 正控：合成的头注读得出那几份（`文件::函数` 只取文件）、读到空行就停。
+        // `::` 运行时拼 —— 合成的地址不是真地址，免得仓里的地址判据把它当成点名。
+        let fake = format!(
+            "//! 到点自己醒（x）：\n//! - `a/b.rs{}f` · `c.rs`\n//!\n//! `d.rs`\n",
+            "::"
+        );
+        assert_eq!(
+            head_listed(&fake),
+            vec!["a/b.rs".to_string(), "c.rs".to_string()]
+        );
+    }
+}
+
+#[cfg(test)]
 mod windows_arm {
     //! Windows 那一臂里带期限的内核等待只有一处：`platform/win_proc.rs::wait_within`（一次性子命令 `--resident-stop` 等进程退出的宽限）。
 
@@ -456,7 +743,7 @@ mod windows_arm {
         assert_eq!(
             hits,
             vec![format!("{HOME}: WaitForSingleObject")],
-            "Windows 那一臂里带期限的内核等待只许是 `{HOME}` 那一处（一次性子命令的宽限）；常驻后端不许有会自己醒来的等待"
+            "Windows 那一臂里带期限的内核等待只许是 `{HOME}` 那一处（一次性子命令的宽限），不许有别的"
         );
     }
 }
@@ -465,7 +752,7 @@ mod windows_arm {
 mod stale_fallback_prose {
     //! **措辞那一面：后端生产段里承诺「周期性退路」的话只许变少。**
     //!
-    //! 一句「⇒ tmux hook 通路不可用，退回定时探测」的 warn，而后端零定时器（本文件代码那一面钉着），**那条退路不存在**。
+    //! 一句「⇒ tmux hook 通路不可用，退回定时探测」的 warn，而后端没有定时探测（本文件代码那一面钉着：到点自己醒的只有登记的那几处，没有一处是探 tmux），**那条退路不存在**。
     //! 删掉一个构件，替它说话的散文散在别处没人回去改，就继续以权威口吻骗下一个读者。
     //!
     //! # 人群：生产段
@@ -547,18 +834,24 @@ mod stale_fallback_prose {
     /// **存量清单：只许变短。**`(相对 src/backend 的路径, 还剩几处, 是哪一句)`
     ///
     /// 这不是豁免清单：每一条都是今天仍在说谎的一句话。修掉一处就把数改小；改大 = 又新增了一句，那正是本条要拦的。
-    const STALE_FALLBACK_BACKLOG: &[(&str, usize, &str)] = &[
-        (
-            "control/tmux_hook.rs",
-            1,
-            "warn 串「拿不到自身 exe/starttime ⇒ 跳过装 tmux hook（退回定时探测）」：承诺一条已经删掉的退路。",
-        ),
-        (
-            "observe/watcher.rs",
-            1,
-            "warn 串「监视 tmux socket 目录失败 …（复活仍由 ticker 兜）」：承诺一条已经删掉的退路。",
-        ),
-    ];
+    const STALE_FALLBACK_BACKLOG: &[(&str, usize, &str)] = &[(
+        "observe/watcher.rs",
+        1,
+        "warn 串「监视 tmux socket 目录失败 …（复活仍由 ticker 兜）」：承诺一条已经删掉的退路。",
+    )];
+
+    /// [`STALE_FALLBACK_BACKLOG`] 的处数之和：同一张清单的上限，登在 guard-core 的 `exit_debt_base_tests::CEILINGS`，比分叉点只许变小。
+    const STALE_FALLBACK_CAP: usize = 1;
+
+    /// 存量清单的处数之和与上限相等（上限对分叉点只许变小，在 guard-core 那一边判）。
+    #[test]
+    fn the_backlog_matches_its_cap() {
+        let sum: usize = STALE_FALLBACK_BACKLOG.iter().map(|(_, n, _)| n).sum();
+        assert_eq!(
+            sum, STALE_FALLBACK_CAP,
+            "`STALE_FALLBACK_BACKLOG` 共 {sum} 处、`STALE_FALLBACK_CAP` 记 {STALE_FALLBACK_CAP}：清单改短了就把上限一起改小（上限只许变小）"
+        );
+    }
 
     /// 全后端生产段 `(相对 src/backend 的路径, 生产段)`。
     fn crate_production_sources() -> Vec<(String, String)> {
@@ -624,7 +917,7 @@ mod stale_fallback_prose {
                 n <= allowed,
                 "\n`{rel}` 的生产段里命中 {n} 次「承诺一条周期性退路」（存量清单登记 {allowed} 次）。\n\
                  命中的说法：{hits:?}（派生集共 {total_phrases} 条；按短语累加，一句同时命中两条记 2）\n\
-                 后端零定时器：「不可用但有兜底」与「不可用而且没兜底」是两件事，写着前者的那句话会骗下一个读者。\n\
+                 后端没有定时探测去兜：「不可用但有兜底」与「不可用而且没兜底」是两件事，写着前者的那句话会骗下一个读者。\n\
                  ⇒ 要么把那句话改成真话（说清什么事会变得发现不了 + 下一步能做什么），\n\
                  要么先真的把那条退路做回来。这张清单只许变短。"
             );

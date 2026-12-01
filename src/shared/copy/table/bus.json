@@ -1,0 +1,348 @@
+{
+  "entries": {
+    "main.cmd.ccBusKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-bus bus agent 通信 消息",
+      "args": []
+    },
+    "main.cmd.openCcBus": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "cc-bus",
+      "args": []
+    },
+    "beCcBus.envelope.badFrom": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 发件人不是会话 ID",
+      "args": []
+    },
+    "beCcBus.envelope.badTo": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 收件人不是会话 ID",
+      "args": []
+    },
+    "beCcBus.envelope.badTier": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 级别只能是 1 或 2",
+      "args": []
+    },
+    "beCcBus.envelope.badTitle": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 标题必填、一行、不超过 80 字",
+      "args": []
+    },
+    "beCcBus.envelope.needRe": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 回答、交回、更正须写明回复的是哪一条",
+      "args": []
+    },
+    "beCcBus.envelope.badRe": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 回复对象不是消息 ID",
+      "args": []
+    },
+    "beCcBus.envelope.badRef": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 引用的前缀不对 · 只许路径 · pb: · msg: · commit: · 网址",
+      "args": []
+    },
+    "beCcBus.envelope.tooLong": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 正文超过 1200 字节 · 写成文件后发路径",
+      "args": []
+    },
+    "beCcBus.envelope.notSameGroup": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 收件人不在发件人的组里",
+      "args": []
+    },
+    "beCcBus.envelope.noRoster": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 组员名单不可用",
+      "args": []
+    },
+    "beCcBus.envelope.badArgs": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 信封缺字段或格式不对",
+      "args": []
+    },
+    "beCcBus.envelope.duplicate": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 同一封刚发过",
+      "args": []
+    },
+    "beCcBus.envelope.throttled": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 发得太快 · 稍后再发",
+      "args": []
+    },
+    "beCcBus.envelope.offline": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "未发送 · 收件会话所在机器离线",
+      "args": []
+    },
+    "beCcBus.envelope.unsure": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "收件会话所在机器未回复 · 结果未知\n按原编号重发不会重复投递",
+      "args": []
+    },
+    "beCcBus.store.failed": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "收件箱读写失败",
+      "args": []
+    },
+    "beCcBus.commit.stale": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "已读位置已被前移 · 手上这段照常处理",
+      "args": []
+    },
+    "beCcBus.commit.changed": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "收件箱在两次读取之间被改动 · 已读位置未前移",
+      "args": []
+    },
+    "beCcBus.commit.badToken": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "令牌无效",
+      "args": []
+    },
+    "beCcBus.peek.skipped": {
+      "kind": "error",
+      "role": "命令行",
+      "zh": "读取收件箱 {n} 行失败 · 内容无法解析 · 已跳过",
+      "args": ["n"]
+    },
+    "beCcBus.inbox.badId": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "收件箱名无效 · {id}",
+      "args": ["id"]
+    },
+    "ccBus.online.otherCode": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "查询在线状态失败",
+      "args": []
+    },
+    "ccBus.online.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{id} 在线状态未知 · 不在 {machine} 的总线名单 · 或该机器未查到 tmux",
+      "args": ["id", "machine"],
+      "limited": ["tmux"]
+    },
+    "ccBus.read.badId": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未读取 · id 不合法",
+      "args": []
+    },
+    "ccBus.read.otherCode": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 cc-bus 失败",
+      "args": []
+    },
+    "ccBus.inbox.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取收件箱失败",
+      "args": []
+    },
+    "ccBus.inbox.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "收件箱为空",
+      "args": []
+    },
+    "ccBus.act.ask": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "询问",
+      "args": []
+    },
+    "ccBus.act.answer": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "答复",
+      "args": []
+    },
+    "ccBus.act.request": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "请求",
+      "args": []
+    },
+    "ccBus.act.inform": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "告知",
+      "args": []
+    },
+    "ccBus.act.correct": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "更正",
+      "args": []
+    },
+    "ccBus.inbox.line": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{ts} · {from} · {act} · {title} · {text}",
+      "args": ["ts", "from", "act", "title", "text"]
+    },
+    "ccBus.check.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "检查失败",
+      "args": []
+    },
+    "ccBus.check.running": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "检查中",
+      "args": []
+    },
+    "ccBus.row.inbox": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "收件箱",
+      "args": []
+    },
+    "ccBus.row.check": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "检查",
+      "args": []
+    },
+    "ccBus.row.onlineUnknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在线未知",
+      "args": []
+    },
+    "ccBus.render.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无登记过的 agent · 或未安装 cc-bus",
+      "args": []
+    },
+    "ccBus.summary.notOnline": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "登记的不一定在线",
+      "args": []
+    },
+    "ccBus.summary.registered": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "登记 {n}",
+      "args": ["n"]
+    },
+    "ccBus.reload.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取名单失败",
+      "args": []
+    },
+    "ccBus.machine.noRemote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未配置远程机器 · 可先看本机 cc-bus",
+      "args": []
+    },
+    "ccBus.build.notRead": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未读取",
+      "args": []
+    },
+    "ccBus.build.read": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "读取",
+      "args": []
+    },
+    "ccBus.build.intro": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-bus 名单 · 可发消息 · 广播 · 结束 · 新建 agent · 在不在线点「检查」",
+      "args": []
+    },
+    "ccBusHooks.state.indirect": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "状态未知 · 钩子里有它但非直接执行 · {command}",
+      "args": ["command"],
+      "limited": ["hook"]
+    },
+    "ccBusHooks.state.brokenPath": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已失效 · 不存在 {path}",
+      "args": ["path"]
+    },
+    "ccBusHooks.state.explicit": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已安装 · 显式路径 {path}",
+      "args": ["path"]
+    },
+    "ccBusHooks.state.onPath": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已安装 · 经由 PATH",
+      "args": []
+    },
+    "ccBusHooks.trust.ok": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已接入 · 信任值一致",
+      "args": []
+    },
+    "ccBusHooks.trust.mismatch": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "内容不同 · {file} 信任值",
+      "args": ["file"]
+    },
+    "rsHooksDiag.diagnose.notObject": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "~/.claude/settings.json 顶层不是对象",
+      "args": []
+    },
+    "rsHooksDiag.diagnose.badJson": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取 ~/.claude/settings.json 失败 · 内容无法解析 · 未改动 · 先自行修复",
+      "args": []
+    },
+    "rsHooksDiag.diagnose.noSettings": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未读到 ~/.claude/settings.json · 不存在或无法读取",
+      "args": []
+    }
+  }
+}

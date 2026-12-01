@@ -43,3 +43,5 @@ test-home = { path = "../../common/test-home" }
 guard-core = { path = "../../common/guard-core" }
 # 宿主名单那条判据起私有 tmux server（平台层的 `test-support`）。
 backend-platform = { path = "../platform", features = ["test-support"] }
+# 停钟跑的判据（`start_paused`：收连接兜底不走墙钟）。
+tokio = { workspace = true, features = ["test-util"] }

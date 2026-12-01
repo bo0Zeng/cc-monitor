@@ -2,6 +2,6 @@
 import type { TerminalOutcome } from "./TerminalOutcome";
 
 /**
- * `terminals-end` 的回包：逐条结局与入参同序，汇总句 · 逐条行 · 复制详情都写好（同 `SessionsBatchReply` 那四格）。
+ * `terminals-end` 的响应：逐项结果与请求参数顺序一致，汇总文本 · 逐项文本 · 复制详情均已生成（同 `SessionsBatchReply` 的四个字段）。
  */
 export type TerminalsEndReply = { results: Array<TerminalOutcome>, said: string, failed: boolean, lines: Array<string>, copyDetail: string, };

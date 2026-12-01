@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
-import { SkeletonView } from "../../../src/frontend/ui/skeleton-view";
+import { SkeletonView } from "../../../src/frontend/ui/features/sessions/record/skeleton-view";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 import { VIEW_H } from "../../test-support/skeleton-view-rig";
 
@@ -42,7 +42,7 @@ describe("〔A17-45-3-2〕冷开只建一屏", () => {
     reply: "",
     done: true,
     phase: "idle",
-    folds: [{ after: `u${k * PER}`, afterLine: k * PER, until: `u${k * PER + PER - 1}`, untilLine: k * PER + PER - 1, parts: [{ text: "p", tone: "plain" }], span: { text: "", from: null, to: null }, phase: "idle", firstFail: null }],
+    folds: [{ after: `u${k * PER}`, afterLine: k * PER, until: `u${k * PER + PER - 1}`, untilLine: k * PER + PER - 1, parts: [{ text: "p", tone: "plain" }], span: { text: "", from: null, to: null }, phase: "idle", firstFail: null, ids: Array.from({ length: PER - 2 }, (_, i) => `u${k * PER + 1 + i}`) }],
   });
 
   /** 一维布局（同上），外加 `scrollHeight` / `clientHeight`：流的贴底读它们。 */
@@ -89,8 +89,8 @@ describe("〔A17-45-3-2〕冷开只建一屏", () => {
     const { isChanCall, chanArgsJson, chanReply, withSessionReads, UNSUPPORTED } = await import("../../test-support/chan-fake");
     let indexFails = false;
     const { packIndex } = await import("../../test-support/pack-index");
-    const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-    const { TabStore } = await import("../../../src/frontend/ui/tab-store");
+    const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+    const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
     vi.stubGlobal("CSS", { escape: (s: string) => s });
     onTestFinished(() => void vi.unstubAllGlobals());
     const rows = Array.from({ length: N }, (_, i) => facts(i));
@@ -369,7 +369,7 @@ describe("〔A17-45-3-2〕冷开只建一屏", () => {
   // 后台 tab 只进账本：冷切只建一屏之后不值得提前建，看不见的 tab 一张卡都不建（批结束后空闲时也不一截 20 条地补建）。
   it("〔A17-45-3-4〕重放批结束、过了好一阵：后台 tab（能开终端的活会话、还没建过卡）一张卡都不建", async () => {
     const { goldenFace } = await import("../../test-support/session-faces");
-    const { terminalAlive } = await import("../../../src/frontend/ui/face-can");
+    const { terminalAlive } = await import("../../../src/frontend/ui/features/sessions/face-can");
     const r = await rig();
     (r.tab as { face: unknown }).face = goldenFace("live-idle");
     expect(terminalAlive(r.tab.face as never), "前置：能开终端（活会话那一类）").toBe(true);

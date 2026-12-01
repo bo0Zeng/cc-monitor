@@ -2,6 +2,6 @@
 import type { Words } from "./Words";
 
 /**
- * 一台没答：那一句（＋ 上次答的那份名单是几点的）。
+ * 某台机器无响应：说明文本（＋ 上次响应的列表的时间）。
  */
 export type BoardDown = { said: Words, };

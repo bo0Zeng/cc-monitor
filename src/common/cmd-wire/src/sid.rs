@@ -1,6 +1,6 @@
-//! [`Sid`]：会话 id（resume 的 sid · `@ccm_sid` 身份标记 · 按 sid 找会话）。线上就是一个字符串；
-//! 值域只有一份（`shell_quote_core::session_id_ok`：1..=64 位 · 首字符 ASCII 字母数字 · 其余 `[A-Za-z0-9-]`），解码那一下就判，
-//! 判不过的形状进不了这个类型 ⇒ 收它的地方不再各写一遍形状检查。
+//! [`Sid`]：会话 id（resume 的 sid · `@ccm_sid` 身份标记 · 按 sid 查找会话）。线上是一个字符串；
+//! 值域只有一处定义（`shell_quote_core::session_id_ok`：1..=64 位 · 首字符为 ASCII 字母或数字 · 其余为 `[A-Za-z0-9-]`），解码时即校验，
+//! 校验不通过的值无法构造该类型 ⇒ 接收它的位置无需再各自做格式检查。
 
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +20,7 @@ impl Sid {
     }
 }
 
-/// 判不过值域的那个串（原样带着，报错时说出来）。
+/// 不符合值域的字符串（原样保留，用于错误信息）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotASid(pub String);
 

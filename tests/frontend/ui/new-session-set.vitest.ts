@@ -9,14 +9,14 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   undoToast: vi.fn(),
 }));
-vi.mock("../../../src/frontend/ui/profiles-reads", () => ({ readProfiles: h.readProfiles, writeProfiles: h.writeProfiles }));
-vi.mock("../../../src/frontend/ui/set-reads", () => ({ planSet: h.planSet }));
-vi.mock("../../../src/frontend/ui/set-start", () => ({ startSet: h.startSet }));
+vi.mock("../../../src/frontend/ui/features/sessions/launch/profiles-reads", () => ({ readProfiles: h.readProfiles, writeProfiles: h.writeProfiles }));
+vi.mock("../../../src/frontend/ui/features/sessions/launch/set-reads", () => ({ planSet: h.planSet }));
+vi.mock("../../../src/frontend/ui/features/sessions/launch/set-start", () => ({ startSet: h.startSet }));
 vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: h.toast, undoToast: h.undoToast }));
 
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { setPage } from "../../../src/frontend/ui/new-session-set";
-import type { SetPlan } from "../../../src/frontend/ui/generated/SetPlan";
+import { setPage } from "../../../src/frontend/ui/features/sessions/launch/new-session-set";
+import type { SetPlan } from "../../../src/frontend/ui/generated/sessions/SetPlan";
 
 const book = {
   rev: "fp-1",

@@ -37,7 +37,7 @@ pub(crate) const PROBE_CAP: Deadline = Deadline::secs(15);
 /// 测试连接那一行的一段到哪了：还没到 · 过了 · 没过。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SegMark {
     #[default]
@@ -49,7 +49,7 @@ pub(crate) enum SegMark {
 /// 测试连接那一行的四段：解析 · 连接 · 认证 · 就绪。
 #[derive(Debug, Clone, Copy, Default, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct Segs {
     resolve: SegMark,
     connect: SegMark,
@@ -91,7 +91,7 @@ impl Segs {
 /// 进度流的一格：写好的那一句 · 语气 · 四段；最后一格带结局。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct ProbeCell {
     /// 握手那一行 · 走到哪一步 · 结局那一句（结局不接下层原话，原话在复制详情）。
     said: Words,
@@ -103,7 +103,7 @@ pub(crate) struct ProbeCell {
 /// 测试连接的结局（进度流最后那一格的 `end`）。
 #[derive(Debug, Default, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ConnTestResult {
     /// 那台后端的三格（版本 · 能用几项 / 做不到几项 · 往返毫秒），按文案表拼好的一句；没回 hello ⇒ `null`。
@@ -112,6 +112,8 @@ pub(crate) struct ConnTestResult {
     backend_gaps: Vec<GapCount>,
     /// 没过时的复制详情；都过了 ⇒ `null`。
     detail: Option<String>,
+    /// 首见（原因码 `host_key_unknown`）：那台（目标或链上一台跳板）这一次出示的指纹，界面出确认卡、人确认后带它再测一次；别的结局 ⇒ `null`。
+    host_key_unknown: Option<String>,
 }
 
 /// 没走到 hello 就停了：结局那一格（那一句 ＋ 复制详情；四段照推出去的最后那一格、第一处没过的打 ✗）。
@@ -150,7 +152,7 @@ struct Gap {
 /// `backendGaps` 的一项：这台说做不到的一类（码）· 这一类几项 · 那一句。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 struct GapCount {
     code: String,
     count: usize,
@@ -261,13 +263,17 @@ fn stage_line(st: &ssh_dial::Stage, segs: Segs) -> Option<ProbeCell> {
 /// `remote-probe` 的入参：界面交来的票 ＋ 那台的配置（可能还没保存；它的跳板照这一端的机器表按名字找）。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct ProbeReq {
     /// 1..=64 个 `[A-Za-z0-9-]`；进度帧 `probe` 原样回填。
     pub(crate) ticket: String,
     /// 那台的配置。
     pub(crate) machine: super::Host,
+    /// 人在确认卡上点了确认的那一枚指纹（上一趟结局的 `hostKeyUnknown`）：原样进这一趟的拨号请求（`confirmed_host_key`）；缺 ⇒ 没人确认。
+    #[serde(default)]
+    #[cfg_attr(any(test, feature = "ts"), ts(optional))]
+    pub(crate) confirmed_host_key: Option<String>,
 }
 
 crate::wire::typed::codes! {
@@ -296,10 +302,10 @@ fn ticket_ok(t: &str) -> Result<String, Said> {
         || t.len() > TICKET_MAX
         || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
     {
-        return Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed("`ticket` must be 1..=64 chars of [A-Za-z0-9-]"),
-        ));
+        return Err(crate::common::contract::malformed_said(
+            "`ticket` must be 1..=64 chars of [A-Za-z0-9-]",
+        )
+        .coded("bad_args"));
     }
     Ok(t.to_string())
 }
@@ -435,7 +441,7 @@ impl Transport for ProbeLink {
 
 /// 拨号核心没开成的那一份 ⇒ 那一句（空 ⇒ 链路断了那一句）＋ 复制详情 ＋ 原因码与指纹（同手机那一侧）。
 pub fn problem_of(f: ssh_dial::DialFail) -> Problem {
-    Problem::new(
+    Problem::written(
         if f.said.is_empty() {
             copy_text("reason.link.lost", &[])
         } else {
@@ -492,13 +498,18 @@ async fn run(req: &ProbeReq, dial: Arc<dyn Dial>, cells: &Cells<'_>) -> Result<P
             .and_then(|v| super::read_request(&v))
     };
     // 探完即丢 ⇒ 每一条都是短命探活（不进连接池：表单那份可能还没保存）。
-    let stream = request("stream", json!({ "stages": true, "probe": true }))?;
+    // 人确认过的那一枚（测试连接是人在场的那一拨）：两份请求都带，哪一份先握到那台都认它。
+    let confirmed = &req.confirmed_host_key;
+    let stream = request(
+        "stream",
+        json!({ "stages": true, "probe": true, "confirmed_host_key": confirmed }),
+    )?;
     let capture = request(
         "capture",
         // 上限同别的远端一次性收全（`--resident-ensure` 只回一行）；老后端认不得它、掉进流模式 ⇒ 见到 hello 就收（判在连常驻那一层）。
-        json!({ "probe": true, "capture": {
+        json!({ "probe": true, "confirmed_host_key": confirmed, "capture": {
             "max_bytes": super::remote_ask::PULL_MAX_BYTES.bytes,
-            "abort_marker": cmd_wire::dial::OLD_BACKEND_MARKER,
+            "abort_marker": cmd_wire::machines::dial::OLD_BACKEND_MARKER,
         } }),
     )?;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -553,13 +564,23 @@ async fn run(req: &ProbeReq, dial: Arc<dyn Dial>, cells: &Cells<'_>) -> Result<P
             Ev::Feed(Event::State(State::Up { .. })) => break,
             Ev::Feed(Event::State(State::Down { problem, .. })) => {
                 // SSH 都没够着 ⇒ 那一句说握手没成（原因是真连接那一句）；够着了 ⇒ 就是真连接那一句。原话在复制详情。
+                let detail = problem.copy_detail().or_else(|| {
+                    failed_detail(Some(problem.raw.as_str()).filter(|r| !r.is_empty()))
+                });
+                // 首见：结局带那一枚指纹（界面出确认卡；原因码与指纹都是拨号核心说的，这里不判）。
+                let first_seen = (problem.why == Some(cmd_wire::machine::Why::HostKeyUnknown))
+                    .then(|| problem.seen_key.clone())
+                    .flatten();
                 let said = if ssh {
                     problem.said
                 } else {
                     copy_text("beProbe.test.sshFailed", &[("why", &problem.said)])
                 };
-                let detail = Some(problem.detail).filter(|d| !d.is_empty());
-                return Ok(stopped(cells, said, detail.or_else(|| failed_detail(None))));
+                let mut end = stopped(cells, said, detail);
+                if let Some(result) = end.end.as_mut() {
+                    result.host_key_unknown = first_seen;
+                }
+                return Ok(end);
             }
             Ev::Feed(_) => {}
         }
@@ -605,8 +626,8 @@ async fn run(req: &ProbeReq, dial: Arc<dyn Dial>, cells: &Cells<'_>) -> Result<P
             .await
         {
             Ok(_) => {
-                let dur = t0
-                    .elapsed()
+                let dur = crate::common::time::now()
+                    .duration_since(t0)
                     .map(copy_core::format_elapsed)
                     .unwrap_or_else(|_| copy_core::format_duration(0));
                 let line = if facts.gaps == 0 {
@@ -641,6 +662,7 @@ async fn run(req: &ProbeReq, dial: Arc<dyn Dial>, cells: &Cells<'_>) -> Result<P
             backend_hello: Some(line),
             backend_gaps: facts.by_code,
             detail,
+            host_key_unknown: None,
         }),
     })
 }

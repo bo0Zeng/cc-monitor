@@ -1,0 +1,24 @@
+[package]
+name = "life-core"
+version = "0.1.0"
+edition = "2021"
+workspace = "../../frontend/shell"
+description = "进程怎么收场：一套分级动作（拒新 → 停手上的 → 退 → 清产物 → 清根）· 每台可配的触发 · 同台同账号只一个 · 只在给定的根下清。编译节点（src/devsched，经 path 依赖）与常驻后端共用这一份；只出机制，什么时候收由用的一方的配置定。"
+
+# 只用 std 与 libc：编译节点要 musl 静态单文件。`serde` 特性给 devsched 的帧（退出帧报撞的是哪一种）用。
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+# 会写盘的两件：`single`（文件锁，锁文件不在就建）· `wipe`（只在根下清 · 认属主写标记）。编译节点开，后端不开。
+root = []
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+# 判据的家一开始就是沙箱；兜底期限只认 guard-core 那一个数。
+test-home = { path = "../test-home" }
+guard-core = { path = "../guard-core" }
+# 判据要把 `root` 那两件一起测：自己当 dev 依赖开它（只进测试构建）。
+life-core = { path = ".", features = ["root"] }

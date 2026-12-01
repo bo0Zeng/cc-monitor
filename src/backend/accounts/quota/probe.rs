@@ -1,44 +1,22 @@
-//! 用某个号查一次额度的本体（帧命令 `quota-probe` 的那一半，命令登记 · 入参闸 · 回包形状住 `faces/quota_probe_face.rs`）：
+//! 用某个号查一次额度的本体（帧命令 `quota-probe` 的那一半，命令登记 · 入参闸 · 回包形状住 `faces/accounts/quota/quota_probe_face.rs`）：
 //! 起那一家的官方客户端报用量（不发模型请求、不花额度）、读成窗口、记进**同一本**额度账（来源 `usage`，按窗口合并）。
 //!
 //! - 怎么起（程序 · 参数 · 配置目录交给哪一格 · 摘 / 设哪几格环境）· 往 stdin 喂哪几行 · 读到哪一行就够 · 怎么读，
 //!   都住适配层（[`crate::agents::usage_of`]）；这里只认「这一家能不能查、查回什么窗口」，不认哪一家。
 //! - 声明了「读到哪一行就够」⇒ 读到那一行就收掉进程（它自己不退也不等）；没声明 ⇒ 等它退。期限都是 [`PROBE_WITHIN`]。
-//! - 工作目录是这台家里不出会话的那一个（[`hidden_work_dir`]，开窗那一发同用）：起的这一次不进历史页与会话列表。
+//! - 工作目录是这台家里不出会话的目录（[`crate::history::ask_once::hidden_work_dir`]）：起的这一次不进历史页与会话列表。
 //! - 读不懂 ⇒ 照实回「读不懂 ＋ 哪一处」，不猜、不写账。
 
 use crate::accounts::quota::ledger;
 use crate::agents::UsageFace;
 use crate::common::said::Said;
 use crate::platform::child::{Child, ChildFail, Deadline, Heard, Until};
-use crate::platform::fs::{Own, OwnPath};
+use crate::platform::fs::Own;
 use copy_core::copy_text;
 use std::sync::mpsc;
 
 /// 起官方客户端报一次用量的期限（它要起进程、读登录、问一次上游）。
 const PROBE_WITHIN: Deadline = Deadline::secs(30);
-
-/// 报错原话里带官方客户端的输出至多这么多个字（截了接「…」）。
-const SAID_CHARS: usize = 200;
-
-/// ★ 家里那个不出会话的工作目录（数据目录底下一层，没有就经写句柄建）：查额度与开窗那一发都在这里起。
-/// 家推不出来 · 建不了 ⇒ `io_failed` 那一句。
-pub(crate) fn hidden_work_dir(own: &Own) -> Result<OwnPath, Said> {
-    let cwd = own
-        .path(crate::common::own_dir::HIDDEN_WORK_DIR)
-        .map_err(|_| Said::new("io_failed", copy_text("beQuotaLedger.read.noHome", &[])))?;
-    own.ensure_dir(&cwd).map_err(|e| {
-        crate::wire::spec::fail(
-            "io_failed",
-            copy_text(
-                "beQuotaProbe.workDir.failed",
-                &[("why", &copy_core::io_reason(e.kind()))],
-            ),
-        )
-        .and_raw(Some(&e.to_string()))
-    })?;
-    Ok(cwd)
-}
 
 /// 查回来的：读得懂（已记进额度账）· 读不懂（哪一处，英文诊断；不写账）。
 pub enum Probe {
@@ -46,14 +24,28 @@ pub enum Probe {
     Unreadable(String),
 }
 
-/// 查哪一个：那一家的路由 · 线上的 kind（只进那一句）· 号 · 此刻 · 起会话那个 shell 的 `PATH`
-/// （判据交一个放着假客户端的目录；生产 `None` ＝ 现问，见 `platform::shell::agent_launch`）。
+/// 查哪一个：那一家的路由 · 线上的 kind（只进那一句）· 号 · 此刻 · 到哪一份 `PATH` 里找 ccm
+/// （判据交一个放着假 ccm 的目录；生产 `None` ＝ 本程序当 ccm，同开窗那一发）。
 pub struct Ask<'a> {
     pub route: crate::agents::RouteId,
     pub kind: &'a str,
     pub account: &'a str,
     pub now: u64,
     pub path: Option<&'a str>,
+}
+
+/// ★ 交给 ccm 的那一行（不含程序本身）：`<那一家报用量的参数>` ＋ 右半截（[`crate::history::ask_once::ccm_tail`]：
+/// 钉号不轮换 ⇒ 查用量那一发只走这个号，读数记在它名下）。
+pub(crate) fn line(
+    face: &UsageFace,
+    reg: &[crate::agents::Adapter],
+    route: &str,
+    account: Option<&str>,
+    cwd: &std::path::Path,
+) -> Vec<std::ffi::OsString> {
+    let mut v: Vec<std::ffi::OsString> = face.args.iter().map(Into::into).collect();
+    v.extend(crate::history::ask_once::ccm_tail(reg, route, account, cwd));
+    v
 }
 
 /// `kind` 那一家没有报用量那一形时的那一句：照 `registry` 说那一家的叫法（认不出 ⇒ 照实那一句，不露 kind）。
@@ -67,12 +59,20 @@ pub(crate) fn unsupported_among(registry: &[crate::agents::Adapter], kind: &str)
     )
 }
 
-/// ★ 用 `ask.account` 查一次额度：号照这台的账号库（`lib`）找，读到的记进额度账 `quota`。
+/// 认号的种类要的两样，都由宿主交（额度这一块不认识上游选择，也不自己问家目录）：这台的家（账号 0 的号目录照它推）·
+/// `in_table(号)` ＝ 这台 key 表里那一家有没有这个号那一行。号的种类只问 [`crate::accounts::oauth::store::kind_of`]。
+pub struct Kinds<'a> {
+    pub home: Option<&'a std::path::Path>,
+    pub in_table: &'a dyn Fn(&str) -> bool,
+}
+
+/// ★ 用 `ask.account` 查一次额度：号照这台的账号库（`lib`）找，读到的记进额度账 `quota`；按量号照 `kinds` 认。
 pub fn probe(
     lib: &acct_core::AccountBook,
     quota: &ledger::Ledger,
     own: &Own,
     ask: &Ask<'_>,
+    kinds: &Kinds<'_>,
 ) -> Result<Probe, Said> {
     let face = crate::agents::usage_of(ask.route)
         .ok_or_else(|| unsupported_among(crate::agents::REGISTRY, ask.kind))?;
@@ -83,6 +83,7 @@ pub fn probe(
         own,
         face,
         ask.route.id(),
+        kinds,
         ask,
     )
 }
@@ -98,6 +99,11 @@ struct Ran {
 /// 照 `face` 那一形查一次，读到的记在 `agent` 名下（`ask.route` 不看：那一家已由 `face` · `agent` 说定）。
 /// 号是号表里 `agent` 那一家的 `ask.account`（号按（家, 号名）认，号是哪一家照注册表 `reg`）。
 /// 判据拿不进注册表的那一家直接交它那一形与一张替身注册表。
+/// 按量号照 `kinds` 认（家与 key 表那一格都由宿主交）。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "查一次要的几样（注册表 · 号表 · 额度账 · 写句柄 · 那一形 · 那一家 · 认号种类那两样 · 查哪一个）逐样交，判据照样逐样喂替身"
+)]
 pub(crate) fn probe_by(
     reg: &[crate::agents::Adapter],
     lib: &acct_core::AccountBook,
@@ -105,17 +111,20 @@ pub(crate) fn probe_by(
     own: &Own,
     face: UsageFace,
     agent: &str,
+    kinds: &Kinds<'_>,
     ask: &Ask<'_>,
 ) -> Result<Probe, Said> {
-    let (account, now, path) = (ask.account, ask.now, ask.path);
-    let found = crate::accounts::quota::rules::decide::in_family_among(reg, lib, agent, account)
+    let (account, now) = (ask.account, ask.now);
+    let found = crate::accounts::rotation::rules::decide::in_route_among(reg, lib, agent, account)
         .ok_or_else(|| {
             Said::new(
                 "not_found",
                 copy_text("beQuotaProbe.account.notFound", &[("account", account)]),
             )
         })?;
-    if found.is_api_key() {
+    let family = crate::agents::kind_of_route_among(reg, agent);
+    let in_table = (kinds.in_table)(account);
+    if crate::accounts::oauth::store::kind_of(reg, family, found, kinds.home, in_table).key {
         return Err(Said::new(
             "unsupported",
             copy_text("beQuotaProbe.account.apiKey", &[("account", account)]),
@@ -127,7 +136,7 @@ pub(crate) fn probe_by(
             copy_text("beQuotaLedger.read.noHome", &[]),
         ));
     }
-    let cwd = hidden_work_dir(own)?;
+    let cwd = crate::history::ask_once::hidden_work_dir(own)?;
     let failed = |why: &str| {
         copy_text(
             "beQuotaProbe.run.failed",
@@ -136,22 +145,21 @@ pub(crate) fn probe_by(
     };
     let child_failed = |e: ChildFail| {
         let (code, said) = e.into_cmd_said("failed", failed);
-        crate::wire::spec::fail(code, said)
+        crate::common::said::Said::new(code, said)
     };
-    let at = crate::platform::shell::agent_launch(face.program, path)
-        .map_err(|why| crate::wire::spec::fail("failed", failed(&why)))?;
+    let (me, lead) = crate::history::ask_once::ccm_program(ask.path, &failed)?;
+    // 号是账号库里那一行的号（账号 0 不设号目录 ⇒ `--base`）。
+    let named = found.config_dir.is_some().then_some(account);
     #[expect(
         clippy::disallowed_methods,
-        reason = "起那一家官方客户端报一次某个号的用量（适配层登记的那一形，argv 不过 shell、stdin 只喂适配层登记的那几行、期限 30 秒）：它照自己的样子用自己的配置目录，后端不写；不许加第二种用途"
+        reason = "起本二进制自己当 ccm 跑那一家官方客户端报一次某个号的用量（适配层登记的那一形，经本机中转、钉号不轮换，argv 不过 shell、stdin 只喂适配层登记的那几行、期限 30 秒）：它照自己的样子用自己的配置目录，后端不写；不许加第二种用途"
     )]
-    let mut child = Child::new(at.program)
-        .args(at.lead)
-        .args(face.args)
-        .current_dir(cwd.as_path());
-    child = match &found.config_dir {
-        Some(d) => child.env(face.dir_env, d),
-        None => child.env_remove(face.dir_env),
-    };
+    let mut child = crate::common::tmux_utf8::unnested(
+        Child::new(me)
+            .args(lead)
+            .args(line(&face, reg, agent, named, cwd.as_path()))
+            .current_dir(cwd.as_path()),
+    );
     for k in face.env_remove {
         child = child.env_remove(k);
     }
@@ -174,25 +182,22 @@ pub(crate) fn probe_by(
         }
     };
     if !ran.ok {
-        let stderr = copy_core::clip(
-            copy_core::first_line(&ran.stderr)
-                .or_else(|| copy_core::first_line(&ran.stdout))
-                .unwrap_or(""),
-            SAID_CHARS,
-        );
-        let code = ran.code.map_or_else(|| "-".to_string(), |c| c.to_string());
         // 退出码与它说的那一行是原话：进复制详情，不上句子。
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "failed",
             copy_text("beQuotaProbe.run.exit", &[("program", face.program)]),
         )
-        .and_raw(Some(&format!("exit {code}: {stderr}"))));
+        .and_raw(Some(&crate::history::ask_once::exit_raw(
+            ran.code,
+            &ran.stdout,
+            &ran.stderr,
+        ))));
     }
     match (face.read)(&ran.stdout, now) {
         Err(why) => Ok(Probe::Unreadable(why)),
         Ok(windows) => {
             ledger::record_probe(quota, own, agent, account, windows.clone(), now)
-                .map_err(|e| crate::wire::spec::fail("io_failed", e))?;
+                .map_err(|e| crate::common::said::Said::new("io_failed", e))?;
             Ok(Probe::Read(windows))
         }
     }

@@ -84,6 +84,8 @@ export interface World {
    * 写它问每台的那一条（例：历史清单副本问不到那台，`history-listing`；需手动那一份，`sessions-needs`），台架的转发照它拒（`real/pool.mjs` 的 `reach`）。
    */
   hopDown?: Record<string, string[]>;
+  /** 到那台那一跳慢的几条（写法同 `hopDown`）：台架的转发晚 [`SLOW_HOP_SECS`](../real/pool.mjs) 秒才交过去（演那台同步要时间）。 */
+  hopSlow?: Record<string, string[]>;
   /** 那台后端比界面老、不认的几条帧命令：机器 → op。 */
   older?: Record<string, string[]>;
   /** 会话流被那台后端关掉的那几台（流里第一格 `closed`）。 */
@@ -126,9 +128,13 @@ export interface ShotsHandle {
   /** 场景要真鼠标停的那一点（页坐标）；截图工具停好之后调 `remeasure` 重量一遍排版。 */
   pointer?: { x: number; y: number };
   remeasure?: () => string[];
-  /** 场景要真鼠标拖的那一下（页坐标：从 `(x0, y0)` 按下、拖到 `(x1, y1)` 松开（竖着的列表 x1 ＝ x0））；松开之后截图工具调 `afterDrag`，回一句话 ⇒ 进问题表。 */
-  drag?: { x0: number; y0: number; x1: number; y1: number };
-  afterDrag?: () => Promise<string | null>;
+  /**
+   * 场景要真鼠标的那一下（页坐标）：在 `(x0, y0)` 按下；有 `(x1, y1)` ⇒ 分几步拖到那里，没有 ⇒ 原地；
+   * 按着时截图工具调 `whileHeld`（等它落定）再松开，松开之后调 `afterMouse`，回一句话 ⇒ 进问题表。
+   */
+  mouse?: { x0: number; y0: number; x1?: number; y1?: number };
+  whileHeld?: () => Promise<void>;
+  afterMouse?: () => Promise<string | null>;
   /** 会话到了几个：世界宣告的 · 假后端已经交出 `live` 那一格的。等 tab 等不到时拿它分「后端没交」与「交了界面没收」。 */
   sessions?: () => { declared: number; sent: number };
   /** 假后端手上还有没落定的事（在途的问 · 还没报完清单的会话流）⇒ 说是哪样；都落定了 ⇒ `null`。场景的等照它判「不会来了」（`scenes/helpers.ts`）。 */

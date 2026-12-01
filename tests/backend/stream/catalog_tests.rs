@@ -1,11 +1,10 @@
 //! 列全部命令的那个口（`ccm -- --commands`）的判据，与读它的 skill 说明书命令段的生成器。
 //!
-//! 三条：口列的命令集 ＝ 分派表（帧面 `REGISTRY` · CLI 面 子命令集合）两向相等；CLI 独有那几行照 `ONESHOTS` 的先后与写法出；
+//! 三条：口列的命令集 ＝ 分派表（帧面 `commands_in(FEATURES)` · CLI 面 子命令集合）两向相等；CLI 独有那几行照 `oneshot::all()` 的先后与写法出；
 //! 每份带命令段的 `src/shared/*/SKILL.md` 与照口现打的逐字相等（金样那一套：不等 ⇒ 现打的落 `.build/golden/`、红，
 //! 对过后 `bash tests/scripts/bless-golden.sh` 拷回）；命令段以外不手抄命令（提到的子命令都得在本份命令段里、没有以子命令打头的列表行）。
 
 use super::*;
-use crate::stream::inbound::REGISTRY;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -34,14 +33,17 @@ fn the_catalog_is_the_dispatch_table() {
     let cmds: Vec<&str> = rows.iter().filter_map(|e| e.cmd).collect();
     let cmd_set: BTreeSet<&str> = cmds.iter().copied().collect();
     assert_eq!(cmds.len(), cmd_set.len(), "口里有重名的帧命令");
-    let registry: BTreeSet<&str> = REGISTRY.iter().map(|s| s.name).collect();
+    let registry: BTreeSet<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .collect();
     let (extra, missing): (Vec<_>, Vec<_>) = (
         cmd_set.difference(&registry).collect(),
         registry.difference(&cmd_set).collect(),
     );
     assert!(
         extra.is_empty() && missing.is_empty(),
-        "口列的帧命令与 `REGISTRY` 不两向相等：多 {extra:?} · 少 {missing:?}"
+        "口列的帧命令与 `commands_in(FEATURES)` 不两向相等：多 {extra:?} · 少 {missing:?}"
     );
 
     let clis: Vec<&str> = rows.iter().filter_map(|e| e.cli.as_deref()).collect();
@@ -70,7 +72,8 @@ fn the_catalog_is_the_dispatch_table() {
 #[test]
 fn the_subcommand_prints_the_catalog() {
     let mut out = Vec::new();
-    assert_eq!(run_to(&mut out), 0);
+    let tz = crate::common::time::Tz::default();
+    assert_eq!(run_with(&[], &mut out, &mut std::io::sink(), &tz), 0);
     let text = String::from_utf8(out).unwrap();
     assert_eq!(text.matches('\n').count(), 1, "一行 JSON");
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -107,7 +110,9 @@ fn pick(sel: &str, rows: &[Entry]) -> Vec<Entry> {
 
 /// 入参类型那一份 TS 声明：入参本身 ＋ 它递归引到的具名类型（回包与码不进命令段）。
 fn req_decls(name: &str, out: &mut Vec<(String, String)>) -> Option<String> {
-    let spec = REGISTRY.iter().find(|s| s.name == name)?;
+    let spec =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .find(|s| s.name == name)?;
     if !spec.takes_input {
         return None;
     }
@@ -200,33 +205,24 @@ fn regenerate(text: &str, rows: &[Entry]) -> (String, Vec<String>, BTreeSet<Stri
 
 /// 命令段以外的手抄还没清、在别的格子里改的那几份：(仓相对路径, 为什么不在这里改)。清完一份就删一行；文件不在了 ⇒ 红（删行）。
 const ELSEWHERE: &[(&str, &str)] = &[(
-    "src/shared/cc-bus/SKILL.md",
+    "src/shared/bus/SKILL.md",
     "cc-bus 的 skill 另一格在改（命令那一段跟着那一格换成命令段）",
 )];
 
+/// 带命令段的那几份：登记处交的整套（常驻那一份 ＋ 各功能 `skills` 登的那几份）各自的 `Skill.dir/SKILL.md`。
 fn skill_files() -> Vec<(String, String)> {
     let root = guard_core::addr::repo_root();
-    let shared = root.join("src/shared");
-    let mut got: Vec<(String, String)> = guard_core::scan_tree!(&shared, &["md"])
+    let mut got: Vec<(String, String)> = crate::stream::inbound::registry::skills()
         .into_iter()
-        .filter(|(p, _)| {
-            p.file_name().is_some_and(|n| n == "SKILL.md")
-                && p.parent().and_then(|d| d.parent()) == Some(shared.as_path())
-        })
-        .map(|(p, text)| {
-            let rel = p
-                .strip_prefix(&root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/");
+        .map(|s| {
+            let rel = format!("{}/SKILL.md", s.dir);
+            let text = std::fs::read_to_string(root.join(&rel))
+                .unwrap_or_else(|e| panic!("登了的 {rel} 读不出：{e}"));
             (rel, text)
         })
         .collect();
     got.sort();
-    assert!(
-        got.len() >= 3,
-        "src/shared 底下的 SKILL.md 不足 3 份 —— 本断言在空转"
-    );
+    assert!(got.len() >= 3, "登了的 SKILL.md 不足 3 份 —— 本断言在空转");
     got
 }
 
@@ -311,7 +307,7 @@ fn the_section_generator_rewrites_only_inside_the_markers() {
     assert_eq!(again, fresh, "重打一遍不变");
 }
 
-/// CLI 独有那几行排在口的最后，照 `ONESHOTS` 的先后：`cli` 是那个子命令、`usage` 空 ⇒ 不出这一格、`what` 是那一句；
+/// CLI 独有那几行排在口的最后，照 `oneshot::all()` 的先后：`cli` 是那个子命令、`usage` 空 ⇒ 不出这一格、`what` 是那一句；
 /// 线上那一行只有 `cli` · `usage` · `what` 三个键（没有 `cmd` · `args`）。
 #[test]
 fn the_cli_only_rows_print_as_the_oneshot_table_writes_them() {
@@ -321,7 +317,7 @@ fn the_cli_only_rows_print_as_the_oneshot_table_writes_them() {
         tail.iter().all(|e| e.cmd.is_none()),
         "CLI 独有那几行没排在最后"
     );
-    let table = crate::stream::oneshot::ONESHOTS;
+    let table: Vec<&crate::stream::oneshot::OneshotRow> = crate::stream::oneshot::all().collect();
     assert!(
         table.len() >= 5,
         "一次性表只有 {} 条 —— 本断言在空转",
@@ -330,9 +326,9 @@ fn the_cli_only_rows_print_as_the_oneshot_table_writes_them() {
     assert_eq!(
         tail.len(),
         table.len(),
-        "口里 CLI 独有的行数与 `ONESHOTS` 不等"
+        "口里 CLI 独有的行数与一次性子命令的全集不等"
     );
-    for (e, (name, usage, what, _)) in tail.iter().zip(table) {
+    for (e, (name, usage, what, _)) in tail.iter().zip(table.iter().copied()) {
         assert_eq!(e.cli.as_deref(), Some(*name));
         assert_eq!(
             e.usage,

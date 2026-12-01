@@ -91,17 +91,115 @@ fn a_committed_attachment_lands_in_its_own_numbered_dir_with_the_ignore_file() {
     );
 }
 
-/// 同一分钟、同一份内容再落一次 ⇒ 换尾巴，两份各一个目录、都在。
+/// 同一分钟、同一份内容、两个暂存键再落一次 ⇒ 换尾巴，两份各一个目录、都在。
 #[test]
 fn the_same_file_twice_in_one_minute_gets_two_dirs() {
     let (home, cwd) = rig("twice");
     let body = b"same".to_vec();
     stage(&home, KEY, &body);
     let a = commit(&Face::issue(), &home, &cwd, req("a.txt", &body), AT, &utc()).expect("头一份");
-    stage(&home, KEY, &body);
-    let b = commit(&Face::issue(), &home, &cwd, req("a.txt", &body), AT, &utc()).expect("第二份");
+    stage(&home, OTHER_KEY, &body);
+    let again = SessionAttachmentCommitReq {
+        key: OTHER_KEY.to_string(),
+        ..req("a.txt", &body)
+    };
+    let b = commit(&Face::issue(), &home, &cwd, again, AT, &utc()).expect("第二份");
     assert_ne!(a.id, b.id);
     assert!(cwd.join(&a.rel).is_file() && cwd.join(&b.rel).is_file());
+}
+
+const OTHER_KEY: &str = "fedcba9876543210fedcba9876543210";
+
+/// ★ 提交带键：头一回其实落好了、回执丢了，同一个暂存键再交一次（暂存件已被头一回用掉）⇒ 原样回头一回那份结局、不另建编号目录；
+/// 换了钟（隔了一分钟才重交）也一样。
+#[test]
+fn committing_the_same_key_again_answers_the_first_landing() {
+    let (home, cwd) = rig("again");
+    let body = b"once".to_vec();
+    stage(&home, KEY, &body);
+    let first =
+        commit(&Face::issue(), &home, &cwd, req("a.txt", &body), AT, &utc()).expect("头一回");
+    let again = commit(
+        &Face::issue(),
+        &home,
+        &cwd,
+        req("a.txt", &body),
+        AT + 60,
+        &utc(),
+    )
+    .expect("同键再交");
+    assert_eq!(again, first);
+    // 隔一分钟另建的话，编号是 15:30 那一个（尾巴同摘要前四位）。
+    let later = format!("1023-1530-{}", &sha(&body)[..4]);
+    assert!(
+        !cwd.join(".ccm-attach").join(&later).exists(),
+        "同键再交另建了 {later}"
+    );
+    assert_eq!(std::fs::read(cwd.join(&first.rel)).expect("读落点"), body);
+}
+
+/// 结局簿只回还对得上的那一份：记着的那一份已撤掉 ⇒ 不回一个不在的路径（照新的一趟落）；同键不同内容（摘要不同）⇒ 不当重放。
+#[test]
+fn a_recorded_landing_is_replayed_only_while_it_still_matches() {
+    let (home, cwd) = rig("again-gone");
+    stage(&home, KEY, b"one");
+    let first = commit(
+        &Face::issue(),
+        &home,
+        &cwd,
+        req("a.txt", b"one"),
+        AT,
+        &utc(),
+    )
+    .expect("头一回");
+    assert!(drop_one(&Face::issue(), &cwd, &first.id).expect("撤"));
+    stage(&home, KEY, b"one");
+    let after_drop = commit(
+        &Face::issue(),
+        &home,
+        &cwd,
+        req("a.txt", b"one"),
+        AT,
+        &utc(),
+    )
+    .expect("撤过之后同键再交");
+    assert!(cwd.join(&after_drop.rel).is_file(), "回了一个不在的路径");
+    stage(&home, KEY, b"two");
+    let other = commit(
+        &Face::issue(),
+        &home,
+        &cwd,
+        req("b.txt", b"two"),
+        AT,
+        &utc(),
+    )
+    .expect("同键不同内容");
+    assert_ne!(other.id, after_drop.id);
+    assert_eq!(std::fs::read(cwd.join(&other.rel)).expect("读落点"), b"two");
+}
+
+/// 结局簿跟编号目录一起清：过了七天的那几条在下一次落的时候删掉，结局簿那一格本身不当成用户的东西、也不算进附件目录的用量。
+#[test]
+fn the_sweep_also_forgets_week_old_keys() {
+    let (home, cwd) = rig("keys-sweep");
+    stage(&home, KEY, b"k");
+    commit(&Face::issue(), &home, &cwd, req("k.txt", b"k"), AT, &utc()).expect("落成");
+    let book = cwd.join(".ccm-attach/.keys");
+    assert!(book.join(KEY).is_file(), "没记进结局簿");
+    assert_eq!(dir_usage(&cwd), 1);
+    let on_disk = std::fs::metadata(book.join(KEY))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    sweep(
+        &Face::issue(),
+        &cwd,
+        on_disk + STALE_SECS + 1,
+        "1023-1529-0000",
+    );
+    assert!(!book.join(KEY).exists(), "过了七天的那一条没清");
+    assert!(book.is_dir());
 }
 
 /// 摘要对不上 ⇒ 不落、刚建的编号目录也删掉（附件目录里只剩那份 `.gitignore`）。

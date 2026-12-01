@@ -10,6 +10,7 @@ import type { Failed } from "../../../src/frontend/ui/generated/Failed";
 import { diskOf } from "./world";
 import { Convo, type ConvoTail } from "./records";
 import { WALL_CEILING_MS } from "../../test-support/wall-ceiling";
+import { FakeRfb } from "./rfb";
 
 const LOCAL = "<local>";
 
@@ -26,20 +27,24 @@ export const REAL_OPS = new Set([
   "profiles-write",
   "quota-read",
   "rotation-view",
-  // 一条会话的号那一份成品（状态栏按钮 · 号徽章照它画）：真后端照台架盘上的账本 · 额度账 · 账号库答。
+  // 会话的号那一份成品（一台一问、问几条回几份；状态栏按钮 · 号徽章照它画）：真后端照台架盘上的账本 · 额度账 · 账号库答。
   "session-account",
   "rotation-strategies",
+  // 插件开关：各台开着哪几个（真后端照台架盘上的 features.json 起来时读的那一份答）· 写那一份。
+  "features-matrix",
+  "features-set",
   // 「开始用」那一份（每步的字与去处）：真后端照台架盘上的启动文件答，机器表台数随问带上。
   "first-run",
   // 状态栏那一行的预览（设置 · 机器页那一节）：真后端照台架盘上的配置答。
   "status-line-preview",
+  // 「别名与配置文件」那一页的接入那一格（接没接上 · 同名冲突 · 谁生效）：真后端照台架盘上的 ~/.bashrc 与配置文件答。
+  "aliases-read",
   // 停 · 更新一台之前会打断什么（「中断 · 保留」两行的字由答的那台写）：真本机后端照台架里那几台的会话流答。
   "machine-interrupts",
-  // 轮换那几条写（改设置的意图 · 载入一份 · 都载入新版 · 会话侧的临时动作）：真后端写台架盘上那几份文件，场景照它回的重画。
+  // 轮换那几条写（改设置的意图 · 这台用哪份 · 会话进哪个池子 · 会话侧的临时动作）：真后端写台架盘上那几份文件，场景照它回的重画。
   "rotation-settings",
-  "rotation-use",
-  "rotation-reload",
-  "rotation-for-new",
+  "rotation-plan",
+  "rotation-join",
   "rotation-temp",
   "history-page",
   "history-lines",
@@ -108,7 +113,7 @@ export const REAL_OPS = new Set([
   "plan-refs",
   // 会话组（标签栏 · 手机按组分段）：本机后端问到各台、合一份。
   "groups-read",
-  // 改名 · 解散组：本机后端发给组员所在的各片、回没送到的那几台。
+  // 改名 · 解散组：本机后端自己问各台、发给有这组的那几片，回没送到的那几台与撤销那几问。
   "groups-write",
   // 离线那台的上次值（账号清单 · 「文件与数据」那一份）：本机后端记在台架盘上它自己那份 `last-seen.json`、读回时照回包类型核过、写好「采样于 …」。
   "last-seen-read",
@@ -183,6 +188,8 @@ interface Sub {
 
 export class FakeBackend {
   readonly unhandled: string[] = [];
+  /** 开着的「流」（`chan_stream`）：编号 ⇒ 往页里送的那一口 ＋ 那一头的假 RFB 服务（屏幕那一格的画面）。 */
+  private readonly streams = new Map<number, { send: (m: unknown) => void; rfb: FakeRfb }>();
   /** 每条帧命令问过几次（性能台架数取回的问数用；真后端答的那几条也算）。 */
   readonly asked: Record<string, number> = {};
   private emit: Emit = () => undefined;
@@ -527,6 +534,18 @@ export class FakeBackend {
         return null;
       case "attach_stage":
         return this.attachStage(args as unknown as Uint8Array);
+      case "chan_stream":
+        return this.openStream(args);
+      case "chan_stream_bytes": {
+        const s = this.streams.get(Number(args.id));
+        if (s) for (const out of s.rfb.feed(Uint8Array.from(args.body as number[]))) s.send(out.slice().buffer);
+        return null;
+      }
+      case "chan_stream_credit":
+        return null;
+      case "chan_stream_shut":
+        this.streams.delete(Number(args.id));
+        return null;
       case "diagnostics_report":
         // 「复制诊断信息」：同壳那一条，只交壳自己的三样事实（版本号 · 日志文件 · config 顶层键），整段由本机真后端 `diagnostics-report` 出。
         return this.diagnostics();
@@ -536,6 +555,26 @@ export class FakeBackend {
     if (cmd.startsWith("plugin:")) return pluginDefault(cmd, args);
     this.miss(`命令 ${cmd}`);
     return Promise.reject(`shots: 没有这条命令 ${cmd}`);
+  }
+
+  /**
+   * 开一条「流」（壳 `chan_stream`）：只认看屏那一种（`screen-view`），那一头是页里的假 RFB 服务（`rfb.ts`），不连真屏；
+   * 消息照壳那一形交进那条 Channel：先给额度、再给服务先说的那一句。别的流名 ⇒ 记进没答上的、按「不认」拒。
+   */
+  private openStream(args: Record<string, unknown>): unknown {
+    if (args.op !== "screen-view") {
+      this.miss(`流 ${String(args.op)}`);
+      return Promise.reject(`shots: 没有这种流 ${String(args.op)}`);
+    }
+    const on = args.on as { onmessage?: (m: unknown) => void } | undefined;
+    const send = (m: unknown): void => on?.onmessage?.(m);
+    const rfb = new FakeRfb(960, 600, "shots");
+    this.streams.set(Number(args.id), { send, rfb });
+    setTimeout(() => {
+      send({ credit: 1 << 20 });
+      send(rfb.hello().slice().buffer);
+    }, 0);
+    return null;
   }
 
   /** 壳放进本机暂存区的那几份（路径 ⇒ 字节）。 */
@@ -553,7 +592,7 @@ export class FakeBackend {
   }
 
   /**
-   * 本机后端的 `attach-draft-*`（产品里是 `control/attach_upload.rs` 照 `chunk_core::attach` 编排）：台架里照同一个次序问场景里那台的
+   * 本机后端的 `attach-draft-*`（产品里是 `control/sessions/record/attach_upload.rs` 照 `chunk_core::attach` 编排）：台架里照同一个次序问场景里那台的
    * `session-attachment-check` → `files-stage-chunk`（逐块）→ `session-attachment-commit`，经 [`chanCall`]（那台断开 · 说不行照场景演），
    * 每变一次推 `changed/attach`。
    */
@@ -638,7 +677,8 @@ export class FakeBackend {
           let seq = 0;
           for (let at = 0; at < Math.max(bytes.length, 1); at += chunk) {
             const part = bytes.subarray(at, Math.min(bytes.length, at + chunk));
-            await ask("files-stage-chunk", { key, seq: seq++, content: { b16: Array.from(part, (b) => b.toString(16).padStart(2, "0")).join("") } });
+            // 那一块在产品里是命令那一行后面跟着的原样体（不进 JSON）；台架只演进度，不搬字节。
+            await ask("files-stage-chunk", { key, seq: seq++ });
             c.done = at + part.length;
             this.pushDraft(draft, d);
           }
@@ -780,12 +820,12 @@ export function downOf(
 
 /**
  * 本机后端问得到的那几台（交 `real/pool.mjs` 的 `reach`：那几台各起一个常驻、登记进本机后端的可达表）：看不见的 · 会话流被关掉的不登记
- * （壳只在远端流握手那一刻登记，这两种握不上手）；`hopDown` 里那几条 ⇒ 那一台转发时照「那一跳断开」拒。
+ * （壳只在远端流握手那一刻登记，这两种握不上手）；`hopDown` 里那几条 ⇒ 那一台转发时照「那一跳断开」拒；`hopSlow` 里那几条 ⇒ 晚几秒才转。
  * 本机后端那条常驻流接那几台时，场景要的那一样由假 ssh 在那一跳上真长成那样（`fake`，`real/pool.mjs::forwarderSh`）：
  * 旧了 ⇒ `older` · 正在连 ⇒ `hang` · 正在装 ⇒ `install`。
  * 指纹变了的那几台（`hostKeyChanged`）照样问得到，但本机后端见钥匙对不上就拒、握不上手 ⇒ `handshake: false`（造世界不等它）。
  */
-export function reachOf(w: World): Record<string, { refuse: string[]; fake?: "older" | "hang" | "install"; handshake?: false }> {
+export function reachOf(w: World): Record<string, { refuse: string[]; slow?: string[]; fake?: "older" | "hang" | "install"; handshake?: false }> {
   const fake = (m: string) =>
     w.installingMachines?.includes(m) ? "install" : w.connectingMachines?.includes(m) ? "hang" : w.staleMachines.includes(m) ? "older" : undefined;
   return Object.fromEntries(
@@ -793,7 +833,7 @@ export function reachOf(w: World): Record<string, { refuse: string[]; fake?: "ol
       .filter((m) => m !== LOCAL && !w.unseenMachines.includes(m) && !w.closedMachines.includes(m))
       .map((m) => {
         const f = fake(m);
-        return [m, { refuse: w.hopDown?.[m] ?? [], ...(f ? { fake: f } : {}), ...(w.hostKeyChanged?.includes(m) ? { handshake: false as const } : {}) }];
+        return [m, { refuse: w.hopDown?.[m] ?? [], ...(w.hopSlow?.[m] ? { slow: w.hopSlow[m] } : {}), ...(f ? { fake: f } : {}), ...(w.hostKeyChanged?.includes(m) ? { handshake: false as const } : {}) }];
       }),
   );
 }

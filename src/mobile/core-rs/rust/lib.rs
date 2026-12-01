@@ -5,8 +5,10 @@
 //! 常驻流（重连 · 握手 · 版本门 · 在看名单 · 一问一答）整条在 `resident-client`（桌面同一份），宿主住 [`resident`]。
 //! 不用 UniFFI / JNA（运行时多一份 JNA、两 ABI 多 2.2 MB，量过）。
 //!
-//! 进程里一份 tokio 多线程运行时（两个 worker，第一次用时建）；JNI 口都不阻塞。每个口在边界上接住 panic
-//! （`panic = "unwind"`：嵌在 App 进程里，panic 不许 abort 整个 App）。
+//! 进程里一份 tokio 多线程运行时（两个 worker，第一次用时建）；JNI 口不阻塞，只有 `searchAll` · `needsAll` 在调用方那条线程上
+//! 等到各台都有结局才回（Kotlin 不在主线程上调）。Keystore 签名在阻塞线程上跑，不占那两个 worker。每个口在边界上接住 panic
+//! （`panic = "unwind"`：嵌在 App 进程里，panic 不许 abort 整个 App）：Kotlin 声明成非空 `String` 的口兜底回空串（只经 `guarded_text`），
+//! 声明成 `String?` 的回 null。
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -39,8 +41,10 @@ mod key_line;
 mod keys;
 mod listing;
 pub mod menu;
+pub mod outbox;
 pub mod record;
 pub mod resident;
+pub mod stream;
 pub mod transfer;
 
 /// JNI 一个口：导出只按 `Core` 起名、Kotlin 只有 `Core.kt` 认识这份 `.so`。
@@ -221,8 +225,8 @@ impl ExternalSigner for KeystoreSigner {
 
     fn sign(&self, data: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, Said>> + Send>> {
         let alias = self.alias.clone();
-        let der = sink()
-            .and_then(|s| {
+        sign_off_worker(move || {
+            sink().and_then(|s| {
                 s.call(|env, obj| {
                     let a = env.new_string(&alias)?;
                     let d = env.byte_array_from_slice(&data)?;
@@ -239,11 +243,24 @@ impl ExternalSigner for KeystoreSigner {
                     }
                     Ok(Some(env.convert_byte_array(JByteArray::from(r))?))
                 })
+                .flatten()
             })
-            .flatten()
-            .ok_or_else(|| Said::from(copy_core::copy_text("beConnect.auth.keyFailed", &[])));
-        Box::pin(async move { der })
+        })
     }
+}
+
+/// 签名那一下（`call`：调 Kotlin 的 `Sink.sign`，回 DER；`None` ＝ 没签成）包成拨号核心等的那个 future：
+/// await 了才调，在阻塞线程上跑（StrongBox · 要用户认证的钥匙可能等很久，不占核心那两条工作线程）。
+fn sign_off_worker(
+    call: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, Said>> + Send>> {
+    Box::pin(async move {
+        tokio::task::spawn_blocking(call)
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| Said::from(copy_core::copy_text("beConnect.auth.keyFailed", &[])))
+    })
 }
 
 /// 主机钥匙那份库（[`host_keys`]）：装核心时 Kotlin 交的那个路径，一个进程一份。
@@ -345,9 +362,10 @@ pub fn ssh_config_json(text: &str) -> String {
     serde_json::to_string(&config_text::parse(text)).unwrap_or_else(|_| "[]".to_string())
 }
 
-/// 手机那张机器表（`ssh_dial::machine::Host` 的 JSON 数组）；读不懂 ⇒ 那一句（契约错，不当空表）。
-fn machine_table(table: &str) -> Result<Vec<ssh_dial::machine::Host>, String> {
-    serde_json::from_str(table).map_err(|e| ssh_dial::malformed(&format!("machine table: {e}")))
+/// 手机那张机器表（`ssh_dial::machine::Host` 的 JSON 数组）；读不懂 ⇒ 契约错（不当空表）。
+fn machine_table(table: &str) -> Result<Vec<ssh_dial::machine::Host>, ssh_dial::Said> {
+    serde_json::from_str(table)
+        .map_err(|e| ssh_dial::malformed_said(&format!("machine table: {e}")))
 }
 
 /// 手机那张机器表 ＋ 名字 ⇒ 组拨号的结局（[`cmd_wire::phone::DialPlan`]）：组法是拨号核心那一份（`ssh_dial::machine::request`，
@@ -357,11 +375,18 @@ pub fn dial_plan_json(table: &str, name: &str) -> String {
     let plan = machine_table(table)
         .and_then(|hosts| {
             ssh_dial::machine::request(&hosts, name, None, "stream", serde_json::json!({}))
-                .map_err(|s| s.said)
         })
-        .and_then(|v| serde_json::from_value(v).map_err(|e| ssh_dial::malformed(&e.to_string())))
+        .and_then(|v| {
+            serde_json::from_value(v).map_err(|e| ssh_dial::malformed_said(&e.to_string()))
+        })
         .map_or_else(
-            |said| DialPlan::Refused { said },
+            |s| {
+                let f = ssh_dial::fail(s, None);
+                DialPlan::Refused {
+                    said: f.said,
+                    detail: f.detail,
+                }
+            },
             |request| DialPlan::Ready { request },
         );
     serde_json::to_string(&plan).unwrap_or_default()
@@ -457,8 +482,8 @@ pub fn search_all_json(data: &str) -> String {
 /// 合的那一步是本机后端 `groups-read` 调的同一份（`face_core::groups::merge`）：手机逐台直连问完，在这里照组 id 合一次。
 /// 某台那一片照类型解不开 ⇒ 那台读不到（serde 那一句）、别台照合；整份读不动 ⇒ 空串。
 pub fn groups_merge_json(data: &str) -> String {
-    use cmd_wire::groups::{GroupsHere, GroupsMachine};
-    use cmd_wire::listing::HistoryMachineRead;
+    use cmd_wire::sessions::groups::{GroupsHere, GroupsMachine};
+    use cmd_wire::sessions::history::listing::HistoryMachineRead;
     use face_core::groups::Half;
     let Ok(mut ask) = serde_json::from_str::<serde_json::Value>(data) else {
         return String::new();
@@ -611,6 +636,7 @@ async fn opened_within<T>(
                 reason: Some(ssh_dial::Why::Timeout),
                 key_type: None,
                 expected_fingerprint: None,
+                maybe_sent: false,
             })
         })
 }
@@ -662,6 +688,13 @@ fn guarded<T>(fallback: T, f: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(fallback)
 }
 
+/// Kotlin 声明成非空 `String` 的口一律经这里回：`f` panic ⇒ 空串，不回 null（null 流进非空变量要到别处才抛 NPE）。
+/// 声明成 `String?` 的口不走这里。建不出 Java 字串（JVM 那一侧已挂着异常）⇒ null，回到 Kotlin 抛的是那个异常、落不进变量。
+fn guarded_text<'l>(env: &mut JNIEnv<'l>, f: impl FnOnce(&mut JNIEnv<'l>) -> String) -> jstring {
+    let text = guarded(String::new(), || f(env));
+    new_jstring(env, text)
+}
+
 /// 会话列表副本（[`listing`]）：装核心时 Kotlin 交的那个目录，一个进程一份。
 static LISTS: OnceLock<listing::Lists> = OnceLock::new();
 
@@ -702,9 +735,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_listingHeld<'l>(
     _class: JClass<'l>,
     host: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let held = string(&mut env, &host).and_then(|h| LISTS.get()?.held(&h));
-        new_jstring(&env, list_json(held))
+    guarded_text(&mut env, |env| {
+        let held = string(env, &host).and_then(|h| LISTS.get()?.held(&h));
+        list_json(held)
     })
 }
 
@@ -716,14 +749,14 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_listingKeep<'l>(
     host: JString<'l>,
     reply: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let (Some(h), Some(r)) = (string(&mut env, &host), string(&mut env, &reply)) else {
-            return new_jstring(&env, "");
+    guarded_text(&mut env, |env| {
+        let (Some(h), Some(r)) = (string(env, &host), string(env, &reply)) else {
+            return String::new();
         };
         let kept = serde_json::from_str(&r)
             .ok()
             .and_then(|v| LISTS.get()?.keep(&h, &v));
-        new_jstring(&env, list_json(kept))
+        list_json(kept)
     })
 }
 
@@ -895,9 +928,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_parseSshConfig<'l>
     _class: JClass<'l>,
     text: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &text).unwrap_or_default();
-        new_jstring(&env, ssh_config_json(&text))
+    guarded_text(&mut env, |env| {
+        let text = string(env, &text).unwrap_or_default();
+        ssh_config_json(&text)
     })
 }
 
@@ -909,10 +942,10 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_dialPlan<'l>(
     table: JString<'l>,
     name: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let table = string(&mut env, &table).unwrap_or_default();
-        let name = string(&mut env, &name).unwrap_or_default();
-        new_jstring(&env, dial_plan_json(&table, &name))
+    guarded_text(&mut env, |env| {
+        let table = string(env, &table).unwrap_or_default();
+        let name = string(env, &name).unwrap_or_default();
+        dial_plan_json(&table, &name)
     })
 }
 
@@ -923,9 +956,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_machines<'l>(
     _class: JClass<'l>,
     table: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let table = string(&mut env, &table).unwrap_or_default();
-        new_jstring(&env, machines_json(&table))
+    guarded_text(&mut env, |env| {
+        let table = string(env, &table).unwrap_or_default();
+        machines_json(&table)
     })
 }
 
@@ -937,12 +970,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_machineCheck<'l>(
     table: JString<'l>,
     at: jint,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let table = string(&mut env, &table).unwrap_or_default();
-        new_jstring(
-            &env,
-            machine_check_json(&table, usize::try_from(at).unwrap_or(usize::MAX)),
-        )
+    guarded_text(&mut env, |env| {
+        let table = string(env, &table).unwrap_or_default();
+        machine_check_json(&table, usize::try_from(at).unwrap_or(usize::MAX))
     })
 }
 
@@ -954,11 +984,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_pickMenu<'l>(
     handle: jlong,
     rows: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &rows).unwrap_or_default();
-        env.new_string(pick_menu_json(&text, &resident::here(handle)))
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+    guarded_text(&mut env, |env| {
+        let text = string(env, &rows).unwrap_or_default();
+        pick_menu_json(&text, &resident::here(handle))
     })
 }
 
@@ -969,9 +997,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_chmodAsk<'l>(
     _class: JClass<'l>,
     want: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let want = string(&mut env, &want).unwrap_or_default();
-        new_jstring(&env, batch::chmod_ask(&want))
+    guarded_text(&mut env, |env| {
+        let want = string(env, &want).unwrap_or_default();
+        batch::chmod_ask(&want)
     })
 }
 
@@ -982,11 +1010,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_searchAll<'l>(
     _class: JClass<'l>,
     data: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &data).unwrap_or_default();
-        env.new_string(search_all_json(&text))
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+    guarded_text(&mut env, |env| {
+        let text = string(env, &data).unwrap_or_default();
+        search_all_json(&text)
     })
 }
 
@@ -999,12 +1025,10 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_attach<'l>(
     handle: jlong,
     op: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &op).unwrap_or_default();
+    guarded_text(&mut env, |env| {
+        let text = string(env, &op).unwrap_or_default();
         let _rt = runtime().enter();
-        env.new_string(attach::attach(handle, &text, on_resident()))
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+        attach::attach(handle, &text, on_resident())
     })
 }
 
@@ -1015,11 +1039,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_chatsColumn<'l>(
     _class: JClass<'l>,
     ask: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &ask).unwrap_or_default();
-        env.new_string(chats_column_json(&text))
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+    guarded_text(&mut env, |env| {
+        let text = string(env, &ask).unwrap_or_default();
+        chats_column_json(&text)
     })
 }
 
@@ -1030,11 +1052,9 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_groupsMerge<'l>(
     _class: JClass<'l>,
     data: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &data).unwrap_or_default();
-        env.new_string(groups_merge_json(&text))
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+    guarded_text(&mut env, |env| {
+        let text = string(env, &data).unwrap_or_default();
+        groups_merge_json(&text)
     })
 }
 
@@ -1045,11 +1065,95 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_needsAll<'l>(
     _class: JClass<'l>,
     data: JString<'l>,
 ) -> jstring {
-    guarded(std::ptr::null_mut(), || {
-        let text = string(&mut env, &data).unwrap_or_default();
-        env.new_string(needs_all_json(&text))
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+    guarded_text(&mut env, |env| {
+        let text = string(env, &data).unwrap_or_default();
+        needs_all_json(&text)
+    })
+}
+
+// 待发那几口（[`outbox`]：转调 `face_core::outbox`）：入参一行 JSON ⇒ 回一行 JSON；读不动 ⇒ 空串。
+
+/// `Core.outboxPutTry(reply)`：投一句的回包 ⇒ 那一问的结局（[`outbox::put_try_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxPutTry<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    reply: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::put_try_json(&string(env, &reply).unwrap_or_default())
+    })
+}
+
+/// `Core.outboxSettle(ask)`：交一次的结局落到那一句上（[`outbox::settle_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxSettle<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    ask: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::settle_json(&string(env, &ask).unwrap_or_default())
+    })
+}
+
+/// `Core.outboxDue(ask)`：那台接上，逐句该做的（[`outbox::due_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxDue<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    ask: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::due_json(&string(env, &ask).unwrap_or_default())
+    })
+}
+
+/// `Core.outboxWithdrawPlan(item)`：撤一句问不问那台（[`outbox::withdraw_plan_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxWithdrawPlan<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    item: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::withdraw_plan_json(&string(env, &item).unwrap_or_default())
+    })
+}
+
+/// `Core.outboxWithdrawEnd(ask)`：撤那一问的答复 ⇒ 结局（[`outbox::withdraw_end_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxWithdrawEnd<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    ask: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::withdraw_end_json(&string(env, &ask).unwrap_or_default())
+    })
+}
+
+/// `Core.outboxRows(ask)`：输入框上方那一排（[`outbox::rows_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxRows<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    ask: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::rows_json(&string(env, &ask).unwrap_or_default())
+    })
+}
+
+/// `Core.outboxEdits(ask)`：编辑框［回退并发送］灰不灰（[`outbox::edits_json`]）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_outboxEdits<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    ask: JString<'l>,
+) -> jstring {
+    guarded_text(&mut env, |env| {
+        outbox::edits_json(&string(env, &ask).unwrap_or_default())
     })
 }
 
@@ -1203,6 +1307,37 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_residentWatch<'l>(
     });
 }
 
+/// `Core.residentBranchRead(handle, sid, path, at, sum)`：[sid] 那条会话的主线外清单冷读完了，读到 `path` 的第 `at` 条、摘要 `sum`。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_residentBranchRead<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    sid: JString<'l>,
+    path: JString<'l>,
+    at: jlong,
+    sum: JString<'l>,
+) {
+    guarded((), || {
+        let (Some(sid), Some(path), Some(sum)) = (
+            string(&mut env, &sid),
+            string(&mut env, &path),
+            string(&mut env, &sum),
+        ) else {
+            return;
+        };
+        resident::branch_read(
+            handle,
+            cmd_wire::sessions::record::watch::BranchHeld {
+                sid,
+                path: Some(path),
+                at: u64::try_from(at).unwrap_or(0),
+                sum: Some(sum),
+            },
+        );
+    });
+}
+
 /// `Core.residentKick(handle, retry)`：［重试］（`retry`）· 回前台 / 网络变了。
 #[no_mangle]
 pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_residentKick<'l>(
@@ -1213,6 +1348,63 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_residentKick<'l>(
 ) {
     guarded((), || resident::kick(handle, retry != JNI_FALSE));
 }
+
+/// `Core.residentRestart(handle)`：重启那台的常驻（插件页「重启」，`Feed::restart`）；在当前运行时上起一趟，结局经 `Sink.resident(…, "restart", …)` 交回 ——
+/// 成了 ⇒ `null`；没成 ⇒ 线上 `Failed`（那台写好的那一句 · 复制详情）；过了 [`RESTART_WITHIN`] 没回 · 那一趟半路崩了 ⇒ 无应答那一句。
+/// 结局恒交一回（Kotlin 那一侧不另设期限）。那台不在 ⇒ `false`（不起）。
+#[no_mangle]
+pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_residentRestart<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+) -> jboolean {
+    guarded(JNI_FALSE, || {
+        let Some(feed) = resident::feed(handle) else {
+            return JNI_FALSE;
+        };
+        let on = on_resident();
+        let _rt = runtime().enter();
+        let machine = feed.machine().to_string();
+        let job =
+            tokio::spawn(async move { tokio::time::timeout(RESTART_WITHIN, feed.restart()).await });
+        tokio::spawn(async move {
+            let failed = |code: &str, said: String, detail: Option<String>, raw: Option<&str>| {
+                let detail = detail.unwrap_or_else(|| {
+                    ssh_dial::env::get()
+                        .facts
+                        .detail("restart", Some(code), raw)
+                });
+                serde_json::to_string(&cmd_wire::failed::Failed {
+                    code: code.to_string(),
+                    said,
+                    detail,
+                    data: None,
+                })
+                .unwrap_or_default()
+            };
+            let body = match job.await {
+                Ok(Ok(Ok(()))) => "null".to_string(),
+                Ok(Ok(Err(p))) => {
+                    let detail = p.copy_detail();
+                    let raw = (!p.raw.is_empty()).then_some(p.raw.as_str());
+                    failed("stop_failed", p.said.clone(), detail, raw)
+                }
+                // 过了期限 · 那一趟崩了：都是「那台没答」。
+                Ok(Err(_)) | Err(_) => failed(
+                    "timeout",
+                    copy_core::copy_text("front.body.timeout", &[("machine", &machine)]),
+                    None,
+                    None,
+                ),
+            };
+            on(handle, "restart", body);
+        });
+        JNI_TRUE
+    })
+}
+
+/// 重启那一趟（停 · 收尾宽限 · 回话）最多等这么久，过了算那台没答。
+const RESTART_WITHIN: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// `Core.deploy(handle, slots)`：给那台装 / 升级后端（`slots` = 包里那几格解到的文件，JSON）；事经 `Sink.resident(…, "deploy", …)` 交回。
 /// 那台不在 · 正在装 ⇒ `false`。
@@ -1249,8 +1441,9 @@ pub(crate) fn file_of(fd: jint) -> Option<std::fs::File> {
     }
 }
 
-/// `Core.transferRead(handle, path, cap, withinMs)`：那台的 `path`（线上 `WirePath` 的 JSON）逐块读进内存、过 `cap` 就停（`transfer.rs`）；
-/// 回问答编号，走到哪经 `moved`、结局（`{bytes, content}`）经 `reply` 交回。这台不在 · 路径读不出 ⇒ 0。
+/// `Core.transferRead(handle, path, cap, withinMs, stream)`：那台的 `path`（线上 `WirePath` 的 JSON）逐块读回、过 `cap` 就停（`transfer.rs`）；
+/// 读回的字节写进 Kotlin 占好的编号 `stream` 那一条流（头一回额度是核心这一侧的一段），读完好好关；回问答编号，走到哪经 `moved`、结局（`{bytes, undecodable}`）经 `reply` 交回。
+/// 这台不在 · 路径读不出 ⇒ 0（那一条流 Kotlin 自己关）。
 #[no_mangle]
 pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_transferRead<'l>(
     mut env: JNIEnv<'l>,
@@ -1259,6 +1452,7 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_transferRead<'l>(
     path: JString<'l>,
     cap: jlong,
     within_ms: jlong,
+    stream: jlong,
 ) -> jlong {
     guarded(0, || {
         let Some(path) = string(&mut env, &path)
@@ -1272,6 +1466,7 @@ pub extern "system" fn Java_com_ccmonitor_mobile_core_rs_Core_transferRead<'l>(
             path,
             u64::try_from(cap).unwrap_or(0),
             u64::try_from(within_ms).unwrap_or(0),
+            stream,
             on_resident(),
         )
     })
@@ -1375,10 +1570,28 @@ mod tests {
         let table = room(&[("id-a", "A", "B"), ("id-b", "B", "A")]);
         let plan: cmd_wire::phone::DialPlan =
             serde_json::from_str(&super::dial_plan_json(&table, "A")).unwrap();
-        let cmd_wire::phone::DialPlan::Refused { said } = plan else {
+        let cmd_wire::phone::DialPlan::Refused { said, .. } = plan else {
             panic!("A→B→A 该拒")
         };
         assert_eq!(said, copy_core::copy_text("beMachine.jump.loop", &[]));
+    }
+
+    /// 契约错（表读不懂 · 表里没有那台）⇒ 那一句只有「请求格式不对」，英文诊断进复制详情（同桌面），不夹在句子里。
+    #[test]
+    fn a_contract_refusal_keeps_its_diagnostic_in_the_detail() {
+        for (table, diag) in [
+            ("{".to_string(), "machine table"),
+            (room(&[("id-b", "B", "")]), "no machine named `A`"),
+        ] {
+            let plan: cmd_wire::phone::DialPlan =
+                serde_json::from_str(&super::dial_plan_json(&table, "A")).unwrap();
+            let cmd_wire::phone::DialPlan::Refused { said, detail } = plan else {
+                panic!("{table} 该拒")
+            };
+            assert_eq!(said, copy_core::copy_text("beContract.malformed.say", &[]));
+            let detail = detail.unwrap_or_default();
+            assert!(detail.contains(diag), "诊断没进详情：{detail}");
+        }
     }
 
     /// 跳板找不到 · 表读不懂也拒；一跳照表组好：地址展开在核心（备用地址跟在首选后面），每一跳的 `key_path` 是那台的 id。
@@ -1506,6 +1719,62 @@ mod tests {
     }
 
     use std::time::Duration;
+
+    /// **Keystore 签名不占核心的工作线程**：一个工作线程的运行时里，签名那一下要等同一运行时上另一件异步活放行才回 ⇒ 照样签成。
+    /// 签名占着那条工作线程，放行的那件活就排不上，签名那一下等满兜底的那个数（`guard_core::wall::CEILING`）当没签成（红在这里，不挂死）。
+    #[test]
+    fn a_keystore_signature_does_not_hold_the_worker_thread() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("建运行时");
+        let got = rt.block_on(async {
+            let (started_tx, started_rx) = tokio::sync::oneshot::channel::<()>();
+            let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+            let release = tokio::spawn(async move {
+                if started_rx.await.is_ok() {
+                    go_tx.send(()).ok();
+                }
+            });
+            let signed = tokio::spawn(async move {
+                super::sign_off_worker(move || {
+                    started_tx.send(()).ok();
+                    go_rx
+                        .recv_timeout(guard_core::wall::CEILING)
+                        .ok()
+                        .map(|()| vec![0x30, 0x00])
+                })
+                .await
+            })
+            .await
+            .expect("签名那一件");
+            release.await.expect("放行那一件");
+            signed
+        });
+        rt.shutdown_background();
+        assert_eq!(
+            got.ok(),
+            Some(vec![0x30, 0x00]),
+            "签名占住了唯一那条工作线程"
+        );
+    }
+
+    /// 造出签名的 future、不 await ⇒ 签名那一下没被调（调 Kotlin 是 await 之后的事，不在造它的那条线程上同步跑）。
+    #[test]
+    fn making_the_sign_future_does_not_call_kotlin() {
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let c = std::sync::Arc::clone(&called);
+        let fut = super::sign_off_worker(move || {
+            c.store(true, std::sync::atomic::Ordering::SeqCst);
+            None
+        });
+        assert!(
+            !called.load(std::sync::atomic::Ordering::SeqCst),
+            "还没 await 就调了 Kotlin 的签名"
+        );
+        drop(fut);
+    }
 
     /// 一拨替身：每隔 `gaps` 秒报一步进展，`then` ＝ 最后开成（`true`）还是从此不动（`false`）；交 [`super::opened_within`]，
     /// 回它的结局 ＋ 在虚拟钟上用了多久。

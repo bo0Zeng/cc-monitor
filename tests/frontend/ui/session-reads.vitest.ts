@@ -1,5 +1,5 @@
 /**
- * 会话读面三问（`src/frontend/ui/session-reads.ts`）的判据。
+ * 会话读面三问（`src/frontend/ui/features/sessions/session-reads.ts`）的判据。
  *
  * | 性质 | 判据 |
  * |---|---|
@@ -10,16 +10,19 @@
  *
  * 买不到：真 Tauri IPC 与真后端（后端那一侧的判据在 Rust 里；monitor 那一跳由 `webview_tests` 量）。
  */
-import type { Branch } from "../../../src/frontend/ui/generated/Branch";
-import type { HistoryLines } from "../../../src/frontend/ui/generated/HistoryLines";
-import type { HistoryPage } from "../../../src/frontend/ui/generated/HistoryPage";
-import type { HistoryRun } from "../../../src/frontend/ui/generated/HistoryRun";
-import type { HistoryFind } from "../../../src/frontend/ui/generated/HistoryFind";
-import type { HistoryIndex } from "../../../src/frontend/ui/generated/HistoryIndex";
-import type { HistoryTurns } from "../../../src/frontend/ui/generated/HistoryTurns";
-import type { UserInputs } from "../../../src/frontend/ui/generated/UserInputs";
-import type { SessionFacts as WireFacts } from "../../../src/frontend/ui/generated/SessionFacts";
-import type { NeedsAsk } from "../../../src/frontend/ui/generated/NeedsAsk";
+import type { Branch } from "../../../src/frontend/ui/generated/sessions/Branch";
+import type { HistoryLines } from "../../../src/frontend/ui/generated/sessions/HistoryLines";
+import type { HistoryPage } from "../../../src/frontend/ui/generated/sessions/HistoryPage";
+import type { HistoryRun } from "../../../src/frontend/ui/generated/sessions/HistoryRun";
+import type { HistoryFind } from "../../../src/frontend/ui/generated/sessions/HistoryFind";
+import type { HistoryIndex } from "../../../src/frontend/ui/generated/sessions/HistoryIndex";
+import type { HistoryTurns } from "../../../src/frontend/ui/generated/sessions/HistoryTurns";
+import type { UserInputs } from "../../../src/frontend/ui/generated/sessions/UserInputs";
+import type { SessionFacts as WireFacts } from "../../../src/frontend/ui/generated/sessions/SessionFacts";
+import type { NeedsAsk } from "../../../src/frontend/ui/generated/sessions/NeedsAsk";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import { needsOf } from "../../../src/frontend/ui/features/sessions/session-face";
+import { liveFace } from "../../test-support/session-faces";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -30,7 +33,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChanError } from "../../../src/comms/inward/chan";
 import {
   readTurns,
-  factsOf,
   failureOf,
   findInSession,
   FIND_LIMIT,
@@ -38,10 +40,10 @@ import {
   probeSessionRecord,
   readSessionFacts,
   readSessionIndex,
-} from "../../../src/frontend/ui/session-reads";
+} from "../../../src/frontend/ui/features/sessions/session-reads";
 import { REPO_ROOT } from "../../test-support/repo-root";
-import { SkeletonLedger } from "../../../src/frontend/ui/live-window";
-import { outlineSeedFromIndex } from "../../../src/frontend/ui/views/outline-source";
+import { SkeletonLedger } from "../../../src/frontend/ui/features/sessions/record/live-window";
+import { outlineSeedFromIndex } from "../../../src/frontend/ui/features/sessions/record/views/outline-source";
 import { chanArgsJson, chanReply, refusedReply, UNSUPPORTED, NO_CHANNEL, type ChanCallArgs } from "../../test-support/chan-fake";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { copyPattern } from "../../test-support/copy-pattern";
@@ -180,7 +182,7 @@ describe("〔STC〕第五问：会话事实", () => {
   const wire = golden["history-facts"] as WireFacts;
 
   it("★★ 金样：后端真出的会话事实就是生成的那个类型（逐字段）", () => {
-    const f = factsOf(wire);
+    const f: WireFacts = wire;
     expect(f).toEqual({
       forkedLine: "分叉自「src-0」",
       touchedFiles: ["/w/a.ts"],
@@ -206,7 +208,6 @@ describe("〔STC〕第五问：会话事实", () => {
         { id: "tu-3", name: "Agent", what: null, at: "t4", atMs: null, state: "unclear", why: "noWriter", text: copyText("runs.state.unknown"), whyText: copyText("stream.step.unclearNoWriter") },
       ],
       lastSay: { text: "done", at: "t5", atMs: null },
-      needs: null,
       retries: [
         { id: "rt-1", outcome: "recovered", text: copyText("apiError.retry.recovered", { reason: copyText("apiError.reason.overloaded"), a: "1", time: "07:34" }) },
         { id: "rt-2", outcome: "retrying", text: copyText("apiError.retry.line", { reason: copyText("apiError.reason.overloaded"), retry: copyText("apiError.retry.count", { retryAttempt: "1", maxRetries: "10" }), time: "08:30" }) },
@@ -241,16 +242,10 @@ describe("〔STC〕第五问：会话事实", () => {
     });
   });
 
-  it("★ 需手动记上本机收到的时刻（不在线上）", () => {
-    const needs: WireFacts["needs"] = { kind: "approve", tool: "Bash", call: "toolu_1", what: "rm -rf build/", text: copyText("beSession.needs.approve"), head: "等批准 · Bash", headCode: "rm -rf build/", tone: "need", rank: 1, waitedMs: 1000, ask: null, manualText: copyText("beAsk.manual.terminal") };
-    const f = factsOf({ ...wire, needs }, 777);
-    expect(f.needs).toEqual({ ...needs, receivedAt: 777 });
-  });
-
   it("★★ 答题口的成品（needs.ask）：后端真出的四种（跨语言金样 needs-ask.golden.json）原样收下", () => {
     const asks = JSON.parse(readFileSync(resolve(REPO_ROOT, "tests/__fixtures__/needs-ask.golden.json"), "utf8")) as Record<string, NeedsAsk>;
-    const needs = { kind: "approve", tool: "Bash", call: "toolu_1", what: "w", text: "t", head: "h", headCode: null, tone: "need", rank: 1, waitedMs: 1, manualText: null } as const;
-    const read = (ask: NeedsAsk | null) => factsOf({ ...wire, needs: { ...needs, ask } }).needs!.ask;
+    const needs = { kind: "approve", tool: "Bash", call: "toolu_1", what: "w", text: "t", head: "h", headCode: null, tone: "need", rank: 1, sinceMs: 1, manualText: null } as const;
+    const read = (ask: NeedsAsk | null) => needsOf({ face: { ...liveFace("needs_you"), needs: { ...needs, ask } } } as unknown as Tab)!.ask;
     expect(Object.keys(asks).sort()).toEqual(["approve", "plan", "question", "subAgent"]);
     for (const [name, a] of Object.entries(asks)) expect(read(a), name).toEqual(a);
     expect(read(asks.subAgent)?.run?.id).toBe("a1");
@@ -260,7 +255,7 @@ describe("〔STC〕第五问：会话事实", () => {
   });
 
   it("★ 说对的帧命令、对的请求体：恒只带 path；失败折成 available:false ＋ 种类", async () => {
-    const product = factsOf(wire);
+    const product = wire;
     invokeMock.mockResolvedValueOnce(chanReply(golden["history-facts"]));
     const r1 = await readSessionFacts("<local>", "/p/s.jsonl");
     expect(r1).toEqual({ available: true, facts: product });
@@ -288,7 +283,7 @@ describe("〔MOD〕会话正文：按形状收那台后端出的成品", () => {
   ) as Record<string, unknown>;
 
   it("★★ 金样：整份读 · 按行号 · 一个子运行（按运行读）三份成品读得懂；载荷都带那台：远端是它的名字、本机逐字 <local>", async () => {
-    const { pageOf, linesOf } = await import("../../../src/frontend/ui/record-reads");
+    const { pageOf, linesOf } = await import("../../../src/frontend/ui/features/sessions/record/record-reads");
     const page = pageOf("<local>", recordGolden["history-page"] as HistoryPage);
     expect([page.next, page.nextSeq, page.eof]).toEqual([273, 3, true]);
     expect(page.payloads.map((p) => [p.seq, p.session_id, p.cwd, p.record.id])).toEqual([
@@ -309,7 +304,7 @@ describe("〔MOD〕会话正文：按形状收那台后端出的成品", () => {
   it("★★ 金样：主线外清单（history-branch）的成品就是生成的那个类型", () => {
     // 金样那份会话两条都没有链（r-2 不接 r-1）⇒ 两个根、r-1 是不接任何回复的人那一句 ⇒ 后端判它回退掉了。
     const branch: Branch = recordGolden["history-branch"] as Branch;
-    expect(branch).toEqual({ off: ["r-1"], runs: [{ at: 0, n: 1, said: copyText("branchFold.wrapRun.summary", { n: 1 }) }], end: 273, next: null });
+    expect(branch).toEqual({ off: ["r-1"], runs: [{ at: 0, n: 1, said: copyText("branchFold.wrapRun.summary", { n: 1 }) }], sum: expect.stringMatching(/^[0-9a-f]{16}$/), end: 273, next: null });
   });
 });
 

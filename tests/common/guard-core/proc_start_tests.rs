@@ -95,14 +95,17 @@ fn the_shared_e2e_helper_reads_start_time_of_a_process_whose_name_has_spaces() {
     // 等它真变成那个名字（exec 完之前 comm 还是父进程的）。
     for () in crate::wall::rounds() {
         let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        if s.contains("(a b) c)") {
+        if crate::contains_word(&s, "(a b) c)") {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    assert!(stat.contains("(a b) c)"), "造的进程名没生效：{stat}");
+    assert!(
+        crate::contains_word(&stat, "(a b) c)"),
+        "造的进程名没生效：{stat}"
+    );
     let after = &stat[stat.rfind(')').unwrap() + 2..];
     let want = after.split(' ').nth(19).unwrap().to_string();
 

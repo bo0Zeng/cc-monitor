@@ -9,8 +9,8 @@
 //! ① `src/common/` 下每个 crate 恰好登记一类、逐个写理由（两向：目录 == [`CRATES`]）；
 //! ② 每个出口（[`OUTLETS`]：monitor · 文件窗口）生产段（`[dependencies]` · `[build-dependencies]` · `[target.*.dependencies]`）的 path 依赖闭包
 //!    只许住 `src/common/` 且是契约或前端宿主原语；通信层的包只许 [`CLIENT_SIDE_COMMS`] 登过的那几个（它们本身不判类，它们的第一方依赖照样顺着闭包在这里判）。
-//!    出口链着核心库的那几对照实登在 [`OUTLET_DEBT`]（写明由哪块删），与量到的那一组两向相等：新链一个要红，删了链接不删行也要红；
-//! ③ crate 级：部署判定（[`DEPLOY_DECISIONS`]）只有一个家 —— 后端 `deploy` crate（`place_verdict` 在 `control/deploy_plan.rs`）恰一处定义；契约 crate `deploy-contract` 与
+//!    出口链着任何一个核心库即红（判定 · 写句子归核心，出口只收成品）；
+//! ③ crate 级：部署判定（[`DEPLOY_DECISIONS`]）只有一个家 —— 后端 `deploy` crate（`place_verdict` 在 `control/machines/deploy_plan.rs`）恰一处定义；契约 crate `deploy-contract` 与
 //!    monitor 生产源码里用着部署契约的每一份（壳 `src/**` ＋ 通信层面 A 那个 crate）零处定义。
 //! ④「前端宿主原语」类（`host-core` · `win-manifest`）只许两个前端链：后端生产段闭包里出现即红。
 //! ⑤「前端包」（[`FRONTEND_PACKAGES`]：文件窗口）不住 `src/common/`、自己出一个程序（它的 `[[bin]]` 住它自己名下，size2 10-11 从 monitor 包搬来）：
@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 enum Class {
     /// 两侧必须对上的形状与机制原语：两个核心与各出口都可链。
     Contract,
-    /// 判定 · 汇总 · 写句子 · 格式化：只许两个核心链（后端 · 手机嵌的核心）；出口链着的照实登 [`OUTLET_DEBT`]。
+    /// 判定 · 汇总 · 写句子 · 格式化：只许两个核心链（后端 · 手机嵌的核心）；出口不链。
     Core,
     /// 判据原语：两侧只在 dev 侧。
     TestInfra,
@@ -43,18 +43,20 @@ const CRATES: &[(&str, Class, &str)] = &[
     ("acct-core", Class::Core, "账号能不能用 · 走哪一支（`auth_ready` · `apikey_routed_subset`）在这里判；后端链，界面那份 `AUTH_KINDS` 由测试档的生成器现生成（monitor 只在 dev 侧链它）"),
     ("cmd-wire", Class::Contract, "线上类型与它的纯编解码：机器名（`Machine`）· typed 命令的形状指纹表（后端 hello 交出去、客户端比）· 文件管理那一族的入参与回包 · 会话族手机问的那几条的回包 · b64 · fnv"),
     ("face-core", Class::Core, "照线上类型与结局 · 原因取文案表写成给人看的那一张（↗ 浮层 · 会话簿 · 活卡板的折法）：写句子 · 汇总在这里；后端与手机嵌的核心链，壳不链"),
-    ("chunk-core", Class::Core, "分块传那一圈带状态的循环：块多大 · 块号连着 · 整份摘要怎么算 · 读到哪为止；后端（桌面附件草稿那一圈 · 两台之间复制）与手机嵌的核心链，文件窗口链着的照实登欠账"),
-    ("batch-core", Class::Core, "一组一条命令：带票发 · 同名问一次 · 断了同票再问 · 重试与撤销计划（`retry_plan` · `undo_plan`）· 标题 · 结局句，判与写字都在这里；后端与手机嵌的核心链，文件窗口链着的照实登欠账"),
+    ("chunk-core", Class::Core, "分块传那一圈带状态的循环：块多大 · 块号连着 · 整份摘要怎么算 · 读到哪为止；后端（桌面附件草稿那一圈 · 两台之间复制）与手机嵌的核心链"),
+    ("batch-core", Class::Core, "一组一条命令：带票发 · 同名问一次 · 断了同票再问 · 重试与撤销计划（`retry_plan` · `undo_plan`）· 标题 · 结局句，判与写字都在这里；后端与手机嵌的核心链"),
     ("pick-core", Class::Core, "选中几项 ⇒ 给哪几项、灰着说什么（`blocked` · `refused_here` · `why_not_editable` 回的都是句子）；只两个核心链（本机后端 · 手机核心）"),
     ("copy-core", Class::Contract, "文案表：按同一个键取同一句（`copy_text` / `copy_static`），连带出口照它写的格式化（大小 · 时长 · 个数 · 截字）与通道那几句（said · reason · discard · detail）；各家照同一份取，判好的结局由调用方交进来"),
+    ("copy-table", Class::Contract, "文案表的编译期内嵌（`TABLE_JSON` · `install`）：只叶子（后端二进制 · monitor · 文件窗口 · 手机核心）链，入口头一件事交给 copy-core；改一句文案只重编它与叶子"),
     ("creds-core", Class::Core, "凭据落盘格式与文件名 · 写半边（`harden`）；后端链"),
-    ("deploy-contract", Class::Contract, "部署那一族两侧对上的：表 A 的键与行 · 拒绝的形状与话 · 身份戳界标与读手上字节那一份 · 计划答话；包里另有 `build_relation` · `build_order`（壳 `local_backend_host` 还调 `build_relation`），照实记在这里；问那台的命令与回话的解读住后端 `deploy`"),
+    ("deploy-contract", Class::Contract, "部署那一族两侧对上的：表 A 的键与行 · 拒绝的形状与话 · 身份戳界标与读手上字节那一份 · 计划答话；包里另有 `build_relation` · `build_order`（只后端调：`deploy` · `wire::listen` · `control::machines::resident`，壳的新旧照那台 attach 回话），照实记在这里；问那台的命令与回话的解读住后端 `deploy`"),
     ("filewin-contract", Class::Contract, "monitor 与文件窗口进程两边对上的形状：开窗种子（连同主窗所在显示器的工作区 `WorkArea`）· 就绪那一行 · 「在此打开终端」那一问的名字与参数 · 主题令牌名单"),
     ("test-home", Class::TestInfra, "测试档的家一开始就是沙箱：各 crate 只在 dev 侧引它，不判业务"),
     ("guard-core", Class::TestInfra, "源码扫描判据的原语，两侧都只在 dev 侧"),
     ("host-core", Class::HostPrimitive, "两个前端（monitor 主界面 · 文件窗口进程）共用的宿主那几件：自有状态文件的原子写 · 带上限整读一份文件 · 本机时区 · 编给的系统与架构 · 窗口夹进工作区 · 问一点所在那块屏；后端不链"),
     ("own-chan", Class::Contract, "机制原语：只有本人连得上的那一种系统通道（套接字住只给本人的目录 · 收连接核对端 uid · 目录独占锁），后端在听、monitor 去连；只回系统结局"),
     ("pidwatch-core", Class::Contract, "机制原语：等一个进程退出（Linux pidfd · Windows 进程句柄，内核叫醒），后端与 monitor 同一份；「进程退了没有」那三条判法是平台事实、本包判，兜底只记一条错；「还是不是那个进程」由调用方判"),
+    ("life-core", Class::Contract, "机制原语：进程怎么收场（触发的写法与判法 · 分级动作的入口 · 只一个 · 只在根下清 · 按 pid 停 · `/proc/<pid>/stat` 怎么切）；只依赖 std 与 libc，开发调度的编译节点（musl 静态）· 后端 · platform-core 同一份；只回结构化结局与系统原话，什么时候收由用的一方的配置定"),
     ("platform-core", Class::Contract, "机制原语：目录的跨进程锁 · 只给本人的目录 · 自家状态文件的原子写 · `/proc/<pid>/stat` 怎么切 · Windows 进程表 · CREATE_NO_WINDOW，后端与 monitor（经 host-core 也给文件窗口）同一份；只回系统原话与结构化结局"),
     ("relay-route-core", Class::Contract, "门牌与家的布局：中转口与常驻后端套接字的门牌 · 路由语法 · 家目录底下各样东西住哪 · 后端落点 · 落盘声明表，两侧拼 / 拆同一份"),
     ("cap-core", Class::Contract, "机制原语：一道读上限是多少字节 · 超了怎么办（`Cap` · `Over`），读到流尽 · 读一个窗口 · 读一份本机文件只经这一份；只回读到的字节与「超了」，超了怎么办由调用方照 `over` 办"),
@@ -70,21 +72,6 @@ const CRATES: &[(&str, Class, &str)] = &[
 const OUTLETS: &[(&str, &str)] = &[
     ("monitor", "src/frontend/shell/Cargo.toml"),
     ("文件窗口", "src/frontend/filewin/Cargo.toml"),
-];
-
-/// ② 出口链着核心库的欠账 —— (出口, 核心库, 由哪块删)。与量到的那一组两向相等：新链一个要红，删了链接不删这一行也要红。
-/// 表空了，整张连同 ② 里认它的那几行一起删。
-const OUTLET_DEBT: &[(&str, &str, &str)] = &[
-    (
-        "文件窗口",
-        "batch-core",
-        "G31 在 A24 下立的待排施工单（一组动作由后端跑、`files_batch` 帧带写好的成品）",
-    ),
-    (
-        "文件窗口",
-        "chunk-core",
-        "G31 在 A24 下立的待排施工单（上传 · 编辑存大文本 · 预览拉取走后端那条传输路）",
-    ),
 ];
 
 /// ⑤ 两头都链、归 monitor 那一群的通信层包 —— (包目录（仓根相对）, 理由)。两头都链的包只归一群、只登一份：
@@ -126,7 +113,10 @@ const DEPLOY_DECISIONS: &[(&str, &str)] = &[
     ("interpret_target_probe", DEPLOY_HOME),
     ("key_from_uname", DEPLOY_HOME),
     ("interpret_stamp_scan", DEPLOY_HOME),
-    ("place_verdict", "src/backend/control/deploy_plan.rs"),
+    (
+        "place_verdict",
+        "src/backend/control/machines/deploy_plan.rs",
+    ),
 ];
 
 /// 部署判定的家（仓内相对路径）。
@@ -367,9 +357,9 @@ fn outlet_links(
     (bad, core)
 }
 
-/// ② 每个出口的生产闭包只许契约 · 前端宿主原语 · 登过的通信层客户端包；链着的核心库与 [`OUTLET_DEBT`] 两向相等。
+/// ② 每个出口的生产闭包只许契约 · 前端宿主原语 · 登过的通信层客户端包；一个核心库都不链。
 #[test]
-fn outlets_link_only_contract_crates_and_their_core_links_are_the_debt_table() {
+fn outlets_link_only_contract_crates_and_no_core_crate() {
     let mut bad = Vec::new();
     let mut linked: BTreeSet<(String, String)> = BTreeSet::new();
     for (outlet, manifest) in OUTLETS {
@@ -387,16 +377,9 @@ fn outlets_link_only_contract_crates_and_their_core_links_are_the_debt_table() {
         "出口生产段链了不许链的包：\n{}",
         bad.join("\n")
     );
-    let debt: BTreeSet<(String, String)> = OUTLET_DEBT
-        .iter()
-        .map(|(o, c, _)| (o.to_string(), c.to_string()))
-        .collect();
-    assert_eq!(debt.len(), OUTLET_DEBT.len(), "`OUTLET_DEBT` 里有重行");
-    let new: Vec<_> = linked.difference(&debt).collect();
-    let stale: Vec<_> = debt.difference(&linked).collect();
     assert!(
-        new.is_empty() && stale.is_empty(),
-        "出口链核心库与 `OUTLET_DEBT` 两向不等 —— 新链上的（判定 · 写句子归核心，出口只收成品）：{new:?}；链接删了、行还在（删掉那一行）：{stale:?}"
+        linked.is_empty(),
+        "出口链着核心库（判定 · 写句子归核心，出口只收成品）：{linked:?}"
     );
     // 正控：一个出口闭包里的核心库认得出，登过的通信层客户端包放行、没登的通信层包红。
     let probe = vec![

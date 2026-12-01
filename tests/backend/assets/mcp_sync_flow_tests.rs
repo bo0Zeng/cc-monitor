@@ -1,8 +1,8 @@
 //! 要求：MCP 配置里像密钥的值不在机器之间复制 —— 确认卡上是待填或「沿用目标机已有的值」，值出不了来源机、缺了就拒；
 //! 写一趟不重算：看过之后被写那份变了 ⇒ `stale`、一个字节不写；用户级 MCP 只读。
 use super::*;
-use crate::assets::aliases::test_support::FilesHere;
 use crate::assets::mcp_sync::There;
+use crate::control::sessions::launch::aliases::test_support::FilesHere;
 use serde_json::json;
 use std::cell::RefCell;
 
@@ -152,7 +152,7 @@ fn the_target_fills_each_slot_from_the_card_or_its_own_value_and_never_from_the_
         json!([{ "field": "env", "key": "API_KEY", "kept": true }, { "field": "env", "key": "TOKEN", "kept": false }])
     );
     let recorded = RefCell::new(Vec::new());
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
         recorded.borrow_mut().push(serde_json::to_value(a).unwrap());
         Ok(Default::default())
     };
@@ -189,7 +189,7 @@ fn the_target_fills_each_slot_from_the_card_or_its_own_value_and_never_from_the_
     assert_eq!(rec[0]["op"], "mcp-add");
     assert_eq!(
         rec[0]["digest"],
-        json!(crate::assets::skill_ledger::mcp_digest(
+        json!(crate::control::machines::skill_ledger::mcp_digest(
             &after["mcpServers"]["s"]
         ))
     );
@@ -223,7 +223,7 @@ fn a_target_that_changed_after_the_preview_is_left_alone_and_user_level_is_read_
         "{\"mcpServers\":{\"z\":{}}}",
     )
     .unwrap();
-    let record = |_: &crate::assets::skill_ledger::RecordReq| Ok(Default::default());
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| Ok(Default::default());
     let code = answer_apply(
         &FilesHere,
         &record,
@@ -238,7 +238,7 @@ fn a_target_that_changed_after_the_preview_is_left_alone_and_user_level_is_read_
     );
     // 这台没建账号库（家目录是临时目录）⇒ 用户级只读。
     let code = answer_preview(
-        &crate::assets::aliases::test_support::HomeDoor(d.clone()),
+        &crate::control::sessions::launch::aliases::test_support::HomeDoor(d.clone()),
         &NoFacts,
         &json!({ "name": "a", "at": { "level": "user" }, "def": def }),
     )
@@ -295,7 +295,7 @@ fn pushing_a_project_mcp_reads_and_writes_the_familys_own_file_and_format() {
             json!(dst.join(".fake-mcp.json").display().to_string())
         )
     );
-    let record = |_: &crate::assets::skill_ledger::RecordReq| Ok(Default::default());
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| Ok(Default::default());
     let done = via(
         &json!({ "name": "s", "at": at(&dst), "def": got["def"], "target": pre["target"] }),
         |r| apply_among(&FilesHere, reg, &record, r),
@@ -355,7 +355,7 @@ fn push(
         &with(json!({ "name": "s", "at": at(dst), "def": got["def"] })),
         |r| preview_among(&FilesHere, reg, &NoFacts, r),
     )?;
-    let record = |_: &crate::assets::skill_ledger::RecordReq| Ok(Default::default());
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| Ok(Default::default());
     via(
         &with(json!({ "name": "s", "at": at(dst), "def": got["def"], "target": pre["target"] })),
         |r| apply_among(&FilesHere, reg, &record, r),
@@ -463,7 +463,7 @@ fn an_unknown_family_in_a_push_is_bad_args_on_every_hop() {
         .as_deref(),
         Some("bad_args")
     );
-    let record = |_: &crate::assets::skill_ledger::RecordReq| Ok(Default::default());
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| Ok(Default::default());
     assert_eq!(
         code(via(
             &json!({ "name": "s", "at": at(&dst), "def": def, "target": crate::common::digest::fnv_digest(mine), "agent": "ghost" }),
@@ -528,17 +528,17 @@ impl Book {
     }
     fn record(
         &self,
-        r: &crate::assets::skill_ledger::RecordReq,
-    ) -> Result<crate::assets::skill_ledger::RecordReply, Said> {
-        crate::assets::skill_ledger::record_at(
+        r: &crate::control::machines::skill_ledger::RecordReq,
+    ) -> Result<crate::control::machines::skill_ledger::RecordReply, Said> {
+        crate::control::machines::skill_ledger::record_at(
             &self.own,
-            crate::assets::skill_install::Roots::here_with(None),
+            &crate::assets::skill_install::Roots::here_with(None).finder(),
             r,
         )
     }
     /// 装记录里记着「cc-monitor 改过」的那几份（「文件与数据 → 改过的用户文件」一份一行照它接，`footprint::data::with_touched`）。
     fn listed(&self) -> Vec<String> {
-        crate::assets::skill_ledger::load_at(&self.ledger)
+        crate::control::machines::skill_ledger::load_at(&self.ledger)
             .expect("装记录读不懂")
             .touched
             .into_keys()
@@ -710,6 +710,146 @@ fn the_revert_command_takes_only_the_file_and_answers_path_and_removed() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// 「之后又被改过」那一行的出路：`mcp-project-forget {file}` 只摘装记录里「改过」那一格（清单少一处），
+/// 那份文件一个字节不动，装过的那几条仍记着（以后照记录卸）；再摘一回 ⇒ `not_found`；入参多一个键 ⇒ `bad_args`。
+#[test]
+fn forgetting_a_changed_file_drops_only_the_mark_and_leaves_the_file() {
+    use crate::assets::ext::{answer_forget, McpForgetCmd, McpForgetErr, McpForgetReq};
+    use crate::wire::typed::{Codes, Command};
+    let d = fixture("touch-forget");
+    let dst = d.join("dst");
+    let book = Book::at(&d.join("home"));
+    let file = dst.join(default_project_mcp_file());
+    std::fs::write(&file, "{\"mcpServers\":{}}").unwrap();
+    let done = apply_to(&dst, &book, "s", &json!({ "command": "c" }));
+    let path = done["path"].as_str().unwrap().to_string();
+    let hand = "{\"mcpServers\":{\"s\":{\"command\":\"hand\"}}}";
+    std::fs::write(&file, hand).unwrap();
+    assert_eq!(McpForgetCmd::NAME, "mcp-project-forget");
+    for c in ["not_found", "ledger_unreadable"] {
+        assert!(McpForgetErr::ALL.contains(&c), "码表里没有 {c}");
+    }
+    let code = crate::wire::typed::take::<McpForgetReq>(&json!({ "file": path, "extra": 1 }))
+        .expect_err("多一个键也收了")
+        .code;
+    assert_eq!(code.as_deref(), Some("bad_args"));
+    let req = crate::wire::typed::take::<McpForgetReq>(&json!({ "file": path })).unwrap();
+    let got = answer_forget(&book.ledger, &|r| book.record(r), &req).expect("摘不掉");
+    assert_eq!(serde_json::to_value(got).unwrap(), json!({ "path": path }));
+    assert!(book.listed().is_empty(), "清单里还在");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), hand, "文件动了");
+    let left = crate::control::machines::skill_ledger::load_at(&book.ledger).unwrap();
+    assert!(
+        left.mcp.get(&path).is_some_and(|m| m.contains_key("s")),
+        "装过的那一条也摘了：{:?}",
+        left.mcp
+    );
+    let e = answer_forget(&book.ledger, &|r| book.record(r), &req).expect_err("摘过一回又摘了");
+    assert_eq!(e.into_said().code.as_deref(), Some("not_found"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 撤回先摘记录、再写文件：记不上（读不懂 · 写不进）⇒ 整趟报那一句、那份文件一个字节不动。
+#[test]
+fn a_revert_that_cannot_record_leaves_the_file_as_is() {
+    let d = fixture("revert-record");
+    let dst = d.join("dst");
+    let book = Book::at(&d.join("home"));
+    let file = dst.join(default_project_mcp_file());
+    std::fs::write(&file, "{\"mcpServers\":{}}").unwrap();
+    let done = apply_to(&dst, &book, "s", &json!({ "command": "c" }));
+    let now = std::fs::read_to_string(&file).unwrap();
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| {
+        Err(crate::common::said::Said::new(
+            "ledger_unreadable",
+            crate::common::said::Said::from("记不上".to_string()),
+        ))
+    };
+    let e = revert_project(
+        &FilesHere,
+        &book.ledger,
+        &record,
+        done["path"].as_str().unwrap(),
+    )
+    .expect_err("记不上还撤了");
+    assert_eq!(e.code.as_deref(), Some("ledger_unreadable"));
+    assert_eq!(e.said, "记不上", "那一句没原样带回");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), now);
+    assert_eq!(book.listed().len(), 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 从装那一趟一路走到「文件与数据」那一份读的（`touched_now`，`data-report` 照它一份一行）：装进一个项目 ⇒ 多一处
+/// （那份的绝对路径 · 改之前没有 ⇒ 撤回是删）；再改一处 ⇒ 改之前有的那份是整份换回；手改 · 删掉 ⇒ 撤不回，撤回那一趟同一判。
+#[test]
+fn installing_into_a_project_adds_one_changed_file_to_the_data_report() {
+    use crate::control::machines::skill_ledger::{touched_now, ProjectRevert, TouchedNow};
+    let d = fixture("touch-report");
+    let (one, two) = (d.join("one"), d.join("two"));
+    std::fs::create_dir_all(&one).unwrap();
+    std::fs::create_dir_all(&two).unwrap();
+    let book = Book::at(&d.join("home"));
+    let now = || touched_now(&FilesHere, Some(&book.ledger)).expect("读不出");
+    assert!(now().is_empty(), "正控：没装之前没有");
+    assert!(
+        touched_now(&FilesHere, None).unwrap().is_empty(),
+        "家目录解不出也多了"
+    );
+    let a = apply_to(&one, &book, "s", &json!({ "command": "c" }));
+    let a_path = a["path"].as_str().unwrap().to_string();
+    assert_eq!(
+        now(),
+        vec![TouchedNow {
+            file: a_path.clone(),
+            names: vec!["s".into()],
+            revert: ProjectRevert::Delete,
+        }]
+    );
+    std::fs::write(two.join(default_project_mcp_file()), "{\"mcpServers\":{}}").unwrap();
+    let b = apply_to(&two, &book, "t", &json!({ "command": "c" }));
+    let b_path = b["path"].as_str().unwrap().to_string();
+    let states = |v: Vec<TouchedNow>| -> Vec<(String, ProjectRevert)> {
+        v.into_iter().map(|t| (t.file, t.revert)).collect()
+    };
+    let mut want = vec![
+        (a_path.clone(), ProjectRevert::Delete),
+        (b_path.clone(), ProjectRevert::Restore),
+    ];
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(states(now()), want);
+    std::fs::write(&b_path, "hand").unwrap();
+    std::fs::remove_file(&a_path).unwrap();
+    assert!(
+        now()
+            .iter()
+            .all(|t| t.revert == ProjectRevert::ChangedSince),
+        "手改 · 删掉的还说撤得回：{:?}",
+        now()
+    );
+    // 撤回走同一判：清单说撤不回的，撤回那一趟也拒。
+    assert_eq!(
+        revert_project(&FilesHere, &book.ledger, &|r| book.record(r), &a_path)
+            .expect_err("改过还撤了")
+            .code
+            .as_deref(),
+        Some("stale")
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 装记录读不懂 ⇒「改过的用户文件」说不出，`data-report` 那一份整份照拒（码 `ledger_unreadable`），不当成「没改过」。
+#[test]
+fn an_unreadable_ledger_refuses_the_changed_files() {
+    let d = fixture("touch-unreadable");
+    let book = Book::at(&d.join("home"));
+    std::fs::create_dir_all(book.ledger.parent().unwrap()).unwrap();
+    std::fs::write(&book.ledger, "{ not json").unwrap();
+    let e = crate::control::machines::skill_ledger::touched_now(&FilesHere, Some(&book.ledger))
+        .expect_err("读不懂也答了");
+    assert_eq!(e.code.as_deref(), Some("ledger_unreadable"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// 那份读不懂 ⇒ 照旧拒绝覆盖：一个字节不写、不记账、清单不多一处。
 #[test]
 fn an_unreadable_file_is_refused_and_not_listed() {
@@ -751,8 +891,8 @@ fn a_ledger_that_cannot_record_leaves_the_project_file_unwritten() {
         &json!({ "name": "a", "at": at(&dst), "def": def }),
     )
     .unwrap();
-    let record = |_: &crate::assets::skill_ledger::RecordReq| {
-        Err(crate::wire::spec::fail(
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| {
+        Err(crate::common::said::Said::new(
             "ledger_unreadable",
             crate::common::said::Said::from("记不上".to_string()),
         ))

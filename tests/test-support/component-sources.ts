@@ -21,43 +21,29 @@
  * **局限如实说**：若拆出去的文件不带该前缀（叫 `hooks-diag.ts`），仍然漏。
  * 没有纯静态方案能完全解决「代码搬到哪儿了」；这一条把最常见的那种漂移堵上，
  * 并用 `expect(files.length)` 的反向自检保证它至少扫到了东西、不是空转。
+ *
+ * 读目录经 `production-sources`，剥注释经 `strip-comments`：这里不另写一份。
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-
-const UI_DIR = resolve(process.cwd(), "src/frontend/ui");
-
-/** 剥掉整行注释——守卫扫的是**代码**，文件头注里写了禁用模式不该打红自己。 */
-export function stripLineComments(src: string): string {
-  return src
-    .split("\n")
-    .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-    .join("\n");
-}
+import { sourceFiles } from "./production-sources.ts";
+import { stripComments } from "./strip-comments.ts";
 
 export interface ComponentSource {
   file: string;
-  /** 已剥掉整行注释的代码。 */
+  /** 已剥掉注释的代码（`stripComments(…, "ts")`：块注释 · 行尾注释都剥，行结构不变）。 */
   code: string;
 }
 
 /**
- * 收集 `src/frontend/ui/<dir>/` 下所有以 `prefix` 开头的**生产**源文件（排除测试）。
+ * 收集 `src/frontend/ui/<dir>/` 这一层里以 `prefix` 开头的**生产** `.ts`（测试文件不进）。
  * 调用方应断言返回非空（反向自检：别让守卫空转成假绿）。
  */
-export function componentSources(dir: "settings" | "views", prefix: string): ComponentSource[] {
-  const at = resolve(UI_DIR, dir);
-  return readdirSync(at)
-    .filter(
-      (f) =>
-        f.startsWith(prefix) &&
-        f.endsWith(".ts") &&
-        !f.includes(".vitest.") &&
-        !f.includes(".test."),
-    )
-    .sort()
-    .map((f) => ({
-      file: f,
-      code: stripLineComments(readFileSync(resolve(at, f), "utf8")),
-    }));
+export function componentSources(
+  dir: "settings" | "views" | `features/${string}`,
+  prefix: string,
+): ComponentSource[] {
+  const at = `src/frontend/ui/${dir}`;
+  return sourceFiles(at, { ext: ".ts", shallow: true, allowEmpty: true })
+    .map((s) => ({ file: s.file.slice(at.length + 1), text: s.text }))
+    .filter((s) => s.file.startsWith(prefix))
+    .map((s) => ({ file: s.file, code: stripComments(s.text, "ts") }));
 }

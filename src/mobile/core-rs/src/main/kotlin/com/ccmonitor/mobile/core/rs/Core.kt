@@ -11,7 +11,7 @@ package com.ccmonitor.mobile.core.rs
  * 一台的**常驻流**（重连 · 握手 · 版本门 · 在看名单 · 一问一答，桌面同一份 `resident-client`）整条在核心里：[residentOpen] 看一台，
  * [residentSsh] 交 SSH 那层此刻的拨号请求，[residentCall] 问一句，[residentWatch] 报在看哪条，[residentKick] 叫它马上再接，[residentClose] 不看了；
  * 它交的事经 [Sink.resident] 回来（`state` · `empty` · `frame` · `unread` · `watch_from` · `ssh` · `reply` · `moved` · `deploy` · `batch` · `batch_keep` · `batch_local` · `busy`）。给一台装 / 更新后端经 [deploy]。
- * 分块传的循环也在核心里：拉进内存经 [transferRead]，走到哪经 `moved`、结局经 `reply` 回；上传那一组与下到本机那一组整组在核心里（[batchStart]）。
+ * 分块传的循环也在核心里：拉进内存经 [transferRead]（字节走 [RawStreams.reserve] 占的那条流），走到哪经 `moved`、结局经 `reply` 回；上传那一组与下到本机那一组整组在核心里（[batchStart]）。
  *
  * 写字（[copyTextFlat] · [shortDuration]，取文口 `copyText` 与 `DurationFormat` 转调）· 送进终端的字节（[keyBytes]，`TermKeys` 转调）·
  * 几台并一份的那几样（[chatsColumn] · [groupsMerge]，core-claude 那几个读口经 `ResidentCore` 交进来）· 逐台问一圈再合的那两样（[needsAll] · [searchAll]）也在这里：
@@ -42,6 +42,24 @@ object Core {
             kind: String,
             body: String,
         )
+
+        /** 一条原样字节流（[streamOpen]）交来一段字节；回 Kotlin 这头还在不在。照编号交给 [RawStreams]；只许入队、不许阻塞。 */
+        fun streamBytes(
+            handle: Long,
+            bytes: ByteArray,
+        ): Boolean = RawStreams.bytes(handle, bytes)
+
+        /** 那条流的核心那一侧给了额度（Kotlin 还能往那边写多少，累加）。 */
+        fun streamCredit(
+            handle: Long,
+            more: Long,
+        ): Boolean = RawStreams.credit(handle, more)
+
+        /** 那条流结束了，恰好一次：[said] 为空 ＝ 好好关了，否则是核心写好的那一句。 */
+        fun streamEnd(
+            handle: Long,
+            said: String?,
+        ): Boolean = RawStreams.end(handle, said)
     }
 
     /**
@@ -126,7 +144,7 @@ object Core {
         name: String,
     ): String
 
-    /** 机器表 ⇒ 一台一行（`MachineRow`：拨号核心算的名字 ＋ 那一台原样）；读不懂 ⇒ `[]`。 */
+    /** 机器表 ⇒ 一台一行（`MachineRow`：拨号核心算的名字 ＋ 那一台原样）；读不懂 ⇒ 空串。 */
     external fun machines(table: String): String
 
     /** 编辑页那张表（连正在编的那一台，第 [at] 行）⇒ 判得怎样 ＋ 那一台展开的拨号地址（`MachineCheck`；判法与桌面同一处）。 */
@@ -153,6 +171,29 @@ object Core {
     /** 会话屏勾上的那几台并成一列：`ChatsColumnAsk` ⇒ `ChatsColumn`（JSON，`face_core::column`）；读不动 ⇒ 空串。 */
     external fun chatsColumn(ask: String): String
 
+    // 待发（`face_core::outbox` 那一份，桌面同一份）：每一口一行 JSON 进、一行 JSON 出（形状是生成的 `Outbox*`），读不动 ⇒ 空串。
+
+    /** 投一句的回包 `OutboxPutReply` ⇒ 那一问的结局 `OutboxPutTry`（`cut` ⇒ 读那台名单去，再交 [outboxSettle]）。 */
+    external fun outboxPutTry(reply: String): String
+
+    /** 交一次的结局落到那一句上：`OutboxSettleAsk` ⇒ `OutboxSettle`。 */
+    external fun outboxSettle(ask: String): String
+
+    /** 那台接上，逐句重交 · 接着问撤 · 不动：`OutboxDueAsk` ⇒ `OutboxDues`。 */
+    external fun outboxDue(ask: String): String
+
+    /** 撤一句问不问那台：`OutboxItem` ⇒ `OutboxWithdraw`。 */
+    external fun outboxWithdrawPlan(item: String): String
+
+    /** 撤那一问的答复 ⇒ 结局：`OutboxWithdrawAsk` ⇒ `OutboxWithdrawEnd`。 */
+    external fun outboxWithdrawEnd(ask: String): String
+
+    /** 输入框上方那一排：`OutboxRowsAsk` ⇒ `OutboxRows`。 */
+    external fun outboxRows(ask: String): String
+
+    /** 编辑框［回退并发送］灰不灰：`OutboxEditsAsk` ⇒ `OutboxEdits`。 */
+    external fun outboxEdits(ask: String): String
+
     /** 几台的组合成一份：`{answered: [{origin, reply}]}` ⇒ `GroupsRead`（JSON，`face_core::groups::merge`）；读不动 ⇒ 空串。 */
     external fun groupsMerge(data: String): String
 
@@ -170,6 +211,20 @@ object Core {
 
     /** 毫秒 ⇒ 短时长（`copy-core::short_duration`）；负数按 0。 */
     external fun shortDuration(ms: Long): String
+
+    /** 会走的钟此刻的字（`copy-core::clock`）：[text] 里头一个 `{dur}` 填（[to] 或 [now]）− [from] 的短时长；起点比终点还晚 ⇒ 按 0。 */
+    external fun clock(
+        text: String,
+        from: Long,
+        to: Long?,
+        now: Long,
+    ): String
+
+    /** ［复制详情］放进剪贴板的那一段（`copy-core::detail::one`：那一句 ＋ 换行 ＋ 详情）；详情缺 · 空 · 只有空白 ⇒ null（那颗不画）。 */
+    external fun detailBody(
+        said: String,
+        detail: String?,
+    ): String?
 
     /** 几下（`TermKeys` 的记号）⇒ 送进终端的字节，一下接一下拼起来；有一个记号读不出 ⇒ null。 */
     external fun keyBytes(tokens: Array<String>): ByteArray?
@@ -199,6 +254,45 @@ object Core {
 
     external fun close(handle: Long)
 
+    /**
+     * 开一条原样字节流（经 [RawStreams.open] 用）：[request] 同 [open]，[machine] 是那台的名字（结束那一句里点名），
+     * [credit] 是一开始给核心的额度。回编号；请求读不动 ⇒ 0。之后开成 ＝ 头一回 [Sink.streamCredit]，没开成 ⇒ 一次 [Sink.streamEnd]。
+     */
+    external fun streamOpen(
+        machine: String,
+        request: String,
+        credit: Long,
+    ): Long
+
+    /**
+     * 看一块远端屏（经 [RawStreams.screen] 用）：[handle] 是那台的常驻编号（[residentOpen]），核心照它此刻的拨号请求开画面那一形、
+     * 跑那台的 `--screen-attach`。回编号；屏名读不动 ⇒ 0。那头说了第一句才算开成（头一回 [Sink.streamCredit]）；
+     * 之前就关了 ⇒ 一次 [Sink.streamEnd]，句子是「那台为什么没接上」那一句。
+     */
+    external fun screenView(
+        handle: Long,
+        screen: String,
+        hold: Boolean,
+    ): Long
+
+    /** 往那条流写一段（不超过手上的额度；超了两头都按坏了关）。 */
+    external fun streamBytes(
+        handle: Long,
+        bytes: ByteArray,
+    )
+
+    /** 读走了 [more] 字节：还给核心那么多额度。 */
+    external fun streamCredit(
+        handle: Long,
+        more: Long,
+    )
+
+    /** 关那条流：[ok] ⇒ 好好关，否则 ⇒ 撤了。 */
+    external fun streamShut(
+        handle: Long,
+        ok: Boolean,
+    )
+
     /** 看一台：[machine] 是它在屏上的名字（句子里称呼它）· [mine] 手上这一版的身份（版本门的对照物）· [tz] 看的这一台的时区。回编号。 */
     external fun residentOpen(
         machine: String,
@@ -227,24 +321,41 @@ object Core {
         holding: Boolean,
     )
 
+    /** [sid] 那条会话的主线外清单冷读完了：读到记录 [path] 的第 [at] 条、摘要 [sum]（最后一页那一格）。核心记下、重报名单。 */
+    external fun residentBranchRead(
+        handle: Long,
+        sid: String,
+        path: String,
+        at: Long,
+        sum: String,
+    )
+
     /** [retry] ⇒ ［重试］：断开这一条、马上整份重来；否则（回前台 · 网络变了）断着才马上再接。 */
     external fun residentKick(
         handle: Long,
         retry: Boolean,
     )
 
+    /** 重启那台的常驻（停掉再整份重接）；结局经 `Sink.resident(…, "restart", …)` 交回。那台不在 ⇒ `false`。 */
+    external fun residentRestart(handle: Long): Boolean
+
     external fun residentClose(handle: Long)
 
     /**
-     * 拉进内存那一半：那台的 [path]（线上 `WirePath` 的 JSON）逐块读回、过 [cap]（门给的上限）就停。回问答编号：
-     * 每块之后一行 `moved`，结局 `reply`：成了 ⇒ `data {bytes, content: {b16}}`。这台不在 ⇒ 0。
+     * 拉进内存那一半：那台的 [path]（线上 `WirePath` 的 JSON）逐块读回、过 [cap]（门给的上限）就停。读回的原样字节写进
+     * [stream] 那一条流（[streamReserve] 占的号；头一回额度是核心那一侧的一段，Kotlin 不另给数），读完好好关。回问答编号：
+     * 每块之后一行 `moved`，结局 `reply`：成了 ⇒ `data {bytes, undecodable}`。这台不在 ⇒ 0（那一条流自己关）。
      */
     external fun transferRead(
         handle: Long,
         path: String,
         cap: Long,
         withinMs: Long,
+        stream: Long,
     ): Long
+
+    /** 占一条原样字节流的编号（还没挂上；登记好再交给 [transferRead]）。 */
+    external fun streamReserve(): Long
 
     /** 撤问答编号 [id] 那一趟（［停］）：在问的那一块当场丢下，本机那一份不再写；之后不回结局。 */
     external fun transferStop(id: Long)

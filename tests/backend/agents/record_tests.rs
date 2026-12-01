@@ -23,7 +23,7 @@ fn the_common_fields_are_camel_case_and_the_kind_is_t() {
 /// （与助手正文同一个 `md_core::parse`）；线上只交树（原文那一格线上类型里没有）；没有正文 ⇒ 树也缺。
 #[test]
 fn incoming_message_bodies_go_out_as_trees() {
-    use cmd_wire::record::Speaker;
+    use cmd_wire::sessions::record::Speaker;
     let md = "交回：\\(a+b\\)\n\n- 一\n- 二";
     let said = |speaker: Speaker, body: Option<String>| {
         record(
@@ -71,7 +71,7 @@ fn incoming_message_bodies_go_out_as_trees() {
 /// 画成哪一形 · 人说没说：逐种来源与回复的样子（判定只在 [`record`]，两家适配层造记录都经它）。
 #[test]
 fn draw_and_human_are_worked_out_once_from_the_body() {
-    use cmd_wire::record::{Draw, Speaker, ToolCard, UserText};
+    use cmd_wire::sessions::record::{Draw, Speaker, ToolCard, UserText};
     use std::collections::BTreeMap;
     let said = |speaker: Speaker, text: &str, blocks: Vec<Block>| Body::Said {
         who: UserText {
@@ -138,7 +138,10 @@ fn draw_and_human_are_worked_out_once_from_the_body() {
             cards,
             steps,
             runs,
-            error: Some(reply_error(cmd_wire::record::ApiReason::Unknown, None)),
+            error: Some(reply_error(
+                cmd_wire::sessions::record::ApiReason::Unknown,
+                None,
+            )),
         },
         b => b,
     };
@@ -324,7 +327,7 @@ fn draw_and_human_are_worked_out_once_from_the_body() {
         ("接在一串后面的重试", Some(2), Draw::None),
     ] {
         let facts = RetryFacts {
-            reason: cmd_wire::record::ApiReason::Unknown,
+            reason: cmd_wire::sessions::record::ApiReason::Unknown,
             attempt,
             max: attempt.map(|_| 10),
         };

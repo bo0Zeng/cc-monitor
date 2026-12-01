@@ -7,8 +7,8 @@
  * 现在：scroll 只排一帧，帧里量一次；轮的开头按文档顺序上下排着 ⇒ 二分找「开头已过视口上沿的最后一轮」。
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { TurnRail } from "../../../src/frontend/ui/turn-rail";
-import type { TurnRow } from "../../../src/frontend/ui/generated/TurnRow";
+import { TurnRail } from "../../../src/frontend/ui/features/sessions/record/turn-rail";
+import type { TurnRow } from "../../../src/frontend/ui/generated/sessions/TurnRow";
 
 const box = (top: number, bottom: number) => ({ top, bottom, height: bottom - top }) as DOMRect;
 const turnOf = (uuid: string): TurnRow => ({ uuid, startText: "02:01", tools: 1, said: "", reply: "" }) as unknown as TurnRow;

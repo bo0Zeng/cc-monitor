@@ -85,6 +85,15 @@ pub const FACE: AccountsFace = AccountsFace {
     shared_root: default_home,
     email_in,
     login: Some(LOGIN),
+    // key 号：`auth.json` 顶层 `OPENAI_API_KEY`、没有 `tokens`（`codex login --with-api-key` 写的就是它；0.172.0 实测）。
+    api_key: Some(crate::agents::KeyStore {
+        file: AUTH_FILE,
+        cell: "OPENAI_API_KEY",
+        onboarded: None,
+        // 0.172.0 实测：`Authorization: Bearer <key>`。
+        head: ("Authorization", "Bearer "),
+        cap: relay_route_core::ACCOUNT_CREDS_FILE.row.cap,
+    }),
     sign_in: Some(super::sign_in::FACE),
     session_env: SESSION_ENV,
     trust: Some(TRUST_CELLS),

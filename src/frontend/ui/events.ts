@@ -1,11 +1,11 @@
 import { makeYieldToMain } from "./yield-to-main";
-import type { SessionHidden } from "./session-hidden";
+import type { SessionHidden } from "./features/sessions/session-hidden";
 import { chan, type Item, type Sub } from "../../comms/inward/chan";
 import { isLocalOrigin, LOCAL, type Machine } from "./ipc/origin";
 import { CHANGED_WINDOW, changedItems, changedStream, type Changed, type Topic } from "./changed-stream";
 import { tryDecodeJson } from "./ipc/decode";
-import { isLive, isUnclear } from "./face-can";
-import { noteBatchDrained, noteBatchSettled, noteFirstBatch, notePayloadDispatched } from "./startup-perf";
+import { isLive, isUnclear } from "./features/sessions/face-can";
+import { noteBatchDrained, noteBatchSettled, noteFirstBatch, notePayloadDispatched } from "./features/sessions/startup-perf";
 // 这几个 payload 类型从生成物 re-export（源：`src/frontend/shell/src/ui_contract.rs` 的 ts-rs 派生）。
 // 仍然 `export`：不缩小已经导出的表面（要用的话从这个枢纽拿）。
 import type { JsonlLinePayload } from "./generated/JsonlLinePayload";
@@ -14,8 +14,10 @@ import type { SessionStatus } from "./generated/SessionStatus";
 import type { SessionLiveCardsPayload } from "./generated/SessionLiveCardsPayload";
 import type { SessionRuns } from "./generated/SessionRuns";
 import type { SessionBranchPayload } from "./generated/SessionBranchPayload";
-import type { WatchFrom } from "./generated/WatchFrom";
+import type { WatchFrom } from "./generated/sessions/WatchFrom";
 import type { SessionFace } from "./generated/SessionFace";
+import { SESSION_LINES_KIND, SESSION_LIVE_CARD_KIND } from "./generated/shell-names";
+import type { FileChange } from "./generated/FileChange";
 export type { JsonlLinePayload };
 
 
@@ -85,7 +87,7 @@ export interface EventHandlers {
    * 活会话的记录文件不见了（`change` = `"gone"`）/ 被改过已从头重读（`"truncated"` / `"rewritten"`）。
    * 会话流里的一格（`{"file_notice": …}`），与行同序：重读之后的尾段由壳照宣告那样重取，排在它后面。`said` 是那台写好的那一句。
    */
-  onSessionFileNotice?: (sessionId: string, change: string, said: string) => void;
+  onSessionFileNotice?: (sessionId: string, change: FileChange, said: string) => void;
   /**
    * 启动重放的第一块到达时调一次：TabManager 进批模式、开惰性高亮。
    * 整个重放期间只调一次（多块在 300ms grace 续期下视作连续的一批）。
@@ -175,7 +177,7 @@ type Queued =
   | { kind: "unread"; origin: Machine; sessionId: string; said: string | null }
   | { kind: "listed"; origin: string }
   // 记录文件不见了 / 被改过已从头重读 —— 流里的一格，与行同序（见 EventHandlers.onSessionFileNotice）。
-  | { kind: "file-notice"; sessionId: string; change: string; said: string };
+  | { kind: "file-notice"; sessionId: string; change: FileChange; said: string };
 
 /**
  * drain 用的 FIFO：**数组 ＋ 头下标**，出队 O(1)。
@@ -655,7 +657,7 @@ export async function bindEvents(
   //   两种流只差窗口与这一格怎么交。
   const planOf = (o: BindEventsOptions): { origin: Machine; kind: string; window: number; feed: typeof onStreamItems }[] => [
     ...(o.streams ?? []).map(({ origin, kind }) => ({ origin, kind, window: STREAM_WINDOW, feed: onStreamItems })),
-    ...(o.liveCards ?? []).map((origin) => ({ origin, kind: "session-live-card", window: LIVE_CARD_WINDOW, feed: onLiveCardItems })),
+    ...(o.liveCards ?? []).map((origin) => ({ origin, kind: SESSION_LIVE_CARD_KIND, window: LIVE_CARD_WINDOW, feed: onLiveCardItems })),
     ...(o.changed ?? []).map(({ origin, topic }) => ({
       origin,
       kind: changedStream(topic),
@@ -868,7 +870,7 @@ export async function followSession(origin: Machine, sid: string, sink: (e: Foll
     if (lines.length > 0) sink({ t: "lines", lines });
     for (const e of out) sink(e);
   };
-  hold.sub = await openStream(origin, `session-lines/${sid}`, STREAM_WINDOW, feed);
+  hold.sub = await openStream(origin, `${SESSION_LINES_KIND}/${sid}`, STREAM_WINDOW, feed);
   if (hold.owed > 0) {
     hold.sub.want(hold.owed);
     hold.owed = 0;

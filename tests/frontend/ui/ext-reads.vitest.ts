@@ -9,8 +9,8 @@ import { resolve } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { syncAssets } from "../../../src/frontend/ui/assets-sync-reads";
-import type { AssetsSynced } from "../../../src/frontend/ui/generated/AssetsSynced";
+import { syncAssets } from "../../../src/frontend/ui/features/assets/assets-sync-reads";
+import type { AssetsSynced } from "../../../src/frontend/ui/generated/assets/AssetsSynced";
 import {
   extHubApply,
   extHubPreview,
@@ -18,11 +18,11 @@ import {
   extNoteSet,
   extUninstallApply,
   extUninstallPreview,
-} from "../../../src/frontend/ui/ext-reads";
-import type { ExtDone } from "../../../src/frontend/ui/generated/ExtDone";
-import type { ExtList } from "../../../src/frontend/ui/generated/ExtList";
-import type { McpReadReply } from "../../../src/frontend/ui/generated/McpReadReply";
-import type { ExtUninstallCard } from "../../../src/frontend/ui/generated/ExtUninstallCard";
+} from "../../../src/frontend/ui/features/assets/ext-reads";
+import type { ExtDone } from "../../../src/frontend/ui/generated/assets/ExtDone";
+import type { ExtList } from "../../../src/frontend/ui/generated/assets/ExtList";
+import type { McpReadReply } from "../../../src/frontend/ui/generated/assets/McpReadReply";
+import type { ExtUninstallCard } from "../../../src/frontend/ui/generated/assets/ExtUninstallCard";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { chanArgsJson, chanReply, type ChanCallArgs } from "../../test-support/chan-fake";
@@ -48,7 +48,7 @@ describe("金样：后端出的成品，TS 读得懂", () => {
     expect(list.rows.map((r) => [r.name, r.cells.map((c) => c.state)])).toEqual([
       ["planned-build", ["missing", "missing"]],
       ["code-picture", ["missing", "missing"]],
-      ["cc-bus", ["missing", "missing"]],
+      ["ccm", ["missing", "missing"]],
       ["demo", ["same", "missing"]],
     ]);
     expect(list.rows.map((r) => r.known?.hooks ?? null)).toEqual([false, false, true, null]);
@@ -67,11 +67,11 @@ describe("金样：后端出的成品，TS 读得懂", () => {
 // ★ 源码那一侧：「装」只问本机（枢纽），不经前端中继 —— 人群 = `ext-reads.ts` 里每一处 `chan.call(` / `callTyped(`；内层命令一条都不许界面直问。
 describe("装只问本机（枢纽）；内层命令界面一条都不直问", () => {
   it("ext-reads.ts：枢纽那两条的第一参恰是 LOCAL，内层命令零出现", () => {
-    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/ext-reads.ts"), "utf8");
+    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/assets/ext-reads.ts"), "utf8");
     const calls = [...src.matchAll(/(?:chan\.call|callTyped)\(\s*([^,]+),\s*"([^"]+)"/g)].map((m) => [m[1].trim(), m[2]]);
     expect(calls.map(([, op]) => op).sort()).toEqual(["ext-hub-apply", "ext-hub-preview", "ext-list", "ext-note-set", "ext-uninstall-apply", "ext-uninstall-preview"]);
     expect(calls.filter(([, op]) => op.startsWith("ext-hub-") || op === "ext-list" || op === "ext-note-set").every(([o]) => o === "LOCAL")).toBe(true);
-    const inner = ["mcp-read", "mcp-sync-source", "mcp-sync-preview", "mcp-sync-apply", "skill-read", "skill-install-plan", "skill-install-apply", "cc-bus-install", "cc-bus-install-state"];
+    const inner = ["mcp-read", "mcp-sync-source", "mcp-sync-preview", "mcp-sync-apply", "skill-read", "skill-install-plan", "skill-install-apply", "ccm-skill-install", "ccm-skill-state"];
     expect(inner.filter((op) => src.includes(`"${op}"`))).toEqual([]);
   });
 });

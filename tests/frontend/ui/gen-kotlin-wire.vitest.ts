@@ -3,10 +3,12 @@
  * 嵌套类的名在一族体内遮住同名的顶层类型与 Kotlin 标准名（`List` · `Map` · 别的生成类型）。
  * 判：一族体内对嵌套名的引用只许写成 `族.形`（或全名），不许裸写；集合 · 别的生成类型撞了名就写全名。
  * 夹具是测试里现写的几行 TS 声明，不是真导出；另跑一遍仓里真导出的那一份。
+ * 另判按功能分份：只被一个功能的命令够到的类型落那个功能那一份，几个功能共用 · 谁都够不到的落公共那一份。
  */
 import { describe, expect, it } from "vitest";
 // @ts-expect-error 纯 JS 脚本，没有类型声明
-import { declsFrom, kotlinTypes, loadDecls, rustFieldWidths, rustFloatFields } from "../../scripts/gen-kotlin-wire.mjs";
+import { commandParts, commandsFrom, contractConsts, declsFrom, featureOfTypes, kotlinTypes, loadDecls, rustFieldWidths, rustFloatFields } from "../../scripts/gen-kotlin-wire.mjs";
+import { sourceFiles } from "../../test-support/production-sources";
 
 /** 每一族体内裸写的嵌套名（声明那一处除外）：`族: 名 @ 那一行`。 */
 function shadowed(kt: string): string[] {
@@ -95,5 +97,110 @@ describe("Rust 格宽照类型读，不看可见性", () => {
     const kt: string = kotlinTypes(loadDecls(), rustFloatFields());
     const body = kt.match(/^data class SetLaunched\(\n([\s\S]*?)^\)/m)?.[1] ?? "";
     expect(body).toContain("val started: Int,");
+  });
+});
+
+describe("按功能分份：类型落只够到它的那个功能那一份", () => {
+  const table = (rows: string, refusal = "") =>
+    commandsFrom(`export interface TypedCommands {\n${rows}}\n\nexport interface RefusalData {\n${refusal}}\n`);
+
+  it("合成夹具：只一个功能够到 ⇒ 那一份；两个功能够到 · 谁都够不到 ⇒ 公共", () => {
+    const decls = declsFrom([
+      "export type AReq = { x: Shared };",
+      "export type AReply = { y: Deep };",
+      "export type Deep = { z: string };",
+      "export type BReq = { s: Shared };",
+      "export type BReply = { n: number };",
+      "export type BGone = { why: string };",
+      "export type Shared = { k: string };",
+      "export type Frame = { kind: string };",
+    ]);
+    const owner = featureOfTypes(
+      decls,
+      new Map([
+        ["a", table('  "a-do": { req: AReq; reply: AReply; code: "bad_args" };\n')],
+        ["b", table('  "b-do": { req: BReq; reply: BReply; code: "bad_args" | "gone" };\n', '  "b-do": { "gone": BGone };\n')],
+      ]),
+    );
+    expect(Object.fromEntries(owner)).toEqual({
+      AReq: "a",
+      AReply: "a",
+      Deep: "a",
+      BReq: "b",
+      BReply: "b",
+      BGone: "b",
+      Shared: null,
+      Frame: null,
+    });
+  });
+
+  it("仓里那几份：每份 gen/<功能>/Generated.kt 的顶层类型只归那个功能，公共那一份里的都不归哪一个", () => {
+    const gen = "src/mobile/core-wire/src/main/kotlin/com/ccmonitor/mobile/core/wire/gen";
+    const parts = commandParts();
+    const owner: Map<string, string | null> = featureOfTypes(
+      loadDecls(),
+      new Map([...parts].map(([f, raw]: [string, string]) => [f, commandsFrom(raw)])),
+    );
+    const top = (text: string): string[] =>
+      [...text.matchAll(/^(?:data class|class|sealed interface|enum class|data object|object|typealias|value class) (\w+)/gm)].map(
+        (m) => m[1],
+      );
+    const bad: string[] = [];
+    let seen = 0;
+    for (const { file, text } of sourceFiles(gen, { ext: "Generated.kt", generated: true })) {
+      const f = file.slice(gen.length + 1).split("/");
+      if (f.length === 1) {
+        for (const n of top(text)) if (owner.has(n) && owner.get(n) !== null) bad.push(`gen/Generated.kt: ${n} 归 ${owner.get(n)}`);
+        continue;
+      }
+      expect(parts.has(f[0]), `gen/${f[0]}/ 不是一个有命令表的功能`).toBe(true);
+      for (const n of top(text)) {
+        seen++;
+        if (owner.get(n) !== f[0]) bad.push(`gen/${f[0]}: ${n} 归 ${owner.get(n) ?? "公共"}`);
+      }
+    }
+    expect(seen, "功能那几份里一个类型都没认出 —— 读法坏了").toBeGreaterThan(300);
+    expect(bad).toEqual([]);
+  });
+
+  it("仓里那几份：同一个包里各份的 JVM 门面类名两两不同（都叫 Generated.kt，不写 @file:JvmName 就都是 GeneratedKt、编不过）", () => {
+    const gen = "src/mobile/core-wire/src/main/kotlin/com/ccmonitor/mobile/core/wire/gen";
+    const facade = new Map<string, string[]>();
+    for (const { file, text } of sourceFiles(gen, { ext: "Generated.kt", generated: true })) {
+      const named = /^@file:JvmName\("(\w+)"\)$/m.exec(text);
+      const name = named ? named[1] : "GeneratedKt";
+      facade.set(name, [...(facade.get(name) ?? []), file.slice(gen.length + 1)]);
+    }
+    expect([...facade.values()].flat().length, "一份 Generated.kt 都没读到 —— 读法坏了").toBeGreaterThan(1);
+    expect([...facade].filter(([, files]) => files.length > 1)).toEqual([]);
+  });
+});
+
+describe("契约常量（judgment-rules.ts ⇒ Generated.kt）", () => {
+  // 现写的一份原文（同 `render_judgment_rules` 写出的那几行的形）。
+  const rules = [
+    'export const LOCAL = "<local>";',
+    "export const SEEN_KEEP_MS = 2592000000;",
+    'export const PUT_NO_RECEIPT: readonly string[] = ["offline","unsure","doing"];',
+    'export const PUT_READ_LIST: readonly string[] = ["cut"];',
+    "export const PUT_WAIT_MS = 20000;",
+  ];
+  const kt = (lines: string[]): string => contractConsts(lines.join("\n") + "\n");
+
+  it("字符串 · 整数 · 字符串数组三种型各照样写出", () => {
+    const out = kt(rules);
+    expect(out).toContain('const val LOCAL: String = "<local>"\n');
+    expect(out).toContain("const val SEEN_KEEP_MS: Long = 2592000000L\n");
+    expect(out).toContain("const val PUT_WAIT_MS: Long = 20000L\n");
+    expect(out).toContain('val PUT_NO_RECEIPT: List<String> = listOf("offline", "unsure", "doing")\n');
+    expect(out).toContain('val PUT_READ_LIST: List<String> = listOf("cut")\n');
+  });
+
+  it("缺一个 ⇒ 报错，说是哪一个", () => {
+    expect(() => kt(rules.filter((l) => !l.includes("PUT_READ_LIST")))).toThrow(/PUT_READ_LIST/);
+  });
+
+  it("型不对（数组那一格写成字符串）⇒ 报错", () => {
+    expect(() => kt(rules.map((l) => (l.includes("PUT_NO_RECEIPT") ? 'export const PUT_NO_RECEIPT = "offline";' : l)))).toThrow(/PUT_NO_RECEIPT/);
   });
 });

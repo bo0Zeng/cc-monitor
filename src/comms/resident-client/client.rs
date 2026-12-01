@@ -25,6 +25,8 @@
 
 use comms_inward::chan::wire::{Offer, Withdraw, WITHDRAW_OP, WITHDRAW_REFUSED};
 // 「问后端失败了」那一套词（失败原因 · 在等应答的上限）住通信层 crate，与分流规则同一个家。
+/// 一问成了交回的那一份（回包 ＋ 跟在应答那一行后面的原样体）：与后端分派那一层的结局同一个类型。
+pub use cmd_wire::frame::Answer;
 pub use comms_inward::backend_route::{CallError, MAX_PENDING};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,6 +50,8 @@ enum Outcome {
         said: Option<String>,
         detail: Option<String>,
         data: Option<Value>,
+        /// 跟在应答那一行后面的原样体（行协议，[`crate::line`]）。
+        body: Option<Vec<u8>>,
     },
     Cancelled,
 }
@@ -56,7 +60,8 @@ enum Outcome {
 /// 一次性探测想要这个收尾，长连接不想要。关写半边不会让后端退出（`tests/e2e/inbound-backend-frames.sh` 第 9 条）：backend 只在
 /// ① `writer_task` 结束（stdout 关了）或 ② 收到停机信号 时退出（见其 `main.rs` 的 select）。
 enum WriteJob {
-    Line(String),
+    /// 一帧的字节（不带体的一行，或带体的一行连体，[`crate::line::frame_bytes`]）。
+    Line(Vec<u8>),
     /// 只编进测试档：两条起真后端的判据拿它演「宿主走了 / 关写端不带走后端」。生产里没有关写半边这回事。
     #[cfg(any(test, feature = "test-support"))]
     CloseWrite,
@@ -155,7 +160,7 @@ where
                         break;
                     }
                 };
-                if let Err(e) = w.write_all(line.as_bytes()).await {
+                if let Err(e) = w.write_all(&line).await {
                     tracing::warn!("inbound_client 写失败（{e}）；停写");
                     break;
                 }
@@ -366,22 +371,50 @@ impl InboundClient {
         view: Option<&Value>,
         deadline: tokio::time::Instant,
     ) -> Result<Option<Value>, CallError> {
-        self.send(Some(machine), cmd, args, view, self.viewer_tz(), deadline)
+        self.send(
+            Some(machine),
+            cmd,
+            args,
+            None,
+            view,
+            self.viewer_tz(),
+            deadline,
+        )
+        .await
+        .map(|a| a.data)
+    }
+
+    /// **带体问一条**（行协议的原样体，[`crate::line`]）：`at` ＝ 问这条连接通往的后端持有的哪一台（同 [`Self::call_at`]）；`None` ＝ 问它自己
+    /// （照它的命令表与形状指纹先拦）。`body` 跟在请求那一行后面；交回的 [`Answer`] 带着应答那一行后面跟着的体。
+    /// 文件窗口经壳问的那一口（通道那一跳带体的那几问）走它。
+    pub async fn exchange(
+        &self,
+        at: Option<&str>,
+        cmd: &str,
+        args: Value,
+        body: Option<Vec<u8>>,
+        view: Option<&Value>,
+        deadline: tokio::time::Instant,
+    ) -> Result<Answer, CallError> {
+        self.send(at, cmd, args, body, view, self.viewer_tz(), deadline)
             .await
     }
 
     /// **转一问**：别人问到这一端后端、要交这条连接通往的那台的那一问（本机后端转给远端那台）——
     /// 照 [`Self::call_until_viewed`] 发，只是信封里的时区是发起方那一份（`tz`，IANA 名），不是这条连接登记的那一份：
     /// 那台照它写回包里的「几点」。`view` 缺 ⇒ 不带（＝ 全量）。
+    /// 请求那一行后面跟着的体（`body`）照带过去，那台应答后面跟着的体在交回的 [`Answer`] 里。
     pub async fn relay_until(
         &self,
         cmd: &str,
         args: Value,
+        body: Option<Vec<u8>>,
         view: Option<&Value>,
         tz: &str,
         deadline: tokio::time::Instant,
-    ) -> Result<Option<Value>, CallError> {
-        self.send(None, cmd, args, view, Some(tz), deadline).await
+    ) -> Result<Answer, CallError> {
+        self.send(None, cmd, args, body, view, Some(tz), deadline)
+            .await
     }
 
     /// 这条连接登记的看的这一台的时区（[`Self::set_viewer_tz`]）；没登记 ⇒ `None`。
@@ -399,14 +432,29 @@ impl InboundClient {
         view: Option<&Value>,
         deadline: tokio::time::Instant,
     ) -> Result<Result<C::Reply, serde_json::Error>, CallError> {
+        Ok(self
+            .ask_body(at, req, None, view, deadline)
+            .await?
+            .map(|(r, _)| r))
+    }
+
+    /// 同 [`Self::ask`]，带体的问法：`body` 跟在请求那一行后面，应答那一行后面跟着的体一并交回（没跟 ⇒ `None`）。
+    pub async fn ask_body<C: cmd_wire::Call>(
+        &self,
+        at: Option<&str>,
+        req: &C,
+        body: Option<Vec<u8>>,
+        view: Option<&Value>,
+        deadline: tokio::time::Instant,
+    ) -> Result<Result<(C::Reply, Option<Vec<u8>>), serde_json::Error>, CallError> {
         let args = match serde_json::to_value(req) {
             Ok(a) => a,
             Err(e) => return Ok(Err(e)),
         };
         let got = self
-            .send(at, C::NAME, args, view, self.viewer_tz(), deadline)
+            .send(at, C::NAME, args, body, view, self.viewer_tz(), deadline)
             .await?;
-        Ok(serde_json::from_value(got.unwrap_or(Value::Null)))
+        Ok(serde_json::from_value(got.data.unwrap_or(Value::Null)).map(|r| (r, got.body)))
     }
 
     /// [`Self::call`] · [`Self::call_until`] · [`Self::call_until_viewed`] 共用的那一份：发一条命令、在 `deadline` 之前等它的结局。
@@ -417,8 +465,9 @@ impl InboundClient {
         view: Option<&Value>,
         deadline: tokio::time::Instant,
     ) -> Result<Option<Value>, CallError> {
-        self.send(None, cmd, args, view, self.viewer_tz(), deadline)
+        self.send(None, cmd, args, None, view, self.viewer_tz(), deadline)
             .await
+            .map(|a| a.data)
     }
 
     /// 发一条命令（`at` ＝ 问的是这条连接通往的后端持有的哪一台；`None` ＝ 问它自己）、在 `deadline` 之前等它的结局。
@@ -428,10 +477,11 @@ impl InboundClient {
         at: Option<&str>,
         cmd: &str,
         args: Value,
+        body: Option<Vec<u8>>,
         view: Option<&Value>,
         tz: Option<&str>,
         deadline: tokio::time::Instant,
-    ) -> Result<Option<Value>, CallError> {
+    ) -> Result<Answer, CallError> {
         // 只为报错里那一格「等了多久」（`Timeout.after`）：这一问开始时还剩多少。
         let timeout = deadline.saturating_duration_since(tokio::time::Instant::now());
         if at.is_none() {
@@ -453,7 +503,12 @@ impl InboundClient {
                 called: called.as_deref(),
             },
         };
-        let line = WriteJob::Line(encode_line(&id, cmd, &args, Some(timeout), tz, view, asked));
+        let text = encode_line(&id, cmd, &args, Some(timeout), tz, view, asked);
+        // 带体 ⇒ 照行协议写成带体的一帧（体跟在那一行后面原样走）。
+        let line = WriteJob::Line(match body {
+            None => text.into_bytes(),
+            Some(b) => crate::line::frame_bytes(text.trim_end_matches('\n'), Some(&b)),
+        });
         self.settle(id, cmd, rx, line, timeout, deadline).await
     }
 
@@ -494,7 +549,7 @@ impl InboundClient {
         line: WriteJob,
         timeout: Duration,
         deadline: tokio::time::Instant,
-    ) -> Result<Option<Value>, CallError> {
+    ) -> Result<Answer, CallError> {
         match tokio::time::timeout_at(deadline, self.writes.send(line)).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
@@ -523,11 +578,16 @@ impl InboundClient {
             abandon.id = None;
         }
         match outcome {
-            Ok(Ok(Outcome::Reply { ok: true, data, .. })) => {
+            Ok(Ok(Outcome::Reply {
+                ok: true,
+                data,
+                body,
+                ..
+            })) => {
                 if cmd == RESYNC_OP {
                     self.take_fresh_facts(data.as_ref());
                 }
-                Ok(data)
+                Ok(Answer { data, body })
             }
             Ok(Ok(Outcome::Reply {
                 code,
@@ -570,6 +630,41 @@ impl InboundClient {
                 said,
                 detail,
                 data,
+                body: None,
+            },
+        )
+    }
+
+    /// 读的一侧读到一行完好、它的体超过上限（[`crate::line::Framed::BodyOver`]，体已丢）时调：那一行是应答、id 有人在等 ⇒
+    /// 那一问当场失败（码 [`cmd_wire::BODY_TOO_LARGE`]，那一句 `link.reply.bodyOver`：点名那台与上限），不等到期限。回：交到了谁手里没有。
+    pub fn body_over(&self, line: &str, bytes: u64) -> bool {
+        #[derive(Deserialize)]
+        struct Head {
+            kind: String,
+            #[serde(default)]
+            id: String,
+        }
+        let Ok(head) = serde_json::from_str::<Head>(line) else {
+            return false;
+        };
+        // 没人在等（那一问已超时 · 撤了）⇒ 不经 `deliver`：它那句「id 没登记」会把这个本侧编的码说成那台答的。
+        if head.kind != "reply" || !lock(&self.pending).waiters.contains_key(&head.id) {
+            return false;
+        }
+        let cap = crate::line::BODY_CAP.bytes;
+        let name = self.machine_said().unwrap_or_else(copy_core::peer_machine);
+        self.deliver(
+            &head.id,
+            Outcome::Reply {
+                ok: false,
+                code: Some(cmd_wire::BODY_TOO_LARGE.to_string()),
+                said: Some(copy_core::copy_text(
+                    "link.reply.bodyOver",
+                    &[("machine", &name), ("cap", &cap.to_string())],
+                )),
+                detail: Some(format!("reply body {bytes} bytes over cap {cap}")),
+                data: None,
+                body: None,
             },
         )
     }
@@ -792,7 +887,7 @@ impl InboundClient {
             clippy::disallowed_methods,
             reason = "超时补发撤单是尽力收尾：入不了队就收掉那一问并记一行 debug，丢的是收尾不是帧"
         )]
-        let queued = self.writes.try_send(WriteJob::Line(line));
+        let queued = self.writes.try_send(WriteJob::Line(line.into_bytes()));
         if queued.is_err() {
             self.take_pending(&id);
             tracing::debug!("超时补发 cancel 未能入队（队列满或已断连）：target={target}");
@@ -962,7 +1057,18 @@ pub fn deliver_answer<R>(
     use cmd_wire::frame::Frame;
     match frame {
         Frame::Reply(r) => {
-            client.route_reply(&r.id, r.ok, r.code, r.said, r.detail, r.data);
+            // 应答那一行后面跟着的体（读的一头已装进 `r.body`）原样交回请求方。
+            client.deliver(
+                &r.id,
+                Outcome::Reply {
+                    ok: r.ok,
+                    code: r.code,
+                    said: r.said,
+                    detail: r.detail,
+                    data: r.data,
+                    body: r.body,
+                },
+            );
             None
         }
         Frame::Cancelled(c) => {

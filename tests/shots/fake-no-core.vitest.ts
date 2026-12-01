@@ -2,7 +2,7 @@
  * 测试替身（截图台架的假适配层 `tests/shots/fake/` · 界面测试的 `tests/frontend/ui/*-fake.ts` · `tests/test-support/*-fake.ts`）不写核心的成品：核心写的字（额度行 · 距今 · 需手动 · 状态字 …）与时刻字一律由真后端算，
  * 台架只造盘上原始格式的输入（`tests/shots/disk/`）交给真后端（`tests/shots/real/pool.mjs`）。
  *
- * 为什么有这一格：额度行收进核心（`faces/quota_rows.rs`）的同一批，截图假后端又抄了一份行模型与距今（`quota-face.ts` ·
+ * 为什么有这一格：额度行收进核心（`faces/accounts/quota/quota_rows.rs`）的同一批，截图假后端又抄了一份行模型与距今（`quota-face.ts` ·
  * `backend.ts::withTexts`）——核心每加一格，台架就得手补一次，补错了截图照样「长得像」，谁也看不出（架构复审四 R6 / R7）。
  *
  * 认什么（每一种都是「替核心写成品」的写法）：
@@ -78,8 +78,9 @@ const ALLOW: Record<string, Partial<Record<Form, [number, string]>>> = {
     ],
   },
   "machine.ts": {
-    // 34：扩展格与端口转发行原先缺了线上类型要的 `said`（界面照摆、截出来是空的 / undefined），补齐那 4 处照抄（11-14 全量截图）。
-    coreKey: [34,"机器页那一族帧命令（扩展 · 别名 · 数据报告 · 端口转发 …）还是合成的，回包里的后端那几句是照抄的；要先给每条造好盘上的输入（多数还要假的 ssh / 终端在边界上替身）"],
+    // 34：扩展格与端口转发行原先缺了线上类型要的 `said`（界面照摆、截出来是空的 / undefined），补齐那 4 处照抄。
+    // 36：扩展表 github 那一行补「类型」那一格（`kindSaid`）· 离线那一列补后端写好的那一句（`offlineSaid`），照线上类型照抄。
+    coreKey: [36,"机器页那一族帧命令（扩展 · 别名 · 数据报告 · 端口转发 …）还是合成的，回包里的后端那几句是照抄的；要先给每条造好盘上的输入（多数还要假的 ssh / 终端在边界上替身）"],
   },
 };
 

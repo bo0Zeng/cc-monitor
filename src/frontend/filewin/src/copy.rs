@@ -37,9 +37,6 @@ impl CopyJob {
     }
 }
 
-/// 复制那条线上命令的名字。
-pub const CMD_COPY: &str = <cmd_wire::files::FilesCopyReq as cmd_wire::Call>::NAME;
-
 /// 「复制为」那个框：UI 线程自己的状态（正在输入的那个名字只有 UI 线程碰得到）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CopyPrompt {
@@ -59,27 +56,13 @@ pub struct CopyPrompt {
 }
 
 impl CopyPrompt {
-    /// 缺省的新名字：「副本」插在扩展名前面（`n1 副本.txt`，种类不变；拆法同保留两份那一处 [`batch_core::split_ext`]）；
-    /// 目录没有扩展名一说，接在整个名字后面。
-    pub fn suggest(name: &str, is_dir: bool) -> String {
-        let (stem, ext) = if is_dir {
-            (name, "")
-        } else {
-            batch_core::split_ext(name)
-        };
-        // 扩展名接在那一句之后、不进文案：文案表照规矩在中文与拉丁字母之间补空格，`副本.txt` 会成 `副本 .txt`。
-        format!(
-            "{}{ext}",
-            copy_text("rsFilewinCopy.suggest.name", &[("stem", stem)])
-        )
-    }
-
-    pub fn for_row(dir: &str, r: &Row) -> Self {
+    /// 「复制为」那个框：缺省名是本机后端随菜单交的那一个（`DeskMenu::copy_as`），窗口不另起名字。
+    pub fn for_row(dir: &str, r: &Row, name: String) -> Self {
         Self {
             from: r.path.clone(),
             src_name: r.name.clone(),
             dir: dir.to_string(),
-            new_name: Self::suggest(&r.name, r.is_dir),
+            new_name: name,
             is_dir: r.is_dir,
             from_raw: None,
             dir_raw: None,

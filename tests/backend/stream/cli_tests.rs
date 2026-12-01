@@ -4,38 +4,37 @@
 //! 闸门与分派同源、帧命令要么上 CLI 要么写明理由、CLI 入口只经注册表、探测口报的就是它能派发的，判的正是这件事。
 //! 「CLI 入口不借用帧入口的安全理由」那一条没有设计原文，守的是生产头注里那段散文。〔JA1 点址 2026-09-24〕
 
-/// 子命令全集：手写的那几条（`stream::oneshot::ONESHOTS` 的先后）在前，派生的那一面照 `REGISTRY` 的先后。进程里头一次问时算一次。
+/// 子命令全集：手写的那几条（`stream::oneshot::all()` 的先后）在前，派生的那一面照 `commands_in(FEATURES)` 的先后。进程里头一次问时算一次。
 /// 读者都是判据（版本号指纹 · 命令目录 · ccm 旗标对拍）；产品里的闸门逐个词问 [`is_subcommand`]。
 pub(crate) fn subcommands() -> &'static [&'static str] {
     static ALL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
-        crate::stream::oneshot::ONESHOTS
-            .iter()
+        crate::stream::oneshot::all()
             .map(|(n, ..)| n.to_string())
             .chain(
-                REGISTRY
-                    .iter()
-                    .filter(|s| cli_exposed(s))
-                    .map(|s| flag_of(s.name)),
+                crate::stream::inbound::registry::commands_in(
+                    crate::stream::inbound::registry::FEATURES,
+                )
+                .filter(|s| cli_exposed(s))
+                .map(|s| flag_of(s.name)),
             )
             .map(|f| &*f.leak())
             .collect()
     })
 }
 
-/// 子命令集合 ＝ 手写的一次性表（`stream::oneshot::ONESHOTS`：名字 · 用法 · 一句话 · 实现一行）∪ 帧命令派生的 CLI 面，
+/// 子命令集合 ＝ 手写的一次性表（`stream::oneshot::all()`：名字 · 用法 · 一句话 · 实现一行）∪ 帧命令派生的 CLI 面，
 /// 两半不交、没有重名；闸门（`is_query_mode`）认的就是这一份。
 #[test]
 fn the_subcommands_are_the_oneshot_table_plus_the_derived_cli_face() {
-    let oneshots: Vec<String> = crate::stream::oneshot::ONESHOTS
-        .iter()
+    let oneshots: Vec<String> = crate::stream::oneshot::all()
         .map(|(t, ..)| t.to_string())
         .collect();
-    let derived: Vec<String> = REGISTRY
-        .iter()
-        .filter(|s| cli_exposed(s))
-        .map(|s| flag_of(s.name))
-        .collect();
+    let derived: Vec<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| cli_exposed(s))
+            .map(|s| flag_of(s.name))
+            .collect();
     assert!(
         oneshots.len() >= 5 && derived.len() >= 5,
         "一次性表 {} 条 · 派生 {} 条 —— 本断言在空转",
@@ -128,6 +127,25 @@ const RETIRED_ONESHOTS: &[&str] = &[
     "--fork-session",
 ];
 
+/// CLI 独有子命令的全集（公共的 `--commands` ＋ 各功能登的）：名字一个不多一个不少，同名不许出现两次。
+#[test]
+fn the_cli_only_subcommands_are_these() {
+    let mut got: Vec<&str> = crate::stream::oneshot::all().map(|(n, ..)| *n).collect();
+    got.sort_unstable();
+    let mut want = vec![
+        "--commands",
+        "--answer-hook",
+        "--place-self",
+        "--unplace-self",
+        "--tmux-notify",
+        "--resident-call",
+        relay_route_core::RESIDENT_ENSURE,
+        relay_route_core::RESIDENT_STOP,
+    ];
+    want.sort_unstable();
+    assert_eq!(got, want);
+}
+
 /// 删掉的那几条不再是子命令：单敲照「不认识的 flag」进流模式；带裸参数敲 ⇒ stderr 一行 `unknown_command`、退出 2。
 #[test]
 fn retired_oneshot_subcommands_answer_unknown_command() {
@@ -135,7 +153,7 @@ fn retired_oneshot_subcommands_answer_unknown_command() {
         assert!(!is_subcommand(f), "`{f}` 还是子命令");
         assert!(
             crate::stream::oneshot::oneshot(f).is_none(),
-            "`{f}` 还在 ONESHOTS 里"
+            "`{f}` 还在一次性子命令的全集里"
         );
         assert!(!is_query_mode(&[f.to_string()]), "`{f}` 单敲还进查询模式");
         let args = vec![f.to_string(), "/x.jsonl".to_string()];
@@ -158,7 +176,6 @@ fn retired_oneshot_subcommands_answer_unknown_command() {
 fn kept_oneshot_subcommands_are_still_subcommands() {
     for f in [
         "--resident-ensure",
-        "--resident-attach",
         "--resident-stop",
         "--tmux-notify",
         "--place-verdict",
@@ -252,7 +269,9 @@ const NOT_ON_CLI: &[(&str, &str)] = &[
 fn every_wire_command_is_either_on_the_cli_or_has_a_written_reason() {
     let mut exposed: Vec<&str> = Vec::new();
     let mut withheld: Vec<&str> = Vec::new();
-    for spec in REGISTRY {
+    for spec in
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+    {
         if cli_exposed(spec) {
             exposed.push(spec.name);
         } else {
@@ -260,9 +279,12 @@ fn every_wire_command_is_either_on_the_cli_or_has_a_written_reason() {
         }
     }
     assert!(
-        REGISTRY.len() >= 5,
-        "REGISTRY 只有 {} 条 —— 本断言在空转",
-        REGISTRY.len()
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count()
+            >= 5,
+        "编进来的命令只有 {} 条 —— 本断言在空转",
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .count()
     );
     // ① 上了 CLI 面的，`spec_for` 必须真能查回来（否则 `run` 会落进 unknown_command）。
     for name in &exposed {
@@ -273,11 +295,18 @@ fn every_wire_command_is_either_on_the_cli_or_has_a_written_reason() {
         );
     }
     // ② 没上的，必须逐条有理由；且理由表里不许有**已经上了**的命令（那种是过期的理由）。
-    //    理由两处：这张 `NOT_ON_CLI` · 登记行上的 `.stream_only(..)` / `.ui_only(..)`。
+    //    理由三处：这张 `NOT_ON_CLI` · 登记行上的 `.stream_only(..)` / `.ui_only(..)` · 登记行上的 `.local_only()`（分不出谁在敲）。
     let reasons: Vec<&str> = NOT_ON_CLI
         .iter()
         .map(|(n, _)| *n)
         .chain(withheld_on_the_registry_line().map(|s| s.name))
+        .chain(
+            crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES,
+            )
+            .filter(|s| s.local_only)
+            .map(|s| s.name),
+        )
         .collect();
     let mut missing: Vec<&&str> = withheld.iter().filter(|n| !reasons.contains(n)).collect();
     missing.sort();
@@ -306,7 +335,7 @@ fn every_wire_command_is_either_on_the_cli_or_has_a_written_reason() {
 ///
 /// 上一条钉的是「集合对上了」，钉不住「它跑的是同一个函数」—— CLI 分支里自己拼一套
 /// tmux 调用，集合照样对得上。所以这里钉**数据流**：本模块的生产段
-/// 不许出现任何一个具体处理器的路径，唯一的出口是 `REGISTRY` 上那条 `spec.run`。
+/// 不许出现任何一个具体处理器的路径，唯一的出口是 `commands_in(FEATURES)` 上那条 `spec.run`。
 ///
 /// ⚠ 与它互补的是后端 clippy 起进程那一组：
 /// 真去起了进程而没在调用点放行，clippy 会红。两条各挡一种绕法。
@@ -314,11 +343,15 @@ fn every_wire_command_is_either_on_the_cli_or_has_a_written_reason() {
 fn the_cli_entry_never_names_a_concrete_handler() {
     let raw = include_str!("../../../src/backend/stream/cli.rs");
     let prod = guard_core::production_code(raw);
-    for banned in ["control::launch::", "control::kill::", "Command::new("] {
+    for banned in [
+        "control::sessions::launch::",
+        "control::sessions::terminals::kill::",
+        "Command::new(",
+    ] {
         assert!(
             !prod.contains(banned),
-            "CLI 入口的生产段出现了 {banned:?} —— 那是绕开 `REGISTRY` 自己接了一条实现。\n\
-                 本模块的唯一出口是 `spec.run`；要改某条命令的行为，改它在 `REGISTRY` 上那条登记。"
+            "CLI 入口的生产段出现了 {banned:?} —— 那是绕开 `commands_in(FEATURES)` 自己接了一条实现。\n\
+                 本模块的唯一出口是 `spec.run`；要改某条命令的行为，改它在 `commands_in(FEATURES)` 上那条登记。"
         );
     }
     assert!(
@@ -338,13 +371,13 @@ fn the_probe_reports_exactly_what_it_can_dispatch() {
     let raw = guard_core::production_code(include_str!("../../../src/backend/stream/cli.rs"));
     assert!(
         !raw.contains("\"--launch\"") && !raw.contains("\"--terminal-end\""),
-        "`probe()` 里出现了硬编码的命令字面量 —— 清单必须从 `REGISTRY` 派生"
+        "`probe()` 里出现了硬编码的命令字面量 —— 清单必须从 `commands_in(FEATURES)` 派生"
     );
-    let reported: Vec<String> = REGISTRY
-        .iter()
-        .filter(|s| cli_exposed(s))
-        .map(|s| flag_of(s.name))
-        .collect();
+    let reported: Vec<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| cli_exposed(s))
+            .map(|s| flag_of(s.name))
+            .collect();
     assert!(!reported.is_empty(), "探测口报空清单 —— 本断言在空转");
     for flag in &reported {
         assert!(
@@ -353,7 +386,10 @@ fn the_probe_reports_exactly_what_it_can_dispatch() {
         );
     }
     // 反面：真能派发的，一条都不许漏报。
-    for spec in REGISTRY.iter().filter(|s| cli_exposed(s)) {
+    for spec in
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| cli_exposed(s))
+    {
         let flag = flag_of(spec.name);
         assert!(
             reported.contains(&flag),
@@ -387,9 +423,9 @@ fn the_no_input_commands_are_registered_and_declared_consistently() {
     /// `accounts-list` **出了这张表**：它从此收一格 `agent`（这次起会话的是哪一家，
     /// 并 apikey 表要看它）⇒ 要输入。
     const NO_INPUT_TODAY: &[&str] = &[
-        // cc-bus 装到这台 / 查三态：落点由这台自己算（skills 根），不收任何参数。
-        "cc-bus-install",
-        "cc-bus-install-state",
+        // 整套 ccm skill 装到这台 / 看一眼：落点由这台自己算（skills 根），不收任何参数。
+        "ccm-skill-install",
+        "ccm-skill-state",
         // 账号库核对：只读，问的就是「这台」的账号库，不收参数。
         "accounts-verify",
         // 各账号共用的用户级 MCP 此刻的样子：同上，问的就是「这台」，不收参数。
@@ -403,10 +439,11 @@ fn the_no_input_commands_are_registered_and_declared_consistently() {
         "bookmarks-read",
         "drift-report", // 这台后端的漂移账（纯读、不收输入）
         "exit-policy-read",
-        "prefs-read",    // 这台的偏好（纯读、不收输入）
-        "machines-read", // 本机的机器表（纯读、不收输入）
-        "machine-read",  // 机器表里每台此刻的状态（纯读、不收输入）
-        "quota-read",    // 这台的额度账（纯读、不收输入）
+        "prefs-read",      // 这台的偏好（纯读、不收输入）
+        "features-matrix", // 各台 × 各插件的成品（纯读、不收输入）
+        "machines-read",   // 本机的机器表（纯读、不收输入）
+        "machine-read",    // 机器表里每台此刻的状态（纯读、不收输入）
+        "quota-read",      // 这台的额度账（纯读、不收输入）
         // `ccm-probe`：无入参（CLI 面没有，但「收不收输入」按帧面声明判）。
         "ccm-probe",
         "files-index-status",
@@ -422,11 +459,11 @@ fn the_no_input_commands_are_registered_and_declared_consistently() {
         // 读回配置文件整份：无入参（问的就是「这台」那一份）。
         "profiles-read",
     ];
-    let declared: Vec<&str> = REGISTRY
-        .iter()
-        .filter(|s| !s.takes_input)
-        .map(|s| s.name)
-        .collect();
+    let declared: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| !s.takes_input)
+            .map(|s| s.name)
+            .collect();
     let mut want: Vec<&str> = NO_INPUT_TODAY.to_vec();
     want.sort();
     let mut got = declared.clone();
@@ -548,8 +585,19 @@ fn strs(xs: &[&str]) -> Vec<String> {
     xs.iter().map(|s| s.to_string()).collect()
 }
 
-/// 跑一遍 CLI 入口，收 (退出码, stdout, stderr)。
+/// 跑一遍 CLI 入口，收 (退出码, stdout, stderr)。交的 stdin 是现成的（内存里的字节 · EOF · 不写、也不该被读的那一种）
+/// ⇒ 静默窗照兜底上限给：读线程哪怕在机器忙时晚起，现成的字节也在窗里到，不会被判成 `no_input`。
+/// 判「开着不写 ⇒ `no_input`」的那一条用 [`run_cli_within`] 给短窗。
 fn run_cli<R: std::io::Read + Send + 'static>(args: &[String], stdin: R) -> (i32, String, String) {
+    run_cli_within(args, stdin, guard_core::wall::CEILING)
+}
+
+/// 同 [`run_cli`]，静默窗由调用方给。
+fn run_cli_within<R: std::io::Read + Send + 'static>(
+    args: &[String],
+    stdin: R,
+    quiet: std::time::Duration,
+) -> (i32, String, String) {
     let mut out: Vec<u8> = Vec::new();
     let mut err: Vec<u8> = Vec::new();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -561,7 +609,7 @@ fn run_cli<R: std::io::Read + Send + 'static>(args: &[String], stdin: R) -> (i32
         &Default::default(),
         &crate::platform::fs::Own::for_tests(),
         stdin,
-        std::time::Duration::from_millis(300),
+        quiet,
         &mut out,
         &mut err,
     ));
@@ -688,7 +736,11 @@ fn a_silent_open_stdin_answers_at_once_instead_of_hanging() {
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(run_cli(&a, quiet));
+            let _ = tx.send(run_cli_within(
+                &a,
+                quiet,
+                std::time::Duration::from_millis(300),
+            ));
         });
         let (rc, out, err) = rx
             .recv_timeout(guard_core::wall::CEILING)
@@ -900,8 +952,7 @@ fn the_protocol_doc_states_the_input_limits_the_code_enforces() {
 
 /// 登记行上写了不上 CLI 面的那几条（`.stream_only(..)` · `.ui_only(..)`）与它那一句理由。
 fn withheld_on_the_registry_line() -> impl Iterator<Item = &'static CommandSpec> {
-    REGISTRY
-        .iter()
+    crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
         .filter(|s| s.cli != crate::wire::spec::Cli::Open)
 }
 
@@ -942,7 +993,11 @@ fn the_withheld_reasons_do_not_overlap_and_each_holds_its_own_kind() {
     }
     // `NOT_ON_CLI` 只收那两种。
     for (name, _) in NOT_ON_CLI {
-        if let Some(spec) = REGISTRY.iter().find(|x| x.name == *name) {
+        if let Some(spec) = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|x| x.name == *name)
+        {
             assert!(
                 spec.run.on_frame_arm() || crate::ccm_line::argv::is_ccm_word(&flag_of(name)),
                 "`NOT_ON_CLI` 里的 {name} 跑得起来、也不是 ccm 的词 —— 它的理由该写在登记行上（`.stream_only` 或 `.ui_only`）"
@@ -959,6 +1014,35 @@ fn quota_warm_is_not_on_the_cli() {
         "--quota-warm 还在 CLI 面上"
     );
     assert!(!handles("--quota-warm"));
+}
+
+/// ★ 只收本端的命令（登记行 `.local_only()`：写这一端独有那几份 ④）不上 CLI 面：别的后端经 ssh 跑 `ccm -- --<命令>` 与本机人敲的
+/// 分不出谁在敲 ⇒ 一条都不是子命令，敲了回 `not_available_in_cli`、退 2，一个字节不写。
+#[test]
+fn local_only_commands_are_not_on_the_cli() {
+    let local_only: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.local_only)
+            .map(|s| s.name)
+            .collect();
+    assert!(local_only.contains(&"machines-set"), "{local_only:?}");
+    for name in local_only {
+        let flag = flag_of(name);
+        assert!(!handles(&flag), "{flag} 还在 CLI 面上");
+        assert!(!is_subcommand(&flag), "{flag} 还是子命令");
+        let mut err: Vec<u8> = Vec::new();
+        let rc = refuse_unknown_to(
+            &[flag.clone(), "--args-b64".into(), "e30=".into()],
+            &mut err,
+            &crate::common::time::Tz::default(),
+        );
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            (rc, err_code(&err)),
+            (2, "not_available_in_cli".to_string()),
+            "{flag}：{err}"
+        );
+    }
 }
 
 /// ★ 审计 §4 复核后放出的那几条（理由原是「只有界面用得着」，一次性进程里答得出真话）今天在 CLI 面上。
@@ -1051,6 +1135,7 @@ fn frame_reply(cmd: &str, args: &serde_json::Value, within_ms: Option<u64>) -> s
                 tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
             }),
             crate::platform::fs::Own::for_tests(),
+            false,
             crate::wire::HelloFlushed::for_tests(),
         )
         .await
@@ -1261,5 +1346,479 @@ fn a_one_shot_without_its_args_says_what_is_missing_in_the_detail() {
     assert!(
         detail.contains("stdin") && detail.contains(crate::wire::cli_words::ARGS_B64_FLAG),
         "详情没说入参从哪给：{detail}"
+    );
+}
+
+/// 声明口解不开（契约错，经 `contract::malformed_said`）：那一句只有「请求格式不对」，诊断进原话 ——
+/// base64 解不开那一截的诊断原样跟进来，原话里不再套一句「请求格式不对」。
+#[test]
+fn a_view_that_does_not_decode_keeps_one_clean_diagnostic() {
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let e = view_of(&["--view".to_string(), "@@@@".to_string()]).unwrap_err();
+    assert_eq!(e.said, say);
+    let raw = e.raw.unwrap_or_default();
+    assert!(raw.contains("base64"), "诊断没进原话：{raw:?}");
+    assert!(!raw.contains(&say), "原话里夹着另一句契约错：{raw:?}");
+}
+
+/// 流模式起参的声明解不开：交给起不成那一句的是诊断本身（复制详情里看得到哪里不对），不是又一句「请求格式不对」。
+#[test]
+fn a_stream_view_that_does_not_decode_hands_on_its_diagnostic() {
+    let why = split_stream_flags(vec!["--view".to_string(), "@@@@".to_string()])
+        .map(|_| ())
+        .unwrap_err();
+    assert!(guard_core::contains_word(&why, "base64"), "{why:?}");
+    assert!(
+        !why.contains(&copy_core::copy_text("beContract.malformed.say", &[])),
+        "交下去的是那一句、不是诊断：{why:?}"
+    );
+}
+
+/// ★ stdin 那一形喂的不是 JSON（`{nope`）：同 argv 那一形回 `bad_request`；那一句是契约坏了的那一句
+/// （`beContract.malformed.say`），解码器那一句（`args JSON parse failed`）只进原话（复制详情里），不进那一句。
+#[test]
+fn a_stdin_line_that_is_not_json_is_a_bad_request_with_the_parser_in_the_raw() {
+    let (rc, out, err) = run_cli(
+        &strs(&["--history-read"]),
+        std::io::Cursor::new(b"{nope".to_vec()),
+    );
+    assert_eq!((rc, out.as_str()), (2, ""), "{err}");
+    let v: serde_json::Value = serde_json::from_str(err.trim())
+        .unwrap_or_else(|e| panic!("stderr 不是一行 JSON（{e}）：{err:?}"));
+    assert_eq!(v["code"], "bad_request", "{v}");
+    assert_eq!(
+        v["said"],
+        copy_core::copy_text("beContract.malformed.say", &[]),
+        "{v}"
+    );
+    assert!(
+        !v["said"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("args JSON parse failed"),
+        "解码器那一句不该进那一句：{v}"
+    );
+    assert!(
+        v["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("args JSON parse failed")),
+        "原话该在复制详情里：{v}"
+    );
+}
+
+// ───────────────────────── 入参形 ─────────────────────────
+
+/// ★ 入参一种形都对不上：`bad_args` 的原话列出每种入参形（整份入参是几种形之一 · 某一格是几种形之一），没有 serde 的 untagged 那一句。
+#[test]
+fn an_args_form_mismatch_lists_the_forms() {
+    for (cmd, args, wants) in [
+        (
+            "history-facts",
+            serde_json::json!({}),
+            &["path: string", "sid: string"][..],
+        ),
+        (
+            "rotation-view",
+            // `{}` 对得上 `{ pool?: … }` 那一形（缺 ＝ `null`）：交一个不是对象的，三种形都对不上。
+            serde_json::json!({"target": 5}),
+            &[
+                "`target`",
+                "sid: string",
+                "strategy: string",
+                "pool: AgentKind | null",
+            ][..],
+        ),
+    ] {
+        let (rc, err) = cli_failure(cmd, &args, &[]);
+        assert_eq!(rc, 2, "{cmd}：{err}");
+        let v: serde_json::Value = serde_json::from_str(err.trim()).unwrap();
+        assert_eq!(v["code"], "bad_args", "{cmd}：{err}");
+        let detail = v["detail"].as_str().unwrap();
+        assert!(
+            !detail.contains("untagged"),
+            "{cmd} 还是 untagged 那一句：{detail}"
+        );
+        for w in wants {
+            assert!(detail.contains(w), "{cmd} 的原话没列 {w}：{detail}");
+        }
+    }
+}
+
+/// 入参形表照各条入参类型的 TS 声明现打：入参本身是几种对象形之一 ⇒ `at` 空；入参的某一格是 ⇒ `at` 是那一格。
+/// 对象形里有字面量格（`kind: "x"`）或打头是带引号的键（`{ "set": … }`）的是带判别格 · 外层带名字的枚举，serde 报得出哪一种不认得，不进表。
+fn arg_forms_fresh() -> String {
+    use std::collections::BTreeMap;
+    let mut table: BTreeMap<&str, Vec<serde_json::Value>> = BTreeMap::new();
+    for s in
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.takes_input && !s.run.on_frame_arm())
+    {
+        let shape = s.run.shape();
+        let decls: BTreeMap<&str, String> = shape
+            .decls
+            .iter()
+            .map(|(n, d)| (n.as_str(), ts_body(d)))
+            .collect();
+        let Some(req) = decls.get(shape.req.as_str()) else {
+            continue;
+        };
+        let mut rows = Vec::new();
+        if let Some(forms) = object_forms(req, &decls) {
+            rows.push(serde_json::json!({"at": "", "enum": shape.req, "forms": forms}));
+        } else if let Some(inner) = req.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
+            for field in split_top(inner, ',') {
+                let Some((name, ty)) = field.split_once(':') else {
+                    continue;
+                };
+                let name = name.trim().trim_end_matches('?');
+                let ty = ty.trim().trim_end_matches("| null").trim();
+                let Some(body) = decls.get(ty) else {
+                    continue;
+                };
+                if let Some(forms) = object_forms(body, &decls) {
+                    rows.push(serde_json::json!({"at": name, "enum": ty, "forms": forms}));
+                }
+            }
+        }
+        if !rows.is_empty() {
+            table.insert(s.name, rows);
+        }
+    }
+    let mut out = String::from("{\n");
+    let n = table.len();
+    for (i, (cmd, rows)) in table.iter().enumerate() {
+        let comma = if i + 1 < n { "," } else { "" };
+        out.push_str(&format!(
+            "  {}: {}{comma}\n",
+            serde_json::Value::from(*cmd),
+            serde_json::Value::from(rows.clone())
+        ));
+    }
+    out.push('}');
+    out
+}
+
+/// TS 声明 `type X = …;` ⇒ `…`：去掉注释、空白压成一个、`, }` 收成 ` }`。
+fn ts_body(decl: &str) -> String {
+    let mut s = String::new();
+    let mut rest = decl;
+    while let Some(i) = rest.find("/*") {
+        s.push_str(&rest[..i]);
+        rest = rest[i..].find("*/").map_or("", |j| &rest[i + j + 2..]);
+    }
+    s.push_str(rest);
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let s = s.replace(", }", " }").replace("{ }", "{}");
+    let s = s.trim_end_matches(';').trim();
+    s.split_once(" = ").map_or(s, |(_, b)| b).trim().to_string()
+}
+
+/// 按最外层的 `sep` 切（括号里的不切）。
+fn split_top(s: &str, sep: char) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+    for c in s.chars() {
+        match c {
+            '{' | '(' | '[' | '<' => depth += 1,
+            '}' | ')' | ']' | '>' => depth -= 1,
+            _ => {}
+        }
+        if c == sep && depth == 0 {
+            out.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
+/// 一段类型是不是「几种对象形之一」（两种以上、每种都是对象、没有字面量格）⇒ 各种形（具名的换成它的声明）。
+fn object_forms(
+    body: &str,
+    decls: &std::collections::BTreeMap<&str, String>,
+) -> Option<Vec<String>> {
+    let members = split_top(body, '|');
+    if members.len() < 2 {
+        return None;
+    }
+    members
+        .iter()
+        .map(|m| {
+            let m = decls.get(m.as_str()).map_or(m.as_str(), String::as_str);
+            (m.starts_with('{')
+                && m.ends_with('}')
+                && !m.contains(": \"")
+                && !m.starts_with("{ \""))
+            .then(|| m.to_string())
+        })
+        .collect()
+}
+
+/// ★ 入参形表（`cli.rs` 的 `ARG_FORMS`）与照类型现打的逐字相等；表里至少有 `history-facts` 与 `rotation-view` 那两处。
+#[test]
+fn the_arg_forms_table_is_what_the_types_generate() {
+    let fresh = arg_forms_fresh();
+    assert!(
+        fresh.contains("\"history-facts\"") && fresh.contains("\"rotation-view\""),
+        "现打的表里没有 history-facts · rotation-view —— 生成器在空转：\n{fresh}"
+    );
+    assert_eq!(
+        ARG_FORMS, fresh,
+        "`cli.rs` 的 ARG_FORMS 与照类型现打的不一致：把下面这一段照抄进 `ARG_FORMS = r#\"…\"#`\n{fresh}"
+    );
+}
+
+// ───────────────────────── --text 拼不出 ─────────────────────────
+
+/// ★ `--text`：有可拼的 ⇒ 拼出来的字；没有、档只读 ⇒ `no_text`；没有、档不是只读（做成了）⇒ 那一行 JSON。
+#[test]
+fn text_or_json_joins_refuses_or_falls_back_by_the_tier() {
+    use crate::wire::spec::Write;
+    let with = serde_json::json!({"text": "两条在跑"});
+    assert_eq!(text_or_json(&with, Some(Write::Read)).unwrap(), "两条在跑");
+    let bare = serde_json::json!({"n": 3});
+    let f = text_or_json(&bare, Some(Write::Read)).unwrap_err();
+    assert_eq!(f.code.as_deref(), Some("no_text"));
+    assert!(
+        f.raw.as_deref().unwrap_or_default().contains("--text"),
+        "原话没说去掉 --text：{:?}",
+        f.raw
+    );
+    for w in [
+        Write::Target,
+        Write::Action,
+        Write::Cas("ifRev"),
+        Write::Keyed("key"),
+    ] {
+        assert_eq!(
+            text_or_json(&bare, Some(w)).unwrap(),
+            bare.to_string(),
+            "{w:?}"
+        );
+    }
+}
+
+/// ★ CLI 入口上：只读、回包空的那一条（`--ping`）带 `--text` ⇒ 退 2、stdout 空，stderr 是那一句 ＋ 复制详情（码 `no_text`）。
+#[test]
+fn a_text_ask_with_nothing_to_join_says_no_text() {
+    let (rc, out, err) = run_cli(&strs(&["--ping", "--text"]), std::io::empty());
+    assert_eq!(rc, 2, "stdout：{out:?} · stderr：{err}");
+    assert!(out.is_empty(), "出了空行：{out:?}");
+    assert!(err.contains("no_text"), "{err}");
+    assert!(err.contains("--text"), "原话没说去掉 --text：{err}");
+}
+
+// ───────────────────────── --commands 的档与筛选 ─────────────────────────
+
+/// 跑一遍 `--commands`（后面跟 `extra`），收 (退出码, stdout, stderr)。
+fn commands(extra: &[&str]) -> (i32, String, String) {
+    let args: Vec<String> = std::iter::once("--commands")
+        .chain(extra.iter().copied())
+        .map(str::to_string)
+        .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let rc = crate::stream::catalog::run_with(&args, &mut out, &mut err, &Default::default());
+    (
+        rc,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+/// `--commands` 带筛选那一趟交回的行（stdout 那一行里的 `commands`）。
+fn listed(extra: &[&str]) -> Vec<serde_json::Value> {
+    let (rc, out, err) = commands(extra);
+    assert_eq!(rc, 0, "{extra:?} 没退 0：{err}");
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    v["commands"].as_array().unwrap().clone()
+}
+
+/// ★ 帧命令每条带档 `tier`（照登记行的档）与功能名 `feature`（登它的那个功能）；一次性子命令没有档、不带 `tier`。
+#[test]
+fn every_frame_row_carries_its_registry_tier_and_feature() {
+    let rows = listed(&[]);
+    let mut seen = 0;
+    for f in crate::stream::inbound::registry::on() {
+        for s in f.commands {
+            let row = rows
+                .iter()
+                .find(|r| r["cmd"] == s.name)
+                .unwrap_or_else(|| panic!("口里没有 {}", s.name));
+            let tier = s.write.map(crate::stream::catalog::tier_word);
+            assert_eq!(row["tier"].as_str(), tier, "{} 的档", s.name);
+            assert_eq!(row["feature"], f.name, "{} 的功能", s.name);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 50, "帧命令不足 50 条 —— 本断言在空转");
+    let words: std::collections::BTreeSet<&str> =
+        rows.iter().filter_map(|r| r["tier"].as_str()).collect();
+    assert_eq!(
+        words,
+        ["action", "cas", "keyed", "read", "target"].into(),
+        "五档要都出现、不多不少"
+    );
+    for r in rows.iter().filter(|r| r.get("cmd").is_none()) {
+        assert!(r.get("tier").is_none(), "一次性子命令不带档：{r}");
+    }
+    let own = rows.iter().find(|r| r["cli"] == "--commands").unwrap();
+    assert!(
+        own.get("feature").is_none(),
+        "不归功能的不带 feature：{own}"
+    );
+}
+
+/// ★ 三种筛选各只留该留的，叠起来是「且」；不带筛选 ⇒ 全部。
+#[test]
+fn the_commands_filters_keep_only_their_rows() {
+    let all = listed(&[]);
+    assert_eq!(all.len(), crate::stream::catalog::catalog().len());
+
+    // 一次性子命令那几行线上不带 `feature`：归哪个功能照口里的那一格（`home`）算。
+    let sessions = listed(&["--feature", "sessions"]);
+    let want: Vec<serde_json::Value> = crate::stream::catalog::catalog()
+        .iter()
+        .filter(|e| e.home == Some("sessions"))
+        .map(|e| serde_json::to_value(e).unwrap())
+        .collect();
+    assert!(want.len() >= 10, "sessions 不足 10 条 —— 本断言在空转");
+    assert!(
+        want.iter().any(|r| r.get("cmd").is_none()),
+        "sessions 登的一次性子命令一条都没有 —— 「也留一次性子命令」那一半在空转"
+    );
+    assert_eq!(sessions, want, "--feature sessions");
+
+    let reads = listed(&["--reads"]);
+    assert!(!reads.is_empty() && reads.len() < all.len(), "--reads 没筛");
+    assert!(
+        reads.iter().all(|r| r["tier"] == "read"),
+        "--reads 漏进了别的档"
+    );
+    assert_eq!(
+        reads.len(),
+        all.iter().filter(|r| r["tier"] == "read").count(),
+        "--reads 少了只读的"
+    );
+
+    // `--agent` 照登记处的去处表：表里有的 ⇒ 归某份 agent skill 才列；插件绑进来、表里没有的 ⇒ 不是 `.ui_only` 才列。
+    use crate::stream::inbound::registry::{audience_of, for_agent};
+    let agent = listed(&["--agent"]);
+    let frame = || {
+        crate::stream::inbound::registry::on()
+            .iter()
+            .flat_map(|f| f.commands)
+    };
+    let ui_only =
+        |s: &crate::wire::spec::CommandSpec| matches!(s.cli, crate::wire::spec::Cli::UiOnly(_));
+    let not_for_agent: std::collections::BTreeSet<&str> = frame()
+        .filter(|s| match audience_of(s.name) {
+            Some(_) => !for_agent(s.name),
+            None => ui_only(s),
+        })
+        .map(|s| s.name)
+        .collect();
+    assert!(
+        frame().any(|s| not_for_agent.contains(s.name) && !ui_only(s)),
+        "不进 skill 的命令都带着 `.ui_only` —— 「照去处表、不照 `.ui_only`」那一半在空转"
+    );
+    for r in &agent {
+        let cmd = r["cmd"].as_str().unwrap_or_default();
+        assert!(
+            !not_for_agent.contains(cmd),
+            "--agent 里有不归 agent skill 的 {cmd}"
+        );
+    }
+    assert_eq!(
+        agent.len(),
+        all.len() - not_for_agent.len(),
+        "--agent 少了别的"
+    );
+    assert!(
+        agent.iter().any(|r| r["cli"] == "--commands"),
+        "一次性子命令 --agent 也列"
+    );
+
+    let both = listed(&["--reads", "--feature", "sessions", "--agent"]);
+    let want: Vec<&serde_json::Value> = all
+        .iter()
+        .filter(|r| {
+            r["feature"] == "sessions"
+                && r["tier"] == "read"
+                && !not_for_agent.contains(r["cmd"].as_str().unwrap_or_default())
+        })
+        .collect();
+    assert!(!want.is_empty(), "叠起来一条都不剩 —— 本断言在空转");
+    assert_eq!(both.iter().collect::<Vec<_>>(), want, "叠起来不是「且」");
+}
+
+/// 筛选写错 ⇒ `bad_args`、stdout 不出东西、退 2；原话说认得哪几个（功能名认不出 ⇒ 列出认得的功能 · 不认得的词 ⇒ 列出认得的筛选）。
+#[test]
+fn a_bad_commands_filter_is_refused_with_what_it_takes() {
+    for (extra, needle) in [
+        (&["--feature", "no-such"][..], "sessions"),
+        (&["--feature"][..], "--feature"),
+        (&["--feature", "sessions", "--feature", "bus"][..], "twice"),
+        (&["--read"][..], "--reads"),
+    ] {
+        let (rc, out, err) = commands(extra);
+        assert_eq!(rc, 2, "{extra:?}");
+        assert!(out.is_empty(), "{extra:?} 出了 stdout：{out}");
+        let v: serde_json::Value = serde_json::from_str(err.trim()).unwrap();
+        assert_eq!(v["code"], "bad_args", "{extra:?}：{err}");
+        assert!(
+            v["detail"].as_str().unwrap().contains(needle),
+            "{extra:?} 的原话没说 {needle}：{err}"
+        );
+    }
+}
+
+// ───────────────────────── --view 的具名预设 ─────────────────────────
+
+/// ★ `--view agent`（一个小写词）⇒ 具名预设那一形（字符串）交给登记处那一处判；照它裁的成品少了预设挑掉的格。
+/// 进程内没有一棵沙箱里的记录树，带成品的命令跑不出成功那一份：裁这一步照 CLI 入口同一条路（`view_of` → `plan_for` → `Plan::apply`）走。
+#[test]
+fn the_cli_view_flag_takes_a_named_preset() {
+    let decl = view_of(&strs(&["--view", "agent"])).expect("--view agent 解得出");
+    assert_eq!(decl, serde_json::json!("agent"));
+    let plan = crate::stream::inbound::views::plan_for("history-read", &decl)
+        .expect("history-read 收预设");
+    let row = serde_json::json!({"rows": [{"end": 9, "record": {
+        "t": "said", "id": "u1", "agent": "claude", "human": true, "draw": "card",
+        "who": {"speaker": "human", "text": "x"}, "blocks": [{"type": "text", "text": "x"}],
+    }}], "next": 9, "eof": true});
+    let cut = plan.apply(Some(row.clone())).unwrap();
+    assert!(
+        row["rows"][0]["record"].get("draw").is_some()
+            && cut["rows"][0]["record"].get("draw").is_none(),
+        "预设没去掉 draw：{cut}"
+    );
+    assert_eq!(cut["rows"][0]["record"]["id"], "u1", "没挑掉的格照留");
+
+    // CLI 入口上：预设过了声明那一关（错的是入参，不是 view）。
+    let (rc, _, err) = run_cli(
+        &strs(&["--history-read", "--view", "agent", "--args-b64", "e30="]),
+        std::io::empty(),
+    );
+    assert_eq!(rc, 2);
+    assert!(!err.contains("--view"), "预设在声明那一关就被拒了：{err}");
+}
+
+/// 认不出的预设名 ⇒ `bad_args`，原话说 `unknown preset`、列出认得的。
+#[test]
+fn an_unknown_view_preset_is_refused() {
+    let (rc, out, err) = run_cli(
+        &strs(&["--history-read", "--view", "nope", "--args-b64", "e30="]),
+        std::io::empty(),
+    );
+    assert_eq!((rc, out.as_str()), (2, ""), "{err}");
+    let v: serde_json::Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(v["code"], "bad_args", "{err}");
+    let detail = v["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("unknown preset") && detail.contains("agent"),
+        "{detail}"
     );
 }

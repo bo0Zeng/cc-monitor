@@ -26,8 +26,8 @@ pub(crate) fn fork(f: &OwnFork<'_>) -> Result<String, ForkFail> {
     })?;
     let result = super::app_server::ask(f.home, "thread/fork", &fork_params(f.sid, &turn))
         .map_err(|e| {
-            tracing::debug!("codex fork: {e}");
-            ForkFail::Failed
+            tracing::debug!("codex fork: {e:?}");
+            fork_fail_of(&e)
         })?;
     forked_id(&result).ok_or_else(|| {
         tracing::debug!("codex fork: reply without thread.id");
@@ -54,6 +54,15 @@ pub(crate) fn turn_of(file: &Path, message: &str) -> Option<String> {
             }
         }
         start += n as u64;
+    }
+}
+
+/// 问 app-server 没成 ⇒ 叉的结局：请求发出去了、没等到回包 ⇒ 不知道成没成（那一边可能已经写好了新会话；不扫新 rollout
+/// 下结论：新会话的 id 只在回包里）；确定没办成 ⇒ 没叉成。
+pub(crate) fn fork_fail_of(e: &super::app_server::AskFail) -> ForkFail {
+    match e {
+        super::app_server::AskFail::Unsure(_) => ForkFail::Unsure,
+        super::app_server::AskFail::Failed(_) => ForkFail::Failed,
     }
 }
 

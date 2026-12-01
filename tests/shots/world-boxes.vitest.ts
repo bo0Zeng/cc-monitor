@@ -19,9 +19,10 @@ import { UNTIL_CEILING, WALL_CEILING_MS } from "../test-support/wall-ceiling";
 const POOL = "./real/pool.mjs";
 type Pool = { plugin: { configureServer: (s: { middlewares: { use: (f: Serve) => void } }) => void }; close: () => void };
 type Serve = (req: unknown, res: unknown, next: () => void) => Promise<void>;
-const { backendPool, settledAs } = (await import(POOL)) as {
+const { backendPool, settledAs, boxMounts } = (await import(POOL)) as {
   backendPool: (o: { repo: string; sandbox: string }) => Pool;
   settledAs: (frame: unknown) => { sid: string; fate: string } | null;
+  boxMounts: (bins: string[]) => string[];
 };
 
 /**
@@ -44,6 +45,33 @@ describe("收场认得出裁出来的那一帧", () => {
 const boxWorks =
   process.platform !== "win32" &&
   spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc", "--unshare-net", "--", "/bin/true"]).status === 0;
+
+/**
+ * 台架在沙箱里敲的工具（tmux · bwrap · python3）装在沙箱盖掉的目录底下（调度的根在内存盘 `/dev/shm` 上 ⇒ 环境声明装的那几样都在 `/dev` 底下，
+ * 沙箱新起一份 `/dev` 就看不见了）：那一项（bin 的上一层）只读挂回同一路径，沙箱里照样敲得到；只挂那一项，不挂整个 `/dev/shm`。
+ */
+describe.skipIf(!boxWorks || !existsSync("/dev/shm"))("沙箱盖掉的目录底下的工具", () => {
+  it("落在内存盘上的那一项挂回原处、沙箱里敲得到；只挂它，盖掉之外的不挂", () => {
+    const item = mkdtempSync("/dev/shm/shots-tool-");
+    try {
+      mkdirSync(path.join(item, "bin"));
+      const tool = path.join(item, "bin", "probe");
+      writeFileSync(tool, "#!/bin/sh\necho seen\n", { mode: 0o755 });
+      const mounts = boxMounts([tool, "/bin/sh"]);
+      const at = mounts.indexOf("--dev");
+      expect(mounts.slice(at + 2)).toEqual(["--ro-bind", item, item]);
+      const r = spawnSync("bwrap", [...mounts, "--unshare-pid", "--proc", "/proc", "--", tool], { encoding: "utf8" });
+      expect([r.status, r.stdout, r.stderr]).toEqual([0, "seen\n", ""]);
+      // 工具直接放在盖掉的目录下一层（bin 的上一层就是 `/dev/shm` 本身）⇒ 只挂它所在的那一层，不挂整个 `/dev/shm`
+      const flat = path.join(item, "flat");
+      writeFileSync(flat, "#!/bin/sh\necho flat\n", { mode: 0o755 });
+      const shallow = boxMounts([flat]);
+      expect(shallow.slice(shallow.indexOf("--dev") + 2)).toEqual(["--ro-bind", item, item]);
+    } finally {
+      rmSync(item, { recursive: true, force: true });
+    }
+  });
+});
 
 /** 后端替身：常驻那一形落记号并守着；问常驻 ⇒ 记号在才算问到。 */
 const BACKEND = `#!/bin/sh

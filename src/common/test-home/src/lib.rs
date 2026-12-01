@@ -20,7 +20,8 @@
 //! 临时目录也一样：每个测试进程起来时在外面给的临时目录下建自己的沙箱根，`TMPDIR`（Windows 上 `TMP` · `TEMP`）指进去，
 //! 进程退出时（判据红了也一样）整个删掉 —— 判据各自建的临时目录、它起的子进程留下的套接字目录都随它走，不在系统临时目录里攒着。
 //!
-//! 另外收着几样判据共用的小助手，每样只这一份实现：临时目录（[`scratch`] · [`list`]）、马上 exec 的假程序（[`write_exe`]）、目录改权限位（[`set_dir_mode`]）、
+//! 另外收着几样判据共用的小助手，每样只这一份实现：清环境重起本测试二进制（[`rerun`]：子进程的沙箱跟着本进程走，
+//! 它 exec 走了也不在系统临时目录留 `ccm-<pid>`）、临时目录（[`scratch`] · [`list`]）、马上 exec 的假程序（[`write_exe`]）、目录改权限位（[`set_dir_mode`]）、
 //! 撑开 fork 窗口（[`forking`]）、「别人持锁」（[`held_elsewhere`] · [`let_go`]）。
 
 use std::path::{Path, PathBuf};
@@ -90,6 +91,30 @@ pub fn scratch(tag: &str) -> PathBuf {
         panic!("test-home: 建不出 {}：{e}", d.display());
     }
     d
+}
+
+/// 判据要把本测试二进制当子进程再起一次、只跑 `test` 那一条（`--exact --ignored --nocapture --test-threads=1`）、
+/// 环境全清（只有调用方再 `.env(..)` 交的）：都从这里拿 `Command`。清完交回 [`SANDBOX_MARK`] 与临时目录那几个变量，都指本进程
+/// 沙箱根 ⇒ 子进程走「继承了沙箱标记」那一支，不在系统临时目录另建沙箱根；它建的东西都随本进程退出删掉 —— 子进程最后 exec 成
+/// 别的程序（退出时删沙箱根那一步不跑）也不留。`TMUX_TMPDIR` 不交：子进程补成同一个沙箱根底下的 `tx`（调用方交了照它的）。
+pub fn rerun(test: &str) -> std::process::Command {
+    let exe = std::env::current_exe()
+        .unwrap_or_else(|e| panic!("test-home: 拿不到测试二进制自己的路径：{e}"));
+    let root = sandbox_root();
+    let mut c = std::process::Command::new(exe);
+    c.args([
+        test,
+        "--exact",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ])
+    .env_clear()
+    .env(SANDBOX_MARK, &root);
+    for k in TEMP_VARS {
+        c.env(k, &root);
+    }
+    c
 }
 
 /// 判据要看自己铺的临时目录里有什么：都从这里列。回目录里的名字（文件与子目录都算），排好序；列不出 ⇒ panic。

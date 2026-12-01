@@ -3,14 +3,17 @@
  * 画面尾部的空行不画（打开即贴着有内容的最后一行，不停在下方空白处）；实时流停了（不是那台断开）⇒ 当场重问名单、页头照新那一行；
  * 没往上翻就一直贴底，「回到最新」只在用户真往上翻过之后出。读写换成假的。
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { TerminalPage, type InputHolds, type TerminalReads, type Watched } from "../../../src/frontend/ui/terminal-page";
-import type { TerminalRow, TerminalShot } from "../../../src/frontend/ui/terminal-reads";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
+import { Dock } from "../../../src/frontend/ui/kit/dock";
+
+import { TerminalPage, type InputHolds, type TerminalReads, type Watched } from "../../../src/frontend/ui/features/sessions/terminals/terminal-page";
+import type { TerminalRow, TerminalShot } from "../../../src/frontend/ui/features/sessions/terminals/terminal-reads";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import type { SessionFace } from "../../../src/frontend/ui/generated/SessionFace";
-import type { FollowEvents } from "../../../src/frontend/ui/terminal-follow";
+import type { FollowEvents } from "../../../src/frontend/ui/features/sessions/terminals/terminal-follow";
 import { goldenFace, liveFace } from "../../test-support/session-faces";
 
 function row(over: Partial<TerminalRow>): TerminalRow {
@@ -302,5 +305,123 @@ describe("没往上翻就一直贴底（A17-166-92-2）", () => {
     events().screen(linesOf(60, "c"));
     expect(screen.scrollTop).toBe(60 * LINE_PX - 200);
     expect(followHidden(page)).toBe(true);
+  });
+});
+
+describe("进框 · 离开框（同会话输入框：Enter 进 · Esc 只经层栈）", () => {
+  const key = (at: Element, k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const e = new KeyboardEvent("keydown", { code: k, key: k, bubbles: true, cancelable: true, ...init });
+    at.dispatchEvent(e);
+    return e;
+  };
+  async function shown(visible = true): Promise<{ page: TerminalPage; box: HTMLTextAreaElement; left: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn> }> {
+    const left = vi.fn();
+    const send = vi.fn(async () => ({ result: "delivered", note: "S-delivered", acts: [] }));
+    const reads = {
+      list: vi.fn(async () => [row({ terminal: "%1", sid: "s1" })]),
+      shot: vi.fn(async () => EMPTY_SHOT),
+      send,
+      follow: vi.fn(() => ({ stop: () => {} })),
+    };
+    const page = new TerminalPage({ active: () => tabOf(liveFace("idle", true)), focusStream: left }, reads as unknown as TerminalReads, { take: vi.fn(), release: vi.fn() } as unknown as InputHolds);
+    document.body.replaceChildren(page.el);
+    page.sessionChanged();
+    page.setVisible(visible);
+    await flush();
+    const box = page.el.querySelector("textarea");
+    if (box !== null) box.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    return { page, box: box!, left, send };
+  }
+  afterEach(() => dispatcher.stop());
+
+  it("🔴 页显着、框没锁 ⇒ focus() 进框、光标到末尾、草稿原样、什么都没送", async () => {
+    const { page, box, send } = await shown();
+    box.value = "草稿·夹具";
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(page.focus()).toBe(true);
+    expect(document.activeElement).toBe(box);
+    expect(box.selectionStart).toBe(box.value.length);
+    expect(box.value).toBe("草稿·夹具");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("🔴 页没显着 ⇒ focus() 不进框、回否（宿主照它往下找）", async () => {
+    const { page } = await shown(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(page.focus()).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("🔴 框里按 Esc ⇒ 层栈那一处把焦点还给它的家（页上不另认 Esc）", async () => {
+    const { box, left } = await shown();
+    dispatcher.applyOverrides({});
+    dispatcher.start();
+    box.focus();
+    const e = key(box, "Escape");
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  /** 终端页开在真的底部抽屉里（同主窗口）：抽屉看得见 ⇔ 在层栈上。 */
+  function docked(page: TerminalPage): Dock<"terminal"> {
+    const dock = new Dock<"terminal">({
+      pages: [{ key: "terminal", icon: "terminal", label: "t", body: page.el }],
+      label: "d",
+      current: null,
+      height: 200,
+      defaultHeight: 200,
+      min: 100,
+      max: () => 400,
+      onChange: () => {},
+      onResize: () => {},
+    });
+    document.body.replaceChildren(dock.el);
+    return dock;
+  }
+
+  it("🔴 带抽屉：抽屉开着、后点进终端页的框 ⇒ 第一下 Esc 只离开框、抽屉还开着；第二下才收抽屉", async () => {
+    const { page, box, left } = await shown();
+    dispatcher.applyOverrides({});
+    dispatcher.start();
+    const dock = docked(page);
+    dock.show("terminal");
+    box.focus();
+    key(box, "Escape");
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(dock.current).toBe("terminal");
+    // 离开框那一下焦点由宿主挪回家（这里的家是探针，不挪）⇒ 手挪出框。
+    box.blur();
+    key(document.body, "Escape");
+    expect(dock.current).toBeNull();
+    expect(left).toHaveBeenCalledTimes(1);
+  });
+
+  it("🔴 带抽屉：焦点先在会话输入框、后开抽屉 ⇒ 第一下 Esc 收抽屉、框里焦点不动", async () => {
+    const { page } = await shown();
+    dispatcher.applyOverrides({});
+    dispatcher.start();
+    const dock = docked(page);
+    const composer = document.createElement("textarea");
+    document.body.appendChild(composer);
+    const home = vi.fn();
+    dispatcher.homeInput(composer, home);
+    composer.focus();
+    dock.show("terminal");
+    key(composer, "Escape");
+    expect(dock.current).toBeNull();
+    expect(home).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it("🔴 按住 Enter 进框后的自动重复不送（同会话输入框）", async () => {
+    const { box, send } = await shown();
+    box.value = "ls";
+    box.focus();
+    key(box, "Enter", { repeat: true });
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    key(box, "Enter");
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

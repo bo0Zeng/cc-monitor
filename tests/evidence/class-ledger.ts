@@ -33,11 +33,11 @@
  *
  * 第一版用 `` /`([^`]*)`/g `` 取模板，当场栽两次，两次都**静默给出错答案**：
  *
- * - **嵌套模板**：`src/frontend/ui/paste-block.ts:90` 是
+ * - **嵌套模板**：`src/frontend/ui/features/sessions/record/paste-block.ts:90` 是
  *   `` root.className = `paste-block${spec.className ? ` ${spec.className}` : ""}` ``。
  *   正则在**内层**那个反引号就收尾 ⇒ 拿到的静态段是 `paste-block${spec.className ? `，
  *   token 切出来是 `paste-block$` 之类的垃圾，`.paste-block` 当场被判成死规则。
- * - **正则字面量里的引号**：`src/frontend/ui/launcher-diagnostics.ts:149` 是
+ * - **正则字面量里的引号**：`src/frontend/ui/features/sessions/launch/launcher-diagnostics.ts:149` 是
  *   ``  const q = (s) => `'${s.replace(/'/g, `'\\''`)}'` ``。
  *   那个 `/'/g` 里的单引号被当成字符串开头 ⇒ 词法**整份文件错位**，
  *   同一个文件里 476 行的 `wrap.className = "ccm-alias-gen"` 就此读不到 ⇒ 4 个类平白变死。
@@ -70,6 +70,7 @@ import { join, relative, resolve } from "node:path";
 
 import { filePaths } from "../test-support/production-sources.ts";
 import { REPO_ROOT } from "../test-support/repo-root.ts";
+import { stripComments } from "../test-support/strip-comments.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 词法器
@@ -128,21 +129,21 @@ export function scanStrings(src: string): LexToken[] {
  * 把注释涂成同长空白（换行保留），别的一个字不动。
  *
  * 方向 ② 的那几条正则是**在源码原文上跑**的，不走词法器 —— 不先把注释抹掉就会读到散文。
- * 现打栽过：`src/frontend/ui/render.ts:49` 的 JSDoc 里逐字写着
+ * 现打栽过：`src/frontend/ui/features/sessions/record/render.ts:49` 的 JSDoc 里逐字写着
  * `` `<code class="hljs language-X">` ``，于是 `.language-X` / `.code-pending` 这种
  * **只存在于注释里的名字**被当成"代码在用的类"，方向 ② 平白多出两条假账。
+ *
+ * 剥法就是共用那一份 `stripComments(…, "ts")`，比早先借 `lexCore` 的剥法窄：模板串整段当不透明字符串（`strip-comments` 取舍 2），
+ * ⇒ `${…}` 里的注释不剥；模板里嵌模板时在里层那个反引号处就当外层收尾（之后到下一个反引号之间当代码读）。
+ * `${…}` 里的注释不剥 ⇒ 多读到几个「在用的类」，对 ② 是假红、会叫；嵌套模板错位的那一段两个方向都可能（该剥的没剥 · 字符串里的 `//`
+ * 被当注释剥掉、少读到类名 ⇒ 假绿）。这是有意接受的取舍：`css-ledger.vitest.ts` 里嵌套模板那一形（`paste-block` 那一行）经这里会错位，
+ * 那一条判的是 `scanStrings`（`lexCore` 认 `${}` 嵌套），不经这里。
  */
 export function stripCodeComments(src: string): string {
-  const spans: [number, number][] = [];
-  lexCore(src, spans);
-  const buf = [...src];
-  for (const [a, b] of spans) {
-    for (let i = a; i < b && i < buf.length; i++) if (buf[i] !== "\n") buf[i] = " ";
-  }
-  return buf.join("");
+  return stripComments(src, "ts");
 }
 
-function lexCore(src: string, comments?: [number, number][]): LexToken[] {
+function lexCore(src: string): LexToken[] {
   const out: LexToken[] = [];
   type Frame = { type: "tpl"; chunks: TplChunk[]; line: number } | { type: "expr"; depth: number };
   const stack: Frame[] = [];
@@ -164,20 +165,16 @@ function lexCore(src: string, comments?: [number, number][]): LexToken[] {
         continue;
       }
       if (c === "/" && src[i + 1] === "/") {
-        const a = i;
         while (i < n && src[i] !== "\n") i++;
-        comments?.push([a, i]);
         continue;
       }
       if (c === "/" && src[i + 1] === "*") {
-        const a = i;
         i += 2;
         while (i < n && !(src[i] === "*" && src[i + 1] === "/")) {
           if (src[i] === "\n") line++;
           i++;
         }
         i += 2;
-        comments?.push([a, Math.min(i, n)]);
         continue;
       }
       if (c === "/" && opensRegex(src, i)) {
@@ -288,10 +285,9 @@ function lexCore(src: string, comments?: [number, number][]): LexToken[] {
 
 const blankOut = (m: string): string => m.replace(/[^\n]/g, " ");
 
-/** 把注释与字符串涂成同长空白（行号不变），剩下的才是选择器与声明。 */
+/** 把注释（经 `strip-comments`）与字符串涂成同长空白（行号不变），剩下的才是选择器与声明。 */
 function stripCssNoise(src: string): string {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, blankOut)
+  return stripComments(src, "css")
     .replace(/"(?:[^"\\\n]|\\.)*"/g, blankOut)
     .replace(/'(?:[^'\\\n]|\\.)*'/g, blankOut);
 }
@@ -373,7 +369,7 @@ function walk(dir: string, keep: (p: string) => boolean): string[] {
  * 把一段文本切成「类名形状」的 token。
  *
  * ⚠ **按"类名能用的字符"切，不按空白切**。按空白切会让 `` `<div class="code-bar">` ``
- * 里的 `code-bar` 切不出来（它连在 `class="` 上），而那正是 `src/frontend/ui/render.ts` 挂
+ * 里的 `code-bar` 切不出来（它连在 `class="` 上），而那正是 `src/frontend/ui/features/sessions/record/render.ts` 挂
  * `.code-bar` / `.code-lang` / `.code-copy` 的唯一写法。
  */
 function classTokens(text: string): string[] {
@@ -437,7 +433,7 @@ const USE_FORMS: { name: string; re: RegExp; fromSelector: boolean }[] = [
   // `el.className = "a b"` / `{ className: "a b" }` / `el.className += " a"`
   { name: "className 赋值", re: /\bclassName\s*(?:=|\+=|:)\s*"([^"\n]*)"/g, fromSelector: false },
   { name: "className 赋值", re: /\bclassName\s*(?:=|\+=|:)\s*'([^'\n]*)'/g, fromSelector: false },
-  // HTML 片段里的 class 属性（`src/frontend/ui/render.ts` 大量这么写）
+  // HTML 片段里的 class 属性（`src/frontend/ui/features/sessions/record/render.ts` 大量这么写）
   { name: "class 属性", re: /\bclass\s*=\s*"([^"\n<>]*)"/g, fromSelector: false },
   // `classList.add("a", "b")` 这一族
   { name: "classList", re: /\bclassList\.(?:add|remove|toggle|contains|replace)\(([^)\n]*)\)/g, fromSelector: false },

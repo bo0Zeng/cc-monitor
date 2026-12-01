@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use cmd_wire::live::{BlockKind, LiveBlock, LiveCard, LiveOp, LivePhase};
 /// 折出来的成品形住契约包（线上的形），这里转出：折法用它、手机核心照旧从这里取。
 pub use cmd_wire::live::{LiveCardNow, LiveCards, LiveChange, LiveTail, Where};
-use cmd_wire::md::{Inl, MdBlock};
+use cmd_wire::sessions::record::md::{Inl, MdBlock};
 use copy_core::copy_text;
 
 /// 工具块那一句（那台没报工具名 ⇒ `?`）。

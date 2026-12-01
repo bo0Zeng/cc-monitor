@@ -1,10 +1,123 @@
 //! 记录面：`RecordFace` 一家的会话记录怎么读，与按 sid · 按路径问它的那几个入口。
 
 use super::*;
+use crate::common::said::Said;
 
-/// 改写那一形（[`BranchFace::Rewrite`]）：`(记录, 分叉点消息 id, 源 sid, 新 sid)` ⇒ 新会话的记录。
+/// 改写那一形（[`BranchFace::Rewrite`]）：`(源记录从尾往前交, 分叉点消息 id, 源 sid, 新 sid)` ⇒ 新会话的记录。
+/// 那一家从尾往前要行，要到够用就停（不必读到文件头），再按位置取回要的那几行整行解析。
 pub(crate) type BranchFn =
-    fn(&[serde_json::Value], &str, &str, &str) -> Result<Vec<serde_json::Value>, String>;
+    fn(&mut dyn BackLines, &str, &str, &str) -> Result<Vec<serde_json::Value>, BranchFail>;
+
+/// 一行在源里的位置（起点字节偏移 · 字节数），取回那一行整行解析用（[`BackLines::record_at`]）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinePos {
+    pub at: u64,
+    pub len: u64,
+}
+
+/// 从尾往前交出的一行：位置 ＋ 去掉 BOM 与首尾空白之后的原文（可能是空串 · 不是 JSON）。
+#[derive(Debug, Clone)]
+pub struct BackLine {
+    pub pos: LinePos,
+    pub text: String,
+}
+
+/// 分叉读源记录的那只手（通用层给，那一家用）：从文件末尾往前一行一行交，再按位置取回某一行整行解析。
+/// 读不动 · 单行超上限 ⇒ `Err`（文案表那一句 ＋ 原话）。
+pub trait BackLines {
+    /// 往前一行；读到文件头 ⇒ `None`。
+    fn prev(&mut self) -> Result<Option<BackLine>, Said>;
+    /// 取回 `pos` 那一行，整行解析成一条记录。
+    fn record_at(&mut self, pos: LinePos) -> Result<serde_json::Value, Said>;
+}
+
+impl<T: BackLines + ?Sized> BackLines for &mut T {
+    fn prev(&mut self) -> Result<Option<BackLine>, Said> {
+        (**self).prev()
+    }
+    fn record_at(&mut self, pos: LinePos) -> Result<serde_json::Value, Said> {
+        (**self).record_at(pos)
+    }
+}
+
+/// 改写不成：源读不动（[`BackLines`] 交的那一句）· 那一家拒（原话）。
+#[derive(Debug)]
+pub enum BranchFail {
+    Read(Said),
+    Refuse(String),
+}
+
+impl std::fmt::Display for BranchFail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BranchFail::Read(s) => f.write_str(&s.said),
+            BranchFail::Refuse(m) => f.write_str(m),
+        }
+    }
+}
+
+/// 交得出 [`BackLines`] 的那几样：通用层那只手（`&mut`，分叉落盘那一条）；判据里另有一串字面记录（下面 `[Value; N]` 那一份）。
+pub trait IntoBackLines {
+    type Lines: BackLines;
+    fn into_back_lines(self) -> Self::Lines;
+}
+
+impl<'a, T: BackLines + ?Sized> IntoBackLines for &'a mut T {
+    type Lines = &'a mut T;
+    fn into_back_lines(self) -> Self::Lines {
+        self
+    }
+}
+
+/// 判据用（本包与上层测试）：一串已解好的记录当一份源，从尾往前交（位置 ＝ 下标）；`pulled` 数交出过几行。
+#[cfg(any(test, feature = "test-support"))]
+pub struct MemLines<'a> {
+    lines: &'a [serde_json::Value],
+    next: usize,
+    pub pulled: usize,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<'a> MemLines<'a> {
+    pub fn new(lines: &'a [serde_json::Value]) -> Self {
+        MemLines {
+            lines,
+            next: lines.len(),
+            pulled: 0,
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl BackLines for MemLines<'_> {
+    fn prev(&mut self) -> Result<Option<BackLine>, Said> {
+        if self.next == 0 {
+            return Ok(None);
+        }
+        self.next -= 1;
+        self.pulled += 1;
+        let text = self.lines[self.next].to_string();
+        Ok(Some(BackLine {
+            pos: LinePos {
+                at: self.next as u64,
+                len: text.len() as u64,
+            },
+            text,
+        }))
+    }
+    fn record_at(&mut self, pos: LinePos) -> Result<serde_json::Value, Said> {
+        Ok(self.lines[pos.at as usize].clone())
+    }
+}
+
+/// 上层判据直接交一串字面记录（`session_open_tests::an_own_fork_agent_is_refused_a_branch_record`）。
+#[cfg(any(test, feature = "test-support"))]
+impl<'a, const N: usize> IntoBackLines for &'a [serde_json::Value; N] {
+    type Lines = MemLines<'a>;
+    fn into_back_lines(self) -> Self::Lines {
+        MemLines::new(self)
+    }
+}
 
 /// 一家怎么分叉（[`RecordFace::branch`]）。
 #[derive(Clone, Copy)]
@@ -33,6 +146,8 @@ pub enum ForkFail {
     NoTurn { message: String },
     /// 那一家叉的那一下没成（它自己的命令 / 写不成）。
     Failed,
+    /// 叫那一家叉了、没等到它回话（到期 · 它没回就退了）：那一边可能已经写好了新会话，不知道成没成。
+    Unsure,
 }
 
 /// 按 sid 找到的那份会话记录：哪一家（照哪一根找到的就是哪一家，读者认家只照它，不照路径另猜）· 那一家那个号的家 ·
@@ -45,26 +160,33 @@ pub struct SessionAt {
     pub file: PathBuf,
 }
 
-/// `registry` 里 `kind` 那一家的分叉记录变换 —— 通用层（`control/fork_write.rs`）写分叉记录的唯一入口。
+/// `registry` 里 `kind` 那一家的分叉记录变换 —— 通用层（`control/sessions/launch/fork_write.rs`）写分叉记录的唯一入口。
 /// 只答改写那一形；那一家自己叉（[`BranchFace::Own`]）⇒ 照实拒（它不写分叉记录，经起会话叉）；那一家不分叉 ⇒ 照实拒。
 pub fn build_branch_records(
     registry: &[Adapter],
     kind: &str,
-    lines: &[serde_json::Value],
+    source: impl IntoBackLines,
     message_uuid: &str,
     src_sid: &str,
     new_sid: &str,
-) -> Result<Vec<serde_json::Value>, String> {
+) -> Result<Vec<serde_json::Value>, BranchFail> {
     match adapter_among(registry, kind)
         .and_then(|a| a.records)
         .and_then(|r| r.branch)
     {
-        Some(BranchFace::Rewrite(f)) => f(lines, message_uuid, src_sid, new_sid),
-        Some(BranchFace::Own(_)) => Err(
+        Some(BranchFace::Rewrite(f)) => f(
+            &mut source.into_back_lines(),
+            message_uuid,
+            src_sid,
+            new_sid,
+        ),
+        Some(BranchFace::Own(_)) => Err(BranchFail::Refuse(
             "refuse fork: this agent forks by itself at launch and writes no branch record"
                 .to_string(),
-        ),
-        None => Err("no agent adapter can fork a session".to_string()),
+        )),
+        None => Err(BranchFail::Refuse(
+            "no agent adapter can fork a session".to_string(),
+        )),
     }
 }
 
@@ -280,6 +402,98 @@ pub struct DeleteCommand {
     pub args: Vec<String>,
     pub env: Vec<(&'static str, std::ffi::OsString)>,
     pub record: PathBuf,
+}
+
+/// 认不出的工具那一步结果到了之后右侧那一句（[`cmd_wire::sessions::record::ToolStep::text`]）：哪一家出 `ToolStep` 都取它，适配层只判认不认得。
+pub fn unknown_step_text() -> crate::common::cells::Words {
+    crate::common::cells::Words(copy_core::copy_text("stream.step.unknown", &[]))
+}
+
+/// 一步改了几处时，行差里第 `n` 处那一段的段头（从 1 数）：适配层只数第几段。
+pub fn diff_segment_text(n: usize) -> String {
+    copy_core::copy_text("cards.diff.segment", &[("n", &n.to_string())])
+}
+
+/// 🔴 删历史会话那一份的围栏（唯一一处；判定与那几句都在这里）。那一家只递自己的几样：记录树的根（`root`，其下每个项目一个目录）·
+/// 这个 sid 的文件名（`file_name`）· 按 sid 找那一份（`find`，sid 形状不合法先于任何 IO 拒）· 是不是会话记录的形状（`shaped`）。
+///
+/// 1. 找不到 ⇒ sid 形状对说「记录已不在」、不对说「目标无效」；下层原话记一行日志（这一句没有原话位）。
+/// 2. 根 · 那一份都解到底（解不到 ⇒ 原因词照下层 IO 错）；解完不在根底下 ⇒ 在目录之外（一条指出去的链接）。
+/// 3. 恰是「根/<一层目录>/<那个文件名>」⇒ 否则形状不对（子代理那种更深的文件）。
+/// 4. 形状那一问答否 ⇒ 不像会话记录。
+pub fn session_file_fenced(
+    root: &Path,
+    sid: &str,
+    file_name: &str,
+    find: impl FnOnce(&Path, &str) -> Result<PathBuf, String>,
+    shaped: impl FnOnce(&Path) -> bool,
+) -> Result<PathBuf, String> {
+    use crate::common::said::{IntoNote as _, Said};
+    use copy_core::copy_text;
+    let found = find(root, sid).map_err(|e| {
+        let said = if shell_quote_core::session_id_ok(sid) {
+            copy_text("beSessionDelete.delete.notFound", &[("id", sid)])
+        } else {
+            copy_text("beSessionDelete.delete.badId", &[("id", sid)])
+        };
+        Said::with_raw(said, e).into_note()
+    })?;
+    let real_root = Ro::canonicalize(root).map_err(|e| {
+        Said::with_raw(
+            copy_text(
+                "beSessionDelete.delete.rootUnresolved",
+                &[
+                    ("id", sid),
+                    ("path", &root.display().to_string()),
+                    ("why", &copy_core::io_reason(e.kind())),
+                ],
+            ),
+            e,
+        )
+        .into_note()
+    })?;
+    let real = Ro::canonicalize(&found).map_err(|e| {
+        Said::with_raw(
+            copy_text(
+                "beSessionDelete.delete.fileUnresolved",
+                &[
+                    ("id", sid),
+                    ("path", &found.display().to_string()),
+                    ("why", &copy_core::io_reason(e.kind())),
+                ],
+            ),
+            e,
+        )
+        .into_note()
+    })?;
+    let rel = real.strip_prefix(&real_root).map_err(|_| {
+        copy_text(
+            "beSessionDelete.delete.outsideRoot",
+            &[
+                ("id", sid),
+                ("path", &real.display().to_string()),
+                ("root", &real_root.display().to_string()),
+            ],
+        )
+    })?;
+    let segs: Vec<&std::ffi::OsStr> = rel.iter().collect();
+    if segs.len() != 2 || segs[1] != std::ffi::OsStr::new(file_name) {
+        return Err(copy_text(
+            "beSessionDelete.delete.wrongShape",
+            &[
+                ("id", sid),
+                ("want", file_name),
+                ("path", &rel.display().to_string()),
+            ],
+        ));
+    }
+    if !shaped(&real) {
+        return Err(copy_text(
+            "beSessionDelete.delete.notRecord",
+            &[("id", sid), ("path", &real.display().to_string())],
+        ));
+    }
+    Ok(real)
 }
 
 /// 窄口之一：sid ⇒ 要删的那一份（[`locate_session_for_delete_among`] 在生产注册表 · 这台的根表上）。
@@ -517,7 +731,7 @@ fn count_parse() {
 }
 
 /// 一行在文件里的起点字节偏移 ⇒ 没有自己身份的记录用的那个 id（会话内唯一、各条读路给出的都一样）。
-pub(crate) fn line_id(start: u64) -> String {
+pub fn line_id(start: u64) -> String {
     format!("@{start}")
 }
 

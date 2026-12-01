@@ -22,8 +22,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-import { RemoteSection } from "../../../../src/frontend/ui/settings/remote-section";
-import { MachineCard } from "../../../../src/frontend/ui/settings/machine-card";
+import { RemoteSection } from "../../../../src/frontend/ui/features/machines/settings/remote-section";
+import { MachineCard } from "../../../../src/frontend/ui/features/machines/settings/machine-card";
 import type { Host } from "../../../../src/frontend/ui/generated/Host";
 
 /** 表单里一台的缺省样子（同界面「添加机器」那一张空卡）。 */

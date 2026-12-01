@@ -7,9 +7,9 @@ use tokio::sync::mpsc;
 
 #[test]
 fn every_place_names_a_registered_command_and_a_catalogued_product() {
-    use crate::faces::cells_catalog::PRODUCTS;
-    let with_places: Vec<_> = super::super::REGISTRY
-        .iter()
+    let all = super::super::registry::FEATURES;
+    let products = || products_in(all);
+    let with_places: Vec<_> = super::super::registry::commands_in(all)
         .filter(|s| !s.places.is_empty())
         .collect();
     assert!(
@@ -21,7 +21,7 @@ fn every_place_names_a_registered_command_and_a_catalogued_product() {
         let cmd = spec.name;
         for (at, product) in spec.places {
             assert!(
-                PRODUCTS.iter().any(|p| p.name == *product),
+                products().any(|p| p.name == *product),
                 "`{cmd}` 的 `{at}` 登记的成品 `{product}` 不在格目录里"
             );
             assert!(
@@ -41,9 +41,15 @@ fn a_view_naming_a_product_the_command_does_not_carry_is_refused() {
         f.raw.as_deref().is_some_and(|r| r.contains("facts")),
         "{f:?}"
     );
-    // 没登记住处的命令：带什么都拒（不当没说）
+    // 没登记住处的命令：带什么都拒（不当没说），那一句说这条命令不接 view
     let f = plan_for("ping", &json!({"omit": {"record": ["id"]}})).expect_err("ping 不出成品");
     assert_eq!(f.code.as_deref(), Some("bad_args"));
+    assert!(
+        f.raw
+            .as_deref()
+            .is_some_and(|r| r.contains("`ping` takes no view") && !r.contains("carries")),
+        "{f:?}"
+    );
     // 认不出的格：拒，那一格写进复制详情
     let f = plan_for("history-page", &json!({"omit": {"record": ["blcoks"]}})).unwrap_err();
     assert_eq!(f.code.as_deref(), Some("bad_args"));
@@ -60,6 +66,20 @@ fn a_view_naming_a_product_the_command_does_not_carry_is_refused() {
         &json!({"omit": {"facts": ["touchedFiles"]}})
     )
     .is_ok());
+}
+
+/// 具名预设不点名成品，也照「这条命令出不出成品」判：不出的带 `"agent"` 一样拒（同点名那一形的那一句），出的照收。
+#[test]
+fn a_named_preset_on_a_command_that_carries_no_product_is_refused() {
+    let f = plan_for("ping", &json!("agent")).expect_err("ping 不出成品");
+    assert_eq!(f.code.as_deref(), Some("bad_args"));
+    assert!(
+        f.raw
+            .as_deref()
+            .is_some_and(|r| r.contains("`ping` takes no view")),
+        "{f:?}"
+    );
+    assert!(plan_for("history-facts", &json!("agent")).is_ok());
 }
 
 /// 帧面那一跳：坏声明在开跑之前就回 `bad_args`（带着那条请求的 id），好声明照常分派。
@@ -81,6 +101,7 @@ async fn the_frame_face_refuses_a_bad_view_before_running_the_command() {
             tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
         }),
         crate::platform::fs::Own::for_tests(),
+        false,
         crate::wire::HelloFlushed::for_tests(),
     );
     h.await.unwrap();
@@ -122,10 +143,10 @@ async fn the_frame_face_projects_a_successful_reply() {
         tx.clone(),
         running,
         |_r| async move {
-            Ok(Some(json!({"rows": [{"end": 9, "hash": 1, "record": {"t": "reply", "id": "a", "blocks": [
+            Ok(cmd_wire::frame::Answer::from(Some(json!({"rows": [{"end": 9, "hash": 1, "record": {"t": "reply", "id": "a", "blocks": [
                 {"type": "tool_use", "id": "c", "name": "Bash", "input": {"command": "ls"}},
                 {"type": "text", "text": "x"},
-            ]}}], "next": 9, "eof": true})))
+            ]}}], "next": 9, "eof": true}))))
         },
         None,
         plan,
@@ -153,7 +174,7 @@ async fn the_frame_face_projects_a_successful_reply() {
 /// 流的住处表：每个 kind 是真有的推送帧、每件成品在格目录里。
 #[test]
 fn every_stream_place_names_a_pushed_frame_and_a_catalogued_product() {
-    use crate::faces::cells_catalog::PRODUCTS;
+    let products = || products_in(super::super::registry::FEATURES);
     for (kind, places) in STREAM_PLACES {
         assert!(
             cmd_wire::frame_shapes::FRAMES
@@ -163,7 +184,7 @@ fn every_stream_place_names_a_pushed_frame_and_a_catalogued_product() {
         );
         for (_, product) in *places {
             assert!(
-                PRODUCTS.iter().any(|p| p.name == *product),
+                products().any(|p| p.name == *product),
                 "`{kind}` 那一处的成品 `{product}` 不在格目录里"
             );
         }
@@ -233,6 +254,7 @@ fn the_stream_view_trims_pushed_frames_and_leaves_the_rest_alone() {
         cwd: None,
         byte_offset: 9,
         rid: None,
+        cells: Vec::new(),
     });
     let cut: serde_json::Value =
         serde_json::from_str(to_line_viewed(&line, Some(&view)).unwrap().trim()).unwrap();
@@ -263,6 +285,29 @@ fn the_stream_view_trims_pushed_frames_and_leaves_the_rest_alone() {
     let mut status = json!({"kind": "session_status", "sid": "s", "status": "busy"});
     keep.apply(&mut status);
     assert_eq!(status, json!({"kind": "session_status", "sid": "s"}));
+}
+
+/// ★ 流上的具名预设（`"agent"`）真去格：预设不点名成品，这一帧的成品在预设的挑法表里就照它裁（`View::touches`）。
+#[test]
+fn the_stream_view_applies_a_named_preset() {
+    let view = StreamView::parse(&json!("agent"))
+        .unwrap()
+        .expect("认得的预设");
+    let mut line = json!({"kind": "line", "session_id": "s", "byte_offset": 9, "record": {
+        "t": "said", "id": "u1", "agent": "claude", "human": true, "draw": "card",
+        "who": {"speaker": "human", "text": "x"}, "blocks": [{"type": "text", "text": "x"}],
+    }});
+    view.apply(&mut line);
+    assert_eq!(line["kind"], "line");
+    assert!(
+        line["record"].get("draw").is_none(),
+        "流上的预设没去掉 draw：{line}"
+    );
+    assert_eq!(line["record"]["id"], "u1", "没挑掉的格照发");
+    assert!(
+        StreamView::parse(&json!("nope")).is_err(),
+        "认不出的预设名该拒"
+    );
 }
 
 /// 流的声明只许点推送帧里住着的成品；认不出的词 · 格同请求信封那一处拒。

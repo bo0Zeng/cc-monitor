@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 读会话台架一整组：同一个后端照 cold（头一次开）· warm（重启、记录没变）· grown（追加 3 000 行后再起）· live（起来之后一口气追加 3 000 行）
-# 各跑一趟量时间，再照 cold · warm · grown 经 strace 各跑一趟量每个文件读了多少字节；每组开头把记录还原成刚造好的样子（第一次在工作目录里造：make-big.mjs）。
+# 读会话台架一整组：同一个后端照 cold（头一次开）· warm（重启、记录没变）· grown（追加 3 000 行后再起）· live（起来之后一口气追加 3 000 行）·
+# reread1..3（追加 3 000 行作对照之后截短再重写、从 0 重读）各跑一趟量时间，再照 cold · warm · grown 经 strace 各跑一趟量每个文件读了多少字节；每组开头把记录还原成刚造好的样子（第一次在工作目录里造：make-big.mjs）。
 #   read-big.sh <后端二进制> <工作目录> <标签>
 # 工作目录建议在仓里 `.build/` 下；读数写 <工作目录>/<标签>-<阶段>.jsonl，应答写 <工作目录>/<标签>-<阶段>/replies/。
 # 两个后端比应答：node read-big.mjs --compare <工作目录>/<甲>-cold <工作目录>/<乙>-cold（grown 同理）。
@@ -23,9 +23,11 @@ run warm --phase warm
 run grown --phase grown
 run ask --phase warm --ask
 run live --phase warm --live 3000
+# 截短再重写（从 0 重读）：同一趟里先追加 3 000 行作对照，三趟取中位看
+for i in 1 2 3; do run "reread$i" --phase warm --live 3000 --reread; done
 # 字节那一组（经 strace，墙钟不看）：每个文件读了多少
 restore
 run cold-bytes --phase cold --strace
 run warm-bytes --phase warm --strace
 run grown-bytes --phase grown --strace
-for ph in cold warm grown ask live cold-bytes warm-bytes grown-bytes; do echo "== $tag $ph"; cut -c1-220 "$work/$tag-$ph.jsonl"; done
+for ph in cold warm grown ask live reread1 reread2 reread3 cold-bytes warm-bytes grown-bytes; do echo "== $tag $ph"; cut -c1-220 "$work/$tag-$ph.jsonl"; done

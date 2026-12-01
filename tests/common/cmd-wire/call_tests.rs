@@ -16,8 +16,8 @@ where
 
 #[test]
 fn quota_and_rotation_requests_are_the_ones_the_backend_takes() {
-    use crate::quota::QuotaReadReq;
-    use crate::rotation::*;
+    use crate::accounts::quota::QuotaReadReq;
+    use crate::accounts::rotation::*;
     sent(QuotaReadReq {}, "quota-read", json!({}));
     sent(
         RotationFactsReq { agent: None },
@@ -36,6 +36,8 @@ fn quota_and_rotation_requests_are_the_ones_the_backend_takes() {
         RotationViewReq {
             target: RotTarget::Session { sid: "s1".into() },
             hours: None,
+            limit: None,
+            saw_changed: None,
         },
         "rotation-view",
         json!({"target": {"sid": "s1"}}),
@@ -46,6 +48,8 @@ fn quota_and_rotation_requests_are_the_ones_the_backend_takes() {
                 strategy: "a".into(),
             },
             hours: Some(6),
+            limit: None,
+            saw_changed: None,
         },
         "rotation-view",
         json!({"target": {"strategy": "a"}, "hours": 6}),
@@ -91,27 +95,6 @@ fn quota_and_rotation_requests_are_the_ones_the_backend_takes() {
         },
         "rotation-settings",
         json!({"strategy": "a", "ifRev": "r", "edit": {"remove": {"row": 2}}}),
-    );
-    // `strategy` 不可缺、可为 null（不轮换）。
-    sent(
-        RotationUseReq {
-            sid: "s".into(),
-            strategy: None,
-        },
-        "rotation-use",
-        json!({"sid": "s", "strategy": null}),
-    );
-    sent(
-        RotationReloadReq {
-            strategy: "a".into(),
-        },
-        "rotation-reload",
-        json!({"strategy": "a"}),
-    );
-    sent(
-        RotationForNewReq { strategy: None },
-        "rotation-for-new",
-        json!({"strategy": null}),
     );
     sent(
         RotationStrategyAddReq {
@@ -193,9 +176,11 @@ fn quota_and_rotation_requests_are_the_ones_the_backend_takes() {
 #[test]
 fn terminal_search_listing_and_accounts_requests_are_the_ones_the_backend_takes() {
     use crate::accounts::AccountsListReq;
-    use crate::listing::{HistoryListReq, HistorySort};
-    use crate::search::{HistorySearchReq, SearchScope};
-    use crate::terminal::{TerminalInputReq, TerminalPreviewReq, TerminalsListReq};
+    use crate::sessions::history::listing::{HistoryListReq, HistorySort};
+    use crate::sessions::history::search::{HistorySearchReq, SearchScope};
+    use crate::sessions::terminals::terminal::{
+        TerminalInputReq, TerminalPreviewReq, TerminalsListReq,
+    };
     sent(TerminalsListReq::default(), "terminals-list", json!({}));
     sent(
         TerminalsListReq {
@@ -232,6 +217,8 @@ fn terminal_search_listing_and_accounts_requests_are_the_ones_the_backend_takes(
             within_days: Some(5),
             limit: None,
             titles: Some(true),
+            session_limit: None,
+            after: None,
         },
         "history-search",
         json!({"query": "q", "scope": "report", "within_days": 5, "titles": true}),
@@ -263,7 +250,7 @@ fn terminal_search_listing_and_accounts_requests_are_the_ones_the_backend_takes(
 /// `terminal-input` 线上没有 `pastes`（各单独粘一次的那几段只在后端投递那一道里）：线上带了它后端拒。
 #[test]
 fn terminal_input_pastes_stay_off_the_wire() {
-    use crate::terminal::TerminalInputReq;
+    use crate::sessions::terminals::terminal::TerminalInputReq;
     assert!(
         serde_json::from_value::<TerminalInputReq>(json!({"sid": "s", "pastes": ["x"]})).is_err()
     );
@@ -271,12 +258,12 @@ fn terminal_input_pastes_stay_off_the_wire() {
 
 #[test]
 fn needs_history_lines_and_session_requests_are_the_ones_the_backend_takes() {
-    use crate::needs::{AnswerReq, SessionsNeedsReq};
-    use crate::open::{
-        AccountAsk, ForkFrom, NewOpen, OpenFactsReq, OpenWhat, RotationPick, SessionOpenReq,
+    use crate::open::{AccountAsk, ForkFrom, NewOpen, OpenFactsReq, OpenWhat, SessionOpenReq};
+    use crate::sessions::asks::needs::{AnswerReq, SessionsNeedsReq};
+    use crate::sessions::record::HistoryLinesReq;
+    use crate::sessions::session::{
+        Launch, SessionCommandsReq, SessionModelReq, SessionPermissionReq,
     };
-    use crate::record::HistoryLinesReq;
-    use crate::session::{Launch, SessionCommandsReq, SessionModelReq, SessionPermissionReq};
     let sid = || "s1".parse::<crate::Sid>().unwrap();
     sent(
         AnswerReq {
@@ -358,7 +345,7 @@ fn needs_history_lines_and_session_requests_are_the_ones_the_backend_takes() {
                 model: Some("m".into()),
                 effort: Some("high".into()),
                 permission_mode: Some("plan".into()),
-                rotation: Some(RotationPick { strategy: None }),
+                no_rotation: true,
                 alias: None,
             }),
             account: Some(AccountAsk::Follow),
@@ -369,7 +356,7 @@ fn needs_history_lines_and_session_requests_are_the_ones_the_backend_takes() {
         },
         "session-open",
         json!({"what": {"kind": "new", "agent": "claude", "cwd": "~/p", "tmuxName": "t",
-                "fork": {"sid": "s", "uuid": "u"}, "model": "m", "effort": "high", "permissionMode": "plan", "rotation": {"strategy": null}},
+                "fork": {"sid": "s", "uuid": "u"}, "model": "m", "effort": "high", "permissionMode": "plan", "noRotation": true},
             "account": {"kind": "follow"}, "local": true, "ticket": "k"}),
     );
     sent(
@@ -406,8 +393,8 @@ fn needs_history_lines_and_session_requests_are_the_ones_the_backend_takes() {
 
 #[test]
 fn machine_and_exit_policy_requests_are_the_ones_the_backend_takes() {
-    use crate::exit_policy::ExitPolicySetReq;
     use crate::machine::{MachineReadReq, MachineStopReq, MachineWakeReq};
+    use crate::sessions::launch::exit_policy::ExitPolicySetReq;
     sent(MachineReadReq {}, "machine-read", json!({}));
     sent(
         MachineWakeReq {

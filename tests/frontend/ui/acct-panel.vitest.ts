@@ -8,22 +8,30 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 
-const { never } = vi.hoisted(() => ({ never: () => new Promise(() => {}) }));
-vi.mock("../../../src/frontend/ui/rotation-view-reads", () => ({ readSessionView: vi.fn(never) }));
-vi.mock("../../../src/frontend/ui/quota-reads", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/quota-reads")>()),
+const { never, viewAsks } = vi.hoisted(() => ({ never: () => new Promise(() => {}), viewAsks: [] as unknown[] }));
+vi.mock("../../../src/frontend/ui/features/accounts/rotation/rotation-view-reads", () => ({
+  readSessionView: vi.fn((_o: string, sid: string) => (viewAsks.push({ sid }), never())),
+}));
+// 面板那一块若绕过取数自己读，也记进同一本（这一问只许一处发）。
+vi.mock("../../../src/frontend/ui/features/accounts/rotation/rot-reads", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/accounts/rotation/rot-reads")>()),
+  readView: vi.fn((_o: string, target: unknown) => (viewAsks.push(target), never())),
+}));
+vi.mock("../../../src/frontend/ui/features/accounts/quota/quota-reads", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/accounts/quota/quota-reads")>()),
   readQuota: vi.fn(never),
 }));
 
-import { followActive, openAccountPanel, toggleAccountPanel, type AcctPanelHost } from "../../../src/frontend/ui/acct-panel.ts";
+import { followActive, openAccountPanel, toggleAccountPanel, type AcctPanelHost } from "../../../src/frontend/ui/features/accounts/acct-panel.ts";
 import { appStore } from "../../../src/frontend/ui/app-store.ts";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { RotationViewReply } from "../../../src/frontend/ui/generated/RotationViewReply";
+import type { RotationViewReply } from "../../../src/frontend/ui/generated/accounts/RotationViewReply";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 
 const host: AcctPanelHost = {
   sessionTitle: () => "orders",
   openSettings: vi.fn(),
+  goSession: vi.fn(),
 };
 
 const view = { now: 1, nowText: "00:00", title: null, strategy: null, board: { all: [], rows: [] }, start: "work", current: "work", lineup: [], manual: false, off: [], accounts: [], listed: 0, decision: null, log: [], hints: [] } satisfies RotationViewReply;
@@ -40,6 +48,17 @@ beforeEach(() => {
 });
 
 describe("账号面板", () => {
+  it("★ 开面板那一下这条会话的 rotation-view 恰问一问；之后那一格换了只重画、不再追问", async () => {
+    viewAsks.length = 0;
+    openAccountPanel("s9", "<local>", host);
+    await Promise.resolve();
+    expect(viewAsks, "开面板恰一问").toEqual([{ sid: "s9" }]);
+    appStore.sessionRotation.set(new Map([["s9", { origin: "<local>", read: view }]]));
+    await Promise.resolve();
+    expect(viewAsks, "那一格换了不再追问").toEqual([{ sid: "s9" }]);
+    toggleAccountPanel("s9", "<local>", host);
+  });
+
   it("★ 中转没见过这个会话 ⇒ 头下一条 未实时显示（只一句、不带按钮）；去那台账号设置只底栏 管理账号… 一个入口", () => {
     appStore.sessionRotation.set(new Map([["s1", { origin: "<local>", read: null }]]));
     openAccountPanel("s1", "<local>", host);
@@ -82,6 +101,99 @@ describe("账号面板", () => {
     appStore.quota.set(new Map([["<local>", { state: "present", reason: null, detail: null, path: null, now: 1, accounts: [], unseen: [], candidates: [], text: null, names: { slots: {} }, verdict: null }]]));
     expect(btn(copyText("front.act.retry"))).toBeUndefined();
     expect(panel().querySelector("[data-rot-cfg], [data-rc-row], [data-rot-switch]")).toBeNull();
+  });
+
+  it("★ 推送重画面板：轮换那一块原地不动（不摘下再放回；浏览器里按着的勾一被摘下，松开就不算点）", async () => {
+    const present = { state: "present" as const, reason: null, detail: null, path: null, now: 1, accounts: [], unseen: [], candidates: [], text: null, names: { slots: {} }, verdict: null };
+    appStore.sessionRotation.set(new Map([["s1", { origin: "<local>", read: view }]]));
+    appStore.quota.set(new Map([["<local>", present]]));
+    openAccountPanel("s1", "<local>", host);
+    const body = btn(copyText("acct.menu.manage"))!.parentElement!.parentElement!;
+    // 头那一格（空着、藏起来）· 轮换那一块 · 底栏。
+    const rot = body.children[1];
+    const seen: Node[] = [];
+    const watch = new MutationObserver((ms) => ms.forEach((m) => seen.push(...m.removedNodes)));
+    watch.observe(body, { childList: true });
+    appStore.quota.set(new Map([["<local>", { ...present, now: 2 }]]));
+    await Promise.resolve();
+    watch.disconnect();
+    expect(body.children[1]).toBe(rot);
+    expect(seen).not.toContain(rot);
+  });
+
+  it("★ 头上有一条（额度账整问失败）时推送重画：头那一条照新的画，轮换那一块仍原地不动", async () => {
+    const failed = { state: "failed" as const, said: "连接层那一句", detail: "D-detail" };
+    appStore.sessionRotation.set(new Map([["s1", { origin: "<local>", read: view }]]));
+    appStore.quota.set(new Map([["<local>", failed]]));
+    openAccountPanel("s1", "<local>", host);
+    const body = btn(copyText("acct.menu.manage"))!.parentElement!.parentElement!;
+    // 头那一条 · 轮换那一块 · 底栏。
+    expect(body.children.length).toBe(3);
+    const rot = body.children[1];
+    const seen: Node[] = [];
+    const watch = new MutationObserver((ms) => ms.forEach((m) => seen.push(...m.removedNodes)));
+    watch.observe(body, { childList: true, subtree: true });
+    appStore.quota.set(new Map([["<local>", { ...failed, said: "连接层另一句" }]]));
+    await Promise.resolve();
+    watch.disconnect();
+    expect(panel().querySelector("[role=alert]")?.textContent).toContain("连接层另一句");
+    expect(rot.isConnected).toBe(true);
+    expect(seen.some((n) => n.contains(rot))).toBe(false);
+  });
+
+  it("★ 按着底栏［管理账号…］时推一次：那颗没被摘下，松开点下去照开设置窗；下一拍才照新的画", async () => {
+    const present = { state: "present" as const, reason: null, detail: null, path: null, now: 1, accounts: [], unseen: [], candidates: [], text: null, names: { slots: {} }, verdict: null };
+    appStore.sessionRotation.set(new Map([["s1", { origin: "<local>", read: view }]]));
+    appStore.quota.set(new Map([["<local>", present]]));
+    openAccountPanel("s1", "<local>", host);
+    vi.mocked(host.openSettings).mockClear();
+    const manage = btn(copyText("acct.menu.manage"))!;
+    manage.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    appStore.quota.set(new Map([["<local>", { ...present, now: 2 }]]));
+    await Promise.resolve();
+    expect(manage.isConnected, "按着的那颗被推送换掉了：浏览器里松开就不算点").toBe(true);
+    manage.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+    manage.click();
+    expect(host.openSettings).toHaveBeenCalledWith("<local>");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(manage.isConnected, "松开之后照新的那一份补画").toBe(false);
+    expect(btn(copyText("acct.menu.manage"))).not.toBe(manage);
+  });
+
+  it("★ 按着头下那一条里的［重试］时推一次：那颗没被摘下", async () => {
+    const failed = { state: "failed" as const, said: "连接层那一句", detail: "D-detail" };
+    appStore.sessionRotation.set(new Map([["s1", { origin: "<local>", read: view }]]));
+    appStore.quota.set(new Map([["<local>", failed]]));
+    openAccountPanel("s1", "<local>", host);
+    const retry = btn(copyText("front.act.retry"))!;
+    retry.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    appStore.quota.set(new Map([["<local>", { ...failed, said: "连接层另一句" }]]));
+    await Promise.resolve();
+    expect(retry.isConnected, "按着的［重试］被推送换掉了").toBe(true);
+    retry.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(panel().querySelector("[role=alert]")?.textContent).toContain("连接层另一句");
+  });
+
+  it("★ 头上那一条消失（额度账由读取中变读到了）：轮换那一块仍原地不动", async () => {
+    const present = { state: "present" as const, reason: null, detail: null, path: null, now: 1, accounts: [], unseen: [], candidates: [], text: null, names: { slots: {} }, verdict: null };
+    appStore.sessionRotation.set(new Map([["s1", { origin: "<local>", read: view }]]));
+    // 还没问回来 ＝ 那台不在表里。
+    appStore.quota.set(new Map());
+    openAccountPanel("s1", "<local>", host);
+    const body = btn(copyText("acct.menu.manage"))!.parentElement!.parentElement!;
+    // 头那一条（读取中）· 轮换那一块 · 底栏。
+    expect(panel().textContent).toContain(copyText("kit.state.reading"));
+    const rot = body.children[1];
+    const seen: Node[] = [];
+    const watch = new MutationObserver((ms) => ms.forEach((m) => seen.push(...m.removedNodes)));
+    watch.observe(panel(), { childList: true, subtree: true });
+    appStore.quota.set(new Map([["<local>", present]]));
+    await Promise.resolve();
+    watch.disconnect();
+    expect(panel().textContent).not.toContain(copyText("kit.state.reading"));
+    expect(rot.isConnected).toBe(true);
+    expect(seen.some((n) => n.contains(rot))).toBe(false);
   });
 
   it("★ 那份账那台读不出 ⇒ 头下照抄后端写好的那一句（text），面板不自己补一句", () => {

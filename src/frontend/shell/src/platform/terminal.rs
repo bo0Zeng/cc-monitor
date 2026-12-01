@@ -463,16 +463,8 @@ pub fn launch_powershell_window(ps_command: &str, local_cwd: Option<&str>) -> Re
     // -NoExit：命令退出后窗口保留（可读错误、可继续敲）。用系统自带 powershell.exe。
     let ps_args = ["-NoExit", "-EncodedCommand", encoded.as_str()];
 
-    // Plan A：wt.exe 新标签里跑 powershell。
-    let mut wt_args: Vec<String> = Vec::new();
-    if let Some(d) = start_dir {
-        wt_args.push("-d".into());
-        wt_args.push(d.into());
-    }
-    wt_args.push("powershell.exe".into());
-    for a in ps_args {
-        wt_args.push(a.into());
-    }
+    // Plan A：wt.exe 新标签里跑 powershell（每一格照 wt 的分隔规则转义，见 `wt_new_tab_args`）。
+    let wt_args = wt_new_tab_args(start_dir, &ps_args);
     // F06b-1d（C9）：同 POSIX 那条 —— 见 `backend_bin_env_for_window` 头注。
     // ⚠ **这一格的诚实边界**：`wt.exe` 多半只是把请求转交给**已在跑的** Windows Terminal 进程，
     //   新标签的环境来自那个进程、不是本次 spawn ⇒ **这里设的 env 未必落得进去**。
@@ -569,6 +561,29 @@ pub fn open_local(cmd: &str, cwd: Option<&str>) -> Result<TerminalOpen, Said> {
     #[cfg(windows)]
     let out = launch_powershell_window(cmd, cwd).map(|()| TerminalOpen::Opened);
     out
+}
+
+/// 交给 `wt.exe` 的那一串参数：`[-d <起始目录>] powershell.exe <ps_args…>`，每一格都过 [`wt_escape`]。
+/// 纯函数、`test` 档也编 ⇒ Linux 上的单测（`launch_tests.rs`）直接断言它拼出的每一格。
+#[cfg(any(windows, test))]
+pub(crate) fn wt_new_tab_args(start_dir: Option<&str>, ps_args: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(d) = start_dir {
+        out.push("-d".into());
+        out.push(wt_escape(d));
+    }
+    out.push(wt_escape("powershell.exe"));
+    out.extend(ps_args.iter().map(|a| wt_escape(a)));
+    out
+}
+
+/// wt 自己的命令行规则：一格里**任何**没被 `\` 领着的 `;` 都是子命令分隔（不必独占一格），
+/// 收下每一格时再把 `\;` 还原成 `;`（Windows Terminal 源码 `AppCommandlineArgs::_addCommandsForArg` ·
+/// `Commandline::AddArg`）。⇒ 每个 `;` 前补一个 `\`：补上的那个 `\` 正好领着它、不被当分隔，
+/// 还原时去掉的也正是它；原有的字（连原有的 `\;`）逐字回来。
+#[cfg(any(windows, test))]
+pub(crate) fn wt_escape(arg: &str) -> String {
+    arg.replace(';', r"\;")
 }
 
 // ── PowerShell `-EncodedCommand` 的编码：只有本文件 Windows 那一臂（`launch_powershell_window`）用；

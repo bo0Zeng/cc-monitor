@@ -42,21 +42,6 @@ pub static LOCAL_BACKEND: std::sync::Mutex<Option<SuperviseHandle>> = std::sync:
 /// 查状态（`backend_status`）与退出那一臂不会被一趟几十秒的起 / 停挡住。锁序：本锁 → `LOCAL_BACKEND` → `DETACHED`。
 static LIFECYCLE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// P2s（`C8`②）：**起本机后端并把句柄存进 `LOCAL_BACKEND`**。
-///
-/// 从 `run()` 里抽出来，因为「再起」要走同一条路 —— 抽出来之前，
-/// 那段宿主知识（落点目录 / 当前 arch / 平台注入）只在 `run()` 的一个块里存在，
-/// 「停了还能起回来」就无从谈起。
-///
-/// **已经在跑就不重复起**：`C8`① 是「每台机各一个」。
-///
-/// # ⚠ 诚实边界 11b：这里的「一个」只到「**一个 monitor 进程内一份**」
-///
-/// 判据是 `LOCAL_BACKEND`（进程内的 `Mutex<Option<_>>`）⇒ 同机**两个 monitor 进程**
-/// 仍然是两个后端，而且互相认不到。
-///
-/// 单实例插件各平台都注册（`lib.rs` 那处），但 Linux 上它靠会话总线：没有会话总线（或两个登录会话）时
-/// 两个 monitor 仍能并存，会撞同一个 `~/.cc-monitor/bin/.<name>.partial`（临时名带进程 id 治的就是这个）。
 /// 起本机后端的结局 —— **三态，不是两态**〔D 阶段补审 08-11 新增，A6〕。
 ///
 /// 原来三种结局全塞在 `Resolved` 里：`Found` 与两种 `Missing`（「已经在跑」与「起不来」）。
@@ -329,29 +314,53 @@ fn probe_listen_socket(sock_path: &std::path::Path, want_env: &[(String, String)
             Probe::Ours(sock, line)
         }
         HelloVerdict::Stranger(why) => {
-            // 在听的是另一份构建（多半是上一版 app 脱离起、退出没停的那一份）⇒ 本机后端那一格按两边构建的序说（[`local_backend`]）。
-            // 同一版、只是家不同 ⇒ 不是别的构建，清掉。
-            note_local_foreign(foreign_of(&line, mine, want_env));
+            // 在听的是另一份构建（多半是上一版 app 脱离起、退出没停的那一份）⇒ 在这条连接上问它相对这一版的新旧（[`ask_relation`]），
+            // 本机后端那一格照它说（[`local_backend`]）。同一版、只是家不同 ⇒ 不是别的构建，清掉。
+            note_local_foreign(foreign_of(&line, mine, want_env, |m| {
+                ask_relation(&sock, m)
+            }));
             Probe::Stranger(Said::from(why))
         }
     }
 }
 
-/// 口上那一份别的构建：它的构建标识，和它是不是住我们这个家（家与中转口那几格对得上 ⇒ 是这个 app 的上一版，换得）。
+/// 口上那一份别的构建：它相对手上这一版的新旧（那台判的，[`ask_relation`]），和它是不是住我们这个家（家与中转口那几格对得上 ⇒ 是这个 app 的上一版，换得）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Foreign {
-    pub(crate) build: String,
+    pub(crate) relation: cmd_wire::attach::Relation,
     pub(crate) same_home: bool,
 }
 
-/// 一行 hello ⇒ 口上那一份别的构建；是我们这一版 · 不是后端那一行 · 手上没带这一版（没有对照物）⇒ `None`。**纯函数**。
-fn foreign_of(line: &str, mine: Option<&str>, want_env: &[(String, String)]) -> Option<Foreign> {
+/// 一行 hello ⇒ 口上那一份别的构建；是我们这一版 · 不是后端那一行 · 手上没带这一版（没有对照物）⇒ `None`，`ask` 不调。
+/// `ask` 是问那台新旧的那一下（[`ask_relation`]），认出是别的构建才调、只调一次。
+fn foreign_of(
+    line: &str,
+    mine: Option<&str>,
+    want_env: &[(String, String)],
+    ask: impl FnOnce(&str) -> cmd_wire::attach::Relation,
+) -> Option<Foreign> {
     let cmd_wire::frame::HelloHead { build_id, .. } = cmd_wire::frame::HelloHead::of(line)?;
-    mine.filter(|m| *m != build_id)?;
+    let mine = mine.filter(|m| *m != build_id)?;
     Some(Foreign {
-        build: build_id.to_string(),
+        relation: ask(mine),
         same_home: host_env_mismatch(line, want_env).is_none(),
     })
+}
+
+/// 在探口那条连接上问口上那一份别的构建：递只问新旧那一行（带手上这一版，`resident_client::attach::probe_line`），读一行回话（`probe_relation`：认不得这一形的那台拒成 malformed ⇒ 旧）。
+/// 写不进 · 读不出 ⇒ 不可比。那台回完就关，不当流客户（不进它的客户数、不推它闲多久退的计时）。
+fn ask_relation(sock: &own_chan::BlockingStream, mine: &str) -> cmd_wire::attach::Relation {
+    use std::io::Write;
+    let mut w = sock;
+    let sent = w
+        .write_all(resident_client::attach::probe_line(mine).as_bytes())
+        .and_then(|()| w.flush());
+    match sent {
+        Ok(()) => read_handshake_line(sock).map_or(cmd_wire::attach::Relation::Incomparable, |l| {
+            resident_client::attach::probe_relation(&l)
+        }),
+        Err(_) => cmd_wire::attach::Relation::Incomparable,
+    }
 }
 
 /// 从一条 socket 上读**一行**，字节数有上限。
@@ -399,12 +408,15 @@ fn read_handshake_line(mut sock: &own_chan::BlockingStream) -> Result<String, Sa
 
 // attach 行（「我要流」＋ 时区 ＋ 手上这一版 ＋ 在看名单 ＋ 要不要成品）住 `resident-client`（本机 · 远端 · 手机同一处拼）；本机不带这一版（换装只认同一版，`hello_verdict`），
 // 要本机后端折好的成品（会话整条 · 活卡那一处：壳不折）。
-pub(crate) use resident_client::attach::{attach_line, folded_attach_line};
+/// 不要折好成品的那一形（远端各台的常驻流用它）：壳的生产段只用折好的那一形，判据照这条住址比对。
+#[cfg(test)]
+pub(crate) use resident_client::attach::attach_line;
+pub(crate) use resident_client::attach::folded_attach_line;
 
 /// 交 attach 行（带在看名单），换一句「可以」。门在连上那一刻（套接字只给本人 ＋ 对端 uid），这一行只是「我要流」。
 fn send_attach(
     sock: &own_chan::BlockingStream,
-    watch: &cmd_wire::watch::WatchAsk,
+    watch: &cmd_wire::sessions::record::watch::WatchAsk,
 ) -> Result<(), Said> {
     use std::io::Write;
     let mut w = sock;
@@ -730,7 +742,7 @@ fn shout_if_the_ledger_refused(rec: Option<crate::backend_policy::Recorded>) {
 fn attach_stream(
     sock: own_chan::BlockingStream,
     hello_line: &str,
-    carried: &cmd_wire::watch::WatchAsk,
+    carried: &cmd_wire::sessions::record::watch::WatchAsk,
 ) -> Result<(), Said> {
     let frame = crate::stream_source::decode(hello_line)
         .map_err(|_| Said::of("rsLocalBackendHost.stream.badFirstLine", &[]))?;
@@ -753,7 +765,8 @@ fn attach_stream(
         cmd_wire::LOCAL
     );
     tauri::async_runtime::spawn(async move {
-        use crate::stream_source::{CappedLine, BACKEND_FRAME_LINE_CAP};
+        use crate::stream_source::BACKEND_FRAME_LINE_CAP;
+        use resident_client::line::Framed;
         let mut reader = tokio::io::BufReader::new(rd);
         let mut buf: Vec<u8> = Vec::new();
         // ★ **我们这一侧的读端怎么结束的**。初值只在真读到 EOF 时才成立 ——
@@ -762,26 +775,33 @@ fn attach_stream(
         // 这条载体上丢了几行 / 几帧 —— 原先两处裸 `continue` 一声不吭；记账，流结束出总账。
         let mut tally = crate::frame_tally::FrameTally::new("本机常驻后端（脱离载体）");
         // 解不出来的帧每种说一次（日志 ＋ 告诉用户）。
-        let mut unread = crate::stream_source::UnreadNotes::new(
-            cmd_wire::LOCAL,
-            copy_text("detail.label.local", &[]),
-        );
+        let mut unread =
+            crate::stream_source::UnreadNotes::new(cmd_wire::LOCAL, copy_core::local_machine());
         loop {
-            match crate::stream_source::read_capped_line(
+            // 一帧连它的体一起读（行协议 `resident_client::line`）：带体的应答体装进应答帧再交分派。
+            let body = match resident_client::line::read_frame(
                 &mut reader,
                 &mut buf,
                 BACKEND_FRAME_LINE_CAP,
             )
             .await
             {
-                Ok(CappedLine::Eof) => break,
-                Ok(CappedLine::TooLong(bytes)) => {
+                Ok(Framed::Eof) => break,
+                Ok(Framed::TooLong(bytes)) => {
                     // 丢弃 + 原位说出来，绝不静默（定框 E4；与远端同形：订阅收一格 `Gap`）。
-                    tracing::warn!("本机常驻后端发来一行 {bytes} 字节，超过单行上限；整行丢弃");
+                    tracing::warn!("本机常驻后端发来一帧 {bytes} 字节，超过上限；整帧丢弃");
                     crate::local_lines::line_lost().await;
                     continue;
                 }
-                Ok(CappedLine::Line) => {}
+                Ok(Framed::BodyOver(bytes)) => {
+                    tracing::warn!("本机常驻后端发来一份体 {bytes} 字节，超过上限；丢了这一份体");
+                    // 是应答、有人在等 ⇒ 那一问当场失败；归不到谁 ⇒ 同超长那一帧，记一格丢失。
+                    if !client.body_over(&String::from_utf8_lossy(&buf), bytes) {
+                        crate::local_lines::line_lost().await;
+                    }
+                    continue;
+                }
+                Ok(Framed::Frame { body }) => body,
                 Err(e) => {
                     tracing::warn!("本机常驻后端读错误（{e}）；按流结束处理");
                     // ★ 那句错**原样**带到账上 —— 「读坏了」说的是我们这一侧，
@@ -789,7 +809,7 @@ fn attach_stream(
                     reader_end = crate::backend_policy::ReaderEnd::Broken(e.to_string());
                     break;
                 }
-            }
+            };
             let Ok(line) = std::str::from_utf8(&buf) else {
                 if let Some(n) = tally.note_bad_utf8(&buf) {
                     tracing::warn!("{n}");
@@ -799,6 +819,7 @@ fn attach_stream(
             let Some(f) = unread.take(line, Some(&client), &mut tally) else {
                 continue;
             };
+            let f = f.with_body(body);
             // 与 stdio 那条载体同一处分派；有序的那几种送进本机内容通道 —— 这是 tokio 任务 ⇒ `.await` 那一形（满了就停读：级 1 回推）。
             if let Some(f) =
                 crate::stream_source::route(&crate::origin::Origin::local(), Some(&client), f)
@@ -1116,7 +1137,7 @@ fn resolve_backend_bin(
 /// `None` = 没有常驻那个；`Some(Ok)` = 结局（`graceful` / `killed` / `not_running`）；`Some(Err)` = 没停掉（句柄放回去，它还算在跑）。
 ///
 /// **本机远端同一条**：在这台机器上起一次 `<后端> --resident-stop`（同机监督者：请它收尾 → 宽限期内等 → 到点强杀，
-/// 住后端 `control/resident.rs::stop_listener`），这里只拿回结局。monitor 这一侧不再自己发信号、自己等、自己强杀（HX1 那套 `stop_grace` 删了）。
+/// 住后端 `control/machines/resident.rs::stop_listener`），这里只拿回结局。monitor 这一侧不再自己发信号、自己等、自己强杀（HX1 那套 `stop_grace` 删了）。
 /// 句柄**先取出来、出锁再等**：那一趟可能几十秒，句柄表的锁不跨这段等（查状态不被挡住）；停不掉再放回去。
 /// 自己起的那个随后在这里 `wait` 收尸（`process_group` 不改父子关系，`INVARIANTS §48.2`）。
 fn stop_detached() -> Option<Result<crate::remote_resident::StopAnswer, Said>> {
@@ -1158,7 +1179,7 @@ fn stop_detached() -> Option<Result<crate::remote_resident::StopAnswer, Said>> {
     Some(answer)
 }
 
-/// 停那一趟等多久：比后端那一趟自己的上限（宽限 35 秒 ＋ 强杀之后再等 5 秒，`control/resident.rs`）长出起进程的余量。
+/// 停那一趟等多久：比后端那一趟自己的上限（宽限 35 秒 ＋ 强杀之后再等 5 秒，`control/machines/resident.rs`）长出起进程的余量。
 /// 到点 ⇒ 结束那一趟、如实说没答完（后端可能还在），不无限等。
 pub(crate) const RESIDENT_STOP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -1238,14 +1259,14 @@ pub(crate) fn local_captured(
     code: Option<i32>,
     stdout: &[u8],
     stderr: &[u8],
-) -> cmd_wire::dial::Captured {
-    cmd_wire::dial::Captured {
+) -> cmd_wire::machines::dial::Captured {
+    cmd_wire::machines::dial::Captured {
         stdout: String::from_utf8_lossy(stdout).into_owned(),
         stderr: String::from_utf8_lossy(stderr).into_owned(),
         ended: code
             .and_then(|c| u32::try_from(c).ok())
-            .map_or(cmd_wire::dial::CaptureEnd::ClosedBare, |code| {
-                cmd_wire::dial::CaptureEnd::Exited { code }
+            .map_or(cmd_wire::machines::dial::CaptureEnd::ClosedBare, |code| {
+                cmd_wire::machines::dial::CaptureEnd::Exited { code }
             }),
     }
 }
@@ -1387,7 +1408,7 @@ fn this_version_bytes(
     picked: Result<crate::byte_table::Picked, crate::byte_table::Refusal>,
 ) -> Result<(&'static str, &'static [u8]), String> {
     picked
-        .map_err(|r| r.say(&copy_text("detail.label.local", &[])))
+        .map_err(|r| r.say(&copy_core::local_machine()))
         .and_then(|p| {
             p.build_id
                 .map(|id| (id, p.bytes))
@@ -1405,6 +1426,21 @@ fn this_version_bin() -> Result<std::path::PathBuf, Said> {
     resolve_backend_bin(&bin, embedded).map_err(|(said, _)| said)
 }
 
+/// P2s（`C8`②）：**起本机后端并把句柄存进 `LOCAL_BACKEND`**。
+///
+/// 从 `run()` 里抽出来，因为「再起」要走同一条路 —— 抽出来之前，
+/// 那段宿主知识（落点目录 / 当前 arch / 平台注入）只在 `run()` 的一个块里存在，
+/// 「停了还能起回来」就无从谈起。
+///
+/// **已经在跑就不重复起**：`C8`① 是「每台机各一个」。
+///
+/// # ⚠ 诚实边界 11b：这里的「一个」只到「**一个 monitor 进程内一份**」
+///
+/// 判据是 `LOCAL_BACKEND`（进程内的 `Mutex<Option<_>>`）⇒ 同机**两个 monitor 进程**
+/// 仍然是两个后端，而且互相认不到。
+///
+/// 单实例插件各平台都注册（`lib.rs` 那处），但 Linux 上它靠会话总线：没有会话总线（或两个登录会话）时
+/// 两个 monitor 仍能并存，会撞同一个 `~/.cc-monitor/bin/.<name>.partial`（临时名带进程 id 治的就是这个）。
 pub fn start_local_backend() -> StartOutcome {
     // ★★ **锁全程持有**〔D 阶段补审 08-11 修，原版是阻塞级缺陷〕。
     //
@@ -1700,7 +1736,7 @@ fn stop_listener_on(
 use crate::ui_contract::LocalBackend;
 
 /// 本机那个口上占着的、构建与这一版不同的后端（多半是上一版 app 脱离起、退出没停的那一份；也可能是终端里先敲 `ccm` 起的）：
-/// 它的构建标识与住不住我们这个家。起本机后端那一趟探口时记（[`probe_listen_socket`]）；是我们这一版 / 没人 / 停掉了 ⇒ 清掉。
+/// 它相对这一版的新旧（那台答的）与住不住我们这个家。起本机后端那一趟探口时记（[`probe_listen_socket`]）；是我们这一版 / 没人 / 停掉了 ⇒ 清掉。
 static LOCAL_FOREIGN: std::sync::Mutex<Option<Foreign>> = std::sync::Mutex::new(None);
 
 /// 本机后端起没起来变了之后往外推一帧的出口（壳起来时装上：发 `local-backend` 事件）。没装 ⇒ 不推。
@@ -1758,14 +1794,14 @@ pub(crate) fn note_local_starting(on: bool) {
 /// 本机后端此刻起没起来（通道在不在现看）。
 pub(crate) fn local_backend_now() -> LocalBackend {
     let channel = crate::inbound_client::local_client().is_some();
-    local_backend(channel, crate::byte_table::my_backend_id())
+    local_backend(channel)
 }
 
 /// 本机后端起没起来：通道在 ⇒ 连着；正在起 ⇒ 正在起（到「启动 cc-monitor」那一步）；
-/// 不在而口上占着别的构建 ⇒ 按两边构建的序说旧 / 新（解不出序 · 手上没带后端字节 ⇒ 照没起来说）；别的 ⇒ 没起来。
-/// 被拒那一句下一步只在没连着时带。`mine` 是手上这一版的构建标识。
+/// 不在而口上占着别的构建 ⇒ 照探口时那台答的新旧说旧 / 新（不可比 ⇒ 照没起来说）；别的 ⇒ 没起来。
+/// 被拒那一句下一步只在没连着时带。
 /// 这里只交关系与原因：点 · 语气 · 词 · 句 · 按钮字照同一张字表（[`copy_core::machine`]），壳不自己挑。
-pub(crate) fn local_backend(channel: bool, mine: Option<&str>) -> LocalBackend {
+pub(crate) fn local_backend(channel: bool) -> LocalBackend {
     use cmd_wire::attach::Relation;
     use cmd_wire::machine::{FixButton, MachineFix};
     use copy_core::machine::{label, local, Local};
@@ -1790,10 +1826,9 @@ pub(crate) fn local_backend(channel: bool, mine: Option<&str>) -> LocalBackend {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let relation = match (mine, &foreign) {
-        (Some(m), Some(theirs)) => deploy_contract::build_relation(&theirs.build, m),
-        _ => Relation::Incomparable,
-    };
+    let relation = foreign
+        .as_ref()
+        .map_or(Relation::Incomparable, |f| f.relation);
     // 住我们这个家的上一版 ⇒ 只有［更新］＝ 用这一版的落点停掉它（[`stop_local_backend`]）再起这一版，不叫人去结束进程；
     // 别的起不来那几样只有一颗：［重试］＝ 再起一次本机后端（带被拒那一句下一步）。
     let ours_older = matches!(relation, Relation::Older) && foreign.is_some_and(|f| f.same_home);

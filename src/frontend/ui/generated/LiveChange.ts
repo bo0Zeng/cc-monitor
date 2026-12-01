@@ -3,6 +3,6 @@ import type { LiveCards } from "./LiveCards";
 import type { LiveTail } from "./LiveTail";
 
 /**
- * 折完一帧哪里变了（`t` 是标签）。
+ * 归并一帧后发生变化的位置（`t` 是标签）。
  */
 export type LiveChange = { "t": "whole", whole: LiveCards, } | { "t": "tail", tail: LiveTail, };

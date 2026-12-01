@@ -4,9 +4,9 @@
 //! [`parse`]（形状）＋ [`upstream_is_loopback`] ＝ [`usable`]；
 //! 界面不判地址：新建账号表单把原样打的字交那台后端预演，只画它拒的那一句。金样 `tests/__fixtures__/upstream-url.golden.json`
 //! 住本包判据（`tests/common/upstream-url-core/lib_tests.rs` 逐条喂 [`usable`]）。
-//! 本 crate 只判、不说：句子归调用处（同后端 `control/gate_rules.rs::TmuxNameIssue` 的先例）。
+//! 本 crate 只判、不说：句子归调用处（同后端 `control/sessions/terminals/gate_rules.rs::TmuxNameIssue` 的先例）。
 //!
-//! **消费者**（共享 crate 那张表）：后端生产（上游选择装表 `accounts/upstream_select/table.rs` ·
+//! **消费者**（共享 crate 那张表）：后端生产（上游选择装表 `accounts/relay/table.rs` ·
 //! 中转宿主 `src/backend/relay/mod.rs::base_of`）· 出网口；monitor 生产与 dev 侧都不链它。
 
 /// 认得的两种协议与「走不走 TLS」。**闭集只有这一个住址**（报错与生成物都从这里派生）。

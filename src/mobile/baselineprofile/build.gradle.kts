@@ -10,11 +10,19 @@ plugins {
 }
 
 // 两条路上要点的两处字（抽屉按钮的无障碍名 · 抽屉里「会话」）从文案表取：与 app 上屏的是同一句，这里不另写一份。
-val copyTable: File = rootProject.file("../shared/copy/table.json")
+// 表是 `src/shared/copy/table/` 底下各份的并。
+val copyTableDir: File = rootProject.file("../shared/copy/table")
 
 @Suppress("UNCHECKED_CAST")
 fun copyZh(key: String): String {
-    val entries = (JsonSlurper().parse(copyTable) as Map<String, Any?>)["entries"] as Map<String, Map<String, Any?>>
+    val entries =
+        copyTableDir
+            .listFiles { f -> f.name.endsWith(".json") }
+            .orEmpty()
+            .sortedBy { it.name }
+            .fold(mapOf<String, Map<String, Any?>>()) { acc, f ->
+                acc + ((JsonSlurper().parse(f) as Map<String, Any?>)["entries"] as Map<String, Map<String, Any?>>)
+            }
     val zh = entries[key]?.get("zh") as? String ?: throw GradleException("文案表里没有 $key")
     return "\"" + zh.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }

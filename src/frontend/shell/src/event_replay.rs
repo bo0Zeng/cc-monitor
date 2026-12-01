@@ -5,7 +5,7 @@
 //!
 //! **前端 RecordTimeline 按 seq 自动排序**——后端 emit 顺序不再影响视觉。
 //! 之前为了"顺序保证"需要的 `replaying` flag + catch-up tail + 持锁 emit
-//! 全部删除。chunked emit 期间 watcher push 进来的新行直接 emit jsonl-line，
+//! 全部删除。分块补读期间新到的行照常进会话流（`session-lines`），
 //! 前端 timeline.insert 按 seq 自动放到正确位置（INVARIANT § 9 不再需要后端
 //! 单独维护，由 seq 单调性保证）。
 //!
@@ -31,7 +31,7 @@
 //!
 //! ## 订阅（「流那半收口成 `subscribe`」）
 //!
-//! 会话内容到前端**不再是两个 Tauri 广播事件**（`jsonl-line` / `jsonl-batch`，已退役）：前端经通道说
+//! 会话内容到前端走通道：前端说
 //! `chan.subscribe(origin, kind, from, want)`（`src/comms/inward/chan.ts` → `chan/webview.rs::chan_subscribe`），
 //! 本文件是那条流的**句柄**那一侧 —— 它认识会话，通道那两半不认识。
 //!
@@ -212,10 +212,10 @@ struct Inner {
 /// 退订那一问的期限（就地做完的记账；远端多一趟往返）。
 const UNFOLLOW_BUDGET: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// 向那台退订那张票（`terminal-unfollow`，后端 `control/terminal_follow.rs`），不等结局：那台没连着 ⇒ 连接走时后端整张票表本来就收了；
+/// 向那台退订那张票（`terminal-unfollow`，后端 `control/sessions/terminals/terminal_follow.rs`），不等结局：那台没连着 ⇒ 连接走时后端整张票表本来就收了；
 /// 那张票早已停了 / 退订先于订阅到了 ⇒ 后端都回 `ok`（退订先到的那张票，之后的订阅那一问不起）。
 fn unfollow(origin: &crate::origin::Origin, ticket: String) {
-    use cmd_wire::{terminal::UnfollowReq, Call};
+    use cmd_wire::{sessions::terminals::terminal::UnfollowReq, Call};
     // 那台认不认这一条看它此刻那条连接的能力事实（本机 · 本机后端转来的那台 hello 同一问）。
     if !crate::inbound_client::offer_of(origin).is_some_and(|o| o.admits(UnfollowReq::NAME)) {
         return;
@@ -537,13 +537,13 @@ fn seen_item(seen: bool, opening: bool) -> Item {
 }
 
 /// 对端（本文件这个句柄）原位说「不行」：`Closed{Peer(失败)}` —— 与后端命令的拒绝同一个信封（`cmd_wire::failed::Failed`）。
-fn refused(code: &str, said: String) -> Item {
-    let body = serde_json::to_vec(&cmd_wire::failed::Failed {
-        code: code.to_string(),
-        said,
-        ..Default::default()
-    })
-    .unwrap_or_default();
+/// 这里拒的都是我们自己的代码请求格式不对（流名认不出 · 给了续点）：那一句是契约错那一句，英文诊断进复制详情。
+fn refused(code: &str, diagnosis: &str) -> Item {
+    use crate::detail::Shell as _;
+    let failed = copy_core::said::malformed_said(diagnosis)
+        .coded(code)
+        .named("subscribe");
+    let body = serde_json::to_vec(&failed).unwrap_or_default();
     Item::Closed {
         by: By::Peer(Body(body)),
     }
@@ -684,19 +684,17 @@ impl EventReplay {
     /// （F5 之后只重放新的一代，与前端收到这一格时整份重来对得上）。
     pub async fn on_session_notice(&self, notice: crate::ui_contract::SessionFileNoticePayload) {
         let body = body_of(&SessionStreamFrame::FileNotice(notice.clone()));
+        let origin = notice.origin.to_string();
         let (sink, plans) = {
             let mut inner = self.inner.lock();
-            if notice.change != "gone" {
-                drop_tail(
-                    &mut inner,
-                    &(notice.origin.clone(), notice.session_id.clone()),
-                );
+            if notice.change != crate::stream_source::FileChange::Gone {
+                drop_tail(&mut inner, &(origin.clone(), notice.session_id.clone()));
                 self.tell_kept(&mut inner);
             }
             let sink = Arc::clone(&inner.sink);
             let mut plans: Vec<(String, u64, Vec<Item>)> = Vec::new();
             for sub in inner.subs.iter_mut().filter(|s| s.live) {
-                if sub.origin != notice.origin
+                if sub.origin != origin
                     || sub.only.as_deref().is_some_and(|s| s != notice.session_id)
                 {
                     continue;
@@ -793,8 +791,8 @@ impl EventReplay {
 
     /// 把登记了、还没过就绪点的订阅逐条按 credit 交它那台机器的留存，交完才返回。
     ///
-    /// **顺序**（与原来同形）：调用方先重发宣告与容器（骨架 tab 先建）、再调本函数、再对账补发 `session-ended`
-    /// —— 对账必须晚于重放（issue #19 / #20）。优先会话（上次所在 tab）的块在前（Batch5-F19）。
+    /// **顺序**：主界面发 `frontend-ready` 之前已订好各台的会话流，本函数按 credit 交完留存；起停的成品（骨架在行前、终局在行后，
+    /// `session_book::Book::replay`）在同一条流里原位交，不另补发 `session-ended`。优先会话（上次所在 tab）的块在前（Batch5-F19）。
     ///
     /// 过就绪点的那一刻（拿快照的同一把锁里）订阅就收实时的行 —— 重放期间来的新行照样当场交，
     /// 前端按 seq 落位（P5.4：不需要 catch-up）。
@@ -968,7 +966,7 @@ impl EventReplay {
 
     /// 订一条流、交出一条 [`BoxStream`]（文件窗口那一侧经 `chan/host.rs` 用）：与 [`Self::subscribe`] 同一份 `parse_kind`、
     /// 同一张订阅表、同一套 credit / `Gap` / 看得见与否，只是格进这条流自己的通道。起始窗口 [`STREAM_WINDOW`] 格，流每交出一格 `Frame` 还一格；
-    /// 不等就绪点（没有 webview 要等）。丢掉这条流 ⇒ 订阅随之摘掉。认不出的流名 ⇒ 原位 `Closed{Peer(no-such-stream)}`；`from` 给了 ⇒ `Closed{Peer(bad_args)}`（同界面那一路）。
+    /// 不等就绪点（没有 webview 要等）。丢掉这条流 ⇒ 订阅随之摘掉。认不出的流名 ⇒ 原位 `Closed{Peer(no_such_stream)}`；`from` 给了 ⇒ `Closed{Peer(bad_args)}`（同界面那一路）。
     pub fn subscribe_stream(
         self: &Arc<Self>,
         origin: &crate::origin::Origin,
@@ -1029,7 +1027,7 @@ impl EventReplay {
             Ok(Stream::Probe(ticket)) => (Some(ticket), SubKind::Probe),
             Ok(Stream::Screen(ticket)) => (Some(ticket), SubKind::Screen),
             Err(()) => {
-                let item = refused("no-such-stream", format!("没有叫 `{kind}` 的流"));
+                let item = refused("no_such_stream", &format!("no stream named `{kind}`"));
                 sink.deliver(label, id, vec![item]);
                 return;
             }
@@ -1037,7 +1035,7 @@ impl EventReplay {
         if from.is_some() {
             let item = refused(
                 "bad_args",
-                "会话内容流不支持从某一格续看（页面重载就是一条新的订阅）".to_string(),
+                "session streams cannot resume from a cursor (a page reload is a new subscription)",
             );
             sink.deliver(label, id, vec![item]);
             return;
@@ -1426,7 +1424,7 @@ impl EventReplay {
     pub fn on_watch_from(
         &self,
         origin: &crate::origin::Origin,
-        from: Vec<cmd_wire::watch::WatchFrom>,
+        from: Vec<cmd_wire::sessions::record::watch::WatchFrom>,
     ) {
         let origin_s = origin.to_string();
         let origin = origin_s.as_str();

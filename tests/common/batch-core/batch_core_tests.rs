@@ -2,7 +2,7 @@
 //! 一组的全过程（[`run`]）由桌面那一侧的判据带着看板一起测（`tests/frontend/filewin/batch_tests.rs`）。
 
 use super::*;
-use cmd_wire::batch::BatchOutcome;
+use cmd_wire::files::batch::BatchOutcome;
 
 fn outs(states: &[ItemState]) -> Vec<BatchOutcome> {
     states
@@ -351,4 +351,56 @@ fn the_chmod_box_title_and_line_come_from_here() {
 fn copy_root_drops_every_trailing_slash_of_a_source() {
     let req = copy_req(&[(b"/x/y//".to_vec(), b"/x/y/b".to_vec())]).unwrap();
     assert_eq!(req.root.0, b"/x");
+}
+
+/// 「复制到另一栏」那几对路径的拼法住契约（`FilesCopyReq::of_pairs`）：根 ＝ 源与目标上一级的公共目录，各项是根底下的相对段；
+/// 某一条就是根本身（不在根底下）⇒ 结构化那一形，带那条路径与根，不带字。
+#[test]
+fn copy_pairs_are_put_under_their_common_root_by_the_contract() {
+    use cmd_wire::files::{CopyItem, FilesCopyReq, NotUnder, WirePath};
+    let req = FilesCopyReq::of_pairs(&[
+        (b"/srv/a/x.txt".to_vec(), b"/srv/b/x.txt".to_vec()),
+        (b"/srv/a/d".to_vec(), b"/srv/b/d".to_vec()),
+    ])
+    .unwrap();
+    assert_eq!(req.root.0, b"/srv");
+    assert_eq!(
+        req.items,
+        vec![
+            CopyItem {
+                from: WirePath(b"a/x.txt".to_vec()),
+                to: WirePath(b"b/x.txt".to_vec()),
+            },
+            CopyItem {
+                from: WirePath(b"a/d".to_vec()),
+                to: WirePath(b"b/d".to_vec()),
+            },
+        ]
+    );
+    assert_eq!(
+        (req.on_exists, req.decide, req.ticket, req.single),
+        (None, None, None, None)
+    );
+    assert_eq!(
+        FilesCopyReq::of_pairs(&[(b"/x/y//".to_vec(), b"/x/y/b".to_vec())])
+            .unwrap()
+            .root
+            .0,
+        b"/x"
+    );
+    assert_eq!(
+        FilesCopyReq::of_pairs(&[(b"/".to_vec(), b"/b".to_vec())]),
+        Err(NotUnder {
+            path: WirePath(b"/".to_vec()),
+            root: WirePath(b"/".to_vec()),
+        })
+    );
+    // 核心那一句照契约那一形说。
+    assert_eq!(
+        copy_req(&[(b"/".to_vec(), b"/b".to_vec())]),
+        Err(copy_text(
+            "rsFilewinWorkspace.acrossArgs.notUnder",
+            &[("path", "/"), ("root", "/")]
+        ))
+    );
 }

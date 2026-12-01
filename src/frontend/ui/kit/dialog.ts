@@ -174,7 +174,6 @@ function run<T>(
       modal: true,
       handleEsc: () => {
         finish(cancelled);
-        return true;
       },
     };
     const finish = (v: T): void => {
@@ -210,7 +209,7 @@ function run<T>(
     });
     b.panel.addEventListener("keydown", (ev) => {
       if (ev.key !== "Tab") return;
-      const f = [...b.panel.querySelectorAll<HTMLElement>("button, input, textarea, select")].filter((e) => !e.hasAttribute("disabled"));
+      const f = [...b.panel.querySelectorAll<HTMLElement>("button, input, textarea")].filter((e) => !e.hasAttribute("disabled"));
       if (f.length === 0) return;
       const i = f.indexOf(document.activeElement as HTMLElement);
       const next = ev.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : i === f.length - 1 ? 0 : i + 1;
@@ -334,7 +333,6 @@ export function panelDialog(spec: PanelSpec): PanelHandle {
     modal: true,
     handleEsc: () => {
       close();
-      return true;
     },
   };
   const close = (): void => {
@@ -352,7 +350,7 @@ export function panelDialog(spec: PanelSpec): PanelHandle {
   });
   panel.addEventListener("keydown", (ev) => {
     if (ev.key !== "Tab") return;
-    const f = [...panel.querySelectorAll<HTMLElement>("button, input, textarea, select")].filter((e) => !e.hasAttribute("disabled"));
+    const f = [...panel.querySelectorAll<HTMLElement>("button, input, textarea")].filter((e) => !e.hasAttribute("disabled"));
     ev.preventDefault();
     if (f.length === 0) return;
     const i = f.indexOf(document.activeElement as HTMLElement);
@@ -430,7 +428,7 @@ export function formDialog(spec: FormSpec): FormHandle {
   };
   const first = spec.focusAction
     ? b.ok
-    : (spec.first?.() ?? spec.body.querySelector<HTMLElement>("input:not([disabled]), textarea, select") ?? b.ok);
+    : (spec.first?.() ?? spec.body.querySelector<HTMLElement>("input:not([disabled]), textarea") ?? b.ok);
   const done = run<boolean>(b, false, submit, first, spec.dirty ?? (() => false));
   return { done, refresh, setAction: (label) => setButtonLabel(b.ok, label), submit: () => b.ok.click() };
 }

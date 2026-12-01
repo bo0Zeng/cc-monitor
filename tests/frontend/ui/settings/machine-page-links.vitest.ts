@@ -15,13 +15,14 @@ vi.mock("../../../../src/frontend/ui/kit/menu", () => ({
   },
 }));
 
-import { buildMachinePage } from "../../../../src/frontend/ui/settings/machine-page";
-import { machineFace, type MachineState } from "../../../../src/frontend/ui/settings/machine-state";
+import { buildMachinePage } from "../../../../src/frontend/ui/features/machines/settings/machine-page";
+import { machineFace, type MachineState } from "../../../../src/frontend/ui/features/machines/settings/machine-state";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 const up = (more: Partial<MachineState> = {}): MachineState => ({
   name: "deep",
   offline: false,
+  askSummary: true,
   state: "up",
   dot: "up",
   linked: true,

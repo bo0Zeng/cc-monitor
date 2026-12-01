@@ -68,10 +68,10 @@ pub fn slots_of(json: &str) -> Vec<deploy::Slot> {
         .collect()
 }
 
-/// 整份读本版带的那份后端的上限（同后端整读后端字节那一个数：今天一份二十来 MB，留足十倍余量）。
+/// 整份读本版带的那份后端的上限（数住部署契约 `deploy_contract::BACKEND_BYTES_MAX`，本机后端整读后端字节同一个数）。
 /// 超了 ⇒ 拒收：一个字节不读进来，回超出上限那一句，这一趟不装、那台一个字节不动。
 const BACKEND_BYTES_CAP: Cap = Cap {
-    bytes: 256 << 20,
+    bytes: deploy_contract::BACKEND_BYTES_MAX,
     over: Over::Reject,
 };
 
@@ -85,18 +85,10 @@ fn load(p: &std::path::Path) -> Result<Vec<u8>, Said> {
 fn read_capped(p: &std::path::Path, cap: Cap) -> Result<Vec<u8>, Said> {
     let io = |e: std::io::Error| Said::with_raw(copy_core::io_reason(e.kind()), e);
     let meta = std::fs::metadata(p).map_err(io)?;
-    let c = cap.bytes.to_string();
     match cap_core::read_capped_regular(&meta, || std::fs::File::open(p), cap).map_err(io)? {
         Regular::Whole(buf) => Ok(buf),
         Regular::NotRegular => Err(Said::from(copy_text("reason.fs.notRegular", &[]))),
-        Regular::OverCap(Some(size)) => Err(Said::from(copy_text(
-            "beFs.readRegularCapped.tooBigSized",
-            &[("cap", &c), ("size", &size.to_string())],
-        ))),
-        Regular::OverCap(None) => Err(Said::from(copy_text(
-            "beFs.readRegularCapped.tooBig",
-            &[("cap", &c)],
-        ))),
+        Regular::OverCap(size) => Err(Said::from(copy_core::over_cap_text(cap.bytes, size))),
     }
 }
 
@@ -190,10 +182,19 @@ async fn run(
             step(deploy::Step::Restart);
             match feed.replace().await {
                 Ok(_) => Ok(plan),
-                Err(p) => {
-                    let raw = (!p.detail.is_empty()).then_some(p.detail.as_str());
-                    Err(failed_of("restart_failed", &p.said, raw))
-                }
+                // 那台写好的详情照抄；没有 ⇒ 这边照原话排一份。
+                Err(p) => Err(match p.copy_detail() {
+                    Some(detail) => cmd_wire::failed::Failed {
+                        code: "restart_failed".to_string(),
+                        said: p.said,
+                        detail,
+                        data: None,
+                    },
+                    None => {
+                        let raw = (!p.raw.is_empty()).then_some(p.raw.as_str());
+                        failed_of("restart_failed", &p.said, raw)
+                    }
+                }),
             }
         }
     };
@@ -217,6 +218,7 @@ mod tests {
             expected: "p9b-mine".into(),
             action,
             leftovers: vec![],
+            skills: None,
         }
     }
 

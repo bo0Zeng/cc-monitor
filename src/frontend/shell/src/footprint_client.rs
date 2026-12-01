@@ -5,15 +5,17 @@
 //! 界面原样带给本机后端 `data-report {client}`，一问出整份。
 
 use crate::detail::Shell as _;
+use cmd_wire::machines::footprint::FootprintClient;
 use copy_core::said::Said;
-use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-/// 界面要 monitor 这台自己进程的事实：`{home, path, webview}`（`path` · `webview` 取不到 ⇒ `null`）。
+/// 界面要 monitor 这台自己进程的事实：`{home, path, webview}`（`path` · `webview` 取不到 ⇒ `null`），形状是 cmd-wire 那一份。
 #[tauri::command]
-pub fn footprint_client_facts(handle: AppHandle) -> Result<Value, cmd_wire::failed::Failed> {
-    let r: Result<Value, Said> = (move || -> Result<Value, Said> {
+pub fn footprint_client_facts(
+    handle: AppHandle,
+) -> Result<FootprintClient, cmd_wire::failed::Failed> {
+    let r: Result<FootprintClient, Said> = (move || -> Result<FootprintClient, Said> {
         let webview = handle
             .path()
             .app_local_data_dir()
@@ -39,13 +41,13 @@ pub(crate) fn facts(
     home: Option<PathBuf>,
     path: Option<String>,
     webview: Option<PathBuf>,
-) -> Result<Value, Said> {
+) -> Result<FootprintClient, Said> {
     let home = home.ok_or_else(|| Said::of("rsFootprintClient.env.noHome", &[]))?;
-    Ok(json!({
-        "home": home.display().to_string(),
-        "path": path,
-        "webview": webview.map(|w| w.display().to_string()),
-    }))
+    Ok(FootprintClient {
+        home: home.display().to_string(),
+        path,
+        webview: webview.map(|w| w.display().to_string()),
+    })
 }
 
 #[cfg(test)]

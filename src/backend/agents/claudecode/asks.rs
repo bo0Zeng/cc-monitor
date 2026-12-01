@@ -6,7 +6,7 @@
 //! 「批准并切档」经 `updatedPermissions` 的 `setMode`；子 agent 的请求多 `agent_id` · `agent_type`，后台那种是 hook 先跑完框才出。
 //! exec 形必须写 `command`（只写 `args` 整份设置被跳过、开局还弹一个框）。
 //!
-//! 这一家的字段名只住这里；待答登记表、选项写字、谁先答算谁的住通用层（`control::asks`）。
+//! 这一家的字段名只住这里；待答登记表、选项写字、谁先答算谁的住通用层（`control::sessions::asks`）。
 
 use crate::agents::{
     AgentEvent, AskFace, AskIn, AskKind, AskQuestion, AskSuggestion, PlanMode, SuggestRule,
@@ -23,7 +23,7 @@ pub(crate) const FACE: AskFace = AskFace {
     // 用户自己的 `--settings` 并进去（`merge`），盖不掉我们那一组：不诊断。
     overridden: None,
     read,
-    decide,
+    decide: Some(decide),
     // 提问也经钩子答（`updatedInput.answers`）：哪一种都答得了。
     cannot: crate::agents::answers_every_kind,
     // 拒绝带 `interrupt` ⇒ 那一轮停下。
@@ -33,14 +33,88 @@ pub(crate) const FACE: AskFace = AskFace {
     on_screen: Some(SCREEN),
 };
 
-/// 挡着终端的那一条（后台子 agent 的批准）在终端里的那个框：认法与键位照 2.1.322 在私有 tmux 里起的测试会话实测（宽 160 · 60 · 40 列 · 80×14 矮窗）。
+/// 挡着终端的那一条（后台子 agent 的批准）在终端里的那个框：认法照 2.1.322 在私有 tmux 里起的测试会话实测
+/// （宽 160 · 60 · 40 列 · 80×14 矮窗），auto mode 那一形照 2.1.326 在断网沙箱里起的真 claude 实测。
 pub(crate) const SCREEN: crate::agents::OnScreen = crate::agents::OnScreen {
     covers: screen_covers,
-    seen: box_on_screen,
+    read: box_on_screen,
     queued: queued_on_screen,
-    allow: crate::agents::Keystroke::Char("1"),
-    deny: crate::agents::Keystroke::Key("esc"),
+    keys: crate::agents::BoxKeys {
+        confirm: crate::agents::Keystroke::Key("enter"),
+        cancel: crate::agents::Keystroke::Key("esc"),
+        up: crate::agents::Keystroke::Key("up"),
+        down: crate::agents::Keystroke::Key("down"),
+    },
+    // Esc 只拒这一条，这一轮照跑。
+    deny_stops: false,
+    unhooked: Some(unhooked),
 };
+
+/// 从记录尾补那一条至多读多少字节（最后一步多半就在最后几行；整读几百 MB 的大会话不值）。
+const UNHOOKED_TAIL: u64 = 256 * 1024;
+
+/// 框出来却没跑 hook 的那一种（auto mode 判不了、交给人批的 `localDisplayOnly` 批准：那一家见它就不跑 PermissionRequest hook）：
+/// 记录尾主会话链上最后那一次应答的几个 `tool_use` 里头一个还没结果的 ⇒（它的 id, 照 hook 输入那一形拼了、经 [`read`] 翻的那一条：挡着终端）；
+/// 都有了结果 · 只有子 agent 链上的（`isSidechain`）· 不是批准那一种 · 读不出 ⇒ `None`。
+fn unhooked(record: &std::path::Path, sid: &str) -> Option<(String, AskIn)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = crate::platform::fs::Ro::open(record).ok()?;
+    let len = f.metadata().ok()?.len();
+    let from = len.saturating_sub(UNHOOKED_TAIL);
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut bytes = vec![0; usize::try_from(len - from).ok()?];
+    f.read_exact(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    // 从中间起读的那一截头一行多半是半行：跳过（解不出 JSON 的行本来就跳过）。
+    // 主会话链上最后那一次应答（同一个 `message.id`）里的那几个 `tool_use`：并行发了几个时框按先后一个个弹，正弹着的是头一个还没结果的。
+    let mut batch: Option<String> = None;
+    let mut steps: Vec<(String, String, Value)> = Vec::new();
+    let mut done = std::collections::HashSet::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let side = v.get("isSidechain").and_then(Value::as_bool) == Some(true);
+        let Some(items) = v.pointer("/message/content").and_then(Value::as_array) else {
+            continue;
+        };
+        let msg = nonempty(v.pointer("/message/id"));
+        for it in items {
+            match it.get("type").and_then(Value::as_str) {
+                Some("tool_use") if !side => {
+                    if let (Some(id), Some(name)) =
+                        (nonempty(it.get("id")), nonempty(it.get("name")))
+                    {
+                        if msg.is_none() || msg != batch {
+                            steps.clear();
+                            batch = msg.clone();
+                        }
+                        let input = it.get("input").cloned().unwrap_or(Value::Null);
+                        steps.push((id, name, input));
+                    }
+                }
+                Some("tool_result") => {
+                    if let Some(id) = nonempty(it.get("tool_use_id")) {
+                        done.insert(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let (id, name, input) = steps.into_iter().find(|(id, _, _)| !done.contains(id))?;
+    let mut a = read(&json!({
+        "hook_event_name": EVENT,
+        "session_id": sid,
+        "tool_name": name,
+        "tool_input": input,
+    }))?;
+    if a.kind != AskKind::Approve {
+        return None;
+    }
+    a.blocks_terminal = true;
+    Some((id, a))
+}
 
 /// 框里那几行（实测 2.1.322）：标题以它起头 · 问句 · 底行以它起头 · 夹着命令的那两道虚线 · 框的上边框。
 const BOX_TITLE: &str = "Bash command";
@@ -48,7 +122,45 @@ const BOX_ASK: &str = "Do you want to proceed?";
 const BOX_FOOT: &str = "Esc to cancel";
 const BOX_DASH: char = '╌';
 const BOX_EDGE: char = '─';
-const BOX_CURSOR: char = '❯';
+
+/// 问句下面那几项（认法是核心的 [`crate::agents::OptionList`]）：光标 `❯`，之后是底行。
+const OPTIONS: crate::agents::OptionList = crate::agents::OptionList {
+    cursor: '❯',
+    foot: BOX_FOOT,
+};
+/// 允许 · 拒绝那两项的字（整项相等）。
+const YES: &str = "Yes";
+const NO: &str = "No";
+
+/// 问句下面那一段 ⇒ 选项框：带编号、头一项 `Yes`、末一项 `No`（手动档的批准）；不带编号、恰好 `No` · `Yes` 两项
+/// （auto mode 自己要人批的那几种，否在前、光标起在 No）。别的认不出。
+fn choices_of(below: &[String]) -> Option<crate::agents::ChoiceBox> {
+    use crate::agents::{BoxOption, ChoiceBox, Meaning};
+    let listed = OPTIONS.find(below)?;
+    let texts: Vec<&str> = listed.items.iter().map(|(_, t)| t.as_str()).collect();
+    let numbered = listed.items.iter().all(|(n, _)| n.is_some());
+    let fits = if numbered {
+        texts.first() == Some(&YES) && texts.last() == Some(&NO)
+    } else {
+        texts == [NO, YES]
+    };
+    fits.then(|| ChoiceBox {
+        options: listed
+            .items
+            .iter()
+            .map(|(n, t)| BoxOption {
+                meaning: match t.as_str() {
+                    YES => Meaning::Allow,
+                    NO => Meaning::Deny,
+                    _ => Meaning::Other,
+                },
+                number: *n,
+                shortcut: None,
+            })
+            .collect(),
+        cursor: Some(listed.cursor),
+    })
+}
 
 /// 标题行右边的 `k of n`（排着的不止这一条时画）唯一的读法：字间空白并成一个的那一行 ⇒（去掉它之后的标题, `Some((k, n))`）；不带 ⇒（原样, `None`）。
 fn split_count(flat: &str) -> (&str, Option<(u32, u32)>) {
@@ -76,21 +188,20 @@ fn screen_covers(a: &AskIn) -> bool {
     a.kind == AskKind::Approve && a.tool == "Bash" && str_of(&a.input, "command").is_some()
 }
 
-/// 屏上那个批准框的几块（[`frame_of`] 找）：标题（字间空白并成一个、`k of n` 还在）· 两道虚线之间那几行（命令）。
+/// 屏上那个批准框的几块（[`frame_of`] 找）：标题（字间空白并成一个、`k of n` 还在）· 两道虚线之间那几行（命令）· 选项框。
 struct Frame<'a> {
     title: String,
     body: &'a [String],
+    choices: crate::agents::ChoiceBox,
 }
 
 /// 找屏上那个批准框（自下而上，全部满足才算；认框 · 读排着几条都经它，只一处）：
-/// 1. 一行是问句，下面紧跟编号选项（[`options_ok`]），再下面是底行；
+/// 1. 一行是问句，下面是选项（[`choices_of`]），再下面是底行；问句与第二道虚线之间的理由行不碍；
 /// 2. 问句上面的两道虚线夹着命令；
 /// 3. 再往上到上边框之间头一行是标题（40 列时拆成两栏两行，拼起来认，[`title_of`]）。上边框看不见（矮窗，标题被顶出屏外）⇒ 找不到。
 fn frame_of(lines: &[String]) -> Option<Frame<'_>> {
     let ask = lines.iter().rposition(|l| l.trim() == BOX_ASK)?;
-    if !options_ok(&lines[ask + 1..]) {
-        return None;
-    }
+    let choices = choices_of(&lines[ask + 1..])?;
     let rule = |l: &String, c: char| {
         let t = l.trim();
         !t.is_empty() && t.chars().all(|x| x == c)
@@ -101,22 +212,18 @@ fn frame_of(lines: &[String]) -> Option<Frame<'_>> {
     Some(Frame {
         title: title_of(&lines[top + 1..d1])?,
         body: &lines[d1 + 1..d2],
+        choices,
     })
 }
 
-/// 屏上正显示的是这一条的框：找得到框（[`frame_of`]），两道虚线之间那几行逐行拼回这一条的命令
-/// （[`folds_into`]：窄窗按词折 · 硬折都认，别处空白差一个都不认），标题去掉右边的 `k of n` 之后
+/// 屏上正显示的是这一条的框 ⇒ 它的选项框：找得到框（[`frame_of`]），两道虚线之间那几行逐行拼回这一条的命令
+/// （[`crate::agents::folds_into`]：窄窗按词折 · 硬折都认，别处空白差一个都不认），标题去掉右边的 `k of n` 之后
 /// 子 agent 的 ⇒ 正是 `Bash command · from the <agent_type> agent`，主会话的 ⇒ 只有 `Bash command`；子 agent 发的却没带种类 ⇒ 不认。
-fn box_on_screen(lines: &[String], a: &AskIn) -> bool {
-    let Some(cmd) = screen_covers(a)
+fn box_on_screen(lines: &[String], a: &AskIn) -> Option<crate::agents::ChoiceBox> {
+    let cmd = screen_covers(a)
         .then(|| str_of(&a.input, "command"))
-        .flatten()
-    else {
-        return false;
-    };
-    let Some(frame) = frame_of(lines) else {
-        return false;
-    };
+        .flatten()?;
+    let frame = frame_of(lines)?;
     let pieces: Vec<&str> = frame
         .body
         .iter()
@@ -125,49 +232,16 @@ fn box_on_screen(lines: &[String], a: &AskIn) -> bool {
             t.strip_prefix('│').unwrap_or(t).trim()
         })
         .collect();
-    if !folds_into(&pieces, cmd) {
-        return false;
+    if !crate::agents::folds_into(&pieces, cmd) {
+        return None;
     }
     let want = match (a.agent_id.as_deref(), a.agent_type.as_deref()) {
         (_, Some(t)) => format!("{BOX_TITLE} · from the {t} agent"),
         (None, None) => BOX_TITLE.to_string(),
         // 子 agent 发的、没带种类：标题里写的是谁对不上，认不准。
-        (Some(_), None) => return false,
+        (Some(_), None) => return None,
     };
-    split_count(&frame.title).0 == copy_core::collapse_ws(&want)
-}
-
-/// 问句下面那几项：编号连着从 1 起、头一项 `Yes`、末一项 `No`，之后是底行。哪一行是一项照缩进认：
-/// 编号起头的那一列（光标 `❯` 那一行里编号所在的那一列）上起头的才是一项，更靠右的是上一项折下来的续行（续行开头恰好是「N. 」也不算）。
-fn options_ok(below: &[String]) -> bool {
-    let lead = |l: &str| l.chars().take_while(|c| c.is_whitespace()).count();
-    let Some(col) = below.iter().find_map(|l| {
-        let at = l.find(BOX_CURSOR)?;
-        let after = &l[at + BOX_CURSOR.len_utf8()..];
-        Some(l[..at].chars().count() + 1 + lead(after))
-    }) else {
-        return false;
-    };
-    let mut opts: Vec<(u32, &str)> = Vec::new();
-    for l in below {
-        let t = l.trim_start();
-        if t.starts_with(BOX_FOOT) {
-            return opts.first() == Some(&(1, "Yes"))
-                && opts.last().is_some_and(|(_, x)| *x == "No")
-                && opts.iter().zip(1..).all(|((n, _), i)| *n == i);
-        }
-        let body = match t.strip_prefix(BOX_CURSOR) {
-            Some(rest) => rest.trim_start(),
-            None if lead(l) == col => t,
-            None => continue,
-        };
-        if let Some((n, text)) = body.split_once(". ") {
-            if let Ok(n) = n.parse::<u32>() {
-                opts.push((n, text.trim()));
-            }
-        }
-    }
-    false
+    (split_count(&frame.title).0 == copy_core::collapse_ws(&want)).then_some(frame.choices)
 }
 
 /// 上边框与头一道虚线之间那几行 ⇒ 标题（字间空白并成一个，右边的 `k of n` 留着、由 [`split_count`] 读）；拆成两栏两行的拼回来。
@@ -182,19 +256,6 @@ fn title_of(head: &[String]) -> Option<String> {
         format!("{BOX_TITLE} {left} {right}")
     };
     Some(copy_core::collapse_ws(&joined))
-}
-
-/// 屏上两道虚线之间那几行（每行去掉开头的空白与 `│`、去掉首尾空白）依次拼回命令原文：每一行得逐字接上，
-/// 行与行之间只许原文本来有空白（按词折行丢了它）或本来就连着（硬折）；原文里别处的空白一个都不能多、不能少。
-fn folds_into(pieces: &[&str], cmd: &str) -> bool {
-    let mut rest = cmd.trim();
-    for p in pieces.iter().filter(|p| !p.is_empty()) {
-        let Some(r) = rest.strip_prefix(*p) else {
-            return false;
-        };
-        rest = r.trim_start();
-    }
-    rest.is_empty()
 }
 
 /// 换了启动器那一支（`AskFace.plugin`）：同一组 hook 做成一个小插件，经 `CLAUDE_CODE_PLUGIN_DIRS` 交下去（2.1.280 起认；

@@ -58,7 +58,7 @@
 //!   按子串认会把日志文案一并扫进来 —— **如实登记为没做**，不是「顺便也守住了」。
 //!   ⚠ `tmux` 同样**刻意不加**：它也不在 Windows 上，但用户「windows不要tmux」
 //!   已经把整个命令面裁成 POSIX-only，加针买到的只是一串签字、不是一条新事实。
-//!   ⚠ 它仍然挡不住**运行期算出来的**程序名（例：`control/ccm/mod.rs` 的 `Command::new(prog)`）。
+//!   ⚠ 它仍然挡不住**运行期算出来的**程序名（例：`control/sessions/launch/ccm/mod.rs` 的 `Command::new(prog)`）。
 //!   那一形无解，如实登记。
 //! - **不认空白变体**：`#[cfg(` 与 `std :: os :: unix` 这类插了空格的写法认不出来。
 //!   本 crate 全量过 `cargo fmt --check`（CI 与沙箱门禁各一道）⇒ 今天不会出现；
@@ -609,7 +609,13 @@ mod tests {
     /// 形状 = `(文件相对路径, 那一行的逐字锚点, 堆, 理由)`
     const REGISTERED: &[(&str, &str, &str, &str)] = &[
         (
-            "control/ccm/mod.rs",
+            "screens/android.rs",
+            "\"uiautomator\", \"dump\", \"/dev/tty\"",
+            "合法线外",
+            "安卓设备里的路径（经 `adb exec-out` 在设备上跑，控件树吐到它的标准输出），不是本机的文件。",
+        ),
+        (
+            "control/sessions/launch/ccm/mod.rs",
             "Child::new(\"sh\")",
             "真漏",
             "一次性 `ccm` 模式把渲好的命令串交给 POSIX shell。\
@@ -662,6 +668,9 @@ mod tests {
     ///   （[`super::shell`] / [`super::paths`] 各自的单测）与跨 target 编译。
     /// - **只许变长**：一处修好了就把它的文件加进来；**从这张表里删名字**等于允许回退，
     ///   要删得先说清那条平台原语今天住在哪儿。
+    /// - `screens/android.rs` 的 `/dev/kvm` 已搬进 `platform/kvm.rs`，可它**进不了**这张表：
+    ///   同一份里还有设备那头的 `/dev/tty`（经 adb 在设备上跑，不是本机的文件）在 [`REGISTERED`] 上签着「合法线外」，
+    ///   而本表按文件认、一个文件在 [`REGISTERED`] 上就判红。
     const CLOSED_FOR_GOOD: &[(&str, &str)] = &[
         (
             "observe/watcher.rs",

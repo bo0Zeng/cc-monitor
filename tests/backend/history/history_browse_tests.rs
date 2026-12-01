@@ -192,7 +192,7 @@ fn a_range_answers_only_that_window() {
 /// ★ 判据 3：各台那一格；读不到 / 没读过的那台行不出、几行记 0。
 #[test]
 fn each_machine_says_whether_it_was_read() {
-    let local: cmd_wire::listing::Listing = Default::default();
+    let local: cmd_wire::sessions::history::listing::Listing = Default::default();
     let ask = super::super::history_list::filters(None, None, None, None).unwrap();
     let (heads, answered) = per_machine(
         vec![
@@ -236,8 +236,8 @@ fn each_machine_says_whether_it_was_read() {
 }
 
 /// 一台旧副本里的一行。
-fn stale_listing() -> cmd_wire::listing::Listing {
-    cmd_wire::listing::Listing {
+fn stale_listing() -> cmd_wire::sessions::history::listing::Listing {
+    cmd_wire::sessions::history::listing::Listing {
         rows: vec![serde_json::from_value(json!({
             "agent": "claude", "sessionId": "s-old", "projectPath": "/w/p", "projectName": "p", "aiTitle": null,
             "firstUserExcerpt": "x", "title": "x", "startedAt": 1, "updatedAt": 2, "jsonlPath": "/x", "life": {"is": "unclear"},

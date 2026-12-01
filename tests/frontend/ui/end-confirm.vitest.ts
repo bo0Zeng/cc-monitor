@@ -7,14 +7,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), undoToast: vi.fn(), recentToasts: vi.fn(() => [{ title: "最新一条" }]) }));
 vi.mock("../../../src/frontend/ui/status-messages", () => ({ showMessage: vi.fn() }));
-vi.mock("../../../src/frontend/ui/terminal-reads", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/terminal-reads")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/terminals/terminal-reads", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/terminals/terminal-reads")>()),
   endTerminals: vi.fn(async () => ({ results: [], said: "S-结束 2 项", failed: false, lines: [], copyDetail: "" })),
 }));
 
-import { endConfirm, sayReply } from "../../../src/frontend/ui/end-confirm";
-import { endRows } from "../../../src/frontend/ui/terminals-board-reads";
-import { endTerminals } from "../../../src/frontend/ui/terminal-reads";
+import { endConfirm, sayReply } from "../../../src/frontend/ui/features/sessions/end-confirm";
+import { endRows } from "../../../src/frontend/ui/features/sessions/terminals/terminals-board-reads";
+import { endTerminals } from "../../../src/frontend/ui/features/sessions/terminals/terminal-reads";
 import { toast, undoToast } from "../../../src/frontend/ui/kit/toast";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import type { BoardRow } from "../../../src/frontend/ui/generated/BoardRow";

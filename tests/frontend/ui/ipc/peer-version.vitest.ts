@@ -5,10 +5,11 @@
 import { describe, expect, it } from "vitest";
 import { ChanError } from "../../../../src/comms/inward/chan";
 import { ReplyUnreadable, isOldBackend } from "../../../../src/frontend/ui/ipc/chan-caller";
-import TABLE from "../../../../src/shared/copy/table.json";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
+import { copyTableEntries } from "../../../test-support/copy-table-files";
 
-const zh = (k: string): string => (TABLE.entries as Record<string, { zh: string }>)[k].zh;
+const ENTRIES: Record<string, { zh: string }> = copyTableEntries();
+const zh = (k: string): string => ENTRIES[k].zh;
 
 describe("界面只说认不出、只判版本旧那一形", () => {
   it("回的形状不对 ⇒ 认不出那一句（带机器名，本机说「本机」），不提版本；细目不上屏、进复制详情", () => {
@@ -33,9 +34,9 @@ describe("界面只说认不出、只判版本旧那一形", () => {
 describe("文案表里这一族只剩两句", () => {
   // 不在这一族的：部署换版本、文件格式版本、cc-bus / ccm / tmux 自己的版本 —— 它们不是「这条命令因对方版本说不成」。
   const FAMILY =
-    /后端要更新|后端不支持此操作|后端(版本)?(太旧|过旧|旧了|版本旧|版本不对|版本对不上)|版本(不配|过旧|可能不对)|可能过旧|多半是.{0,6}版本|可能是.{0,6}版本|版本可能对不上|两边版本不一样|多半太旧/;
+    /后端(需)?要更新|后端不支持此操作|后端(版本)?(太旧|过旧|旧了|版本旧|版本不对|版本对不上)|版本(不配|过旧|可能不对)|可能过旧|多半是.{0,6}版本|可能是.{0,6}版本|版本可能对不上|两边版本不一样|多半太旧/;
   it("新增一条自拼的「后端太旧 / 多半是版本不对」⇒ 红", () => {
-    const hits = Object.entries(TABLE.entries as Record<string, { zh: string }>)
+    const hits = Object.entries(ENTRIES)
       .filter(([k, v]) => FAMILY.test(v.zh) && !k.startsWith("peerVersion."))
       .map(([k]) => k)
       .sort();
@@ -43,7 +44,7 @@ describe("文案表里这一族只剩两句", () => {
   });
 });
 
-/** 状态词：那台处在「要更新」状态时的标签（账号徽标 · 远端健康），不是命令被拒；机器状态成品那一刀统一。 */
+/** 状态词：该机器处在「需要更新」状态时的标签（账号徽标 · 远程健康），不是命令被拒；机器状态成品那一刀统一。 */
 const EXPECTED_REMAINING: string[] = [
   "accountChip.label.backendOld",
 ];

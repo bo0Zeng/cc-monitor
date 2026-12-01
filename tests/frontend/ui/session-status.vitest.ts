@@ -2,9 +2,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { lightOf } from "../../../src/frontend/ui/session-status";
+import { lightOf } from "../../../src/frontend/ui/features/sessions/session-status";
 import { statusDot } from "../../../src/frontend/ui/kit/status-dot";
 import type { SessionDot } from "../../../src/frontend/ui/generated/SessionDot";
+import { SESSION_DOT_LOOKS } from "../../../src/frontend/ui/generated/dot-looks";
 import { allFaces } from "../../test-support/session-faces";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { productionRsFiles, productionTsFiles } from "../../test-support/production-sources";
@@ -13,7 +14,7 @@ import { stripComments } from "../../test-support/strip-comments";
 const CSS = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/kit/status-dot.module.css"), "utf8");
 
 describe("会话点照脸画", () => {
-  it("★ 金样里每种点 ⇒ 状态点那一颗（data-state ＝ 线上名、样式表里有那一档、读屏名 ＝ 短名）", () => {
+  it("★ 金样里每种点 ⇒ 状态点那一颗（data-state ＝ 线上名、形与色令牌照形色表、样式表里有那一形与那一色、读屏名 ＝ 短名）", () => {
     const faces = allFaces();
     // 金样罩住线上每一种点（这张表漏一种编不过）。
     const every = { running: 1, asks: 1, "needs-you": 1, background: 1, idle: 1, exited: 1, ended: 1, gone: 1, unknown: 1 } satisfies Record<SessionDot, 1>;
@@ -22,7 +23,10 @@ describe("会话点照脸画", () => {
       const d = statusDot(f.dot, f.name, "compact");
       expect(d.dataset.state, key).toBe(f.dot);
       expect(d.getAttribute("aria-label"), key).toBe(f.name);
-      expect(CSS.includes(`.dot[data-state="${f.dot}"]`), `${key}：样式表里没有 ${f.dot} 那一档`).toBe(true);
+      const look = SESSION_DOT_LOOKS[f.dot];
+      expect([d.dataset.form, d.dataset.ink, d.hasAttribute("data-breathe")], key).toEqual([look.form, look.ink, look.breathe]);
+      expect(CSS.includes(`.dot[data-form="${look.form}"]`), `${key}：样式表里没有 ${look.form} 那一形`).toBe(true);
+      expect(CSS.includes(`.dot[data-ink="${look.ink}"]`), `${key}：样式表里没有 ${look.ink} 那一色`).toBe(true);
     }
   });
 
@@ -42,7 +46,7 @@ const ASKS_DOT_PLACES: Record<string, number> = {
   "src/common/cmd-wire/src/frame.rs": 2, // 枚举那一值 ＋ `SessionDot::WAITING`（Rust 那一处；界面那一份由它现生成，不点名）
   "src/backend/wire/mod.rs": 1, // 造它的那一处：状态一句说界面答得了 ⇒ 点换成待答请求
   "src/common/face-core/src/groups.rs": 2, // 组头「待答请求 n」那一颗：几颗点的先后里那一值 ＋ 写字那一臂（与「需手动 n」各数各的）
-  "src/frontend/ui/needs-book.ts": 1, // `columnFace`：列 ⇒ 点只对一次（栏顶那颗 · 浮层会话行都读它；列在代码里叫 answerable，不进这张表）
+  "src/frontend/ui/features/sessions/asks/needs-book.ts": 1, // `columnFace`：列 ⇒ 点只对一次（栏顶那颗 · 浮层会话行都读它；列在代码里叫 answerable，不进这张表）
 };
 
 describe("在等人只判一处", () => {

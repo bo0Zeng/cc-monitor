@@ -8,9 +8,10 @@
  */
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
-import { SkeletonView } from "../../../src/frontend/ui/skeleton-view";
+import { SkeletonView } from "../../../src/frontend/ui/features/sessions/record/skeleton-view";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 import { VIEW_H } from "../../test-support/skeleton-view-rig";
+import { BODY_CACHE_BYTES, BodyCache } from "../../../src/frontend/ui/features/sessions/record/body-cache";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(null) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(), openUrl: vi.fn() }));
@@ -73,8 +74,8 @@ async function rig(n: number, noIndex = false, cap?: number) {
   const { invoke } = await import("@tauri-apps/api/core");
   const { isChanCall, chanArgsJson, chanReply, withSessionReads, UNSUPPORTED } = await import("../../test-support/chan-fake");
   const { packIndex } = await import("../../test-support/pack-index");
-  const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-  const { TabStore } = await import("../../../src/frontend/ui/tab-store");
+  const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+  const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
   vi.stubGlobal("CSS", { escape: (s: string) => s });
   onTestFinished(() => void vi.unstubAllGlobals());
   const rows = Array.from({ length: n }, (_, i) => facts(i));
@@ -262,5 +263,35 @@ describe("〔A18-4-1-113 ⑥〕没接骨架的 tab：建过的卡有上限", () 
       await new Promise((res) => requestAnimationFrame(() => res(null)));
     }
     expect(Math.min(...r.built()), "翻回顶缺了最老那几行").toBe(0);
+  });
+});
+
+describe("正文缓存按字节封顶", () => {
+  /** 一行载荷：`record` 序列化后正好 `bytes` 个字符。 */
+  const line = (seq: number, bytes: number): JsonlLinePayload => ({ seq, record: "x".repeat(bytes - 2) }) as unknown as JsonlLinePayload;
+
+  it("上限是 8 MiB；过了上限丢最久没用的那一份，留下的不超上限", () => {
+    expect(BODY_CACHE_BYTES).toBe(8 * 1024 * 1024);
+    const quarter = BODY_CACHE_BYTES / 4;
+    const c = new BodyCache();
+    for (const s of [0, 1, 2, 3]) c.put(line(s, quarter));
+    expect(c.bytes).toBe(BODY_CACHE_BYTES);
+    c.get(0); // 0 刚用过 ⇒ 最久没用的是 1
+    c.put(line(4, quarter));
+    expect([0, 1, 2, 3, 4].filter((s) => c.has(s))).toEqual([0, 2, 3, 4]);
+    expect(c.bytes).toBeLessThanOrEqual(BODY_CACHE_BYTES);
+  });
+
+  it("一行就超上限的不放；同一个 seq 再放是换掉、不重复记账；取走即出账", () => {
+    const c = new BodyCache(100);
+    c.put(line(0, 101));
+    expect(c.has(0)).toBe(false);
+    c.put(line(1, 40));
+    c.put(line(1, 30));
+    expect(c.bytes).toBe(30);
+    c.put(line(2, 20));
+    expect(c.takeRange(0, 3).map((p) => p.seq)).toEqual([1, 2]);
+    expect(c.bytes).toBe(0);
+    expect(c.size).toBe(0);
   });
 });

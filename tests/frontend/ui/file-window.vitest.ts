@@ -1,5 +1,5 @@
 /**
- * 原生文件窗口的前端开口（`src/frontend/ui/file-window.ts`）与**全部入口**的判据。
+ * 原生文件窗口的前端开口（`src/frontend/ui/features/files/file-window.ts`）与**全部入口**的判据。
  *
  * 两件事，各一种判法：
  *
@@ -23,14 +23,19 @@ const toastMock = vi.fn();
 const plainToast = vi.fn();
 vi.mock("../../../src/frontend/ui/kit/toast", () => ({ failToast: (...a: unknown[]) => toastMock(...a), toast: (...a: unknown[]) => plainToast(...a) }));
 
-import { openFileWindow, fileWindowTheme } from "../../../src/frontend/ui/file-window";
+import { openFileWindow, fileWindowTheme } from "../../../src/frontend/ui/features/files/file-window";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { THEME_TOKENS } from "../../../src/frontend/ui/generated/filewin-theme-tokens";
-import { TabSessionActions } from "../../../src/frontend/ui/tab-session-actions";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { TabSessionActions } from "../../../src/frontend/ui/features/sessions/tab-session-actions";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import { productionTsFiles, sourceFiles } from "../../test-support/production-sources";
 import { stripComments } from "../../test-support/strip-comments";
 import { copyText } from "../../../src/frontend/ui/copy-table";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 开文件窗口经各窗起步时装的口：照窗口那样装上。
+installPorts(PORTS);
 
 /** 那台的名字（机器表里那一格；壳那一头自己认那台）。 */
 const CFG = "devbox";
@@ -68,10 +73,10 @@ describe("F7b 开口：三种落点 → open_file_window 的实参", () => {
   });
 
   it("名单只住契约那一份：开口 import 生成物，自己不抄一个令牌名", () => {
-    const own = productionTsFiles("src").find((f) => f.file === "src/frontend/ui/file-window.ts");
+    const own = productionTsFiles("src").find((f) => f.file === "src/frontend/ui/features/files/file-window.ts");
     expect(own, "找不到 file-window.ts").toBeDefined();
     const code = stripComments(own!.text, "ts");
-    expect(code).toContain('from "./generated/filewin-theme-tokens"');
+    expect(code).toContain('from "../../generated/filewin-theme-tokens"');
     expect(code.match(/"--[\w-]+"/g) ?? [], "file-window.ts 里还写着令牌名").toEqual([]);
   });
 
@@ -111,7 +116,7 @@ describe("F7b 开口：三种落点 → open_file_window 的实参", () => {
 function entryCensus(): string[] {
   const out: string[] = [];
   for (const { file, text } of productionTsFiles("src")) {
-    if (file === "src/frontend/ui/file-window.ts") continue; // 开口自己（声明处）不是入口
+    if (file === "src/frontend/ui/features/files/file-window.ts") continue; // 开口自己（声明处）不是入口
     const code = stripComments(text, "ts");
     for (const m of code.matchAll(/\bopenFileWindow\(([^)]*)\)/g)) {
       const arg = m[1];
@@ -126,21 +131,21 @@ function entryCensus(): string[] {
  * 入口全表。**改入口就改这张表**，理由写在行尾。
  */
 const ENTRIES: readonly string[] = [
-  "src/frontend/ui/cards/index.ts · 定位文件", // 会话工具卡上的文件链接（定位到文件，F54）
-  `src/frontend/ui/settings/ext-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 扩展页抽屉：那台（本机远端一样）上一个 skill 的目录「在文件窗口里打开」
-  "src/frontend/ui/settings/data-page.ts · 定位文件", // 「待办」点开一件：那台上要改的那份文件「打开这份文件」
-  "src/frontend/ui/settings/data-page.ts · 定位文件", // 「cc-monitor 的文件」远端那台那几份「在文件窗口里打开」
-  `src/frontend/ui/settings/accounts-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 账号页：那台（本机远端一样）一个号的账号目录「在文件窗口里打开」（详情那一颗）
-  `src/frontend/ui/settings/accounts-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 同上，那一行「⋯」菜单里那一项
+  "src/frontend/ui/features/sessions/record/cards/index.ts · 定位文件", // 会话工具卡上的文件链接（定位到文件，F54）
+  `src/frontend/ui/features/assets/settings/ext-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 扩展页抽屉：那台（本机远端一样）上一个 skill 的目录「在文件窗口里打开」
+  "src/frontend/ui/features/machines/footprint/settings/data-page.ts · 定位文件", // 「待办」点开一件：那台上要改的那份文件「打开这份文件」
+  "src/frontend/ui/features/machines/footprint/settings/data-page.ts · 定位文件", // 「cc-monitor 的文件」远端那台那几份「在文件窗口里打开」
+  `src/frontend/ui/features/accounts/settings/accounts-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 账号页：那台（本机远端一样）一个号的账号目录「在文件窗口里打开」（详情那一颗）
+  `src/frontend/ui/features/accounts/settings/accounts-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 同上，那一行「⋯」菜单里那一项
   `src/frontend/ui/settings/diagnostics-section.ts · ${copyText("gridMonitor.fact.dir")}`, // 诊断页：本机日志目录「在文件窗口里打开」
-  "src/frontend/ui/settings/machine-card.ts · home", // 机器页「文件」按钮
-  "src/frontend/ui/rot-mount.ts · 定位文件", // 轮换提示「看代码」· 旧格式那几份：那份策略文件（本机远端都开文件窗口）
-  // 顶栏远端文件那两处随选主机小单从 `src/frontend/ui/main.ts` 搬进 `src/frontend/ui/sftp-host-picker.ts`。
-  "src/frontend/ui/sftp-host-picker.ts · home", // 顶栏 / 命令面板：只有一台远端时直开
-  "src/frontend/ui/sftp-host-picker.ts · home", // 顶栏 / 命令面板：多台时选单里点一台
-  // 住址随会话动作从 `src/frontend/ui/tabs.ts` 搬到 `src/frontend/ui/tab-session-actions.ts`（openTabCwd 逐字随行）。
-  `src/frontend/ui/tab-session-actions.ts · ${copyText("gridMonitor.fact.dir")}`, // 远端会话「打开工作目录」（直接进目录，F78）
-  "src/frontend/ui/machine-commands.ts · home", // 命令面板打中一台 ›「文件」：落在那台主目录
+  "src/frontend/ui/features/machines/settings/machine-card.ts · home", // 机器页「文件」按钮
+  "src/frontend/ui/features/accounts/rotation/rot-mount.ts · 定位文件", // 轮换提示「看代码」· 旧格式那几份：那份策略文件（本机远端都开文件窗口）
+  // 栏顶「文件」入口连选机器小单从 `src/frontend/ui/main.ts` 搬进 `src/frontend/ui/features/machines/sftp-host-picker.ts`。
+  "src/frontend/ui/features/machines/sftp-host-picker.ts · home", // 顶栏 / 命令面板：只有一台远端时直开
+  "src/frontend/ui/features/machines/sftp-host-picker.ts · home", // 顶栏 / 命令面板：多台时选单里点一台
+  // 住址随会话动作从 `src/frontend/ui/features/sessions/tabs.ts` 搬到 `src/frontend/ui/features/sessions/tab-session-actions.ts`（openTabCwd 逐字随行）。
+  `src/frontend/ui/features/sessions/tab-session-actions.ts · ${copyText("gridMonitor.fact.dir")}`, // 远端会话「打开工作目录」（直接进目录，F78）
+  "src/frontend/ui/features/machines/machine-commands.ts · home", // 命令面板打中一台 ›「文件」：落在那台主目录
 ];
 
 describe("F7b 入口人群", () => {
@@ -162,6 +167,6 @@ describe("F7b 入口人群", () => {
       const n = code.match(/\bopen_file_window\b/g)?.length ?? 0;
       for (let i = 0; i < n; i++) sites.push(file);
     }
-    expect(sites).toEqual(["src/frontend/ui/file-window.ts"]);
+    expect(sites).toEqual(["src/frontend/ui/features/files/file-window.ts"]);
   });
 });

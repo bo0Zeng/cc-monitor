@@ -194,14 +194,41 @@ class MigrationTest {
         }
     }
 
-    /** 全链路 23→29 schema 校验（validateDroppedTables=true 严格比对导出 schema）；23 版那几组按键一路照留。 */
+    /**
+     * 29→30：机器表的端口可空（缺省只住拨号核心）：端口 22 的那一行改成空（旧表单空着时存的就是 22），别的端口照留；别的格一字不动。
+     */
     @Test
-    fun migrateAllFrom23To29Validates() {
+    fun migrate29To30LetsThePortBeUnsetAndKeepsTheRest() {
+        helper.createDatabase(dbName, 29).apply {
+            fun host(
+                id: String,
+                port: Int,
+            ) = execSQL(
+                "INSERT INTO hosts (id,label,host,port,username,authRef,addresses,groupId,sortOrder,lastConnected," +
+                    "defaultWorkingDir,autoReconnect,jump,passwordEnc) " +
+                    "VALUES (?,'L','$id.example',?,'pi','k1','b.example:22','g',3,99,'~/w',0,'edge','ENC')",
+                arrayOf<Any>(id, port),
+            )
+            host("a", 22)
+            host("b", 2222)
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 30, true, MIGRATION_29_30)
+        db.query("SELECT id,label,host,port,username,authRef,addresses,groupId,sortOrder,lastConnected,defaultWorkingDir,autoReconnect,jump,passwordEnc FROM hosts ORDER BY id").use { c ->
+            val rows = generateSequence { if (c.moveToNext()) (0 until c.columnCount).map { if (c.isNull(it)) null else c.getString(it) } else null }.toList()
+            val rest = listOf("pi", "k1", "b.example:22", "g", "3", "99", "~/w", "0", "edge", "ENC")
+            assertEquals(listOf(listOf("a", "L", "a.example", null) + rest, listOf("b", "L", "b.example", "2222") + rest), rows)
+        }
+    }
+
+    /** 全链路 23→30 schema 校验（validateDroppedTables=true 严格比对导出 schema）；23 版那几组按键一路照留。 */
+    @Test
+    fun migrateAllFrom23To30Validates() {
         helper.createDatabase(dbName, OLDEST_STATE_DB).apply {
             execSQL("INSERT INTO key_groups (id,name,sortOrder) VALUES ('g','常用',0)")
             close()
         }
-        val db = helper.runMigrationsAndValidate(dbName, 29, true, *allMigrations(namer))
+        val db = helper.runMigrationsAndValidate(dbName, 30, true, *allMigrations(namer))
         db.query("SELECT name FROM key_groups").use { c ->
             assertEquals(listOf("常用"), generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList())
         }

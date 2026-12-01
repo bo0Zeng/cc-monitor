@@ -14,13 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ccmonitor.mobile.core.claude.link.Busy
-import com.ccmonitor.mobile.core.copy.copyText
 import com.ccmonitor.mobile.core.wire.gen.MachineFixButton
 import com.ccmonitor.mobile.link.HostBackends
 import org.koin.compose.koinInject
 
-/** ［安装］/［更新］按钮上的字：成品给的那一颗的字；没给（主机设置里那一行）⇒［核对版本］。 */
-fun deployLabel(fix: MachineFixButton?): String = fix?.label ?: copyText("mobHostEdit.backend.check")
+/** ［安装］/［更新］按钮上的字：成品给的那一颗的字；没给 ⇒ `null`，不画那一颗（手机不补字）。 */
+fun deployLabel(fix: MachineFixButton?): String? = fix?.label
 
 /** 正在装 / 更新：成品那一句；放字节那一段下面走一条不定长进度条（同桌面机器页那一条）。 */
 @Composable

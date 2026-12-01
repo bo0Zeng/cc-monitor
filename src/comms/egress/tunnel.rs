@@ -30,7 +30,7 @@ fn refused(what: String) -> io::Error {
 
 /// `主机:端口`，IPv6 加方括号。
 fn authority(host: &str, port: u16) -> String {
-    let h = host.trim_start_matches('[').trim_end_matches(']');
+    let h = crate::bare(host);
     if h.contains(':') {
         format!("[{h}]:{port}")
     } else {
@@ -81,7 +81,7 @@ enum Target<'a> {
 }
 
 fn resolve_here(host: &str, port: u16) -> io::Result<IpAddr> {
-    let h = host.trim_start_matches('[').trim_end_matches(']');
+    let h = crate::bare(host);
     (h, port)
         .to_socket_addrs()?
         .next()
@@ -148,7 +148,7 @@ fn socks5(tcp: &mut TcpStream, p: &Proxy, target: Target<'_>, port: u16) -> io::
             req.extend_from_slice(&a.octets());
         }
         Target::Name(h) => {
-            let h = h.trim_start_matches('[').trim_end_matches(']');
+            let h = crate::bare(h);
             match h.parse::<IpAddr>() {
                 Ok(IpAddr::V4(a)) => {
                     req.push(0x01);

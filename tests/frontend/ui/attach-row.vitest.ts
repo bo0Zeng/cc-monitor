@@ -4,23 +4,93 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Composer, type ComposerReads } from "../../../src/frontend/ui/composer";
-import { Outbox } from "../../../src/frontend/ui/outbox";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { Composer, type ComposerReads } from "../../../src/frontend/ui/features/sessions/record/composer";
+import { Outbox } from "../../../src/frontend/ui/features/sessions/record/outbox";
+import type { OutboxIo, OutboxMoved } from "../../../src/frontend/ui/features/sessions/record/session-queue";
+import type { OutboxEnd } from "../../../src/frontend/ui/generated/sessions/OutboxEnd";
+import type { OutboxNote } from "../../../src/frontend/ui/generated/sessions/OutboxNote";
+import type { OutboxSayReq } from "../../../src/frontend/ui/generated/sessions/OutboxSayReq";
+import type { OutboxShown } from "../../../src/frontend/ui/generated/sessions/OutboxShown";
+import type { SessionQueuePutReq } from "../../../src/frontend/ui/generated/sessions/SessionQueuePutReq";
+import { PUT_NO_RECEIPT } from "../../../src/frontend/ui/generated/judgment-rules";
+import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
+import { refusalIn } from "../../../src/frontend/ui/ipc/chan-caller";
+import { saidOf } from "../../../src/frontend/ui/kit/detail";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import { liveFace } from "../../test-support/session-faces";
-import type { AttachIo } from "../../../src/frontend/ui/attach-draft";
-import type { QueuePut } from "../../../src/frontend/ui/generated/QueuePut";
+import type { AttachIo } from "../../../src/frontend/ui/features/sessions/record/attach-draft";
+import type { QueuePut } from "../../../src/frontend/ui/generated/sessions/QueuePut";
 import { ChanError } from "../../../src/comms/inward/chan";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { AttachDraftCard } from "../../../src/frontend/ui/generated/AttachDraftCard";
-import type { AttachDraftShown } from "../../../src/frontend/ui/generated/AttachDraftShown";
-import type { AttachDraftShownCard } from "../../../src/frontend/ui/generated/AttachDraftShownCard";
+import type { AttachDraftCard } from "../../../src/frontend/ui/generated/sessions/AttachDraftCard";
+import type { AttachDraftShown } from "../../../src/frontend/ui/generated/sessions/AttachDraftShown";
+import type { AttachDraftShownCard } from "../../../src/frontend/ui/generated/sessions/AttachDraftShownCard";
 
-const TAB = { origin: "devbox", sessionId: "s-1", face: liveFace("idle", true), label: "web-console", title: "web-console", background: false, forkedFromSessionId: null } as unknown as Tab;
+const TAB = { origin: "devbox", sessionId: "s-1", face: liveFace("idle", true), label: "web-console", title: "web-console", background: false, forkedFromSessionId: null, stream: { pendingElement: document.createElement("div") } } as unknown as Tab;
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 };
+
+/**
+ * 假待发桌子（本机后端 `outbox_desk.rs` 的替身，照生成的类型回）：说一句照原样交给 `put`（同那台的 `session-queue-put`），
+ * 那一排与结局照后端的分法推（只到这一份用得着的：回执 · 没回执 · 拒了 · 接上照原编号重交）。
+ */
+function deskFor(put: (o: string, r: SessionQueuePutReq) => Promise<QueuePut>) {
+  let on: (m: OutboxMoved) => void = () => {};
+  let n = 0;
+  let minted = 0;
+  const st = new Map<string, OutboxShown>();
+  const get = (m: string, sid: string): OutboxShown => st.get(`${m}\u0000${sid}`) ?? { machine: m, sid, rows: [], landed: [], editHeld: [], editUnclear: [], ends: [] };
+  const set = (s: OutboxShown): void => {
+    st.set(`${s.machine}\u0000${s.sid}`, s);
+    on({ got: new Map([[s.sid, s]]), ask: [], all: false });
+  };
+  const noted = (s: OutboxShown, id: string, text: string, what: OutboxNote["what"], carried: boolean): OutboxShown => ({ ...s, ends: [...s.ends, { n: ++n, id, text, carried, what }] });
+  const attached = new Map<string, string[]>();
+  const send = async (m: string, sid: string, id: string, text: string): Promise<OutboxEnd> => {
+    const attachments = attached.get(id) ?? [];
+    const carried = attachments.length > 0;
+    try {
+      const got = await put(m, { machine: LOCAL, sid, id, end: "monitor", text, ...(carried ? { attachments } : {}) });
+      const s = get(m, sid);
+      set(noted({ ...s, rows: s.rows.filter((r) => r.id !== id) }, id, text, { at: "receipt", said: got.said }, carried));
+      return { at: "receipt", said: got.said };
+    } catch (e) {
+      const no = refusalIn(e);
+      const s = get(m, sid);
+      if (no === null || PUT_NO_RECEIPT.includes(no.code)) {
+        set({ ...s, rows: s.rows.map((r) => (r.id === id ? { ...r, said: copyText("beQueue.said.noAnswer"), tone: "faint" as const } : r)) });
+        return { at: "none", said: saidOf(e) };
+      }
+      set(noted({ ...s, rows: s.rows.map((r) => (r.id === id ? { ...r, said: no.said, tone: "refused" as const } : r)) }, id, text, { at: "refused", said: no.said }, carried));
+      return { at: "refused", said: no.said };
+    }
+  };
+  const io: OutboxIo = {
+    say: async (r: OutboxSayReq): Promise<OutboxEnd> => {
+      const s = get(r.machine, r.sid);
+      const id = `monitor-${++minted}`;
+      attached.set(id, r.attachments ?? []);
+      set({ ...s, rows: [...s.rows, { id, text: r.text, said: copyText("beQueue.said.confirming"), tone: "plain", withdrawable: true }] });
+      return send(r.machine, r.sid, id, r.text);
+    },
+    withdraw: async () => ({ at: "ignored" }),
+    listed: async () => null,
+    ack: async () => null,
+    view: async (r) => get(r.machine, r.sid),
+    adopt: async () => ({ took: 0, dropped: 0 }),
+    watch: (f) => {
+      on = f;
+      return () => {};
+    },
+  };
+  /** 那台接上：它名下没回执的那几句照原编号各交一次（同后端照机器状态重交）。 */
+  const up = async (m: string): Promise<void> => {
+    for (const s of [...st.values()]) if (s.machine === m) for (const r of s.rows) if (r.tone === "faint") await send(m, s.sid, r.id, r.text);
+  };
+  return { outbox: new Outbox(io), up };
+}
 
 function rig(opts: { hold?: boolean; put?: () => Promise<QueuePut>; tab?: Tab } = {}) {
   let release: () => void = () => {};
@@ -57,7 +127,8 @@ function rig(opts: { hold?: boolean; put?: () => Promise<QueuePut>; tab?: Tab } 
     cancel: async () => ({ cancelled: false, said: copyText("beQueue.cancel.sent"), queue: { items: [], sent: [] } }),
     watch: () => () => {},
   };
-  const outbox = new Outbox(say);
+  const desk = deskFor(say);
+  const outbox = desk.outbox;
   const page = new Composer({ active: () => opts.tab ?? TAB, resume: async () => true, focusStream: () => {} }, outbox, reads);
   // 主区：消息流 ＋ 底下的输入框，整块交给输入框当拖放落点（同 main.ts）。
   const zone = document.createElement("div");
@@ -66,7 +137,7 @@ function rig(opts: { hold?: boolean; put?: () => Promise<QueuePut>; tab?: Tab } 
   document.body.replaceChildren(zone);
   page.takeDrops(zone);
   page.render(); // 第一次画由宿主叫（构造里不画，A2-17-10-1-2）
-  return { page, say, release, outbox, zone, stream };
+  return { page, say, release, outbox, desk, zone, stream };
 }
 
 async function opened(opts?: Parameters<typeof rig>[0]) {
@@ -211,7 +282,7 @@ describe("说一句：回执到了才算送出", () => {
   it("回执前那台断开 ⇒ 待发里还在；连上后重交同一个编号；回执到了清框", async () => {
     const down = new ChanError({ layer: "hop", at: { idx: 0, tag: "wait" }, reach: "Sent", why: "Overrun" }, "no-answer");
     let up = false;
-    const { page, say, outbox } = await opened({ put: async () => (up ? { outcome: "seen", seq: 1, said: "q-1" } : Promise.reject(down)) });
+    const { page, say, desk } = await opened({ put: async () => (up ? { outcome: "seen", seq: 1, said: "q-1" } : Promise.reject(down)) });
     const picker = q<HTMLInputElement>(page, 'input[type="file"]');
     Object.defineProperty(picker, "files", { value: [file("a.css")], configurable: true });
     picker.dispatchEvent(new Event("change"));
@@ -223,8 +294,8 @@ describe("说一句：回执到了才算送出", () => {
     expect(box.value).toBe("接着做");
     expect(page.el.textContent, "没回执 ⇒ 那一排那一行说无应答，框下不另起一行").toContain(copyText("beQueue.said.noAnswer"));
     up = true;
-    // 待发那一份的重交挂在「那台接上」（主窗口把机器状态转给它）。
-    outbox.machineUp("devbox");
+    // 重交挂在本机后端那张桌子上（跟着机器状态「那台接上」），界面不另叫。
+    await desk.up("devbox");
     await flush();
     const ids = say.mock.calls.map((c) => ((c as unknown[])[1] as { id: string }).id);
     expect(ids.length).toBe(2);

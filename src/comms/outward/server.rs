@@ -18,7 +18,7 @@ use super::http1::{self, BodyView, RequestHead};
 use super::route;
 use super::tee::{SseSplitter, TeeSink};
 use super::upstream::{self, Base, Conn, Open, OpenFor};
-use super::{Ask, AuthSwap, Destination, Destinations, Heard, StreamId};
+use super::{Ask, AuthSwap, Credentials, Destination, Destinations, Heard, StreamId};
 use copy_core::discard::{Discard, Why};
 use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
@@ -63,6 +63,16 @@ const TEE_DECODE_CAP: cap_core::Cap = cap_core::Cap {
 /// 每次从上游读多少 —— **上限**，不是「要凑满这么多」。
 /// `std::io::Read::read` 本来就是「有多少给多少」，不循环凑满。
 const READ_CHUNK: usize = 64 * 1024;
+/// **4xx 小回包的体**交上游选择的字节上限（[`Heard::body`]）：「不解析回包体」那一条只放宽到这里 —— 4xx、`Content-Length` 定长
+/// 且不超过它、不分块、不压缩的那一截，问上游选择之前原样读下来交过去（中转不读它），往下游照原样写。
+/// 超了 ⇒ 一个字节不先读，体照常转发、交上去的是空的。4 KiB 盖得住上游回错那一小段 JSON。
+const ERROR_BODY_CAP: cap_core::Cap = cap_core::Cap {
+    bytes: 4 * 1024,
+    over: cap_core::Over::Reject,
+};
+/// 中转自己回的传输失败（502 / 504）体末尾那一行的打头：后面跟原因头那个词。下游的报错正文里带着它，
+/// 读记录的那一侧照它分清「中转到不了上游」与「上游自己回的 502 / 504」。上游原样回的从来不带它。
+pub const FAILED_MARK: &str = "cc-monitor-relay:";
 
 // ══ 中转**自己造**的状态码 —— 每个码只有这一处═══════════
 //
@@ -161,7 +171,7 @@ pub struct Relay {
     /// 上游选择整块藏在这后面（那张「之后」的图）。
     ///
     /// ★★ 中转对它**只会问一句** `resolve(mode, &RouteKey, …)`，拿到一个
-    /// `Destination` 就照做。它**问不出**「表里有几行」「那一行的 key 是什么」
+    /// `Destination` 就照做（门上另问一句 `key_opens`，只回布尔）。它**问不出**「表里有几行」「那一行的 key 是什么」
     /// 「有没有默认上游」—— 那些词在这一层根本不存在。
     dest: Arc<dyn Destinations>,
     /// 这扇门的钥匙（`door.rs`）。**由监听面交下来**（`listen::prepare` 绑上口之后读回或铸）。
@@ -172,6 +182,8 @@ pub struct Relay {
     stream_headers: Vec<&'static str>,
     /// 中转要原样带回的请求头名单（[`Destinations::relay_headers`]）。
     relay_headers: Vec<&'static str>,
+    /// 下游鉴权头名单（[`Destinations::credential_headers`]）：取出来只交上游选择认号。
+    credential_headers: Vec<&'static str>,
     /// 下游那条 socket 的读写期限。**由后端交下来**（`C4`：值归后端 · 执行归本层）。
     ///
     /// ⚠ 它是**一个字段**而不是两处各写一次 —— [`apply_downstream_deadline`] 有两个
@@ -271,6 +283,7 @@ impl Relay {
         Self {
             stream_headers: dest.stream_label_headers(),
             relay_headers: dest.relay_headers(),
+            credential_headers: dest.credential_headers(),
             pool: upstream::Pool::reusing_within(dest.upstream_idle_reuse()),
             dest,
             door,
@@ -306,7 +319,13 @@ fn respond_upstream_failed(
     eprintln!("[relay] upstream failed: {upstream_failure}");
     let said = why.sentence();
     let status = why.status();
-    respond_body(down, status, why.at.reason(), format!("{status}\n{said}\n"))
+    let reason = why.at.reason();
+    respond_body(
+        down,
+        status,
+        reason,
+        format!("{status}\n{said}\n{FAILED_MARK} {reason}\n"),
+    )
 }
 
 fn respond_body(
@@ -340,8 +359,12 @@ fn respond_body(
 /// 阻塞地排就等于给中转开一个新的挂死点。⇒ 只排「**已经到了的**」，`WouldBlock` 就收工。
 /// 上限 `HEAD_CAP`：排也要有个头，不许被一条无限流住。
 ///
-/// **诚实边界**：下游的字节要是**在我们排完之后**才到，`close` 照样发 RST。
-/// 这一支不追求「一定送达」，只把常见那一形（请求已经整条发出来了）从静默变成有声。
+/// # 排之前先关写半边
+///
+/// 下游的字节要是**在我们排完之后**才到（负载下请求晚到），`close` 照样发 RST。
+/// ⇒ 回包写完先关写半边：FIN 紧跟在回包后面出去，之后不管 RST 什么时候发，它都排在回包与 FIN 后面，
+/// 下游先读完整条回应、再读到收尾，与请求字节到得早晚无关（Linux 上收到 RST 时已收着的回应与 FIN 照样读得到）。
+/// 排那一步仍有用：已到的排掉了，`close` 就是干净的 FIN 收尾、不发 RST。
 pub fn respond_and_drain(down: &mut TcpStream, status: &str, reason: &str) -> std::io::Result<()> {
     let r = respond_status(down, status, reason);
     drain_arrived(down);
@@ -393,8 +416,10 @@ fn reply_and_drain(down: &mut TcpStream, bytes: &[u8]) -> std::io::Result<()> {
     r
 }
 
-/// 上两条共用的「排掉已经到了的」那一半（理由整段在 [`respond_and_drain`] 头注）。
+/// 上几条共用的收尾：先关写半边，再排掉已经到了的（理由整段在 [`respond_and_drain`] 头注）。
 fn drain_arrived(down: &mut TcpStream) {
+    down.shutdown(std::net::Shutdown::Write)
+        .discard(Why::DeadLink); // 答完的那条连接关写半边，下游已经走了就算了
     down.set_nonblocking(true).discard(Why::DeadLink); // 已经答完的那条连接上排掉已到的字节，排不掉就算了
     let mut sink = [0u8; 4096];
     let mut left = HEAD_CAP.as_len();
@@ -671,18 +696,30 @@ pub fn serve_one(down: TcpStream, relay: &Relay) -> std::io::Result<()> {
     let Some(raw_head) = http1::read_head(&mut down_r, HEAD_CAP.as_len())? else {
         return respond_and_drain(&mut down_w, BAD_REQUEST, "bad-request-head");
     };
-    let Some(head) = http1::parse_request(&raw_head) else {
+    let Some(mut head) = http1::parse_request(&raw_head) else {
         return respond_and_drain(&mut down_w, BAD_REQUEST, "bad-request-head");
     };
     // 🔴 〔`INVARIANTS §48.1a`〕**进门三问排在一切之前**（读请求体之前、问上游选择之前）：
     //   Origin ⇒ 403 · Host 非回环 ⇒ 421 · 钥匙不对 ⇒ 403。过了才剥掉 `/<钥匙>`，余下的交给 `route::parse`
     //   ⇒ 「钥匙对、表里没这一行」仍是 404，与 403 可分。钥匙不进上游（转上去的是剥之后的路径）、不进 tee、不进日志。
-    let (target, scope) = match door::admit(&head, &relay.door) {
+    //   `/s/` 路径里没有钥匙段时门问真 key 比对口：这条路由那个号自己的 key 对不对（上游选择答，只回布尔；是不是 `/s/` 门自己判）。
+    let bearer = |presented: &str, target: &str| {
+        route::parse(target).is_some_and(|r| relay.dest.key_opens(&r.key, presented))
+    };
+    let (target, scope) = match door::admit(&head, &relay.door, &bearer) {
         door::Verdict::Pass(rest, scope) => (rest, scope),
+        // 钥匙在 `Authorization` 里（那个号自己的 key）：过了门就摘掉，上游选择照那一行重写上游那一跳的鉴权头。
+        door::Verdict::PassBearerKey(target) => {
+            head.headers
+                .retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
+            (target, door::Scope::All)
+        }
         refused @ (door::Verdict::Browser
         | door::Verdict::NotLoopbackHost
         | door::Verdict::BadKey) => {
-            let (status, reason, why) = refused.refusal().expect("非 Pass 那几格都有拒绝的说法");
+            let (status, reason, why) = refused
+                .refusal()
+                .expect("every non-Pass verdict carries a refusal");
             // ⚠ 只印是哪一问拒的，**永不印请求头 / 路径**（`K9` 裁定四第 1 条；路径里可能正是一把错钥匙）。
             eprintln!("[relay] refused at the door: {status}");
             return respond_body_and_drain(
@@ -756,11 +793,20 @@ pub fn serve_one(down: TcpStream, relay: &Relay) -> std::io::Result<()> {
     let label = stream_label(&head, &relay.stream_headers);
     let owned = relay_heads(&head, &relay.relay_headers);
     let heads: Vec<(&'static str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let creds = credential_heads(&head, &relay.credential_headers);
+    // 进门范围随鉴权头一起交：上游选择照它判 `/t/` 这一发许不许换上本机号的凭据（直通钥匙进门的不许，除非它带的就是池子里一个号的令牌）。
+    let credentials = match scope {
+        door::Scope::All => Credentials::new(&creds),
+        door::Scope::Passthrough => Credentials::new(&creds).through_pass_key(),
+    };
     let ask = Ask {
+        method: &head.method,
+        path: r.rest.split_once('?').map_or(r.rest.as_str(), |(p, _)| p),
         label,
         origin: r.origin.as_ref(),
         body: &body,
         heads: &heads,
+        credentials,
     };
     // 开上游那一口带上这一发的来处（不透明，宿主按它取那条会话的出网描述）；被拒后重发也是同一发、同一个来处。
     let token = r.origin.as_ref().map(|o| o.token.as_str());
@@ -833,12 +879,21 @@ pub fn serve_one(down: TcpStream, relay: &Relay) -> std::io::Result<()> {
     //   要 ⇒ 发新的那一发、读它的头，手上这个回包整个丢掉（下游一个字节都没收到过，对 agent 透明）；
     //   新的那一发没发出去 ⇒ 不再换，把手上这个原样往下游送；发出去了、头读不出来 ⇒ 回中转自己的 502/504
     //   （手上那条回包带着前一个号的限流头，送下去等于替已换好的号报额度用满）。重发至多 [`RETRY_HARD_CAP`] 次。
+    // 4xx 小回包的体（[`ERROR_BODY_CAP`]）先读下来原样交上游选择；往下游写时排在上游剩下的字节前面。
+    let mut held = match hold_error_body(&mut up, &head.method, &status_line, &headers) {
+        Ok(b) => b,
+        Err(e) => {
+            let why = UpstreamFailure::new(&who, FailedAt::NoAnswer, Some(e));
+            return respond_upstream_failed(&mut down_w, &why, &relay.hop);
+        }
+    };
     let mut tried: Vec<String> = vec![tag.clone()];
     loop {
         let heard = Heard {
             tag: &tag,
             status: http1::status_code(&status_line).unwrap_or(0),
             headers: &headers,
+            body: &held,
         };
         relay.dest.observe(r.mode, &r.key, &ask, &heard);
         if tried.len() > RETRY_HARD_CAP {
@@ -867,8 +922,16 @@ pub fn serve_one(down: TcpStream, relay: &Relay) -> std::io::Result<()> {
             // 手上那条（体没读）不还池，随 `up` 一起丢。
             Err(why) => return respond_upstream_failed(&mut down_w, &why, &relay.hop),
         };
+        let held2 = match hold_error_body(&mut up2, &head.method, &s2, &h2) {
+            Ok(b) => b,
+            Err(e) => {
+                let why = UpstreamFailure::new(&who2, FailedAt::NoAnswer, Some(e));
+                return respond_upstream_failed(&mut down_w, &why, &relay.hop);
+            }
+        };
         (up, tag, lane) = (up2, next_tag, lane2);
         (status_line, headers, raw_resp) = (s2, h2, raw2);
+        held = held2;
     }
     down_w.write_all(&rewrite_response_head(&raw_resp))?;
     down_w.flush()?;
@@ -891,7 +954,9 @@ pub fn serve_one(down: TcpStream, relay: &Relay) -> std::io::Result<()> {
     let mut at = relay.tee.open();
     // 没有体的那几形（`HEAD` 的应答 · 204 · 304）头写完就收尾，不读上游（读的话要等到期限）。
     let bodiless = view.ended();
-    let outcome = pump(&mut up, &mut down_w, bodiless, &mut |raw| {
+    // 先读下来交过上游选择的那一截排在前面，再接着读上游剩下的（定长已读满就没有剩下的）。
+    let mut from_up = std::io::Read::chain(&held[..], &mut up);
+    let outcome = pump(&mut from_up, &mut down_w, bodiless, &mut |raw| {
         let decoded = view.feed(raw, TEE_DECODE_CAP.as_len());
         for payload in splitter.feed(&decoded, TEE_DECODE_CAP.as_len()) {
             relay.tee.event(id, &mut at, &payload);
@@ -910,6 +975,39 @@ pub fn serve_one(down: TcpStream, relay: &Relay) -> std::io::Result<()> {
     }
     outcome?;
     Ok(())
+}
+
+/// 4xx 小回包的体：状态 4xx、`Content-Length` 定长且不超过 [`ERROR_BODY_CAP`]、不分块、`Content-Encoding` 没有或是 `identity`
+/// ⇒ 把这么多字节读满交回（不读它里面写了什么）；别的（连同没有体的那几形：`HEAD` 的应答）⇒ 空、一个字节不先读。
+/// 读的时候上游断了 ⇒ `Err`。
+fn hold_error_body<R: Read>(
+    up: &mut R,
+    method: &str,
+    status_line: &str,
+    headers: &[(String, String)],
+) -> std::io::Result<Vec<u8>> {
+    let status = http1::status_code(status_line).unwrap_or(0);
+    let is_4xx =
+        (400..500).contains(&status) && !BodyView::for_answer(method, status, headers).ended();
+    let get = |name: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.trim())
+    };
+    let chunked = get("transfer-encoding").is_some();
+    let encoded = get("content-encoding").is_some_and(|v| !v.eq_ignore_ascii_case("identity"));
+    let len = get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n <= ERROR_BODY_CAP.as_len());
+    match len {
+        Some(n) if is_4xx && !chunked && !encoded => {
+            let mut body = vec![0u8; n];
+            up.read_exact(&mut body)?;
+            Ok(body)
+        }
+        _ => Ok(Vec::new()),
+    }
 }
 
 /// 应答头里有没有 `Connection: close`（值是逗号分隔的列表，任一项是 `close` 就算）。
@@ -953,7 +1051,7 @@ fn dispatch(
             send_upstream(upstream, tag, None, head, rest, body, reach)
         }
         // 剥掉下游 auth，按这一行自己的说法写（`key` 为 `None` ＝ 什么都不写，
-        // 那是 `AuthSwap::write` 为空 那一档，理由整段住 `accounts::upstream_select::dispatch_auth`）。
+        // 那是 `AuthSwap::write` 为空 那一档，理由整段住 `accounts::relay::dispatch_auth`）。
         // ★★ 上游与 key 取自**同一个变体**，不是两个各自取的值。请求体给了就换整份（中转不解读）。
         Destination::Substitute {
             upstream,
@@ -1027,6 +1125,17 @@ fn relay_heads(head: &RequestHead, names: &[&'static str]) -> Vec<(&'static str,
         .collect()
 }
 
+/// 名单上的下游鉴权头（每个名字取请求里第一个）：原值借出去，只交 [`Ask::credentials`]（不过 [`value_is_safe`] 那道闸：它不进 tap）。
+fn credential_heads<'h>(
+    head: &'h RequestHead,
+    names: &[&'static str],
+) -> Vec<(&'static str, &'h str)> {
+    names
+        .iter()
+        .filter_map(|&name| Some((name, head.header(name)?)))
+        .collect()
+}
+
 /// 带回的头值的闸，对名单上每个头同一种形状：**逗号分隔的 token 列表**（单个值算只有一项的列表）——
 /// 每一项去掉两头的空格后过 [`route::segment_is_safe`]（每项至多 128 字节；整串由请求头的 `HEAD_CAP` 封顶）。
 /// 过闸是因为它要进 tap 那一件、交给宿主（同 `segment_is_safe` 那条理由：不给换行 / 控制字符开路）。
@@ -1095,7 +1204,7 @@ fn pump<R: Read, W: Write>(
 ///
 /// 1. **配了 key ⇒ 换头**：下游那份鉴权头被**丢掉**，换上**上游选择交下来的那一格头**
 ///    （上游选择按这一行的 key 算好的；本层手里没有 key）。取明文的那一行住
-///    `accounts::upstream_select`，它是 `expose_for_auth_header` 在**整个后端生产段里唯一**的调用点
+///    `accounts::relay`，它是 `expose_for_auth_header` 在**整个后端生产段里唯一**的调用点
 ///    （由 `creds_store_exits::the_plaintext_exits_are_called_from_exactly_one_place_each_across_all_three_trees` 相等断言钉住）。
 /// 2. **这一行没配 key ⇒ 原样转发**（一个字节不动）。没有「全局透传」：进程级的 key 不存在，
 ///    透传要在凭据文件里显式写一条空账号（`{"accounts": {"passthrough": {}}}`），得到一条 keyless 的透传行；
@@ -1111,7 +1220,7 @@ fn pump<R: Read, W: Write>(
 ///
 /// # ⚠ 射程如实写：换的是**哪一个**头
 ///
-/// 1. **换哪个头由那一行的 `auth_style` 定**（见 `accounts::upstream_select::auth_header_of`）——
+/// 1. **换哪个头由那一行的 `auth_style` 定**（见 `accounts::relay::auth_header_of`）——
 ///    api 要做成通用的 ⇒ 只押一种鉴权头 = 只接得上一半的上游，
 ///    而押错的症状是 **401**，与「key 打错了」同形。
 /// 2. **这一行有自己的 key 时，客户端那份鉴权头一律不转发** ——
@@ -1136,7 +1245,7 @@ pub fn render_upstream_request(
     //    鉴权那一半是**一个**字段 `&AuthSwap`（`creds-core` 的类型不进中转的类型面）
     //    ⇒ 「A 的端点 + B 的 key」与「从同一个变体里取两个、但取错搭配」都写不出来。
     //
-    //  `auth` 的三态与它们各自的字节，整张表住 `accounts::upstream_select::dispatch_auth` 的头注：
+    //  `auth` 的三态与它们各自的字节，整张表住 `accounts::relay::dispatch_auth` 的头注：
     //    `None`                            ⇒ 下游那份鉴权头**原样转发**
     //    `Some(AuthSwap{ write: [..] })`  ⇒ 丢掉 `clear` 那几份，写上游选择算好的那几条
     //    `Some(AuthSwap{ write: [] })`    ⇒ 丢掉 `clear` 那几份，**一个头都不写**
@@ -1151,7 +1260,7 @@ pub fn render_upstream_request(
     out.push_str("Accept-Encoding: identity\r\n");
     // 不写 `Connection`：HTTP/1.1 默认留着连接，读完应答还回连接池（下游那一跳仍是 `Connection: close`）。
     // ★ 这一趟要不要把客户端自带的鉴权头收掉 —— **答案就是「上游选择答的是不是 `Substitute`」**。
-    //   ⚠⚠ 判断整条住上游选择的那一个 `match`（`accounts::upstream_select::dispatch_auth`），
+    //   ⚠⚠ 判断整条住上游选择的那一个 `match`（`accounts::relay::dispatch_auth`），
     //      中转这边没有第二处可以判错。
     //   ⚠ **丢哪几个头**也由那一侧给（`AuthSwap::clear`）：中转
     //      连那份名单都没有 ⇒ 它也不可能自己凑一份缩水的。
@@ -1173,7 +1282,7 @@ pub fn render_upstream_request(
     }
     // ★★ **中转只照写。** 头名与**完整**头值都是上游选择算好的（`AuthSwap::write`）——
     //    中转不知道那个串里有没有前缀、是不是一把 key，它只看见一个串。
-    //    把明文取出来的那一句住上游选择（`accounts::upstream_select::header_value`，`creds_store_exits` 钉着恰好 1 处）
+    //    把明文取出来的那一句住上游选择（`accounts::relay::header_value`，`creds_store_exits` 钉着恰好 1 处）
     //      ⇒ 中转**碰不到明文**。
     for (name, value) in auth.map_or(&[][..], |a| a.write) {
         out.push_str(&format!("{name}: {value}\r\n"));
@@ -1189,8 +1298,8 @@ pub fn render_upstream_request(
 ///
 /// | 是什么 | 住哪 | 为什么不能住这一层 |
 /// |---|---|---|
-/// | 换头前先丢掉哪几个头 | `accounts::upstream_select::headers_to_clear()`，**由映射派生**，不是手写名单 | 映射按 `C2` 住上游选择；名单若住这一层，它与映射之间的焊缝会**跨层**，而缺焊的症状是同名鉴权头出现两次、上游谁赢没有定义 |
-/// | `AuthStyle` → `(头名, 前缀)` | `accounts::upstream_select::auth_header_of` | 它的入参是 `creds_core::store::AuthStyle` ⇒ 按 `C2`（不许依赖业务 crate）它**不可能**住这一层 |
+/// | 换头前先丢掉哪几个头 | `accounts::relay::headers_to_clear()`，**由映射派生**，不是手写名单 | 映射按 `C2` 住上游选择；名单若住这一层，它与映射之间的焊缝会**跨层**，而缺焊的症状是同名鉴权头出现两次、上游谁赢没有定义 |
+/// | `AuthStyle` → `(头名, 前缀)` | `accounts::relay::auth_header_of` | 它的入参是 `creds_core::store::AuthStyle` ⇒ 按 `C2`（不许依赖业务 crate）它**不可能**住这一层 |
 ///
 /// ⚠ **不许在这一层重建任何一个。** 中转今天连「有哪几个鉴权头」都不知道 ——
 /// 那正是 `P16` 买到的东西：它拿到 `AuthSwap` 就照丢照写，没有第二处可以判错、

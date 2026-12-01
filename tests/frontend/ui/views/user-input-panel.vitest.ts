@@ -33,8 +33,8 @@
  * 宿主本来就是注入的接缝。两条真路各自的接线由各自的套件盯着。
  */
 import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
-import { UserInputPanel, type JumpTarget } from "../../../../src/frontend/ui/views/user-input-panel";
-import type { UserInputEntry } from "../../../../src/frontend/ui/session-reads";
+import { UserInputPanel, type JumpTarget } from "../../../../src/frontend/ui/features/sessions/record/views/user-input-panel";
+import type { UserInputEntry } from "../../../../src/frontend/ui/features/sessions/session-reads";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 const HINT = "这一条还没加载出来 —— 上翻到更早的消息之后再点";

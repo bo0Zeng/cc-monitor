@@ -1,12 +1,12 @@
 // 机器页 ②「别名」：接入那一格（先显示现状）＋ 清单那一块挂在下面（清单自己的判据在 `profiles-list.vitest.ts`）。
 //
 // 这里钉的是接入那一半与整块的读法：接入在最上 · 同名函数交给清单那一块画三个选择 · 构造零 I/O · 重读 · 远端同一个组件。
-// shell 文本长什么样归后端 `tests/backend/assets/aliases/`，本文件一个字节的 shell 文本都不断言。
+// shell 文本长什么样归后端 `tests/backend/control/sessions/launch/aliases/`，本文件一个字节的 shell 文本都不断言。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { ExecPolicy } from "../../../../src/frontend/ui/alias-reads";
-import type { AliasNameClash as NameClash } from "../../../../src/frontend/ui/generated/AliasNameClash";
+import type { ExecPolicy } from "../../../../src/frontend/ui/features/sessions/launch/alias-reads";
+import type { AliasNameClash as NameClash } from "../../../../src/frontend/ui/generated/sessions/AliasNameClash";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import type { UserPath } from "../../../../src/frontend/ui/generated/UserPath";
+import type { UserPath } from "../../../../src/frontend/ui/generated/sessions/UserPath";
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -42,7 +42,31 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
       present: blockAt.has(path),
       conflictingFunctions: path === "/h/rc-a" ? clashes : [],
     },
+    // 接入那几句由那台后端写好（替身的字带着平台与那份文件，界面照抄就看得出抄的是哪一份）。
+    onSaid: `〔已接入·${plat}·${path.replace(/^\/h\//, "~/")}${over.policy?.loads === false ? "·挡着" : ""}〕`,
+    afterInstall: over.policy && over.policy.loads !== true ? "" : `〔接入之后·${plat}〕`,
   });
+
+  /** 替身那台写好的接入成品：收着那一行的点与同名尾巴 · 没接入那一句 · 接入那颗的提示 · 卸载的小字；`dotSaid` 盖住替身自己数的点。 */
+  let dotSaid: "ok" | "warn" | "off" | null;
+  const statusOf = () => ({
+    dot: dotSaid ?? (clashes.length ? "warn" : blockAt.size ? "ok" : "off"),
+    tail: clashes.length ? "〔同名尾巴〕" : "",
+    off: `〔没接入·${plat}〕`,
+    installHint: `〔接入那颗·${plat}〕`,
+    uninstallSub: `〔卸载小字·${plat}〕`,
+  });
+  /** 替身那台写好的同名那一块（谁生效那一句在标题里，码只出现在替身的字里）。 */
+  const clashOf = () =>
+    clashes.length
+      ? {
+          title: `〔同名标题·${clashes.map((c) => c.wins).join("+")}·~/rc-a〕`,
+          copyLines: clashes.map((c) => `~/rc-a:${c.line}`).join("\n"),
+          useListHint: "〔用清单的说明〕",
+          renameHint: "〔改名的说明〕",
+          rename: clashes[0].name,
+        }
+      : null;
 
   beforeEach(() => {
     seen = [];
@@ -57,6 +81,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
     policyAfter = null;
     onPathSaid = "";
     readFails = false;
+    dotSaid = null;
     vi.resetModules();
     toasted.length = 0;
     vi.doMock("../../../../src/frontend/ui/kit/toast", () => ({
@@ -75,8 +100,8 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
         },
       },
     }));
-    vi.doMock("../../../../src/frontend/ui/profiles-reads", async (orig) => {
-      const real = await orig<typeof import("../../../../src/frontend/ui/profiles-reads")>();
+    vi.doMock("../../../../src/frontend/ui/features/sessions/launch/profiles-reads", async (orig) => {
+      const real = await orig<typeof import("../../../../src/frontend/ui/features/sessions/launch/profiles-reads")>();
       return {
         ...real,
         readProfiles: (origin: string) => {
@@ -96,7 +121,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
         },
       };
     });
-    vi.doMock("../../../../src/frontend/ui/alias-reads", () => {
+    vi.doMock("../../../../src/frontend/ui/features/sessions/launch/alias-reads", () => {
       return {
         readAliases: (origin: string, rcPath: string | null) => {
           seen.push({ cmd: "aliases_read", args: { origin, rcPath } });
@@ -107,6 +132,8 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
             shell: plat,
             rcCandidates: [cand("/h/rc-a", { policy: policyA }), cand("/h/rc-b", { exists: false }), ...(other ? [cand(other)] : [])],
             otherRc: other,
+            status: statusOf(),
+            clash: clashOf(),
           });
         },
         installAliasBlock: (origin: string, rcPath: string) => {
@@ -158,7 +185,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
   const built = new Map<HTMLElement, { load(): void }>();
 
   async function mount(confirm?: (spec: { body?: string }) => boolean): Promise<HTMLElement> {
-    const m = await import("../../../../src/frontend/ui/settings/machine-aliases");
+    const m = await import("../../../../src/frontend/ui/features/machines/settings/machine-aliases");
     const mgr = m.buildAliasManager({ origin: () => "<local>", confirm });
     built.set(mgr.element, mgr);
     document.body.appendChild(mgr.element);
@@ -224,7 +251,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
   });
 
   it("★ 回到这一页 / 别处改了这台的别名清单：展开过的按机器重读一遍；没展开过的、别台的都不读", async () => {
-    const m = await import("../../../../src/frontend/ui/settings/machine-aliases");
+    const m = await import("../../../../src/frontend/ui/features/machines/settings/machine-aliases");
     const el = await mount();
     m.rereadAliases("<local>");
     await flush();
@@ -245,17 +272,20 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
     const access = el.querySelector<HTMLElement>('[data-role="access"]')!;
     const list = el.querySelector('[data-role="profiles"]')!;
     expect(access.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING, "接入不在清单上面").toBeTruthy();
-    const off = plat === "powershell" ? copyText("machineAliases.access.offWindow") : copyText("machineAliases.access.off");
+    // 没接入 / 已接入那几句是那台写好的（按它的 shell），界面照抄、不按 shell 挑字。
+    const off = `〔没接入·${plat}〕`;
     expect(access.textContent).toContain(off);
-    expect(access.dataset.anchor, "主窗口 ↗［接上终端］落到这里").toBe("connect-terminal");
+    const connectBtn = [...access.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copyText("machineAliases.access.connectTo", { path: "~/rc-a" }))!;
+    expect(connectBtn.title, "接入那颗的提示没照回包").toBe(`〔接入那颗·${plat}〕`);
+    expect(access.dataset.anchor, "主窗口 ↗［启用终端集成］落到这里").toBe("connect-terminal");
     // 「会在 … 末尾加 N 行」「会动：… 末尾 N 行」的 N 是那台后端数的（候选上的 blockLines），界面不数。
     expect(access.textContent).toContain(copyText("machineAliases.access.willAdd", { path: "~/rc-a", n: 4 }));
     expect(el.textContent).toContain(copyText("machineAliases.writes.line", { path: "~/rc-a", n: 4 }));
     clickText(access, copyText("machineAliases.access.connectTo", { path: "~/rc-a" }));
     await flush();
     expect(seen.filter((c) => c.cmd === "aliases_block_install").map((c) => c.args)).toEqual([{ origin: "<local>", rcPath: "/h/rc-a" }]);
-    const on = plat === "powershell" ? copyText("machineAliases.access.onWindow", { path: "~/rc-a" }) : copyText("machineAliases.access.on", { path: "~/rc-a" });
-    expect(access.textContent).toContain(on);
+    expect(access.textContent).toContain(`〔已接入·${plat}·~/rc-a〕`);
+    expect(el.querySelector('[data-role="access-note"]')!.textContent, "接入之后那一句没照那份候选").toBe(`〔接入之后·${plat}〕`);
     // 卸载先给要拿掉的那几行（问后端要块的渲染），再点一次才卸。
     clickText(access, copyText("machineAliases.rc.uninstall"));
     await flush();
@@ -267,21 +297,28 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
     expect(access.textContent).toContain(off);
   });
 
-  it("同名那一行照后端给的码说谁生效（界面不比行号）", async () => {
+  it("同名那一行照回包 `clash` 的成品画：标题（谁生效在里头）· 两条说明照抄，界面不按码挑字", async () => {
     clashes = [{ name: "cc", line: 5, wins: "yours" }];
     blockAt.add("/h/rc-a");
     const el = await mount();
     await open(el);
-    // 同名函数交给清单那一块画（三个选择）：标题里说生效的是哪一个（按后端给的码取句）。
+    // 同名函数交给清单那一块画（三个选择）：标题 · 说明都是那台写好的。
     const clash = el.querySelector<HTMLElement>('[data-role="clash"]')!;
     expect(clash.dataset.anchor, "「待办」同名那一件［去定…］落不到这里").toBe("clash");
-    expect(clash.textContent).toContain(copyText("machineAliases.clash.nowYours"));
-    expect(clash.textContent).toContain("~/rc-a");
-    // 码换成「清单那条」⇒ 句子跟着换（同一份界面，只认码）。
+    expect(clash.textContent).toContain("〔同名标题·yours·~/rc-a〕");
+    expect(clash.textContent).toContain("〔用清单的说明〕");
+    expect(clash.textContent).toContain("〔改名的说明〕");
+    for (const k of ["nowYours", "nowList", "nowUnclear", "mixed"]) expect(clash.textContent, `界面自己按码取了 ${k}`).not.toContain(copyText(`machineAliases.clash.${k}`));
+    // 回包换了 ⇒ 照新的那一份画（同一份界面，只抄成品）。
     clashes = [{ name: "cc", line: 5, wins: "list" }];
     built.get(el)!.load();
     await flush();
-    expect(el.querySelector('[data-role="clash"]')!.textContent).toContain(copyText("machineAliases.clash.nowList"));
+    expect(el.querySelector('[data-role="clash"]')!.textContent).toContain("〔同名标题·list·~/rc-a〕");
+    // 回包没有同名 ⇒ 那一块拿掉。
+    clashes = [];
+    built.get(el)!.load();
+    await flush();
+    expect(el.querySelector('[data-role="clash"]')).toBeNull();
   });
 
   it("「我自己贴」交那台记下、去「待办」那一件（不再就地弹代码）；那一行变「已选自己贴」；［改由 cc-monitor 接上］撤记录再照常接上", async () => {
@@ -343,7 +380,8 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
       const allow = [...access.querySelectorAll<HTMLButtonElement>(":scope > button")].find((b) => b.textContent === copyText("machineAliases.policy.allow"))!;
       expect(allow.hidden, JSON.stringify(p)).toBe(!btn);
       const loads = p.loads === false;
-      expect(access.textContent!.includes(copyText("machineAliases.access.notLoaded", { path: "~/rc-a" })), JSON.stringify(p)).toBe(loads);
+      // 「已接在 …」还是「接在 … · 新开的终端认得」由那台写好在候选上（替身的字带「挡着」），界面照抄。
+      expect(access.textContent!.includes(`〔已接入·${plat}·~/rc-a·挡着〕`), JSON.stringify(p)).toBe(loads);
       // 执行策略只在那一行说（接上那一行不再说「不加载它」）。
       expect(access.textContent!.split(ps).length - 1, JSON.stringify(p)).toBe(said === "" ? 0 : 1);
       document.body.replaceChildren();
@@ -385,7 +423,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
     await flush();
     expect(seen.map((c) => c.cmd).slice(0, 2)).toEqual(["powershell_policy_set", "aliases_read"]);
     expect(el.querySelector('[data-role="access-note"]')!.textContent).toBe(copyText("machineAliases.policy.setDone", { ps, policy: "RemoteSigned" }));
-    expect(el.textContent).not.toContain(copyText("machineAliases.access.notLoaded", { path: "~/rc-a" }));
+    expect(el.textContent).not.toContain("·挡着〕");
   });
 
   it("收着时那一行：没接上 ⇒ 主动作「接上 …」；已接上 ⇒ 不给主动作；有同名 ⇒ 点变黄、尾巴点名", async () => {
@@ -405,31 +443,47 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
     await open(el);
     const st = statusOf(el);
     expect(st).toMatchObject({ dot: "warn", acts: [] });
-    expect(st.text).toContain(copyText("machineAliases.status.clashTail", { names: "cc" }));
+    expect(st.text).toContain("〔同名尾巴〕");
     document.body.replaceChildren();
     clashes = [];
     el = await mount();
     await open(el);
     expect(statusOf(el)).toMatchObject({ dot: "ok", acts: [] });
+    expect(statusOf(el).text).not.toContain("〔同名尾巴〕");
+    // 点是那台给的：替身说的与界面能自己数出来的不一样 ⇒ 照替身的。
+    document.body.replaceChildren();
+    dotSaid = "warn";
+    el = await mount();
+    await open(el);
+    expect(statusOf(el).dot, "收着那一行的点不照回包的 status").toBe("warn");
   });
 
   it("换一份文件的下拉：人换了选项 ⇒ 接上那一跳跟着换文件；候选标出已接上 / 新建", async () => {
     const el = await mount();
     await open(el);
     clickText(el, copyText("machineAliases.access.choose"));
-    const sel = el.querySelector<HTMLSelectElement>(".ccm-acct-alias-rc")!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["/h/rc-a", `/h/rc-b（${copyText("machineAliases.rc.tagNew")}）`]);
-    expect(sel.value).toBe("/h/rc-a");
-    sel.value = "/h/rc-b";
-    sel.dispatchEvent(new Event("change"));
+    // 下拉是 kit 的（原生 <select> 不跟主题）：框上 `data-value` 是此刻那一份，展开是弹出菜单。
+    const sel = el.querySelector<HTMLButtonElement>('[data-role="rc-choice"]')!;
+    expect(sel.getAttribute("aria-haspopup")).toBe("listbox");
+    const rcItems = (pick?: string): string[] => {
+      sel.click();
+      const items = [...document.querySelectorAll<HTMLElement>('body > [role="menu"] [role^="menuitem"]')];
+      const got = items.map((b) => b.textContent ?? "");
+      // 本文件每条重载模块（`resetModules`）：菜单那一份不是这里静态引的那一份 ⇒ 收起走「再点触发物」。
+      if (pick !== undefined) items.find((b) => (b.textContent ?? "").startsWith(pick))!.click();
+      else sel.click();
+      return got;
+    };
+    expect(rcItems()).toEqual(["/h/rc-a", `/h/rc-b（${copyText("machineAliases.rc.tagNew")}）`]);
+    expect(sel.dataset.value).toBe("/h/rc-a");
+    rcItems("/h/rc-b");
     await flush();
     const access = el.querySelector<HTMLElement>('[data-role="access"]')!;
     clickText(access, copyText("machineAliases.access.connectTo", { path: "~/rc-b" }));
     await flush();
-    expect(sel.value, "接上之后下拉停在已接上的那份").toBe("/h/rc-b");
-    expect([...sel.options].map((o) => o.textContent)[1]).toContain(copyText("machineAliases.rc.tagBlock"));
-    sel.value = "/h/rc-a";
-    sel.dispatchEvent(new Event("change"));
+    expect(sel.dataset.value, "接上之后下拉停在已接上的那份").toBe("/h/rc-b");
+    expect(rcItems()[1]).toContain(copyText("machineAliases.rc.tagBlock"));
+    rcItems("/h/rc-a");
     await flush();
     expect(access.textContent).toContain(copyText("machineAliases.access.otherFile", { path: "~/rc-a" }));
     clickText(access, copyText("machineAliases.access.connectTo", { path: "~/rc-a" }));
@@ -456,8 +510,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
     expect(panel.textContent).toContain(copyText("machineAliases.access.previewOn", { path: "~/rc-a" }));
     clickText(access, copyText("machineAliases.rc.uninstall"));
     await flush();
-    const sub = plat === "powershell" ? copyText("machineAliases.access.uninstallSubWindow") : copyText("machineAliases.access.uninstallSub");
-    expect(panel.textContent).toContain(sub);
+    expect(panel.textContent).toContain(`〔卸载小字·${plat}〕`);
     expect(panel.textContent).toContain(copyText("machineAliases.access.uninstallWhat", { path: "~/rc-a" }));
     clickText(panel, copyText("kit.dialog.cancel"));
     await flush();
@@ -529,7 +582,7 @@ describe.each<Plat>(["posix", "powershell"])("buildAliasManager（%s）", (plat)
   });
 
   it("远端卡是同一个组件：每一发都带那台的 origin，只本机的那几格不挂", async () => {
-    const m = await import("../../../../src/frontend/ui/settings/machine-aliases");
+    const m = await import("../../../../src/frontend/ui/features/machines/settings/machine-aliases");
     const mgr = m.buildAliasManager({
       origin: () => "devbox",
     });

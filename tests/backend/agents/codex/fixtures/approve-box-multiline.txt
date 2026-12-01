@@ -1,0 +1,26 @@
+› multi
+
+
+• Running cat > notes.txt <<'END'
+  │ first line
+  │
+  │ … +2 lines
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Need to write a file
+
+  $ cat > notes.txt <<'END'
+  first line
+
+  third line
+  END
+
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

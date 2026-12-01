@@ -53,6 +53,7 @@ pub fn said(state: K, stage: Option<Stage>, why: Option<Why>, machine: &str) -> 
             Why::Password => copy_text("machineState.down.password", &[]),
             Why::KeyUnreadable => copy_text("machineState.down.keyUnreadable", &[]),
             Why::Jump => copy_text("machineState.down.jump", &[]),
+            Why::HostKeyUnknown => copy_text("machineState.down.hostKeyUnknown", &[]),
             Why::SessionDenied => {
                 copy_text("machineState.down.sessionDenied", &[("machine", machine)])
             }

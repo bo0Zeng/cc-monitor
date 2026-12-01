@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboard
 import com.ccmonitor.mobile.core.copy.copyText
+import com.ccmonitor.mobile.core.rs.Core
 import com.ccmonitor.mobile.core.ui.button.SecondaryButton
 import com.ccmonitor.mobile.ui.copyPlainText
 import kotlinx.coroutines.launch
@@ -21,11 +22,11 @@ fun CopyDetailButton(
     CopyBodyButton(copyDetailBody(text, detail))
 }
 
-/** ［复制详情］放进剪贴板的那一份：句子 [text] ＋ 换行 ＋ 原话 [detail]；原话缺、空或只有空白 ⇒ `null`，那颗不画。判空全仓只这一处。 */
+/** ［复制详情］放进剪贴板的那一份：核心拼（[Core.detailBody]：句子 [text] ＋ 换行 ＋ 原话 [detail]）；原话缺、空或只有空白 ⇒ `null`，那颗不画。 */
 fun copyDetailBody(
     text: String,
     detail: String?,
-): String? = detail?.takeUnless { it.isBlank() }?.let { text + "\n" + it }
+): String? = Core.detailBody(text, detail)
 
 /** 同一颗「复制详情」，剪贴板里放的是核心写好的整份正文 [body]（原样，不再拼句子）。`null` ⇒ 不画（空不空由交的那一方定）。 */
 @Composable

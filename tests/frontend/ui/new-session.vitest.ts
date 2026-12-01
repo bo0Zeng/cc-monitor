@@ -42,7 +42,7 @@ vi.mock("../../../src/frontend/ui/ipc/commands", () => ({
     backend_start: vi.fn(async () => ""),
   },
 }));
-vi.mock("../../../src/frontend/ui/account-reads", async () => {
+vi.mock("../../../src/frontend/ui/features/accounts/account-reads", async () => {
   const { copyText } = await import("../../../src/frontend/ui/copy-table");
   const fetchAccounts = vi.fn(async (_origin: string, _agent?: string) => ({
       available: true,
@@ -62,22 +62,27 @@ vi.mock("../../../src/frontend/ui/agent-profile", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../../src/frontend/ui/agent-profile")>();
   return { ...real, agentHasAccounts: (a: string) => a === "fake" || real.agentHasAccounts(a) };
 });
-vi.mock("../../../src/frontend/ui/acct-center", () => ({ refreshQuota: vi.fn(async () => {}) }));
+vi.mock("../../../src/frontend/ui/features/accounts/acct-center", () => ({ refreshQuota: vi.fn(async () => {}) }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({ getBehavior: vi.fn(async () => ({ resumeCommand: "" })) }));
 vi.mock("../../../src/frontend/ui/machine-prefs", () => ({ readPrefs: vi.fn(async () => ({ state: "absent", prefs: { launchers: {}, resumeWhere: "managed", models: {}, permissionModes: {}, contextLimits: {} } })) }));
 const term = vi.hoisted(() => ({ openTerminal: vi.fn(async () => {}) }));
-vi.mock("../../../src/frontend/ui/terminal-open", async (importOriginal) => ({ ...(await importOriginal<object>()), ...term }));
+vi.mock("../../../src/frontend/ui/features/sessions/terminals/terminal-open", async (importOriginal) => ({ ...(await importOriginal<object>()), ...term }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
 const login = vi.hoisted(() => ({ openLoginDrawer: vi.fn() }));
-vi.mock("../../../src/frontend/ui/login-drawer", () => login);
+vi.mock("../../../src/frontend/ui/features/accounts/login-drawer", () => login);
 const settings = vi.hoisted(() => ({ openSettingsWindow: vi.fn(async () => {}) }));
 vi.mock("../../../src/frontend/ui/open-settings", async (importOriginal) => ({ ...(await importOriginal<object>()), ...settings }));
 
-import { openNewSession } from "../../../src/frontend/ui/new-session";
-import { setLaunchSlots } from "../../../src/frontend/ui/session-open";
+import { openNewSession } from "../../../src/frontend/ui/features/sessions/launch/new-session";
+import { setLaunchSlots } from "../../../src/frontend/ui/features/sessions/launch/session-open";
 import { commands } from "../../../src/frontend/ui/ipc/commands";
-import { fetchAccounts } from "../../../src/frontend/ui/account-reads";
+import { fetchAccounts } from "../../../src/frontend/ui/features/accounts/account-reads";
 import { copyText } from "../../../src/frontend/ui/copy-table";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 起会话框 · 恢复菜单 · 登录抽屉经各窗起步时装的口问对方功能：替身摆好之后照窗口那样装上。
+installPorts(PORTS);
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
@@ -425,22 +430,35 @@ describe("点［新建］：交那台的那一份", () => {
     expect(term.openTerminal, "后台起的不接进终端").not.toHaveBeenCalled();
   });
 
-  it("★ 轮换：缺省新会话用的那份（不写进请求）；选「不轮换」⇒ 请求带 `rotation: {strategy: null}`", async () => {
+  it("★ 轮换：只问进不进本机池（本机用哪份不在这里选）；缺省进、不写进请求；关掉 ⇒ 请求带 `noRotation: true`；那台不轮换 ⇒ 不出这一行", async () => {
     replies.set("rotation-strategies", {
-      strategies: [{ id: "按权重轮换", description: "第一行说明\n第二行", rev: "h:1", remove: { enabled: false, why: "夹具·新会话在用这份" }, forNew: true, tzUnknown: false }],
-      forNew: "按权重轮换",
+      strategies: [{ id: "按权重轮换", description: "第一行说明\n第二行", rev: "h:1", remove: { enabled: false, why: "夹具·本机在用这份" }, plan: true, tzUnknown: false }],
+      plan: "按权重轮换",
       oldScripts: 0,
     });
-    const done = openNewSession({ origin: "devbox" });
+    let done = openNewSession({ origin: "devbox" });
     await flush();
-    const sel = document.querySelector<HTMLButtonElement>(`button[aria-label="${copyText("machinePage.tab.rot")}"]`)!;
-    expect(sel.textContent).toContain("按权重轮换");
-    sel.click();
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"]')].find((e) => e.textContent?.includes(copyText("rot.none.label")))!.click();
+    const sw = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-ns-rot] [role="switch"]');
+    expect(document.querySelector(`button[aria-label="${copyText("machinePage.tab.rot")}"]`), "没有策略下拉").toBeNull();
+    expect(sw()?.getAttribute("aria-checked")).toBe("true");
     createBtn().click();
     await flush();
     await done;
-    expect(whatOf(newRequests()[0]).rotation).toEqual({ strategy: null });
+    expect(whatOf(newRequests()[0]).noRotation, "缺省进池子，不写").toBeUndefined();
+    done = openNewSession({ origin: "devbox" });
+    await flush();
+    sw()!.click();
+    createBtn().click();
+    await flush();
+    await done;
+    expect(whatOf(newRequests()[1]).noRotation).toBe(true);
+    replies.set("rotation-strategies", { strategies: [], plan: "", oldScripts: 0 });
+    done = openNewSession({ origin: "devbox" });
+    await flush();
+    expect(sw()?.closest("[hidden]") ?? null, "那台不轮换 ⇒ 不出这一行").not.toBeNull();
+    createBtn().click();
+    await flush();
+    await done;
     replies.delete("rotation-strategies");
   });
 

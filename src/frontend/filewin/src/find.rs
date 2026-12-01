@@ -19,7 +19,8 @@
 //!
 //! # 新鲜度与首建
 //!
-//! 状态行（[`SearchBoard::status_ui`]）画后端报的数：「文件清单 · 多久前」（[`age_line`]）· 清单不全那几句（[`holes_line`]）。
+//! 状态行（[`SearchBoard::status_ui`]）摆后端写好的几句：范围与条数 · 「文件清单 · 多久前」（`files-find` 回包的
+//! `scope_text` · `fresh_text`）· 清单不全那几句 · 「n 个目录无权限」（`files-index-status` 回包的 `hole_texts` · `unreadable_text`）。
 //! 后端说 `index_missing`（后端起来之后还没建过 ＝ 冷启动首建）且本窗口发了重走 ⇒
 //! 那一行换成 [`first_build_line`]（「正在建索引（首次约 N 秒）」），重走回来就摘。
 //!
@@ -145,7 +146,6 @@ pub struct FindOutcome {
     /// 这一趟扫了几条（＝索引条目数）。🔴 **反空真用**：扫到 0 条的「没命中」
     /// 与「索引是空的」在界面上一模一样。
     pub scanned: usize,
-    pub index_age_secs: u64,
     /// 索引还没建过 ⇒ 上面几个数全是 0，而那**不是**「没搜到」。
     pub index_missing: bool,
     /// 后端说该重走了。
@@ -158,8 +158,12 @@ pub struct FindOutcome {
     pub cover_root: Option<Vec<u8>>,
     /// 这一屏是从第几条起的。
     pub offset: usize,
-    /// 这一趟的搜索起点（后端定的；状态行写「{它} 以下」）。
+    /// 这一趟的搜索起点（后端定的；无权限那一层的目录相对它摆）。
     pub start: Option<Vec<u8>>,
+    /// 状态行左段（那台写好）。
+    pub scope_text: String,
+    /// 状态行右段：清单多久前 · 没建过那一句（那台写好）。
+    pub fresh_text: String,
 }
 
 impl FindOutcome {
@@ -176,10 +180,8 @@ impl FindOutcome {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct IndexStatus {
     pub index_missing: bool,
-    pub entries: u64,
     pub resident_bytes: u64,
     pub unreadable_dirs: u64,
-    pub truncated: bool,
     pub age_secs: u64,
     /// 🔴 **后端声明的重走周期。** 这一侧**只显示它**，不定它、不校验它
     /// （那个数还没定）。
@@ -191,10 +193,12 @@ pub struct IndexStatus {
     /// 后端**声明**的冷启动首建大约要几秒。
     /// 这一侧只在「首建那一趟」里把它画出来（[`first_build_line`]），不定它、不换算它。
     pub cold_first_build_secs: u64,
-    /// 根底下挂着的别的文件系统，后端没走进去的个数（那几个目录底下的搜不到）。
-    pub skipped_mounts: u64,
     /// 读不进去的那几个目录（后端交的前 20 个，原始字节）：状态行「n 个目录无权限［查看］」点开列它们。
     pub unreadable_paths: Vec<Vec<u8>>,
+    /// 清单不全那几句（那台写好）。
+    pub hole_texts: Vec<String>,
+    /// 「n 个目录无权限」（那台写好；没有 ⇒ 缺）。
+    pub unreadable_text: Option<String>,
 }
 
 /// `files-find` 的回包 → [`FindOutcome`]（按回包类型解在前一步，解不出一处 ⇒ 整趟失败）。
@@ -223,7 +227,6 @@ pub fn decode_find(d: cmd_wire::files::FindReply) -> FindOutcome {
         total_hits: d.total_hits as usize,
         truncated: d.truncated,
         scanned: d.scanned as usize,
-        index_age_secs: d.index_age_secs,
         index_missing: d.index_missing,
         stale: d.stale,
         index_root: d.index_root.map(|p| p.0),
@@ -231,6 +234,8 @@ pub fn decode_find(d: cmd_wire::files::FindReply) -> FindOutcome {
         cover_root: d.cover_root.map(|p| p.0),
         offset: d.offset as usize,
         start: d.start.map(|p| p.0),
+        scope_text: d.scope_text,
+        fresh_text: d.fresh_text,
     }
 }
 
@@ -238,18 +243,17 @@ pub fn decode_find(d: cmd_wire::files::FindReply) -> FindOutcome {
 pub fn decode_status(d: cmd_wire::files::IndexStatusReply) -> IndexStatus {
     IndexStatus {
         index_missing: d.index_missing,
-        entries: d.entries,
         resident_bytes: d.resident_bytes,
         unreadable_dirs: d.unreadable_dirs,
-        truncated: d.truncated,
         age_secs: d.age_secs,
         rewalk_interval_secs: d.rewalk_interval_secs,
         stale: d.stale,
         browse_watches: d.browse_watches,
         browse_watch_cap: d.browse_watch_cap,
         cold_first_build_secs: d.cold_first_build_secs,
-        skipped_mounts: d.skipped_mounts,
         unreadable_paths: d.unreadable_paths.into_iter().map(|p| p.0).collect(),
+        hole_texts: d.hole_texts,
+        unreadable_text: d.unreadable_text,
     }
 }
 
@@ -365,96 +369,23 @@ pub fn browse_args_at(dirs: &[super::source::RemotePath]) -> cmd_wire::files::Br
     }
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// 状态行的字（纯函数；数都是后端报的，这里只摆字）
-// ═══════════════════════════════════════════════════════════════════
-
-/// 秒数 → 「3m」这一形（文件清单多久前的）：短时长。
-pub fn age_text(secs: u64) -> String {
-    copy_core::short_duration(secs.saturating_mul(1000))
-}
-
-/// 起点那一段的名字（最后一级；根 ⇒ 原样）。
-fn start_name(start: &[u8]) -> String {
-    let t = start
-        .iter()
-        .rposition(|&b| b != b'/' && b != b'\\')
-        .map_or(start, |e| &start[..=e]);
-    let name = t
-        .iter()
-        .rposition(|&b| b == b'/' || b == b'\\')
-        .map_or(t, |i| &t[i + 1..]);
-    if name.is_empty() {
-        String::from_utf8_lossy(start).to_string()
-    } else {
-        String::from_utf8_lossy(name).to_string()
-    }
-}
-
-/// 状态行左段：「orders-service 以下 · 23 个」（起点是后端回的）。
-pub fn scope_line(o: &FindOutcome) -> String {
-    let n = o.total_hits.to_string();
-    match &o.start {
-        Some(st) => copy_text(
-            "rsFilewinFind.status.scope",
-            &[("scope", &start_name(st)), ("n", &n)],
-        ),
-        None => copy_text("rsFilewinFind.status.count", &[("n", &n)]),
-    }
-}
-
-/// 状态行右段：「文件清单 · 3m 前」。
-pub fn age_line(o: &FindOutcome) -> String {
-    copy_text(
-        "rsFilewinFind.status.age",
-        &[("age", &age_text(o.index_age_secs))],
-    )
-}
-
-/// 文件清单还没建过（且这一趟没在建）—— 那不是「没搜到」。
-pub fn not_built_line() -> String {
-    copy_text("rsFilewinFind.status.notBuilt", &[])
-}
-
-/// 清单不全那几句（照后端报的数；都没有 ⇒ 空）。
-pub fn holes_line(s: &IndexStatus) -> Vec<String> {
-    let mut out = Vec::new();
-    if s.truncated {
-        out.push(copy_text(
-            "rsFilewinFind.status.truncated",
-            &[("n", &s.entries.to_string())],
-        ));
-    }
-    // 「n 个目录无权限」那一句不在这里：它带一颗［查看］（[`SearchBoard::status_ui`] 单独画）。
-    if s.skipped_mounts > 0 {
-        out.push(copy_text(
-            "rsFilewinFind.status.skippedMounts",
-            &[("n", &s.skipped_mounts.to_string())],
-        ));
-    }
-    out
-}
-
 /// 状态行「n 个目录无权限［查看］」：点［查看］⇒ 下方一层浮层列后端交的那几个目录（相对搜索起点、等宽；
 /// 多于列出的 ⇒ 末行「另外 n 个」）；点一行 ⇒ 交出那条绝对路径（窗口复制它、右下角回执；不跳过去 —— 跳过去只会落到「无权限」那一条）。
 fn unreadable_ui(
     ui: &mut egui::Ui,
     st: &IndexStatus,
+    said: &str,
     head: Option<&FindOutcome>,
 ) -> Option<String> {
     let p = super::theme::palette(ui.ctx());
     let id = egui::Id::new("filewin-unreadable-list");
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     // 「3 个目录无权限」＋［查看］摆成一小块（先量宽、再按左到右摆）：外面那一层是右到左，两样各自贴右会叠在一起。
-    let said = copy_text(
-        "rsFilewinFind.status.holes",
-        &[("n", &st.unreadable_dirs.to_string())],
-    );
     let look_text = copy_text("tabBatch.result.view", &[]);
     let font = egui::TextStyle::Body.resolve(ui.style());
     let w = ui
         .painter()
-        .layout_no_wrap(said.clone(), font.clone(), p.warn)
+        .layout_no_wrap(said.to_string(), font.clone(), p.warn)
         .size()
         .x
         + ui.painter()
@@ -468,9 +399,7 @@ fn unreadable_ui(
             egui::vec2(w, ui.available_height()),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&said).color(p.warn)).selectable(false),
-                );
+                ui.add(egui::Label::new(egui::RichText::new(said).color(p.warn)).selectable(false));
                 ui.link(&look_text)
             },
         )
@@ -808,7 +737,8 @@ pub fn append_if_current(b: &SearchBoard, mine: u64, page: Result<FindOutcome, S
                 o.total_hits = p.total_hits;
                 o.truncated = p.truncated;
                 o.scanned = p.scanned;
-                o.index_age_secs = p.index_age_secs;
+                o.scope_text = p.scope_text;
+                o.fresh_text = p.fresh_text;
                 true
             }
             _ => false,
@@ -1034,7 +964,7 @@ impl SearchBoard {
                 ui.spinner();
                 ui.label(egui::RichText::new(first_build_line(machine, secs)).color(p.text2));
             } else if let Some(o) = outcome_head.as_ref().filter(|o| !o.index_missing) {
-                ui.label(egui::RichText::new(scope_line(o)).color(p.text2));
+                ui.label(egui::RichText::new(&o.scope_text).color(p.text2));
                 let label = if whole {
                     copy_text("rsFilewinFind.scope.machine", &[])
                 } else {
@@ -1070,20 +1000,20 @@ impl SearchBoard {
                 match outcome_head.as_ref() {
                     Some(o) if o.index_missing => {
                         if self.first_build().is_none() {
-                            ui.label(egui::RichText::new(not_built_line()).color(p.warn));
+                            ui.label(egui::RichText::new(&o.fresh_text).color(p.warn));
                         }
                     }
                     Some(o) => {
-                        ui.label(egui::RichText::new(age_line(o)).color(p.text2));
+                        ui.label(egui::RichText::new(&o.fresh_text).color(p.text2));
                     }
                     None => {}
                 }
                 if let Some(st) = &status {
-                    for h in holes_line(st).into_iter().rev() {
+                    for h in st.hole_texts.iter().rev() {
                         ui.label(egui::RichText::new(h).color(p.warn));
                     }
-                    if st.unreadable_dirs > 0 {
-                        if let Some(path) = unreadable_ui(ui, st, outcome_head.as_ref()) {
+                    if let Some(said) = &st.unreadable_text {
+                        if let Some(path) = unreadable_ui(ui, st, said, outcome_head.as_ref()) {
                             act = Some(SearchAction::CopyPath(path));
                         }
                     }
@@ -1137,7 +1067,6 @@ impl FindOutcome {
             total_hits: self.total_hits,
             truncated: self.truncated,
             scanned: self.scanned,
-            index_age_secs: self.index_age_secs,
             index_missing: self.index_missing,
             stale: self.stale,
             index_root: self.index_root.clone(),
@@ -1145,6 +1074,8 @@ impl FindOutcome {
             cover_root: self.cover_root.clone(),
             offset: self.offset,
             start: self.start.clone(),
+            scope_text: self.scope_text.clone(),
+            fresh_text: self.fresh_text.clone(),
         }
     }
 }

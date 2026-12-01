@@ -2,10 +2,18 @@
 import type { DialWhy } from "./DialWhy";
 
 /**
- * [`Round::Down`] 那一句。
+ * [`Round::Down`] 的说明文本。
  */
-export type MachineRoundProblem = { said: string, detail: string, why: DialWhy | null, seen_key: string | null, 
+export type MachineRoundProblem = { said: string, 
 /**
- * 因主机指纹被拒时库里记下的那一枚（库里没有同类型的 ⇒ 空串；别的原因 ⇒ `None`）。
+ * 本端看到的下层原始错误信息（空 ⇒ 无）：读取方将其写入自己的复制详情。
+ */
+raw: string, 
+/**
+ * 该机器或连接核心已生成的复制详情（空 ⇒ 无）：原样使用。
+ */
+detail: string, why: DialWhy | null, seen_key: string | null, 
+/**
+ * 因主机指纹被拒绝时已知主机库中记录的指纹（库中没有同类型的 ⇒ 空串；其他原因 ⇒ `None`）。
  */
 expected_key: string | null, };

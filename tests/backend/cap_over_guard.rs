@@ -216,7 +216,13 @@ fn drop_and_report_arms(corpus: &Corpus) -> (usize, Vec<String>, usize) {
                 continue;
             }
             for (i, l) in lines.iter().enumerate() {
-                if !l.contains("CappedLine::TooLong") || !l.contains("=>") {
+                // 超限那一臂：读一行的 `CappedLine::TooLong`，或读一帧（连体，`resident_client::line::read_frame`）的
+                // `Framed::TooLong`（那一行超长）· `Framed::BodyOver`（体超限）。
+                if !(l.contains("CappedLine::TooLong")
+                    || l.contains("Framed::TooLong")
+                    || l.contains("Framed::BodyOver"))
+                    || !l.contains("=>")
+                {
                     continue;
                 }
                 arms += 1;
@@ -350,6 +356,20 @@ fn drop_and_report_scan_sees_a_silent_arm() {
         ),
     ]);
     assert_eq!(drop_and_report_arms(&no_gap).2, 0);
+
+    // 读一帧那一形：那一行超长（`Framed::TooLong`）与体超限（`Framed::BodyOver`，体的上限）两臂都进人群。
+    let framed = corpus(&[
+        ("line.rs", decl),
+        (
+            "feed.rs",
+            "fn run() {\n    match read_frame(&mut r, &mut b, L_CAP).await {\n        \
+             Ok(Framed::TooLong(n)) => {\n            tracing::warn!(\"{n}\");\n        }\n        \
+             Ok(Framed::BodyOver(_)) => continue,\n        _ => {}\n    }\n}\n",
+        ),
+    ]);
+    let (arms, silent, _) = drop_and_report_arms(&framed);
+    assert_eq!(arms, 2, "体超限那一臂没进人群");
+    assert_eq!(silent.len(), 1, "{silent:#?}");
 }
 
 /// 登记 `Over::HardError` 的上限，调用处不许把错吞掉。

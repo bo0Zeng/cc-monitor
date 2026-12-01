@@ -26,7 +26,7 @@ impl crate::wire::typed::Handle for ResyncCmd {
         _cx: crate::wire::typed::Cx<Self::Needs>,
     ) -> Result<Resynced, ResyncErr> {
         if req.sid.as_deref() == Some("") {
-            return Err(ResyncErr::BadArgs(crate::common::contract::malformed(
+            return Err(ResyncErr::BadArgs(crate::common::contract::malformed_said(
                 "`sid` must be a non-empty string when given",
             )));
         }

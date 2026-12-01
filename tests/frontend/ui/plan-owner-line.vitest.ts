@@ -10,16 +10,16 @@ vi.mock("../../../src/frontend/ui/copy-table", () => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve([])) }));
 vi.mock("../../../src/frontend/ui/machine-feed", async (orig) => ({ ...(await orig<object>()), readMachineNames: vi.fn(() => Promise.resolve(["<local>"])) }));
-vi.mock("../../../src/frontend/ui/plan-reads", async (orig) => ({ ...(await orig<object>()), fetchPlanList: vi.fn(), fetchPlanRead: vi.fn() }));
+vi.mock("../../../src/frontend/ui/features/plan/plan-reads", async (orig) => ({ ...(await orig<object>()), fetchPlanList: vi.fn(), fetchPlanRead: vi.fn() }));
 vi.mock("../../../src/frontend/ui/machine-prefs", () => ({ readPrefs: vi.fn(), setPrefs: vi.fn() }));
 vi.mock("../../../src/frontend/ui/kit/dialog", async (orig) => ({ ...(await orig<object>()), askText: vi.fn() }));
 vi.mock("../../../src/frontend/ui/open-settings", () => ({ openSettingsWindow: vi.fn(() => Promise.resolve()) }));
 vi.mock("../../../src/frontend/ui/ipc/chan-caller", async (orig) => ({ ...(await orig<object>()), callTyped: vi.fn(() => Promise.resolve({ pb: { state: "ok", said: null }, workspaces: [] })) }));
 
-import { needBar, type ReviewHost } from "../../../src/frontend/ui/views/plan-review.ts";
-import { outlineRows } from "../../../src/frontend/ui/views/plan-model.ts";
-import { PlanView } from "../../../src/frontend/ui/views/plan.ts";
-import { fetchPlanList, type PlanList, type PlanNeed, type PlanSlice, type PlanWho } from "../../../src/frontend/ui/plan-reads.ts";
+import { needBar, type ReviewHost } from "../../../src/frontend/ui/features/plan/views/plan-review.ts";
+import { outlineRows } from "../../../src/frontend/ui/features/plan/views/plan-model.ts";
+import { PlanView } from "../../../src/frontend/ui/features/plan/views/plan.ts";
+import { fetchPlanList, type PlanList, type PlanNeed, type PlanSlice, type PlanWho } from "../../../src/frontend/ui/features/plan/plan-reads.ts";
 import { readMachineNames } from "../../../src/frontend/ui/machine-feed.ts";
 import { readPrefs, setPrefs } from "../../../src/frontend/ui/machine-prefs.ts";
 import { askText } from "../../../src/frontend/ui/kit/dialog.ts";
@@ -81,7 +81,7 @@ describe("格属于哪一块", () => {
 
 describe("plan-list 的入参", () => {
   it("只带 fresh，不带目录", async () => {
-    const real = await vi.importActual<typeof import("../../../src/frontend/ui/plan-reads.ts")>("../../../src/frontend/ui/plan-reads.ts");
+    const real = await vi.importActual<typeof import("../../../src/frontend/ui/features/plan/plan-reads.ts")>("../../../src/frontend/ui/features/plan/plan-reads.ts");
     await real.fetchPlanList("<local>", true);
     const call = (callTyped as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1);
     expect(call?.[1]).toBe("plan-list");

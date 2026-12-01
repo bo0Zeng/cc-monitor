@@ -10,8 +10,8 @@ vi.mock("../../../../src/frontend/ui/keybindings/registry", () => ({
   dispatcher: { pushOverlay, popOverlay },
 }));
 
-import { GridMonitorView, type GridSource } from "../../../../src/frontend/ui/views/grid-monitor";
-import type { GridSessionSnapshot, SessionPeek } from "../../../../src/frontend/ui/session-status";
+import { GridMonitorView, type GridSource } from "../../../../src/frontend/ui/features/sessions/views/grid-monitor";
+import type { GridSessionSnapshot, SessionPeek } from "../../../../src/frontend/ui/features/sessions/session-status";
 import type { MonitorBoard } from "../../../../src/frontend/ui/generated/MonitorBoard";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 import { machineName } from "../../../../src/frontend/ui/control-said";
@@ -27,6 +27,7 @@ const snap = (over: Partial<GridSessionSnapshot>): GridSessionSnapshot => ({
   origin: LOCAL,
   cwdShown: null,
   face: liveFace("working"),
+  ended: false,
   needs: null,
   running: null,
   agents: null,
@@ -45,7 +46,7 @@ const settle = async (): Promise<void> => {
 
 /**
  * 本机后端那一份的替身（夹具）：按机器首见的先后分组、组内按脸上的序、组头与顶上那一句写成「核心·…」。
- * 只为给界面一份成品；真的排法 · 字住后端判据（`tests/backend/faces/monitor_board_face_tests.rs`）。
+ * 只为给界面一份成品；真的排法 · 字住后端判据（`tests/backend/faces/sessions/monitor_board_face_tests.rs`）。
  */
 function stubBoard(sessions: readonly GridSessionSnapshot[]): MonitorBoard {
   const by = new Map<string, GridSessionSnapshot[]>();
@@ -403,6 +404,40 @@ describe("F91 GridMonitorView", () => {
     view.handleEsc();
     expect(view.isVisible()).toBe(false);
   });
+
+  it("「返回」那一颗 → 关（全屏浮层，没有背景可点）", async () => {
+    document.body.replaceChildren();
+    const view = new GridMonitorView(fixed([snap({})]));
+    await openSettled(view);
+    document.querySelector<HTMLButtonElement>(".grid-monitor-back")!.click();
+    expect(view.isVisible()).toBe(false);
+    expect(document.querySelector(".grid-monitor"), "关了浮层还挂在页面上").toBeNull();
+  });
+
+  it("只读：开板 · 走几拍 · 选中出 peek · 关，零落盘（本机存储一笔不写），数据源只被读", async () => {
+    document.body.replaceChildren();
+    localStorage.clear();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const src = mkSource(() => [snap({ sessionId: "a" }), snap({ sessionId: "b", origin: "devbox" })], () => null);
+    const view = new GridMonitorView(src);
+    vi.useFakeTimers();
+    try {
+      await openSettled(view);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const cell = document.querySelector<HTMLElement>('.grid-monitor-cell[data-sid="a"]');
+      expect(cell, "格子没摆出来 —— 下面恒绿").not.toBeNull();
+      cell!.click();
+      expect(document.querySelector(".grid-monitor-peek")?.classList.contains("is-empty")).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      view.close();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(setItem, "会话总览往本机存储里写了").not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(src.switchTo, "没点跳转就切了会话").not.toHaveBeenCalled();
+    setItem.mockRestore();
+  });
 });
 
 // ═══ 版面照本机后端那份 `MonitorBoard`：组序 · 组头 · 组内序 · 顶上那一句界面一概不算 ═══
@@ -535,6 +570,14 @@ describe("监控板照后端成品摆", () => {
       await settle();
       expect(document.querySelectorAll(".grid-monitor-cell").length).toBe(1);
       expect(document.querySelector(".grid-monitor-summary")?.textContent).toBe("核心·汇总 1");
+      const warn = document.querySelector<HTMLElement>("[data-stale]");
+      expect(warn?.textContent, "留着上一份 ⇒ 标过时：那台那一句 · 下面是上次读到的").toContain("核心·本机后端没答");
+      expect(warn?.textContent).toContain(copyText("board.stale.line"));
+      fail = false;
+      view.poke();
+      vi.advanceTimersByTime(1000);
+      await settle();
+      expect(document.querySelector("[data-stale]"), "问成了 ⇒ 摘掉").toBeNull();
       view.close();
     } finally {
       vi.useRealTimers();
@@ -760,12 +803,16 @@ describe("UP1 机器总览按行更新", () => {
       for (const f of steps) {
         t.set(f);
         await repoll(t.view);
-        const incremental = document.querySelector(".grid-monitor-body")!.innerHTML;
         const fresh = new GridMonitorView(sourceOf(() => f));
         await openSettled(fresh);
         const bodies = document.querySelectorAll(".grid-monitor-body");
         expect(bodies.length).toBe(2);
-        expect(incremental).toBe(bodies[1].innerHTML);
+        // 逐节点比（属性按名认、不按先后：原地换一格属性会排到最后，DOM 的意思不变）。
+        const [inc, scratch] = [[...bodies[0].childNodes], [...bodies[1].childNodes]];
+        expect(
+          inc.length === scratch.length && inc.every((n, i) => n.isEqualNode(scratch[i])),
+          `差量：${bodies[0].innerHTML}\n从零：${bodies[1].innerHTML}`,
+        ).toBe(true);
         fresh.close();
       }
     } finally {

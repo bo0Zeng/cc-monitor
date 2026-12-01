@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// 这个 tmux 前台命令是不是注册表里某一家的进程（[`Adapter::processes`]）—— 窗格前台判法只此一种：批量停 / 起认窗格时每一行的 `agent` · 终端名单那一格的状态 · 往会话说一句那道门都读它。
+/// 这个 tmux 前台命令是不是注册表里某一家的进程（[`Adapter::processes`]）—— 只认名字这一步；前台名不是 agent 时再看持着会话的进程是不是窗格前台那一个，那一步在 `control::sessions::terminals::with_front_agent`（终端名单 · 认会话名单 · 往会话说一句都经它）。
 pub fn is_agent_process(command: &str) -> bool {
     REGISTRY
         .iter()
@@ -31,7 +31,7 @@ pub struct TasksFace {
     /// 家目录 ⇒ 任务列表的根（其下每个会话一个目录）。
     pub dir: fn(&Path) -> PathBuf,
     /// 一个任务对象 ⇒ 一格任务（`status_text` 留空，核心照 `status` 写）；解不成任务 ⇒ `None`。
-    pub task: fn(&serde_json::Value) -> Option<cmd_wire::tasks::Task>,
+    pub task: fn(&serde_json::Value) -> Option<cmd_wire::sessions::record::tasks::Task>,
 }
 
 /// 一个进程的 cmdline 说它是不是这一家的一条会话（[`LocalFace::cmdline_may_be_agent`] 答）。
@@ -61,6 +61,8 @@ pub struct ProcFact {
     pub proc_start: Option<u64>,
     /// 是后台会话（不是人坐在终端里对话的那种，不成 tab）。
     pub background: bool,
+    /// 一次性会话（跑完一问就走的那种：那一家说它是从 SDK / 非交互入口起的）；说不清 ⇒ 假。
+    pub once: bool,
     /// 此刻在干什么；说不清 ⇒ `None`。
     pub activity: Option<SessionActivity>,
     /// 此刻在干什么的那个词原样（只拿来比「变没变」，不按它分支）。

@@ -1,9 +1,9 @@
-//! [`AgentKind`]：线上一家 agent 的名字（kind，如 `claude` · `codex`）—— 收的 `agent` 与回的 `agent` 都是它，线上就是一个字符串。
-//! 那一家在后端里面的路由名（中转路由键 · 额度账 · 轮换簿按它记）是另一样东西、不上线：两样之间只在后端 `agents` 那一处换。
+//! [`AgentKind`]：线上的 agent 类型名（kind，如 `claude` · `codex`）—— 请求与响应中的 `agent` 都是它，线上是一个字符串。
+//! 该 agent 类型在后端内部的路由名（中继路由键 · 用量记录 · 轮换记录按它记录）是另一个概念、不上线：两者只在后端 `agents` 一处转换。
 
 use serde::{Deserialize, Serialize};
 
-/// 线上一家 agent 的名字（kind）。
+/// 线上的 agent 类型名（kind）。
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub struct AgentKind(String);
 
 impl AgentKind {
-    /// 照原样收一个 kind（后端认 kind 的那一处 · 判据用；线上进来的走反序列化）。
+    /// 原样接收一个 kind（供后端识别 kind 的位置与测试使用；线上传入的经反序列化）。
     pub fn new(kind: impl Into<String>) -> Self {
         AgentKind(kind.into())
     }
@@ -24,7 +24,7 @@ impl AgentKind {
     }
 }
 
-/// 按 kind 查的那几处（收 `&str`）照用；按路由名查的收 `RouteId`（后端 `agents`），kind 交不进去。
+/// 按 kind 查询的位置（接收 `&str`）可直接使用；按路由名查询的接收 `RouteId`（后端 `agents`），无法传入 kind。
 impl std::ops::Deref for AgentKind {
     type Target = str;
     fn deref(&self) -> &str {

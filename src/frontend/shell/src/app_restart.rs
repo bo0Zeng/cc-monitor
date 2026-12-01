@@ -9,3 +9,7 @@ pub fn restart_app(handle: tauri::AppHandle) {
     tracing::info!("设置窗点了「现在重启」：重起 cc-monitor");
     handle.request_restart();
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/frontend/shell/app_restart_tests.rs"]
+mod app_restart_tests;

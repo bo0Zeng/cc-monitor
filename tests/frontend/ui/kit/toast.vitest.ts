@@ -95,6 +95,14 @@ describe("toast", () => {
     expect(kit.recentToasts()[0].title).toBe("t29");
   });
 
+  it("★「消息」里第 21 条进来 ⇒ 出列的是最早那一条，其余 20 条照新到旧留着", () => {
+    for (let i = 1; i <= kit.TOAST_RECORD_MAX + 1; i++) kit.toast(`r${i}`, "", { level: "error" });
+    const titles = kit.recentToasts().map((t) => t.title);
+    expect(titles[0]).toBe(`r${kit.TOAST_RECORD_MAX + 1}`);
+    expect(titles.at(-1), "最早那一条没出列").toBe("r2");
+    expect(titles).not.toContain("r1");
+  });
+
   it("★ 同一级别同一标题合流成一条 ×N，显示最新那条，明细都在", () => {
     for (const host of ["box1", "box2", "box3"]) kit.toast("远端管道拥塞", `${host} 丢行`, { level: "info" });
     expect(toasts().length).toBe(1);
@@ -146,20 +154,6 @@ describe("撤销提示条", () => {
     expect(log).toEqual(["undo"]);
     vi.advanceTimersByTime(2);
     expect(log).toEqual(["undo", "commit2"]);
-  });
-
-  it("不出条的那一步（只排了顺序）：Ctrl+Z 谁新撤谁；8 秒后不再能撤；不出 toast", () => {
-    const log: string[] = [];
-    kit.undoToast("已移到「订单」", () => log.push("toast"), () => {});
-    kit.silentUndo(() => log.push("quiet"));
-    expect(toasts(), "不出条").toHaveLength(1);
-    expect(kit.undoLatest()).toBe(true);
-    expect(log, "不出条的那一步更新 ⇒ 先撤它").toEqual(["quiet"]);
-    expect(kit.undoLatest()).toBe(true);
-    expect(log).toEqual(["quiet", "toast"]);
-    kit.silentUndo(() => log.push("late"));
-    vi.advanceTimersByTime(kit.TOAST_ACTION_MS + 1);
-    expect(kit.undoLatest(), "过了 8 秒").toBe(false);
   });
 
   it("点 × ⇒ 当作不撤：提交", () => {

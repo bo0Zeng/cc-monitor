@@ -29,6 +29,7 @@ fn every_face_word_is_its_variant_in_snake_case() {
         DriftFace::UnknownSessionKind,
         DriftFace::UnknownSessionStatus,
         DriftFace::UnknownWaitingFor,
+        DriftFace::UnknownEntrypoint,
         DriftFace::UnknownMcpList,
     ];
     for f in faces {

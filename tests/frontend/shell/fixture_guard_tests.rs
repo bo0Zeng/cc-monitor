@@ -177,7 +177,7 @@ fn the_fixture_scanner_can_tell_an_orphan_from_none() {
     // ① 🔴 **为什么非要自带遍历器**：同一个真目录，本函数看得见二进制，
     //    共享原语（只收文本语料）看不见 ⇒ 两个份数**必须不相等**。
     //    哪天原语补了字节档，这一格会红，那时 `files_under` 就该退役。
-    let icons = root.join("src/frontend/shell/icons");
+    let icons = root.join("src/shared/icons");
     let by_path = files_under(&icons, &root);
     let by_text = guard_core::scan_tree_excluding(&icons, &[] as &[&str], &[]);
     assert!(
@@ -246,5 +246,131 @@ fn the_fixture_scanner_can_tell_an_orphan_from_none() {
         fixture_addresses(&slash_only),
         Vec::<String>::new(),
         "空 token 被收进来了 —— 真树上会多出 4 处假悬空"
+    );
+}
+
+/// ★★ **夹具说谁在读它，那份判据就得在、且真点着它。**
+///
+/// 跨语言金样的「说明」写着「Rust：<判据> 现产对拍 · TS：<判据> 读同一份」，读的人照它以为两侧都有人守着；
+/// 点名的那份删了、改名了，或者从没读过这份金样，说明照旧这么写 ⇒ 实际只有一侧在比。
+/// 人群：夹具目录下每份文本夹具的自述（[`self_description`]）里点名的 `tests/…` 判据文件（[`named_test_files`]）；
+/// 每一个都得在盘上、且全文写着这份夹具的文件名。
+#[test]
+fn every_reader_a_fixture_names_exists_and_names_it() {
+    let root = fg_repo_root();
+    let mut named = 0usize;
+    let mut bad: Vec<String> = Vec::new();
+    for rel in files_under(&root.join(FIXTURE_DIR), &root) {
+        let Ok(text) = std::fs::read_to_string(root.join(&rel)) else {
+            continue; // 二进制夹具没有自述
+        };
+        let base = rel.rsplit('/').next().unwrap_or(&rel);
+        for reader in named_test_files(&self_description(&rel, &text)) {
+            named += 1;
+            match std::fs::read_to_string(root.join(&reader)) {
+                Err(_) => bad.push(format!("  {rel} 说 `{reader}` 读它，盘上没有这份")),
+                Ok(src) if !is_named_in(base, &src) => bad.push(format!(
+                    "  {rel} 说 `{reader}` 读它，那份一处都没写 `{base}`"
+                )),
+                Ok(_) => {}
+            }
+        }
+    }
+    // 抽取器自检：人群塌了 ⇒ 下面那条在空集上成立（现打 29 处）。
+    assert!(
+        named >= 25,
+        "夹具自述里只抽到 {named} 处点名的判据文件 —— 抽取器坏了（`self_description` · `named_test_files`）"
+    );
+    assert!(
+        bad.is_empty(),
+        "这几份夹具的自述点名的读者不属实：\n{}\n\n⇒ 补上真读者（那份判据真去读它），或者把说明改成实际在读的那几份。",
+        bad.join("\n")
+    );
+}
+
+/// 上面那条的两个抽取器正反各喂一遍（恒空 · 恒收都会让它瞎掉）。
+#[test]
+fn the_reader_extractors_take_only_what_a_fixture_says_about_itself() {
+    let golden = r#"{ "说明": ["Rust：tests/frontend/shell/fixture_guard_tests.rs::the_reader_extractors_take_only_what_a_fixture_says_about_itself 现产。", "TS（tests/frontend/ui/b.vitest.ts）读同一份；规则住 src/backend/c.rs。"], "cases": { "p": "tests/backend/not_a_reader.rs" } }"#;
+    let desc = self_description("tests/__fixtures__/x.golden.json", golden);
+    assert!(
+        !desc.contains("not_a_reader"),
+        "正文里的路径被当成了自述：{desc}"
+    );
+    assert_eq!(
+        named_test_files(&desc),
+        vec![
+            "tests/frontend/shell/fixture_guard_tests.rs".to_string(),
+            "tests/frontend/ui/b.vitest.ts".to_string()
+        ]
+    );
+    let script = "#!/bin/sh\n# 假的 x（判据 `tests/backend/d_tests.rs` 用）。\n# 第二行。\necho tests/backend/e_tests.rs\n";
+    assert_eq!(
+        named_test_files(&self_description("tests/__fixtures__/fake-x.sh", script)),
+        vec!["tests/backend/d_tests.rs".to_string()]
+    );
+    assert!(
+        named_test_files("见 ../tests/backend/f_tests.rs 与 tests/backend/ · tests/x.txt")
+            .is_empty(),
+        "相对写法 · 目录 · 非源码后缀被收进来了"
+    );
+}
+
+/// 图标一个家：壳打包要的每一颗（`bundle.icon` · 安装包图标）与文件窗口程序那一颗都取 `src/shared/icons/` 里那一组，
+/// 壳目录底下不再留一份（留着就是同一组图标两个家）。
+#[test]
+fn every_icon_the_shell_and_the_file_window_use_lives_in_the_shared_set() {
+    let root = fg_repo_root();
+    let shell = root.join("src/frontend/shell");
+    let shared = root.join("src/shared/icons");
+    let conf: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(shell.join("tauri.conf.json")).expect("读得到 tauri.conf.json"),
+    )
+    .expect("tauri.conf.json 是 JSON");
+    let bundle = &conf["bundle"];
+    let mut named: Vec<String> = bundle["icon"]
+        .as_array()
+        .expect("bundle.icon 是一张表")
+        .iter()
+        .map(|v| v.as_str().expect("图标路径是字串").to_string())
+        .collect();
+    named.push(
+        bundle["windows"]["nsis"]["installerIcon"]
+            .as_str()
+            .expect("安装包图标写着")
+            .to_string(),
+    );
+    for n in &named {
+        let p = shell.join(n);
+        let real = p
+            .canonicalize()
+            .unwrap_or_else(|e| panic!("`{n}` 指的那一颗不在（{e}）"));
+        assert!(
+            real.starts_with(shared.canonicalize().expect("src/shared/icons 在")),
+            "`{n}` 不在共用那一组里（{}）",
+            real.display()
+        );
+    }
+    assert!(
+        named.iter().any(|n| n.ends_with(".ico")),
+        "Windows 那一颗 .ico 要列在 bundle.icon 里：tauri_build 编资源与运行期缺省窗口图标都照它找"
+    );
+    let filewin_build = std::fs::read_to_string(root.join("src/frontend/filewin/build.rs"))
+        .expect("读得到文件窗口的构建脚本");
+    assert!(
+        guard_core::find_pinned(&filewin_build, ".join(\"shared\")").is_ok()
+            && guard_core::find_pinned(&filewin_build, ".join(\"icons\")").is_ok(),
+        "文件窗口程序的图标要从共用那一组取"
+    );
+    let shell_build = std::fs::read_to_string(shell.join("build.rs")).expect("读得到壳的构建脚本");
+    assert!(
+        guard_core::find_pinned(&shell_build, ".window_icon_path(").is_ok(),
+        "壳交给 tauri_build 的 Windows 资源要显式给图标路径（缺省读壳目录里的 icons/icon.ico）"
+    );
+    // 只看文件（空目录 git 不收，编译机上同步留下的空壳不算一份）。
+    let left = files_under(&shell.join("icons"), &root);
+    assert!(
+        left.is_empty(),
+        "壳目录底下还留着图标：{left:?} —— 同一组图标两个家"
     );
 }

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use cmd_wire::listing::{HistoryHead, HistoryRow};
+use cmd_wire::sessions::history::listing::{HistoryHead, HistoryRow};
 use cmd_wire::sync::{Hand, Patch};
 
 /// 手上那一份。
@@ -99,6 +99,7 @@ fn whole(h: &ListHand) -> Option<ListPatch> {
         ),
         up: h.items.clone(),
         head: h.head.clone(),
+        seen: None,
     })
 }
 

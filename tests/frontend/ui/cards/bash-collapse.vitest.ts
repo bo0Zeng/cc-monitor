@@ -1,10 +1,10 @@
 // **bash 输出卡与派活卡折不折、露几行、展开那一句都照后端写好的折法（`TextFold`）**：阈值只住 `face_core::record`，界面不数行。
 // 夹具故意让折法与行数对不上（5 行却要折 · 200 行却不折）、展开那一句是个占位：界面若还在自己比阈值、自己拼「展开 N 行」，这几条就红。
 import { describe, it, expect } from "vitest";
-import * as bash from "../../../../src/frontend/ui/cards/bash";
-import * as brief from "../../../../src/frontend/ui/cards/brief";
-import { buildBashOutputCard } from "../../../../src/frontend/ui/cards/bash";
-import { buildBriefCard } from "../../../../src/frontend/ui/cards/brief";
+import * as bash from "../../../../src/frontend/ui/features/sessions/record/cards/bash";
+import * as brief from "../../../../src/frontend/ui/features/sessions/record/cards/brief";
+import { buildBashOutputCard } from "../../../../src/frontend/ui/features/sessions/record/cards/bash";
+import { buildBriefCard } from "../../../../src/frontend/ui/features/sessions/record/cards/brief";
 
 const time = "00:00";
 const linesOf = (n: number) => Array.from({ length: n }, (_, i) => `line-${i + 1}`).join("\n");

@@ -2,13 +2,13 @@
 //!
 //! | 块 | 是什么 | 谁用它 |
 //! |---|---|---|
-//! | [`upstream_select`] | 中转的**上游选择**（apikey 端点改写）：`(agent, 账号)` 路由表 · 凭据文件（中转里只读）· 热重载 ＋ 这台机器上那份凭据文件的帧面读写口 | 常驻后端里中转的装配口 `upstream_select::host_relay` · `stream/inbound/` 的 `apikey-key-set` / `apikey-read` |
-//! | [`manage`] | 这台机器上的**账号库**：建库 · 加号 / 删号 · 核对 · 修复 · 隔离 · 回滚 · 账号别名 | `faces/accounts_face.rs`（`accounts-*` 那几条改账号库的帧命令） |
-//! | [`sign_in`] | 在 app 里**登录一个号**：起那一家的登录子命令、转链接、递码（令牌那一家自己写） | `faces/login_face.rs`（`login-*`） |
+//! | [`relay`] | 中转的**上游选择**（apikey 端点改写）：`(agent, 账号)` 路由表 · 凭据文件（中转里只读）· 热重载 ＋ 这台机器上那份凭据文件的帧面读写口 | 常驻后端里中转的装配口 `relay::host_relay` · `stream/inbound/` 的 `apikey-key-set` / `apikey-read` |
+//! | [`manage`] | 这台机器上的**账号库**：建库 · 加号 / 删号 · 核对 · 修复 · 隔离 · 回滚 · 账号别名 | `faces/accounts/accounts_face.rs`（`accounts-*` 那几条改账号库的帧命令） |
+//! | [`sign_in`] | 在 app 里**登录一个号**：起那一家的登录子命令、转链接、递码（令牌那一家自己写） | `faces/accounts/login_face.rs`（`login-*`） |
 //!
 //! ⚠ **它们不共用一张登记表**：上游选择的那几条判据（`relay_upstream_selection_guard` 的上游选择根、
 //! 中转日志白名单 `relay_creds_guard::LOG_ROOTS`、`comm_boundary_registry` 的上游选择前缀）
-//! 只圈 `upstream_select/` 这棵子树；`manage` 一条都不进。两块之间零引用由
+//! 只圈 `relay/` 这棵子树（模块名 `relay`）；`manage` 一条都不进。两块之间零引用由
 //! `upstream_selection_guard::the_two_halves_of_the_account_domain_do_not_reference_each_other` 两向钉着；
 //! 建 API 号要把 key 写进上游选择那份表，那一步由帧面宿主接（装配，不是互相认识）。
 //!
@@ -33,14 +33,13 @@
 )]
 
 // 包里照旧写 `crate::accounts::…` · `crate::history::…` · `crate::lineage::…` · `crate::agents::…` · `crate::ccm_line::…` ·
-// `crate::relay::…` · `crate::wire::…` · `crate::common::…` · `crate::platform::…`。
+// `crate::wire::…` · `crate::common::…` · `crate::platform::…`；中转宿主那个包写全名 `backend_relay::…`（`relay` 是上游选择那一块）。
 extern crate self as accounts;
 use backend_agents as agents;
 use backend_common as common;
 use backend_history as history;
 use backend_history::lineage;
 use backend_platform as platform;
-use backend_relay as relay;
 use backend_wire as wire;
 use backend_wire::ccm_line;
 
@@ -59,8 +58,14 @@ use ssh_dial::refusing_port;
 pub mod manage;
 pub mod oauth;
 pub mod quota;
+pub mod relay;
+pub mod rotation;
 pub mod sign_in;
-pub mod upstream_select;
+
+// 日志里像令牌的形状：续期日志 · 上游拒了的那一行几份判据共用这一份探测。
+#[cfg(test)]
+#[path = "../../../tests/backend/accounts/token_shapes.rs"]
+mod token_shapes;
 
 // ── 中转宿主的判据里引到账号域的那几条（那一层是独立的包、够不到账号域）──
 // 记日志走白名单 · 写半边只从一处声明开 · 换头前先丢的头名

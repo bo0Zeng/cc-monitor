@@ -12,11 +12,13 @@
 use super::Ro;
 use copy_core::copy_text;
 use copy_core::said::Said;
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
-/// 写自家状态的句柄。克隆便宜（只有两个根）；造只经 [`Own::issue`]。
+/// 写自家状态的句柄。克隆便宜（两个根 ＋ 共用的写回器）；造只经 [`Own::issue`]。
 ///
 /// 两个根，都是后端自己的家：
 /// - 家目录底下的 `.cc-monitor`（[`Own::at_home`]，收 `relay_route_core` 那张表里「相对家目录」的名字，如 `.cc-monitor/chores.json`）；
@@ -27,10 +29,22 @@ pub struct Own {
     home: Option<PathBuf>,
     /// 数据目录；没有 ⇒ `None`，各写口照它们自己的「无主目录」那一句报。
     data: Option<PathBuf>,
+    /// 写回器（克隆共用一份；[`Own::write_back`]）。
+    back: Arc<WriteBack>,
 }
 
-/// 家目录底下后端那一层的名字（`at_home` 收的名字必须以它打头）。
-const HOME_DIR_NAME: &str = ".cc-monitor";
+impl Own {
+    /// 家目录底下后端那一层的名字（`at_home` 收的名字必须以它打头）。后端生产段里这个名字只在这里写一次（`common::own_dir::DIR_NAME` 取它）。
+    pub const HOME_DIR_NAME: &'static str = ".cc-monitor";
+}
+
+/// 本文件里的简写。
+const HOME_DIR_NAME: &str = Own::HOME_DIR_NAME;
+
+/// 目录锁放不掉时的回报（进日志）：本包造 `Own` 那一下登（先登的算）。
+fn lock_release_failed(e: &std::io::Error) {
+    tracing::warn!("目录锁没放掉（多半是换了线程落地，锁攥到那条线程退出为止）：{e}");
+}
 
 /// 数据目录底下的一条路径。只能由 [`Own::root`] / [`Own::path`] / [`OwnPath::join`] 拼出来。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,10 +90,15 @@ impl Own {
 
     /// 同 [`Own::issue`]，环境由 `get` 答（启动入口的判据喂注入的环境；只许启动入口调，同一份名单管）。
     pub fn issue_with(get: &dyn Fn(&str) -> Option<String>) -> Own {
-        Own {
+        platform_core::dir::on_release_failed(lock_release_failed);
+        let own = Own {
             data: crate::platform::paths::data_home_from(get),
             home: crate::platform::paths::home_dir_from(&|k| get(k).map(Into::into)),
-        }
+            back: Arc::default(),
+        };
+        // 计量表先认得这两个根（数据层只按路径记读的那几笔，要先认得根才并得成 `.cc-monitor/…` 那一格）。
+        own.meet_roots();
+        own
     }
 
     /// 数据目录本身；这台没有家目录 ⇒ `None`。
@@ -149,6 +168,72 @@ impl Own {
         held: &OwnLock,
         fill: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>,
     ) -> Result<(), Said> {
+        self.write_metered(path, held, Synced::Yes, fill)
+    }
+
+    /// 两档整份写共用：写成了 ⇒ 照写下的字节数记一笔计量（状态那一档另记一次落盘）。
+    fn write_metered(
+        &self,
+        path: &OwnPath,
+        held: &OwnLock,
+        synced: Synced,
+        fill: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>,
+    ) -> Result<(), Said> {
+        let mut n = 0u64;
+        write_streamed_as(path, held, synced, |f| {
+            fill(&mut Counted {
+                inner: f,
+                n: &mut n,
+            })
+        })?;
+        self.metered(
+            path,
+            super::meter::Event::Wrote {
+                bytes: n,
+                synced: synced == Synced::Yes,
+            },
+        );
+        Ok(())
+    }
+
+    /// 记一笔计量（两个根在造句柄那一下已登）。
+    fn metered(&self, path: &OwnPath, e: super::meter::Event) {
+        super::meter::meter().note(path.as_path(), e);
+    }
+
+    /// 计量表登这个句柄的两个根：家里那一层 · 数据目录（已登的不重登）。造句柄的几处（`issue_with` 与判据的造法）各调一次。
+    fn meet_roots(&self) {
+        let m = super::meter::meter();
+        if let Ok(h) = self.home_dir() {
+            m.root(h.as_path());
+        }
+        if let Some(d) = &self.data {
+            m.root(d);
+        }
+    }
+
+    /// 同 [`Self::write`]，缓存那一档：不落盘（写满就换上去，不 `sync_all`、不落目录项；崩了最多旧的那一份或读出半份、当没有）。
+    pub fn write_cache(&self, path: &OwnPath, held: &OwnLock, body: &[u8]) -> Result<(), Said> {
+        self.write_streamed_cache(path, held, |f| f.write_all(body))
+    }
+
+    /// 同 [`Self::write_streamed`]，缓存那一档（同 [`Self::write_cache`]）。
+    pub fn write_streamed_cache(
+        &self,
+        path: &OwnPath,
+        held: &OwnLock,
+        fill: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>,
+    ) -> Result<(), Said> {
+        self.write_metered(path, held, Synced::No, fill)
+    }
+
+    /// 往 `path` 末尾追加 `body`（不在就建，只给本人）。`held` 必须是 `path` 所在那个目录的锁，不是 ⇒ 拒、一个字节不落。
+    /// 一次 `O_APPEND` 写：读者可能看到写了一半的末尾，调用方的格式要认得出半截（账本日志：没有收尾换行的那一行不算）。
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "自家状态的写：只追加开 `Own` 发的那一份（0600）"
+    )]
+    pub fn append(&self, path: &OwnPath, held: &OwnLock, body: &[u8]) -> Result<(), Said> {
         if path.0.parent() != Some(held.dir.as_path()) {
             return Err(copy_text(
                 "beOwnState.write.lockMismatch",
@@ -156,7 +241,42 @@ impl Own {
             )
             .into());
         }
-        atomic_write_with(&path.0, fill)
+        // 在就只追加打开；不在 ⇒ 经 `create_private` 建（出生即只给本人：unix 0600 · Windows 只给本人的 DACL），
+        // 建的那一下撞上别人刚建好的 ⇒ 回头追加打开。锁攥着，没有第二个写者，新建的那份从头写就是追加。
+        let open = || std::fs::OpenOptions::new().append(true).open(&path.0);
+        open()
+            .or_else(|e| match e.kind() {
+                // 新建的那一份：目录项也落盘（断电后整份不在的那一种），同原子写换上去之后那一步。
+                std::io::ErrorKind::NotFound => creds_core::perm::create_private(&path.0)
+                    .and_then(|f| platform_core::atomic::settle_dir(&held.dir).map(|()| f))
+                    .or_else(|e| match e.kind() {
+                        std::io::ErrorKind::AlreadyExists => open(),
+                        _ => Err(e),
+                    }),
+                _ => Err(e),
+            })
+            .and_then(|mut f| f.write_all(body).and_then(|()| f.sync_data()))
+            .inspect(|()| {
+                self.metered(
+                    path,
+                    super::meter::Event::Appended {
+                        bytes: body.len() as u64,
+                        synced: true,
+                    },
+                );
+            })
+            .map_err(|e| {
+                Said::with_raw(
+                    copy_text(
+                        "reason.fs.writeFailed",
+                        &[
+                            ("path", &path.0.display().to_string()),
+                            ("why", &copy_core::io_reason(e.kind())),
+                        ],
+                    ),
+                    &e,
+                )
+            })
     }
 
     /// 删一份文件（不删目录）。方法名刻意不叫 `remove_file` / `rename`：那两个方法形是远端写那一层动词网的锚点
@@ -431,10 +551,10 @@ impl AccountCreds {
         }
     }
 
-    /// 整份原子写那份凭据（出生即只给本人）。`held` 是配置目录那一把（[`AccountCreds::lock`]）。
+    /// 整份原子写那份凭据（agent 的文件：权限照原样，原来不在 ⇒ 出生即只给本人）。`held` 是配置目录那一把（[`AccountCreds::lock`]）。
     /// 那份是符号链接 ⇒ 写到它指着的那一份，链接原样留着（[`link_target`]）。
     pub fn write(&self, _held: &CredsLock, body: &[u8]) -> Result<(), Said> {
-        atomic_write(&link_target(&self.file), body)
+        agent_write(&link_target(&self.file), body)
     }
 }
 
@@ -545,10 +665,10 @@ impl McpLoginsFile {
         try_lock_file(p)
     }
 
-    /// 整份原子写那份文件（出生即只给本人）。`held` 是配置目录那一把（[`McpLoginsFile::lock`]）。
+    /// 整份原子写那份文件（agent 的文件：权限照原样，原来不在 ⇒ 出生即只给本人）。`held` 是配置目录那一把（[`McpLoginsFile::lock`]）。
     /// 那份是符号链接 ⇒ 写到它指着的那一份，链接原样留着（[`link_target`]）。
     pub fn write(&self, _held: &CredsLock, body: &[u8]) -> Result<(), Said> {
-        atomic_write(&link_target(&self.file), body)
+        agent_write(&link_target(&self.file), body)
     }
 }
 
@@ -712,7 +832,11 @@ pub(crate) fn own_dir(dir: &Path) -> Result<(), Said> {
             &e,
         )
     };
-    create_dir_private(dir).map_err(io)?;
+    // 「已在」不在这里回错：那里是链接 · 文件 · 别人的目录，各有一句，照下面逐项判（建目录那一口只在那里是目录时才把「已在」算成）。
+    match create_dir_private(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        r => r.map_err(io)?,
+    }
     let md = Ro::symlink_metadata(dir).map_err(io)?;
     if md.file_type().is_symlink() {
         return Err(copy_text("beOwnState.dir.link", &[("dir", &shown)]).into());
@@ -798,9 +922,94 @@ const LINK_HOPS: usize = 40;
 /// 进程内序号：同一线程连写两次也换一个旁名。
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// 整份原子写（[`atomic_write_with`] 的正文是一段现成字节）。
+/// 原子写卡在哪一步 ⇒ 那一句（只有路径与原因词，系统原话进 `raw`）：建 · 写旁名报旁名；换上去报两头；
+/// 落盘那一步（换上去了、目录项没落稳：正文已在目标上，断电可能丢掉这一次）报目标。
+fn write_failed(
+    path: &Path,
+    tmp: &Path,
+    platform_core::atomic::AtomicFail { stage, err }: platform_core::atomic::AtomicFail,
+) -> Said {
+    use platform_core::atomic::Stage;
+    let tmp_s = tmp.display().to_string();
+    let w = copy_core::io_reason(err.kind());
+    let said = match stage {
+        Stage::CreateTmp | Stage::WriteTmp => copy_text(
+            "beOwnState.write.tmpWriteFailed",
+            &[("tmp", &tmp_s), ("why", &w)],
+        ),
+        Stage::Replace => copy_text(
+            "beOwnState.write.renameFailed",
+            &[
+                ("tmp", &tmp_s),
+                ("path", &path.display().to_string()),
+                ("why", &w),
+            ],
+        ),
+        Stage::Settle => copy_text(
+            "reason.fs.writeFailed",
+            &[("path", &path.display().to_string()), ("why", &w)],
+        ),
+    };
+    Said::with_raw(said, &err)
+}
+
+/// 整份原子写一份自家文件（[`atomic_write_with`] 的正文是一段现成字节；判据直接调它）。
+#[cfg(test)]
 fn atomic_write(path: &Path, body: &[u8]) -> Result<(), Said> {
-    atomic_write_with(path, |f| f.write_all(body))
+    atomic_write_with(path, Whose::Ours, |f| f.write_all(body))
+}
+
+/// 整份原子写一份 agent 的文件（凭据 · MCP 登录文件）：权限照目标原样（agent 的文件，只写内容、不动权限）。
+fn agent_write(path: &Path, body: &[u8]) -> Result<(), Said> {
+    atomic_write_with(path, Whose::Agents, |f| f.write_all(body))
+}
+
+/// 写的是谁的文件：决定换上去之后收不收回只给本人。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// cc-monitor 自己家里的：换上去之后收回只给本人。
+    Ours,
+    /// agent / 用户的：不收回 —— Windows 上换上去保目标原有的 ACL（换到一半退回换名那一形例外：旁名的 DACL 上去了）；
+    /// unix 上只保模式位（读写执行那九位；属主 · 属组 · POSIX ACL 跟着新 inode 走）；目标不在 ⇒ 出生即只给本人。
+    Agents,
+}
+
+/// 开旁名（出生即只给本人）；写 agent 的文件、目标在 ⇒ unix 上旁名改成目标原来的读写执行九位（换上去之后模式不变）。
+/// 目标的元数据先读、再建旁名：读不动（不是「不在」）⇒ 不建，照实报错，不悄悄收成只给本人。
+#[cfg_attr(
+    unix,
+    expect(
+        clippy::disallowed_methods,
+        reason = "原子写的旁名：这一下自己建的那一份设不上模式 ⇒ 删掉自己建的旁名"
+    )
+)]
+fn open_side(tmp: &Path, path: &Path, whose: Whose) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    let keep = match (whose, Ro::metadata(path)) {
+        (Whose::Agents, Ok(m)) => {
+            use std::os::unix::fs::PermissionsExt as _;
+            Some(std::fs::Permissions::from_mode(
+                m.permissions().mode() & 0o777,
+            ))
+        }
+        (Whose::Agents, Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => None,
+    };
+    #[cfg(not(unix))]
+    let _ = (path, whose);
+    let f = creds_core::perm::create_private(tmp)?;
+    #[cfg(unix)]
+    if let Some(p) = keep {
+        if let Err(e) = f.set_permissions(p) {
+            drop(f);
+            // 旁名是这一下自己建的：设不上模式 ⇒ 删掉它再回错（主错误已在回；删不掉只剩一份只给本人的旁名）。
+            if let Err(r) = std::fs::remove_file(tmp) {
+                tracing::warn!("旁名 {} 没删掉：{r}", tmp.display());
+            }
+            return Err(e);
+        }
+    }
+    Ok(f)
 }
 
 /// 原子写（全后端一份）：旁名在这里起（`side_name::own_tmp`），建法交 `creds_core::perm::create_private`（Windows 上出生即只给本人的 DACL），
@@ -808,6 +1017,59 @@ fn atomic_write(path: &Path, body: &[u8]) -> Result<(), Said> {
 /// 正文由 `fill` 往里写（流式写的那一形不用先攒整份）。那一句只有路径与原因词，系统原话进 `raw`；都不带内容。
 fn atomic_write_with(
     path: &Path,
+    whose: Whose,
+    fill: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>,
+) -> Result<(), Said> {
+    atomic_write_as(path, whose, Synced::Yes, fill)
+}
+
+/// 落盘那一档：状态 `sync_all`（`write_atomic`）· 缓存不落盘（`write_atomic_unsynced`）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Synced {
+    Yes,
+    No,
+}
+
+/// 往里写的时候顺手数字节（计量那一笔照它记）。
+struct Counted<'a> {
+    inner: &'a mut dyn std::io::Write,
+    n: &'a mut u64,
+}
+
+impl std::io::Write for Counted<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let k = self.inner.write(buf)?;
+        *self.n += k as u64;
+        Ok(k)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// 自家文件那两档写口共用：先核 `held` 是那份文件所在目录的锁，不是 ⇒ 拒、一个字节不落。
+fn write_streamed_as(
+    path: &OwnPath,
+    held: &OwnLock,
+    synced: Synced,
+    fill: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>,
+) -> Result<(), Said> {
+    if path.0.parent() != Some(held.dir.as_path()) {
+        return Err(copy_text(
+            "beOwnState.write.lockMismatch",
+            &[("path", &path.0.display().to_string())],
+        )
+        .into());
+    }
+    atomic_write_as(&path.0, Whose::Ours, synced, fill)
+}
+
+/// [`atomic_write_with`] 的本体，落盘那一档由 `synced` 定。
+fn atomic_write_as(
+    path: &Path,
+    whose: Whose,
+    synced: Synced,
     fill: impl FnOnce(&mut dyn std::io::Write) -> std::io::Result<()>,
 ) -> Result<(), Said> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
@@ -823,28 +1085,233 @@ fn atomic_write_with(
         std::thread::current().id(),
         SEQ.fetch_add(1, Ordering::Relaxed),
     ));
-    use platform_core::atomic::{AtomicFail, Stage};
-    let said = |AtomicFail { stage, err }: AtomicFail| {
-        let tmp_s = tmp.display().to_string();
-        let w = copy_core::io_reason(err.kind());
-        let said = match stage {
-            Stage::CreateTmp | Stage::WriteTmp => copy_text(
-                "beOwnState.write.tmpWriteFailed",
-                &[("tmp", &tmp_s), ("why", &w)],
-            ),
-            Stage::Replace => copy_text(
-                "beOwnState.write.renameFailed",
-                &[
-                    ("tmp", &tmp_s),
-                    ("path", &path.display().to_string()),
-                    ("why", &w),
-                ],
-            ),
-        };
-        Said::with_raw(said, &err)
+    let side = |t: &Path| open_side(t, path, whose);
+    let wrote = match synced {
+        Synced::Yes => platform_core::atomic::write_atomic(path, &tmp, side, |f| fill(f)),
+        Synced::No => platform_core::atomic::write_atomic_unsynced(path, &tmp, side, |f| fill(f)),
     };
-    platform_core::atomic::write_atomic(path, &tmp, creds_core::perm::create_private, |f| fill(f))
-        .map_err(said)
+    wrote.map_err(|fail| write_failed(path, &tmp, fail))?;
+    if whose == Whose::Agents {
+        return Ok(());
+    }
+    // 自家文件：换上去那一下 Windows 保的是目标原来的 ACL（手放宽过的收不回来）⇒ 再收回一次只给本人。收不回只进日志：
+    // 正文已换上，读的那一侧照权限判报宽。
+    if let Err(e) = creds_core::perm::restrict_private(path) {
+        tracing::warn!("自家状态 {} 写好了，没收回只给本人：{e}", path.display());
+    }
+    Ok(())
+}
+
+// ── 写回器：缓存去抖合写 · 指纹一样跳过 · 正常退出冲刷 · 按名登记的退出口 ──────────────────────────
+
+/// 出这一份要写下的整份字节的那一手（写的那一刻才调：内存那一份此刻什么样就写什么；出不来 ⇒ 这一回不写）。
+pub type Body = Arc<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
+
+/// 正常退出时调的那一手。
+pub type AtExit = Arc<dyn Fn() + Send + Sync>;
+
+/// 写回器（每个 [`Own`] 一份，克隆共用）：只有开了的（[`Own::arm_write_back`]）才落盘；没开的照收登记、一个字节不落。
+#[derive(Default)]
+struct WriteBack {
+    armed: AtomicBool,
+    /// 按文件路径一格（各格自己一把锁：出字节 → 比指纹 → 写都在那一格的锁里，同一份不会旧的盖新的）。
+    slots: Mutex<BTreeMap<PathBuf, Arc<Mutex<Slot>>>>,
+    /// 按名登记的退出口（登记的先后；同名换掉那一手、位置不动）。
+    flushes: Mutex<Vec<(String, AtExit)>>,
+    /// 退出压实的账本（按日志路径一格）。
+    compacts: Mutex<BTreeMap<PathBuf, AtExit>>,
+}
+
+impl std::fmt::Debug for WriteBack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WriteBack")
+            .field("armed", &self.armed.load(Ordering::Relaxed))
+            .finish_non_exhaustive()
+    }
+}
+
+/// 一份缓存那一格：从根往下要先在的那几层（最后一层是它所在那层）· 它 · 去抖多久 · 上一回落在哪一刻 ·
+/// 上一回写下（或装回）的指纹 · 脏没脏 · 出字节的那一手（落过就放掉，下一次登记再给）。
+struct Slot {
+    dirs: Vec<OwnPath>,
+    file: OwnPath,
+    every_ms: u64,
+    last_at: Option<u64>,
+    last_fp: Option<u64>,
+    dirty: bool,
+    body: Option<Body>,
+}
+
+/// 进程里开着的那一个（正常退出冲刷照它；只有 [`Own::arm_write_back`] 登，先登的算）。
+static ARMED: std::sync::OnceLock<Own> = std::sync::OnceLock::new();
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// 一份字节的指纹（只在本进程里比「跟上一回写下的一样不一样」，不落盘）。
+fn fingerprint(body: &[u8]) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut h = std::hash::DefaultHasher::new();
+    body.hash(&mut h);
+    h.finish()
+}
+
+impl Slot {
+    /// 出字节 → 与上一回写下的指纹比 → 不同就建好那几层、在它那一层的锁里写（缓存那一档）。回写了几字节；
+    /// 一样 · 出不来 · 写不成 ⇒ `None`（写不成记一行日志：缓存）。落过这一下就不再脏、放掉出字节那一手。
+    /// 正常退出那一下（`now` 没给）锁只试不等：别人攥着 ⇒ 这一份不落（缓存，下次起来照源头重算），不让收场卡在锁上。
+    fn land(&mut self, own: &Own, now: Option<u64>) -> Option<u64> {
+        self.dirty = false;
+        if now.is_some() {
+            self.last_at = now;
+        }
+        let body = (self.body.take()?)()?;
+        let fp = fingerprint(&body);
+        if self.last_fp == Some(fp) {
+            own.metered(&self.file, super::meter::Event::SameSkipped);
+            return None;
+        }
+        let dir = self.dirs.last()?;
+        for d in &self.dirs {
+            if let Err(e) = own.ensure_dir(d) {
+                tracing::debug!("cache dir {} not made: {e}", d.0.display());
+                return None;
+            }
+        }
+        let held = match now {
+            Some(_) => own.lock(dir).map(Some),
+            None => own.try_lock(dir).map_err(|e| Said::from(e.to_string())),
+        };
+        let written = match held {
+            Ok(Some(held)) => own.write_cache(&self.file, &held, &body),
+            Ok(None) => {
+                tracing::debug!("cache {} not flushed: dir locked", self.file.0.display());
+                return None;
+            }
+            Err(e) => Err(e),
+        };
+        match written {
+            Ok(()) => {
+                self.last_fp = Some(fp);
+                Some(body.len() as u64)
+            }
+            Err(e) => {
+                tracing::debug!(
+                    "cache {} not written back: {}",
+                    self.file.0.display(),
+                    e.logged()
+                );
+                None
+            }
+        }
+    }
+}
+
+impl Own {
+    /// 开写回器（流模式起来时那一下；一次性 · ccm 不开）：之后登记的缓存照去抖落盘、正常退出时冲刷。进程里先开的那一个算。
+    pub fn arm_write_back(&self) {
+        self.back.armed.store(true, Ordering::Relaxed);
+        if ARMED.set(self.clone()).is_err() {
+            tracing::debug!("write-back already armed in this process; keeping the first one");
+        }
+    }
+
+    /// 写回器开着没有。
+    pub fn write_back_armed(&self) -> bool {
+        self.back.armed.load(Ordering::Relaxed)
+    }
+
+    /// 登记「`file` 这一份脏了」（`dirs` 是从根往下要先在的那几层，最后一层是它所在那层；落的那一下才建），换上最新出字节的那一手：
+    /// 开着、头一回或离上一回落过了 `every_ms` ⇒ 当场出字节，与上一回写下（或 [`Own::write_back_seen`] 记的装回那一份）指纹一样不写、
+    /// 不一样整份写（缓存那一档）；没到点 ⇒ 留着脏（等下一次登记或正常退出冲刷）。不开定时器。回这一下写了几字节（没写 ⇒ `None`）。
+    pub fn write_back(
+        &self,
+        dirs: &[OwnPath],
+        file: &OwnPath,
+        every_ms: u64,
+        now_ms: u64,
+        body: Body,
+    ) -> Option<u64> {
+        let slot = self.slot(dirs, file, every_ms);
+        let mut s = locked(&slot);
+        s.body = Some(body);
+        s.dirty = true;
+        if !self.write_back_armed() {
+            return None;
+        }
+        let due = s
+            .last_at
+            .is_none_or(|t| now_ms < t || now_ms - t >= s.every_ms);
+        if !due {
+            self.metered(file, super::meter::Event::Merged);
+            return None;
+        }
+        s.land(self, Some(now_ms))
+    }
+
+    /// 记下 `file` 盘上那一份（装回的）字节：之后要写的与它一样 ⇒ 不写。
+    pub fn write_back_seen(&self, dirs: &[OwnPath], file: &OwnPath, every_ms: u64, body: &[u8]) {
+        let slot = self.slot(dirs, file, every_ms);
+        locked(&slot).last_fp = Some(fingerprint(body));
+    }
+
+    fn slot(&self, dirs: &[OwnPath], file: &OwnPath, every_ms: u64) -> Arc<Mutex<Slot>> {
+        let mut slots = locked(&self.back.slots);
+        Arc::clone(slots.entry(file.0.clone()).or_insert_with(|| {
+            Arc::new(Mutex::new(Slot {
+                dirs: dirs.to_vec(),
+                file: file.clone(),
+                every_ms,
+                last_at: None,
+                last_fp: None,
+                dirty: false,
+                body: None,
+            }))
+        }))
+    }
+
+    /// 按名登记一手正常退出时调的（同名换掉那一手、先后不动）：要在退出时把只在内存里的那一笔落下的模块用。收场不认识登记的是谁。
+    pub fn on_exit(&self, name: &str, run: AtExit) {
+        let mut f = locked(&self.back.flushes);
+        match f.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) => slot.1 = run,
+            None => f.push((name.to_string(), run)),
+        }
+    }
+
+    /// 登记一份账本正常退出时压实（按日志路径一格，同一份只一格）。
+    pub fn compact_at_exit(&self, journal: &OwnPath, run: AtExit) {
+        locked(&self.back.compacts).insert(journal.0.clone(), run);
+    }
+
+    /// 冲刷（不看钟）：先依次调按名登记的 → 再把脏的缓存各落一次 → 最后压实登记过的账本。没开 ⇒ 什么都不做。回缓存写了几份。
+    pub fn flush_write_back(&self) -> usize {
+        if !self.write_back_armed() {
+            return 0;
+        }
+        let flushes: Vec<AtExit> = locked(&self.back.flushes)
+            .iter()
+            .map(|(_, r)| Arc::clone(r))
+            .collect();
+        flushes.iter().for_each(|r| r());
+        let slots: Vec<Arc<Mutex<Slot>>> = locked(&self.back.slots).values().cloned().collect();
+        let mut wrote = 0;
+        for slot in slots {
+            let mut s = locked(&slot);
+            if s.dirty && s.land(self, None).is_some() {
+                wrote += 1;
+            }
+        }
+        let compacts: Vec<AtExit> = locked(&self.back.compacts).values().cloned().collect();
+        compacts.iter().for_each(|r| r());
+        wrote
+    }
+
+    /// 正常退出前那一下（收场只经这里）：冲刷这个进程开着的那一个写回器；没开过 ⇒ 什么都不做。
+    pub fn flush_armed() -> usize {
+        ARMED.get().map_or(0, Own::flush_write_back)
+    }
 }
 
 // 判据用的几种造法（临时家目录 · 只给数据目录 · 两个根各一处）：本包的判据与上层的测试档共用。

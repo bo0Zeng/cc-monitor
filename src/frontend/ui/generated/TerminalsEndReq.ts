@@ -2,14 +2,14 @@
 import type { TerminalsEndItem } from "./TerminalsEndItem";
 
 /**
- * `terminals-end`：结束跨几台的一批终端（按名单句柄；有没有会话都一样）。
+ * `terminals-end`：批量结束跨多台机器的终端（按列表句柄；有无会话处理相同）。
  */
 export type TerminalsEndReq = { 
 /**
- * 那几项（1–64 个，照选中的先后）。
+ * 各项（1–64 个，按选中顺序）。
  */
 items: Array<TerminalsEndItem>, 
 /**
- * 自报的前端（「哪个前端的会话」那一维，同 `terminal-end`）。
+ * 请求方自报的前端（用于「哪个前端的会话」这一维度，同 `terminal-end`）。
  */
 client?: string, };

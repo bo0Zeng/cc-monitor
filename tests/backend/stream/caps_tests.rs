@@ -29,8 +29,7 @@ fn the_envelope_deadline_is_read_leniently_and_never_rejects_the_request() {
 
 /// 登记行上写了总期限上限（`.capped(..)`）的那几条命令。
 fn capped() -> Vec<&'static str> {
-    REGISTRY
-        .iter()
+    crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
         .filter(|s| s.cap.is_some())
         .map(|s| s.name)
         .collect()
@@ -44,7 +43,10 @@ fn every_capped_command_is_a_registered_blocking_command() {
         "装了上限的只有 {} 条 —— 本条在空转",
         capped().len()
     );
-    for spec in REGISTRY.iter().filter(|s| s.cap.is_some()) {
+    for spec in
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.cap.is_some())
+    {
         assert!(
             spec.run.blocking(),
             "{} 不在阻塞档：分派那一层装不到它的线程上",
@@ -73,7 +75,11 @@ fn every_capped_command_answers_its_timeout_with_the_one_registered_code() {
         if IN_PRODUCT.contains(name) {
             continue;
         }
-        let spec = REGISTRY.iter().find(|s| s.name == *name).expect("登记了");
+        let spec = crate::stream::inbound::registry::commands_in(
+            crate::stream::inbound::registry::FEATURES,
+        )
+        .find(|s| s.name == *name)
+        .expect("登记了");
         if !spec.codes.contains(&crate::platform::child::TIMED_OUT) {
             missing.push(*name);
         }
@@ -139,13 +145,15 @@ fn caps_child() {
                 tokio::sync::oneshot::channel::<Vec<crate::wire::WatchFrom>>().1
             }),
             crate::platform::fs::Own::for_tests(),
+            false,
             crate::wire::HelloFlushed::for_tests(),
         );
         h.await.expect("读循环");
         while let Some(f) = rx.recv().await {
-            if let Frame::Reply(crate::wire::Reply { id, code, .. }) = f {
+            if let Frame::Reply(crate::wire::Reply { id, code, said, .. }) = f {
                 let code = code.unwrap_or_else(|| "ok".into());
-                println!("CAPS {id} {code} {}", t0.elapsed().as_millis());
+                let said = said.unwrap_or_default().replace('\n', " ");
+                println!("CAPS {id} {code} {} {said}", t0.elapsed().as_millis());
             }
         }
     });
@@ -166,22 +174,14 @@ fn a_stuck_command_answers_by_the_carried_deadline_or_else_by_the_cap() {
         &fake,
         "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = display-message ]; then printf '$1\\ts1\\t1\\t\\n'; exit 0; fi\ndone\nexec sleep 30\n",
     );
-    let out = std::process::Command::new(std::env::current_exe().expect("测试二进制"))
-        .args([
-            "stream::inbound::caps_tests::caps_child",
-            "--exact",
-            "--ignored",
-            "--nocapture",
-            "--test-threads=1",
-        ])
-        .env_clear()
+    let out = test_home::rerun("stream::inbound::caps_tests::caps_child")
         .env(CAPS_CHILD_MARK, "1")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("HOME", &dir)
         .output()
         .expect("起子进程");
     let text = String::from_utf8_lossy(&out.stdout);
-    let got = |id: &str| -> (String, u64) {
+    let got = |id: &str| -> (String, u64, String) {
         let line = text
             .lines()
             .find_map(|l| {
@@ -194,22 +194,40 @@ fn a_stuck_command_answers_by_the_carried_deadline_or_else_by_the_cap() {
                     String::from_utf8_lossy(&out.stderr)
                 )
             });
-        let (code, ms) = line.split_once(' ').expect("码 用时");
-        (code.to_string(), ms.trim().parse().expect("毫秒"))
+        let (code, rest) = line.split_once(' ').expect("码 用时 那句话");
+        let (ms, said) = rest.split_once(' ').unwrap_or((rest, ""));
+        (
+            code.to_string(),
+            ms.trim().parse().expect("毫秒"),
+            said.to_string(),
+        )
     };
     let _ = std::fs::remove_dir_all(&dir);
-    let (code, ms) = got("carried");
+    // 是哪一个期限截的，照超时那句话里写的期限认（墙钟的上限随机器忙闲漂，不判）；用时只判不早于那个期限。
+    let cut_by = |ms: u64| {
+        copy_core::copy_text(
+            "beChild.run.timedOut",
+            &[
+                ("program", "tmux"),
+                ("dur", &copy_core::format_duration(ms)),
+            ],
+        )
+    };
+    let (code, ms, said) = got("carried");
     assert_eq!(code, "child_timed_out");
+    // 总期限 ＝ 3 s − 余量 2 s，装上那一刻还剩的（取整到秒；分派晚到已过 ⇒ 0）。
     assert!(
-        (900..2_500).contains(&ms),
-        "带 3 s 的那条该在 1 s 上回，用了 {ms} ms"
+        said.contains(&cut_by(1_000)) || said.contains(&cut_by(0)),
+        "带 3 s 的那条该由总期限（1 s）截：{said}"
     );
+    assert!(ms >= 900, "带 3 s 的那条到点之前就回了：{ms} ms");
     for id in ["absent", "broken"] {
-        let (code, ms) = got(id);
+        let (code, ms, said) = got(id);
         assert_eq!(code, "child_timed_out", "{id}");
         assert!(
-            (4_900..6_500).contains(&ms),
-            "{id} 该按那一发 tmux 的 5 s 回（上限 8 s 够不着），用了 {ms} ms"
+            said.contains(&cut_by(5_000)),
+            "{id} 该由那一发 tmux 的 5 s 截（上限 8 s 够不着）：{said}"
         );
+        assert!(ms >= 4_900, "{id} 到点之前就回了：{ms} ms");
     }
 }

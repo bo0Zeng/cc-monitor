@@ -2,6 +2,6 @@
 import type { Words } from "./Words";
 
 /**
- * 关不关得掉：`quiet` × · 中键 · W · 批量都关得掉 · `menu` 只在右键菜单里关（那台看不见时界面自己给的那一形）· `no`。
+ * 能否关闭：`quiet` × · 中键 · W · 批量操作都可关闭 · `menu` 只能在右键菜单中关闭（目标机器不可见时界面自行使用的取值）· `no`。
  */
 export type CanClose = { "can": "quiet" } | { "can": "menu" } | { "can": "no", why: Words, };

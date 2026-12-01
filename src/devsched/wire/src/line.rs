@@ -25,10 +25,10 @@ pub enum WireError {
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            WireError::Io(e) => write!(f, "读连接出错：{e}"),
-            WireError::Bad { line, why } => write!(f, "坏行（{why}）：{line}"),
-            WireError::Unknown { tag } => write!(f, "认不得的帧：{tag}"),
-            WireError::TooLong => write!(f, "一行超过 {MAX_LINE} 字节"),
+            WireError::Io(e) => write!(f, "读取连接出错：{e}"),
+            WireError::Bad { line, why } => write!(f, "无效行（{why}）：{line}"),
+            WireError::Unknown { tag } => write!(f, "无法识别的帧：{tag}"),
+            WireError::TooLong => write!(f, "单行超过 {MAX_LINE} 字节"),
         }
     }
 }
@@ -37,7 +37,7 @@ impl std::error::Error for WireError {}
 
 /// 一帧的文字（不带换行）。
 pub fn encode(f: &Frame) -> String {
-    serde_json::to_string(f).expect("帧总序列化得了")
+    serde_json::to_string(f).expect("帧总能序列化")
 }
 
 /// 解一行。
@@ -49,7 +49,7 @@ pub fn decode(line: &str) -> Result<Frame, WireError> {
     let v: serde_json::Value = serde_json::from_str(line).map_err(|e| bad(e.to_string()))?;
     let tag = match v.get("t").and_then(|t| t.as_str()) {
         Some(t) if v.is_object() => t.to_string(),
-        _ => return Err(bad("不是带 t 的对象".into())),
+        _ => return Err(bad("不是带 t 字段的对象".into())),
     };
     if !Frame::NAMES.contains(&tag.as_str()) {
         return Err(WireError::Unknown { tag });

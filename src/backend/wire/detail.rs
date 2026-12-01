@@ -28,11 +28,9 @@ pub fn failed(
     raw: Option<&str>,
     data: Option<serde_json::Value>,
 ) -> Failed {
-    // 契约错的诊断跟在句子后面（`contract::malformed`）⇒ 拆开：句子留给人看，诊断进原话那一行。
-    let (said, raw) = crate::common::contract::parts(&said, raw);
     Failed {
         code: code.to_string(),
-        detail: of(cmd, code, raw.as_deref()),
+        detail: of(cmd, code, raw),
         said,
         data,
     }
@@ -97,7 +95,7 @@ fn machine() -> String {
     )
 }
 
-/// 一次性 CLI 面的失败出口（CLI 面分派 `stream::cli` 与 `control/resident.rs` 那两条子命令都走这一份，不另立第 N 份信封，`readonly_guard::error_envelope_registry`）。
+/// 一次性 CLI 面的失败出口（CLI 面分派 `stream::cli` 与 `control/machines/resident.rs` 那两条子命令都走这一份，不另立第 N 份信封，`readonly_guard::error_envelope_registry`）。
 /// `cmd` 进复制详情的「命令」那一项；`said` 可带下层原话（`Said.raw`），原话进复制详情、不上句子。
 pub fn emit_err(cmd: &str, code: &str, said: impl Into<copy_core::said::Said>) -> i32 {
     // 这几条（常驻起停那两问）不收 `--tz` ⇒ 详情那一行时刻按 UTC 填（同「没带按 UTC」）。
@@ -116,9 +114,10 @@ pub fn failed_of(cmd: &str, code: &str, mut s: copy_core::said::Said) -> Failed 
 }
 
 /// **一份 [`copy_core::said::Said`] 投成一次失败，只此一处**（帧面应答 · CLI 信封都经它）：带着别台已写好的详情（[`copy_core::said::Said::written`]，
-/// 转回那一跳带回的）⇒ 照抄，它的时刻 · 它的机器 · 命令 · 码；没有 ⇒ 按这台写一份（[`failed`]）。
+/// 转回那一跳带回的）⇒ 照它（它的时刻 · 它的机器 · 命令 · 码），原话那一项它没有才补这边的（[`copy_core::said::Said::copy_detail`]）；
+/// 没有 ⇒ 按这台写一份（[`failed`]）。
 pub fn failed_said(cmd: Option<&str>, code: &str, s: copy_core::said::Said) -> Failed {
-    match s.written {
+    match s.written.as_ref().and_then(|_| s.copy_detail()) {
         Some(detail) => Failed {
             code: code.to_string(),
             said: s.said,

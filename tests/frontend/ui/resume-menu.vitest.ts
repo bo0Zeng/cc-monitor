@@ -1,5 +1,5 @@
 /**
- * `src/frontend/ui/resume-menu.ts` 的判据：「恢复」那一组选项（标签页「恢复 ▸」与历史页「恢复 ▾」同一个组件）。
+ * `src/frontend/ui/features/sessions/launch/resume-menu.ts` 的判据：「恢复」那一组选项（标签页「恢复 ▸」与历史页「恢复 ▾」同一个组件）。
  *
  * 1. 账号组：照那条会话的那一家问那台，那台说进选号表的号 ＋ 基座；上次的号标「上次」，跟随时勾在它上面；每个号后面 5h 那一格读额度账的显示态。
  * 2. 这一家没有账号这一维 ⇒ 账号组灰着一行；这一家一个号也没有 ⇒ 只剩基座；那台没开多账号 ⇒ 账号组不出。
@@ -7,11 +7,16 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("../../../src/frontend/ui/account-reads", () => ({ fetchAccounts: vi.fn(), fetchAccountsOf: vi.fn() }));
+vi.mock("../../../src/frontend/ui/features/accounts/account-reads", () => ({ fetchAccounts: vi.fn(), fetchAccountsOf: vi.fn() }));
 
-import { defaultPick, pickAsk, resumeAccounts, resumeHint, resumeMenuItems, type ResumeAccounts, type ResumePick } from "../../../src/frontend/ui/resume-menu";
-import { fetchAccounts, fetchAccountsOf } from "../../../src/frontend/ui/account-reads";
+import { defaultPick, pickAsk, resumeAccounts, resumeHint, resumeMenuItems, type ResumeAccounts, type ResumePick } from "../../../src/frontend/ui/features/sessions/launch/resume-menu";
+import { fetchAccounts, fetchAccountsOf } from "../../../src/frontend/ui/features/accounts/account-reads";
 import { copyText } from "../../../src/frontend/ui/copy-table";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 起会话框 · 恢复菜单 · 登录抽屉经各窗起步时装的口问对方功能：替身摆好之后照窗口那样装上。
+installPorts(PORTS);
 
 /** 那台 `accounts-list` 的一行：号名（`label`）与额度格（`slots`）都是那台写好的。 */
 const acct = (name: string, selectable = true, over: Record<string, unknown> = {}): Record<string, unknown> => ({

@@ -38,7 +38,7 @@
  * `perf/serve.mjs` 起后端池前调；无头壳只在特性 `shots` 下编，发版构建里没有它）。
  */
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { toolchainEnv } from "../host-tools.mjs";
@@ -141,13 +141,41 @@ export const PANE_COLS = 120;
 export const PANE_ROWS = 32;
 
 /**
- * 真 tmux 在哪（沙箱里 `/` 只读挂着，同一个路径）：台架自己敲的那几下不经边界上的替身。
- * 用到时才找、找一次：导入池子不起进程（判据的 Windows 那一格也导入它，那里没有 sh）；找不到退回 `/usr/bin/tmux`。
+ * 真 tmux · bwrap · python3 在哪（沙箱里 `/` 只读挂着，同一个路径）：台架自己敲的那几下不经边界上的替身；沙箱照作业装的那一版 bwrap 起
+ * （系统自带的可能太旧、不认 `--clearenv`）。
+ * 用到时才找、各找一次：照作业的 PATH 找（编译机上环境声明装的那一份排在前面，跟判据比的是同一个），导入池子不起进程（判据的 Windows 那一格也导入它，那里没有 sh）；找不到退回给定的那一个。
  */
-let tmuxBinFound;
-function tmuxBin() {
-  tmuxBinFound ??= spawnSync("sh", ["-c", "command -v tmux"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } }).stdout?.trim() || "/usr/bin/tmux";
-  return tmuxBinFound;
+const binFound = new Map();
+function binOf(name, fallback) {
+  if (!binFound.has(name)) {
+    binFound.set(name, spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } }).stdout?.trim() || fallback);
+  }
+  return binFound.get(name);
+}
+const tmuxBin = () => binOf("tmux", "/usr/bin/tmux");
+const bwrapBin = () => binOf("bwrap", "bwrap");
+const pythonBin = () => binOf("python3", "/usr/bin/python3");
+
+/** 沙箱盖掉的那几个目录（换成空的 · `/dev` 新起一份），照这个先后。 */
+const BOX_COVERS = [["--tmpfs", "/home"], ["--tmpfs", "/tmp"], ["--tmpfs", "/etc/ssh"], ["--dev", "/dev"]];
+
+/**
+ * 沙箱的底：`/` 只读挂着，盖掉 [`BOX_COVERS`]，再把 `bins` 里落在盖掉的目录底下的那几项（bin 的上一层，连同它的库）只读挂回同一路径
+ * （同一项只挂一次）：调度的根在家目录（编译机）或内存盘（`/dev/shm`）上时，环境声明装的 tmux · bwrap · python3 都在那底下。
+ * 只挂那几项，不挂整个 `/home` · `/dev/shm`。挂回的排在所有盖之后（排在前面的会被后盖的那一层遮住）。
+ */
+export function boxMounts(bins) {
+  const items = new Set();
+  for (const bin of bins) {
+    let real;
+    try { real = realpathSync(bin); } catch { continue; }
+    const cover = BOX_COVERS.map(([, dir]) => dir).find((dir) => real.startsWith(`${dir}/`));
+    if (cover === undefined) continue;
+    // bin 的上一层离盖掉的目录不到两层（`/dev/shm` · `/home` 这种大家共用的一层）⇒ 只挂工具所在的那一层
+    const up = path.dirname(path.dirname(real));
+    items.add(path.relative(cover, up).split(path.sep).filter(Boolean).length < 2 ? path.dirname(real) : up);
+  }
+  return ["--ro-bind", "/", "/", ...BOX_COVERS.flat(), ...[...items].flatMap((item) => ["--ro-bind", item, item])];
 }
 
 /**
@@ -234,7 +262,7 @@ srv.stdin.close()
 srv.wait()
 `;
 
-/** 远端各台沙箱里的跑腿（[`DOER_PY`]）：脚本的位置（每台沙箱同一处）· 它听的套接字（在那台常驻的套接字目录里，本机沙箱挂成 `<PEERS>/<k>/run`）。 */
+/** 远端各台沙箱里的跑腿（[`doerPy`]）：脚本的位置（每台沙箱同一处）· 它听的套接字（在那台常驻的套接字目录里，本机沙箱挂成 `<PEERS>/<k>/run`）。 */
 const DOER_IN_BOX = "/home/user/.shots-setup/shots-do";
 const DOER_SOCK = "shots-do.sock";
 /** 那台断了的记号：放在那台常驻的套接字目录里（本机沙箱挂得着），假 ssh 见到它就照断网拒（[`forwarderSh`]）。 */
@@ -245,8 +273,9 @@ const CUT_MARK = "shots-cut";
  * 本机沙箱里的假 ssh 只够得着那台的套接字目录 ⇒ 那台起一个只认这一问的口。
  * - `serve <套接字> <后端>`（那台沙箱里）：一条连接一问，一行 JSON 参数（只许 `--resident-ensure [--replace]`），照那台自己的环境跑后端，回 `{rc, out, err}`。
  * - `ask <套接字> <参数…>`（假 ssh 里）：问一次，stdout · stderr · 退出码照那台回的交给 ssh 那一跳。
+ * 解释器是作业 PATH 上的 python3（`python`；编译机上环境声明装的新版，系统那一份可能太老），沙箱里经 [`boxMounts`] 看得见。
  */
-export const DOER_PY = `#!/usr/bin/python3
+export const doerPy = (python = pythonBin()) => `#!${python}
 import json, os, socket, subprocess, sys
 if sys.argv[1] == "serve":
     path, backend = sys.argv[2], sys.argv[3]
@@ -279,24 +308,28 @@ else:
     sys.exit(r["rc"])
 `;
 
+/** 场景里「那一跳慢」（世界的 `hopSlow`）慢几秒：够截图台点开页、截到那一刻，又不拖长一幕太多。 */
+export const SLOW_HOP_SECS = 4;
+
 /**
- * 本机沙箱里 sshd 的登录壳（`ForceCommand`）：按连进来的那个口认是哪一台（`peers`：`[{port, k, refuse, fake?}]`），只转产品连常驻的那几形：
+ * 本机沙箱里 sshd 的登录壳（`ForceCommand`）：按连进来的那个口认是哪一台（`peers`：`[{port, k, refuse, slow?, fake?}]`），只转产品连常驻的那几形：
  * - 问常驻（`"$HOME"/.cc-monitor/bin/ccm -- '--resident-call' …`）—— 换成那台常驻的套接字目录（`CCM_DATA_DIR`）跑同一个后端的
- *   `--resident-call`（`backend` ＝ 沙箱里那份后端；判据换成替身）；那台 `refuse` 里的命令（stdin 那一行的 `cmd`）⇒ 一个字不回、退 255（同 ssh 那一跳断开）。
+ *   `--resident-call`（`backend` ＝ 沙箱里那份后端；判据换成替身）；那台 `refuse` 里的命令（stdin 那一行的 `cmd`）⇒ 一个字不回、退 255（同 ssh 那一跳断开）；`slow` 里的 ⇒ 停 [`SLOW_HOP_SECS`] 秒再交。
  * - 接常驻（`… -- --resident-attach`，本机后端那条常驻流）：同样换成那台的目录原样交。
- * - 确保常驻（`--resident-ensure [--replace]`）：交那台沙箱里的跑腿口（[`DOER_PY`]），在那台自己那里跑。
+ * - 确保常驻（`--resident-ensure [--replace]`）：交那台沙箱里的跑腿口（[`doerPy`]），在那台自己那里跑。
  * 那台在场景里是哪一样（`fake`）就在这一跳上真长成那样：`older` ⇒ attach 回话里的新旧换成 `older`（那台比这一版旧）；
  * `hang` ⇒ 接常驻那一跳拖住不回（正在连）；`install` ⇒ 回话说旧了、问系统（`uname -s -m`）照实答、SFTP 交 [`SLOW_SFTP_PY`]（正在装）。
  * 别的口 · 别的形一律拒。
  */
 export function forwarderSh(peers, backend = BACKEND_IN_BOX, slowSftp = SLOW_SFTP_IN_BOX, doer = DOER_IN_BOX) {
-  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  const q =(v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
   const lines = ["#!/bin/sh", "set -- $SSH_CONNECTION", 'case "$4" in'];
   for (const p of peers) {
     if (!Number.isInteger(p.port) || !Number.isInteger(p.k)) throw new Error(`转发表里的口 / 序号不是整数：${JSON.stringify(p)}`);
     for (const c of p.refuse ?? []) if (!/^[a-z-]+$/.test(c)) throw new Error(`refuse 里的命令形状不对：${c}`);
+    for (const c of p.slow ?? []) if (!/^[a-z-]+$/.test(c)) throw new Error(`slow 里的命令形状不对：${c}`);
     if (p.fake !== undefined && !["older", "hang", "install"].includes(p.fake)) throw new Error(`fake 不是台架演得了的那几样：${p.fake}`);
-    lines.push(`  ${p.port}) k=${p.k}; refuse=${q((p.refuse ?? []).join(" "))}; fake=${p.fake ?? ""} ;;`);
+    lines.push(`  ${p.port}) k=${p.k}; refuse=${q((p.refuse ?? []).join(" "))}; slow=${q((p.slow ?? []).join(" "))}; fake=${p.fake ?? ""} ;;`);
   }
   lines.push(`  *) echo "shots: 口 $4 不是台架里的哪一台" >&2; exit 255 ;;`, "esac");
   // 那台断了（[`CUT_MARK`]，`/__ccm/kill` 放下）：从这一刻起每一跳都同 ssh 断网那样，一个字不回、退 255。
@@ -312,7 +345,7 @@ export function forwarderSh(peers, backend = BACKEND_IN_BOX, slowSftp = SLOW_SFT
     `      older|install) ${peer} ${backend} -- --resident-attach | { for _ in 1 2; do IFS= read -r l || exit; printf '%s\\n' "$l" | sed 's/^{"attach":"ok","relation":"same"/{"attach":"ok","relation":"older"/'; done; exec cat; }; exit ;;`,
     `      *) ${peer} exec ${backend} -- --resident-attach ;;`,
     "    esac ;;",
-    // 确保常驻要认在听的那一位（`SO_PEERCRED` 的 pid，跨进程命名空间是 0）⇒ 在那台自己的沙箱里跑：交它那个跑腿口（[`DOER_PY`]），换不换由那台照真的判
+    // 确保常驻要认在听的那一位（`SO_PEERCRED` 的 pid，跨进程命名空间是 0）⇒ 在那台自己的沙箱里跑：交它那个跑腿口（[`doerPy`]），换不换由那台照真的判
     // （旧了的那台在跑的与落点上的是同一份字节 ⇒ `--replace` 回没换，本机这一端照接、记那台旧）。
     `  ${q(`${land}--resident-ensure`)}) exec ${doer} ask ${PEERS}/$k/run/${DOER_SOCK} --resident-ensure ;;`,
     `  ${q(`${land}--resident-ensure --replace`)}) exec ${doer} ask ${PEERS}/$k/run/${DOER_SOCK} --resident-ensure --replace ;;`,
@@ -326,6 +359,7 @@ export function forwarderSh(peers, backend = BACKEND_IN_BOX, slowSftp = SLOW_SFT
     'case "$SSH_ORIGINAL_COMMAND" in "$pre"*) ;; *) echo "shots: 只转连常驻的那几形：$SSH_ORIGINAL_COMMAND" >&2; exit 127 ;; esac',
     "IFS= read -r line || exit 255",
     `for c in $refuse; do case "$line" in *'"cmd":"'"$c"'"'*) exit 255 ;; esac; done`,
+    `for c in $slow; do case "$line" in *'"cmd":"'"$c"'"'*) sleep ${SLOW_HOP_SECS} ;; esac; done`,
     // 剩下那几格是产品逐格单引号过的（`shell_quote_core::posix_quote`），交 shell 重新切开。
     'eval "set -- ${SSH_ORIGINAL_COMMAND#"$pre"}"',
     `printf '%s\\n' "$line" | CCM_DATA_DIR=${PEERS}/$k exec ${backend} -- --resident-call "$@"`,
@@ -382,7 +416,7 @@ export function reachTable(table, reach) {
     const row = hosts.find((h) => h.label === origin);
     if (!row) throw new Error(`问得到的 ${origin} 在场景那张机器表里没有那一行`);
     if (row.host !== "127.0.0.1" || !Number.isInteger(row.port)) throw new Error(`${origin} 在场景表里不是回环上的一个口：${row.host}:${row.port}`);
-    return { origin, k, port: row.port, refuse: r.refuse ?? [], ...(r.fake ? { fake: r.fake } : {}), ...(r.handshake === false ? { handshake: false } : {}) };
+    return { origin, k, port: row.port, refuse: r.refuse ?? [], ...(r.slow?.length ? { slow: r.slow } : {}), ...(r.fake ? { fake: r.fake } : {}), ...(r.handshake === false ? { handshake: false } : {}) };
   });
   return { hosts: hosts.map((h) => (peers.some((p) => p.origin === h.label) ? { ...h, keyPath: `${SSH_DIR}/client` } : h)), peers };
 }
@@ -443,7 +477,7 @@ export function backendPool({ repo, sandbox, disks = null, backend = "debug" }) 
 
   /**
    * 装到远端的那一份后端字节：`bin` 去掉调试段（`objcopy --strip-debug`，能照常跑），一趟只做一次、落在台架沙箱里。
-   * shots 那一档是 debug 构建，带着调试段整份超过后端整份读的上限（`control/place_self.rs::BACKEND_BYTES_CAP`）。
+   * shots 那一档是 debug 构建，带着调试段整份超过后端整份读的上限（`control/sessions/launch/place_self.rs::BACKEND_BYTES_CAP`）。
    */
   let slotCopy = null;
   function slotBytes() {
@@ -566,7 +600,7 @@ export function backendPool({ repo, sandbox, disks = null, backend = "debug" }) 
       writeFileSync(path.join(setup, "forward.sh"), forwarderSh(m.peers), { mode: 0o755 });
       writeFileSync(path.join(setup, "slow-sftp"), SLOW_SFTP_PY, { mode: 0o755 });
       // 假 ssh 问远端那几台的跑腿口用同一份（`ask` 那一形）。
-      writeFileSync(path.join(setup, "shots-do"), DOER_PY, { mode: 0o755 });
+      writeFileSync(path.join(setup, "shots-do"), doerPy(), { mode: 0o755 });
       writeFileSync(path.join(setup, "sshd_config"), sshdConfig(m.peers, fwd));
       sh.push(`/usr/sbin/sshd -f ${H}/.shots-setup/sshd_config -E ${H}/.shots-run/sshd.log`);
       // 远端各台的常驻与跑腿口都在了才起本机常驻（它一起来就去接各台；先到的那一下照真的那样会去 ensure）。
@@ -587,9 +621,9 @@ export function backendPool({ repo, sandbox, disks = null, backend = "debug" }) 
       // 本机那一台的常驻就是本机后端（各台的常驻流归它，`control/feeds.rs`）。
       // 问得到了才往下起 stdio 那一头：常驻起来那一下补的号色 · 接的共用目录在读盘之前就落定，截到的不随先后变。
       sh.push(`CCM_RESIDENT=1 CCM_BACKEND_STDERR_LOG=${H}/.shots-run/resident.log ${backend} </dev/null >/dev/null 2>&1 &`, askable());
-      // 远端那几台：确保常驻那一问在这里跑（[`DOER_PY`]），口开在常驻的套接字目录里（本机沙箱挂得着的只有它）。
+      // 远端那几台：确保常驻那一问在这里跑（[`doerPy`]），口开在常驻的套接字目录里（本机沙箱挂得着的只有它）。
       if (!m.local) {
-        writeFileSync(path.join(setup, "shots-do"), DOER_PY, { mode: 0o755 });
+        writeFileSync(path.join(setup, "shots-do"), doerPy(), { mode: 0o755 });
         sh.push(`${DOER_IN_BOX} serve ${H}/.cc-monitor/run/${DOER_SOCK} ${BACKEND_IN_BOX} </dev/null >>${H}/.shots-run/doer.log 2>&1 &`);
       }
     }
@@ -623,20 +657,17 @@ export function backendPool({ repo, sandbox, disks = null, backend = "debug" }) 
     const passwd = path.join(dir, "passwd");
     writeFileSync(passwd, `root:x:0:0:root:/root:/bin/sh\nuser:x:${process.getuid()}:${process.getgid()}:user:${H}:/bin/sh\n`);
     const box = [
-      "--ro-bind", "/", "/",
-      "--tmpfs", "/home",
+      // `/tmp` 是空的；系统那一份 ssh 配置不进来（`/etc/ssh` 盖空）；账号表只有沙箱里这一个用户（`ssh -G` 照账号表找家目录与缺省用户名：
+      // 读的是台架盘上的 `~/.ssh/config`、缺省用户名是 `user`，不随跑截图那台机器变、不带出它的登录名）。
+      // 台架在沙箱里敲的工具落在盖掉的目录底下（调度的根在家目录 · 内存盘上）⇒ 那一项挂回原处（[`boxMounts`]）。
+      ...boxMounts([tmuxBin(), bwrapBin(), pythonBin()]),
       "--bind", home, H,
       "--bind", path.join(dir, "tmux"), `${H}/.shots-tmux`,
       "--bind", path.join(dir, "run"), `${H}/.shots-run`,
-      "--tmpfs", "/tmp",
-      // 系统那一份 ssh 配置不进来；账号表只有沙箱里这一个用户（`ssh -G` 照账号表找家目录与缺省用户名：
-      // 读的是台架盘上的 `~/.ssh/config`、缺省用户名是 `user`，不随跑截图那台机器变、不带出它的登录名）。
-      "--tmpfs", "/etc/ssh",
       "--ro-bind", passwd, "/etc/passwd",
       "--ro-bind", bin, BACKEND_IN_BOX,
       // 本机那一台：sshd 的钥匙 · 各台远端常驻的套接字目录（问那台的常驻就连它）。
       ...(m.peers?.length ? ["--ro-bind", m.sshKeys, SSH_DIR, ...m.peers.flatMap((p) => ["--bind", p.run, `${PEERS}/${p.k}/run`])] : []),
-      "--dev", "/dev",
       // 自成一个进程命名空间：沙箱的头一个进程一退（壳杀那一台 · 台架收场），替身与 tmux 跟着全没。
       "--unshare-pid", "--proc", "/proc",
       "--unshare-net", "--unshare-uts", "--hostname", "shots", "--die-with-parent",
@@ -646,7 +677,7 @@ export function backendPool({ repo, sandbox, disks = null, backend = "debug" }) 
       "/bin/sh", `${H}/.shots-setup/run.sh`,
     ];
     // 每台一条整命令（沙箱 ＋ 后端），交给无头壳去起（它拿着各台的标准输入输出，就像壳拿着本机后端那一条）。
-    return { argv: ["bwrap", ...box], doomed, paints, tmux: tmuxOf(dir), primed: m.local ? path.join(dir, "run", PRIMED_LOG) : null };
+    return { argv: [bwrapBin(), ...box], doomed, paints, tmux: tmuxOf(dir), primed: m.local ? path.join(dir, "run", PRIMED_LOG) : null };
   }
 
   /** 无头壳：一行一个 JSON 进出（`shots_shell.rs` 头注）。 */

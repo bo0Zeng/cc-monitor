@@ -6,7 +6,7 @@
 #   `CCM` 指向 `cc-monitor-backend`（`argv[0]` basename 为 `ccm` 即进一次性模式）。
 #   「去问另一个进程」那一族（账号目录从哪来 · 后端在不在位 · 后端坏了怎么兜 · 查找次序）
 #   在同一个进程之下没有对象，不在这里测；「后端回的命令串不许被 shell 改写」是后端侧 Rust 判据
-#   `control::ccm::plan::tests::a_command_from_the_backend_is_never_rewritten_by_the_shell`。
+#   `control::sessions::launch::ccm::plan::tests::a_command_from_the_backend_is_never_rewritten_by_the_shell`。
 #
 # ## 为什么单独一套，而不是塞进既有五套
 #
@@ -23,7 +23,7 @@
 #   必须与真跑出来的环境在「ccm 受控的那几个键」上逐字相等。
 # - **B 组 `CCM_ENV`**：S10 七项里**唯一全仓零覆盖**的一项（摸底 `grep -rn CCM_ENV`
 #   只命中 ccm 自己与计划文档）。它是「真正非 shell 不可」的那一条，U9b 之后也必须还在。
-# - **C 组 `--ccm-probe` 契约**：首行**字面** `name=ccm`（认得出这是 ccm 的名片），`src/backend/control/launch_render/ccm_invocation.rs::CLI_REQUIRED_CAPS` 靠 `capabilities=` 决定
+# - **C 组 `--ccm-probe` 契约**：首行**字面** `name=ccm`（认得出这是 ccm 的名片），`src/backend/control/sessions/launch/launch_render/ccm_invocation.rs::CLI_REQUIRED_CAPS` 靠 `capabilities=` 决定
 #   渲不渲得出那一行 `ccm …`（渲不出来就拒，没有第二条路）。两处都只对**手写 fixture** 测过。
 #   ⚠ 精确说法（审计订正）：当年派生脚本那套 e2e 间接盖住过 `detach`/`tmux-size` 两项（那套后来删了）。
 #   **零覆盖的是**：首行 `name=ccm` · `version=` ·
@@ -154,14 +154,17 @@ pair "claude + --account b"               -- --ccm-agent claude --account b
 pair "codex + --account x（自家的号）"     -- --ccm-agent codex --account x
 # 点 Claude 的号 ⇒ 选号只认起的那一家（`launch_account::pick`），真跑与 print 同样拒，说出那是哪一家的号。
 # 拒的那一句照文案表取（`bePlan.resolveAccount.otherAgent`），两家的叫法照各家注册表那一行的 `display_name`，都不手抄；
-# 打头的 `ccm: ` 是 ccm 报错的前缀（`control/ccm/mod.rs` 的 `eprintln!("ccm: …")`），不在表里。
+# 打头的 `ccm: ` 是 ccm 报错的前缀（`control/sessions/launch/ccm/mod.rs` 的 `eprintln!("ccm: …")`），不在表里。
 said_of_family() { sed -n 's/^[[:space:]]*display_name: Some("\([^"]*\)"),$/\1/p' "$REPO/src/backend/agents/$1/mod.rs"; }
 OWNER_SAID="$(said_of_family claudecode)"; AGENT_SAID="$(said_of_family codex)"
 OTHERACCT="$(python3 -I -c '
-import json, sys
-zh = json.load(open(sys.argv[1]))["entries"]["bePlan.resolveAccount.otherAgent"]["zh"]
+import json, pathlib, sys
+entries = {}
+for part in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
+    entries.update(json.loads(part.read_text(encoding="utf-8"))["entries"])
+zh = entries["bePlan.resolveAccount.otherAgent"]["zh"]
 print("ccm: " + zh.replace("{account}", "b").replace("{owner}", sys.argv[2]).replace("{agent}", sys.argv[3]))
-' "$REPO/src/shared/copy/table.json" "$OWNER_SAID" "$AGENT_SAID" 2>/dev/null)"
+' "$REPO/src/shared/copy/table" "$OWNER_SAID" "$AGENT_SAID" 2>/dev/null)"
 ck "抽取器自检：两家的叫法与表里那一句都取得到（空 ⇒ 下面两格比的是一句残句）" "yes" \
    "$([ -n "$OWNER_SAID" ] && [ -n "$AGENT_SAID" ] && [ -n "$OTHERACCT" ] && case "$OTHERACCT" in *'{'*) echo no ;; *) echo yes ;; esac)"
 ck "codex + --account b（Claude 的号）：真跑拒" "$OTHERACCT" \
@@ -181,7 +184,7 @@ BASE_EXTRA=()
 # ⚠ **`A″` 组 7 条整组删了**（判词 `N`）。它问的是「`--account b` 拿到的 `configDir` **来自哪一条路**」，
 #   而它的夹具要害逐字是「**backend 与 manifest 必须答不同的目录**」——
 #   同一个进程之下两者**是同一件事**，这个夹具造不出来了。
-#   ⚠ 「值真的跟着账号表走」这一半**没丢**：backend 侧 `control::ccm` 的
+#   ⚠ 「值真的跟着账号表走」这一半**没丢**：backend 侧 `control::sessions::launch::ccm` 的
 #   `plan_tests.rs::the_account_is_judged_from_the_listing_product` 钉着「账号那一格只有一处判」。
 
 echo
@@ -305,7 +308,7 @@ CAPS="$(printf '%s\n' "$PROBE" | sed -n 's/^capabilities=//p' | tr ',' '\n')"
 # `ccm_invocation.rs`：从 `pub const CLI_REQUIRED_CAPS` 那一行抽到 `];`，收引号串 ——
 # 不认行形（`rustfmt` 折不折行都抽得到；整行一行写完的那一形也认 —— `sed` 的范围不在起始行上找终点，
 # 一行写完时会一直抽到下一个 `];`，所以用 awk 在起始行上也看终点）。
-REQ_CAPS="$(awk '/^pub(\(crate\))? const CLI_REQUIRED_CAPS: /{on=1} on{print} on&&/\];/{exit}' "$REPO/src/backend/control/launch_render/ccm_invocation.rs" \
+REQ_CAPS="$(awk '/^pub(\(crate\))? const CLI_REQUIRED_CAPS: /{on=1} on{print} on&&/\];/{exit}' "$REPO/src/backend/control/sessions/launch/launch_render/ccm_invocation.rs" \
            | grep -o '"[^"]*"' | tr -d '"')"
 REQ_N="$(printf '%s\n' "$REQ_CAPS" | grep -c .)"
 # ★ 抽取器自检：抽空了的话下面那条"逐个都在"会**零命中零失败**地变绿。

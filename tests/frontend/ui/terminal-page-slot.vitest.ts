@@ -5,12 +5,12 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { TerminalPage, type InputHolds, type TerminalReads, type Watched } from "../../../src/frontend/ui/terminal-page";
-import type { TerminalRow, TerminalShot } from "../../../src/frontend/ui/terminal-reads";
-import type { FollowEvents } from "../../../src/frontend/ui/terminal-follow";
+import { TerminalPage, type InputHolds, type TerminalReads, type Watched } from "../../../src/frontend/ui/features/sessions/terminals/terminal-page";
+import type { TerminalRow, TerminalShot } from "../../../src/frontend/ui/features/sessions/terminals/terminal-reads";
+import type { FollowEvents } from "../../../src/frontend/ui/features/sessions/terminals/terminal-follow";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { ControlError } from "../../../src/frontend/ui/control-said";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import { liveFace } from "../../test-support/session-faces";
 
 const SLOT: Watched = { kind: "slot", origin: "devbox", terminal: "%7", name: "billing-2", title: "billing" };

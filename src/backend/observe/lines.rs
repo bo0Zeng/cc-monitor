@@ -110,10 +110,10 @@ pub fn parse(line: &[u8]) -> Option<serde_json::Value> {
 }
 
 /// 尾段那张图（`history-tail` 回包里那一块）＋ 最后一个可计行的起点（记号从它算到 `end`；一行都没有 ⇒ `None`）。
-/// 现数一遍行（查询那一层）与扫描图上切（扫描图那一层）都出它。
+/// 行数与行起点表由扫描图那一层出，尾段照它切。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tail {
-    pub plan: cmd_wire::session::TailPlan,
+    pub plan: cmd_wire::sessions::session::TailPlan,
     pub last: Option<u64>,
 }
 

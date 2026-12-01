@@ -94,7 +94,7 @@ describe("冷开抖动：探针跨在冷起补读上", () => {
 
   async function rig(): Promise<{
     probe: typeof import("../../../src/frontend/ui/e2e-probe");
-    perf: typeof import("../../../src/frontend/ui/startup-perf");
+    perf: typeof import("../../../src/frontend/ui/features/sessions/startup-perf");
     frame: (n: number) => void;
   }> {
     vi.resetModules();
@@ -125,7 +125,7 @@ describe("冷开抖动：探针跨在冷起补读上", () => {
     };
     return {
       probe: await import("../../../src/frontend/ui/e2e-probe"),
-      perf: await import("../../../src/frontend/ui/startup-perf"),
+      perf: await import("../../../src/frontend/ui/features/sessions/startup-perf"),
       frame,
     };
   }

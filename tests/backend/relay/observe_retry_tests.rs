@@ -1,7 +1,7 @@
 //! 中转的 `observe` 口走到账号域那一头：真中转 ＋ 生产段的上游选择 ＋ 一个按鉴权头作答的假上游。
 
 use crate::accounts::quota::ledger::{self, Ledger};
-use crate::accounts::upstream_select::{table::RoutingTable, Accounts, Upstreams};
+use crate::accounts::relay::{table::RoutingTable, Accounts, Upstreams};
 use crate::common::net::LOOPBACK;
 use crate::relay::test_support::{
     listen, serve, DOWNSTREAM_DEADLINE, INFLIGHT_BODY_CAP, UPSTREAM_DEADLINE,
@@ -74,10 +74,15 @@ pub(super) fn upstreams_at(up: SocketAddr) -> Upstreams {
 }
 
 pub(super) fn spawn_relay_over(accounts: Accounts) -> SocketAddr {
+    spawn_relay_tapped(accounts, Arc::new(Mute))
+}
+
+/// 同 [`spawn_relay_over`]，tap 那一口换成 `tap`。
+fn spawn_relay_tapped(accounts: Accounts, tap: Arc<dyn TapPort>) -> SocketAddr {
     let relay = Arc::new(Relay::new(
         Arc::new(accounts),
         crate::relay::test_support::test_keys(),
-        TeeSink::to_port(Arc::new(Mute)),
+        TeeSink::to_port(tap),
         crate::relay::open_for(std::sync::Arc::new(|_| None)),
         DOWNSTREAM_DEADLINE,
         UPSTREAM_DEADLINE,
@@ -402,9 +407,9 @@ fn a_resend_whose_head_never_arrives_answers_the_relays_own_502_not_the_first_re
 
 // ── 换号：真中转 ＋ 生产段的上游选择（装上换号）＋ 按鉴权头作答的假上游；假凭据、临时家目录 ─────────────────
 
-use crate::accounts::quota::rotation::{self, RotationStore};
-use crate::accounts::quota::rules::book::{self, Cause};
-use crate::accounts::upstream_select::rotate::Hop;
+use crate::accounts::relay::rotate::Hop;
+use crate::accounts::rotation::rules::book::{self, Cause};
+use crate::accounts::rotation::{self, RotationStore};
 
 const UUID_A: &str = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const UUID_B: &str = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
@@ -459,7 +464,9 @@ struct Home {
 impl Home {
     fn new(tag: &str) -> Self {
         let root = test_home::scratch(&format!("rot-{tag}"));
-        for (id, uuid, token) in [("a", UUID_A, "fake-access-of-a"), ("b", UUID_B, B_TOKEN)] {
+        // a 盘上的令牌就是 agent 那一发带的那一把（起在 a 上的会话拿的是 a 的令牌）。
+        let a_token = AGENT_TOKEN.trim_start_matches("Bearer ");
+        for (id, uuid, token) in [("a", UUID_A, a_token), ("b", UUID_B, B_TOKEN)] {
             let dir = root.join("accts").join(id);
             std::fs::create_dir_all(&dir).expect("mkdir");
             let far = (crate::common::time::now_secs() + 3600) * 1000;
@@ -479,14 +486,14 @@ impl Home {
         Self { root }
     }
 
-    fn library(&self) -> crate::accounts::upstream_select::rotate::BookAt {
+    fn library(&self) -> crate::accounts::relay::rotate::BookAt {
         let accts = self.root.join("accts");
         Arc::new(move |_| {
             Some(acct_core::AccountBook {
                 accounts: ["a", "b"]
                     .iter()
                     .map(|id| {
-                        crate::accounts::upstream_select::rotate::test_support::book_row(
+                        crate::accounts::relay::rotate::test_support::book_row(
                             id,
                             Some(accts.join(id)),
                             false,
@@ -509,7 +516,7 @@ impl Home {
     /// 新会话（和已经有的会话）用的那份策略写成「照列表先后」那份代码 ＋ 这样的设置：起会话的号 ＋ `enabled` 里的号（照 a · b 的先后），
     /// 两窗上限 `line`（`None` ＝ 用满为止）；`at_limit` ＝ 都到上限后：`continue` ⇒ 软上限（接着用）· `stop` ⇒ 硬上限（停下）。
     fn set_default_at(&self, enabled: &[&str], line: Option<u8>, at_limit: &str) {
-        use crate::accounts::quota::setup::{script, shelf};
+        use crate::accounts::rotation::setup::{script, shelf};
         let caps = match line {
             Some(n) => {
                 serde_json::json!({"5h": [{"from": 0, "to": 1440, "v": n}], "7d": [{"from": 0, "to": 1440, "v": n}]})
@@ -524,27 +531,30 @@ impl Home {
                 .map(|a| serde_json::json!({"id": a})),
         );
         let kind = if at_limit == "stop" { "hard" } else { "soft" };
-        let src = crate::accounts::quota::setup::samples::of(0);
+        let src = crate::accounts::rotation::setup::samples::of(0);
         let mut head = script::parse(src).expect("读得懂").head;
         head.settings = serde_json::json!({"caps": caps, "capKind": kind, "accounts": accounts});
         head.tz = Some("UTC".into());
         let text = script::with_head(src, &head).expect("头");
         shelf::write_file(&self.own(), "t-default", &text).expect("写策略");
         let setup = self.setup();
-        setup
-            .change(&self.own(), |b| b.for_new = "t-default".into())
-            .expect("write");
-        // 已经有的会话也载入它（同在下拉里选这一份）。
+        setup.adopt(&self.own(), Some("t-default")).expect("write");
+        // 已经有的会话也进池子（同在下拉里选这一份）。
         let sids: Vec<String> = setup.book.now().sessions.keys().cloned().collect();
-        let copy = crate::accounts::quota::setup::copy_at(setup.dir().as_deref(), "t-default");
-        setup
-            .load(&self.own(), &sids, copy.as_ref())
-            .expect("write");
+        for sid in &sids {
+            setup
+                .join(
+                    &self.own(),
+                    sid,
+                    Some(&cmd_wire::accounts::rotation::RotJoin::Machine),
+                )
+                .expect("write");
+        }
     }
 
     /// 配置编辑层那一份（跟着这里的 `rotation.json`）。
-    fn setup(&self) -> crate::accounts::quota::setup::uses::Setup {
-        crate::accounts::quota::setup::uses::Setup::of(Arc::new(RotationStore::at(Some(
+    fn setup(&self) -> crate::accounts::rotation::setup::uses::Setup {
+        crate::accounts::rotation::setup::uses::Setup::of(Arc::new(RotationStore::at(Some(
             self.rotation_path(),
         ))))
     }
@@ -558,29 +568,42 @@ impl Home {
     fn relay_on(
         &self,
         up: SocketAddr,
-        library: crate::accounts::upstream_select::rotate::BookAt,
+        library: crate::accounts::relay::rotate::BookAt,
     ) -> SocketAddr {
+        spawn_relay_over(self.accounts_on(up, library))
+    }
+
+    /// 生产段的上游选择：额度账 ＋ 轮换都落在这个家里，账号库是 `library`。
+    fn accounts_on(
+        &self,
+        up: SocketAddr,
+        library: crate::accounts::relay::rotate::BookAt,
+    ) -> Accounts {
         let quota = Arc::new(Ledger::at(Some(self.root.join(ledger::FILE_NAME))));
         let hop = Hop::new(
             Arc::new(RotationStore::at(Some(self.rotation_path()))),
-            &crate::accounts::quota::adoptions_at(),
             Arc::clone(&quota),
             Some(self.root.clone()),
             library,
-            crate::accounts::upstream_select::rotate::HistoryPorts {
+            crate::accounts::relay::rotate::HistoryPorts {
                 live: Arc::new(std::collections::BTreeSet::new),
+                once: std::sync::Arc::new(|_: &str| false),
                 ring: Arc::new(|| {}),
             },
             Some(dead_token_endpoint()),
         );
-        let accounts = Accounts::new(
+        Accounts::new(
             RoutingTable::build(std::iter::empty()),
             upstreams_at(up),
             self.own(),
         )
         .recording_to(quota)
-        .rotating_with(hop);
-        spawn_relay_over(accounts)
+        .rotating_with(hop)
+    }
+
+    /// 同 [`Home::relay`]，tap 那一口换成 `tap`。
+    fn relay_tapped(&self, up: SocketAddr, tap: Arc<dyn TapPort>) -> SocketAddr {
+        spawn_relay_tapped(self.accounts_on(up, self.library()), tap)
     }
 
     /// 同 [`Home::relay`]，只是中转的钟换成 `clock`（判「隔没隔一天」那一格用）。
@@ -592,12 +615,12 @@ impl Home {
         let quota = Arc::new(Ledger::at(Some(self.root.join(ledger::FILE_NAME))));
         let hop = Hop::new(
             Arc::new(RotationStore::at(Some(self.rotation_path()))),
-            &crate::accounts::quota::adoptions_at(),
             Arc::clone(&quota),
             Some(self.root.clone()),
             self.library(),
-            crate::accounts::upstream_select::rotate::HistoryPorts {
+            crate::accounts::relay::rotate::HistoryPorts {
                 live: Arc::new(std::collections::BTreeSet::new),
+                once: std::sync::Arc::new(|_: &str| false),
                 ring: Arc::new(|| {}),
             },
             Some(dead_token_endpoint()),
@@ -629,12 +652,12 @@ impl Home {
         let quota = Arc::new(Ledger::at(Some(self.root.join(ledger::FILE_NAME))));
         let hop = Hop::new(
             Arc::new(RotationStore::at(Some(self.rotation_path()))),
-            &crate::accounts::quota::adoptions_at(),
             Arc::clone(&quota),
             Some(self.root.clone()),
             self.library(),
-            crate::accounts::upstream_select::rotate::HistoryPorts {
+            crate::accounts::relay::rotate::HistoryPorts {
                 live: Arc::new(std::collections::BTreeSet::new),
+                once: std::sync::Arc::new(|_: &str| false),
                 ring: Arc::new(|| {}),
             },
             Some(dead_token_endpoint()),
@@ -660,7 +683,7 @@ impl Home {
         }
     }
 
-    fn session(&self, sid: &str) -> crate::accounts::quota::rules::book::Session {
+    fn session(&self, sid: &str) -> crate::accounts::rotation::rules::book::Session {
         RotationStore::at(Some(self.rotation_path())).now().sessions[sid].clone()
     }
 }
@@ -728,7 +751,7 @@ fn a_refused_account_is_swapped_for_the_next_one_without_the_agent_noticing() {
 /// 默认上游一发都没收到。反证：描述里没有那个地址的来处 ⇒ 照旧到默认上游、换到 b。
 #[test]
 fn a_session_on_its_own_upstream_goes_there_with_its_own_auth_and_never_rotates() {
-    use crate::accounts::upstream_select::session_upstream::{leave, UpstreamDesc};
+    use crate::accounts::relay::session_upstream::{leave, UpstreamDesc};
     let home = Home::new("own-upstream");
     home.set_default(&["b"], None);
     let (gw, at_gw) = spawn_judging_upstream(|_| refused_with_quota());
@@ -737,6 +760,8 @@ fn a_session_on_its_own_upstream_goes_there_with_its_own_auth_and_never_rotates(
         egress: Vec::new(),
         base: Some(format!("http://127.0.0.1:{}/gw", gw.port())),
         account: None,
+        rotate: true,
+        pin: false,
         pid: std::process::id(),
         at: 1,
     };
@@ -801,7 +826,7 @@ fn a_session_on_its_own_upstream_goes_there_with_its_own_auth_and_never_rotates(
 /// ★ 回 429 ⇒ 节点通道上来一件 `Refused`，带这个会话（判的缓存与推送据此当场重跑 / 重推）。
 #[test]
 fn a_refused_answer_sends_a_refused_node_for_that_session() {
-    use crate::accounts::quota::nodes::{bus, Source};
+    use crate::accounts::rotation::nodes::{bus, Source};
     let home = Home::new("node429");
     home.set_default(&["b"], None);
     let (up, _got) = spawn_judging_upstream(a_refused_b_serves);
@@ -1133,8 +1158,13 @@ fn no_token_lands_in_the_books_or_the_answer() {
     home.set_default(&["b"], None);
     let (up, _got) = spawn_judging_upstream(a_refused_b_serves);
     let resp = send_as_a(home.relay(up));
+    // 轮换账本是底本 ＋ 追加日志两份（换号那一笔多半在日志里）：两份连起来查。
     let books = [
-        std::fs::read_to_string(home.rotation_path()).expect("rotation"),
+        [
+            std::fs::read_to_string(home.rotation_path()).expect("rotation"),
+            std::fs::read_to_string(home.root.join(rotation::JOURNAL_NAME)).unwrap_or_default(),
+        ]
+        .concat(),
         std::fs::read_to_string(home.root.join(ledger::FILE_NAME)).expect("quota"),
         resp,
     ];
@@ -1146,12 +1176,89 @@ fn no_token_lands_in_the_books_or_the_answer() {
     }
 }
 
+/// tap 口收到的每一件，`Debug` 成一行留着（判据全文搜令牌）。
+struct Keep(Mutex<Vec<String>>);
+impl TapPort for Keep {
+    fn offer(&self, ev: TapEvent) -> bool {
+        self.0.lock().expect("lock").push(format!("{ev:?}"));
+        true
+    }
+}
+
+/// ★ 照令牌认号走真中转：拿 b 的令牌走 a 的路由 ⇒ 额度记给 b；一把谁都认不出的假令牌 ⇒ 记 `_`。
+/// 两把令牌都只在进程里比：tap 那几件 · 下游回包 · 404 的拒绝回包 · 盘上的账本里全文搜不到
+/// （认号那几行日志在中转的连接线程上说，本线程听不见 ⇒ 日志那一半由上游选择自己的判据在本线程上钉，见 `relay` 的 ⑮）。
+#[test]
+fn a_token_is_used_to_tell_the_account_and_never_leaves_the_process() {
+    const STRANGER: &str = "obviously-fake-token-ZZQX-0000";
+    let home = Home::new("tok-e2e");
+    let (up, _got) = spawn_judging_upstream(serves_with_quota);
+    let tap = Arc::new(Keep(Mutex::new(Vec::new())));
+    let relay = home.relay_tapped(up, Arc::clone(&tap) as Arc<dyn TapPort>);
+    let answers = [
+        shoot(
+            relay,
+            "/t/claude-code/a/v1/messages",
+            &format!("authorization: Bearer {B_TOKEN}\r\nx-claude-code-session-id: s-tb\r\n"),
+            &request_body(UUID_A),
+        ),
+        shoot(
+            relay,
+            "/t/claude-code/a/v1/messages",
+            &format!("authorization: Bearer {STRANGER}\r\nx-claude-code-session-id: s-tx\r\n"),
+            &request_body(UUID_A),
+        ),
+        // 拒绝那一路（`/s/` 表里没这一行 ⇒ 404）：拒绝回包里也不带令牌。
+        shoot(
+            relay,
+            "/s/claude-code/nobody/v1/messages",
+            &format!("authorization: Bearer {STRANGER}\r\n"),
+            "{}",
+        ),
+    ];
+    assert!(answers[0].starts_with("HTTP/1.1 200 "), "{}", answers[0]);
+    assert!(answers[2].starts_with("HTTP/1.1 404 "), "{}", answers[2]);
+    let quota = Ledger::at(Some(home.root.join(ledger::FILE_NAME)));
+    assert!(
+        quota.entry("claude-code", "b").is_some(),
+        "b 的令牌那一发没记给 b"
+    );
+    assert!(
+        quota
+            .entry("claude-code", relay_route_core::UNDECLARED_ACCOUNT_SEGMENT)
+            .is_some(),
+        "谁都认不出的令牌那一发没记到 `_`"
+    );
+    assert!(quota.entry("claude-code", "a").is_none(), "照路由猜成了 a");
+    let taps = tap.0.lock().expect("lock").clone();
+    assert!(!taps.is_empty(), "非空对照：tap 该收到几件");
+    // 轮换账本是底本 ＋ 追加日志两份（换号那一笔多半在日志里）：两份连起来查。
+    let books = [
+        [
+            std::fs::read_to_string(home.rotation_path()).expect("rotation"),
+            std::fs::read_to_string(home.root.join(rotation::JOURNAL_NAME)).unwrap_or_default(),
+        ]
+        .concat(),
+        std::fs::read_to_string(home.root.join(ledger::FILE_NAME)).expect("quota"),
+    ];
+    let all = taps.iter().chain(&answers).chain(books.iter());
+    for text in all {
+        for secret in [B_TOKEN, STRANGER] {
+            assert!(!text.contains(secret), "{secret} 漏进了 {text}");
+        }
+    }
+}
+
 /// ★ 测试档不许出网：对那一家真令牌端点续一次令牌 ⇒ 出网那一道当场 panic（不连、不解析名字），续期拿不到任何回包。
 #[test]
 fn in_tests_a_request_to_a_real_host_panics_before_any_connection() {
-    let face = crate::agents::route_named("claude-code")
-        .and_then(crate::agents::login_of)
-        .expect("登记了");
+    let registry = crate::agents::REGISTRY;
+    let face = crate::agents::accounts_face_among(
+        registry,
+        crate::agents::kind_of_route_among(registry, "claude-code"),
+    )
+    .and_then(|f| f.login)
+    .expect("登记了");
     let ep =
         crate::accounts::oauth::TokenEndpoint::of(&face, std::time::Duration::from_millis(2_000))
             .expect("真端点");
@@ -1192,10 +1299,13 @@ fn a_throttled_answer_logs_one_line_of_who_and_when_to_retry() {
         seg2: "a".to_string(),
     };
     let ask = Ask {
+        method: "POST",
+        path: "/v1/messages",
         label: "s-1",
         origin: None,
         body: b"{}",
         heads: &[],
+        credentials: comms_outward::Credentials::default(),
     };
     let said = |status: u16, headers: &[(String, String)]| {
         test_meters::heard(|| {
@@ -1207,6 +1317,7 @@ fn a_throttled_answer_logs_one_line_of_who_and_when_to_retry() {
                     tag: "a",
                     status,
                     headers,
+                    body: b"",
                 },
             )
         })
@@ -1240,7 +1351,7 @@ fn a_throttled_answer_logs_one_line_of_who_and_when_to_retry() {
 /// 被拒要求限流器说了 `rejected` ⇒ 「有没有限额头」恒为有，不再印那一格。
 #[test]
 fn a_refusal_logs_one_line_of_who_and_how() {
-    use crate::accounts::upstream_select::refusal_line;
+    use crate::accounts::relay::refusal_line;
     let h = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
         pairs
             .iter()
@@ -1379,7 +1490,7 @@ fn the_relay_records_who_started_whom_from_the_origin_tail() {
     );
 }
 
-/// 在别的会话里起的会话照新会话办：用「新会话用」的那份（不跟随父会话）。
+/// 在别的会话里起的会话照新会话办：父会话出了池子，它照样进池子、照这台载入的那份判（不跟随父会话）。
 #[test]
 fn a_session_started_inside_another_opens_the_default_config() {
     let home = Home::new("lineage-default");
@@ -1388,22 +1499,11 @@ fn a_session_started_inside_another_opens_the_default_config() {
     let path = "/t/claude-code/a/~0a1b2c3d4e5f6071/v1/messages";
     assert!(send_on(relay, path, "s-owner", "").starts_with("HTTP/1.1 200"));
     let setup = home.setup();
-    crate::accounts::quota::rotation::face_change(&setup.book, &home.own(), |b| {
-        if let Some(c) = b
-            .sessions
-            .get_mut("s-owner")
-            .and_then(|s| s.uses.as_mut().map(std::sync::Arc::make_mut))
-        {
-            c.id = "other".into();
-        }
-    })
-    .expect("write");
+    setup.join(&home.own(), "s-owner", None).expect("write");
     assert!(send_on(relay, path, "s-kid", "").starts_with("HTTP/1.1 200"));
-    let kid = setup.book.now().sessions["s-kid"]
-        .uses
-        .clone()
-        .map(|c| c.id.clone());
-    assert_eq!(kid.unwrap_or_default(), setup.for_new_id());
+    let b = setup.book.now();
+    let kid = b.plan_for(&b.sessions["s-kid"]).map(|c| c.id.clone());
+    assert_eq!(kid.unwrap_or_default(), setup.plan_id());
 }
 
 /// 额度预热那一发（点名一个号、从别的会话的 shell 里起）：主会话已经换到 b，它里面起的、点名 a 的新会话照 a 发 ——
@@ -1422,9 +1522,7 @@ fn a_session_started_inside_a_swapped_one_keeps_the_account_it_names() {
         "台架没过：主会话没换到 b"
     );
     // 预热那一发照「新会话用」那一份：这里清成不轮换，只看它跟不跟主会话。
-    home.setup()
-        .change(&home.own(), |b| b.for_new = String::new())
-        .expect("write");
+    home.setup().adopt(&home.own(), None).expect("write");
     assert!(send_on(relay, path, "s-owner", "").starts_with("HTTP/1.1 200"));
     let warm = "/t/claude-code/a/~ffff000011112222~s-owner/v1/messages";
     let resp = send_on(relay, warm, "s-warm", "");
@@ -1462,12 +1560,12 @@ fn a_launch_that_says_no_rotation_stays_on_the_account_it_names_whatever_new_ses
     home.set_default(&["b"], None);
     let (up, got) = spawn_judging_upstream(a_refused_b_serves);
     let relay = home.relay_tracing(up);
-    crate::accounts::quota::setup::uses::preset(
+    crate::accounts::rotation::setup::uses::preset(
         &home.setup(),
         &home.own(),
         "s-warm",
         crate::agents::pick_route(Some(&crate::agents::AgentKind::new("claude"))).unwrap(),
-        None,
+        false,
         crate::common::time::now_secs(),
     )
     .expect("起之前记一条");
@@ -1495,14 +1593,14 @@ fn a_launch_that_says_no_rotation_stays_on_the_account_it_names_whatever_new_ses
     );
 }
 
-// ── 起会话时没说是哪个号（`_`）：请求体里的账号身份恰好对上账号库里一个号 ⇒ 按那个号记 ─────────────────
+// ── 起会话时没说是哪个号（`_`）、没带令牌：请求体里的账号身份恰好对上账号库里一个号 ⇒ 按那个号记 ─────────────
 
 const UUID_ZERO: &str = "00000000-3333-4333-8333-000000000000";
 const UUID_NOBODY: &str = "99999999-4444-4444-8444-999999999999";
 
 impl Home {
     /// 账号库：`ids` 里的号（`0` ⇒ 账号 0，身份在这个家下面；其余在 `accts/<id>`）。
-    fn library_of(&self, ids: &[&str]) -> crate::accounts::upstream_select::rotate::BookAt {
+    fn library_of(&self, ids: &[&str]) -> crate::accounts::relay::rotate::BookAt {
         let accts = self.root.join("accts");
         let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
         Arc::new(move |_| {
@@ -1510,7 +1608,7 @@ impl Home {
                 accounts: ids
                     .iter()
                     .map(|id| {
-                        crate::accounts::upstream_select::rotate::test_support::book_row(
+                        crate::accounts::relay::rotate::test_support::book_row(
                             &id.clone(),
                             (id != "0").then(|| accts.join(id)),
                             false,
@@ -1559,11 +1657,12 @@ fn serves_with_quota(_auth: Option<&str>) -> String {
     )
 }
 
+/// 走 `_` 发一发，不带鉴权头：这一段钉的是令牌说不出时照请求体身份认号那一条（带令牌的照令牌认，见 `a_token_is_used_to_tell_…`）。
 fn send_undeclared(relay: SocketAddr, sid: &str, body: &str) -> String {
     shoot(
         relay,
         "/t/claude-code/_/v1/messages",
-        &format!("authorization: {AGENT_TOKEN}\r\nx-claude-code-session-id: {sid}\r\n"),
+        &format!("x-claude-code-session-id: {sid}\r\n"),
         body,
     )
 }
@@ -1582,7 +1681,7 @@ fn an_undeclared_session_whose_identity_matches_one_account_is_kept_under_that_a
     assert_eq!((s.start.as_str(), s.current.as_str()), ("a", "a"));
     let got = got.lock().expect("lock");
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0].auth.as_deref(), Some(AGENT_TOKEN));
+    assert_eq!(got[0].auth, None, "没带鉴权头就不该多出一个");
     assert_eq!(got[0].body, request_body(UUID_A).into_bytes());
 }
 

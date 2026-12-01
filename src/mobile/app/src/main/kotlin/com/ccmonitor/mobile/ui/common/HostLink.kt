@@ -11,8 +11,10 @@ import com.ccmonitor.mobile.core.copy.copyText
 import com.ccmonitor.mobile.core.data.repo.HostRepository
 import com.ccmonitor.mobile.core.ssh.SessionStatus
 import com.ccmonitor.mobile.core.ui.button.SecondaryButton
+import com.ccmonitor.mobile.link.Problem
 import com.ccmonitor.mobile.ssh.HostConnector
 import com.ccmonitor.mobile.ssh.JumpBroken
+import com.ccmonitor.mobile.ssh.dialProblem
 import kotlinx.coroutines.CancellationException
 import org.koin.compose.koinInject
 
@@ -30,12 +32,12 @@ sealed interface HostLink {
     data object Ready : HostLink
 
     /**
-     * 接不上。[why] 是人可读的原因：失败要说出来，不许静默。
+     * 接不上。[problem] 是人可读的原因 ＋ 复制详情（[dialProblem]，同文件页）：失败要说出来，不许静默。
      *
      * 它与「连上了但那台机器上没有会话」是两件事，UI 必须分得出来。[edit]：改哪一台的设置能修好（跳板坏了）⇒ 给［编辑］。
      */
     data class Failed(
-        val why: String,
+        val problem: Problem,
         val edit: String? = null,
     ) : HostLink
 }
@@ -99,7 +101,7 @@ fun rememberHostLink(
         val epoch = connector.retain(hostId, holder)
         val host = runCatching { hosts.get(hostId) }.getOrNull()
         if (host == null) {
-            state.value = HostLink.Failed(copyText("mobHostLink.host.missing"))
+            state.value = HostLink.Failed(Problem(copyText("mobHostLink.host.missing"), ""))
             return@LaunchedEffect
         }
         state.value =
@@ -112,7 +114,7 @@ fun rememberHostLink(
                 @Suppress("TooGenericExceptionCaught") e: Exception,
             ) {
                 // 接不上要说出来，别退化成一片空白、看起来像「没有对话」
-                HostLink.Failed(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName, (e as? JumpBroken)?.fixHostId)
+                HostLink.Failed(e.dialProblem(), (e as? JumpBroken)?.fixHostId)
             }
     }
     return state

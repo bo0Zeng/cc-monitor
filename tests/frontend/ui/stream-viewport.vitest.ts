@@ -15,9 +15,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { REPO_ROOT } from "../../test-support/repo-root";
-import { AnswerBlock, type AnswerHost } from "../../../src/frontend/ui/answer-block";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import type { Ask, Needs } from "../../../src/frontend/ui/session-reads";
+import { AnswerBlock, type AnswerHost } from "../../../src/frontend/ui/features/sessions/asks/answer-block";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import type { Ask, Needs } from "../../../src/frontend/ui/features/sessions/session-reads";
 import { liveFace } from "../../test-support/session-faces";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
@@ -91,8 +91,8 @@ const ASKS = JSON.parse(readFileSync(resolve(__dirname, "../../__fixtures__/need
 const NOW = Date.parse("2026-10-11T12:00:00Z");
 
 function waitingTab(): Tab {
-  const n = { kind: "approve", tool: "Bash", call: "toolu_1", what: "w", text: "核心·等批准", head: "核心·等批准 · Bash", headCode: null, tone: "need", rank: 1, waitedMs: 12_000, ask: ASKS.approve, manualText: null, receivedAt: NOW } as Needs;
-  return { sessionId: "s1", origin: LOCAL, face: liveFace("needs_you"), needs: n } as unknown as Tab;
+  const n = { kind: "approve", tool: "Bash", call: "toolu_1", what: "w", text: "核心·等批准", head: "核心·等批准 · Bash", headCode: null, tone: "need", rank: 1, sinceMs: null, ask: ASKS.approve, manualText: null } as Needs;
+  return { sessionId: "s1", origin: LOCAL, face: { ...liveFace("needs_you"), needs: n } } as unknown as Tab;
 }
 
 describe("答题块报的那一格含它与输入栏之间的缝", () => {
@@ -123,7 +123,7 @@ describe("答题块报的那一格含它与输入栏之间的缝", () => {
   });
 
   it("★ 块与输入栏之间那道缝写在块自己的下外边距上（不在 bottom 里）—— 上一格量的就是它", () => {
-    const css = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/answer-block.module.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/asks/answer-block.module.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = /\.abBlock\s*\{([^}]*)\}/.exec(css)?.[1];
     expect(rule, "answer-block.module.css 里找得到 `.abBlock {…}`").toBeDefined();
     const decl = (p: string) => new RegExp(`(?:^|;)\\s*${p}\\s*:\\s*([^;]*)`).exec(rule!)?.[1].trim();

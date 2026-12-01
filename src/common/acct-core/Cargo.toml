@@ -3,10 +3,10 @@ name = "acct-core"
 version = "0.1.0"
 edition = "2021"
 workspace = "../../frontend/shell"
-description = "账号库清单契约的唯一定义（清单常量）+ 平台无关的名字安全判据——monitor 与后端共用。"
+description = "账号库清单契约的唯一定义（清单常量 · 鉴权种类 · 号表）+ 平台无关的名字安全判据 + 账号能不能用 · 走哪一支。"
 
-# **零依赖、无 IO、无平台依赖**（账号库命令的线上形状住 `cmd-wire::accounts`）：
-# backend 是静态 musl 二进制、且刻意不在 monitor 的 workspace 里；一旦引入平台相关的东西，共享就破了。
+# **零依赖、无 IO、无平台依赖**（账号库命令的线上形状住 `cmd-wire::accounts`）：静态 musl 目标也要链得上它，平台相关的东西不进来。
+# 谁链它只登在共用包的登记表（`contract_crate_guard_tests.rs` 的 `CRATES`）。
 [dependencies]
 
 [dev-dependencies]

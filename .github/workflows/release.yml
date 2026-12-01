@@ -98,10 +98,11 @@ jobs:
   #
   # ## 可行性（读云端记录核过）
   #
-  # · `ci.yml` 的触发器含 `tags: ['v*']` ⇒ 同一次 tag push **同时**起 CI 与 Release；
+  # · `ci.yml` 只在推候选分支 `next` 与对 main 的 PR 上起（没有 `tags:`，main 上也不起）⇒ 推 tag 只起 Release；
+  #   这个提交的 CI 是 `push-candidate.sh` 推 `next` 时那一趟，绿了 main 才快进到它、tag 才打在它上面；
   # · Release run 的 `head_sha` 与 `head_commit.id` **逐字相同**
   #  （**不是** tag 对象的 sha —— annotated tag 那个坑在这里不成立，是查过的，不是推的）；
-  #   按那个 sha 查回来的 CI(tag) · Release(tag) · CI(main) 三条 run，head_sha 全同 ⇒ 对得上；
+  #   按那个 sha 查回来的 CI(next) 与 Release(tag) 两条 run，head_sha 相同 ⇒ 对得上；
   # · CI 整条实测 3-6 分钟，而 `build-windows` 一个人就九分多钟 ⇒ 这道门加的等待**短于**它后面那一步。
   #
   # ⚠ **本门只认「结论」，不认「跑了几个 job」** —— 后者是 `ci.yml` 自己的事，本文件不存副本。
@@ -109,8 +110,8 @@ jobs:
   #    只改其中一样仍会命中另一把；两把都不中 ⇒ **拦下**，不静默放行。
   # ⚠ **fail-closed**：查不到 CI run · CI 不绿 · 等超时 · API 调不通，四种都拦。
   #    要绕过它只能**改这个文件**（那会留在 git 历史上），不能靠「今天先不管」。
-  # ⚠ **它接受这个 commit 上任意一条绿的 CI run** —— 同一个 sha 上 next、main 与 tag 那几次
-  #    跑的是同一棵树、同一份 `ci.yml`；tag 打在 `push-candidate.sh` 快进过去的 main 上，那时 CI 已经绿过，这道门几乎不加等待。
+  # ⚠ **它接受这个 commit 上任意一条绿的 CI run** —— 照常就是 `next` 那一趟（PR 那一趟跑的是合并预演，sha 不同，查不到）；
+  #    tag 打在 `push-candidate.sh` 快进过去的 main 上，那时 next 上的 CI 已经绿过，这道门几乎不加等待。
   ci-gate:
     name: Gate on CI (same commit)
     runs-on: ubuntu-latest
@@ -122,7 +123,7 @@ jobs:
       - name: Require a green CI run on this exact commit
         # 🔴 只在「要发布」时才拦。理由：本门问的是「**发出去的这棵树测过没有**」——
         # 演练（`publish=false`）**什么都不发**，没有可发坏的东西；而演练又恰恰跑在
-        # 一个**没进过 main、也没推过候选分支 `next`、因此没有 CI run** 的分支上（`ci.yml` 只在 main · next / PR / tag 上跑）
+        # 一个**没进过 main、也没推过候选分支 `next`、因此没有 CI run** 的分支上（`ci.yml` 只在推 next 与对 main 的 PR 上跑）
         # ⇒ 不放它过，手工触发在构造上永远走不到第一个构建步骤，这个触发器就白加了。
         # ⚠ 反过来说死：`publish=true` 的手工触发**照样要过这道门**，与推 tag 一模一样。
         if: env.PUBLISH == 'true'
@@ -144,7 +145,7 @@ jobs:
             if [ -z "$runs" ]; then
               if [ "$SECONDS" -gt "$find_deadline" ]; then
                 echo "::error::commit $SHA 上查不到任何 CI run —— 发版拒绝：没有测试证据。"
-                echo "常见原因：ci.yml 的触发器不再含 tags 那一条；这个 commit 从没进过 main；或 CI 的文件名与 workflow 名同时变了。"
+                echo "常见原因：这个 commit 没经 push-candidate.sh 推过 next（ci.yml 只在 next 上起）；或 CI 的文件名与 workflow 名同时变了。"
                 exit 1
               fi
               echo "还没看到 CI run（SHA=$SHA），20s 后再看…"
@@ -750,6 +751,15 @@ jobs:
             cp "$bin" "src/frontend/shell/embedded-backends/cc-monitor-backend-$a"
             echo "embedded $a placed"
           done
+
+      # 屏幕一格的查看器 noVNC 就是桌面那一份 npm 包：`:app` 构建时从仓根 `node_modules/@novnc/novnc` 铺进 assets（缺了构建失败）。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'   # 与 build-windows / ci.yml 对齐
+          cache: 'npm'
+
+      - name: npm ci
+        run: npm ci
 
       - name: Build signed release APK
         working-directory: src/mobile

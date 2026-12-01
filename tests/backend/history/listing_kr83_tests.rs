@@ -115,3 +115,8 @@ fn sessions_in_the_hidden_dir_are_left_out_of_the_project_list() {
     assert!(!hidden_cwd_in(&home, "/home/u/proj"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// [`hidden_cwd`] 的可喂夹具那一半（数据目录由判据给）。
+fn hidden_cwd_in(data_home: &Path, cwd: &str) -> bool {
+    HiddenCwd::at(data_home).hides(cwd)
+}

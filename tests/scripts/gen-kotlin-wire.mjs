@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // 手机那一侧的线上类型（Kotlin）由这里从 ts-rs 导出的声明生成，不手抄。
 //
-//   读：src/frontend/ui/generated/*.ts（ts-rs 从 Rust 类型导出的那一份）· TypedCommands.ts（命令 ⇒ 入参 · 回包）·
+//   读：src/frontend/ui/generated/*.ts 与 generated/<功能>/*.ts（ts-rs 从 Rust 类型导出的那一份，功能的类型落那个功能的子目录）· generated/<功能>/TypedCommands.ts（各功能的命令 ⇒ 入参 · 回包）·
 //       Rust 源里写成 f32 / f64 的格（TS 只有一种 `number`，整数与小数写回时字节不同 ⇒ 照 Rust 定）·
-//       judgment-rules.ts 里本机那台的机器键 `LOCAL`（手机不手写 `"<local>"`）。
-//   写：src/mobile/core-wire/src/main/kotlin/com/ccmonitor/mobile/core/wire/gen/Generated.kt（类型 ＋ 各自的编解码 ＋ 常量 `LOCAL`）·
-//       同目录 Commands.kt（命令表：命令名 ⇒ 回包怎么解）。
+//       judgment-rules.ts 里手机要的契约常量（[CONTRACT_CONSTS]：本机那台的机器键 `LOCAL` · 待发寿命 `SEEN_KEEP_MS` · 投一句的码分支与期限 `PUT_*`；手机不手写一份）·
+//       Plugins.ts（登记处的插件表：名字 · 档，后端判据照 `FEATURES` 写）。
+//   写：src/mobile/core-wire/src/main/kotlin/com/ccmonitor/mobile/core/wire/gen/ 底下，同一个包：
+//       <功能>/Generated.kt（只被那个功能的命令够到的类型 ＋ 各自的编解码）· Generated.kt（几个功能共用 · 谁都够不到的类型 ＋ 前言 ＋ 契约常量）·
+//       Commands.kt（命令表：命令名 ⇒ 回包怎么解）· Plugins.kt（`Plugin` 全部 · `OptionalPlugin` 只可选的，照 Plugins.ts）。
 //   用法：node tests/scripts/gen-kotlin-wire.mjs            重生成上面两份
 //         node tests/scripts/gen-kotlin-wire.mjs --samples  印每条命令回包的结构夹具（`tests/__fixtures__/wire-replies.golden.json` 的 `sample` 格从它来）
 //
@@ -18,7 +20,7 @@
 // `kotlin.collections.…`，生成类型与编解码那几个 val 写 `com.ccmonitor.mobile.core.wire.gen.…`；不撞的照写短名。
 // 形名撞上一族骨架自己要写的名（判别格的 `String` · `Ordered` · `Variant` … 见 [FAMILY_FRAME]）或跟一族同名 ⇒ 生成时报错，不悄悄出编不过的 Kotlin。
 
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -144,7 +146,17 @@ class Parser {
 }
 
 export function loadDecls() {
-  return declsFrom(readdirSync(GEN).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(join(GEN, f), "utf8")));
+  // 根上的公共类型 ＋ 各功能子目录里的（`generated/<功能>/<T>.ts`）；命令表 `TypedCommands.ts` · 插件表 `Plugins.ts` 不是声明。
+  const files = [];
+  for (const e of readdirSync(GEN, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (e.isFile() && e.name.endsWith(".ts") && e.name !== PLUGINS_TS) files.push(join(GEN, e.name));
+    if (e.isDirectory()) {
+      for (const f of readdirSync(join(GEN, e.name)).sort()) {
+        if (f.endsWith(".ts") && f !== "TypedCommands.ts") files.push(join(GEN, e.name, f));
+      }
+    }
+  }
+  return declsFrom(files.map((f) => readFileSync(f, "utf8")));
 }
 
 /** 几份 TS 声明的原文（每份一个 `export type`）⇒ 名 ⇒ 声明。 */
@@ -166,14 +178,108 @@ export function declsFrom(texts) {
   return decls;
 }
 
-/** TypedCommands.ts：命令 ⇒ { req, reply }（类型表达式）。 */
-function loadCommands() {
-  const text = stripComments(readFileSync(join(GEN, "TypedCommands.ts"), "utf8"));
+/** 登记处的插件表（后端判据照 `FEATURES` 写的值表，不是声明）。 */
+const PLUGINS_TS = "Plugins.ts";
+
+/** 插件表的原文 ⇒ 每个插件 `{name, tier}`，次序照登记处。一行都读不出 ⇒ 抛（读法坏了不许当成「没有插件」）。 */
+export function pluginsFrom(text) {
+  const body = text.match(/export const PLUGINS = \[([\s\S]*?)\] as const/)?.[1];
+  if (body === undefined) throw new Error(`${PLUGINS_TS} 里找不到 PLUGINS`);
+  const rows = [...body.matchAll(/\{ name: "([\w-]+)", tier: "(\w+)" \}/g)].map(([, name, tier]) => ({ name, tier }));
+  if (!rows.length) throw new Error(`${PLUGINS_TS} 的 PLUGINS 一行都读不出`);
+  return rows;
+}
+
+/** `Plugins.kt` 的正文（不带文件头）：[Plugin] 全部、次序照登记处；[OptionalPlugin] 只标了可选的。 */
+export function pluginsKotlin(rows) {
+  const all = rows.map((r) => `    ${upper(r.name)}("${r.name}", Tier.${upper(r.tier)}),`).join("\n");
+  const optional = rows
+    .filter((r) => r.tier === "optional")
+    .map((r) => `    ${upper(r.name)}("${r.name}"),`)
+    .join("\n");
+  return (
+    `/** 登记处编进来的插件：线上名 · 档，次序照登记处（\`generated/${PLUGINS_TS}\`）。 */\nenum class Plugin(val wire: String, val tier: Tier) {\n${all}\n}\n\n` +
+    `/** 标了可选（按台开关）的插件：手机入口带的插件名只许是它。 */\nenum class OptionalPlugin(val wire: String) {\n${optional}\n}\n`
+  );
+}
+
+/** 各功能那一份界面命令表（`generated/<功能>/TypedCommands.ts`）：功能名 ⇒ 原文。 */
+export function commandParts() {
+  const out = new Map();
+  for (const e of readdirSync(GEN, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!e.isDirectory()) continue;
+    const f = join(GEN, e.name, "TypedCommands.ts");
+    try {
+      out.set(e.name, readFileSync(f, "utf8"));
+    } catch {
+      // 这个子目录里没有命令表（只放类型的功能子目录）
+    }
+  }
+  if (out.size === 0) throw new Error("generated/ 底下一份功能命令表都没读到 —— 读法坏了");
+  return out;
+}
+
+/** 一份命令表原文 ⇒ 命令 ⇒ { req, reply, data }（类型表达式；`data` 是那条命令拒绝时带 `data` 的那几个类型）。 */
+export function commandsFrom(raw) {
+  const text = stripComments(raw);
+  const at = text.indexOf("export interface RefusalData");
+  const [table, refusal] = at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at)];
   const out = new Map();
   const re = /^\s*"([a-z0-9-]+)":\s*\{\s*req:\s*([\s\S]*?);\s*reply:\s*([\s\S]*?);\s*code:/gm;
   let m;
-  while ((m = re.exec(text))) {
-    out.set(m[1], { req: new Parser(tokenize(m[2])).type(), reply: new Parser(tokenize(m[3])).type() });
+  while ((m = re.exec(table))) {
+    out.set(m[1], { req: new Parser(tokenize(m[2])).type(), reply: new Parser(tokenize(m[3])).type(), data: [] });
+  }
+  for (const r of refusal.matchAll(/^\s*"([a-z0-9-]+)":\s*(\{[^\n]*\});\s*$/gm)) {
+    const c = out.get(r[1]);
+    if (c) c.data.push(new Parser(tokenize(r[2])).type());
+  }
+  return out;
+}
+
+/** 全部命令（各功能那一份的并）：命令 ⇒ { req, reply, data }。 */
+function loadCommands() {
+  const out = new Map();
+  for (const raw of commandParts().values()) for (const [c, x] of commandsFrom(raw)) out.set(c, x);
+  return out;
+}
+
+/** 一个类型表达式里点名的具名类型（`ref`），不往声明里走。 */
+function refsIn(t, acc = new Set()) {
+  if (Array.isArray(t)) {
+    for (const x of t) refsIn(x, acc);
+  } else if (t && typeof t === "object") {
+    if (t.k === "ref") acc.add(t.name);
+    for (const v of Object.values(t)) if (v && typeof v === "object") refsIn(v, acc);
+  }
+  return acc;
+}
+
+/**
+ * 每个导出类型归哪个功能：只被一个功能的命令（入参 · 回包 · 带 `data` 的码，连它们一层层引到的类型）够到 ⇒ 那个功能；
+ * 被几个功能够到 · 谁都够不到 ⇒ `null`（公共）。`perFeature`：功能名 ⇒ 那一份命令表（[commandsFrom] 的结果）。
+ */
+export function featureOfTypes(decls, perFeature) {
+  const reach = new Map(); // 类型名 ⇒ 够到它的功能
+  for (const [feature, cmds] of perFeature) {
+    const seen = new Set();
+    const todo = [];
+    for (const c of cmds.values()) for (const t of [c.req, c.reply, ...c.data]) todo.push(...refsIn(t));
+    while (todo.length) {
+      const n = todo.pop();
+      if (seen.has(n) || !decls.has(n)) continue;
+      seen.add(n);
+      todo.push(...refsIn(decls.get(n).ty));
+    }
+    for (const n of seen) {
+      if (!reach.has(n)) reach.set(n, new Set());
+      reach.get(n).add(feature);
+    }
+  }
+  const out = new Map();
+  for (const n of decls.keys()) {
+    const fs = reach.get(n);
+    out.set(n, fs && fs.size === 1 ? [...fs][0] : null);
   }
   return out;
 }
@@ -657,6 +763,25 @@ const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, 
 const FORMATS = { b16: "6869", sha256: "0".repeat(64) };
 
 /**
+ * 几格只许二选一、TS 声明里说不出的类型（Rust 那头读回来对不上就拒）⇒ 照几形列出各形的格名；夹具只填第一形：
+ * 别的形里可缺的格不给、可空的给 null。`Needs`：答得了（`ask` ＋ 两格抬头）| 答不了（只 `manualText`），`cmd_wire::sessions::asks::needs`。
+ */
+const ONE_OF = { Needs: [["ask", "askHead", "askPage"], ["manualText"]] };
+
+/** 照 [ONE_OF] 把夹具收成第一形（[decl] 是那个类型的对象声明，可缺的格认 `opt`）。 */
+function firstForm(name, decl, v) {
+  const forms = ONE_OF[name];
+  if (!forms || decl.k !== "obj" || typeof v !== "object" || v === null) return v;
+  const opt = new Map(decl.fields.map((f) => [f.key, f.opt]));
+  const o = { ...v };
+  for (const key of forms.slice(1).flat()) {
+    if (opt.get(key)) delete o[key];
+    else o[key] = null;
+  }
+  return o;
+}
+
+/**
  * 截断往外交的记号（见 [sample]），由外面那一格决定怎么接。`fallback`：外面那一格是必有的、只好落下时给它的值；`undefined` ⇒ 没有，再往外。
  * `null` ⇒ 截断落在一个可空的位置上（并集带 null）：外面是数组 · 键集合的元素就照放 null。
  * `[]` · `{}` ⇒ 容器自己兜底的：只给必有的格，不往别的容器里塞。
@@ -750,7 +875,8 @@ function sample(t, decls, floats, owner, field, env, stack) {
         const end = endOf(d.ty, decls);
         return end === undefined ? new Cut() : end;
       }
-      return sample(d.ty, decls, floats, t.name, field, e, [...stack, key]);
+      const x = sample(d.ty, decls, floats, t.name, field, e, [...stack, key]);
+      return x instanceof Cut ? x : firstForm(t.name, d.ty, x);
     }
     default: return null;
   }
@@ -1079,16 +1205,55 @@ function emitAll(decls, floats) {
 
 const typesOf = (g) => [...g.out.keys()].sort().map((k) => g.out.get(k)).join("\n");
 
+/** 生成的 Kotlin 按功能分份：功能名（公共 ⇒ `null`）⇒ 那一份的类型段。`owner`：[featureOfTypes] 的结果；不是导出类型的（命令表里现起的名）落公共。 */
+export function splitTypes(g, owner) {
+  const parts = new Map();
+  for (const k of [...g.out.keys()].sort()) {
+    const f = owner.get(k) ?? null;
+    if (!parts.has(f)) parts.set(f, []);
+    parts.get(f).push(g.out.get(k));
+  }
+  return new Map([...parts].map(([f, v]) => [f, v.join("\n")]));
+}
+
 /** 全部类型的 Kotlin（Generated.kt 里前言之后那一段）。 */
 export function kotlinTypes(decls, floats) {
   return typesOf(emitAll(decls, floats));
 }
 
-/** `judgment-rules.ts` 原文 ⇒ 本机那台机器键的 Kotlin 常量（契约常量住 `cmd_wire::machine::LOCAL`）；原文里没有 ⇒ 报错。 */
-export function localConst(text) {
-  const m = stripComments(text).match(/^export const LOCAL\s*=\s*("(?:[^"\\]|\\.)*")\s*;/m);
-  if (!m) throw new Error("judgment-rules.ts 里没有 `export const LOCAL = \"…\";`（cmd_wire::machine::LOCAL 没导出）");
-  return `/** 本机那台的机器键（\`cmd_wire::machine::LOCAL\`）。 */\nconst val LOCAL: String = "${esc(JSON.parse(m[1]))}"\n`;
+/**
+ * 手机要的契约常量（`judgment-rules.ts` 里导出的那几个，数据只住契约 crate）：名 · 契约里的家 · 一句说明 · Kotlin 型。
+ * `String` 取字符串字面量，`Long` 取整数字面量，`List<String>` 取 `readonly string[]` 的字符串数组（写成 `val … = listOf(…)`）。
+ */
+const CONTRACT_CONSTS = [
+  { name: "LOCAL", home: "cmd_wire::machine::LOCAL", what: "本机那台的机器键", kt: "String" },
+  { name: "SEEN_KEEP_MS", home: "cmd_wire::sessions::record::queue::SEEN_KEEP_MS", what: "那台记见过 · 撤过的编号多久（毫秒）；待发的寿命：挂过的不照原编号重交", kt: "Long" },
+  { name: "PUT_NO_RECEIPT", home: "cmd_wire::sessions::record::queue::PUT_NO_RECEIPT", what: "投一句那台回的码里算没回执的：留在待发、接上照原编号再交", kt: "List<String>" },
+  { name: "PUT_READ_LIST", home: "cmd_wire::sessions::record::queue::PUT_READ_LIST", what: "投一句那台回的码里要去读那台名单才定的：不重交、不标拒", kt: "List<String>" },
+  { name: "PUT_WAIT_MS", home: "cmd_wire::sessions::record::queue::PUT_WAIT_MS", what: "投一句等那台答复多久（毫秒）", kt: "Long" },
+];
+
+/** 每种 Kotlin 型：原文里那一格的字面量 · 说给人听的型名 · 写成 Kotlin 那一行（`m` 是字面量）。 */
+const CONST_KINDS = {
+  String: { lit: String.raw`("(?:[^"\\]|\\.)*")`, ann: "", say: "字符串", kt: (n, m) => `const val ${n}: String = "${esc(JSON.parse(m))}"` },
+  Long: { lit: String.raw`(-?\d+)`, ann: "", say: "整数", kt: (n, m) => `const val ${n}: Long = ${m}L` },
+  "List<String>": {
+    lit: String.raw`(\[(?:\s*"(?:[^"\\]|\\.)*"\s*,?)*\s*\])`,
+    ann: String.raw`:\s*readonly string\[\]\s*`,
+    say: "readonly string[]",
+    kt: (n, m) => `val ${n}: List<String> = listOf(${JSON.parse(m).map((x) => `"${esc(x)}"`).join(", ")})`,
+  },
+};
+
+/** `judgment-rules.ts` 原文 ⇒ [CONTRACT_CONSTS] 那几个的 Kotlin 常量；原文里缺一个 · 型不对 ⇒ 报错。 */
+export function contractConsts(text) {
+  const src = stripComments(text);
+  return CONTRACT_CONSTS.map(({ name, home, what, kt }) => {
+    const k = CONST_KINDS[kt];
+    const m = src.match(new RegExp(String.raw`^export const ${name}\s*${k.ann}=\s*${k.lit}\s*;`, "m"));
+    if (!m) throw new Error(`judgment-rules.ts 里没有 \`export const ${name} = <${k.say}>;\`（${home} 没导出）`);
+    return `/** ${what}（\`${home}\`）。 */\n${k.kt(name, m[1])}\n`;
+  }).join("\n");
 }
 
 /** 一个类型的结构夹具（`--samples` 出的那一形）；`floats`：类型名 ⇒ 它在 Rust 侧是浮点的那几格（[rustFloatFields]）。 */
@@ -1142,10 +1307,30 @@ function main() {
     );
   }
   const byClass = [...g.out.keys()].filter((k) => /\n {4}(?:val ADAPTER|companion object \{\n {8}val ADAPTER)/.test(g.out.get(k)) || /^data object /m.test(g.out.get(k))).sort();
-  const header = `// 生成的文件（tests/scripts/gen-kotlin-wire.mjs 读 ts-rs 导出的声明出的）。不要手改：改 Rust 那一份类型，再跑 \`npm run gen:types\`。\n@file:Suppress("ktlint", "detekt:all")\n\npackage ${PKG}\n\nimport com.squareup.moshi.JsonAdapter\n`;
-  const types = typesOf(g);
-  const local = localConst(readFileSync(join(GEN, "judgment-rules.ts"), "utf8"));
-  writeFileSync(join(OUT_DIR, "Generated.kt"), `${header}\n${PREAMBLE}\n${local}\n${types}`);
+  const header = `// 生成的文件（tests/scripts/gen-kotlin-wire.mjs 读 ts-rs 导出的声明出的）。不要手改：改 Rust 那一份类型；生成物只在合并树里重打（\`npm run gen:types\`），各分支不重打、不提交。\n@file:Suppress("ktlint", "detekt:all")\n\npackage ${PKG}\n\nimport com.squareup.moshi.JsonAdapter\n`;
+  const owner = featureOfTypes(decls, new Map([...commandParts()].map(([f, raw]) => [f, commandsFrom(raw)])));
+  const split = splitTypes(g, owner);
+  const consts = contractConsts(readFileSync(join(GEN, "judgment-rules.ts"), "utf8"));
+  writeFileSync(join(OUT_DIR, "Generated.kt"), `${header}\n${PREAMBLE}\n${consts}\n${split.get(null) ?? ""}`);
+  for (const f of commandParts().keys()) {
+    const dir = join(OUT_DIR, f);
+    const body = split.get(f);
+    if (body === undefined) {
+      rmSync(dir, { recursive: true, force: true });
+      continue;
+    }
+    mkdirSync(dir, { recursive: true });
+    // 前言那几样 moshi 名（公共那一份连前言一起引）：这一份用到的才引。
+    const more = ["JsonDataException", "JsonReader", "JsonWriter"]
+      .filter((n) => new RegExp(`\\b${n}\\b`).test(body))
+      .map((n) => `import com.squareup.moshi.${n}\n`)
+      .join("");
+    // 同一个包里八份都叫 Generated.kt：功能那几份各起一个门面类名（typealias 也落门面类），不然都是 GeneratedKt、编不过。
+    const jvmName = `@file:JvmName("Generated${pascal(f)}Kt")\n`;
+    writeFileSync(join(dir, "Generated.kt"), `${header.replace("\n\npackage ", `\n${jvmName}\npackage `)}${more}\n${body}`);
+  }
+  const plugins = pluginsKotlin(pluginsFrom(readFileSync(join(GEN, PLUGINS_TS), "utf8")));
+  writeFileSync(join(OUT_DIR, "Plugins.kt"), `${header.replace("\nimport com.squareup.moshi.JsonAdapter\n", "")}\n${plugins}`);
   writeFileSync(
     join(OUT_DIR, "Commands.kt"),
     `${header}\n/** 每条命令（桌面 TypedCommands 那一份）：名字 · 入参类 · 回包类，按命令名取的 [ALL]；按类取编解码的 [BY_CLASS]。 */\nobject Commands {\n    /** 金样逐字节对过的那几条（\`cmd-wire/src/call.rs\` 那张 \`calls!\` 表）⇒ 回包怎么解。 */\n    val REPLIES: Map<String, JsonAdapter<*>> = mapOf(\n${table.map(fq).join("\n")}\n    )\n\n${commands.join("\n")}\n    /** 命令名 ⇒ 那一条。 */\n    val ALL: Map<String, Command<*, *>> by lazy {\n        listOf<Command<*, *>>(\n${[...cmds.keys()].sort().map((c) => `            ${pascal(c)},`).join("\n")}\n        ).associateBy { it.name }\n    }\n\n    /** 每个不带类型参数的类型 ⇒ 它的编解码（按类取，不经反射）。 */\n    val BY_CLASS: Map<Class<*>, JsonAdapter<*>> by lazy {\n        mapOf(\n${byClass.map((k) => `            ${fq(k)}::class.java to ${fq(k)}.ADAPTER,`).join("\n")}\n        )\n    }\n}\n`,

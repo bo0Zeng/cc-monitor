@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { hostFacts, hostOs, readHostFacts, UNKNOWN_HOST, __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { hostFacts, hostOs, readHostFacts, UNKNOWN_HOST, __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { factsOn } from "../../../test-support/host-facts";
 import { REPO_ROOT } from "../../../test-support/repo-root";
 
@@ -39,7 +39,7 @@ describe("readHostFacts", () => {
   });
 
   it("★ 界面生产代码里零处按 User-Agent 判系统（判定只住壳 platform/host_facts.rs）", () => {
-    for (const f of ["src/frontend/ui/settings/host-os.ts", "src/frontend/ui/settings/machine-aliases.ts", "src/frontend/ui/settings/backend-section.ts"]) {
+    for (const f of ["src/frontend/ui/features/machines/settings/host-os.ts", "src/frontend/ui/features/machines/settings/machine-aliases.ts", "src/frontend/ui/features/machines/settings/backend-section.ts"]) {
       expect(readFileSync(resolve(REPO_ROOT, f), "utf8"), f).not.toMatch(/userAgent/);
     }
   });

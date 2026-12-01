@@ -11,7 +11,7 @@ import com.ccmonitor.mobile.core.wire.gen.UserInputsReq
 import com.ccmonitor.mobile.core.wire.gen.HistoryFind as FoundWire
 
 /*
- * 一条会话里找 · 大纲 · 结束：都是那台核心的帧命令，手机只拼入参、解成品（`IPC-COMMANDS.md` 各节）。
+ * 一条会话里找 · 大纲 · 结束：都是那台核心的帧命令，手机只拼入参、解成品（`src/shared/ccm/sessions.md` 各节）。
  * 命中带的是行号（`line`，与实时行的 `seq` 同一个空间）；聊天屏的跳是按那一行的字节起点读（[LineStart]）。
  */
 

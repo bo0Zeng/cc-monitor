@@ -5,7 +5,7 @@ use crate::dispatch::{Connector, LocalOutcome, LocalRun, SyncError, Syncer};
 use crate::plan::{Plan, Vars};
 use crate::rewrite::Rewriter;
 use devsched_wire::conn::{Conn, MemConn, Recv};
-use devsched_wire::{Cap, Exit, Facts, Frame, Hello, Job, Out, StopReason, Stream};
+use devsched_wire::{Exit, Facts, Frame, Hello, Job, Out, StopReason, Stream};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -53,13 +53,18 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(tag: &str) -> TempDir {
         static N: AtomicU32 = AtomicU32::new(0);
-        let p = std::env::temp_dir().join(format!(
+        // 直接放 `/tmp`（root 的、有粘滞位）：经调度跑时 TMPDIR 是那台根下的 `t/xxxx`，节点按作业的 umask 建，可能组可写，
+        // 在它底下造的根查根不过
+        let p = std::path::Path::new("/tmp").join(format!(
             "devsched-sched-{}-{}-{tag}",
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
+        // 只给自己：查根认不出组里有没有别人，umask 002 建出来的组可写目录底下的根不过
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
         TempDir(p)
     }
     pub fn path(&self) -> &Path {
@@ -101,13 +106,16 @@ pub enum Reply {
         outs: Vec<(Stream, String)>,
         code: Option<i32>,
         stop: StopReason,
-        breach: Option<devsched_wire::Breach>,
-        skipped: Vec<String>,
+        breach: Option<devsched_wire::Kind>,
     },
     /// 收了作业就断
     Drop,
     /// 收了作业什么都不回（也不回心跳）
     Silent,
+    /// 同 Silent，收到 `cancel` 也不回（节点卡死的样子）
+    Deaf,
+    /// 同 Silent，收到 `cancel` 就断（连接断了的样子）
+    Hangup,
 }
 
 impl Reply {
@@ -117,7 +125,6 @@ impl Reply {
             code: Some(code),
             stop: StopReason::Done,
             breach: None,
-            skipped: vec![],
         }
     }
     pub fn stop(stop: StopReason) -> Reply {
@@ -126,30 +133,45 @@ impl Reply {
             code: None,
             stop,
             breach: None,
-            skipped: vec![],
         }
+    }
+}
+
+/// 一读就报这一句的错（假节点照真节点的样子：送的那头送不成，读到那一截为止）。
+struct Failing(String);
+impl std::io::Read for Failing {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other(self.0.clone()))
     }
 }
 
 /// 一台假节点的样子。
 #[derive(Clone, Debug)]
 pub struct Node {
+    /// 对账作业（`tree` 为空的那几趟）报的能力：一行一个 `cap <名>`
     pub caps: Vec<String>,
-    pub programs: Vec<String>,
     pub facts: Facts,
     pub proto: String,
     pub root: String,
     pub heartbeat_timeout_s: u64,
+    /// hello 报的根的认属主号（换了 ⇒ 调度端作废那台的记录）
+    pub root_id: String,
     pub reply: Reply,
-    /// 收到 clean 时回「有作业在跑」、不删的那几棵树
+    /// 收到 clean · clean_cache 时回「有作业在跑 / 在用」、不删的那几棵树 · 那几项缓存
     pub busy: Vec<String>,
+    /// 写了 ⇒ 环境作业照真节点的样子在 `<这个目录>/env` 里用 sh 跑（变量 · PATH 段照作业帧），回真输出与退出码；
+    /// hello 报的根也是它。没写 ⇒ 只报 `caps`。
+    pub sh_root: Option<std::path::PathBuf>,
+    /// 收到 fetch 时回这一句（那台下不成）；没写 ⇒ 有 `sh_root` 的照真节点用同一个库下进 `<根>/env/<dir>`
+    pub fetch_fail: Option<String>,
+    /// 退出帧带的实测（CPU 毫秒, 常驻内存 MiB）；没写 ⇒ 不带
+    pub usage: Option<(u64, u64, u64)>,
 }
 
 impl Node {
     pub fn new(caps: &[&str]) -> Node {
         Node {
             caps: caps.iter().map(|s| s.to_string()).collect(),
-            programs: vec![],
             facts: Facts {
                 mem: Some(64 * 1024),
                 psi: Some(0.0),
@@ -159,65 +181,128 @@ impl Node {
                 nproc: Some(1000),
                 ours: Some(0),
                 jobs: 0,
+                io: Some(0.0),
+                ramdisk_used: None,
+                cpus: Some(64),
+                mem_total: Some(128 * 1024),
+                ..Default::default()
             },
             proto: devsched_wire::proto().to_string(),
             root: "/srv/ds".into(),
             heartbeat_timeout_s: 30,
+            root_id: "fakeroot".into(),
             reply: Reply::ok(0),
             busy: vec![],
+            sh_root: None,
+            fetch_fail: None,
+            usage: None,
         }
+    }
+    /// 环境作业在这个沙箱根里真跑（见 `sh_root`）。
+    pub fn in_sh(mut self, root: &Path) -> Node {
+        self.root = root.display().to_string();
+        self.sh_root = Some(root.to_path_buf());
+        self
     }
     pub fn reply(mut self, r: Reply) -> Node {
         self.reply = r;
         self
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn serve(
         self,
         mut c: MemConn,
         host: String,
         log: Arc<Mutex<Vec<(String, Job)>>>,
+        env_log: Arc<Mutex<Vec<(String, Job)>>>,
         beats: Arc<AtomicUsize>,
         cleaned: Arc<Mutex<Vec<(String, String)>>>,
+        stops: Arc<AtomicUsize>,
+        cancels: Arc<AtomicUsize>,
     ) {
         let facts = self.facts.clone();
         let hello = Hello {
             proto: self.proto.clone(),
             version: "fake".into(),
-            caps: self
-                .caps
-                .iter()
-                .map(|n| Cap {
-                    name: n.clone(),
-                    version: "1".into(),
-                })
-                .collect(),
-            programs: self.programs.clone(),
             root: self.root.clone(),
             heartbeat_timeout_s: self.heartbeat_timeout_s,
-            cargo_config: Vec::new(),
+            root_id: self.root_id.clone(),
         };
         if c.send(&Frame::Hello(hello)).is_err()
-            || c.send(&Frame::Facts(self.facts.clone())).is_err()
+            || c.send(&Frame::Facts(Box::new(self.facts.clone()))).is_err()
         {
             return;
         }
         let mut silent = false;
+        // 不回话的那几趟（`cancel` 时照真节点各回一帧 stopped）
+        let mut quiet: Vec<u64> = Vec::new();
+        let mut hangup = false;
+        // 在收 feed 的那一个 fetch：帧本身 · 各份收到的字节 · 收完了几份 · 送的那头说的送不成
+        let mut fed: Option<(devsched_wire::Fetch, Vec<Vec<u8>>, Option<String>)> = None;
         loop {
             // 跟真节点一样：过了心跳时限收不到东西就断
             match c.recv_timeout(Duration::from_secs(self.heartbeat_timeout_s)) {
+                // 环境作业（对账 · 补装 · 删）：照真节点在 `<根>/env` 里跑完的样子回，报这台的能力；不记进交到的作业，另记一份
+                Recv::Frame(Frame::Job(j)) if j.tree.is_empty() => {
+                    env_log.lock().unwrap().push((host.clone(), (*j).clone()));
+                    let (data, code) = match &self.sh_root {
+                        Some(root) => {
+                            let envd = root.join("env");
+                            let _ = std::fs::create_dir_all(&envd);
+                            let mut path = j.path.join(":");
+                            path.push(':');
+                            path.push_str(&std::env::var("PATH").unwrap_or_default());
+                            let o = std::process::Command::new(&j.argv[0])
+                                .args(&j.argv[1..])
+                                .current_dir(&envd)
+                                .envs(&j.env)
+                                .env("PATH", path)
+                                .output()
+                                .unwrap();
+                            let mut d = String::from_utf8_lossy(&o.stdout).to_string();
+                            d.push_str(&String::from_utf8_lossy(&o.stderr));
+                            (d, o.status.code())
+                        }
+                        None => (
+                            self.caps.iter().map(|n| format!("cap {n}\n")).collect(),
+                            Some(0),
+                        ),
+                    };
+                    let _ = c.send(&Frame::Out(Out {
+                        job: j.job,
+                        stream: Stream::Stdout,
+                        data,
+                    }));
+                    let _ = c.send(&Frame::Exit(Exit {
+                        job: j.job,
+                        code,
+                        stop: StopReason::Done,
+                        breach: None,
+                        cpu_ms: None,
+                        mem_mib: None,
+                        threads: None,
+                    }));
+                }
                 Recv::Frame(Frame::Job(j)) => {
                     let id = j.job;
-                    log.lock().unwrap().push((host.clone(), j));
+                    log.lock().unwrap().push((host.clone(), *j));
                     match &self.reply {
                         Reply::Drop => return,
-                        Reply::Silent => silent = true,
+                        Reply::Silent => {
+                            silent = true;
+                            quiet.push(id);
+                        }
+                        Reply::Deaf => silent = true,
+                        Reply::Hangup => {
+                            silent = true;
+                            hangup = true;
+                        }
                         Reply::Exit {
                             outs,
                             code,
                             stop,
                             breach,
-                            skipped,
                         } => {
                             for (s, d) in outs {
                                 let _ = c.send(&Frame::Out(Out {
@@ -231,24 +316,143 @@ impl Node {
                                 code: *code,
                                 stop: *stop,
                                 breach: *breach,
-                                skipped: skipped.clone(),
+                                cpu_ms: self.usage.map(|u| u.0),
+                                mem_mib: self.usage.map(|u| u.1),
+                                threads: self.usage.map(|u| u.2),
                             }));
                         }
                     }
                 }
                 Recv::Frame(Frame::Beat) if !silent => {
                     beats.fetch_add(1, Ordering::SeqCst);
-                    let _ = c.send(&Frame::Facts(facts.clone()));
+                    let _ = c.send(&Frame::Facts(Box::new(facts.clone())));
+                }
+                // 删一项缓存：记成 `cache:<项名>`（跟删树分得开）；busy 里写着那一项 ⇒ 回在用、不删
+                Recv::Frame(Frame::CleanCache(k)) => {
+                    if self.busy.contains(&k.name) {
+                        let _ = c.send(&Frame::Error(devsched_wire::ErrorFrame {
+                            job: None,
+                            msg: format!("缓存 {} 有作业或服务在用，不删", k.name),
+                        }));
+                    } else {
+                        cleaned
+                            .lock()
+                            .unwrap()
+                            .push((host.clone(), format!("cache:{}", k.name)));
+                    }
                 }
                 Recv::Frame(Frame::Clean(k)) => {
                     if self.busy.contains(&k.tree) {
                         let _ = c.send(&Frame::Error(devsched_wire::ErrorFrame {
                             job: None,
-                            msg: format!("{}/{} 有作业在跑，不删", k.project, k.tree),
+                            msg: format!("{}/{} 有作业正在运行，不删除", k.project, k.tree),
                         }));
                     } else {
-                        cleaned.lock().unwrap().push((host.clone(), k.tree));
+                        cleaned
+                            .lock()
+                            .unwrap()
+                            .push((host.clone(), tagged(&k.project, &k.tree)));
                     }
+                }
+                // 自己下：记成 `fetch:<目录名>`；照真节点用同一个库下进沙箱根，或回设好的那一句。
+                // feed：记成 `feed:<目录名>`，字节等 feed 帧送齐了再照同一个库核 · 解（下不成只对自己下的那一路）
+                Recv::Frame(Frame::Fetch(f)) => {
+                    let tag = if f.feed { "feed" } else { "fetch" };
+                    cleaned
+                        .lock()
+                        .unwrap()
+                        .push((host.clone(), format!("{tag}:{}", f.dir)));
+                    for a in &f.archives {
+                        cleaned
+                            .lock()
+                            .unwrap()
+                            .push((host.clone(), format!("fetchurl:{}", a.url)));
+                    }
+                    if f.feed {
+                        fed = Some((f, vec![Vec::new()], None));
+                        continue;
+                    }
+                    let error = match (&self.fetch_fail, &self.sh_root) {
+                        (Some(why), _) => Some(why.clone()),
+                        (_, Some(root)) => devsched_fetch::fetch_into(
+                            &f.archives,
+                            &root.join(devsched_wire::ENV_DIR).join(&f.dir),
+                        )
+                        .err(),
+                        (_, None) => Some("假节点没有根，下不了".into()),
+                    };
+                    let _ = c.send(&Frame::Fetched(devsched_wire::Fetched { id: f.id, error }));
+                }
+                Recv::Frame(Frame::Feed(p)) => {
+                    let Some((f, parts, why)) = fed.as_mut().filter(|(f, ..)| f.id == p.id) else {
+                        continue;
+                    };
+                    parts
+                        .last_mut()
+                        .unwrap()
+                        .extend(devsched_wire::b64_decode(&p.data).expect("feed 帧是 base64"));
+                    match p.end.as_deref() {
+                        None => continue,
+                        Some("") => parts.push(Vec::new()),
+                        Some(w) => *why = Some(w.to_string()),
+                    }
+                    if why.is_none() && parts.len() <= f.archives.len() {
+                        continue;
+                    }
+                    let (f, parts, why) = fed.take().unwrap();
+                    let mut next = parts.into_iter();
+                    let error = match &self.sh_root {
+                        Some(root) => devsched_fetch::fetch_into_with(
+                            &f.archives,
+                            &root.join(devsched_wire::ENV_DIR).join(&f.dir),
+                            |_| {
+                                let b = next.next().unwrap_or_default();
+                                // 送的那头送不成：这一份照真节点读到那一句为止
+                                let tail: Box<dyn std::io::Read> = match &why {
+                                    Some(w) => Box::new(Failing(w.clone())),
+                                    None => Box::new(std::io::empty()),
+                                };
+                                Ok(Box::new(std::io::Read::chain(
+                                    std::io::Cursor::new(b),
+                                    tail,
+                                )))
+                            },
+                        )
+                        .err(),
+                        None => Some("假节点没有根，下不了".into()),
+                    };
+                    let _ = c.send(&Frame::Fetched(devsched_wire::Fetched { id: f.id, error }));
+                }
+                // 跟真节点一样：取消 ⇒ 这条连接上没回话的那几趟各回一帧 stopped
+                Recv::Frame(Frame::Cancel) => {
+                    cancels.fetch_add(1, Ordering::SeqCst);
+                    if hangup {
+                        return;
+                    }
+                    for job in quiet.drain(..) {
+                        let _ = c.send(&Frame::Exit(Exit {
+                            job,
+                            code: None,
+                            stop: StopReason::Stopped,
+                            breach: None,
+                            cpu_ms: None,
+                            mem_mib: None,
+                            threads: None,
+                        }));
+                    }
+                }
+                // 跟真节点一样：停作业 ⇒ 回 stopped 的退出帧
+                Recv::Frame(Frame::Stop(s)) => {
+                    stops.fetch_add(1, Ordering::SeqCst);
+                    let _ = c.send(&Frame::Exit(Exit {
+                        job: s.job,
+                        code: None,
+                        stop: StopReason::Stopped,
+                        breach: None,
+                        cpu_ms: None,
+                        mem_mib: None,
+                        threads: None,
+                    }));
                 }
                 Recv::Frame(_) | Recv::Bad(_) => {}
                 Recv::Timeout | Recv::Closed => return,
@@ -263,6 +467,8 @@ pub struct FakeConnector {
     pub nodes: Mutex<BTreeMap<String, Vec<Node>>>,
     /// 交到各台的作业（台, 作业帧）
     pub jobs: Arc<Mutex<Vec<(String, Job)>>>,
+    /// 交到各台的环境作业（对账 · 补装 · 删：树为空的那几趟）
+    pub env_jobs: Arc<Mutex<Vec<(String, Job)>>>,
     /// 连过几次（台）
     pub opened: Mutex<Vec<String>>,
     /// 这几台在本机这边就起不了连接（`open` 报错）
@@ -271,6 +477,10 @@ pub struct FakeConnector {
     pub beats: Arc<AtomicUsize>,
     /// 各台假节点照 clean 删掉的树（台, 树），按先后
     pub cleaned: Arc<Mutex<Vec<(String, String)>>>,
+    /// 各台假节点一共收到几次停作业
+    pub stops: Arc<AtomicUsize>,
+    /// 各台假节点一共收到几次取消（`cancel`）
+    pub cancels: Arc<AtomicUsize>,
 }
 
 impl FakeConnector {
@@ -321,11 +531,25 @@ impl Connector for FakeConnector {
         };
         let (mine, theirs) = MemConn::pair();
         let log = self.jobs.clone();
+        let env_log = self.env_jobs.clone();
         let name = host.name.clone();
         let beats = self.beats.clone();
         let cleaned = self.cleaned.clone();
-        std::thread::spawn(move || node.serve(theirs, name, log, beats, cleaned));
+        let stops = self.stops.clone();
+        let cancels = self.cancels.clone();
+        std::thread::spawn(move || {
+            node.serve(theirs, name, log, env_log, beats, cleaned, stops, cancels)
+        });
         Ok(Box::new(mine))
+    }
+}
+
+/// 删掉的树：假树的项目（alpha）照原样记，别的项目前面带上项目名，一眼认得出。
+fn tagged(project: &str, tree: &str) -> String {
+    if project == "alpha" {
+        tree.to_string()
+    } else {
+        format!("{project}/{tree}")
     }
 }
 
@@ -340,10 +564,26 @@ pub struct FakeSync {
     pub panic: Mutex<bool>,
     /// 送源码要那台报的能力（真的 rsync 那一路要 `rsync`）
     pub needs: Mutex<Option<&'static str>>,
-    /// 各台上这个项目底下有哪几棵远端树（列树时照它回；没写的台列出来是空的）
-    pub trees: Mutex<BTreeMap<String, Vec<String>>>,
-    /// 叫过对一遍镜像的台
-    pub swept: Mutex<Vec<String>>,
+    /// 各台上各项目底下有哪几项（台 → 项目 → 名字；列树时照它回；没写的台列出来是空的）
+    pub trees: Mutex<BTreeMap<String, BTreeMap<String, Vec<String>>>>,
+    /// 「那台的远端树」：拉回时从这里照点名拷进暂存（没写 ⇒ 什么都没有）
+    pub remote_tree: Mutex<Option<PathBuf>>,
+    /// 拉回过的台
+    pub pulled: Mutex<Vec<String>>,
+    /// 下一回拉回照这个失败（用一次）
+    pub pull_fail: Mutex<Option<SyncError>>,
+}
+
+impl FakeSync {
+    /// 那台 `<根>/projects/<项目>/` 下有这几项。
+    pub fn put_trees(&self, host: &str, project: &str, names: Vec<String>) {
+        self.trees
+            .lock()
+            .unwrap()
+            .entry(host.to_string())
+            .or_default()
+            .insert(project.to_string(), names);
+    }
 }
 
 impl Syncer for FakeSync {
@@ -369,7 +609,11 @@ impl Syncer for FakeSync {
     fn needs(&self) -> Option<&'static str> {
         *self.needs.lock().unwrap()
     }
-    fn trees(&self, host: &Host, _plan: &Plan, _rw: &Rewriter) -> Result<Vec<String>, String> {
+    fn trees(
+        &self,
+        host: &Host,
+        _projects_dir: &str,
+    ) -> Result<BTreeMap<String, Vec<String>>, String> {
         Ok(self
             .trees
             .lock()
@@ -378,9 +622,37 @@ impl Syncer for FakeSync {
             .cloned()
             .unwrap_or_default())
     }
-    fn sweep_mirror(&self, host: &Host, _plan: &Plan, _rw: &Rewriter) -> Result<(), String> {
-        self.swept.lock().unwrap().push(host.name.clone());
+    fn pull(
+        &self,
+        host: &Host,
+        plan: &Plan,
+        _rw: &Rewriter,
+        stage: &Path,
+    ) -> Result<(), SyncError> {
+        self.pulled.lock().unwrap().push(host.name.clone());
+        if let Some(e) = self.pull_fail.lock().unwrap().take() {
+            return Err(e);
+        }
+        let Some(remote) = self.remote_tree.lock().unwrap().clone() else {
+            return Ok(());
+        };
+        let p = plan.project.as_ref().unwrap();
+        // 照 rsync -R 的样子：点名的每一项（文件或整个目录）原样落进暂存的同一相对位置；那台没有的不拉
+        for item in p.list("pull").into_iter().chain(p.list("pulldirs")) {
+            copy_all(&remote.join(&item), &stage.join(&item));
+        }
         Ok(())
+    }
+}
+
+fn copy_all(src: &Path, dst: &Path) {
+    if src.is_dir() {
+        for p in entries_of(src) {
+            copy_all(&p, &dst.join(p.file_name().unwrap()));
+        }
+    } else if src.is_file() {
+        std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        std::fs::copy(src, dst).unwrap();
     }
 }
 
@@ -421,9 +693,15 @@ pub fn plan_in(root: &Path, argv: &[&str]) -> Plan {
         needs: Default::default(),
         own: false,
         local: None,
-        heavy: false,
+        cpus: 1,
+        mem: 1.0,
+        disk: 0.0,
+        fallback: None,
+        timeout: None,
+        wait: None,
+        long: false,
         prio: false,
-        target: None,
+        targets: Vec::new(),
         vars: Vars::new(),
     }
 }

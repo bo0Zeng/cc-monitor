@@ -10,6 +10,16 @@
 use super::*;
 use crate::assets::mcp_sync::There;
 
+impl<'a> Roots<'a> {
+    /// 判据用：生产那张注册表 ＋ 用户级根换成给定的那一个（临时目录）。各家资产的判据都从这里起。
+    pub(crate) fn here_with(user: Option<&'a Path>) -> Roots<'a> {
+        Roots {
+            registry: crate::agents::REGISTRY,
+            user,
+        }
+    }
+}
+
 /// 判据仍用 JSON 写入参：经 `typed::take` 解成入参类型（同帧面那一跳），回包序列化回 JSON 比。
 fn via<R: serde::de::DeserializeOwned, T: serde::Serialize>(
     args: &Value,
@@ -369,9 +379,9 @@ fn paths_in_the_source_are_fenced() {
 fn ledger_with(d: &Path, name: &str, files: Value) -> (PathBuf, String) {
     let file = d.join(relay_route_core::SKILL_LEDGER_REL);
     let root = d.join("skills");
-    crate::assets::skill_ledger::record_at(
+    crate::control::machines::skill_ledger::record_at(
         &own_at(&file),
-        crate::assets::skill_install::Roots::here_with(Some(&root)),
+        &crate::assets::skill_install::Roots::here_with(Some(&root)).finder(),
         &crate::wire::typed::take(&json!({"op": "add", "name": name, "files": files})).unwrap(),
     )
     .expect("记");
@@ -614,9 +624,9 @@ fn what_the_install_plan_says_to_record_is_what_the_uninstall_plan_recognizes() 
     write(&d, "skills/demo/old.md", b"from the source\n");
     write(&d, "skills/demo/new.md", b"brand new\n");
     let file = d.join(relay_route_core::SKILL_LEDGER_REL);
-    crate::assets::skill_ledger::record_at(
+    crate::control::machines::skill_ledger::record_at(
         &own_at(&file),
-        crate::assets::skill_install::Roots::here_with(Some(&root)),
+        &crate::assets::skill_install::Roots::here_with(Some(&root)).finder(),
         &crate::wire::typed::take(&json!({"op": "add", "name": "demo", "files": plan["ledger"]}))
             .unwrap(),
     )

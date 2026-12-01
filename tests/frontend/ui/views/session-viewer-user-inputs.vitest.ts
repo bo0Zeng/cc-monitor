@@ -30,8 +30,8 @@ vi.mock("@tauri-apps/api/core", async () => {
 });
 vi.mock("../../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().mockResolvedValue(undefined) }));
 // 「这一条显示不了」那一格要一条渲染时真抛的记录：uuid 叫 `boom` 的那一条在真渲染器之前抛（别的照真渲染器走）。
-vi.mock("../../../../src/frontend/ui/render-stream-record", async (orig) => {
-  const real = await orig<typeof import("../../../../src/frontend/ui/render-stream-record")>();
+vi.mock("../../../../src/frontend/ui/features/sessions/record/render-stream-record", async (orig) => {
+  const real = await orig<typeof import("../../../../src/frontend/ui/features/sessions/record/render-stream-record")>();
   return {
     ...real,
     renderStreamRecord: (p: { record: { id?: string } }, ...rest: unknown[]) => {
@@ -54,7 +54,7 @@ import {
   type ViewerRigHandles,
 } from "../../../test-support/session-viewer-rig";
 import { REPO_ROOT } from "../../../test-support/repo-root";
-import { SessionViewer } from "../../../../src/frontend/ui/views/session-viewer";
+import { SessionViewer } from "../../../../src/frontend/ui/features/sessions/record/views/session-viewer";
 import { invoke } from "@tauri-apps/api/core";
 import { chanArgsJson, sessionReadCalls, type ChanCallArgs } from "../../../test-support/chan-fake";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";

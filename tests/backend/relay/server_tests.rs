@@ -1,7 +1,7 @@
 //! 中转的组合判据：真中转（`comms_outward`）＋ 后端这一侧的接受循环 · 生产段的上游选择 · tap · 内存探针。
 //! 不需要后端的那几格住中转 crate 自己的 `server_tests.rs`。
 
-use crate::accounts::upstream_select::{self as accounts, table::RoutingTable, Accounts};
+use crate::accounts::relay::{self as accounts, table::RoutingTable, Accounts};
 use crate::common::net::LOOPBACK;
 use crate::relay::test_support::{
     listen, serve, DOWNSTREAM_DEADLINE, INFLIGHT_BODY_CAP, INFLIGHT_CONNECTIONS, UPSTREAM_DEADLINE,
@@ -46,7 +46,7 @@ const TEST_AGENT: &str = "agentA";
 /// 第二家（`routes_two_keys…` 用它证「两个键走同一个进程」）。
 const TEST_AGENT_B: &str = "agentB";
 
-/// 拿**生产段那张决策表**（`accounts::upstream_select::decide`，与 `Accounts::resolve` 同一份实现）
+/// 拿**生产段那张决策表**（`accounts::relay::decide`，与 `Accounts::resolve` 同一份实现）
 /// 问一次，再把答案交给生产段那个渲染函数，返回它吐出来的那串字节。
 ///
 /// ⚠⚠ 判据**不自己判**「这一行该不该换头 / 要不要丢掉客户端那份」——
@@ -375,7 +375,7 @@ fn spawn_fake_upstream_faulted(
                 let mut body = vec![0u8; clen];
                 let mut filled = 0usize;
                 while filled < clen {
-                    match r.read(&mut body[filled..]) {
+                    match read_on(&mut r, &mut body[filled..]) {
                         Ok(0) => break,
                         Ok(k) => filled += k,
                         Err(_) => break,
@@ -887,6 +887,16 @@ fn routes_two_keys_through_one_process_and_strips_the_prefix() {
 /// ⇒ 「拒绝有声」这条性质要的是「拿到 503 **且** 干净收尾」，两个都要断。
 /// 〔死值验：只断第一个值时，把 `respond_and_drain` 的排整个关掉 ⇒ **0 红 / 405**
 ///  —— 那条排就成了一处没人守的代码。断了第二个值它才有牙。〕
+/// 判据这一侧带读期限读 socket：被信号打断（回 `Interrupted`，不管 `SA_RESTART`）就接着读，同产品那一侧。
+fn read_on(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    loop {
+        match r.read(buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            other => return other,
+        }
+    }
+}
+
 fn send_raw(addr: SocketAddr, raw: &str) -> (String, bool) {
     let mut c = TcpStream::connect(addr).expect("connect relay");
     c.set_nodelay(true).expect("nodelay");
@@ -903,7 +913,7 @@ fn send_raw(addr: SocketAddr, raw: &str) -> (String, bool) {
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
     let clean = loop {
-        match c.read(&mut buf) {
+        match read_on(&mut c, &mut buf) {
             Ok(0) => break true,
             Ok(n) => out.extend_from_slice(&buf[..n]),
             Err(_) => break false,
@@ -1413,7 +1423,7 @@ const CHILD_TEST_NAME: &str = "cross_relay::server_tests::relay_child_process_en
 /// # 它走的是**生产接线**
 ///
 /// 独立的 `--relay` 进程删了，中转只住常驻后端里 ⇒ 这里调 `stream/entry.rs` 流模式**真调的那一个**
-/// （`accounts::upstream_select::host_relay`：真环境 · 真上游选择 · tee 落进程级 tap 口）。
+/// （`accounts::relay::host_relay`：真环境 · 真上游选择 · tee 落进程级 tap 口）。
 /// tee 的采集面：交给装配口一个只收不折的 tap 口（生产交的是进程级那一个，`crate::stream::tap::port()`），
 /// 每件逐字写成 tee 交出的那一行（本文件的 `tee_line`：中转那一侧原样交了什么）落 stdout。
 #[test]
@@ -1436,7 +1446,10 @@ fn relay_child_process_entry_point() {
     // ⚠ 凭据那份文件住家里，父进程一定会把家（`CCM_DATA_DIR`）指到夹具目录
     //   （见 `spawn_relay_child_with_creds`）。**绝不能让判据去读用户真实的那份凭据。**
     // 写句柄同 `stream/entry.rs` 那一份：根取这个子进程的环境（父进程已把家与数据目录指到夹具）。
-    let said = crate::faces::rotation_face::host_relay(taps, crate::platform::fs::Own::issue());
+    let said = crate::faces::accounts::rotation::rotation_face::host_relay(
+        taps,
+        crate::platform::fs::Own::issue(),
+    );
     eprintln!("[relay-child] {said}");
     loop {
         std::thread::park();
@@ -1500,7 +1513,47 @@ fn spawn_relay_child_with_creds(up: SocketAddr, creds_path: &std::path::Path) ->
         "child-home-{}",
         up.port()
     )));
+    seed_book(&home, &rows_in(creds_path));
     spawn_relay_child_at(up, creds_path, home)
+}
+
+/// 凭据夹具里有哪几行（`accounts` 底下的 id；顶层写了 key 或端点 ⇒ 另有 `default` 那一行）。
+fn rows_in(creds_path: &std::path::Path) -> Vec<String> {
+    let doc: serde_json::Value = std::fs::read_to_string(creds_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let mut ids: Vec<String> = doc[creds_core::store::ACCOUNTS_FIELD]
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    if doc.get(creds_core::store::KEY_FIELD).is_some()
+        || doc.get(creds_core::store::BASE_URL_FIELD).is_some()
+    {
+        ids.push(creds_core::store::LEGACY_ACCOUNT_ID.to_string());
+    }
+    ids
+}
+
+/// 子进程家目录里的账号库：`ids` 每一个各是一个 Claude 号（号目录照 id 命名，路由段就是它）。key 表里那几行的 key
+/// 只住号目录：中转起来时把表里旧的 key 一次搬进各号目录（`file_face::migrate_keys`），之后照号目录那一格换头。
+fn seed_book(home: &std::path::Path, ids: &[String]) {
+    let accts = home.join(relay_route_core::ACCOUNTS_DIR_REL);
+    std::fs::create_dir_all(&accts).expect("建账号库");
+    let rows: Vec<serde_json::Value> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            let d = accts.join(id);
+            std::fs::create_dir_all(&d).expect("建号目录");
+            serde_json::json!({"name": id, "configDir": d.to_string_lossy(), "isDefault": i == 0, "mode": "isolated"})
+        })
+        .collect();
+    std::fs::write(
+        accts.join(relay_route_core::ACCOUNTS_MANIFEST_NAME),
+        serde_json::json!({"version": 1, "accounts": rows}).to_string(),
+    )
+    .expect("写账号库清单");
 }
 
 /// 同上，家目录由调用方给（泄露判据要一个**空**家目录：让子进程自己铸一把、判据事后才读到它）。
@@ -2252,7 +2305,7 @@ fn a_configured_key_replaces_the_clients_header_instead_of_being_appended() {
 ///
 /// # 死值验落在哪一格
 ///
-/// 把 `accounts::upstream_select::auth_header_of` 里 `XApiKey` 那一支改成 `Some(("Authorization", "Bearer "))`
+/// 把 `accounts::relay::auth_header_of` 里 `XApiKey` 那一支改成 `Some(("Authorization", "Bearer "))`
 /// （形状对、恒答默认那张脸）⇒ 本条的 `x-api-key` 那几格当场红，
 /// 而**默认那一行**那几格仍绿 ⇒ 这一改是**单断**，不是目录级塌陷。
 ///
@@ -2536,7 +2589,7 @@ fn every_chunk_reaches_the_client_before_upstream_sends_the_next_one() {
     let mut body_reads = 0u64;
 
     // 第 1 段：响应头。收到它才放行第 1 块。
-    let n = c.read(&mut buf).expect("响应头必须先到");
+    let n = read_on(&mut c, &mut buf).expect("响应头必须先到");
     assert!(n > 0, "响应头读到 EOF");
     acc.extend_from_slice(&buf[..n]);
     assert!(
@@ -2555,7 +2608,7 @@ fn every_chunk_reaches_the_client_before_upstream_sends_the_next_one() {
     //  走到断言那一刻 `body_reads` **恒等于** `UPSTREAM_EVENTS + 1`，
     //  而下面那条对账拿它跟同一个常量比 ⇒ **结构性恒真** —— 与 `assert!(reads >= 1)` 同一种病。
     loop {
-        let n = c.read(&mut buf).expect(
+        let n = read_on(&mut c, &mut buf).expect(
             "上游卡在门闩上，只有中转把上一块透出来下游才会有下一块 —— \
                  读超时说明中转攒住了某一块（逐块透传红）",
         );
@@ -3151,11 +3204,13 @@ head -n 1 <&3
 "#;
 
 /// 一条**不带钥匙**的中转 URL → `ccm` 直路渲出的那一句 `export`（`--ccm-print` 与经 shell 那一趟同一份，不再手抄）。
+/// `/s/` 那一条照字面插那一条路由的路由钥匙（夹具根钥匙派生，同生产 `route_key_on_disk`）。
 fn rendered_export(url: &str) -> String {
-    crate::control::ccm::plan::relay_export(
+    let key = crate::relay::test_support::test_route_key(url);
+    crate::control::sessions::launch::ccm::plan::relay_export(
         crate::agents::claudecode::paths::BASE_URL_ENV,
         url,
-        None,
+        Some(&key),
     )
 }
 
@@ -3480,10 +3535,19 @@ fn a_row_added_after_the_relay_started_is_picked_up_without_a_restart() {
         "404 那一发漏到上游去了 —— 那是 `KL7` 第 2 条逐字禁的回落"
     );
 
-    // ② **中转不重启**，只把那份文件改掉（多一条带 key 的行）。
+    // ② **中转不重启**：账号库里多一个号、它的号目录里那一家存 key 的那一格写上 key，key 表多一行（不带 key）。
+    seed_book(&relay.home, &["acctA".to_string(), "acctLate".to_string()]);
+    std::fs::write(
+        relay
+            .home
+            .join(relay_route_core::ACCOUNTS_DIR_REL)
+            .join("acctLate/.claude.json"),
+        br#"{"primaryApiKey":"KEY-LATE"}"#,
+    )
+    .expect("写号目录那一格");
     std::fs::write(
         &creds,
-        b"{\n  \"accounts\": {\n    \"acctA\": {},\n    \"acctLate\": { \"api_key\": \"KEY-LATE\" }\n  }\n}\n",
+        b"{\n  \"accounts\": {\n    \"acctA\": {},\n    \"acctLate\": {}\n  }\n}\n",
     )
     .expect("重写凭据夹具");
 
@@ -3857,7 +3921,7 @@ const STATUS_HOMES: &[(&str, &str, StatusGroup)] = &[
         StatusGroup::NoRoute,
     ),
     (
-        "accounts/upstream_select/mod.rs",
+        "accounts/relay/mod.rs",
         "404 Not Found",
         StatusGroup::NoRoute,
     ),
@@ -4215,7 +4279,7 @@ fn rk1_the_minted_key_never_shows_up_in_logs_tee_argv_env_or_upstream() {
             let mut buf = Vec::new();
             let mut one = [0u8; 1];
             while !buf.ends_with(b"\r\n\r\n") {
-                match s.read(&mut one) {
+                match read_on(&mut s, &mut one) {
                     Ok(1) => buf.push(one[0]),
                     _ => break,
                 }

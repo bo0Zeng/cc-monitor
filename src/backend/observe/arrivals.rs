@@ -2,12 +2,25 @@
 //! 与界面看到的 `session_added` 是同一帧；活着的 sid 由一个新进程接上（换号重启：旧的还没走、那一帧不重发）由 watcher 另报一声（[`Arrivals::again`]）。
 //! 等的一方交「认它的那一格 ＋ 只认哪个序号之后报到的」，见到了当场交回 sid。不起线程、不定时。
 
-use cmd_wire::session::ArriveBy;
+use cmd_wire::sessions::session::ArriveBy;
 use copy_core::discard::{Discard, Why};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::wire::Frame;
+
+/// 这台的报到序号：每当一条会话从「不活」变成「活」、或活着的会话由一个新进程接上，加一（只在 [`Arrivals::arrive`] 那一下）。
+static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 此刻的报到序号。起会话之前（`session-open` 回包的 `arrival.since`）· 换号重启停旧之前记下它，之后报到的那一条才算它。
+pub fn mark() -> u64 {
+    SEQ.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 又一条会话报到了 ⇒ 它的序号。
+fn next_seq() -> u64 {
+    SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
 
 /// 等的那一方的耳朵：几份 watcher 共用一个，头一个见到的交、之后的都空着。
 pub(crate) type Tell = Arc<Mutex<Option<tokio::sync::oneshot::Sender<String>>>>;
@@ -82,7 +95,7 @@ impl Arrivals {
 
     /// 记下一次报到（新的序号），交给在等它的。
     fn arrive(&mut self, sid: &str, cwd: Option<String>) {
-        let n = crate::common::arrival_seq::next();
+        let n = next_seq();
         self.waiting.retain(|(by, since, t)| {
             if hit(by, *since, sid, n, cwd.as_deref()) {
                 tell(t, sid);

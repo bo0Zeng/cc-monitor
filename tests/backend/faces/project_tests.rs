@@ -1,6 +1,9 @@
 //! 通用投影的判据：路径写法 · 声明按格目录校验（认不出的不放过）· 挑格 / 去格 · 应答里逐处投影。
 
-use super::*;
+use crate::faces::cells_catalog::cells_of;
+use crate::faces::project::*;
+// 照登记处认得的成品解（投影本身只认交进来的那几件）。
+use crate::stream::inbound::views::parse_view;
 use serde_json::{json, Value};
 
 fn view(v: Value) -> View {
@@ -69,7 +72,8 @@ fn paths_parse_in_the_catalog_spelling() {
 #[test]
 fn every_catalog_cell_is_a_path_a_view_can_name() {
     // 目录里列出来的每一格，原样写进声明都得认（否则出口照目录写的声明会被拒）。
-    for p in PRODUCTS {
+    for p in crate::stream::inbound::views::products_in(crate::stream::inbound::registry::FEATURES)
+    {
         let paths: Vec<String> = cells_of(p).0.into_iter().map(|c| c.path).collect();
         let v = json!({"cells": {p.name: paths.clone()}, "omit": {p.name: paths}});
         assert!(
@@ -249,4 +253,172 @@ fn a_reply_is_projected_at_every_place_its_command_registers() {
         &view(json!({"omit": {"facts": ["touchedFiles"]}})),
     );
     assert_eq!(facts, json!({"end": 3, "permissionMode": null}));
+}
+
+// ── 具名预设 `agent` ────────────────────────────────────────────────────────────
+
+/// 金样里那份会话事实（真代码写的），`children` 补成 `n` 份同一个子会话（脸照活着那一形，按钮 · 语气那几格都在）。
+fn facts_with_children(n: usize) -> Value {
+    let p = guard_core::addr::repo_root().join("tests/__fixtures__/session-reads.golden.json");
+    let g: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let mut f = g["history-facts"].clone();
+    let face = serde_json::to_value(
+        <crate::wire::SessionFace as crate::wire::SessionFaceExt>::of(crate::wire::Life::Live {
+            activity: Some(crate::agents::SessionActivity::Working),
+            host: None,
+        }),
+    )
+    .unwrap();
+    f["children"] = Value::Array(
+        (0..n)
+            .map(|i| json!({"sid": format!("kid-{i:05}"), "title": "t", "face": face.clone()}))
+            .collect(),
+    );
+    f
+}
+
+fn size(v: &Value) -> usize {
+    serde_json::to_string(v).unwrap().len()
+}
+
+#[test]
+fn agent_is_a_named_view_that_names_no_product_and_an_unknown_name_is_refused() {
+    let v = view(json!("agent"));
+    // 预设不点名成品：命令带哪几件就投哪几件（点了命令不出的成品才拒，预设撞不上那一条）。
+    assert!(v.products().is_empty(), "{:?}", v.products());
+    for p in crate::stream::inbound::views::products_in(crate::stream::inbound::registry::FEATURES)
+    {
+        assert!(v.touches(p.name), "预设没管到 {}", p.name);
+    }
+    assert!(!v.touches("no_such_product"));
+    let e = bad(json!("agnet"));
+    assert!(
+        e.contains("unknown preset `agnet`") && e.contains("agent"),
+        "{e}"
+    );
+    // 显式的声明不带预设：只管点名的那几件
+    let explicit = view(json!({"omit": {"facts": ["touchedFiles"]}}));
+    assert!(explicit.touches("facts") && !explicit.touches("record"));
+}
+
+#[test]
+fn the_agent_view_drops_buttons_and_tones_and_keeps_ids_and_status() {
+    let agent = view(json!("agent"));
+    let mut f = facts_with_children(3);
+    let whole = f.clone();
+    project_reply(&mut f, &[("", "facts")], &agent);
+    let kid = &f["children"][0];
+    assert_eq!(kid["sid"], whole["children"][0]["sid"]);
+    assert_eq!(kid["title"], whole["children"][0]["title"]);
+    for gone in ["can", "tone", "dot"] {
+        assert!(kid["face"].get(gone).is_none(), "{gone}: {kid}");
+    }
+    assert_eq!(kid["face"]["life"], whole["children"][0]["face"]["life"]);
+    assert_eq!(f["children"].as_array().unwrap().len(), 3);
+    // 没超预算 ⇒ 不截、不出 `cut`
+    assert!(f.get("cut").is_none(), "{f}");
+    // 别的格照发
+    assert_eq!(f["projectDir"], whole["projectDir"]);
+    assert_eq!(f["pending"][0]["id"], whole["pending"][0]["id"]);
+}
+
+#[test]
+fn over_budget_an_agent_reply_is_cut_and_says_where_and_how_to_go_on() {
+    let agent = view(json!("agent"));
+    let n = 3000;
+    let mut f = facts_with_children(n);
+    // 先照预设投一遍（不截），量出来确实超了 —— 夹具没打到就是空跑。
+    let mut plain = f.clone();
+    project("facts", &mut plain, &agent);
+    assert!(
+        size(&plain) > AGENT_BUDGET,
+        "夹具不够大：{} ≤ {AGENT_BUDGET}",
+        size(&plain)
+    );
+    project_reply(&mut f, &[("", "facts")], &agent);
+    assert!(size(&f) <= AGENT_BUDGET, "截完还超：{}", size(&f));
+    let kept = f["children"].as_array().unwrap().len();
+    assert!(kept > 0 && kept < n, "{kept}");
+    assert_eq!(
+        f["cut"],
+        json!([{"at": "children[]", "kept": kept, "of": n, "resume": "limit"}])
+    );
+    // 留下的是前 `kept` 项，一项不改
+    assert_eq!(
+        f["children"].as_array().unwrap()[..],
+        plain["children"].as_array().unwrap()[..kept]
+    );
+    // 截以外的格与不截那一份逐字相同
+    let strip = |v: &Value| {
+        let mut o = v.as_object().unwrap().clone();
+        o.remove("children");
+        o.remove("cut");
+        o
+    };
+    assert_eq!(strip(&f), strip(&plain));
+}
+
+/// 截了的那张列表带着续页（`pages.<列表>`）⇒ `next` 改成这一页的起点 ＋ 留下的项数：照它续，截掉的那几项不漏。
+/// 原来就是最后一页（`next` 为空）截了也补上 `next`；没截的那几张不动。
+#[test]
+fn a_cut_list_moves_its_next_page_to_the_first_item_it_dropped() {
+    let agent = view(json!("agent"));
+    let n = 3000u64;
+    for (total, next) in [(5000u64, json!(3100)), (3100, Value::Null)] {
+        let mut f = facts_with_children(n as usize);
+        f["pages"] = json!({
+            "children": {"total": total, "exact": true, "next": next},
+            "notices": {"total": 0, "exact": true, "next": null},
+            "touchedFiles": {"total": 0, "exact": true, "next": null},
+        });
+        project_reply(&mut f, &[("", "facts")], &agent);
+        let kept = f["children"].as_array().unwrap().len() as u64;
+        assert!(kept > 0 && kept < n, "{kept}");
+        assert_eq!(
+            f["pages"]["children"],
+            json!({"total": total, "exact": true, "next": 100 + kept}),
+            "这一页从 100 起：续页该从截掉的头一项起"
+        );
+        assert_eq!(
+            f["pages"]["notices"],
+            json!({"total": 0, "exact": true, "next": null})
+        );
+    }
+}
+
+#[test]
+fn an_explicit_view_never_cuts_and_no_view_means_no_projection() {
+    // 只有预设管预算：显式的声明照原样投，再大也不截。
+    let mut f = facts_with_children(3000);
+    let whole = f.clone();
+    project_reply(
+        &mut f,
+        &[("", "facts")],
+        &view(json!({"omit": {"facts": ["touchedFiles"]}})),
+    );
+    assert_eq!(f["children"], whole["children"]);
+    assert!(f.get("cut").is_none());
+    // 不带声明 ⇒ 没有投影（`Plan::apply` 原样交回，字节不变）
+    assert_eq!(parse_view(&Value::Null), Ok(None));
+}
+
+#[test]
+fn a_reply_that_already_has_a_cut_cell_is_not_cut() {
+    let agent = view(json!("agent"));
+    let mut f = facts_with_children(3000);
+    f["cut"] = json!("theirs");
+    project_reply(&mut f, &[("", "facts")], &agent);
+    assert_eq!(f["cut"], json!("theirs"));
+    assert_eq!(f["children"].as_array().unwrap().len(), 3000);
+}
+
+#[test]
+fn a_reply_whose_root_is_not_an_object_is_not_cut() {
+    // 成品住在列表里、整份回包是一串：根上没处写 `cut` ⇒ 不截（不静默截）。
+    let agent = view(json!("agent"));
+    let big = facts_with_children(3000);
+    let mut reply = json!([big]);
+    project_reply(&mut reply, &[("[]", "facts")], &agent);
+    assert_eq!(reply[0]["children"].as_array().unwrap().len(), 3000);
+    assert!(reply[0].get("cut").is_none());
 }

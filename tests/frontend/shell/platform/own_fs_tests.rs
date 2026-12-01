@@ -172,3 +172,26 @@ fn the_two_roots_follow_their_own_rules() {
     );
     std::fs::remove_dir_all(&home).ok();
 }
+
+/// 原子写没成那一句带哪条路径：落盘那一步（换上去了、目录项没落稳）与换上去那一步都报目标，建 · 写旁名报旁名。
+#[test]
+fn a_failed_settle_names_the_target() {
+    use platform_core::atomic::{AtomicFail, Stage};
+    let (at, tmp) = (Path::new("/d/x.json"), Path::new("/d/.x.json.1.0.tmp"));
+    let fail = |stage| AtomicFail {
+        stage,
+        err: Error::from(ErrorKind::Other),
+    };
+    for (stage, want) in [
+        (Stage::Settle, at),
+        (Stage::Replace, at),
+        (Stage::WriteTmp, tmp),
+        (Stage::CreateTmp, tmp),
+    ] {
+        let e = fail_at(at, tmp, fail(stage)).to_string();
+        assert!(
+            e.starts_with(&format!("{}: ", want.display())),
+            "{stage:?} 报的是：{e}"
+        );
+    }
+}

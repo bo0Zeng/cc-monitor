@@ -3,8 +3,8 @@
  * `~/.ssh/config` 里有那一条 ⇒ 只勾它；没有 ⇒ 落在「自己填」、名字那一格是它。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { openAddMachine } from "../../../../src/frontend/ui/settings/add-machine";
-import type { ImportGroup } from "../../../../src/frontend/ui/ssh-config-reads";
+import { openAddMachine } from "../../../../src/frontend/ui/features/machines/settings/add-machine";
+import type { ImportGroup } from "../../../../src/frontend/ui/features/machines/ssh-config-reads";
 
 const group = (label: string, host: string): ImportGroup => ({
   label,

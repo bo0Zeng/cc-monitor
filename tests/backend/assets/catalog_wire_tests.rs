@@ -19,9 +19,12 @@ use super::asset_catalog::{Asset, Catalog, ExtKind, Note, Snapshot};
 /// 线上 `catalog`（JSON）→ 各台快照：同 `assets-catalog-merge` 那一跳（解码器管形状，`machines_of` 判 id 与种类）。
 fn machines_from_wire(
     v: &serde_json::Value,
-) -> Result<std::collections::BTreeMap<String, crate::assets::asset_catalog::Snapshot>, String> {
-    let cat: crate::assets::asset_catalog::CatalogIn =
-        serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+) -> Result<
+    std::collections::BTreeMap<String, crate::assets::asset_catalog::Snapshot>,
+    crate::common::said::Said,
+> {
+    let cat: crate::assets::asset_catalog::CatalogIn = serde_json::from_value(v.clone())
+        .map_err(|e| crate::common::said::Said::from(e.to_string()))?;
     crate::assets::asset_catalog::machines_of(cat.machines)
 }
 
@@ -43,6 +46,7 @@ fn sample() -> Catalog {
         project_dirs: vec!["/p".into()],
         notes: Default::default(),
         shared_mcp: true,
+        ccm: None,
     };
     me.notes.insert(
         "skill:a".into(),
@@ -80,6 +84,7 @@ fn sample() -> Catalog {
         project_dirs: vec![],
         notes: Default::default(),
         shared_mcp: false,
+        ccm: None,
     };
     let mut c = super::asset_catalog::fresh("me".into());
     c.machines.insert("me".into(), me);
@@ -113,6 +118,26 @@ fn the_merge_reads_only_the_machines_of_another_reply() {
         .remove("sharedMcp");
     let got = machines_from_wire(&incoming).unwrap();
     assert_eq!(got, sample().machines);
+}
+
+/// 一台自己的整套（`ccm`）随目录线上来回不丢、线上叫 `ccm`；旧后端的快照不带这一格 ⇒ 线上不出、读回是空。
+#[test]
+fn a_machines_own_ccm_set_travels_with_the_catalog() {
+    let own = super::asset_catalog::OwnSet {
+        names: vec!["ccm".into(), "cc-bus".into()],
+        digest: "d-set".into(),
+    };
+    let mut c = sample();
+    c.machines.get_mut("r").unwrap().ccm = Some(own.clone());
+    let w = serde_json::to_value(super::asset_catalog::wire(&c, &[], false, None)).unwrap();
+    assert_eq!(
+        w["machines"][1]["ccm"],
+        json!({"names": ["ccm", "cc-bus"], "digest": "d-set"})
+    );
+    assert!(w["machines"][0].get("ccm").is_none(), "没有这一格就不出");
+    let back = machines_from_wire(&w).unwrap();
+    assert_eq!(back["r"].ccm, Some(own));
+    assert_eq!(back["me"].ccm, None);
 }
 
 #[test]

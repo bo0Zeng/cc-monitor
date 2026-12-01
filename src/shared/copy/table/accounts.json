@@ -1,0 +1,3567 @@
+{
+  "entries": {
+    "accountChip.label.disabled": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "未启用多账号",
+      "args": []
+    },
+    "machineList.summary.single": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{os} · 单账号",
+      "args": ["os"]
+    },
+    "machineList.summary.accounts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号 {n} · 默认 {name}",
+      "args": ["n", "name"]
+    },
+    "machineList.summary.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号 {n}",
+      "args": ["n"]
+    },
+    "beAcctExec.key.noDoor": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "key 表 {path} 未改动 · 本次未获得写入权",
+      "args": ["path"]
+    },
+    "beAcctExec.rollback.rekey": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "将 {dir} 的行还原到 key 表 {path}",
+      "args": ["dir", "path"]
+    },
+    "beAcctFace.key.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 key 表失败 · {why} · 该账号的行未清除",
+      "args": ["why"]
+    },
+    "beAcctFace.prefs.forgetFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "清除 {name} 的默认模型失败 · {why}",
+      "args": ["name", "why"]
+    },
+    "beAcctPlan.remove.keyOutside": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "key 表 {path} 不在主目录下 · 无法先备份 · {name} 的行未清除",
+      "args": ["name", "path"]
+    },
+    "beAcctPlan.step.dropKey": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "清除 key 表 {path} 中 {dir} 的行",
+      "args": ["dir", "path"]
+    },
+    "beUpstreamFileFace.restore.notSaved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份 {from} 中无 {account} 的行 · 无法还原",
+      "args": ["account", "from"]
+    },
+    "beAcctExec.apply.stopped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "步骤 {step}/{of} 失败 · {what} · {why}\n已完成的步骤均记录在备份 {backup} · 可据此回滚",
+      "args": ["step", "of", "what", "why", "backup"]
+    },
+    "beAcctExec.copy.kind": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 非文件 / 目录 / 链接 · 无法复制",
+      "args": ["path"]
+    },
+    "beAcctExec.isolate.changed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} · 已被其他程序修改 · 未完成 · 可重试",
+      "args": ["path"]
+    },
+    "beAcctExec.isolate.noSource": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "共享库中无 {path} · 无可复制的内容",
+      "args": ["path"]
+    },
+    "beAcctExec.isolate.selfCheck": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "复制后核对不符 · {path} · 已改回链接",
+      "args": ["path"]
+    },
+    "beAcctExec.manifest.stale": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号清单 · 已被其他程序修改 · 未写入 · 可重试",
+      "args": []
+    },
+    "beAcctExec.mkdir.notDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已存在且不是目录",
+      "args": ["path"]
+    },
+    "beAcctExec.remove.outside": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "仅可删除账号库 {accts} 内的内容 · {path} 不在其中",
+      "args": ["accts", "path"]
+    },
+    "beAcctExec.rollback.delete": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "删除 {path} · 本次新建",
+      "args": ["path"]
+    },
+    "beAcctExec.rollback.notSaved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份中无 {path} · 无法还原",
+      "args": ["path"]
+    },
+    "beAcctExec.rollback.outside": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不在账号库、共享库或主目录下 · 已跳过",
+      "args": ["path"]
+    },
+    "beAcctExec.rollback.restore": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "还原 {path}",
+      "args": ["path"]
+    },
+    "beAcctFace.aliases.unparsed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "配置文件 {path} 有错误 ×{n} · 未改动 · 见「别名」",
+      "args": ["n", "path"]
+    },
+    "beAcctFace.aliases.writeFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入失败 · 别名文件 · {why}",
+      "args": ["why"]
+    },
+    "beAcctFace.key.notSaved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已创建账号 · API key 保存失败 · {why} · 可在该账号所在行重新填写",
+      "args": ["why"]
+    },
+    "beAcctFace.key.unknownDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号库中无此账号目录 · {dir} · key 未写入",
+      "args": ["dir"]
+    },
+    "beAcctModel.parse.notObject": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "账号清单最外层不是对象",
+      "args": []
+    },
+    "beAcctPlan.account.unknown": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无账号 {name}",
+      "args": ["name"]
+    },
+    "beAcctPlan.add.taken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号 {name} 已存在",
+      "args": ["name"]
+    },
+    "beAcctPlan.cred.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "文件为空 · {path}",
+      "args": ["path"]
+    },
+    "beAcctPlan.cred.link": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "凭据文件 {path} 是链接 · 导入会使两个账号共用凭据 · 不导入",
+      "args": ["path"]
+    },
+    "beAcctPlan.cred.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "凭据文件 {path} 不存在或不是普通文件",
+      "args": ["path"]
+    },
+    "beAcctPlan.cred.noCredsFile": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{agent} 未声明凭据文件 · 无法导入凭据",
+      "args": ["agent"]
+    },
+    "beAcctPlan.dir.exists": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已存在 · 换用其他名字或先移走它",
+      "args": ["path"]
+    },
+    "beAcctPlan.init.already": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号库已创建 · {path}",
+      "args": ["path"]
+    },
+    "beAcctPlan.init.linkedIdentity": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 是指向 {target} 的链接 · 先改回普通文件再创建账号库",
+      "args": ["path", "target"]
+    },
+    "beAcctPlan.name.shape": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号名不合规 · {name} · 只用字母、数字、_、- · 字母或数字开头 · 最长 {max}",
+      "args": ["name", "max"]
+    },
+    "beAcctPlan.name.zero": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "0 为保留名 · 表示不设配置目录直接启动 claude · 换用其他名字",
+      "args": []
+    },
+    "beAcctPlan.need.noManifest": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器未创建账号库 · {path} 不存在 · 先启用多账号",
+      "args": ["path"]
+    },
+    "beAcctPlan.remove.backupKeeps": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该账号的凭据在备份目录中保留一份\n供还原时使用 · 不需要时可手动删除",
+      "args": []
+    },
+    "beAcctPlan.remove.default": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 是默认账号 · 需在确认框中选择删除默认账号",
+      "args": ["name"]
+    },
+    "beAcctPlan.remove.newDefault": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "默认账号改为 {name}",
+      "args": ["name"]
+    },
+    "beAcctPlan.remove.outside": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不在账号库 {accts} 内 · 无法删除",
+      "args": ["path", "accts"]
+    },
+    "beAcctPlan.remove.zero": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号 0 不可删 · 即不设配置目录的状态",
+      "args": []
+    },
+    "beAcctPlan.repair.entity": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 的 {item} 是独立文件而非共享链接 · 未改动\n需共享时先将内容合并到共享库再删除它",
+      "args": ["name", "item"]
+    },
+    "beAcctPlan.repair.liftBusy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 有会话在运行 · 本次不移动 {item} · 会话结束后再修复",
+      "args": ["name", "item"]
+    },
+    "beAcctPlan.repair.skipMissing": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "跳过 {name} · 目录 {path} 不存在",
+      "args": ["name", "path"]
+    },
+    "beAcctPlan.repair.skipOutside": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "跳过 {name} · 目录 {path} 不在账号库内",
+      "args": ["name", "path"]
+    },
+    "beAcctPlan.step.chmod": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "修改权限 {at} → {mode}",
+      "args": ["at", "mode"]
+    },
+    "beAcctPlan.step.copy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "导入登录信息 · {from} → {to}",
+      "args": ["from", "to"]
+    },
+    "beAcctPlan.step.isolate": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "创建独立副本 {at} · 取自 {from} · 保留共享库中的原件",
+      "args": ["at", "from"]
+    },
+    "beAcctPlan.step.link": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "创建链接 {at} → {target}",
+      "args": ["at", "target"]
+    },
+    "beAcctPlan.step.manifest": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "写入账号清单 {path}",
+      "args": ["path"]
+    },
+    "beAcctPlan.step.mkdir": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "创建目录 {path}",
+      "args": ["path"]
+    },
+    "beAcctPlan.step.move": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "移动文件 {from} → {to}",
+      "args": ["from", "to"]
+    },
+    "beAcctPlan.step.relink": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "修改链接 {at} → {target}",
+      "args": ["at", "target"]
+    },
+    "beAcctPlan.step.remove": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "删除 {path}",
+      "args": ["path"]
+    },
+    "beAcctScan.roots.nested": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "共享库 {shared} 与账号库 {accts} 不能互相嵌套",
+      "args": ["shared", "accts"]
+    },
+    "beAcctScan.roots.outsideHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不在主目录 {home} 下 · 未改动",
+      "args": ["path", "home"]
+    },
+    "beAcctVerify.acct.credMode": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "凭据权限 {mode} · 应为 600 · 点「修复」改回",
+      "args": ["mode"]
+    },
+    "beAcctVerify.acct.credOk": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{item} 为该账号独有 · 权限 600",
+      "args": ["item"]
+    },
+    "beAcctVerify.acct.dirMode": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "目录权限 700",
+      "args": []
+    },
+    "beAcctVerify.acct.dirModeBad": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目录权限 {mode} · 应为 700（内有凭据） · 点「修复」改回",
+      "args": ["mode"]
+    },
+    "beAcctVerify.acct.dirModeInPlace": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "目录权限 {mode} · 该账号目录即共享库 · 不要求 700",
+      "args": ["mode"]
+    },
+    "beAcctVerify.acct.email": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "邮箱：{email}",
+      "args": ["email"]
+    },
+    "beAcctVerify.acct.identityLink": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{item} 是链接 · 两个账号共用身份 · 点「修复」改为该账号独立的副本",
+      "args": ["item"]
+    },
+    "beAcctVerify.acct.identityOwn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{item} 为该账号独有",
+      "args": ["item"]
+    },
+    "beAcctVerify.acct.inPlaceLinks": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该账号目录即共享库 · 不检查共享链接",
+      "args": []
+    },
+    "beAcctVerify.acct.linkBroken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "共享链接 {item} 已断 · 点「修复」重建",
+      "args": ["item"]
+    },
+    "beAcctVerify.global.ownCopies": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{item} 应由各账号共用 · {names} 各有独立副本 · 未合并\n如需改为共用，先将内容合并到共享库中的 {item}，删除各账号中的副本，再点「修复」",
+      "args": ["item", "names"]
+    },
+    "beAcctVerify.global.unclassified": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} 项未归类 · 各账号各用一份：{items}",
+      "args": ["n", "items"]
+    },
+    "beAcctVerify.acct.linkEntity": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{item} 是该账号独有文件 · 改动对其他账号不可见 · 应为共享链接",
+      "args": ["item"]
+    },
+    "beAcctVerify.acct.linkMissing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "缺共享链接 ×{n} · 点「修复」补上",
+      "args": ["n"]
+    },
+    "beAcctVerify.acct.linksOk": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "共享链接 ×{n} 都在",
+      "args": ["n"]
+    },
+    "beAcctVerify.acct.linkWrong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "共享链接 {item} 指向 {target} · 应指向 {want} · 点「修复」改回",
+      "args": ["item", "target", "want"]
+    },
+    "beAcctVerify.acct.noEmail": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "邮箱不明 · 未登录过或无 .claude.json",
+      "args": []
+    },
+    "beAcctVerify.acct.notLoggedIn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未登录 · 在该账号所在行登录",
+      "args": []
+    },
+    "beAcctVerify.acct.outside": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号目录 {path} 不在账号库 {accts} 内 · 也不是共享库",
+      "args": ["path", "accts"]
+    },
+    "beAcctVerify.acct.sourceBroken": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "共享链接 {item} 已断 · 共享库中的 {source} 指向已不存在的 {target}\n需在共享库中修复或删除",
+      "args": ["item", "source", "target"]
+    },
+    "beAcctVerify.drift.nowhere": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{item} 在共享库 · 主目录 · 各账号中均未找到\n或未被使用 · 或已被 Claude Code 移到别处",
+      "args": ["item"],
+      "limited": ["Claude Code"]
+    },
+    "beAcctVerify.global.homeConfig": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 又出现 · 有人未指定账号直接启动过 claude",
+      "args": ["path"]
+    },
+    "beAcctVerify.global.inPlace": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "有账号的目录即共享库 · 其 .claude.json 会与 {home} 分成两份 · 目前未分开",
+      "args": ["home"]
+    },
+    "beAcctVerify.global.inPlaceSplit": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "有账号的目录即共享库 · {shared} 与 {home} 已是两份 .claude.json\n同一登录 · 两套本机状态",
+      "args": ["shared", "home"]
+    },
+    "beAcctVerify.global.noManifest": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未建账号库 · {path} 不存在",
+      "args": ["path"]
+    },
+    "beAcctVerify.global.residue": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "共享库 {shared} 中有 {item}\n不属于任何账号且含登录身份 · 核对后手动移走",
+      "args": ["shared", "item"]
+    },
+    "beAcctVerify.global.residueInPlace": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "共享库中有 {item} · 有账号的目录就是共享库 · 不算问题",
+      "args": ["item"]
+    },
+    "beAcctVerify.global.roots": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{why}",
+      "args": ["why"]
+    },
+    "beAcctVerify.global.zeroIn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号 0 已登录（共享库里有凭据）",
+      "args": []
+    },
+    "beAcctVerify.global.zeroOut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号 0 未登录",
+      "args": []
+    },
+    "beAcctVerify.iso.distinct": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号 ×{n} 的邮箱互不相同",
+      "args": ["n"]
+    },
+    "beAcctVerify.iso.dup": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{a} 与 {b} 同一邮箱 {email} · 两个账号未隔离",
+      "args": ["a", "b", "email"]
+    },
+    "beAcctVerify.iso.tooFew": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已知邮箱的账号不到两个 · 无法比较是否隔离",
+      "args": []
+    },
+    "beAcctWire.cred.outsideHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "凭据文件 {path} 须在主目录 {home} 下 · 写绝对路径或以 ~/ 开头",
+      "args": ["path", "home"]
+    },
+    "beAcctWire.rollback.again": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "备份 {id} 已还原过 · 本次未改动",
+      "args": ["id"]
+    },
+    "beAcctWire.rollback.badId": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份名 {id} 无效 · 只能是备份目录名里 .backup- 后面的一段",
+      "args": ["id"]
+    },
+    "beAcctWire.rollback.badLine": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取撤销清单一行失败 · 内容无法解析 · 已跳过 · {line}",
+      "args": ["line"]
+    },
+    "beAcctWire.rollback.none": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号库 {accts} 中无备份 {id}",
+      "args": ["accts", "id"]
+    },
+    "beAcctWire.rollback.noUndo": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份 {path} 不完整 · 缺撤销清单",
+      "args": ["path"]
+    },
+    "beAcctWire.rollback.partial": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "回滚完成 {done} 步 · 部分步骤失败 · {failed}\n备份仍在 {path} · 排除原因后可再回滚",
+      "args": ["done", "failed", "path"]
+    },
+    "beUpstreamFileFace.keySet.noAccount": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法识别账号目录 {dir} 属于哪个账号 · 未写入",
+      "args": ["dir"]
+    },
+    "beUpstreamFileFace.keySet.badId": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号名「{account}」无效 · 只许字母、数字、- 与 _ · 最长 128 字节 · 未保存",
+      "args": ["account"]
+    },
+    "beUpstreamFileFace.keySet.emptyKey": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "API key 为空 · 未保存",
+      "args": []
+    },
+    "beUpstreamFileFace.keySet.notReadBack": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写后回读 · {path} 里无账号 {account} 的 API key",
+      "args": ["path", "account"]
+    },
+    "beDoor.key.noRandom": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法获取系统随机数 · 生成中继密钥失败",
+      "args": []
+    },
+    "credsStore.error.notJson": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "凭据文件内容无法解析 · 未改动 · 检查逗号与引号",
+      "args": []
+    },
+    "credsStore.error.notObject": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "凭据文件 {path} 的顶层须是对象 {shape} · 未改动",
+      "args": ["path", "shape"]
+    },
+    "credsStore.template.note": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{keyField} 留空 · key 存于各账号目录 · 本文件仅记录端点与鉴权方式",
+      "args": ["keyField"]
+    },
+    "credsStore.template.noteAccounts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "多账号写进 {accountsField} · 每条一个 id（取账号目录末段 · 只许字母、数字、- 和 _） · 可带 base_url、auth_style · base_url 留空用默认上游 · 也支持完整路径 · 例：{example}",
+      "args": ["accountsField", "example"],
+      "waive": {
+        "C-W4": "写进凭据 JSON 模板 _note_accounts 字段的值（文件内容，不进界面）；JSON 字符串里换行会显示成 \\n，只能一行写完",
+        "C-W15": "写进凭据 JSON 模板 _note_accounts 字段的值（文件内容，不进界面）；JSON 字符串里换行会显示成 \\n，只能一行写完",
+        "C-L1": "写进凭据 JSON 模板 _note_accounts 字段的值（文件内容，不进界面）；JSON 字符串里换行会显示成 \\n，只能一行写完"
+      }
+    },
+    "credsStore.template.noteAuthStyle": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "auth_style 是该 key 发送给上游时使用的鉴权头 · 留空用默认 · 填入无法识别的值时不按默认处理 · 后端启动时报出并列出可用的值 · 本地部署不校验凭据时选不发鉴权头的值",
+      "args": [],
+      "waive": {
+        "C-W4": "写进凭据 JSON 模板 _note_auth_style 字段的值（文件内容，不进界面）；JSON 字符串里换行会显示成 \\n，只能一行写完",
+        "C-W15": "写进凭据 JSON 模板 _note_auth_style 字段的值（文件内容，不进界面）；JSON 字符串里换行会显示成 \\n，只能一行写完",
+        "C-L1": "写进凭据 JSON 模板 _note_auth_style 字段的值（文件内容，不进界面）；JSON 字符串里换行会显示成 \\n，只能一行写完"
+      }
+    },
+    "accountChip.label.backendOld": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "后端需要更新",
+      "args": []
+    },
+    "accountChip.label.queryFailed": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "读取账号失败",
+      "args": []
+    },
+    "accountChip.label.noRemote": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "未连接远程机器",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "login.sheet.account": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "登录账号",
+      "args": []
+    },
+    "login.sheet.mcp": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "登录 MCP 服务器",
+      "args": []
+    },
+    "login.act.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "打开登录页",
+      "args": []
+    },
+    "accounts.row.loginElsewhere": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需登录 · 不支持在 app 里登录",
+      "args": []
+    },
+    "accounts.fact.mcpLoginsNotShared": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "MCP 登录不在账号之间同步",
+      "args": []
+    },
+    "accounts.row.missing": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号目录不存在",
+      "args": []
+    },
+    "login.act.reopen": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重新打开",
+      "args": []
+    },
+    "login.act.copyLink": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制链接",
+      "args": []
+    },
+    "login.act.copyCode": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制码",
+      "args": []
+    },
+    "login.sheet.code": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在登录页里填这段码",
+      "args": []
+    },
+    "login.act.submit": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "提交",
+      "args": []
+    },
+    "login.act.restart": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重新开始",
+      "args": []
+    },
+    "login.act.terminal": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "在终端里登录",
+      "args": []
+    },
+    "login.sheet.auto": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "登录页完成后自动结束",
+      "args": []
+    },
+    "login.paste.code": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "授权码",
+      "args": []
+    },
+    "login.paste.redirectUrl": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "回跳地址",
+      "args": []
+    },
+    "login.paste.codeHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "登录完成后登录页上显示的代码",
+      "args": []
+    },
+    "login.paste.redirectUrlHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "浏览器无法打开的页面的完整地址",
+      "args": []
+    },
+    "rsHistory.relay.downRefused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 是按量计费账号 · {where}实时显示未运行（{why}） · 未新建会话",
+      "args": ["account", "where", "why"]
+    },
+    "accounts.badge.apikeyInDir": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "按量计费 · key 在目录中",
+      "args": []
+    },
+    "accounts.badge.apikeyNoEndpoint": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "按量计费 · 端点未配置",
+      "args": []
+    },
+    "accounts.badge.apikeyRelayDown": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "按量计费 · 中继未运行",
+      "args": []
+    },
+    "accounts.badge.apikeyRelayed": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "按量计费 · 经中继",
+      "args": []
+    },
+    "accounts.badge.inPlace": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "不支持切换",
+      "args": []
+    },
+    "beAccountsQuery.loadManifest.noVersion": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "账号清单缺版本号",
+      "args": []
+    },
+    "beAccountsQuery.loadManifest.badVersion": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号清单格式版本 {v} 不受该后端支持 · 仅支持 1",
+      "args": ["v"]
+    },
+    "beAccountsQuery.loadManifest.badJson": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号清单内容无法解析",
+      "args": []
+    },
+    "beAccountsQuery.loadManifest.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取账号清单失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beAccountsQuery.listProductAt.noDefault": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号清单缺默认账号 · 在账号页维护里点「修复」补上",
+      "args": []
+    },
+    "beHttp1.readExactBody.shortBody": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "请求体短于 Content-Length",
+      "args": []
+    },
+    "beRelayListen.prepare.bindFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "绑定本机端口 {port} 失败 · {why}",
+      "args": ["port", "why"]
+    },
+    "beRelayListen.prepare.badUpstream": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "上游地址不可用 · 中继未启动\n仅支持 https 或回环地址",
+      "args": []
+    },
+    "beRelayUpstream.normalizePrefix.doubleSlash": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 路径前缀不能以 // 开头 · 会被解析为另一主机名",
+      "args": []
+    },
+    "beRelayUpstream.parse.hasQuery": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 不能含查询串或 # 片段 · 只能是协议 + 主机 + 可选路径前缀",
+      "args": []
+    },
+    "beRelayUpstream.parse.noHost": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "base_url 缺主机名",
+      "args": []
+    },
+    "beRelayUpstream.parse.badPort": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 端口须为 0–65535 的十进制数",
+      "args": []
+    },
+    "beRelayUpstream.parse.badScheme": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 协议仅支持 https:// 与 http://",
+      "args": []
+    },
+    "beRelayUpstream.parse.notUrl": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 不是网址 · 须以 https:// 或 http:// 开头",
+      "args": []
+    },
+    "beUpstreamCreds.load.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取凭据文件失败 · {why}",
+      "args": ["why"]
+    },
+    "beUpstreamCreds.path.noDataDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到数据目录 · API key 文件未读也未写\n{env} 已设却不是绝对路径 · 或主目录不存在",
+      "args": ["env"]
+    },
+    "beUpstreamTable.noteAuthStyleNoAuth.say": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不发任何鉴权头 · 客户端自带的也不转发\n用于不校验凭据的本地部署",
+      "args": []
+    },
+    "beUpstreamTable.noteAuthStyleXApiKey.say": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "用 x-api-key 头将 key 发给上游 · 非默认方式 · 丢弃客户端自带的鉴权头",
+      "args": [],
+      "waive": {
+        "C-T1": "x-api-key 是 HTTP 头的真名，用户在凭据文件里写的就是它"
+      }
+    },
+    "beUpstreamTable.noteAuthStyleBearer.say": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "用 Authorization: Bearer 头将 key 发给上游 · 丢弃客户端自带的鉴权头",
+      "args": []
+    },
+    "beUpstreamTable.notePathPrefix.say": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "base_url 带路径前缀 · 上游收到的是前缀 + 客户端路径\n与第一段重复时不合并",
+      "args": []
+    },
+    "beUpstreamTable.whyAuthStyleUnknown.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "auth_style 的值无法识别 · 支持的值见下一行",
+      "args": []
+    },
+    "beUpstreamTable.whyPlaintextOffLoopback.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 是明文 http 且主机非本机 · key 会以明文传输\n改用 https 或将上游部署在本机",
+      "args": []
+    },
+    "beUpstreamEndpoint.relay.notListening": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器的中继未运行 · 原因见该机器的后端日志",
+      "args": []
+    },
+    "beUpstreamTable.whyNoFamily.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号所属的 agent 未登记上游 · 此行未列入",
+      "args": []
+    },
+    "beUpstreamTable.whyIdUnusable.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号 id 无法用于请求地址 · 只许字母、数字、- 与 _ · 最长 128 字节",
+      "args": []
+    },
+    "beUpstream.decide.noRow": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "凭据文件里无此账号",
+      "args": []
+    },
+    "beUpstream.decide.agentNotRegistered": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "此 agent 未登记上游",
+      "args": []
+    },
+    "beServer.words.notHttp": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "响应不是 HTTP",
+      "args": []
+    },
+    "beServer.words.onlyInterim": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "一直无最终响应",
+      "args": []
+    },
+    "beServer.words.hopConnect": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "建立连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beServer.words.hopWait": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "等待响应",
+      "args": []
+    },
+    "beServer.words.hopRead": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读取响应",
+      "args": []
+    },
+    "beServer.words.sendFailed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "请求未发完即断开",
+      "args": []
+    },
+    "beServer.words.hopSend": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "发送请求",
+      "args": []
+    },
+    "beServer.sentence.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上游 {host}:{port} {result} · 停在{hop}",
+      "args": ["host", "port", "result", "hop"]
+    },
+    "credsPerm.measure.noSecurity": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取访问权限失败 · {why}",
+      "args": ["why"]
+    },
+    "credsPerm.createPrivate.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该系统不支持创建仅本人可读的文件 · {path}",
+      "args": ["path"]
+    },
+    "credsPerm.measure.unsupported": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "该平台不支持查询文件权限",
+      "args": []
+    },
+    "credsPerm.measure.noMetadata": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取文件信息失败 · {why}",
+      "args": ["why"]
+    },
+    "credsPerm.measure.unknownAce": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "权限列表里有无法识别的条目 · 类型 {kind}",
+      "args": ["kind"]
+    },
+    "credsPerm.judge.undetermined": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "权限状态未知 · {why} · 需手动确认仅本人可读",
+      "args": ["why"]
+    },
+    "credsPerm.judge.fixWindows": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "资源管理器「属性 → 安全」里只留本人、SYSTEM 与 Administrators",
+      "args": [],
+      "waive": {
+        "C-W13": "「」里是 Windows 资源管理器里的叫法，不是本程序界面上的名字"
+      }
+    },
+    "credsPerm.judge.tooWideWindows": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "权限列表里本人之外还有 {who}",
+      "args": ["who"]
+    },
+    "credsPerm.judge.whoCan": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{who}（{can}）",
+      "args": ["who", "can"]
+    },
+    "credsPerm.judge.canRead": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可读",
+      "args": []
+    },
+    "credsPerm.judge.canWrite": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可写",
+      "args": []
+    },
+    "credsPerm.judge.canReadWrite": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可读写",
+      "args": []
+    },
+    "credsPerm.judge.canChangePerms": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可改权限",
+      "args": []
+    },
+    "credsPerm.judge.group": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "同组用户",
+      "args": []
+    },
+    "credsPerm.judge.others": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "其他用户",
+      "args": []
+    },
+    "credsPerm.judge.fixUnix": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "运行 chmod 600 <该文件>",
+      "args": []
+    },
+    "credsPerm.judge.tooWideUnix": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "权限 {mode} · 本人之外还有{who}",
+      "args": ["mode", "who"]
+    },
+    "credsPerm.judge.notOwner": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "属主不是本人 · 属主 {owner}",
+      "args": ["owner"]
+    },
+    "credsPerm.judge.fixOwner": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "确认来历后改由本人持有 · 只给本人读写",
+      "args": []
+    },
+    "credsPerm.judge.noDacl": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无权限列表 · 所有人可读写",
+      "args": []
+    },
+    "credsPerm.notice.apikey": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "API key 凭据文件",
+      "args": []
+    },
+    "credsPerm.notice.relayKey": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "中继密钥文件",
+      "args": []
+    },
+    "beRelayListen.key.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到主目录（HOME / USERPROFILE 均无）",
+      "args": []
+    },
+    "beRelayListen.key.unavailable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "获取中继密钥失败 · {why} · 中继未启动（无密钥时任何人都可使用）",
+      "args": ["why"]
+    },
+    "beRelayUpstream.parse.whitespace": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "base_url 含空白字符（空格、制表符或换行） · 需删除",
+      "args": []
+    },
+    "beAcctMcpShare.store.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取各账号共用的 MCP 文件失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beAcctMcpShare.store.cannotUse": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "各账号共用的 MCP 文件 {path} 不可用 · {why} · 本次不同步\n移走该文件后将按各账号当前状态重建",
+      "args": ["path", "why"]
+    },
+    "beAcctMcpShare.sync.paused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "MCP 同步已停止 · 先恢复同步",
+      "args": []
+    },
+    "beAcctMcpShare.sync.noLibrary": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无账号库 · 无 MCP 可同步",
+      "args": []
+    },
+    "beAcctMcpShare.store.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存共用 MCP 失败 · {why}",
+      "args": ["why"]
+    },
+    "beAcctMcpShare.note.unreadable": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{account} 的配置 {path} 无法读取 · {why} · 本次不同步它",
+      "args": ["account", "path", "why"]
+    },
+    "beAcctMcpShare.note.backupFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份失败 · {why} · 未改动",
+      "args": ["why"]
+    },
+    "beAcctMcpShare.note.writeFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{account} 同步失败 · {why}",
+      "args": ["account", "why"]
+    },
+    "beAcctMcpLogins.note.writeFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{account} 的 MCP 登录同步失败 · {why}",
+      "args": ["account", "why"]
+    },
+    "beAcctMcpShare.note.stale": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{account} 的配置刚被修改 · 修改完成后自动重新同步",
+      "args": ["account"]
+    },
+    "beAcctMcpShare.note.familyUnread": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{agent} 的 MCP 条目无法读取 · {why} · 本次未列出",
+      "args": ["agent", "why"]
+    },
+    "beAcctMcpShare.name.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "共用 MCP 里无 {name}",
+      "args": ["name"]
+    },
+    "beAcctMcpShare.pick.noSuch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 里已无 {name} · 刷新后再选",
+      "args": ["name", "account"]
+    },
+    "beAcctFace.mcp.synced": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "共用 MCP 已同步 · {accounts} · 新会话生效",
+      "args": ["accounts"]
+    },
+    "beAcctFace.mcp.conflicts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "共用 MCP 中 {names} 两边都修改过 · 未自动选择 · 需在账号页选择版本",
+      "args": ["names"]
+    },
+    "beAcctFace.mcp.failed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "共用 MCP 同步失败 · {why}",
+      "args": ["why"]
+    },
+    "beQuotaLedger.read.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到该机器的数据目录 · 无法读取额度记录",
+      "args": []
+    },
+    "beRotation.read.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到该机器的数据目录 · 无法保存轮换配置",
+      "args": []
+    },
+    "beRotation.read.older": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 格式为第 {theirs} 版 · 仅支持第 {mine} 版 · 轮换已停用 · 未改动 · 需手动删除",
+      "args": ["path", "theirs", "mine"]
+    },
+    "beQuotaWarm.run.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动额度窗口失败 · {why}",
+      "args": ["why"]
+    },
+    "beRotation.hold.noAutoResume": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "暂停超过 {dur} · 客户端不会自动恢复 · 需手动继续",
+      "args": ["dur"]
+    },
+    "beQuotaProbe.agent.unsupported": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{agent} · 无用量查询",
+      "args": ["agent"]
+    },
+    "beQuotaProbe.account.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{account} · 不在账号库",
+      "args": ["account"]
+    },
+    "beQuotaProbe.account.apiKey": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} · 按量计费 · 无订阅用量",
+      "args": ["account"]
+    },
+    "beQuotaProbe.run.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动 {program} 失败 · {why}",
+      "args": ["program", "why"]
+    },
+    "beLogin.start.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动 {program} 登录失败 · {why}",
+      "args": ["program", "why"]
+    },
+    "beLogin.start.noLink": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "登录页链接未出现 · 原因不明",
+      "args": []
+    },
+    "beLogin.start.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "登录程序未给出登录链接即退出",
+      "args": []
+    },
+    "beLogin.finish.refused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "登录未完成 · 需重新开始",
+      "args": []
+    },
+    "beLogin.finish.badPaste": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "粘贴的内容与本次登录不一致 · 可重新粘贴",
+      "args": []
+    },
+    "beLogin.finish.noJob": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本次登录不存在 · 需重新开始",
+      "args": []
+    },
+    "beLogin.start.elsewhere": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动在登录程序所在机器的浏览器里完成登录",
+      "args": []
+    },
+    "beLogin.out.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "退出登录未完成",
+      "args": []
+    },
+    "beLogin.out.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "{account} 已退出登录",
+      "args": ["account"]
+    },
+    "beLogin.status.in": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "{account} 已登录",
+      "args": ["account"]
+    },
+    "beLogin.status.out": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "{account} 未登录",
+      "args": ["account"]
+    },
+    "beLogin.status.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法读取登录状态",
+      "args": []
+    },
+    "beLogin.finish.slow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "登录程序暂未返回结果 · 可稍后重新粘贴",
+      "args": []
+    },
+    "beLogin.account.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "账号库里无 {account}",
+      "args": ["account"]
+    },
+    "beLogin.account.apiKey": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{account} 是 API key 账号 · 无需登录",
+      "args": ["account"]
+    },
+    "beLogin.account.otherAgent": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{account} 是 {own} 的账号 · 不属于 {agent}",
+      "args": ["account", "own", "agent"]
+    },
+    "beLogin.account.noAgent": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无法识别 {account} 所属的 agent 类型",
+      "args": ["account"]
+    },
+    "beLogin.mcp.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "配置里无 MCP 服务器 {server}",
+      "args": ["server"]
+    },
+    "beLogin.agent.unsupported": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{agent} · 不支持在 app 里登录",
+      "args": ["agent"]
+    },
+    "beManual.list.accountLogin": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{account} 需登录",
+      "args": ["account"]
+    },
+    "beManual.list.mcpLogin": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "MCP {server} 需登录（{account}）",
+      "args": ["server", "account"]
+    },
+    "beManual.list.mcpLoginBare": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "MCP {server} 需登录",
+      "args": ["server"]
+    },
+    "beManual.list.secretFile": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{what} {path}：{how}",
+      "args": ["what", "path", "how"]
+    },
+    "beManual.list.mcpNoFix": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{agent} 不支持在 app 里登录 MCP · 需手动登录",
+      "args": ["agent"]
+    },
+    "beManual.list.prefsOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 为第 {theirs} 版格式 · 该后端仅支持第 {mine} 版 · 设置均未生效 · 使用默认值",
+      "args": ["path", "theirs", "mine"]
+    },
+    "beManual.why.prefsOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动重填设置或删除该文件 · 修改设置时原文件另存为 {keep}",
+      "args": ["keep"]
+    },
+    "beManual.list.ledgerOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 为第 {theirs} 版格式 · 该后端仅支持第 {mine} 版 · 安装与卸载 skill 均被拒绝",
+      "args": ["path", "theirs", "mine"]
+    },
+    "beManual.why.ledgerOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动删除该文件 · 此前安装的 skill 需手动卸载",
+      "args": []
+    },
+    "beManual.list.rotationOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 为第 {theirs} 版格式 · 该后端仅支持第 {mine} 版 · 轮换已停止 · 原文件未改动",
+      "args": ["path", "theirs", "mine"]
+    },
+    "beManual.why.rotationOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动删除该文件 · 删除后轮换从空记录开始",
+      "args": []
+    },
+    "beNeeds.manual.toSettings": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "去设置",
+      "args": []
+    },
+    "beQuotaProbe.run.exit": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{program} 查询用量失败 · 原因不明",
+      "args": ["program"]
+    },
+    "beOauthStore.apiKey.noCell": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该 agent 类型无 API key 账号 · 账号目录不存放 key",
+      "args": []
+    },
+    "beOauthStore.apiKey.busy": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号目录中的登录文件正被占用 · 稍后再启动",
+      "args": []
+    },
+    "beOauthStore.lock.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "加锁失败 · {why} · 锁目录 {path}",
+      "args": ["why", "path"]
+    },
+    "beOauth.writeback.timedOut": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "登录信息被 Claude 持续占用 · 新令牌未保存\n旧令牌过期后需登录",
+      "args": []
+    },
+    "beOauth.unusable.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · {account} 登录信息 · {why}",
+      "args": ["account", "why"]
+    },
+    "beOauth.unusable.expired": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 登录已过期 · 需登录",
+      "args": ["account"]
+    },
+    "beOauth.unusable.cannotRenew": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 无法续期 · 该 agent 类型未登记令牌端点 · 凭据中未记录登录来源",
+      "args": ["account"]
+    },
+    "beOauth.unusable.busy": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 续期中 · 本次未切换",
+      "args": ["account"]
+    },
+    "beOauth.unusable.rejected": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "账号 {account} 登录续期失败 · 被拒绝 · 需登录",
+      "args": ["account"]
+    },
+    "beOauth.unusable.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 续期失败 · {why}",
+      "args": ["account", "why"]
+    },
+    "beOauth.unusable.writeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 已续期 · 写回失败 · {why}",
+      "args": ["account", "why"]
+    },
+    "beOauth.unusable.baseUntouched": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{account} 是账号 0 · 该 agent 类型的账号 0 由其自身续期 · cc-monitor 不续期也不写入",
+      "args": ["account"]
+    },
+    "beOauth.refresh.status": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "刷新登录失败 · 被拒绝",
+      "args": []
+    },
+    "beOauth.refresh.unparsable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "刷新登录失败 · 内容无法解析",
+      "args": []
+    },
+    "acct.kind.sub": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "订阅",
+      "args": []
+    },
+    "acct.kind.api": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "按量计费",
+      "args": []
+    },
+    "acct.tag.key": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需 key",
+      "args": []
+    },
+    "acct.tag.baseUntouched": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已过期 · 不由 cc-monitor 续期",
+      "args": []
+    },
+    "acct.slot.fiveHour": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "5h",
+      "args": []
+    },
+    "acct.slot.sevenDay": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "7d",
+      "args": []
+    },
+    "acct.row.over": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "超额",
+      "args": []
+    },
+    "acct.val.perPct": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "1% ≈ {n}",
+      "args": ["n"],
+      "waive": {
+        "C-W1": "约等于号夹在两个数之间读得最快；用量卡头那一行窄屏也要放得下，换成「约」更长"
+      }
+    },
+    "acct.window.tier": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{slot} {tier}",
+      "args": ["slot", "tier"]
+    },
+    "acct.verdict.can": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可用账号 {n}",
+      "args": ["n"]
+    },
+    "acct.verdict.none": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "均不可用",
+      "args": []
+    },
+    "acct.verdict.ofAgent": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{account}（{agent}）",
+      "args": ["account", "agent"]
+    },
+    "acct.verdict.earliest": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "最早 {account} ↻{at} ({rel})",
+      "args": ["account", "at", "rel"]
+    },
+    "acct.verdict.earliestAt": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "最早 {account} ↻{at}",
+      "args": ["account", "at"]
+    },
+    "acct.val.refusedPct": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{pct}% · 被拒",
+      "args": ["pct"]
+    },
+    "acct.val.overOn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "使用中",
+      "args": []
+    },
+    "acct.reset.at": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "↻{at}",
+      "args": ["at"]
+    },
+    "acct.reset.tomorrow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "明天 {at}",
+      "args": ["at"]
+    },
+    "acct.window.unread": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未读到",
+      "args": []
+    },
+    "beLibrary.needsLogin.toDefault": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 需登录 · 未启动\n可改用默认账号 {alt}",
+      "args": ["name", "alt"]
+    },
+    "beLibrary.needsLogin.toBase": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 需登录 · 未启动\n可改用「不指定账号」",
+      "args": ["name"]
+    },
+    "acct.unread.for": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{dur}未读到用量",
+      "args": ["dur"]
+    },
+    "acct.unread.forWhy": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{dur}未读到用量 · {why}",
+      "args": ["dur", "why"]
+    },
+    "acct.unreadWhy.unreachable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "查询超时",
+      "args": []
+    },
+    "acct.unreadWhy.failed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "查询失败",
+      "args": []
+    },
+    "acct.head.refused": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "被拒至 {at}",
+      "args": ["at"]
+    },
+    "acct.val.overReady": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已开",
+      "args": []
+    },
+    "acct.seen.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无采样",
+      "args": []
+    },
+    "acct.text.readFail": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 额度记录 · 原因不明",
+      "args": []
+    },
+    "acct.warm.unreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{why} · 不发送",
+      "args": ["why"]
+    },
+    "acct.warm.unseen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无采样 · 发送一条消息后显示",
+      "args": []
+    },
+    "acct.warm.refused": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "被拒（{w}）↻{at}",
+      "args": ["w", "at"]
+    },
+    "acct.warm.weekFull": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "7d 用满 ↻{at}",
+      "args": ["at"]
+    },
+    "acct.warm.ticking": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "5h {pct}% ↻{at}",
+      "args": ["pct", "at"]
+    },
+    "acct.warm.noWindow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无 5h 窗口",
+      "args": []
+    },
+    "acct.val.noLimit": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无限额",
+      "args": []
+    },
+    "acct.tag.home": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未指定账号",
+      "args": []
+    },
+    "acct.chip.ariaDefault": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "新会话默认账号 {name}",
+      "args": ["name"]
+    },
+    "acct.hover.noRelay": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "未实时显示",
+      "args": []
+    },
+    "acct.hover.switch": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "切换",
+      "args": []
+    },
+    "acct.hover.restartOnly": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "仅重启切换",
+      "args": []
+    },
+    "acct.own.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "自设上游 · 额度不可见 · 账号切换不适用",
+      "args": []
+    },
+    "acct.own.usage": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "不可见（自设上游）",
+      "args": []
+    },
+    "acct.own.switch": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "不适用",
+      "args": []
+    },
+    "acct.panel.sub": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{session} · {machine}",
+      "args": ["session", "machine"]
+    },
+    "acct.now.noRelay": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未实时显示 · 无用量 · 不自动轮换",
+      "args": []
+    },
+    "acct.menu.manage": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "管理账号…",
+      "args": []
+    },
+    "acct.home.avatar": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "~",
+      "args": []
+    },
+    "tabBar.hover.account": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "账号 {name}",
+      "args": ["name"]
+    },
+    "usageHud.chip.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "上下文 —",
+      "args": []
+    },
+    "usageHud.panel.label": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "上下文用量",
+      "args": []
+    },
+    "usageHud.panel.usage": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "最新一轮 {tok} / {limit} · {model}",
+      "args": ["tok", "limit", "model"]
+    },
+    "usageHud.panel.from": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "上限来源：{from}",
+      "args": ["from"]
+    },
+    "usageHud.panel.fix": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改上限…",
+      "args": []
+    },
+    "usageHud.panel.unknownLimit": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "上限未知 · 只显示用量",
+      "args": []
+    },
+    "usageHud.panel.tokensOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "最新一轮 {tok} · {model}",
+      "args": ["tok", "model"]
+    },
+    "usageHud.panel.setLimit": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "设上限",
+      "args": []
+    },
+    "usageHud.panel.unavailable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 会话信息 · 原因不明",
+      "args": []
+    },
+    "acctNew.name.example": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "work",
+      "args": []
+    },
+    "acctNew.name.commands": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "新增命令：{names}",
+      "args": ["names"]
+    },
+    "acctNew.access.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "登录方式",
+      "args": []
+    },
+    "acctNew.access.subscription": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "订阅 · 终端登录",
+      "args": []
+    },
+    "acctNew.base.example": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "https://…",
+      "args": []
+    },
+    "acctNew.base.help": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留空 = 官方地址",
+      "args": []
+    },
+    "acctNew.key.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "API key",
+      "args": []
+    },
+    "acctNew.key.help": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "存于 {machine} · 仅显示末四位",
+      "args": ["machine"]
+    },
+    "acctNew.key.keep": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留空 = 不改",
+      "args": []
+    },
+    "acctNew.auth.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "鉴权方式",
+      "args": []
+    },
+    "acctNew.auth.bearer": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "Bearer 头",
+      "args": []
+    },
+    "acctNew.auth.xApiKey": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "x-api-key 头",
+      "args": [],
+      "waive": {
+        "C-T1": "x-api-key 是 HTTP 头的真名，上游文档里写的就是它"
+      }
+    },
+    "acctNew.auth.none": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "不发鉴权头",
+      "args": []
+    },
+    "acctNew.models.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "模型名映射",
+      "args": []
+    },
+    "acctNew.models.help": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留空 = 用默认模型",
+      "args": []
+    },
+    "acctNew.models.main": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "主模型",
+      "args": []
+    },
+    "acctNew.models.small": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "小快模型",
+      "args": []
+    },
+    "acctNew.models.subagent": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "agent 模型",
+      "args": []
+    },
+    "acctNew.import.toggle": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "导入已有登录",
+      "args": []
+    },
+    "acctNew.import.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "已有登录的凭据文件",
+      "args": []
+    },
+    "acctNew.import.example": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "~/.claude/.credentials.json",
+      "args": [],
+      "waive": {
+        "C-W15": "路径示例本身，截短就不是那个路径"
+      }
+    },
+    "acctNew.form.createLogin": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "创建并登录",
+      "args": []
+    },
+    "acctNew.discard.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "放弃填写的内容",
+      "args": []
+    },
+    "acctPage.head.default": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "新会话默认 {name}",
+      "args": ["name"]
+    },
+    "acctPage.head.new": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新建账号",
+      "args": []
+    },
+    "acctPage.row.keyNotSaved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "API key 未保存",
+      "args": []
+    },
+    "acctPage.row.more": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "更多操作 · {name}",
+      "args": ["name"],
+      "waive": {
+        "C-W15": "图标按钮的读屏名，带账号名区分各行（带用户名字的那一类）"
+      }
+    },
+    "acctPage.menu.changeKey": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "更换 API key…",
+      "args": []
+    },
+    "acctPage.menu.relogin": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "重新登录…",
+      "args": []
+    },
+    "acctPage.menu.copyCommands": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "复制命令名",
+      "args": []
+    },
+    "acctPage.menu.remove": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "删除 {name}…",
+      "args": ["name"]
+    },
+    "acctPage.detail.keySaving": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "保存中",
+      "args": []
+    },
+    "acctPage.detail.modelScope": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "仅 {machine} · {name}",
+      "args": ["machine", "name"]
+    },
+    "acctPage.detail.dir": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号目录",
+      "args": []
+    },
+    "acctPage.never.title": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 未连接过",
+      "args": ["machine"],
+      "limited": ["连接"]
+    },
+    "acctPage.never.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接后列出账号",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "acctPage.never.newHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "连接后才能添加",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "acctPage.offline.bar": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 离线 · {seen} · 只读",
+      "args": ["machine", "seen"]
+    },
+    "acctPage.offline.noLast": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取账号失败 · {machine} · {why}",
+      "args": ["machine", "why"]
+    },
+    "acctPage.unsupported.title": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "Windows · 不支持多账号",
+      "args": []
+    },
+    "acctPage.unsupported.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话使用该机器 ~/.claude 中的登录信息",
+      "args": []
+    },
+    "acctPage.notEnabled.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "给当前登录命名 · 之后可添加账号、按账号启动",
+      "args": []
+    },
+    "acctPage.notEnabled.name": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "当前登录的名字",
+      "args": []
+    },
+    "acctPage.notEnabled.enable": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "启用",
+      "args": []
+    },
+    "acctPage.notEnabled.enabling": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "启用中",
+      "args": []
+    },
+    "acctPage.notEnabled.confirmTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "多账号 · {machine}",
+      "args": ["machine"]
+    },
+    "acctPage.notEnabled.newHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "先启用多账号",
+      "args": []
+    },
+    "acctPage.verify.bar": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{name}：{what}",
+      "args": ["name", "what"]
+    },
+    "acctPage.verify.barGlobal": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号库：{what}",
+      "args": ["what"]
+    },
+    "acctPage.verify.fix": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "修复…",
+      "args": []
+    },
+    "acctPage.verify.repairTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "修复账号 · {machine}",
+      "args": ["machine"]
+    },
+    "acctPage.verify.repairBody": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "按下列步骤修改账号库 · 先备份 · 步骤记入日志",
+      "args": []
+    },
+    "acctPage.verify.repair": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "修复",
+      "args": []
+    },
+    "acctPage.verify.repaired": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已修复 · {machine}",
+      "args": ["machine"]
+    },
+    "acctPage.verify.nothing": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "{machine} 无待修项",
+      "args": ["machine"]
+    },
+    "acctPage.verify.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 账号库修改失败",
+      "args": ["machine"]
+    },
+    "acctPage.verify.rollback": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "撤销修复",
+      "args": []
+    },
+    "acctPage.verify.rollbackTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "恢复到修复之前 · {machine}",
+      "args": ["machine"]
+    },
+    "acctPage.mcp.where": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "共用 MCP：",
+      "args": []
+    },
+    "acctPage.remove.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "删除账号 {name} · {machine}",
+      "args": ["name", "machine"]
+    },
+    "acctPage.remove.login": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "登录信息",
+      "args": []
+    },
+    "acctPage.remove.commands": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "命令 {names}",
+      "args": ["names"]
+    },
+    "acctPage.remove.sessions": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "运行中的会话",
+      "args": []
+    },
+    "acctPage.remove.next": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "之后新会话默认 {name}",
+      "args": ["name"]
+    },
+    "acctPage.remove.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已删除 {name} · {machine}",
+      "args": ["name", "machine"]
+    },
+    "acctPage.remove.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除账号失败 · {name}",
+      "args": ["name"]
+    },
+    "acctPage.new.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已新建 {name} · {machine}",
+      "args": ["name", "machine"]
+    },
+    "acctPage.new.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "新建账号失败 · {name}",
+      "args": ["name"]
+    },
+    "beRotation.fact.refused": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "被拒 · {at} 恢复",
+      "args": ["at"]
+    },
+    "beRotation.fact.overage": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "正在使用付费超额",
+      "args": []
+    },
+    "beRotation.fact.baseUntouched": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号 0 令牌已过期 · 不由 cc-monitor 续期",
+      "args": []
+    },
+    "beRotation.fact.used": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "用量已满 · {at} 重置",
+      "args": ["at"]
+    },
+    "beRotation.fact.usedOpen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "用量已满",
+      "args": []
+    },
+    "beRotation.fact.loginRetry": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "续期未完成 · {at} 重试",
+      "args": ["at"]
+    },
+    "beRotation.fact.key": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "缺 key",
+      "args": []
+    },
+    "beRotation.fact.billing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需充值",
+      "args": []
+    },
+    "beRotation.fact.keyRejected": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "key 失效",
+      "args": []
+    },
+    "beRotation.fact.local": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本地模型 · 仅在指定时使用",
+      "args": []
+    },
+    "beRotation.session.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端未见过该会话",
+      "args": []
+    },
+    "beRotation.strategy.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "策略「{name}」无法读取",
+      "args": ["name"]
+    },
+    "beRotation.strategy.inUse": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "使用中的会话 {n} · 先切换再删除",
+      "args": ["n"]
+    },
+    "beRotation.edit.badTz": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法识别时区「{tz}」",
+      "args": ["tz"]
+    },
+    "beRotation.edit.rewriteUnfit": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "策略头与编辑器不一致 · 需手动修改",
+      "args": []
+    },
+    "beRotation.unfit.at": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{at}与编辑器不符 · {why} · 需手动修改",
+      "args": ["at", "why"]
+    },
+    "beRotation.unfit.in": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{name}的「{cell}」",
+      "args": ["name", "cell"]
+    },
+    "beRotation.unfit.start": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "新建会话的账号",
+      "args": []
+    },
+    "beRotation.unfit.row": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号列表 · 行 {n}",
+      "args": ["n"]
+    },
+    "beRotation.unfit.list": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号列表",
+      "args": []
+    },
+    "beRotation.unfit.top": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "「{cell}」",
+      "args": ["cell"]
+    },
+    "beRotation.unfit.all": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "全部设置",
+      "args": []
+    },
+    "beRotation.unfitWhy.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "编辑器无此字段",
+      "args": []
+    },
+    "beRotation.unfitWhy.range": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "超出范围",
+      "args": []
+    },
+    "beRotation.unfitWhy.of": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不在可选项里",
+      "args": []
+    },
+    "beRotation.unfitWhy.dup": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号重复",
+      "args": []
+    },
+    "beRotation.unfitWhy.account": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号写法不正确",
+      "args": []
+    },
+    "beRotation.unfitWhy.overlap": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "时段重叠",
+      "args": []
+    },
+    "beRotation.edit.stale": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "策略 · 已被其他程序修改 · 未保存",
+      "args": []
+    },
+    "beRotation.edit.planHere": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机正在使用该策略 · 先切换到其他策略再删除",
+      "args": []
+    },
+    "beRotation.edit.nameTaken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已有同名的策略",
+      "args": []
+    },
+    "beRotation.edit.noName": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "名字要 1–32 个字 · 只用字母、数字、空格和 - _ · ( ) +",
+      "args": []
+    },
+    "beRotation.edit.notListed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{acct} 不在账号库里",
+      "args": ["acct"]
+    },
+    "beRotation.edit.refused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "部分设置无效",
+      "args": []
+    },
+    "beRotation.edit.unusable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{acct} 此刻无法发送",
+      "args": ["acct"]
+    },
+    "beRotation.edit.offNow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本会话暂不使用 {acct}",
+      "args": ["acct"]
+    },
+    "beRotation.line.use": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前使用",
+      "args": []
+    },
+    "beRotation.line.offUse": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "暂不使用 · 下次判定时换下",
+      "args": []
+    },
+    "beRotation.line.nextAt": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "下一个 · 约 {at}",
+      "args": ["at"]
+    },
+    "beRotation.line.spare": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "备用",
+      "args": []
+    },
+    "rot.top.pick": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "轮换策略",
+      "args": []
+    },
+    "rot.top.unreadable": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "策略出错",
+      "args": []
+    },
+    "rot.top.here": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "设置 · {machine}",
+      "args": ["machine"]
+    },
+    "rot.seat.at": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "分配到",
+      "args": []
+    },
+    "rot.seat.only": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "只用",
+      "args": []
+    },
+    "rot.seat.mates": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "同池",
+      "args": []
+    },
+    "rot.join.own": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "独立配置",
+      "args": []
+    },
+    "rot.seat.more": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "账号顺序",
+      "args": []
+    },
+    "rot.fail.join": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "切换轮换开关失败",
+      "args": []
+    },
+    "rot.none.desc": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不自动切换账号",
+      "args": []
+    },
+    "rot.plan.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "本机使用",
+      "args": []
+    },
+    "rot.fail.plan": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "设置本机策略失败",
+      "args": []
+    },
+    "rot.pool.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "账号池",
+      "args": []
+    },
+    "rot.pool.hAccount": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "账号名",
+      "args": []
+    },
+    "rot.pool.hOn": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "上面",
+      "args": []
+    },
+    "rot.pool.hFull": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "按此用到",
+      "args": []
+    },
+    "rot.pool.hReset": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "重置",
+      "args": []
+    },
+    "rot.more.label": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "策略操作",
+      "args": []
+    },
+    "rot.more.rename": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "重命名…",
+      "args": []
+    },
+    "rot.more.add": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "从文件添加…",
+      "args": []
+    },
+    "rot.h.cards": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "轮换账号",
+      "args": []
+    },
+    "rot.h.cardsHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "拖动调整默认优先级",
+      "args": []
+    },
+    "rot.h.all": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "总体设置",
+      "args": []
+    },
+    "rot.h.sim": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "模拟",
+      "args": []
+    },
+    "rot.h.order": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "顺序",
+      "args": []
+    },
+    "rot.h.orderHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "拖动调整本会话的顺序 · 拖到首位即切换",
+      "args": []
+    },
+    "rot.order.manual": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已手动排序",
+      "args": []
+    },
+    "rot.order.reset": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "按策略排序",
+      "args": []
+    },
+    "rot.order.groupOut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "此刻不可用",
+      "args": []
+    },
+    "rot.order.groupOff": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "暂不使用",
+      "args": []
+    },
+    "rot.order.dropFirst": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "松开即切换到",
+      "args": []
+    },
+    "rot.order.unconfirmed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未确认",
+      "args": []
+    },
+    "rot.order.useNow": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "立即使用",
+      "args": []
+    },
+    "rot.order.lifted": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已选中 · 上下键移动 · 空格放下 · Esc 取消",
+      "args": []
+    },
+    "rot.order.atFirst": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "首位 · 放下即切换",
+      "args": []
+    },
+    "rot.order.dropped": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已放下",
+      "args": []
+    },
+    "rot.order.cancel": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已取消 · 回到原位",
+      "args": []
+    },
+    "rot.card.winHover": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "{win} 用量 {pct}%",
+      "args": ["win", "pct"]
+    },
+    "rot.card.add": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加账号",
+      "args": []
+    },
+    "rot.acct.win": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{win} {pct}%",
+      "args": ["win", "pct"]
+    },
+    "rot.acct.missing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号库中无此账号",
+      "args": []
+    },
+    "rot.acct.remove": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "移出此策略",
+      "args": []
+    },
+    "rot.acct.prune": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "移出缺失账号",
+      "args": []
+    },
+    "rot.acct.refused": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{account} 此刻不可用：{why}",
+      "args": ["account", "why"]
+    },
+    "rot.cell.win": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "{label} · {win}",
+      "args": ["label", "win"]
+    },
+    "beRotation.why.oldCtx": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "策略用的是旧的 ctx 写法 · 需重写",
+      "args": []
+    },
+    "rot.unit.percent": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "%",
+      "args": []
+    },
+    "rot.unit.minutes": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "分钟",
+      "args": []
+    },
+    "rot.day.end": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "24:00",
+      "args": []
+    },
+    "rot.day.zero": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "0% · 不使用",
+      "args": []
+    },
+    "rot.day.v": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{v}%",
+      "args": ["v"]
+    },
+    "rot.day.seg": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "{from}–{to} · 上限 {v}%",
+      "args": ["from", "to", "v"]
+    },
+    "rot.sim.range": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "模拟时长",
+      "args": []
+    },
+    "rot.sim.h12": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "12h",
+      "args": []
+    },
+    "rot.sim.h24": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "24h",
+      "args": []
+    },
+    "rot.sim.switch": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{at} {account}",
+      "args": ["at", "account"]
+    },
+    "rot.sim.hold": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "暂停",
+      "args": []
+    },
+    "rot.sim.skip": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{account} 跳过",
+      "args": ["account"]
+    },
+    "rot.sim.left": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "剩 {n}%",
+      "args": ["n"]
+    },
+    "rot.sim.off": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不使用",
+      "args": []
+    },
+    "beRotation.hint.hold": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已暂停发送 · 所有账号均不可用",
+      "args": []
+    },
+    "beRotation.hint.holdAt": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已暂停发送 · 所有账号均不可用 · {at} 恢复后继续发送（剩余 {dur}）",
+      "args": ["at", "dur"]
+    },
+    "beRotation.hint.holdUntil": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已暂停发送 · 所有账号均不可用 · {at} {account} 恢复后继续发送（剩余 {dur}）",
+      "args": ["at", "account", "dur"]
+    },
+    "beRotation.hint.error": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "策略「{name}」出错：{why} · 改按默认优先级",
+      "args": ["name", "why"],
+      "waive": {"C-W10": "用户定的句子（轮换的提示表）"}
+    },
+    "beRotation.hint.errorLine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "策略「{name}」出错：第 {line} 行，{why} · 改按默认优先级",
+      "args": ["name", "line", "why"],
+      "waive": {
+        "C-W10": "用户定的句子（轮换的提示表）",
+        "C-W11": "用户定的句子（轮换的提示表）",
+        "C-W21": "用户定的句子（轮换的提示表）"
+      }
+    },
+    "beRotation.why.divZero": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "除数为 0",
+      "args": []
+    },
+    "beRotation.why.noFn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未找到函数",
+      "args": []
+    },
+    "beRotation.why.type": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "类型不对",
+      "args": []
+    },
+    "beRotation.why.limit": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "超出运算上限",
+      "args": []
+    },
+    "beRotation.why.timeout": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "超时",
+      "args": []
+    },
+    "beRotation.why.index": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "下标越界",
+      "args": []
+    },
+    "beRotation.why.gone": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法读取该文件",
+      "args": []
+    },
+    "beRotation.why.other": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "代码出错",
+      "args": []
+    },
+    "beRotation.hint.tz": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动 · 时区不明 · 分时段上限暂按 UTC 算",
+      "args": []
+    },
+    "beRotation.hint.old": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需手动 · {n} 份旧格式的策略没有加载",
+      "args": ["n"],
+      "waive": {"C-W11": "用户定的句子（轮换的提示表）", "C-W17": "用户定的句子（轮换的提示表）"}
+    },
+    "beRotation.hint.words": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该策略的说明格式不合规",
+      "args": []
+    },
+    "beRotation.hint.newer": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "策略「{name}」改过了 · 本机还在用旧版",
+      "args": ["name"],
+      "waive": {"C-W5": "用户定的句子（轮换的提示表）", "C-W17": "用户定的句子（轮换的提示表）"}
+    },
+    "beRotation.hint.older": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} 个会话还在用旧版",
+      "args": ["n"],
+      "waive": {"C-W5": "用户定的句子（轮换的提示表）", "C-W11": "用户定的句子（轮换的提示表）"}
+    },
+    "rot.ask.go": {
+      "kind": "action",
+      "role": "确认框",
+      "zh": "保存策略",
+      "args": []
+    },
+    "rot.ask.name": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "策略文件名",
+      "args": []
+    },
+    "rot.ask.copyTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "复制「{name}」",
+      "args": ["name"]
+    },
+    "rot.ask.renameTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "重命名「{name}」",
+      "args": ["name"]
+    },
+    "rot.ask.addTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "从文件添加策略",
+      "args": []
+    },
+    "rot.ask.deleteTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "删除策略「{name}」",
+      "args": ["name"]
+    },
+    "rot.ask.deleteBody": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除后无法撤销",
+      "args": []
+    },
+    "rot.hint.loadNew": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "载入新版",
+      "args": [],
+      "waive": {"C-W5": "用户定的句子（轮换的提示表）"}
+    },
+    "rot.hint.loadAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部载入新版",
+      "args": [],
+      "waive": {"C-W5": "用户定的句子（轮换的提示表）"}
+    },
+    "rot.hint.code": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "查看代码",
+      "args": []
+    },
+    "rot.hint.setTz": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "设时区",
+      "args": []
+    },
+    "rot.hint.rewrite": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "按编辑器重写",
+      "args": []
+    },
+    "rot.hint.rewriteTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "代码与说明替换为编辑器生成的版本 · 设置值不变",
+      "args": []
+    },
+    "rot.hint.setTzTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "设成 {zone}",
+      "args": ["zone"]
+    },
+    "rot.hint.which": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "查看具体策略",
+      "args": []
+    },
+    "rot.fail.tz": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "设置时区失败",
+      "args": []
+    },
+    "rot.fail.rename": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "重命名失败",
+      "args": []
+    },
+    "rot.fail.delete": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除策略失败",
+      "args": []
+    },
+    "rot.tag.hand": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "手写",
+      "args": []
+    },
+    "rot.more.create": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "新建策略…",
+      "args": []
+    },
+    "rot.ask.createTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "新建策略",
+      "args": []
+    },
+    "rot.ask.createNote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "名字即文件名\n每个账号的切入、切出均为「默认」 · 上限 90% · 创建后列入下拉列表",
+      "args": []
+    },
+    "rot.fail.create": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "新建失败",
+      "args": []
+    },
+    "rot.pane.foot": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "正在编辑策略「{name}」；修改任一设置项即保存为新版本",
+      "args": ["name"],
+      "waive": {"C-W5": "用户定的句子（轮换的提示表）"}
+    },
+    "rot.pane.noUse": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无会话使用",
+      "args": []
+    },
+    "rot.cell.or": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "或",
+      "args": []
+    },
+    "rot.cell.own": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "另设",
+      "args": []
+    },
+    "rot.cell.same": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "同 {win}",
+      "args": ["win"]
+    },
+    "rot.mark.tip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "{label} · {v}",
+      "args": ["label", "v"]
+    },
+    "rot.seg.from": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "起始时刻",
+      "args": []
+    },
+    "rot.seg.to": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "结束时刻",
+      "args": []
+    },
+    "rot.seg.v": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "时段上限",
+      "args": []
+    },
+    "rot.seg.dash": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "–",
+      "args": []
+    },
+    "rot.seg.del": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "删除此时段",
+      "args": []
+    },
+    "rot.seg.add": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加时段",
+      "args": []
+    },
+    "rot.seg.placeholder": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "HH:MM",
+      "args": []
+    },
+    "rot.fail.add": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "添加失败",
+      "args": []
+    },
+    "rot.fail.settings": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "改动保存失败",
+      "args": []
+    },
+    "rot.fail.reload": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "载入新版失败",
+      "args": [],
+      "waive": {"C-W5": "用户定的句子（轮换的提示表）"}
+    },
+    "rot.fail.useNow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "切换账号失败",
+      "args": []
+    },
+    "rot.fail.temp": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "手动顺序修改失败",
+      "args": []
+    },
+    "rot.strip.move": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{from} → {to}",
+      "args": ["from", "to"]
+    },
+    "beRotation.cause.order": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "按策略顺序",
+      "args": []
+    },
+    "beRotation.cause.unusable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{account} 不可用",
+      "args": ["account"]
+    },
+    "beRotation.cause.temp": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "手动顺序",
+      "args": []
+    },
+    "beRotation.cause.useNow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "手动切换",
+      "args": []
+    },
+    "beRotation.cause.hold": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "暂停发送后恢复",
+      "args": []
+    },
+    "beRotation.cause.error": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "策略出错 · 改按默认优先级",
+      "args": []
+    },
+    "beRotation.reason.stay": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留在 {account}",
+      "args": ["account"]
+    },
+    "beRotation.reason.forced": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "让出原账号 · 切换到 {account} · 需约 {need} · 余量约 {room}",
+      "args": ["account", "need", "room"]
+    },
+    "beRotation.reason.new": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "新加入账号池 · 分配到 {account} · 需约 {need} · 余量约 {room}",
+      "args": ["account", "need", "room"]
+    },
+    "beRotation.reason.noRoom": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "各账号余量均不足 · 分配到余量最多的 {account} · 需约 {need} · 余量约 {room}",
+      "args": ["account", "need", "room"]
+    },
+    "beRotation.reason.gain": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "切换到 {to} · 减少受阻约 {stuck} · 重写约 {rewrite} · 净省约 {gain} · 门槛约 {bar}",
+      "args": ["to", "stuck", "rewrite", "gain", "bar"]
+    },
+    "beRotation.reason.underBar": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留在 {account} · 切换到 {to} 需重写约 {rewrite} · 减少受阻约 {stuck} · 净省约 {gain} · 未过门槛约 {bar}",
+      "args": ["account", "to", "rewrite", "stuck", "gain", "bar"]
+    },
+    "beRotation.reason.other": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无法识别策略给的理由",
+      "args": []
+    },
+    "beRotation.reason.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法确定",
+      "args": []
+    },
+    "beRotation.num.wan": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 万",
+      "args": ["n"]
+    },
+    "beRotation.num.yi": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 亿",
+      "args": ["n"]
+    },
+    "beRotation.pool.head": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{family} · {n} 条会话",
+      "args": ["family", "n"]
+    },
+    "beRotation.seat.holdAt": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "暂停至 {at}",
+      "args": ["at"]
+    },
+    "beRotation.seat.hold": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已暂停发送",
+      "args": []
+    },
+    "beRotation.join.machine": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "本机池",
+      "args": []
+    },
+    "beRotation.join.machineOf": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "本机池 · {name}",
+      "args": ["name"]
+    },
+    "beRotation.join.own": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "独立配置 · {name}",
+      "args": ["name"]
+    },
+    "beRotation.join.noPlan": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本机不轮换",
+      "args": []
+    },
+    "beRotation.pool.fullAt": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{at} 用满",
+      "args": ["at"]
+    },
+    "beRotation.pool.fullNow": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前已满",
+      "args": []
+    },
+    "beRotation.pool.notFull": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "模拟期内未满",
+      "args": []
+    },
+    "rot.hover.from": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "由 {account} 切换而来",
+      "args": ["account"]
+    },
+    "acct.hover.usage": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "用量",
+      "args": []
+    },
+    "acctPage.detail.modelDefault": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "{agent} 默认",
+      "args": ["agent"]
+    },
+    "acctPage.head.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{machine} 上的账号",
+      "args": ["machine"]
+    },
+    "acctPage.menu.signOut": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "退出登录",
+      "args": []
+    },
+    "acctPage.menu.status": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "登录状态",
+      "args": []
+    }
+  }
+}

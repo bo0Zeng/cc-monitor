@@ -3,20 +3,31 @@
  * 放下交一次 `move`，回包才定。号名 · 字全是合成的夹具，行的几何是量好的假框。期望手写。
  */
 import { describe, expect, it, vi } from "vitest";
-import { createOrder, type MoveEnd, type OrderActs } from "../../../src/frontend/ui/rot-order";
+import { createOrder, type MoveEnd, type OrderActs } from "../../../src/frontend/ui/features/accounts/rotation/rot-order";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { RotAccount } from "../../../src/frontend/ui/generated/RotAccount";
-import type { RotLine } from "../../../src/frontend/ui/generated/RotLine";
-import type { RotationViewReply } from "../../../src/frontend/ui/generated/RotationViewReply";
+import type { RotAccount } from "../../../src/frontend/ui/generated/accounts/RotAccount";
+import type { RotLine } from "../../../src/frontend/ui/generated/accounts/RotLine";
+import type { RotationViewReply } from "../../../src/frontend/ui/generated/accounts/RotationViewReply";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
+import { closePopover } from "../../../src/frontend/ui/kit/popover";
+
+// Esc 只经层栈那一处（拖着时那一层）：起派发（同主窗口启动时）。
+dispatcher.applyOverrides({});
+dispatcher.start();
 
 const NOW = 1_800_000_000;
 const fact = (account: string, u5: number): RotAccount => ({
   account,
   plate: { color: 3, label: account, text: account.slice(0, 1) },
-  full: u5 >= 100 ? ["5h"] : [],
+  meters: [
+    { key: "5h", label: "5h", used: u5, full: u5 >= 100 },
+    { key: "7d", label: "7d", used: 10, full: false },
+  ],
   kind: "sub",
-  w5h: { open: true, used: u5 },
-  w7d: { open: true, used: 10 },
+  windows: [
+    { key: "5h", span: 18_000, open: true, used: u5 },
+    { key: "7d", span: 604_800, open: true, used: 10 },
+  ],
   login: "ok",
 });
 const line = (account: string, group: RotLine["group"], state: string, more: Partial<RotLine> = {}): RotLine => ({
@@ -39,7 +50,7 @@ function view(over: Partial<RotationViewReply> = {}): RotationViewReply {
     now: NOW,
     nowText: "14:30",
     title: "夹具会话",
-    strategy: { id: "夹具策略", description: "夹具说明", summary: "夹具说明", rev: "h:1", remove: { enabled: true }, forNew: false, tzUnknown: false, hand: false },
+    strategy: { id: "夹具策略", description: "夹具说明", summary: "夹具说明", rev: "h:1", remove: { enabled: true }, plan: false, tzUnknown: false, hand: false },
     board: { all: [], rows: [{ account: "lab", row: 0, line: "夹具·lab 那一行", hover: "", cells: [], rules: ["夹具·lab 的规则"], marks: [] }] },
     start: "team",
     current: "team",
@@ -51,7 +62,7 @@ function view(over: Partial<RotationViewReply> = {}): RotationViewReply {
     decision: null,
     log: [],
     hints: [],
-    can: { reorder: true, off: true, edit: true },
+    can: { reorder: true, off: true },
     ...over,
   };
 }
@@ -62,7 +73,6 @@ function acts(end: MoveEnd | Promise<MoveEnd> = "done") {
     off: vi.fn(),
     clear: vi.fn(),
     useNow: vi.fn(),
-    editStrategy: vi.fn(),
   } satisfies OrderActs;
 }
 
@@ -102,7 +112,61 @@ describe("顺序一号一行（字照回包）", () => {
     expect(a.off.mock.calls).toEqual([["lab", true], ["api", false]]);
   });
 
-  it("★ 勾 · 拖动那句 ·［编辑策略］只照回包的 `can` 出：都不能 ⇒ 三样都不出（`strategy` 在不在不看）；能 ⇒ 都出", () => {
+  it("★ 勾上按下之后来一次推送重画：那一勾仍是页里同一个元素（浏览器里按下的元素被摘下过 ⇒ 松开不算点），松开点下去交一次 off；松开之后才照那一份画", async () => {
+    const a = acts();
+    const o = mount(a);
+    const tick = rows(o.el)[1].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const seen: Node[] = [];
+    const watch = new MutationObserver((ms) => ms.forEach((m) => seen.push(...m.removedNodes)));
+    watch.observe(document.body, { childList: true, subtree: true });
+    tick.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    o.draw({ view: view({ lineup: [...LINEUP] }), refused: null, offline: false });
+    await Promise.resolve();
+    expect(seen.some((n) => n.contains(tick)), "按着的勾被摘下过").toBe(false);
+    expect(tick.isConnected).toBe(true);
+    tick.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
+    tick.click();
+    expect(a.off.mock.calls).toEqual([["lab", true]]);
+    await new Promise((r) => setTimeout(r, 0));
+    watch.disconnect();
+    expect(tick.isConnected, "松开之后照那一份画").toBe(false);
+  });
+
+  it("★ 点一行出的小窗开着时来一次推送：行不换（小窗认的是页里那一行）；小窗关了下一拍才照那一份画", async () => {
+    const o = mount(acts());
+    const lab = rows(o.el)[1];
+    press(lab, 60);
+    up(60);
+    expect(document.querySelector("[data-rot-pop]"), "点一行出小窗").not.toBeNull();
+    o.draw({ view: view({ lineup: [...LINEUP].reverse() }), refused: null, offline: false });
+    expect(lab.isConnected, "小窗开着时它锚着的那一行被换掉了").toBe(true);
+    expect(rows(o.el)[1]).toBe(lab);
+    closePopover();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(rows(o.el).map((r) => r.dataset.account)[0], "关了之后照那一份画").toBe("api");
+  });
+
+  it("★ 小窗开着时来了推送、接着直接拖另一行放下：等回包时那一份不补画（放下的那一行还标着等回包）；回包成了才照它画", async () => {
+    let done!: (e: MoveEnd) => void;
+    const o = mount(acts(new Promise<MoveEnd>((r) => (done = r))));
+    press(rows(o.el)[1], 60);
+    up(60);
+    expect(document.querySelector("[data-rot-pop]")).not.toBeNull();
+    o.draw({ view: view({ lineup: [...LINEUP].reverse() }), refused: null, offline: false });
+    const moved = rows(o.el)[2];
+    press(moved, 110);
+    moveTo(50);
+    up(50);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(moved.isConnected, "等回包时被补画盖掉了").toBe(true);
+    expect(moved.dataset.waiting).toBe("true");
+    done("done");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rows(o.el).map((r) => r.dataset.account)[0], "静止了照推送那一份画").toBe("api");
+  });
+
+  it("★ 勾 · 拖动那句只照回包的 `can` 出：都不能 ⇒ 都不出（`strategy` 在不在不看）；能 ⇒ 都出；小窗里没有［编辑策略］（策略只在设置页改）", () => {
     const shown = (o: ReturnType<typeof mount>) => {
       press(rows(o.el)[1], 60);
       up(60);
@@ -110,11 +174,11 @@ describe("顺序一号一行（字照回包）", () => {
       return {
         tick: o.el.querySelector('input[type="checkbox"]') !== null,
         hint: (o.el.textContent ?? "").includes(copyText("rot.h.orderHint")),
-        edit: [...pop.querySelectorAll("button")].some((b) => b.textContent === copyText("rot.top.edit")),
+        buttons: [...pop.querySelectorAll("button")].map((b) => b.textContent),
       };
     };
-    expect(shown(mount(acts(), { can: { reorder: false, off: false, edit: false } }))).toEqual({ tick: false, hint: false, edit: false });
-    expect(shown(mount(acts(), { strategy: null }))).toEqual({ tick: true, hint: true, edit: true });
+    expect(shown(mount(acts(), { can: { reorder: false, off: false } }))).toEqual({ tick: false, hint: false, buttons: [copyText("rot.order.useNow")] });
+    expect(shown(mount(acts(), { strategy: null }))).toEqual({ tick: true, hint: true, buttons: [copyText("rot.order.useNow")] });
   });
 
   it("★ 手动排过 ⇒ 标题右边「手动排过 ·［照策略排］」⇒ clear；没排过不出", () => {
@@ -184,7 +248,7 @@ describe("拖一行：跟手 · 让位 · 放下 · 回包才定", () => {
     o = mount(a);
     press(rows(o.el)[1], 60);
     moveTo(120);
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
     expect(shiftOf(rows(o.el)[2])).toBe(0);
     up(120);
     expect(a.move).not.toHaveBeenCalled();
@@ -197,7 +261,7 @@ describe("拖一行：跟手 · 让位 · 放下 · 回包才定", () => {
     press(rows(o.el)[2], 110);
     moveTo(50);
     up(50);
-    expect(o.busy()).toBe(true);
+    expect(rows(o.el).some((r) => r.dataset.waiting === "true"), "等回包").toBe(true);
     o.draw({ view: view({ lineup: [...LINEUP].reverse() }), refused: null, offline: false });
     expect(rows(o.el).map((r) => r.dataset.account)[0], "等回包时推送不重画").toBe("team");
     press(rows(o.el)[1], 60);
@@ -206,7 +270,7 @@ describe("拖一行：跟手 · 让位 · 放下 · 回包才定", () => {
     done("done");
     await Promise.resolve();
     await Promise.resolve();
-    expect(o.busy()).toBe(false);
+    expect(rows(o.el).some((r) => r.dataset.waiting === "true"), "回静止").toBe(false);
   });
 
   it("★ 拒 ⇒ 滑回拿起前的位置；没回包 ⇒ 留在放下处标「没确认」", async () => {

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use cmd_wire::machine::{MachineStateKind, Stage};
 use copy_core::copy_text;
-use deploy_contract::{DeployAction, Key, RemoteIdentity};
+use deploy_contract::{DeployAction, Key, RemoteIdentity, SkillsPlaced};
 
 use serde_json::Value;
 
@@ -72,15 +72,29 @@ impl Plan {
                     ("path", &path),
                 ],
             ),
-            DeployAction::Deploy(reason) => copy_text(
-                "rsSftp.deploy.done",
-                &[
-                    ("buildId", &self.expected),
-                    ("machine", &machine),
-                    ("path", &path),
-                    ("reason", reason),
-                ],
-            ),
+            DeployAction::Deploy(reason) => {
+                let done = copy_text(
+                    "rsSftp.deploy.done",
+                    &[
+                        ("buildId", &self.expected),
+                        ("machine", &machine),
+                        ("path", &path),
+                        ("reason", reason),
+                    ],
+                );
+                // 换进落点那一下顺带装整套 ccm skill 的结局接在后面；那台没带这一格（旧后端）⇒ 照旧那一句。
+                let skills = match &self.skills {
+                    None => return done,
+                    Some(SkillsPlaced::Installed { .. }) => {
+                        copy_text("rsSftp.deploy.skillsInstalled", &[])
+                    }
+                    Some(SkillsPlaced::Current) => copy_text("rsSftp.deploy.skillsCurrent", &[]),
+                    Some(SkillsPlaced::Failed { why }) => {
+                        copy_text("rsSftp.deploy.skillsFailed", &[("why", why)])
+                    }
+                };
+                format!("{done}{}{skills}", copy_text("kit.text.sep", &[]))
+            }
             DeployAction::Keep { why, .. } => {
                 copy_text("rsSftp.deploy.keptNotOlder", &[("why", why)])
             }
@@ -96,9 +110,9 @@ pub trait Place: Facing {
 impl Place for crate::DialFacing {
     fn sftp(&self) -> Fut<'_, Result<&ssh_dial::sftp::Session, Said>> {
         Box::pin(async move {
-            self.session()
-                .await
-                .map_err(|s| Said::new("unreachable", s.said.clone()).and_raw(s.raw.as_deref()))
+            self.session().await.map_err(|s| {
+                Said::new(cmd_wire::failed::UNREACHABLE, s.said.clone()).and_raw(s.raw.as_deref())
+            })
         })
     }
 }
@@ -115,7 +129,10 @@ fn refusal(r: ssh_dial::sftp::Refusal) -> Said {
 /// 暂存那一份的名字打头那一段：后端认自己的名字（被叫成别的名字 ⇒ 当一段配置，`--place-self` 进不了后端）。
 pub const STAGED_STEM: &str = "cc-monitor-backend";
 
-/// 把字节放进那台的暂存区 ＋ 读回（读回不对当场删）：回暂存件的家目录相对路径。
+/// 把字节放进那台的暂存区、核过放对了：回暂存件的家目录相对路径。
+///
+/// 核分两步，结局三态：那台算的摘要对上 ⇒ 放好了（线上只多 64 位摘要，不把整份读回来）；对不上或算不出（没那两个工具 ·
+/// 答读不懂 · exec 没成）⇒ 不当失败，整份读回逐字节比；读回不对 ⇒ 当场删、说哪里不同（删不掉也照实说）。
 async fn stage(host: &dyn Place, bytes: &[u8]) -> Result<String, Said> {
     let s = host.sftp().await?;
     ssh_dial::sftp::make_dirs(s, ssh_dial::sftp::STAGING_ROOT)
@@ -123,10 +140,73 @@ async fn stage(host: &dyn Place, bytes: &[u8]) -> Result<String, Said> {
         .map_err(refusal)?;
     let name = ssh_dial::sftp::staged_name(STAGED_STEM);
     let staged = format!("{}/{name}", ssh_dial::sftp::STAGING_ROOT);
-    ssh_dial::sftp::put_verified(s, &staged, bytes, 0o700)
+    ssh_dial::sftp::put_atomic(s, &staged, bytes, 0o700)
         .await
         .map_err(refusal)?;
+    if remote_digest(host, &staged).await.as_deref() == Some(sha256_hex(bytes).as_str()) {
+        return Ok(staged);
+    }
+    read_back(s, &staged, bytes).await.map_err(refusal)?;
     Ok(staged)
+}
+
+/// 在那台上算暂存区里 `rel` 那一份的 SHA-256 那一条命令：只读、路径照家目录相对段加引号（`home_shell`）；
+/// `sha256sum` 不在就用 `shasum -a 256`（macOS）。两样都从标准输入读，答的头一段就是 64 位小写十六进制。
+/// `rel` 那一段不加引号拼进去（`home_shell` 只给 `$HOME` 加引号）⇒ 只收 `[A-Za-z0-9._/-]`，别的字一个都有 ⇒ `None`（不问，走读回）。
+pub fn digest_cmd(rel: &str) -> Option<String> {
+    let plain = !rel.is_empty()
+        && rel
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b));
+    let at = relay_route_core::home_shell(rel);
+    plain.then(|| format!("sha256sum < {at} 2>/dev/null || shasum -a 256 < {at}"))
+}
+
+/// 那台算的摘要；算不出（exec 没成 · 退出码不是 0 · 答的头一段不是 64 位十六进制）⇒ `None`（不知道，不是对不上）。
+async fn remote_digest(host: &dyn Place, rel: &str) -> Option<String> {
+    let got = host.exec(digest_cmd(rel)?).await.ok()?;
+    if got.exit_code() != Some(0) {
+        return None;
+    }
+    let head = got.stdout.split_whitespace().next()?;
+    (head.len() == 64 && head.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| head.to_ascii_lowercase())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// 整份读回逐字节比（`ssh_dial::sftp::verify_readback`）：不对 ⇒ 当场删掉传坏的那一份（下一趟从头传），删不掉也照实说。
+async fn read_back(
+    s: &ssh_dial::sftp::Session,
+    rel: &str,
+    bytes: &[u8],
+) -> Result<(), ssh_dial::sftp::Refusal> {
+    let back = ssh_dial::sftp::read_all(s, rel).await;
+    let Err(bad) = ssh_dial::sftp::verify_readback(rel, bytes, back.as_deref()) else {
+        return Ok(());
+    };
+    Err(match ssh_dial::sftp::remove(s, rel).await {
+        Ok(_) => ssh_dial::sftp::Refusal::Io {
+            said: copy_text("rsSftp.upload.badRemoved", &[("bad", &bad)]),
+            raw: None,
+        },
+        Err(e) => ssh_dial::sftp::Refusal::Io {
+            said: copy_text("rsSftp.upload.badKept", &[("bad", &bad)]),
+            raw: Some(
+                [Some(e.message()), e.raw()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+        },
+    })
 }
 
 /// 在那台上跑暂存那一份的一条子命令（`--place-self` · `--unplace-self`）：退出 0 且 stdout 头一行是 JSON ⇒ 那一行；
@@ -196,7 +276,7 @@ pub async fn install(
 ) -> Result<Plan, Said> {
     on(Step::Plan);
     let carried: Vec<(Key, String)> = slots.iter().map(|s| (s.key, s.id.clone())).collect();
-    let (plan, updating) = crate::plan_and_landing(host, &carried, machine, now_secs).await?;
+    let (mut plan, updating) = crate::plan_and_landing(host, &carried, machine, now_secs).await?;
     if let DeployAction::Deploy(_) = &plan.action {
         // ② 照计划取那一格的字节；计划说的身份与字节自报的对不上 ⇒ 不推。
         let not_this = || {
@@ -226,6 +306,9 @@ pub async fn install(
                 ),
             ));
         }
+        // 换进去了：那台顺带装整套 ccm skill 的结局照带（`deploy_contract::PlacedLine` 的 `skills` 那一格）。
+        // 旧后端不带这一格 · 带了却认不出（更新的后端多了一形）⇒ `None`：落点已经换了，这一趟照成。
+        plan.skills = serde_json::from_value::<SkillsPlaced>(placed["skills"].clone()).ok();
     }
     // ④ 照计划删上一趟没收拾掉的残件（删不掉只进日志、不挡这一趟，下次连上再来）。
     if !plan.leftovers.is_empty() {

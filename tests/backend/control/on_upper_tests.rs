@@ -1,17 +1,17 @@
-//! 控制面判据里引到上层的那几条（命令表 `stream::inbound::REGISTRY` · 进后端的那个词 `stream::entry::is_backend_word` ·
-//! 帧面宿主交的账号清单成品 `faces::launch_account_face::list_at`）：控制面是独立的包（`backend-control`）、够不到上层
+//! 控制面判据里引到上层的那几条（命令表 `commands_in(FEATURES)` · 进后端的那个词 `stream::entry::is_backend_word` ·
+//! 帧面宿主交的账号清单成品 `faces::accounts::launch_account_face::list_at`）：控制面是独立的包（`backend-control`）、够不到上层
 //! ⇒ 挂在主 crate（`tests/backend/cross/control.rs`）。其余控制面的判据住各自模块底下。
 
 /// 命令表里那一条登记的码（排好）。
 fn codes_of(op: &str) -> Vec<String> {
-    let mut v: Vec<String> = crate::stream::inbound::REGISTRY
-        .iter()
-        .find(|s| s.name == op)
-        .unwrap_or_else(|| panic!("后端登记表里没有 `{op}`"))
-        .codes
-        .iter()
-        .map(|c| c.to_string())
-        .collect();
+    let mut v: Vec<String> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .find(|s| s.name == op)
+            .unwrap_or_else(|| panic!("后端登记表里没有 `{op}`"))
+            .codes
+            .iter()
+            .map(|c| c.to_string())
+            .collect();
     v.sort();
     v
 }
@@ -31,7 +31,7 @@ fn golden_codes(g: &serde_json::Value) -> Vec<String> {
 // ───────── cc-bus ─────────
 
 /// **跨语言金样**里 cc-bus 那几条的拒绝码 == 后端登记的（`tests/__fixtures__/cc-bus-read.golden.json` · `cc-bus-control.golden.json`）；
-/// 成品本身由 `control/cc_bus_tests.rs` 那两条金样判据比。少一档多一档，界面那张「码 → 一句话」的表就漏一档或多一档。
+/// 成品本身由 `control/bus/cc_bus_tests.rs` 那两条金样判据比。少一档多一档，界面那张「码 → 一句话」的表就漏一档或多一档。
 #[test]
 fn the_bus_goldens_codes_are_the_registered_ones() {
     let read: serde_json::Value =
@@ -56,11 +56,11 @@ fn the_bus_goldens_codes_are_the_registered_ones() {
 /// 总线的帧命令：名单 · 读收件箱 · 发信 · 两阶段读两跳 · 未读数。界面不发信（人要说话就在会话里说）。
 #[test]
 fn the_bus_commands_are_the_inbox_and_its_ops() {
-    let mut got: Vec<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .map(|s| s.name)
-        .filter(|n| n.starts_with("bus-"))
-        .collect();
+    let mut got: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .filter(|n| n.starts_with("bus-"))
+            .collect();
     got.sort_unstable();
     assert_eq!(
         got,
@@ -78,12 +78,11 @@ fn the_bus_commands_are_the_inbox_and_its_ops() {
 // ───────── 终端管理 L1 ─────────
 
 /// 终端管理那三条的**跨语言金样**（`tests/__fixtures__/terminals.golden.json`）里写的码 == 后端登记的（照登记的先后）；
-/// 成品本身由 `control/terminals_tests.rs::the_products_match_the_golden` 比。命令级码与线上的原因码一个写法：不带短横。
+/// 成品本身由 `control/sessions/terminals/terminals_tests.rs::the_products_match_the_golden` 比。命令级码与线上的原因码一个写法：不带短横。
 #[test]
 fn the_terminal_goldens_codes_are_the_registered_ones() {
     let in_order = |name: &str| -> Vec<String> {
-        crate::stream::inbound::REGISTRY
-            .iter()
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
             .find(|s| s.name == name)
             .unwrap_or_else(|| panic!("注册表里没有 {name}"))
             .codes
@@ -153,13 +152,15 @@ const GATE_CODES_RECAST: &[(&str, &str, &str)] = &[(
 
 /// 要求住址：`INVARIANTS §34`（tmux 破坏性 / 半破坏性命令三道门）· `INVARIANTS §42`（线上契约文档与代码不许漂）。
 ///
-/// C4e 交上来的缺口逐字：「`launch` 那条后端登记表的 `codes` **没列 `wrong_owner`**，而 `control/launch.rs::run` 经 `gate::admit` 真会回它」。
+/// C4e 交上来的缺口逐字：「`launch` 那条后端登记表的 `codes` **没列 `wrong_owner`**，而 `control/sessions/launch/mod.rs::run` 经 `gate::admit` 真会回它」。
 /// 病根是「码表手写、没人从门那一侧核」。本条从**门的源码**派生：`admit` / `admit_destructive` 各自会回哪些码（连它们调的 `probe_with`），
-/// 再从 `inbound::REGISTRY` 的每一格找出「实现模块调了哪道门」，那一格的 `codes` 必须 ⊇ 那道门的码。
-/// 异源：码集合读 `gate.rs`，调用关系读各模块与 `stream/inbound/` 的源码，被比的是运行期的 `REGISTRY`。
+/// 再从 `commands_in(FEATURES)` 的每一格找出「实现模块调了哪道门」，那一格的 `codes` 必须 ⊇ 那道门的码。
+/// 异源：码集合读 `gate.rs`，调用关系读各模块与 `stream/inbound/` 的源码，被比的是运行期的 `commands_in(FEATURES)`。
 #[test]
 fn every_command_that_passes_the_gate_lists_the_gates_codes() {
-    let gate = guard_core::production_code(include_str!("../../../src/backend/control/gate.rs"));
+    let gate = guard_core::production_code(include_str!(
+        "../../../src/backend/control/sessions/terminals/gate.rs"
+    ));
     let probe = tl2_error_codes_in(tl2_fn_body(&gate, "probe_with"));
     let codes_of = |f: &str| -> std::collections::BTreeSet<String> {
         let body = tl2_fn_body(&gate, f);
@@ -186,7 +187,16 @@ fn every_command_that_passes_the_gate_lists_the_gates_codes() {
     let families = guard_core::addr::backend_registry_sources();
     let root = guard_core::addr::backend_src_root();
     let mut checked = Vec::new();
-    // typed 那几行（`typed::<档>::<crate::control::<模块>::<类型>>(…)`）：命令名从那份文件里 `impl Command for <类型>` 的 `const NAME` 读。
+    // 模块路径 == 住址：`crate::control::a::b::…` 那一串里最长的、在盘上有文件的前缀（`control/a/b.rs` 或 `control/a/b/mod.rs`）。
+    let control_file = |chain: &[&str]| -> Option<(String, String)> {
+        (1..=chain.len()).rev().find_map(|n| {
+            let rel = chain[..n].join("/");
+            [format!("control/{rel}.rs"), format!("control/{rel}/mod.rs")]
+                .into_iter()
+                .find_map(|f| std::fs::read_to_string(root.join(&f)).ok().map(|s| (f, s)))
+        })
+    };
+    // typed 那几行（`typed::<档>::<crate::control::<模块路径>::<类型>>(…)`）：命令名从那份文件里 `impl Command for <类型>` 的 `const NAME` 读。
     let mut typed_cells: Vec<(String, String)> = Vec::new();
     for (_, prod) in &families {
         for (at, _) in prod.match_indices("super::typed::") {
@@ -198,21 +208,21 @@ fn every_command_that_passes_the_gate_lists_the_gates_codes() {
                 continue;
             };
             let segs: Vec<&str> = tail.split("::").collect();
-            let (Some(module), Some(ty)) = (segs.first(), segs.last()) else {
+            let Some((ty, module)) = segs.split_last() else {
                 continue;
             };
-            let Ok(src) =
-                std::fs::read_to_string(root.join("control").join(format!("{module}.rs")))
-            else {
+            let Some((_, src)) = control_file(module) else {
                 continue;
             };
             let Some(name) = guard_core::typed_command_name(&src, ty) else {
                 continue;
             };
-            typed_cells.push((name, format!("crate::control::{module}::{ty}")));
+            typed_cells.push((name, format!("crate::control::{tail}")));
         }
     }
-    for spec in crate::stream::inbound::REGISTRY {
+    for spec in
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+    {
         let anchor = format!("name: \"{}\",", spec.name);
         let typed_cell = typed_cells
             .iter()
@@ -232,13 +242,12 @@ fn every_command_that_passes_the_gate_lists_the_gates_codes() {
             },
         };
         for (i, _) in cell.match_indices("crate::control::") {
-            let module: String = cell[i + "crate::control::".len()..]
+            let chain: String = cell[i + "crate::control::".len()..]
                 .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == ':')
                 .collect();
-            let Ok(src) =
-                std::fs::read_to_string(root.join("control").join(format!("{module}.rs")))
-            else {
+            let segs: Vec<&str> = chain.split("::").filter(|s| !s.is_empty()).collect();
+            let Some((module, src)) = control_file(&segs) else {
                 continue;
             };
             let prod = guard_core::production_code(&src);
@@ -257,7 +266,7 @@ fn every_command_that_passes_the_gate_lists_the_gates_codes() {
                 let missing: Vec<_> = want.difference(&have).collect();
                 assert!(
                     missing.is_empty(),
-                    "`{}` 的实现（control/{module}.rs）过 `gate::{door}`，那道门会回 {missing:?}，而 `inbound::REGISTRY` 那一格的 `codes` 没列 —— \
+                    "`{}` 的实现（{module}）过 `gate::{door}`，那道门会回 {missing:?}，而 `commands_in(FEATURES)` 那一格的 `codes` 没列 —— \
                      界面按登记的码逐码说人话，漏一个就是那一句永远说不出来（C4e 问 2 那一形）",
                     spec.name
                 );
@@ -281,8 +290,8 @@ fn every_command_that_passes_the_gate_lists_the_gates_codes() {
 mod ccm {
     use crate::ccm_line::argv::{self, Parsed};
     use crate::ccm_line::SUBCOMMAND_WORD;
-    use crate::control::ccm::plan::Env;
-    use crate::control::ccm::*;
+    use crate::control::sessions::launch::ccm::plan::Env;
+    use crate::control::sessions::launch::ccm::*;
 
     // 回包写成线上那一份、入参经 typed 那一处收（同分派）：判据照线上形比（盖住 `ccm::*` 里的同名口）。
     fn answer_print(
@@ -290,8 +299,11 @@ mod ccm {
     ) -> Result<serde_json::Value, crate::common::said::Said> {
         let req: CcmPrintReq = crate::wire::typed::take(args)
             .map_err(|f| crate::common::said::Said::new("bad_args", f.said))?;
-        crate::control::ccm::answer_print(&req, crate::faces::launch_account_face::list_at)
-            .map(|r| serde_json::to_value(r).unwrap())
+        crate::control::sessions::launch::ccm::answer_print(
+            &req,
+            crate::faces::accounts::launch_account_face::list_at,
+        )
+        .map(|r| serde_json::to_value(r).unwrap())
     }
 
     /// 〔「路由不看 argv0」〕要求：「没有 `--` ⇒ 整行原样交 claude」＋「route 里没有 base ≠ ccm 那一支」。
@@ -380,8 +392,9 @@ mod ccm {
     /// 直接走 `argv::parse_layered` → `plan::build` → `plan::render` 的产物（直路 · 容器路 · 显式不带账号三形）。
     #[test]
     fn the_alias_preview_is_the_same_plan_as_ccm_print() {
-        let prod =
-            guard_core::production_code(include_str!("../../../src/backend/control/ccm/mod.rs"));
+        let prod = guard_core::production_code(include_str!(
+            "../../../src/backend/control/sessions/launch/ccm/mod.rs"
+        ));
         for pin in [
             "plan_of(&o, env, true, accounts)",
             "plan_of(&o, Env::for_preview(), false, accounts)",
@@ -440,7 +453,10 @@ mod ccm {
             };
             // 账号清单成品照这台机器的真值（预览要的就是这一点：「这台机器上敲这条别名」）—— 与真跑同一个入口交的那一份。
             let table = || {
-                crate::faces::launch_account_face::list_at(std::path::Path::new(&e.home), &o.agent)
+                crate::faces::accounts::launch_account_face::list_at(
+                    std::path::Path::new(&e.home),
+                    &o.agent,
+                )
             };
             let mut plan = plan::build(&o, &e, &table, None).expect("该算得出计划");
             // 直路的启动器在计划里换成要起的那个文件，同真跑那一处（找法只一处）。
@@ -544,7 +560,11 @@ fn p4_the_staged_name_routes_to_the_backend() {
     let argv0 = format!("/home/x/{}/{name}", relay_route_core::STAGING_DIR_REL);
     let args: Vec<String> = vec!["--".into(), "--place-self".into()];
     assert_eq!(
-        crate::control::ccm::route(&argv0, &args, crate::stream::entry::is_backend_word),
-        crate::control::ccm::Entry::Backend(vec!["--place-self".into()])
+        crate::control::sessions::launch::ccm::route(
+            &argv0,
+            &args,
+            crate::stream::entry::is_backend_word
+        ),
+        crate::control::sessions::launch::ccm::Entry::Backend(vec!["--place-self".into()])
     );
 }

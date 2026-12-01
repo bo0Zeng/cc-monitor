@@ -8,7 +8,7 @@
 //! `--search` 等）此前每问一次就新拨一条 TCP+SSH+鉴权，exec 一次后端、
 //! 读完 stdout 就断 —— 而同一台机器上**早就有一条**长连接（流模式那条），
 //! 入方向一问一答也早就通了（`inbound_client`）。后端那边把八条登记上了帧面
-//! （`history-*` / `accounts-*`，`src/backend/faces/read_face.rs`），本模块是 monitor 这一侧的发送端。
+//! （`history-*` / `accounts-*`，`src/backend/faces/sessions/record/read_face.rs`），本模块是 monitor 这一侧的发送端。
 //!
 //! # 走哪条分流
 //!
@@ -41,14 +41,11 @@ use std::time::Duration;
 
 /// 一问一页的期限（一次 `history-tail` · 一段 `history-lines`）：与旧逐行读的单次超时同值（60s）。
 pub(crate) const PAGE_BUDGET: Duration = Duration::from_secs(60);
-/// 分页读一大份时假定的**最低**速率（字节 / 秒）：「最大那一份在不低于它时读得完」。
-/// ⚠ 暂定、没有读数（「每条路该给多少秒没有证据」照旧开着）。
-pub(crate) const READ_FLOOR_BPS: u64 = 512 * 1024;
 
-/// 分页读 `bytes` 字节那一件的总时限：一页的期限 ＋ 按 [`READ_FLOOR_BPS`] 读完要的秒数（向上取整）。
-/// 历史浏览器读整份（事先不知道多大）按它的字节上限给；快照读正文按问图之后已知的字节数给。
+/// 分页读 `bytes` 字节那一件的总时限：一页的期限 ＋ 按 [`cmd_wire::files::RELAY_FLOOR_BPS`]（往那台搬字节假定的最低速率，只住那一处）
+/// 读完要的秒数（向上取整）。历史浏览器读整份（事先不知道多大）按它的字节上限给；快照读正文按问图之后已知的字节数给。
 pub(crate) fn read_budget(bytes: u64) -> Duration {
-    PAGE_BUDGET + Duration::from_secs(bytes.div_ceil(READ_FLOOR_BPS))
+    PAGE_BUDGET + Duration::from_secs(bytes.div_ceil(cmd_wire::files::RELAY_FLOOR_BPS))
 }
 
 /// **一件事的总期限**：一个绝对时刻 ＋ 当初给了多少（后者只为说人话）。
@@ -153,13 +150,13 @@ pub(crate) async fn ask<C: cmd_wire::Call>(
 /// `history-tail` 的一问（[`tail`]）：那张图 · 怎么接 · `rows` 第一行的行号 · 第一页 · 读到头之后要存的那一份。
 #[derive(Debug)]
 pub(crate) struct Tail {
-    pub plan: cmd_wire::session::TailPlan,
-    pub how: cmd_wire::session::TailHow,
+    pub plan: cmd_wire::sessions::session::TailPlan,
+    pub how: cmd_wire::sessions::session::TailHow,
     /// 手上那一份作废的那两种（变短 · 被改写）那台写好的那一句；别的接法 ⇒ 空。
     pub said: String,
     pub from: u64,
     pub page: Page,
-    pub held: cmd_wire::session::Held,
+    pub held: cmd_wire::sessions::session::Held,
 }
 
 /// 问尾段在哪、手上那一份续不续得上，连第一页正文一起拿回来（一问；期限由发起方给，值是 [`PAGE_BUDGET`]）。
@@ -167,10 +164,10 @@ pub(crate) async fn tail(
     origin: &Origin,
     path: &str,
     n: u64,
-    held: Option<&cmd_wire::session::Held>,
+    held: Option<&cmd_wire::sessions::session::Held>,
     deadline: Deadline,
 ) -> Result<Tail, String> {
-    let req = cmd_wire::session::HistoryTailReq {
+    let req = cmd_wire::sessions::session::HistoryTailReq {
         path: path.to_string(),
         n,
         held: held.cloned(),
@@ -210,6 +207,8 @@ pub(crate) struct Row {
     pub record: Option<crate::ui_contract::RecordBody>,
     /// 这条记录自己的 `cwd`。
     pub cwd: Option<String>,
+    /// 读记录时插件给这一行附的格（后端 `record_cells`，原样转交）。
+    pub cells: Vec<cmd_wire::sessions::record::cells::RecordCell>,
 }
 
 /// `history-read` 的一页。
@@ -224,7 +223,7 @@ pub(crate) struct Page {
 }
 
 /// 一页的逐行成品（后端 `observe/query/body.rs::rows_of`）⇒ 搬运的那一形；有一行的记录不是一团 ⇒ `None`（整页当形状对不上）。
-pub(crate) fn rows_of(rows: Vec<cmd_wire::record::ReadRow>) -> Option<Vec<Row>> {
+pub(crate) fn rows_of(rows: Vec<cmd_wire::sessions::record::ReadRow>) -> Option<Vec<Row>> {
     rows.into_iter()
         .map(|r| {
             let record = match r.record {
@@ -238,6 +237,7 @@ pub(crate) fn rows_of(rows: Vec<cmd_wire::record::ReadRow>) -> Option<Vec<Row>> 
                 end: r.end,
                 record,
                 cwd: r.cwd,
+                cells: r.cells,
             })
         })
         .collect()
@@ -264,7 +264,7 @@ pub(crate) async fn read_page(
     upto: Option<u64>,
     deadline: Deadline,
 ) -> Result<Page, String> {
-    let req = cmd_wire::record::HistoryReadReq {
+    let req = cmd_wire::sessions::record::HistoryReadReq {
         path: path.to_string(),
         offset: Some(offset),
         until: upto,

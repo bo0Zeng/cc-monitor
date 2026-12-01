@@ -44,6 +44,25 @@ pub(super) fn upstream_of(route: RouteId) -> Option<&'static DefaultUpstream> {
         .find(|u| u.route_id == route_id)
 }
 
+/// 一家「问一句」那一形：通用层（`history::ask_once`）让本二进制当 ccm 跑 `ccm <args> <那一档的参数> -- …`，那一句从 stdin 喂进去。
+/// 程序的参数 · 档名翻成哪个模型 · 回话怎么读只住适配层；核心不认家名、不认模型名。
+#[derive(Debug, Clone, Copy)]
+pub struct OnceFace {
+    /// 每一档都带的参数：一发就退 · 不落会话记录 · 那一句从 stdin 读，再加那一家做得到的（不给工具 · 系统提示换成一句短的 …）。
+    pub args: &'static [&'static str],
+    /// 最便宜那一档（`Tier::Cheap`）垫上的参数（模型名只住这里；空 ＝ 照它自己的默认）。
+    pub cheap: &'static [&'static str],
+    /// 起它时设上的。
+    pub env_set: &'static [(&'static str, &'static str)],
+    /// 标准输出 → 回话；读不懂 ⇒ `Err(哪一处)`（英文诊断，进原话）。
+    pub read: fn(&str) -> Result<String, String>,
+}
+
+/// 路由第 1 段 → 那一家的「问一句」那一形。
+pub fn once_of(route: RouteId) -> Option<OnceFace> {
+    upstream_of(route).and_then(|u| u.once)
+}
+
 /// 账 · 表里记的路由名 ⇒ 线上的 kind（回包里的 `agent` 都写它）；注册表里没有这个路由名 ⇒ 照原样（账上留着的别家旧条目）。
 pub fn kind_of_route(route_id: &str) -> AgentKind {
     AgentKind::new(kind_of_route_among(REGISTRY, route_id))
@@ -118,15 +137,17 @@ pub struct DefaultUpstream {
     /// 走中转时随地址一起设的环境（名, 值）：凡是注中转地址的地方（起会话 exec 那一刻 · `--print` 那一行 · 设置文件的 `env` 块）都照这一份一起设。
     /// 例：要这一家的请求带上 [`RelayHead::Class`] 那个头的开关。空 ＝ 没有。
     pub relay_env: &'static [(&'static str, &'static str)],
-    /// API key 凭据文件（界面给账号配第三方 key 时写的那一份）里的行挂在这一家名下。
-    /// 那份文件没有 agent 这一维 ⇒ 至多一家为真；没有一家为真 ⇒ 上游选择起不来（fail-closed）。
-    pub owns_credentials_file: bool,
+    /// key 表号的模型名映射怎么写进这一家的启动配置（[`ModelFace`]，本家格式）。`None` ＝ 这一家不收映射。
+    pub models: Option<ModelFace>,
     /// 直接敲的这一家也走中转（可选，用户自己贴、后端只读）：它的用户级设置文件里写进程环境的那一块。
     /// `None` ＝ 这一家没有这一形，只能经起会话注入。
     pub settings_env: Option<SettingsEnvFace>,
     /// 回包状态 ＋ 回包头（＋ 此刻，unix 秒）→ 通用的额度快照：这一家的读法（头名只住那一家）。
     /// `None` ＝ 这一家的回包说不出额度；`Some` 答 `None` ＝ 这一个回包里没有额度信息。
     pub quota: Option<QuotaRead>,
+    /// 这一家的一发回包（状态 · 头 · 4xx 小回包的体）→ 这一发对那个号说明了什么（[`Outcome`]）：读懂这一家回包含义的只这一格。
+    /// `None` ＝ 这一家说不出，核心当不知道。
+    pub outcome: Option<OutcomeOf>,
     /// 额度窗口名 → 语义位（`5h` / `7d`；别的窗口 ⇒ `None`）。界面与换号记录只认语义位，不认各家的窗口名。
     pub window_slot: Option<fn(&str) -> Option<&'static str>>,
     /// 额度窗口名 → 窗口键（轮换的上限 · 单段预算按它配；通用层当不透明的键，只认 `5h` · `7d` 两个缺省键）。
@@ -134,10 +155,8 @@ pub struct DefaultUpstream {
     pub window_key: Option<fn(&str) -> Option<String>>,
     /// 让这一家的官方客户端报一次某个号的用量（不花模型额度）：怎么起 · 怎么把输出读成窗口。`None` ＝ 这一家没有这一形。
     pub usage: Option<UsageFace>,
-    /// 用一个号发一句最短的话、让它的 5 小时窗开始计时：交给 ccm 的那几个参数 · 起它时设上的环境。`None` ＝ 这一家没有这一形。
-    pub warm: Option<WarmFace>,
-    /// 订阅号登录那一格：令牌住哪、什么格式、怎么续、锁叫什么。`None` ＝ 这一家没有可换的订阅号登录。
-    pub login: Option<LoginFace>,
+    /// 用一个号起一次性会话问一句（[`OnceFace`]）。`None` ＝ 这一家没有这一形。
+    pub once: Option<OnceFace>,
     /// 换到别的号时这一发写哪几个头（[`SwapHead`]）：换之前下游带来的鉴权头全集并上这几个头名整条剥掉，再照写。
     /// 空 ＝ 这一家换号不成立，照起会话那个号走。
     pub swap_heads: &'static [SwapHead],
@@ -172,21 +191,30 @@ pub enum CredCell {
     Field(&'static str),
 }
 
-/// 起会话时怎么把会话绑到号（[`DefaultUpstream::bind`]）。
+/// 起会话时怎么把会话绑到号（[`DefaultUpstream::bind`]）。「不轮换」也照它记：先定会话号 ⇒ 轮换账本里按会话号先记一条；
+/// 按来处 ⇒ 记进这条会话的上游描述，中转头一回绑号时照它记。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bind {
-    /// 起之前先定会话号、随起会话交给它：起会话那个号照路由第 2 段。
-    Preset,
+    /// 起之前先定会话号、随起会话交给它（`flag`：那一家认的那个旗标，`claude --session-id <uuid>`）：起会话那个号照路由第 2 段。
+    Preset { flag: &'static str },
     /// 先不知道会话号：中转按第一发带的来处，把这条会话绑到起会话时上游描述里记的那个号。
     Origin,
 }
 
-/// 某一家（wire 上的 kind）在给定注册表里起会话时怎么绑号（认不出 ⇒ [`Bind::Preset`]：照路由第 2 段）。
+/// ★ 某一家（wire 上的 kind）在给定注册表里起会话时怎么绑号（唯一一处）。没声明默认上游 ⇒ `None`：不经本机中转、不轮换，没什么可绑。
 /// 中转那一侧手里是路由名，先经 [`kind_of_route`] 换。
-pub fn bind_among(registry: &[Adapter], kind: &str) -> Bind {
+pub fn bind_among(registry: &[Adapter], kind: &str) -> Option<Bind> {
     adapter_among(registry, kind)
         .and_then(|a| a.upstream.as_ref())
-        .map_or(Bind::Preset, |u| u.bind)
+        .map(|u| u.bind)
+}
+
+/// 这一家起新会话时先定会话号的那个旗标（[`Bind::Preset`] 那一格）；先不知道会话号 · 没声明默认上游 ⇒ `None`。
+pub fn preset_flag_among(registry: &[Adapter], kind: &str) -> Option<&'static str> {
+    match bind_among(registry, kind)? {
+        Bind::Preset { flag } => Some(flag),
+        Bind::Origin => None,
+    }
 }
 
 /// ★ 记录里自报的额度认哪个号（唯一一处）：记录文件落在根表（[`record_roots_among`]）上那一家哪个号的家报的哪一根底下，就是哪个号
@@ -247,7 +275,7 @@ pub enum Inject {
     /// 插上钥匙的地址放进这个环境变量。
     Env(&'static str),
     /// 地址拼成这几个参数（垫在透传之前）：地址只能经命令行参数交给它的那一家。计划里是不带钥匙的地址；
-    /// 这一家只走 `/t/`（`/s/` 只给凭据文件那一家）⇒ 插进 argv 的恒是只许直通那一把。
+    /// 插进 argv 的是那条地址要的派生钥匙（`/t/` 只许直通 · `/s/` 那一条路由的路由钥匙），根钥匙不进参数。
     Args(fn(&str) -> Vec<String>),
 }
 
@@ -256,6 +284,53 @@ pub fn inject_among(registry: &[Adapter], kind: &str) -> Option<Inject> {
     adapter_among(registry, kind)
         .and_then(|a| a.upstream.as_ref())
         .map(|u| u.inject)
+}
+
+/// key 表号的模型名映射怎么写进一家的启动配置（[`DefaultUpstream::models`]）：每一档一格，那一家没有的档 ⇒ `None`。
+#[derive(Debug, Clone, Copy)]
+pub struct ModelFace {
+    pub main: Option<ModelWrite>,
+    pub small: Option<ModelWrite>,
+    pub subagent: Option<ModelWrite>,
+}
+
+/// 一档模型名写成什么。
+#[derive(Debug, Clone, Copy)]
+pub enum ModelWrite {
+    /// 这几个环境变量都设成那个名字。
+    Env(&'static [&'static str]),
+    /// 名字 ⇒ 垫在透传之前的那几个参数。
+    Args(fn(&str) -> Vec<String>),
+}
+
+impl ModelFace {
+    /// 三档（键名同 key 表那一格：`main` · `small` · `subagent`）。
+    pub fn slots(&self) -> [(&'static str, Option<ModelWrite>); 3] {
+        [
+            ("main", self.main),
+            ("small", self.small),
+            ("subagent", self.subagent),
+        ]
+    }
+}
+
+/// `kind` 那一家的模型名映射那一格；认不出 · 没有 ⇒ `None`。
+pub fn models_among(registry: &[Adapter], kind: &str) -> Option<ModelFace> {
+    adapter_among(registry, kind)
+        .and_then(|a| a.upstream.as_ref())
+        .and_then(|u| u.models)
+}
+
+/// `kind`（wire 上的家名或路由名）那一家有哪几档模型名映射（键名），照生产注册表：清单成品的 `modelSlots`。
+pub fn model_slots(kind: &str) -> Vec<String> {
+    let kind = kind_of_route_among(REGISTRY, kind);
+    models_among(REGISTRY, kind).map_or_else(Vec::new, |f| {
+        f.slots()
+            .into_iter()
+            .filter(|(_, w)| w.is_some())
+            .map(|(k, _)| k.to_string())
+            .collect()
+    })
 }
 
 /// `kind` 那一家走中转时随地址一起设的环境（[`DefaultUpstream::relay_env`]）；没登记 ⇒ 空。
@@ -321,9 +396,9 @@ pub enum SettingsUnreadable {
     BadShape,
 }
 
-/// 登记了默认上游的每一家：`(路由名, 那一格)`。**上游选择读默认上游的唯一入口**。
-pub fn default_upstreams() -> impl Iterator<Item = &'static DefaultUpstream> {
-    REGISTRY.iter().filter_map(|a| a.upstream.as_ref())
+/// `registry` 里登记了默认上游的每一家的那一格（注册序）。**上游选择读默认上游的唯一入口**（注册表由它交进来，判据喂合成注册表）。
+pub fn default_upstreams(registry: &[Adapter]) -> impl Iterator<Item = &DefaultUpstream> {
+    registry.iter().filter_map(|a| a.upstream.as_ref())
 }
 
 /// `registry` 里声明了「直接敲的也走中转」那一格的各家（注册表序）：（路由名, 给人看的名字（[`family_said_among`]）, 那一格）。

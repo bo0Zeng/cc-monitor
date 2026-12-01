@@ -3,9 +3,9 @@
  * 那一行（`label` · `slots` 第一格），两台各照各的；那台那一行没有 ⇒ 号名照原名、不出余量。字都是夹具里的「后端·…」样字，界面不拼。
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { accountLine, labelOf, quotaCellOf } from "../../../src/frontend/ui/account-line";
+import { accountLine, labelOf, quotaCellOf } from "../../../src/frontend/ui/features/accounts/account-line";
 import { appStore } from "../../../src/frontend/ui/app-store";
-import type { AccountsState } from "../../../src/frontend/ui/accounts";
+import type { AccountsState } from "../../../src/frontend/ui/features/accounts/accounts";
 
 const row = (name: string, label: string, slots: { text: string; tone: string }[] = []) => ({ name, label, slots: slots.map((s) => ({ slot: "5h", ...s })) });
 const listed = (origin: string, rows: ReturnType<typeof row>[]): [string, AccountsState] => [

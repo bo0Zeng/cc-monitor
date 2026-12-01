@@ -1,6 +1,6 @@
 use super::*;
 use crate::detail::Shell as _;
-use cmd_wire::deploy::{DeployInstallReq, DeployUninstallReq};
+use cmd_wire::machines::deploy::{DeployInstallReq, DeployUninstallReq};
 
 // 删远端会话文件经远端后端（`files-delete-session`，只收 sid）：「只收 sid · 落点由后端按 sid 找」的判据住后端。
 
@@ -522,21 +522,21 @@ async fn sr1b_loopback_deploy_and_transfer_through_the_resident_backend() {
     assert!(!std::path::Path::new(&backend_path).exists());
     // ⑤ 上传：寻址本机的一条 `transfer-copy`（本机 → 那台的 `rhome`），落地那份逐字节等于本机那份
     let up = s("up");
-    let done = |r: &cmd_wire::batch::BatchReply| {
+    let done = |r: &cmd_wire::files::batch::BatchReply| {
         r.outcomes
             .iter()
-            .all(|o| o.state == cmd_wire::batch::ItemState::Done)
+            .all(|o| o.state == cmd_wire::files::batch::ItemState::Done)
     };
-    let one = |path: &str, name: Option<&str>| cmd_wire::transfer::CopyFrom {
+    let one = |path: &str, name: Option<&str>| cmd_wire::files::transfer::CopyFrom {
         path: cmd_wire::files::WirePath::from(path),
         name: name.map(cmd_wire::files::WirePath::from),
     };
-    let r = ask_backend(&cmd_wire::transfer::TransferCopyReq {
+    let r = ask_backend(&cmd_wire::files::transfer::TransferCopyReq {
         from: cmd_wire::Machine::local(),
         to: cmd_wire::Machine::named(cfg.clone()),
         items: vec![one(&up, None)],
         to_dir: cmd_wire::files::WirePath::from(rhome.as_str()),
-        on_exists: Some(cmd_wire::batch::OnExists::Overwrite),
+        on_exists: Some(cmd_wire::files::batch::OnExists::Overwrite),
         decide: None,
         ticket: None,
     })
@@ -554,7 +554,7 @@ async fn sr1b_loopback_deploy_and_transfer_through_the_resident_backend() {
     // ⑥ 下载：同一条，那台 → 本机
     let dl_local = s("dl_local");
     let dl = std::path::Path::new(&dl_local);
-    let r = ask_backend(&cmd_wire::transfer::TransferCopyReq {
+    let r = ask_backend(&cmd_wire::files::transfer::TransferCopyReq {
         from: cmd_wire::Machine::named(cfg.clone()),
         to: cmd_wire::Machine::local(),
         items: vec![one(
@@ -562,7 +562,7 @@ async fn sr1b_loopback_deploy_and_transfer_through_the_resident_backend() {
             dl.file_name().and_then(|n| n.to_str()),
         )],
         to_dir: cmd_wire::files::WirePath::from(dl.parent().unwrap().to_string_lossy().as_ref()),
-        on_exists: Some(cmd_wire::batch::OnExists::Overwrite),
+        on_exists: Some(cmd_wire::files::batch::OnExists::Overwrite),
         decide: None,
         ticket: None,
     })
@@ -610,9 +610,10 @@ async fn ask_backend<C: cmd_wire::Call>(req: &C) -> Result<C::Reply, cmd_wire::f
 fn the_alias_block_truth_no_longer_lives_in_sftp() {
     let sftp =
         guard_core::production_code(include_str!("../../../src/frontend/shell/src/deploy.rs"));
-    // 别名块的真相再搬一次：进了那台后端（`src/backend/assets/aliases/block.rs`）。
-    let alias_home =
-        guard_core::production_code(include_str!("../../../src/backend/assets/aliases/block.rs"));
+    // 别名块的真相再搬一次：进了那台后端（`src/backend/control/sessions/launch/aliases/block.rs`）。
+    let alias_home = guard_core::production_code(include_str!(
+        "../../../src/backend/control/sessions/launch/aliases/block.rs"
+    ));
     let defs = [
         "pub(crate) const CCM_PROFILE_BEGIN: &str",
         "pub(crate) const CCM_PROFILE_END: &str",
@@ -629,7 +630,7 @@ fn the_alias_block_truth_no_longer_lives_in_sftp() {
     );
     for d in defs {
         guard_core::find_pinned(&alias_home, d).unwrap_or_else(|e| {
-            panic!("正控：`assets/aliases/block.rs` 里量不出 `{d}`（{e}）—— 这把尺子是瞎的")
+            panic!("正控：`control/sessions/launch/aliases/block.rs` 里量不出 `{d}`（{e}）—— 这把尺子是瞎的")
         });
     }
 }

@@ -53,11 +53,11 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().mockResolvedValue(undefined) }));
 
 import { installViewerRig, line as rigLine, withSession, type RigPayload } from "../../test-support/session-viewer-rig";
-import { TabManager, type Tab } from "../../../src/frontend/ui/tabs";
+import { TabManager, type Tab } from "../../../src/frontend/ui/features/sessions/tabs";
 
 describe("秤 3 · 丁：生产门控（驱动真 TabStreamView ＋ 假布局）", () => {
   const VIEW_H = CLIENT_HEIGHT;

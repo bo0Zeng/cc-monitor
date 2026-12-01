@@ -11,7 +11,7 @@
  * ⚠ 诚实边界：jsdom 没有布局、也不自己派 scroll；几何靠定义属性演，事件手动派 —— 演的是真浏览器里那一帧的先后。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { MessageStream } from "../../../src/frontend/ui/stream";
+import { MessageStream } from "../../../src/frontend/ui/features/sessions/record/stream";
 
 class NoopResizeObserver {
   constructor(readonly cb: (entries: { target: Element }[]) => void) {}
@@ -83,5 +83,28 @@ describe("粘底只由人的滚动改", () => {
     g.sh = 2100;
     root.dispatchEvent(new Event("scroll")); // 人的
     expect(s.stuckToBottom).toBe(false);
+  });
+});
+
+describe("流尾巴两块：活卡那一块在前、待发那一块在后，不论谁先要", () => {
+  it("★ 先要待发那一块、再要活卡那一块 ⇒ 次序仍是 时间线 · 活卡 · 待发；两块都交贴底那一根观察", () => {
+    const observed: Element[] = [];
+    class SpyObserver {
+      observe(el: Element): void {
+        observed.push(el);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", SpyObserver);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const s = new MessageStream(root);
+    const pending = s.pendingElement;
+    const live = s.trailerElement;
+    expect(Array.from(root.children)).toEqual([s.contentElement, live, pending]);
+    expect(observed).toContain(pending);
+    expect(observed).toContain(live);
+    expect(s.pendingElement).toBe(pending);
   });
 });

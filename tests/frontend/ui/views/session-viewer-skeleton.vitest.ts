@@ -26,9 +26,9 @@ import {
   lineOf,
   type RigPayload,
 } from "../../../test-support/session-viewer-rig";
-import { SessionViewer } from "../../../../src/frontend/ui/views/session-viewer";
-import { SKELETON_GAP_CLASS, SkeletonView } from "../../../../src/frontend/ui/skeleton-view";
-import { SkeletonLedger } from "../../../../src/frontend/ui/live-window";
+import { SessionViewer } from "../../../../src/frontend/ui/features/sessions/record/views/session-viewer";
+import { SKELETON_GAP_CLASS, SkeletonView } from "../../../../src/frontend/ui/features/sessions/record/skeleton-view";
+import { SkeletonLedger } from "../../../../src/frontend/ui/features/sessions/record/live-window";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 
 const ROWS = 1000;
@@ -94,7 +94,7 @@ describe("查看器：骨架 ＋ 按视口取（不整份读）", () => {
     expect(v.element.querySelector('[data-id="u349"]')).toBeNull();
   });
 
-  // 同主窗口接骨架那一刀（`tabs.vitest.ts`「接骨架：账本先拿到折叠」）：占位插进去的时候账本就该按折叠算好高，
+  // 同主窗口接骨架那一刀（`tabs-skeleton.vitest.ts`「接骨架：账本先拿到折叠」）：占位插进去的时候账本就该按折叠算好高，
   // 不是插完、DOM 变动回调排完版再改高再钉视口（那一帧多排两次版）。
   it("★ 接骨架：账本先拿到折叠、再插占位", async () => {
     viewerRig.index = index();

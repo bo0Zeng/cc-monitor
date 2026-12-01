@@ -15,15 +15,8 @@ fn both_halves() -> Vec<String> {
     // 跨半边的编译期边**无一例外都长在判据里**（本模块头注逐字），而判据剖分之后
     // 整个住进了 `tests/`。只扫 `src/` 那两棵的话，16 条边里有 12 条整批掉出扫描面
     // ⇒ 「实得 4 / 登记 16」。⚠ 四棵树**互不包含**（`§5.4b` 纪律 1 要的那一问）。
-    // 🔴 **手写递归遍历迁到共享原语。**
-    //
-    // `scanning_guard_registry::PENDING` 那张存量清单里真的迁掉了一条。
-    // 起因：`watcher` 那一条这一轮**一条变两条**（生产段与测试段各命中一次），
-    // 而 `PENDING_CEILING` 是**只许往下调**的递减棘轮，且
-    // `the_pending_ratchet_never_turns_backwards` 拿 git 历史当权威 ——
-    // 抬上去「提交了也不会绿」。⇒ 正确出路只有一条：**真迁一个**。
-    // 这一处语义与 `guard_core::scan_tree_excluding` 逐字相同（递归收 `.rs`、
-    // 返回相对路径），是纯死重。
+    // 🔴 **遍历只经共享原语**（测试段裸遍历零容忍，`scanning_guard_registry` 守）：
+    // 递归收 `.rs`、返回相对路径，就是 `guard_core::scan_tree_excluding`。
     // ⚠ 名单明写为空（纪律 4）：本文件不住这几棵树里；它进了人群由
     //   下面 `every_non_literal_include_is_registered_with_a_reason` 当场报红。
     for sub in [
@@ -312,15 +305,27 @@ fn the_edge_scan_sees_both_trees_and_actually_parses() {
 #[test]
 fn every_non_literal_include_is_registered_with_a_reason() {
     /// 解析不出字面量路径的 `include_*!`：`(文件, 为什么不是跨界边)`，按文件两向。
-    const NON_LITERAL_INCLUDES: &[(&str, &str)] = &[(
-        "src/frontend/shell/src/byte_table.rs",
-        "`include_bytes!(concat!(env!(\"OUT_DIR\"), \"/backend-<arch>\"))` —— \
+    const NON_LITERAL_INCLUDES: &[(&str, &str)] = &[
+        (
+            "src/frontend/shell/src/byte_table.rs",
+            "`include_bytes!(concat!(env!(\"OUT_DIR\"), \"/backend-<arch>\"))` —— \
              读的是 build script 放进 `OUT_DIR` 的**产物**（远端那两份 musl 后端），\
              不是对面那一半的**源码** ⇒ 不属两半编译期互咬。\
              ⚠ 但它确实是一条编译期边：`OUT_DIR` 里没有那个文件就编不过 —— \
              那条边由 `build.rs`（`embedded_backends` 那个 cfg）与 `shared_crate_registry` 的 CI 步骤那侧管。\
              〔这两处收在全仓唯一的取字节口这一份里。〕",
-    )];
+        ),
+        (
+            "src/common/copy-table/src/lib.rs",
+            "`include_str!(concat!(env!(\"OUT_DIR\"), \"/table.json\"))` —— 读的是本包 build script 并好放进 `OUT_DIR` 的文案表\
+             **产物**，不是哪一半的源码 ⇒ 不是跨半边。",
+        ),
+        (
+            "tests/backend/accounts/rotation/rules/lib_doc_tests.rs",
+            "`include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/rotation/rules/….rs\"))` —— 包根是后端 accounts 包，\
+             读的是同一半（后端）那几份积木源码 ⇒ 不跨半。",
+        ),
+    ];
     let mut found: Vec<String> = Vec::new();
     // 本文件住 `tests/common/guard-core/rules/`，不在两半的人群里：它头注里逐字写着两种**非字面量**的调用示例，
     // 一旦被收进人群就会把自己的病历当成病 ⇒ 当场红在这里，而不是多出一行。

@@ -29,12 +29,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
-/// 落在 `own` 那个数据目录底下的副本表（一台一份）：换一张空副本表读同一个目录 ＝ 重启过。
+/// 落在 `own` 那个数据目录底下的副本表（一台一份）：换一张空副本表读同一个目录 ＝ 重启过（每存一下随即冲刷 ＝ 中间正常退出过）。
 fn disk_copies(own: Own) -> Copies {
+    own.arm_write_back();
     Copies::on(DiskShelf(own))
 }
 
-/// 落在给定数据目录底下的那一个落盘处（同生产那一处的读写）。
+/// 落在给定数据目录底下的那一个落盘处（同生产那一处的读写；存完冲刷，下一张表读得到）。
 struct DiskShelf(Own);
 
 impl Shelf for DiskShelf {
@@ -43,7 +44,31 @@ impl Shelf for DiskShelf {
     }
     fn store(&self, machine: &str, body: &[u8]) {
         store_at(&self.0, machine, body);
+        self.0.flush_write_back();
     }
+}
+
+/// ★ 一台连着同步 N 次（都在去抖窗口里）⇒ 盘上只落头一回；冲刷之后是最后那一份；没开写回器 ⇒ 一份都不落。
+#[test]
+fn a_remote_copy_lands_once_per_window_and_flush_lands_the_last() {
+    let base = test_home::scratch("remote-copy-window");
+    std::fs::create_dir_all(&base).unwrap();
+    let own = Own::issue_data_at(&base);
+    let (_, file) = copy_at(&own, "m1").expect("落点");
+    store_at(&own, "m1", b"{\"v\":0}");
+    assert!(!file.as_path().exists(), "没开写回器也落了");
+    own.arm_write_back();
+    for i in 0..6 {
+        store_at(&own, "m1", format!("{{\"v\":{i}}}").as_bytes());
+    }
+    assert_eq!(
+        std::fs::read(file.as_path()).unwrap(),
+        b"{\"v\":0}",
+        "窗口里同步 6 次落了不止一次"
+    );
+    assert_eq!(own.flush_write_back(), 1);
+    assert_eq!(std::fs::read(file.as_path()).unwrap(), b"{\"v\":5}");
+    std::fs::remove_dir_all(&base).ok();
 }
 
 fn row(sid: &str, title: &str, at: i64) -> RawRow {
@@ -60,7 +85,7 @@ fn row(sid: &str, title: &str, at: i64) -> RawRow {
 fn there(rows: Vec<RawRow>) -> Listing {
     Listing {
         rows,
-        failed: vec![cmd_wire::listing::FailedDir {
+        failed: vec![cmd_wire::sessions::history::listing::FailedDir {
             agent: crate::agents::default_kind().into(),
             project_dir: "-bad".into(),
             error: "读不了".into(),
@@ -245,7 +270,7 @@ async fn it_asks_the_resident_and_an_absent_one_fails_plainly() {
     let e = ask(&peer, &copies, &t, true).await.unwrap_err();
     assert_eq!(e.code.as_deref(), Some("resident_absent"), "{e:?}");
     assert!(e.said.contains("devbox"), "那一句没说是哪台：{e:?}");
-    // 没登记过的那台 ⇒ 够不着，照实说。
+    // 名字认不得的那台 ⇒ `unknown_machine`，照实说（不说成够不着）。
     let fresh_copies = Copies::default();
     let e = listing_with(
         "elsewhere",
@@ -258,7 +283,59 @@ async fn it_asks_the_resident_and_an_absent_one_fails_plainly() {
     )
     .await
     .unwrap_err();
-    assert_eq!(e.code.as_deref(), Some("unreachable"), "{e:?}");
+    assert_eq!(
+        e.code.as_deref(),
+        Some(crate::dial::remote_ask::UNKNOWN_MACHINE),
+        "{e:?}"
+    );
+}
+
+/// 问那台没问成：码照落到 `history-list` 的码表上，那台交来的原话照带（复制详情里看得到），不只留那一句。
+#[tokio::test]
+async fn a_failed_ask_keeps_the_raw_words() {
+    struct Raw;
+    impl Remote for Raw {
+        fn run<'a>(
+            &'a self,
+            _dial: &'a Value,
+            _command: String,
+            _stdin: Option<String>,
+        ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+            Box::pin(async { Err("x".to_string()) })
+        }
+        fn run_coded<'a>(
+            &'a self,
+            _dial: &'a Value,
+            _command: String,
+            _stdin: Option<String>,
+        ) -> Pin<Box<dyn Future<Output = Result<String, Said>> + Send + 'a>> {
+            Box::pin(async {
+                Err(Said::with_raw("那一句".to_string(), "raw-words-here").coded("bad_args"))
+            })
+        }
+    }
+    let e = listing_with(
+        "devbox",
+        true,
+        &crate::common::time::Tz::default(),
+        crate::platform::child::Deadline::secs(5),
+        &table("devbox"),
+        &Raw,
+        &Copies::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        e.code.as_deref(),
+        Some("failed"),
+        "码没落到 history-list 的码表上：{e:?}"
+    );
+    assert_eq!(e.said, "那一句");
+    assert_eq!(
+        e.raw.as_deref(),
+        Some("raw-words-here"),
+        "原话半路丢了：{e:?}"
+    );
 }
 
 /// ★ 判据 8：手上那份照读，不去问那台；同步没成记下那一句，再成了清掉。
@@ -511,4 +588,17 @@ async fn the_copy_seen_mark_grows_with_every_change() {
     let (k, c) = copies.kept_seen("devbox");
     assert!(matches!(k, Kept::Stale { .. }), "{k:?}");
     assert!(c.unwrap() > b, "问不成记下那一句，代号没变大");
+}
+
+/// ★ 读那台时链路中途断（码 `unsure`）⇒ 落 `unreachable`（读不写：没读回来就是没够着），不落 `failed`。
+#[test]
+fn a_read_cut_midway_is_unreachable_not_failed() {
+    assert_eq!(
+        code_of(Some(crate::dial::remote_ask::UNSURE)),
+        "unreachable"
+    );
+    assert_eq!(code_of(Some("unreachable")), "unreachable");
+    assert_eq!(code_of(None), "unreachable");
+    assert_eq!(code_of(Some("resident_absent")), "resident_absent");
+    assert_eq!(code_of(Some("timed_out")), "failed");
 }

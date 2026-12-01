@@ -341,3 +341,30 @@ fn the_spawn_note_says_the_call_the_label_the_kind_who_spawned_it_and_how() {
     );
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// ★ Workflow 起的子运行：meta 里没有 `toolUseId`（只有 agentType · description · workflowPhase · requestShape）
+/// ⇒ 照样对上：run 取文件名、标签 ＝ description、类别 ＝ agentType、调用空，阶段名不上线。
+#[test]
+fn a_workflow_child_without_a_tool_use_id_still_says_its_label_and_kind() {
+    use crate::agents::ChildLink;
+    let d = std::env::temp_dir().join(format!("cc-runs-wf-meta-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let child = d.join("agent-a1.jsonl");
+    std::fs::write(&child, "{}\n").unwrap();
+    std::fs::write(
+        d.join("agent-a1.meta.json"),
+        r#"{"agentType":"general-purpose","description":"查一处","workflowPhase":"explore","requestShape":"foreground"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        spawned(&child),
+        Some(ChildLink {
+            run: Some("a1".into()),
+            label: Some("查一处".into()),
+            kind: Some("general-purpose".into()),
+            ..ChildLink::default()
+        })
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}

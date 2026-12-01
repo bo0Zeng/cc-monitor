@@ -124,8 +124,6 @@ const NODE_ENV_FILES = [
   "tests/frontend/ui/tab-bar-state.vitest.ts",
   "tests/frontend/ui/tab-batch-copy.vitest.ts",
   "tests/frontend/ui/tab-batch-run.vitest.ts",
-  "tests/frontend/ui/tab-drop-default-name.vitest.ts",
-  "tests/frontend/ui/tab-group-drop.vitest.ts",
   "tests/frontend/ui/tab-menu-auto-answer.vitest.ts",
   "tests/frontend/ui/tab-render-context.vitest.ts",
   "tests/frontend/ui/tab-switch-cost.vitest.ts",
@@ -156,6 +154,8 @@ const NODE_ENV_FILES = [
   "tests/test-support/component-sources.vitest.ts",
   "tests/test-support/copy-pattern.vitest.ts",
   "tests/test-support/non-empty.vitest.ts",
+  "tests/test-support/pack-index.vitest.ts",
+  "tests/test-support/session-faces.vitest.ts",
   "tests/test-support/strip-comments.vitest.ts",
 ];
 // ── 🔴 显示时区与 locale 钉死在这里 ────────────────────────────────────────────
@@ -252,11 +252,14 @@ export default defineConfig({
       //   （53.33% → **84.44%**，branches 35.05% → **67.01%**）—— 那三条分支决定
       //   「整个重放期前端是 batch 还是 live」，其中 5 分钟防呆上限真机上多半从没跑过。
       //   ⚠ 棘之前裕度又攒到了 6 个点。**这条纪律要靠每轮顺手做，攒着就等于没有。**
+      // - **2026-11-26**：实测 **语句 87.75 / 分支 80.38 / 函数 80.39 / 行 90.84** ⇒ 地板棘到 85 / 78 / 78 / 88。
+      //   裕度攒到了 30 个点。从此不再靠顺手：`tests/scripts/assert-coverage-floors.mjs` 读这四个数，
+      //   实测比阈值高出 5 点以上就红（阈值过期）。
       thresholds: {
-        statements: 56,
-        branches: 47,
-        functions: 50,
-        lines: 57,
+        statements: 85,
+        branches: 78,
+        functions: 78,
+        lines: 88,
       },
     },
   },

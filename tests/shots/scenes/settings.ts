@@ -8,16 +8,16 @@
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import type { Scene } from "./index";
 import type { World } from "../fake/types";
-import type { VerifyReport } from "../../../src/frontend/ui/generated/VerifyReport";
+import type { VerifyReport } from "../../../src/frontend/ui/generated/accounts/VerifyReport";
 import { defaultWorld, LOCAL } from "../fake/world";
-import { HOME, putAccounts, putPrefs, putQuota } from "../disk";
+import { HOME, putAccounts, putFeaturesOff, putPrefs, putQuota } from "../disk";
 import { ACCOUNTS } from "../fake/ops";
 import { PROFILE_ACCOUNTS, PROFILES_FILE, putProfileAccounts, putProfiles, staleBook, type ProfilesLook } from "../disk/profiles";
 import { emit } from "@tauri-apps/api/event";
-import { byText, click, until, waitCount, waitFor } from "./helpers";
+import { byText, click, hover, until, waitCount, waitFor } from "./helpers";
 import { WALL_CEILING_MS } from "../../test-support/wall-ceiling";
 import { budgetWithin, callTyped } from "../../../src/frontend/ui/ipc/chan-caller";
-import { readChores } from "../../../src/frontend/ui/settings/data-reads";
+import { readChores } from "../../../src/frontend/ui/features/machines/footprint/settings/data-reads";
 
 function settings(id: string, title: string, desc: string, act: Scene["act"], world: () => World = defaultWorld, height = 740, width = 960): Scene {
   return { id, page: "settings", dir: "设置", title, desc, width, height, world, act };
@@ -67,18 +67,22 @@ function shown(id?: string): Promise<HTMLElement> {
 
 /**
  * 点导航里的一页（id 照路由器的 `settings-tab-<id>`），等它露出来、读完。不给 ⇒ 等打开时落在的那一页。
- * 机器那几页随机器表读回会注销重建（`removeRoute` 落回父页）：点的那一下若落在旧的那颗上，那一颗不再是选中的 ⇒ 照新的那颗再点，
- * 直到它选中、那一页露出来。
+ * 那一颗还没注册上来（机器页随机器表读回才有）⇒ 等它出来再点；只点一次：机器表读回不撤正在看的那一页，点进去就留在那一页，
+ * 被弹回父页 ⇒ 等不到它露出来、这一幕没截成。
  */
 async function go(...ids: string[]): Promise<HTMLElement> {
   await waitFor(".settings-nav");
   let page = await shown();
   for (const id of ids) {
     const tab = `#${CSS.escape(`settings-tab-${id}`)}`;
+    let clicked = false;
     page = await quiet(() => {
       const b = document.querySelector<HTMLElement>(tab);
-      if (b !== null && b.getAttribute("aria-selected") !== "true") b.click();
-      return document.getElementById(`settings-panel-${id}`);
+      if (b !== null && !clicked && b.getAttribute("aria-selected") !== "true") {
+        b.click();
+        clicked = true;
+      }
+      return b?.getAttribute("aria-selected") === "true" ? document.getElementById(`settings-panel-${id}`) : null;
     }, `「${id}」那一页`);
   }
   return page;
@@ -127,6 +131,13 @@ const page = (id: string, title: string, desc: string, ...route: string[]): Scen
     await go(...route);
   });
 
+/** 插件页：devbox 关了 translate（盘上那份 `features.json`，真后端起来时读）。今天清单里只有 translate 是可选的，别的都是内核。 */
+function pluginsWorld(): World {
+  const w = defaultWorld();
+  putFeaturesOff(w.disk.devbox, ["translate"]);
+  return w;
+}
+
 /** 账号页：那台的额度账有数（work 被拒 · personal 58% / 41% 外加一窗 7d opus · api 按量）：额度那一列照那台写好的每号几行，收到几窗列几行。`verifyFail` ⇒ 打开时核出一处对不上。 */
 function acctWorld(verifyFail = false): () => World {
   return () => {
@@ -145,7 +156,7 @@ function acctWorld(verifyFail = false): () => World {
     if (verifyFail) {
       // 照线上类型 `VerifyReport`：核对条照摆的那一句（`headline`）由那台写好（`accounts/manage/verify.rs::finish`）。
       const text = "登录信息缺失";
-      const report: VerifyReport = { pass: false, fails: 1, checks: [{ level: "fail", account: "personal", text }], headline: copyText("acctPage.verify.bar", { name: "personal", what: text }) };
+      const report: VerifyReport = { pass: false, fails: 1, total: 4, checks: [{ level: "fail", account: "personal", text }], headline: copyText("acctPage.verify.bar", { name: "personal", what: text }) };
       w.ops["accounts-verify"] = () => report;
     }
     return w;
@@ -194,9 +205,9 @@ async function top(sel: string): Promise<void> {
   (await waitFor(sel)).scrollIntoView({ block: "start" });
 }
 
-/** 改表单里一个下拉 / 输入并通知（与人改一样走 change；不在 ⇒ 抛）。 */
+/** 改表单里一个输入并通知（与人改一样走 change；不在 ⇒ 抛）。 */
 async function setField(sel: string, value: string): Promise<void> {
-  const e = await waitFor<HTMLInputElement | HTMLSelectElement>(sel);
+  const e = await waitFor<HTMLInputElement>(sel);
   e.value = value;
   e.dispatchEvent(new Event("change", { bubbles: true }));
 }
@@ -401,6 +412,15 @@ export const SETTINGS_SCENES: Scene[] = [
   settings("settings-landing", "设置 · 打开时", "设置窗打开时落在的那一页", async () => {
     await go();
   }),
+  settings("settings-plugins", "设置 · 插件", "devbox 关了 translate：每台一块，可选插件一行开关（小字是那台写好的那一句），内核不画；页底只列连着的", async () => {
+    await go("plugins");
+  }, pluginsWorld),
+  settings("settings-plugins-pending", "设置 · 插件 · 拨了还没重启", "本机拨掉 translate：那一块顶上常驻条（那台写好的那一句 ＋［立即重启］），那一行小字说重启后端后停用", async () => {
+    const page = await go("plugins");
+    const local = await until(() => page.querySelector<HTMLElement>(`[data-machine="${LOCAL}"] [data-feature="translate"] [role="switch"]`));
+    await click(local);
+    await waitFor(`${PAGE} [data-role="pending"]`);
+  }, pluginsWorld),
   page("settings-general", "设置 · 通用", "通用只一组「行为」：两个开关 ＋（Linux）终端那一行", "general"),
   page("settings-appearance", "设置 · 外观", "外观：字 · 颜色 · 快捷键", "appearance"),
   page("settings-logs", "设置 · 日志", "日志：开关、级别、日志文件", "logs"),
@@ -491,9 +511,13 @@ export const SETTINGS_SCENES: Scene[] = [
     await go("machine:devbox");
     await openCc();
   }),
-  settings("settings-machine-local-cc", "设置 · 本机 · 这台上的 cc-monitor", "本机卡头里展开「这台上的 cc-monitor」：状态 · 随退出停止 · 恢复会话的启动程序 · 恢复到 tmux 里 · 子会话 / 分身会话", async () => {
+  settings("settings-machine-local-cc", "设置 · 本机 · 这台上的 cc-monitor", "本机卡头里展开「这台上的 cc-monitor」：状态 · 随退出停止 · 恢复会话的启动程序（说明照本机成品的名字写，名字后到也照实重画）· 恢复到 tmux 里 · 子会话 / 分身会话", async () => {
     await go("machine:<local>");
     await openCc();
+    // 本机页建时本机成品多半没到：启动程序那一行先写成「仅 机器不明」，成品到了要照它的名字重写 —— 等到那一句写好再截。
+    const unsure = copyText("machineCard.field.resumeCmdScope", { machine: copyText("control.machine.unsure") });
+    const row = await waitFor(`${PAGE} [data-col="resume"]`);
+    await until(() => (!(row.textContent ?? "").includes(unsure) ? true : null));
   }),
   settings("settings-machine-local-cc-launcher-open", "设置 · 本机 · 启动程序下拉", "本机「这台上的 cc-monitor」里启动程序点开：默认那一家的启动器（灰字默认）· 用过的 · 自定义…", async () => {
     await go("machine:<local>");
@@ -527,6 +551,26 @@ export const SETTINGS_SCENES: Scene[] = [
   settings("settings-machine-acct", "设置 · 远端 · 账号", "devbox 的「账号」栏：表头 · 一号一行（默认 · 额度照那台写好的几行，收到几窗列几行 · 按量）· 表下「共用 MCP」一行", async () => {
     await go("machine:devbox", "machine:devbox#acct");
   }, acctWorld()),
+  settings("settings-acct-unread-login", "设置 · 账号 · 号掉了登录、读数没跟上", "devbox 的 personal 两天前读过一次、5h 过了重置又重读没成（上游说要登录）：那一行抬头之后一行「2 天未读到用量 · 需登录」，过了重置那一窗写「未读到」、不说已重置", async () => {
+    await go("machine:devbox", "machine:devbox#acct");
+  }, () => {
+    const w = acctWorld()();
+    const now = Math.floor(Date.now() / 1000);
+    const lapsed = now - 40 * 3600;
+    putQuota(w.disk.devbox!, [
+      { account: "work", seenAt: now - 120, status: "allowed", windows: [{ name: "five_hour", used: 0.2, resetsAt: now + 5400 }, { name: "seven_day", used: 0.3, resetsAt: now + 4 * 86400 }] },
+      {
+        account: "personal",
+        seenAt: now - 2 * 86400,
+        status: "allowed",
+        windows: [{ name: "five_hour", used: 0.9, resetsAt: lapsed }, { name: "seven_day", used: 0.41, resetsAt: now + 3 * 86400 }],
+        rereadFailed: { five_hour: lapsed },
+        rereadMiss: { at: now - 600, tries: 3, why: "login" },
+      },
+      { account: "api", seenAt: now - 120, status: "allowed", windows: [] },
+    ]);
+    return w;
+  }),
   settings("settings-acct-detail", "设置 · 账号 · 一行展开", "点 api 那一行：命令 · API key · 默认模型（仅 devbox · api）· 账号目录 · 删除", async () => {
     await go("machine:devbox", "machine:devbox#acct");
     await openAcct("api");
@@ -562,6 +606,16 @@ export const SETTINGS_SCENES: Scene[] = [
   settings("settings-appearance-kb-anchor", "设置 · 外观 · 快捷键那一节（带锚点打开）", "主窗口快捷键一览的「改快捷键…」开 {page: appearance, anchor: keybindings}：落到快捷键那一节并高亮", async () => {
     await target({ page: "appearance", anchor: "keybindings" });
   }),
+  settings(
+    "settings-appearance-tab-bar-head",
+    "设置 · 外观 · 栏顶按钮整列",
+    "栏顶右键 / ⋯「调整栏顶按钮…」开 {page: appearance, anchor: tab-bar-head}：落到「栏顶按钮」那一节并高亮，整列每一项（勾 · 图标 · 名字 · 拖把手）都露出来、［恢复默认］在底下",
+    async () => {
+      await target({ page: "appearance", anchor: "tab-bar-head" });
+    },
+    defaultWorld,
+    1100,
+  ),
   settings("settings-acct-verify", "设置 · 账号 · 打开时核出对不上", "personal 的登录信息缺失：表上方一条警告条 ＋［修复…］", async () => {
     await go("machine:devbox", "machine:devbox#acct");
     await byText(`${PAGE} button`, copyText("acctPage.verify.fix"));
@@ -599,7 +653,7 @@ export const SETTINGS_SCENES: Scene[] = [
     await openFold('[data-anchor="context-limits"]');
     await top(`${PAGE} [data-anchor="context-limits"]`);
   }),
-  settings("settings-machine-local-pb-dir", "设置 · 本机 · pb 路径", "本机「这台上的 cc-monitor」里「pb 路径」那一行：设过的那个插件根目录（留空 ⇒ 用已装的插件）", async () => {
+  settings("settings-machine-local-pb-dir", "设置 · 本机 · pb 路径", "本机「这台上的 cc-monitor」里「pb 路径」那一行：设过的那个 planned-build 根目录（留空 ⇒ 用各家插件里装着的）", async () => {
     await go("machine:<local>");
     await openCc();
     const row = await waitFor(`${PAGE} [data-anchor="pb-dir"]`);
@@ -698,7 +752,9 @@ export const SETTINGS_SCENES: Scene[] = [
   settings("profiles-04-impact", "设置 · 别名 · 04 改父那一条先看连带谁", "改 cct 的在哪起：表单上方列出会跟着变的子、树里那几行淡黄、存旁写会连带 3 条", async () => {
     await profilesPage();
     await editProfile("cct");
-    await setField(pf("[data-role=profile-form] [data-slot=tmux] select"), "fixed");
+    await click(pf("[data-role=profile-form] [data-role=tmux]"));
+    await click(await byText("[role^=menuitem] [data-part=label]", copyText("profilesPage.form.tmuxNamed")));
+    await waitFor(pf('[data-role=profile-form] [data-role=tmux][data-value="fixed"]'));
     await setField(pf("[data-role=profile-form] [data-slot=tmux] input"), "work");
     await click(await byText(pf("[data-role=impact-note] .cfg-link"), "逐条对比"));
     await waitFor(pf("[data-role=impact]"));
@@ -808,6 +864,12 @@ export const SETTINGS_SCENES: Scene[] = [
     size.dispatchEvent(new Event("input"));
     size.dispatchEvent(new Event("change"));
     await invalid(size);
+  }),
+  settings("settings-appearance-font-peek", "设置 · 外观 · 字体下拉悬停", "等宽字体下拉展开、停在 JetBrains Mono 上：面板旁浮出小卡（右边放不下就在左边），用那一款字体写它的名字（这台没装就照退路那一款画）", async () => {
+    await go("appearance");
+    await click(`${PAGE} button[aria-haspopup="listbox"][aria-label="${copyText("settingsPanel.field.fontMono")}"]`);
+    await hover(await byText('body > [role="menu"] [role^="menuitem"]', "JetBrains Mono"));
+    await waitFor("[data-menu-peek]");
   }),
   settings("settings-unknown-keys", "设置 · 配置里有认不出的键", "config.json 里留着两个已经没人读的顶层键：设置窗顶上的提示条", async () => {
     await go();

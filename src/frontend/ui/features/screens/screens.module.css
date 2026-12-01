@@ -1,0 +1,195 @@
+/* 「屏幕」视图：顶栏 48 · 名单 260 ｜ 一格（头 · 画面 · 底下一行）。画面深底居中，接手中描一圈强调色。 */
+@layer components {
+  .slView {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-view);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .slBar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-3);
+    height: 48px;
+    padding: 0 var(--space-5);
+    border-bottom: 1px solid var(--border-soft);
+    background: var(--bg-2);
+  }
+
+  .slTitle {
+    font-size: var(--font-size-title);
+    font-weight: var(--font-weight-strong);
+  }
+
+  .slSpacer,
+  .scSpacer {
+    flex: 1;
+  }
+
+  .slMain {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .slList {
+    flex: none;
+    width: 260px;
+    overflow-y: auto;
+    padding: var(--space-3);
+    border-right: 1px solid var(--border-soft);
+  }
+
+  .slGroup {
+    padding: var(--space-4) var(--space-3) var(--space-2);
+    color: var(--text-faint);
+    font-size: var(--font-size-small);
+  }
+
+  .slDown {
+    margin: 0 var(--space-2) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-left: 3px solid var(--warn);
+    border-radius: var(--radius-s);
+    background: var(--bg-2);
+    font-size: var(--font-size-small);
+  }
+
+  .slNone {
+    padding: var(--space-2) var(--space-3);
+    color: var(--text-faint);
+    font-size: var(--font-size-small);
+  }
+
+  .slRow {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .slRow:hover {
+    background: var(--overlay-hover);
+  }
+
+  .slRow[aria-current="true"] {
+    background: var(--selected-bg);
+  }
+
+  .slRowName {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .slRowMeta {
+    color: var(--text-faint);
+    font-size: var(--font-size-small);
+  }
+
+  .slRight {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .scCell {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .scHead {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-faint);
+  }
+
+  .scName {
+    font-weight: var(--font-weight-strong);
+  }
+
+  .scWhere {
+    color: var(--text-faint);
+    font-size: var(--font-size-small);
+  }
+
+  .scPic {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    padding: var(--space-4);
+    background: var(--bg-2);
+  }
+
+  .scFrame {
+    width: 100%;
+    height: 100%;
+  }
+
+  .scFrame[data-waiting] {
+    display: none;
+  }
+
+  .scPic[data-held="true"] .scFrame {
+    outline: 2px solid var(--accent);
+  }
+
+  .scCover {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    background: var(--overlay-deep);
+  }
+
+  .scCover:not([data-shown]) {
+    display: none;
+  }
+
+  .scCoverSaid {
+    max-width: 360px;
+    text-align: center;
+  }
+
+  .scFoot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    height: 30px;
+    padding: 0 var(--space-4);
+    border-top: 1px solid var(--border-faint);
+    color: var(--text-2);
+    font-size: var(--font-size-small);
+  }
+
+  .scStateText {
+    min-width: 0;
+  }
+}

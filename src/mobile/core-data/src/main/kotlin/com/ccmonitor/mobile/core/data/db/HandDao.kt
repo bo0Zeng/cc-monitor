@@ -51,6 +51,10 @@ abstract class HandDao {
         sid: String,
     ): Draft?
 
+    /** 一台名下草稿表的每一行（接上那一下的重交从里面认编辑草稿那几格）。 */
+    @Query("SELECT * FROM drafts WHERE hostId = :hostId")
+    abstract suspend fun drafts(hostId: String): List<Draft>
+
     @Upsert
     abstract suspend fun putDraft(d: Draft)
 

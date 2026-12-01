@@ -1,4 +1,6 @@
-/* 状态点。固定宽，状态变了不挤动旁边的字。 */
+/* 状态点。固定宽，状态变了不挤动旁边的字。
+ * 每一档画成什么只住 `cmd_wire::dot_look`（生成物 `generated/dot-looks.ts`）：点上写着 `data-form` · `data-ink` · `data-breathe`，
+ * 这里只按形与色令牌各写一条，不逐档写颜色。色令牌落成 `color`，各形照 `currentColor` 画。 */
 @layer components {
   .dot {
     display: inline-block;
@@ -18,12 +20,52 @@
     visibility: hidden;
   }
 
-  .dot[data-state="up"] {
-    background: var(--success);
+  /* 色令牌 */
+  .dot[data-ink="success"] {
+    color: var(--success);
   }
 
-  .dot[data-state="running"] {
-    background: var(--success);
+  .dot[data-ink="warn"] {
+    color: var(--warn);
+  }
+
+  .dot[data-ink="bgwork"] {
+    color: var(--bgwork);
+  }
+
+  .dot[data-ink="text-2"] {
+    color: var(--text-2);
+  }
+
+  .dot[data-ink="text-faint"] {
+    color: var(--text-faint);
+  }
+
+  .dot[data-ink="error"] {
+    color: var(--error);
+  }
+
+  /* 形 */
+  .dot[data-form="solid"] {
+    background: currentcolor;
+  }
+
+  .dot[data-form="ring"] {
+    border: 1.5px solid currentcolor;
+  }
+
+  .dot[data-form="dashed"] {
+    border: 1.5px dashed currentcolor;
+  }
+
+  .dot[data-form="dash"] {
+    height: 1.5px;
+    margin-block: auto;
+    border-radius: var(--radius-s);
+    background: currentcolor;
+  }
+
+  .dot[data-breathe] {
     animation: breathe var(--dur-breathe) ease-in-out infinite;
   }
 
@@ -31,43 +73,5 @@
     50% {
       opacity: 0.6;
     }
-  }
-
-  /* 在等人的两颗（待答请求 · 需手动）同一个琥珀：都是在等人，只是能不能在这里答。 */
-  .dot[data-state="asks"],
-  .dot[data-state="needs-you"] {
-    background: var(--warn);
-  }
-
-  /* 后台任务运行中：单独一色、不呼吸（与「运行中」分在颜色那一轴，静止一帧也分得开）。 */
-  .dot[data-state="background"] {
-    background: var(--bgwork);
-  }
-
-  .dot[data-state="idle"] {
-    background: var(--text-2);
-  }
-
-  .dot[data-state="exited"] {
-    border: 1.5px solid var(--text-2);
-  }
-
-  .dot[data-state="ended"] {
-    border: 1.5px solid var(--text-faint);
-  }
-
-  .dot[data-state="unknown"] {
-    border: 1.5px dashed var(--text-2);
-  }
-
-  .dot[data-state="gone"] {
-    height: 1.5px;
-    margin-block: auto;
-    border-radius: var(--radius-s);
-    background: var(--text-faint);
-  }
-
-  .dot[data-state="failed"] {
-    background: var(--error);
   }
 }

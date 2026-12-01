@@ -274,29 +274,6 @@ fn each_account_keeps_its_cache_until_the_tier_runs_out() {
     assert_eq!(s.me("s1", T0 + 3600).cached, Vec::new(), "a 那一份也过了");
 }
 
-/// ★ 这台记在一个号名下的用量（所有会话、最近 30 分钟 ÷ 30）· 别的会话（量得出用速的）此刻在哪个号上。
-#[test]
-fn here_sums_every_session_and_others_leaves_this_one_out() {
-    let s = Spend::default();
-    for i in 0..20 {
-        said(&s, "s1", "a", T0 + 60 * i, 50_000, 1_000, "1h", 200);
-        said(&s, "s2", "a", T0 + 60 * i, 50_000, 1_000, "1h", 200);
-    }
-    for i in 20..30 {
-        said(&s, "s1", "a", T0 + 60 * i, 50_000, 1_000, "1h", 200);
-        said(&s, "s2", "b", T0 + 60 * i, 50_000, 1_000, "1h", 200);
-    }
-    let now = T0 + 1800;
-    let u = units(50_000, 1_000, 200);
-    assert!((s.here(AGENT, "a", now) - u * 50.0 / 30.0).abs() < 1e-6);
-    assert!((s.here(AGENT, "b", now) - u * 10.0 / 30.0).abs() < 1e-6);
-    assert_eq!(s.here("codex", "a", now), 0.0, "别的一家不算");
-    let o = s.others(AGENT, "s1", now);
-    assert_eq!(o.len(), 1, "{o:?}");
-    assert_eq!((o[0].0.as_str(), o[0].1.as_str()), ("s2", "b"));
-    assert!((o[0].2 - u).abs() < 1.0, "s2 每分钟一发");
-}
-
 /// 会话 `sid` 在 `a` 上于 `at` 说了一发、折合 `u` 个输入 token（全读缓存：上下文 ＝ 10 × u）。
 fn spent(s: &Spend, sid: &str, at: u64, u: u64) {
     said(s, sid, "a", at, u * 10, 0, "5m", 0);
@@ -387,7 +364,7 @@ fn inflight_averages_the_sends_open_over_five_minutes() {
 /// 截断的那一件不记。两发：一发整段在途、一发后半段开着 ⇒ 在途 1.5，用量记在会话此刻那个号名下。
 #[test]
 fn a_whole_tap_event_opens_counts_and_closes_a_send() {
-    use crate::relay::{TapBody, TapEvent};
+    use backend_relay::{TapBody, TapEvent};
     let ev = |resp: u64, n: u64, body: TapBody| TapEvent {
         stream: "s1".into(),
         heads: Vec::new(),

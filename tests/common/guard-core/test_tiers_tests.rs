@@ -61,6 +61,8 @@ use std::path::{Path, PathBuf};
 /// ⚠ 一份真测试文件掉光了测试属性，判别器会把它判进这里 ⇒ 与登记不一致 ⇒ 红。
 const SUPPORT: &[&str] = &[
     "tests/common/guard-core/rules/mod.rs", // 规则的入口：快照 · 取人群 · 两向相等 · 耗时
+    "tests/backend/screens/fake_rfb.rs", // 屏那几份判据共用的假 RFB 服务（经 `test-support` 也给帧面 · 控制面两包用）
+    "tests/backend/screens/rig.rs",      // 屏一生的真 X 架子：起一块真屏 · 起 xev，自己没有测试
     "tests/backend/relay/relay_support.rs", // 中转宿主的判据夹具：本包与上层判据经 `test-support` 共用
     "tests/backend/cross/relay.rs",         // 只挂中转那几条上层判据，自己没有测试
     "tests/backend/cross/wire.rs",          // 只挂帧面零件那几条上层判据，自己没有测试
@@ -72,23 +74,23 @@ const SUPPORT: &[&str] = &[
     "tests/backend/cross/faces.rs",         // 只挂帧面宿主那几条上层判据，自己没有测试
     "tests/backend/faces/cells_catalog_support.rs", // 格目录的整份目录 · 冻结格：本包判据与主 crate 的 build_id_guard 经 test-support 共用
     "tests/backend/faces/read_face_support.rs", // 只读查询宿主按命令名问 · 点名表：本包与上层判据经 test-support 共用
-    "tests/backend/faces/accounts_face_support.rs", // 账号库那几条按名字跑：本包与别族判据经 test-support 共用
+    "tests/backend/faces/accounts/accounts_face_support.rs", // 账号库那几条按名字跑：本包与别族判据经 test-support 共用
     "tests/backend/observe/watcher_support.rs", // 跟读的判据夹具：本包与上层判据经 `test-support` 共用
     "tests/backend/observe/recognize/index_row_support.rs", // 从原文起的骨架索引行：本包与上层判据经 `test-support` 共用
     "tests/backend/observe/query/body_support.rs", // 照记录树那一家读一页成品：本包与上层判据经 `test-support` 共用
     "tests/backend/platform/proc_support.rs", // 等子进程环境读得到的 `sleep` 夹具：平台层的包与上层测试档经 `test-support` 共用
-    "tests/backend/control/ccm/plan_support.rs", // 计划判据的无库造法（直接用线上类型造）：本包与上层判据经 `test-support` 共用
-    "tests/backend/control/launch_render/ccm_invocation_support.rs", // ccm 调用的字节表 · 拆词：本包与上层判据经 `test-support` 共用
+    "tests/backend/control/sessions/launch/ccm/plan_support.rs", // 计划判据的无库造法（直接用线上类型造）：本包与上层判据经 `test-support` 共用
+    "tests/backend/control/sessions/launch/launch_render/ccm_invocation_support.rs", // ccm 调用的字节表 · 拆词：本包与上层判据经 `test-support` 共用
     "tests/backend/ccm_line/argv_support.rs", // ccm 行的拆分夹具（混写的一行拆成两半 · 只解析不校验）：本包与上层判据经 `test-support` 共用
     "tests/backend/host/run_support.rs", // 托管终端的沙箱夹具：本包与上层判据经 `test-support` 共用
     "tests/backend/history/history_list_support.rs", // 这台记录树的串行锁：历史清单的包与上层判据经 `test-support` 共用
     "tests/backend/wire/wire_support.rs", // 帧面零件的判据夹具（全部主题 · 二前端读的字段表 · 带一行字的记录）：本包与上层判据经 `test-support` 共用
-    "tests/backend/wire/typed_support.rs", // typed 命令的形状与指纹：本包登记不带形状，主 crate 测试档补上、读形状的判据经 `test-support` 读
     "tests/backend/agents/mainline_support.rs", // 主线外清单的对照：适配层的包与上层判据经 `test-support` 共用
     "tests/backend/agents/fake/rewind_io.rs", // 假 agent 的终端接上控制面回退那一串的口子（挂在 control 底下）
     "tests/backend/observe/runs_testing.rs",  // 往运行簿里直接记一个在跑的子运行
     "tests/backend/observe/search_query_support.rs", // 全文搜索几份判据共用：照选项词造选项 · 逐行写进缓冲
     "tests/backend/stream/remote_ask_peers.rs", // 跨台合并那几条判据共用的「那几台」替身（问常驻 · 记命令行与 stdin）
+    "tests/backend/plugin/stream_fixture.rs", // 假插件（现写一份 sh 小程序）：插件流 `link` 与两种绑定 `bind` 的判据共用
     "tests/backend/accounts/manage/library_support.rs", // 账号清单成品几份判据共用：照类型造号行与清单 · 盘上一份账号库（账号域的包与上层判据经 `test-support` 共用）
     "tests/backend/platform/fs/own_support.rs", // 判据用的几种 `Own` 造法 · `DiagFile` 的两样（平台层的包与上层测试档经 `test-support` 共用）
     "tests/backend/common/append_read_support.rs", // 整份读按块几份判据共用：合成大记录 · 手里最多多少的上界
@@ -111,17 +113,17 @@ const SUPPORT: &[&str] = &[
     "tests/backend/agents/fake/history.rs", // 替身家的合成历史面与子运行住址（挂在 runs 底下）
     "tests/backend/agents/fake/upstream.rs", // 假 agent 的上游面（报用量往 stdin 喂两行）
     "tests/backend/plan/fixture.rs",        // 计划读面的夹具：合成 dump · 假 pb 插件
-    "tests/backend/control/identity_tag_door.rs", // `identity_tag` 起 tmux 那个口的测试构建那一份（假 tmux 注入，§48.3）
+    "tests/backend/control/sessions/terminals/identity_tag_door.rs", // `identity_tag` 起 tmux 那个口的测试构建那一份（假 tmux 注入，§48.3）
     "tests/backend/platform/child_tmux_fence.rs", // 子进程起前那一道的测试构建那一份（裸名 tmux 落到本进程的空 socket 目录）
     "tests/backend/tmux_sandbox.rs", // 判据用的私有 tmux server（`-L` ＋ 私有 TMUX_TMPDIR，碰不到默认 server）
     "tests/backend/sftp_rig.rs",
     "tests/backend/dial_sftp_rig_host.rs", // 后端测试档的 SFTP 台架：先装本后端那一套再起会话
     "tests/backend/ssh_dial_support.rs", // 拨号核心判据共用的几样（人群的根 · 测试档装的那一套 · 登记的钥匙）
-    "tests/backend/accounts/upstream_select/upstreams_testing.rs", // 把一家的默认上游换成假上游（账号域的包与上层判据经 `test-support` 共用）
-    "tests/backend/accounts/upstream_select/rotate_support.rs", // 号表里的一行：账号域的包与上层判据经 `test-support` 共用
-    "tests/backend/cross/accounts.rs", // 只挂账号域那几条上层判据，自己没有测试
-    "tests/backend/assets/aliases/aliases_support.rs", // 判据用的真盘门：资产域的包与上层判据经 `test-support` 共用
-    "tests/backend/cross/assets.rs",                   // 只挂资产域那几条上层判据，自己没有测试
+    "tests/backend/accounts/relay/upstreams_testing.rs", // 把一家的默认上游换成假上游（账号域的包与上层判据经 `test-support` 共用）
+    "tests/backend/accounts/relay/rotate_support.rs", // 号表里的一行：账号域的包与上层判据经 `test-support` 共用
+    "tests/backend/cross/accounts.rs",                // 只挂账号域那几条上层判据，自己没有测试
+    "tests/backend/control/sessions/launch/aliases/aliases_support.rs", // 判据用的真盘门：控制面的包与上层判据经 `test-support` 共用
+    "tests/backend/cross/assets.rs", // 只挂资产域那几条上层判据，自己没有测试
     "tests/frontend/shell/backend_kill_creation_detect.rs",
     "tests/frontend/shell/frame_fixtures.rs", // 壳判据用的几帧（同一版后端的 hello · 帧去向 · 活会话宣告）
     "tests/frontend/filewin/copy_testing.rs",
@@ -213,7 +215,8 @@ pub(super) const MANUAL_RIGS: &[(&str, &str)] = &[(
     "tests/e2e/tier2-rig.sh",
     "tier-2 台架搭建器（`setup` / `dev` / `run` / `teardown`：沙箱 ＋ Xvfb ＋ dev 实例 ＋ 回环 ssh）；\
      它起的是**跑着的 dev app**，无头门禁与 CI 里没有那个 app（同 `e2e_gate_registry` 里 `graylight` / `f40` 两条豁免的理由）。\
-     真机测试资源未拍 ⇒ 留作手动工具，跑法在 `tests/e2e/README.md`「全链套件怎么跑」",
+     真机测试资源未拍 ⇒ 留作手动工具，跑法在 `tests/e2e/README.md`「全链套件的台架」；\
+     `f40-suite` 拒跑时只指到那一节、不调它（发版前谁跑：`src/doc/RELEASING.md` § 1「需要人手跑的 e2e 套件」）",
 )];
 
 /// 真机层的一条的触发者。
@@ -232,6 +235,11 @@ enum Trigger {
 /// 真机层：逐条登记（`(文件, 测试名 / TS 那一处的条件, 触发者)`）。
 /// 人群 = 两棵 Rust 测试树里每一条 `#[ignore]` ＋ TS 测试里每一处 `skipIf` / `runIf` / `.skip(`。
 const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
+    (
+        "tests/backend/screens/android_live_tests.rs",
+        "android_live_an_emulator_on_a_screen_is_seen_tapped_typed_and_read",
+        Trigger::Manual("真机：起一台安卓模拟器（约 2 GB 内存、开机一两分钟），经调度派到报了 screen · kvm · android 的台跑；跑法住它自己的头注"),
+    ),
     (
         "tests/common/platform-core/tz_tests.rs",
         "a_pacific_windows_names_its_zone_and_offset",
@@ -253,7 +261,7 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         Trigger::Filter { by: "tests/backend/platform/shell_tests.rs", needle: "shell::tests::probe_helper_inner" },
     ),
     (
-        "tests/backend/control/tmux_hook_tests.rs",
+        "tests/backend/control/sessions/terminals/tmux_hook_tests.rs",
         "hx2_real_tmux_reading_on_a_private_socket",
         Trigger::Manual("读数不是判据：真 tmux 私有 socket（`-L`）上装一趟 hook 看段内格位；跑法住它自己的头注"),
     ),
@@ -265,7 +273,7 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
     (
         "tests/backend/files/write_tests.rs",
         "own_home_child_entry_point",
-        Trigger::Filter { by: "tests/backend/files/write_tests.rs", needle: "stream::inbound::files_write_face::write_tests::own_home_child_entry_point" },
+        Trigger::Filter { by: "tests/backend/files/write_tests.rs", needle: "stream::inbound::write_tests::own_home_child_entry_point" },
     ),
     (
         "tests/backend/platform/cross_tests.rs",
@@ -278,9 +286,9 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         Trigger::Filter { by: "tests/backend/platform/child_tests.rs", needle: "child::tests::detach_helper_inner" },
     ),
     (
-        "tests/backend/control/exit_policy_tests.rs",
+        "tests/backend/control/sessions/launch/exit_policy_tests.rs",
         "wire_child",
-        Trigger::Filter { by: "tests/backend/control/exit_policy_tests.rs", needle: "exit_policy::tests::wire_child" },
+        Trigger::Filter { by: "tests/backend/control/sessions/launch/exit_policy_tests.rs", needle: "sessions::launch::exit_policy::tests::wire_child" },
     ),
     (
         "tests/backend/test_home_tests.rs",
@@ -296,6 +304,16 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         "tests/backend/stream/caps_tests.rs",
         "caps_child",
         Trigger::Filter { by: "tests/backend/stream/caps_tests.rs", needle: "stream::inbound::caps_tests::caps_child" },
+    ),
+    (
+        "tests/backend/main_claim_tests.rs",
+        "claim_holder",
+        Trigger::Filter { by: "tests/backend/main_claim_tests.rs", needle: "stream::claim::tests::claim_holder" },
+    ),
+    (
+        "tests/backend/screens/watch_tests.rs",
+        "screen_holder",
+        Trigger::Filter { by: "tests/backend/screens/watch_tests.rs", needle: "screens::watch::tests::screen_holder" },
     ),
     (
         "tests/backend/stream/drain_tests.rs",
@@ -318,9 +336,9 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         Trigger::Filter { by: "tests/backend/relay/host_tests.rs", needle: "cross_relay::host_tests::hosted_relay_child_entry_point" },
     ),
     (
-        "tests/backend/accounts/quota/rules/decide_tests.rs",
+        "tests/backend/accounts/rotation/rules/decide_tests.rs",
         "consistency_500_groups",
-        Trigger::Filter { by: "tests/scripts/gate.sh", needle: "quota::rules::decide::tests::consistency_500_groups" },
+        Trigger::Filter { by: "tests/scripts/gate.sh", needle: "rotation::rules::decide::tests::consistency_500_groups" },
     ),
     (
         "tests/backend/observe/live_tests.rs",
@@ -328,14 +346,14 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         Trigger::Manual("读数不是判据：两条会话同时在说、名单只报一条时这条连接收到的活卡字节；跑法住它自己的头注"),
     ),
     (
-        "tests/backend/control/launch_render/history_resume_e2e_tests.rs",
+        "tests/backend/control/sessions/launch/launch_render/history_resume_e2e_tests.rs",
         "history_resume_child_entry_point",
-        Trigger::Filter { by: "tests/backend/control/launch_render/history_resume_e2e_tests.rs", needle: "cross_control::history_resume_e2e::history_resume_child_entry_point" },
+        Trigger::Filter { by: "tests/backend/control/sessions/launch/launch_render/history_resume_e2e_tests.rs", needle: "cross_control::history_resume_e2e::history_resume_child_entry_point" },
     ),
     (
-        "tests/backend/control/ccm/launch_note_e2e_tests.rs",
+        "tests/backend/control/sessions/launch/ccm/launch_note_e2e_tests.rs",
         "launch_note_child_entry_point",
-        Trigger::Filter { by: "tests/backend/control/ccm/launch_note_e2e_tests.rs", needle: "cross_control::launch_note_e2e::launch_note_child_entry_point" },
+        Trigger::Filter { by: "tests/backend/control/sessions/launch/ccm/launch_note_e2e_tests.rs", needle: "cross_control::launch_note_e2e::launch_note_child_entry_point" },
     ),
     (
         "tests/backend/platform/shell/dialect_tests.rs",
@@ -441,7 +459,7 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
     (
         // `session-open` 本体交出去的那一行给 e2e 的数据出口（`resume-suite` · `resume-backend-frames` ·
         //   `tmux-target-acceptance` · `ccm-print-parity` · `p3t-local-tmux` 几套经它取「app 真正会跑的那一行」）。
-        "tests/backend/control/session_open_tests.rs",
+        "tests/backend/control/sessions/launch/session_open_tests.rs",
         "emit_open_line_for_e2e",
         Trigger::Filter { by: "tests/e2e/open-line-emit.sh", needle: "emit_open_line_for_e2e" },
     ),
@@ -496,9 +514,19 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         Trigger::Manual("Windows 上让开：替身起 `python3`、PATH 照 Unix 给；Linux 上门禁与 quick-check 的整套 vitest 跑它"),
     ),
     (
+        "tests/devsched/gate-patch.vitest.ts",
+        "process.platform===\"\"",
+        Trigger::Manual("Windows 上让开：那两条真走完门禁，gate-affected.sh 拿锁用 flock，git-bash 里没有；Linux 上门禁与 quick-check 的整套 vitest 跑它"),
+    ),
+    (
         "tests/shots/world-boxes.vitest.ts",
         "!boxWorks",
         Trigger::Manual("起不了 bwrap 的机器（Windows · 不许建命名空间的）让开：判的是台架自己起远端几台的沙箱；Linux 上门禁与 quick-check 的整套 vitest 跑它"),
+    ),
+    (
+        "tests/shots/world-boxes.vitest.ts",
+        "!boxWorks||!existsSync(\"\")",
+        Trigger::Manual("起不了 bwrap · 没有 /dev/shm 的机器让开：判的是沙箱盖掉的目录底下照样叫得到工具；Linux 上门禁与 quick-check 的整套 vitest 跑它"),
     ),
     (
         "tests/frontend/shell/deploy_tests.rs",
@@ -966,6 +994,7 @@ fn module_path(
         "src/backend/control/",
         "src/backend/accounts/",
         "src/backend/test-meters/",
+        "src/backend/text-guards/",
         "src/backend/",
     ];
     for r in ROOTS {
@@ -2054,5 +2083,19 @@ fn every_bench_lives_in_the_benches_home_and_runs_under_cargo_test() {
         on_disk.len(),
         declared.len(),
         bad.join("\n")
+    );
+}
+
+/// 后端拆出去的包各是一棵：只读文本守卫那个包（`src/backend/text-guards/`）的包根是空串，它挂的守卫照它算，不算成主 crate 的 `text-guards` 模块。
+#[test]
+fn the_text_guards_crate_is_its_own_root() {
+    let none = BTreeMap::new();
+    assert_eq!(
+        module_path("src/backend/text-guards/lib.rs", &none, 0).as_deref(),
+        Some("")
+    );
+    assert_eq!(
+        module_path("src/backend/control/mod.rs", &none, 0).as_deref(),
+        Some("")
     );
 }

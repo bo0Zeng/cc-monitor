@@ -84,7 +84,7 @@ pub(crate) struct Spec {
 /// `forward-start` 的入参：规格四格 ＋ 那台的名字（怎么拨照这一端的机器表组，线上不交那台的配置）。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ForwardStartReq {
     /// 那台的名字。
@@ -125,11 +125,11 @@ pub(crate) fn spec_of(req: &ForwardStartReq) -> Result<Spec, Said> {
 }
 
 /// 把照机器表组好的那份拨号请求改成「隧道到那个远端口」（纯；抽出来是为了判据）。本机口不进请求：本后端绑好另交（[`start_with`]）。
-pub(crate) fn forward_request(dial: &Value, spec: &Spec) -> Result<DialRequest, String> {
+pub(crate) fn forward_request(dial: &Value, spec: &Spec) -> Result<DialRequest, Said> {
     let mut v = dial.clone();
-    let obj = v
-        .as_object_mut()
-        .ok_or_else(|| crate::common::contract::malformed("dial request is not an object"))?;
+    let obj = v.as_object_mut().ok_or_else(|| {
+        crate::common::contract::malformed_said("dial request is not an object").coded("bad_args")
+    })?;
     obj.insert("use".into(), json!("forward"));
     obj.insert(
         "forward".into(),
@@ -140,7 +140,7 @@ pub(crate) fn forward_request(dial: &Value, spec: &Spec) -> Result<DialRequest, 
     );
     obj.insert("stages".into(), json!(false));
     obj.insert("probe".into(), json!(false));
-    crate::dial::read_request(&v).map_err(|s| s.said)
+    crate::dial::read_request(&v)
 }
 
 /// 账上一条。**丢掉它 = 收掉这条转发**（`pump` 是 [`AbortOnDrop`]，它手里攥着链路那一侧的任务）。
@@ -180,28 +180,33 @@ fn id_num(id: &str) -> Option<u64> {
     id.strip_prefix("fwd-")?.parse().ok()
 }
 
-/// `forward-start` 的本体：账与那几台由调用方给，`serve` 是链路那一侧（生产 = `ssh_dial::uses::run_forward`；判据用替身）。
+/// `forward-start` 的本体：账与那几台由调用方给，`bind` 是绑本机口那一下（生产 = `tokio::net::TcpListener::bind`；判据交它攥着的那一个口，
+/// 从找口到这里不放手），`serve` 是链路那一侧（生产 = `ssh_dial::uses::run_forward`；判据用替身）。
 /// `serve` 拿到的是：改好的拨号请求 · 绑好的本机口（绑不上就不叫它）· 上行读端（本侧一个字节都不写，丢了 = 界面走了）· 下行写端（ack ＋ 计数行）。
-pub(crate) async fn start_with<F, Fut>(
+pub(crate) async fn start_with<B, BFut, F, Fut>(
     req: &ForwardStartReq,
     reach: &remote_ask::Table,
     ledger: &Ledger,
+    bind: B,
     serve: F,
 ) -> Result<ForwardStarted, Said>
 where
+    B: FnOnce(std::net::SocketAddr) -> BFut,
+    BFut: Future<Output = std::io::Result<tokio::net::TcpListener>>,
     F: FnOnce(DialRequest, tokio::net::TcpListener, DuplexStream, DuplexStream) -> Fut,
     Fut: Future<Output = ()> + Send + 'static,
 {
     let spec = spec_of(req)?;
     // 照这一端的机器表按名字组；流起没起来都一样拨（与起流同一个池）。
-    //   表里没有那台 ⇒ `unreachable`；跳板成环 · 找不到 ⇒ `bad_jump`（组法在 `ssh-dial/machine.rs`）。
-    let dial = reach
-        .dial(&spec.origin)
-        .map_err(|s| match s.code.as_deref() {
-            Some("bad_jump") => Said::new("bad_jump", s.said),
-            Some("unreachable") => Said::new("unreachable", s.said),
-            _ => Said::new("bad_args", s.said),
-        })?;
+    //   名字认不得 ⇒ `unknown_machine`（`Table::unknown`）；`"<local>"` ⇒ `unreachable`；跳板成环 · 找不到 ⇒ `bad_jump`（组法在 `ssh-dial/machine.rs`）。
+    let dial = reach.dial(&spec.origin).map_err(|s| {
+        let code = match s.code.as_deref() {
+            Some(c @ ("bad_jump" | "unreachable" | super::remote_ask::UNKNOWN_MACHINE)) => c,
+            _ => "bad_args",
+        }
+        .to_string();
+        s.recoded(&code)
+    })?;
     if ledger.rows().len() >= MAX_FORWARDS {
         return Err(Said::new(
             "full",
@@ -211,7 +216,7 @@ where
             ),
         ));
     }
-    let req = forward_request(&dial, &spec).map_err(|e| Said::new("failed", e))?;
+    let req = forward_request(&dial, &spec)?;
     let failed = |said: String| {
         Said::new(
             "failed",
@@ -222,20 +227,23 @@ where
         )
     };
     // 先绑口、再拨：口被占 ⇒ 当场回那一句，不白拨一趟。只绑回环（不对外暴露）。
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", spec.local_port))
-        .await
-        .map_err(|e| {
-            failed(crate::common::said::IntoNote::into_note(Said::with_raw(
-                copy_text(
-                    "beForwards.start.bindFailed",
-                    &[
-                        ("port", &spec.local_port.to_string()),
-                        ("why", &copy_core::io_reason(e.kind())),
-                    ],
-                ),
-                e,
-            )))
-        })?;
+    let listener = bind(std::net::SocketAddr::from((
+        [127, 0, 0, 1],
+        spec.local_port,
+    )))
+    .await
+    .map_err(|e| {
+        failed(crate::common::said::IntoNote::into_note(Said::with_raw(
+            copy_text(
+                "beForwards.start.bindFailed",
+                &[
+                    ("port", &spec.local_port.to_string()),
+                    ("why", &copy_core::io_reason(e.kind())),
+                ],
+            ),
+            e,
+        )))
+    })?;
     let (up_w, up_r) = tokio::io::duplex(64);
     let (down_w, down_r) = tokio::io::duplex(16 * 1024);
     // 本函数（的 future）被丢 ⇒ 链路那一侧一起收（帧期限到点 / `cancel`）。
@@ -299,7 +307,7 @@ where
 /// `forward-start` 的应答：这条转发的号。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub struct ForwardStarted {
     /// `fwd-<n>`，本进程内单调。
     pub(crate) id: String,
@@ -308,7 +316,7 @@ pub struct ForwardStarted {
 /// `forward-stop` 的入参 · 应答（应答回显那个号）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct ForwardId {
     /// 转发号（`fwd-<n>`）。
@@ -335,7 +343,7 @@ pub(crate) fn stop_with(
 /// 账上一条转发此刻的样子。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ForwardRow {
     pub(crate) id: String,
@@ -354,7 +362,7 @@ pub(crate) struct ForwardRow {
 /// `forward-list` 的应答。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub struct Forwards {
     pub(crate) forwards: Vec<ForwardRow>,
 }
@@ -417,9 +425,11 @@ pub fn running_all() -> u32 {
 }
 
 crate::wire::typed::codes! {
-    /// `forward-start` 的码：规格不对 · 那台不在可达表里也没交配置 · 跳板查无 / 成环 · 账满了 · 链路没起来。
+    /// `forward-start` 的码：规格不对 · 机器名认不得 · 点的是本机 · 跳板查无 / 成环 · 账满了 · 链路没起来。
     pub enum ForwardStartErr {
         BadSpec = "bad_spec",
+        /// 值即 `cmd_wire::failed::UNKNOWN_MACHINE`（`Table::dial` 交的那一码）。
+        UnknownMachine = "unknown_machine",
         Unreachable = "unreachable",
         BadJump = "bad_jump",
         Full = "full",
@@ -447,14 +457,20 @@ impl crate::wire::typed::Handle for ForwardStart {
             &req,
             &remote_ask::REACH,
             &LEDGER,
+            tokio::net::TcpListener::bind::<std::net::SocketAddr>,
             |req, listener, up_r, mut down_w| async move {
                 let stages = crate::dial::StageSink::new(false);
                 ssh_dial::uses::run_forward(&req, listener, &stages, up_r, &mut down_w).await;
             },
         )
         .await
-        .map_err(crate::wire::typed::of_fail_with(ForwardStartErr::Failed))
+        .map_err(start_err)
     }
+}
+
+/// 本体交上来的那一份失败 ⇒ `forward-start` 的线上码，只此一处：码表里有的照交（认不得的名字照 `unknown_machine` 交），别的落 `failed`。
+pub(crate) fn start_err(s: Said) -> ForwardStartErr {
+    crate::wire::typed::of_fail_with(ForwardStartErr::Failed)(s)
 }
 
 crate::wire::typed::codes! {

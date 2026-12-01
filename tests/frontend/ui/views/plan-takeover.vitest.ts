@@ -8,8 +8,8 @@ vi.mock("../../../../src/frontend/ui/copy-table", () => ({
   copyText: (k: string, a?: Record<string, unknown>) => (a ? `${k}(${Object.entries(a).map(([x, y]) => `${x}=${String(y)}`).join(",")})` : k),
 }));
 
-import { CellDetail, takeoverCell, takeoverSpec, unbuiltTakeoverCell } from "../../../../src/frontend/ui/views/plan-cell.ts";
-import type { PlanBlock, PlanCell, PlanSlice, PlanWho } from "../../../../src/frontend/ui/plan-reads.ts";
+import { CellDetail, takeoverCell, takeoverSpec, unbuiltTakeoverCell } from "../../../../src/frontend/ui/features/plan/views/plan-cell.ts";
+import type { PlanBlock, PlanCell, PlanSlice, PlanWho } from "../../../../src/frontend/ui/features/plan/plan-reads.ts";
 
 const HANDOFF = "你负责 ledger 的 A2 导入 csv：先 pb claim A2 <认领码>，再 pb where。认领码找上一级要";
 

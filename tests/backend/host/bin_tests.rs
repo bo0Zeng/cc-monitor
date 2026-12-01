@@ -61,7 +61,11 @@ fn an_old_copy_still_running_is_left_until_it_exits() {
     let old = data.join("hosts").join(".bin").join("1.0.0");
     std::fs::create_dir_all(&old).expect("建旧版本目录");
     let running = old.join("ccm.exe");
-    std::fs::copy(r"C:\Windows\System32\ping.exe", &running).expect("放一份能跑的旧副本");
+    std::fs::write(
+        &running,
+        std::fs::read(r"C:\Windows\System32\ping.exe").expect("读系统那一份 ping"),
+    )
+    .expect("放一份能跑的旧副本");
     let n = (4 * guard_core::wall::CEILING_SECS).to_string();
     let mut child = std::process::Command::new(&running)
         .args(["-n", &n, "127.0.0.1"])
@@ -81,7 +85,7 @@ fn an_old_copy_still_running_is_left_until_it_exits() {
 fn the_host_program_is_the_versioned_copy_only_where_running_programs_are_locked() {
     let (own, data) = sandbox_own("bin-pick");
     let me = fake_me(&data.join("fixture"), b"me");
-    let got = host_program(&own, "ccm", &me).expect("定得了");
+    let (got, _held) = host_program(&own, "ccm", &me).expect("定得了");
     if crate::platform::child::RUNNING_PROGRAM_IS_LOCKED {
         let want = data
             .join("hosts")
@@ -99,7 +103,7 @@ fn the_host_program_is_the_versioned_copy_only_where_running_programs_are_locked
 fn the_copy_is_named_by_the_build_id_not_the_package_version() {
     let (own, data) = sandbox_own("bin-build-id");
     let me = fake_me(&data.join("fixture"), b"me");
-    let got = program_where(&own, "ccm", &me, true).expect("定得了");
+    let (got, _held) = program_where(&own, "ccm", &me, true).expect("定得了");
     let want = data
         .join("hosts")
         .join(".bin")
@@ -107,7 +111,29 @@ fn the_copy_is_named_by_the_build_id_not_the_package_version() {
         .join(program_name());
     assert_eq!(std::path::PathBuf::from(&got), want);
     assert_eq!(
-        program_where(&own, "ccm", &me, false).expect("定得了"),
+        program_where(&own, "ccm", &me, false).expect("定得了").0,
         "ccm"
     );
+}
+
+/// 起托管攥着交回的那把版本目录锁、起好了才放：攥着的时候，别的版本那一趟起托管扫不掉这个版本目录；放了之后下一趟照常扫掉。
+#[test]
+fn the_version_dir_survives_other_sweeps_while_the_start_holds_its_lock() {
+    let (own, data) = sandbox_own("bin-held");
+    let me = fake_me(&data.join("fixture"), b"me");
+    let (got, held) = program_where(&own, "ccm", &me, true).expect("定得了");
+    assert!(held.is_some(), "按版本副本那一形没交回锁");
+    let dir = std::path::PathBuf::from(&got)
+        .parent()
+        .expect("副本在版本目录里")
+        .to_path_buf();
+    versioned_copy(&own, "other-a", &me).expect("另一个版本起托管");
+    assert!(dir.exists(), "起托管攥着锁的那个版本目录被别的版本扫掉了");
+    drop(held);
+    versioned_copy(&own, "other-b", &me).expect("再一个版本起托管");
+    assert!(!dir.exists(), "放了锁之后没人用的版本目录还留着");
+    assert!(program_where(&own, "ccm", &me, false)
+        .expect("定得了")
+        .1
+        .is_none());
 }

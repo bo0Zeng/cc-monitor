@@ -32,7 +32,12 @@ pub(crate) fn project_settings_files(project: &Path) -> [PathBuf; 2] {
 
 // ═══ 足迹申报表（`footprint/registry.rs`）里落在 Claude 布局里的那几条 —— 字面量只住这里 ═══
 
-/// cc-bus 装成 skill 的那个目录（`LocalHomeRelative` 那一格：家目录相对，不带 `~/`）。
+/// 整套 ccm skill 里常驻 `ccm` 与各插件单开的 `ccm-…` 装成的那几个目录（`LocalHomeRelative` 那一格：家目录相对，不带 `~/`）。
+/// 登记处给整套起名只许 `ccm` 打头或等于 cc-bus 的入口名（`skill_map_tests` 钉着）⇒ 这一条 ＋ 下面 cc-bus 那一条就是整套的全部落点。
+pub(crate) const CCM_SKILL_DIRS_REL: &str = ".claude/skills/ccm*";
+/// 同上，申报路径那一格（带 `~/`）。
+pub(crate) const CCM_SKILL_DIRS: &str = "~/.claude/skills/ccm*";
+/// 整套里 cc-bus 那一份装成的目录（家目录相对）。
 pub(crate) const CC_BUS_SKILL_DIR_REL: &str = ".claude/skills/cc-bus";
 /// 同上，申报路径那一格（带 `~/`）。
 pub(crate) const CC_BUS_SKILL_DIR: &str = "~/.claude/skills/cc-bus";
@@ -52,65 +57,58 @@ pub(crate) const PROJECTS_DIR: &str = "~/.claude/projects/";
 /// 落点在这一家的布局里的受管工具。经注册表（`agents::Adapter::footprint`）汇进 `footprint::registry::tools_among`。
 pub(crate) const TOOLS: &[ToolSpec] = &[
     ToolSpec {
-        id: "cc-bus",
-        display_name: Text(|| copy_text("rsToolRegistry.tools.ccBusName", &[])),
-        // ★★ **不是「实现一下就能翻 true」——落点被只读铁律排除**〔PS1 重摸底 08-12〕。
-        //
-        // 原注释只写「部署尚未实现（B01 只做了"搬进仓固化为基线"）」，那是**浅一层**的理由，
-        // 会让下一个人以为补个递归拷贝就行。真实的墙在 `src/doc/INVARIANTS.md` 开头：
-        // 「`monitor` 对 `<claude_dir>/…` **只读**」，后附**穷举**的 6 条例外 ——
-        // **没有一条覆盖「往 `~/.claude/skills/` 装东西」**，而第 2 条逐字写着
+        // 整套 ccm skill（常驻 `ccm` ＋ 各插件单开的 ＋ cc-bus）：只有这一套、一条申报。
+        id: "ccm-skill",
+        display_name: Text(|| copy_text("rsToolRegistry.tools.ccmSkillName", &[])),
+        // ★★ 落点 `~/.claude/skills/` 原本被只读铁律排除：`src/doc/INVARIANTS.md` 开头
+        // 「`monitor` 对 `<claude_dir>/…` **只读**」，后附穷举的例外里第 2 条逐字写着
         // 「只写 cc-monitor 自己的 bin 目录，**绝不碰** `~/.claude/`」。
+        // 往这里装是给那条铁律**开第 7 条豁免**（裁定，不是实现工作），配套照既有那几条的形状：
+        // 用户显式动作（扩展页 ccm 那一行 · 部署换进落点）+ 围栏（`ccm_skill.rs::fenced_root`）+ 幂等 + 记进装记录。
+        // ⚠ `uninstallable` 是 `false`：这一条没有自己的卸口（扩展页卸 ccm 那一行照 skill 卸法逐份卸，归 `skill-install`）。
         //
-        // ⇒ 把 cc-bus 装到上面那个 `destination`，需要给那条铁律**开第 7 条豁免** ——
-        // 那是**裁定**，不是实现工作。要开的话，配套应照既有 6 条的形状：
-        // 用户**显式**动作 + 独立 realpath 白名单 + 幂等 + 可撤销。
-        //
-        // ★★ **开**。⇒ `installable` 从 `false` 翻成 `true`，
-        // 实现在 `cc_bus_deploy.rs`，那四个配套**逐条落地**（模块头注里四个 `★` 一一对应），
-        // 例外本身写成 `src/doc/INVARIANTS.md` 的第 7 条。
-        // ⚠ `uninstallable` **仍是 `false`** —— 卸载没做，如实声明（不因为「装做了」就顺手标 true）。
-        //
-        // ⚠ 这堵墙今天已经在收账：`P4b` 改的是仓内那份脚本，而 `~/.local/bin/cc-*`
-        // 指向的是 `~/.claude/skills/cc-bus/`（实测两份差 167 行）—— **改动到不了本机**。
-        //
-        // 🔴 实现是 `cc_bus_install·rs::install_at`；`config_surface` 的「能否装/撤」列**正是读这个字段的**。
-        // 守这一格的 `cc_bus_says_why_it_is_not_installable_at_the_real_depth` 是**必需词守卫** ——
-        // 它数注释里两个词的出现次数，**看不见字段的值**。
-        // ⇒ 字段的值由覆盖全表的一条性质判：
-        // `every_tool_declares_install_and_uninstall_as_the_implementations_really_are`
-        // （专名判据只把静默从 1 个工具挪走，下一个工具照样静默）。
+        // 装口两处（扩展页 · 部署换进落点），都住 `ccm_skill.rs`；字段的值由覆盖全表的一条性质判：
+        // `every_tool_declares_install_and_uninstall_as_the_implementations_really_are`。
         installable: true,
         uninstallable: false,
-        // 一个载体（仓内目录整份铺过去）—— `cc-bus` 不是「同一份字节两处使用」那一族，
-        // 这里一条 `Carrier` 就够；载体这一维只在真有几份的那几条上才多。
-        carriers: &[Carrier {
-            source: ToolSource::RepoDir {
-                repo_path: "src/shared/cc-bus",
-            },
-            destination: ToolDestination::LocalHomeRelative(CC_BUS_SKILL_DIR_REL),
-            touches: &[
-                TouchedFile {
-                    // 🔴 `installable_tools_declare_where_they_land` 要求「装得了就必须申报装到哪」：
-                    // 部署真正写的那个目录（`cc_bus_install·rs::install_at` 往 `<claude_dir>/skills/cc-bus/`
-                    // 铺内嵌那几个文件）就是这一条。字段写成 `false` 的话这条判据**跳过** cc-bus，
-                    // 这个目录在这一页上一行都没有 ⇒ 一处假申报盖住的不止它自己那一格。
-                    path: CC_BUS_SKILL_DIR,
+        // 两个落点各一个载体（`installable_tools_declare_where_they_land` 逐载体判落点在不在它自己的 touches 里）。
+        carriers: &[
+            Carrier {
+                source: ToolSource::RepoDir {
+                    repo_path: "src/shared",
+                },
+                destination: ToolDestination::LocalHomeRelative(CCM_SKILL_DIRS_REL),
+                touches: &[TouchedFile {
+                    path: CCM_SKILL_DIRS,
                     host: HostScope::Either,
                     effect: TouchEffect::OwnedFile,
+                }],
+            },
+            Carrier {
+                source: ToolSource::RepoDir {
+                    repo_path: "src/shared/bus",
                 },
-                TouchedFile {
-                    path: USER_SETTINGS,
-                    host: HostScope::Either,
-                    effect: TouchEffect::GenerateOnly,
-                },
-                TouchedFile {
-                    path: "~/.local/bin/cc-*",
-                    host: HostScope::Either,
-                    effect: TouchEffect::ReadOnly,
-                },
-            ],
-        }],
+                destination: ToolDestination::LocalHomeRelative(CC_BUS_SKILL_DIR_REL),
+                touches: &[
+                    TouchedFile {
+                        path: CC_BUS_SKILL_DIR,
+                        host: HostScope::Either,
+                        effect: TouchEffect::OwnedFile,
+                    },
+                    // cc-bus 要的停下钩子：只生成待贴那一段，用户自己贴。
+                    TouchedFile {
+                        path: USER_SETTINGS,
+                        host: HostScope::Either,
+                        effect: TouchEffect::GenerateOnly,
+                    },
+                    TouchedFile {
+                        path: "~/.local/bin/cc-*",
+                        host: HostScope::Either,
+                        effect: TouchEffect::ReadOnly,
+                    },
+                ],
+            },
+        ],
     },
     // 账号库：这台后端自己建、自己改（`accounts/manage/`，界面「启用多账号」「新建账号」那几步）。
     //   建库时把这台现在登录的身份文件从 `~/.claude`（与 `~/.claude.json`）搬进默认号的目录，之后每个号的共享项都链回 `~/.claude`。

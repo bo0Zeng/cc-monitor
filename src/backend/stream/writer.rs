@@ -5,6 +5,7 @@ use crate::common::time::Tz;
 use crate::observe;
 use crate::stream::inbound::views::{to_line_viewed, StreamView};
 use crate::stream::tap;
+use crate::wire::listen::Down;
 use crate::wire::{Frame, FrameExit as _};
 use tokio::io::AsyncWriteExt;
 
@@ -45,10 +46,12 @@ pub const WRITE_FLUSH_BYTES: usize = 64 * 1024;
 /// `reply_rx` 返回 `None` ＝ 应答那一路没人再送了（常驻那条连接读到 EOF、在飞的命令都交了应答，`stream/entry.rs::stream_ends`）
 /// ⇒ 同出方向关了一样收尾：排着的写完、flush、返回。stdio 那条起它的那一处自己留着一个 sender，那里不会回 `None`。
 ///
+/// `out` 是那一端外面包的 [`Down`]（stdio 那条不压、原样过；常驻那条客户端要了就压）：每帧整帧写下之后调 [`Down::end_frame`]，帧在哪儿完由这里说。
+///
 /// `tz` ＝ 这条流看的那一台的时区（起流的 `--tz` / attach 行的 `tz`）：每一帧写出去之前按它写钟面（[`crate::wire::FrameExit::stamp`]）。
 /// 带钟面的那几种帧（`line` · `session_runs`）只走出方向；应答 · tap 里的帧没有钟面可写，原样出。
 pub async fn writer_task<W: tokio::io::AsyncWrite + Unpin>(
-    mut out: W,
+    mut out: Down<W>,
     mut rx: observe::watcher::FrameRx,
     mut reply_rx: tokio::sync::mpsc::Receiver<Frame>,
     mut tap_rx: impl tap::TapSource,
@@ -74,7 +77,7 @@ pub async fn writer_task<W: tokio::io::AsyncWrite + Unpin>(
     let mut burst = 0u32;
     let mut burst_bytes = 0usize;
     // flush 只在三路此刻都没有排着的时候做（排空了再一次），另有 `WRITE_FLUSH_BYTES` 封顶；不用计时器。
-    //   一帧一 flush 时，分页应答与成批的行是一帧一次写系统调用。开了 deflate，每帧一个压缩上下文由 `wire::listen::Down` 按行切，不靠这里 flush。
+    //   一帧一 flush 时，分页应答与成批的行是一帧一次写系统调用。开了 deflate，每帧一个压缩上下文：这里每写完一帧经 `Down::end_frame` 告诉它在哪切，不靠这里 flush。
     let mut unflushed = 0usize;
     // 收场（`wire::drain::exit_after_drain`）等写者都返回才退：这里登记，返回时落。叫收尾了 ⇒ 走下面「出方向关了」那条路
     //   （排着的应答写完、flush、返回）；它排在三路之前问，出方向一直有行来也拖不住收尾。
@@ -154,7 +157,7 @@ pub async fn writer_task<W: tokio::io::AsyncWrite + Unpin>(
 /// 写一帧、记进攒着没 flush 的字节，攒满 `WRITE_FLUSH_BYTES` 就 flush 一次。回：这一帧写了几个字节；
 /// 写或 flush 失败 ⇒ 记一行、交回写者为什么停（[`end_of`]）。
 async fn put<W: tokio::io::AsyncWrite + Unpin>(
-    out: &mut W,
+    out: &mut Down<W>,
     frame: Frame,
     tz: &Tz,
     view: Option<&StreamView>,
@@ -186,17 +189,27 @@ async fn flush_out<W: tokio::io::AsyncWrite + Unpin>(out: &mut W) -> Result<(), 
 /// 先按这条流看的那一台的时区写钟面、交出线上那一形（[`crate::wire::FrameExit::stamp`]；只给后端看的那几格就此丢掉，序列化只在这之后）；
 /// 复制详情里那一行时刻的空位按同一个时区填好（应答 · 推送都过这里；`common::time::fill_at`）；
 /// 推送帧照这条流的出口声明裁格（`view`；应答的 kind 不在声明的住处表里，原样）。
+/// 应答带体（`Reply::body`）⇒ 照行协议写成带体的一帧（`<n> <JSON>\n<体>`，`resident_client::line`），回的字节数连体算。
 async fn write_frame<W: tokio::io::AsyncWrite + Unpin>(
-    out: &mut W,
-    frame: Frame,
+    out: &mut Down<W>,
+    mut frame: Frame,
     tz: &Tz,
     view: Option<&StreamView>,
 ) -> std::io::Result<usize> {
+    let body = match &mut frame {
+        Frame::Reply(r) => r.body.take(),
+        _ => None,
+    };
     let line = to_line_viewed(&frame.stamp(tz), view)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let line = crate::common::time::fill_at(&line, tz);
-    out.write_all(line.as_bytes()).await?;
-    Ok(line.len())
+    let bytes = match body {
+        None => line.into_owned().into_bytes(),
+        Some(b) => resident_client::line::frame_bytes(line.trim_end_matches('\n'), Some(&b)),
+    };
+    out.write_all(&bytes).await?;
+    out.end_frame();
+    Ok(bytes.len())
 }
 
 #[cfg(test)]

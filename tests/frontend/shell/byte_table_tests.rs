@@ -9,7 +9,7 @@
 //! -，逐字：「**OS 问不出来 ＝ 拒绝，不是回落**：不许『问不出 OS 就当它是 Linux』」。
 //!
 //! 期望值一律手写自上面三处原文（**不**取自被测的 `LINES`），两侧同源会恒真。
-//! 表 B（承诺面）是判定、住后端：它的判据（判序 · 账本 == 代码）随 `promised` 搬进 `tests/backend/control/deploy_plan_tests.rs`。
+//! 表 B（承诺面）是判定、住后端：它的判据（判序 · 账本 == 代码）随 `promised` 搬进 `tests/backend/control/machines/deploy_plan_tests.rs`。
 //! `uname -s -m` 的回话 → 键（`key_from_uname`）随它住进后端 `deploy`，判据在 `tests/backend/deploy/lib_tests.rs`。
 
 use super::*;
@@ -487,6 +487,9 @@ fn musl_bytes_only_ever_land_on_linux_cells() {
 // ═══ 「我这一版」只一个值 ═══════════════════════════════════════════════════════════════
 
 /// `build.rs` 的代码行里伸到本包之外的那几行（读后端源码就是这一形）。注释行剥掉：头注里讲「不读后端源码」是账，不是读。
+/// `build.rs` 伸出本包只许这一行：共用那一组图标（`src/shared/icons/`，壳与文件窗口同一组），交给 `tauri_build` 编 Windows 资源。
+const SHARED_ICON_LINE: &str = "const SHARED_ICON: &str = \"../../shared/icons/icon.ico\";";
+
 fn build_rs_reaches_outside(build_rs: &str) -> Vec<String> {
     let code = guard_core::production_code(build_rs);
     let outside = [
@@ -498,12 +501,14 @@ fn build_rs_reaches_outside(build_rs: &str) -> Vec<String> {
         "backend/main.rs",
     ];
     code.lines()
+        .filter(|l| l.trim() != SHARED_ICON_LINE)
         .filter(|l| outside.iter().any(|w| l.contains(w)))
         .map(|l| l.trim().to_string())
         .collect()
 }
 
-/// ① **`build.rs` 不读后端源码**：它的代码里零处伸出本包（`..` / `src/backend` / 后端根上与身份住的那几份源码的名字）。
+/// ① **`build.rs` 不读后端源码**：它的代码里伸出本包（`..` / `src/backend` / 后端根上与身份住的那几份源码的名字）的只有
+/// 共用图标那一行（[`SHARED_ICON_LINE`]，恰好一处）。
 /// 「我这一版」只认手上那份内嵌字节自报的 id；源码 `BUILD_ID` 只在发版核对那一侧读（`release.yml` · `re-embed.sh --check`）。
 #[test]
 fn the_build_script_does_not_read_the_backend_source() {
@@ -512,9 +517,12 @@ fn the_build_script_does_not_read_the_backend_source() {
     assert!(
         hits.is_empty(),
         "`build.rs` 又伸到本包外面去读东西了：{hits:#?}\n\
-         「我这一版」只有一个值 —— 手上那份内嵌字节自报的 id；读源码 `BUILD_ID` 就又多出第二个值。"
+         「我这一版」只有一个值 —— 手上那份内嵌字节自报的 id；读源码 `BUILD_ID` 就又多出第二个值。\n\
+         伸出本包只许共用图标那一行：`{SHARED_ICON_LINE}`"
     );
-    // 正控：往里加一行读 `../../backend/lib.rs` 必须认得出来。
+    guard_core::pin_line(&guard_core::production_code(&build_rs), SHARED_ICON_LINE)
+        .expect("共用图标的路径不是恰好写在那一行常量里");
+    // 正控：往里加一行读 `../../backend/lib.rs`、再加一个伸到包外的路径，都必须认得出来。
     let planted = format!(
         "{build_rs}\nfn planted() -> String {{ std::fs::read_to_string(\"../../backend/lib.rs\").unwrap() }}\n"
     );
@@ -522,6 +530,12 @@ fn the_build_script_does_not_read_the_backend_source() {
         build_rs_reaches_outside(&planted).len(),
         1,
         "正控没认出来 —— 本条此刻是空真"
+    );
+    let second = format!("{build_rs}\nconst OTHER: &str = \"../../shared/icons/x.ico\";\n");
+    assert_eq!(
+        build_rs_reaches_outside(&second).len(),
+        1,
+        "图标那一行之外再伸出本包没认出来 —— 放行面比那一行大"
     );
 }
 
@@ -570,8 +584,6 @@ fn my_version_is_read_only_through_my_backend_id() {
         "byte_table.rs",
         // 本机常驻 hello 比对
         "local_backend_host.rs",
-        // 本机那一台的状态成品（版本 · 不可比）
-        "backend_control.rs",
         // 「复制详情」里「本机」那一行写出这一版的构建标识（同上，只读出来写进文本，不判）
         "detail.rs",
     ]

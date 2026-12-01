@@ -1,35 +1,157 @@
-//! 命令表 · 连接本身：`cancel` · `stream-watch` · `ping` · 两台之间复制一组（帧面硬臂那几条的本体是 `dispatch` 的硬臂）·
-//! 桌面附件草稿那一圈（`attach-draft-*`：本机后端替这条连接的界面编排，本体住 `control/attach_upload.rs`）。
+//! 插件流：独立进程那一种绑定怎么问一次（帧的形状住 `cmd_wire::plugin::frame`）。
+//!
+//! 先后：起那个程序（只经外部程序口 `plugin::invoke`），标准输入写 `hello` 与要发的那一帧（只问插件清单时不带）再关上；
+//! 标准输出头一行是插件清单、接口版本要在 [`INTERFACES`] 里，余下每行一帧。命是 `on_demand`：问一次起一次、答完就退，不重试。
+//! 坏法交给登记处（[`Broke`]：路径不在 · 在却起不来 · 退非零 · 过期限 · 契约 · 接口版本；翻成 `gap` 的码在绑定那一层）。
 
-use crate::wire::spec::CommandSpec;
+use cmd_wire::plugin::frame::{FromPlugin, Hello, ToPlugin};
+use cmd_wire::plugin::manifest::Manifest;
+use copy_core::copy_text;
+use copy_core::said::Said;
+use std::path::Path;
 
-pub(super) const SPECS: &[CommandSpec] = &[
-    super::typed::frame::<crate::wire::conn::Cancel>(
-        "撤掉一条在跑的命令（`target` = 它的 `id`）；撤不存在的 id 也回 `ok`",
-    ),
-    // 流只发要看的会话：本连接那份 watcher 的名单 ⇒ **只在帧面**。
-    super::typed::frame::<crate::wire::conn::StreamWatch>(
-        "这条流此刻在看哪几个会话（整份换；从没报过 ＝ 全看）：不在名单里的会话，它的行 · 运行表 · 主线外清单 · 活卡不上这条流（刚进名单的会话此刻每张活卡补一张整卡，出名单的撤卡），宣告 · 状态 · 轮次边沿照发；主线外清单只给 `branch` 里要了的会话、照手上那份只补缺的；回刚进名单的那几个从第几行起上流",
-    ),
-    // 两台之间复制一组：进度走本连接的应答通道（`files_batch` 帧）⇒ 帧面硬臂，在阻塞线程上做完再回。
-    super::typed::frame_blocking::<crate::control::transfer_copy::TransferCopy>(
-        "两台之间复制一组",
-    ),
-    super::typed::asynchronous::<crate::wire::conn::Ping>("问活：零载荷，回 `ok`"),
-    // 桌面附件草稿那一排：本机后端问会话那台（问收不收 · 送块 · 提交 · 删）、推 `changed/attach`，界面只交名单。
-    super::typed::asynchronous::<crate::control::attach_upload::AttachDraftPut>(
-        "往一条草稿那一排加几份（壳放进本机暂存区的那一份 ＋ 名字 · 字节）：没有那一排 ⇒ 照会话那台开一排；回此刻那一排",
-    ),
-    super::typed::asynchronous::<crate::control::attach_upload::AttachDraftDrop>(
-        "✕ 草稿那一排的一份（在传 ⇒ 撤那一趟；落好了 ⇒ 那台删掉那个编号）；回此刻那一排",
-    ),
-    super::typed::asynchronous::<crate::control::attach_upload::AttachDraftRetry>(
-        "［重试］草稿那一排：失败 · 本机副本开不了的回排队，断着的再试一次；回此刻那一排",
-    ),
-    super::typed::asynchronous::<crate::control::attach_upload::AttachDraftTake>(
-        "发出去那一下：全落好了 ⇒ 编号（按先后）、那一排清空；还有没落好的 ⇒ `null`",
-    ),
-    super::typed::asynchronous::<crate::control::attach_upload::AttachDraftView>(
-        "草稿那一排此刻的样子（推的那一帧丢了 · 没带体时重问）",
-    ),
-];
+/// ccm 认的插件接口版本：`hello` 里发这一组，插件清单回它用的那一个。
+pub(super) const INTERFACES: &[u32] = &[1];
+
+/// 问一次没成的那几种。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Broke {
+    /// 名单里那条路径不在。
+    NotFound,
+    /// 在、却起不来（没权限 · 不是可执行格式 …）：外部程序口写好的那一句（带原因词）与系统原话。
+    NotRun(Said),
+    /// 退非零（`None` ＝ 被信号打断）。
+    Exited(Option<i32>),
+    /// 过了期限，整组被收掉。
+    TimedOut,
+    /// 回的东西对不上契约：头一行不是插件清单 · 某一行读不开（那一句带着）。
+    Contract(String),
+    /// 插件清单的接口版本不在 [`INTERFACES`] 里。
+    Interface(u32),
+}
+
+/// 问成了：插件清单与它之后回的每一帧（照回的先后）。
+#[derive(Debug)]
+pub(super) struct Answer {
+    pub(super) manifest: Manifest,
+    pub(super) frames: Vec<FromPlugin>,
+}
+
+/// 喂进标准输入的那几行：`hello`，再跟要发的那一帧。
+pub(super) fn fed(then: Option<&ToPlugin>) -> String {
+    let hello = ToPlugin::Hello(Hello {
+        interfaces: INTERFACES.to_vec(),
+    });
+    let mut s = hello.line();
+    if let Some(f) = then {
+        s.push_str(&f.line());
+    }
+    s
+}
+
+/// 问一次：起 `bin`、喂 [`fed`]、等它在 `within_ms` 之内答完（期限向上取整到秒，归起子进程原语）。
+pub(super) fn ask(bin: &Path, then: Option<&ToPlugin>, within_ms: u64) -> Result<Answer, Broke> {
+    if !bin.is_file() {
+        return Err(Broke::NotFound);
+    }
+    let input = fed(then);
+    let done = crate::plugin::invoke::run_fed(
+        bin,
+        &[],
+        within_ms.div_ceil(1000).max(1),
+        &[],
+        None,
+        Some(input.as_bytes()),
+    )
+    .map_err(|e| Broke::NotRun(not_run_said(bin, e)))?;
+    if done.waited_secs.is_some() {
+        return Err(Broke::TimedOut);
+    }
+    if done.code != Some(0) {
+        return Err(Broke::Exited(done.code));
+    }
+    read(&String::from_utf8_lossy(&done.stdout))
+}
+
+/// 读回它交的标准输出：头一行插件清单，余下每行一帧。
+pub(super) fn read(out: &str) -> Result<Answer, Broke> {
+    let mut lines = out.lines().filter(|l| !l.trim().is_empty());
+    let manifest = match lines.next().map(FromPlugin::decode) {
+        Some(Ok(FromPlugin::Manifest(m))) => m,
+        Some(Ok(_)) | None => {
+            return Err(Broke::Contract(copy_text("bePlugins.link.noManifest", &[])))
+        }
+        Some(Err(e)) => return Err(Broke::Contract(e)),
+    };
+    if !INTERFACES.contains(&manifest.interface) {
+        return Err(Broke::Interface(manifest.interface));
+    }
+    let frames = lines
+        .map(FromPlugin::decode)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Broke::Contract)?;
+    Ok(Answer { manifest, frames })
+}
+
+/// 起不来那一刻外部程序口交的 → 那一句（带原因词）＋ 系统原话。参数塞不进一次调用那一形没有原话（本层不带 argv，碰不上）。
+fn not_run_said(bin: &Path, e: crate::plugin::invoke::NotRun) -> Said {
+    match e {
+        crate::plugin::invoke::NotRun::Failed(s) => s,
+        crate::plugin::invoke::NotRun::ArgListTooLong => Said::from(copy_text(
+            "beInvoke.notRun.failed",
+            &[
+                ("bin", &bin.display().to_string()),
+                (
+                    "why",
+                    &copy_core::io_reason(std::io::ErrorKind::ArgumentListTooLong),
+                ),
+            ],
+        )),
+    }
+}
+
+impl Broke {
+    /// 给人看的那一句（[`Self::said_of`] 连原话交出去时取的就是它）。
+    pub(super) fn said(&self, bin: &Path) -> String {
+        let path = bin.display().to_string();
+        match self {
+            Broke::NotFound => copy_text("bePlugins.link.notFound", &[("path", &path)]),
+            Broke::NotRun(s) => s.said.clone(),
+            Broke::Exited(Some(c)) => copy_text(
+                "bePlugins.link.exited",
+                &[("path", &path), ("rc", &c.to_string())],
+            ),
+            Broke::Exited(None) => copy_text("bePlugins.link.killed", &[("path", &path)]),
+            Broke::TimedOut => copy_text("bePlugins.link.timedOut", &[("path", &path)]),
+            Broke::Contract(why) => {
+                copy_text("bePlugins.link.contract", &[("path", &path), ("why", why)])
+            }
+            Broke::Interface(v) => copy_text(
+                "bePlugins.link.interface",
+                &[("path", &path), ("version", &v.to_string())],
+            ),
+        }
+    }
+
+    /// 同 [`Self::said`]，连下层原话（起不来那一形的系统原话）：`gap` 的失败信封与问插件清单（[`manifest_of`]，`plugins-add` 拒时照带）用它。
+    pub(super) fn said_of(&self, bin: &Path) -> Said {
+        match self {
+            Broke::NotRun(s) => s.clone(),
+            other => Said::from(other.said(bin)),
+        }
+    }
+}
+
+/// 问那个程序要它的插件清单（`plugins-add` 经进程入口接上的那一手）：问不成 ⇒ 那一句连系统原话（`plugins-add` 拒时照带）。
+pub(crate) fn manifest_of(bin: &Path) -> Result<Manifest, Said> {
+    ask(bin, None, ASK_MS)
+        .map(|a| a.manifest)
+        .map_err(|b| b.said_of(bin))
+}
+
+/// 只要插件清单的那一问给多久。
+pub(super) const ASK_MS: u64 = 10_000;
+
+#[cfg(test)]
+#[path = "../../../../../tests/backend/plugin/link_tests.rs"]
+mod tests;

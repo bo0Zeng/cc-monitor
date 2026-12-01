@@ -11,7 +11,7 @@
  */
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
-import { SkeletonView } from "../../../src/frontend/ui/skeleton-view";
+import { SkeletonView } from "../../../src/frontend/ui/features/sessions/record/skeleton-view";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(null) }));
@@ -62,6 +62,7 @@ const turn = (k: number) => ({
       span: { text: "", from: null, to: null },
       phase: "idle",
       firstFail: null,
+      ids: Array.from({ length: PER - 2 }, (_, i) => `u${k * PER + 1 + i}`),
     },
   ],
 });
@@ -104,8 +105,8 @@ async function rig() {
   const { invoke } = await import("@tauri-apps/api/core");
   const { isChanCall, chanArgsJson, chanReply, withSessionReads } = await import("../../test-support/chan-fake");
   const { packIndex } = await import("../../test-support/pack-index");
-  const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-  const { TabStore } = await import("../../../src/frontend/ui/tab-store");
+  const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+  const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
   vi.stubGlobal("CSS", { escape: (s: string) => s });
   onTestFinished(() => void vi.unstubAllGlobals());
   const rows = Array.from({ length: N }, (_, i) => facts(i));

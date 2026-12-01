@@ -26,7 +26,24 @@
         "slots": [],
         "unselectable": null,
         "login": false,
-        "newSession": false
+        "newSession": false,
+        "removeAsk": {
+          "rows": [
+            {
+              "items": [
+                "登录信息",
+                "设置"
+              ],
+              "label": "删除"
+            },
+            {
+              "items": [
+                "运行中的会话"
+              ],
+              "label": "保留"
+            }
+          ]
+        }
       },
       {
         "agent": "claude",
@@ -54,14 +71,32 @@
         "slots": [],
         "unselectable": null,
         "login": false,
-        "newSession": true
+        "newSession": true,
+        "removeAsk": {
+          "body": "之后新会话默认 b",
+          "rows": [
+            {
+              "items": [
+                "登录信息",
+                "设置"
+              ],
+              "label": "删除"
+            },
+            {
+              "items": [
+                "运行中的会话"
+              ],
+              "label": "保留"
+            }
+          ]
+        }
       },
       {
         "agent": "claude",
         "authKind": "api-key",
         "authReady": true,
         "badge": {
-          "text": "按量 · 经中转",
+          "text": "按量计费 · 经中继",
           "warn": false
         },
         "endpointHost": "api.example.com",
@@ -78,11 +113,28 @@
         "selectable": true,
         "color": 1,
         "plate": "b",
-        "kindLine": "按量 · api.example.com",
+        "kindLine": "按量计费 · api.example.com",
         "slots": [],
         "unselectable": null,
         "login": false,
-        "newSession": true
+        "newSession": true,
+        "removeAsk": {
+          "rows": [
+            {
+              "items": [
+                "登录信息",
+                "设置"
+              ],
+              "label": "删除"
+            },
+            {
+              "items": [
+                "运行中的会话"
+              ],
+              "label": "保留"
+            }
+          ]
+        }
       }
     ],
     "meta": {
@@ -91,9 +143,13 @@
       "enabled": true,
       "error": null,
       "manifestPath": "<root>/accts/accounts.json",
+      "newSlots": ["main", "small", "subagent"],
       "nextDefault": "b",
       "unsupported": null,
-      "updatedAt": "t0"
+      "updatedAt": "t0",
+      "face": "ready",
+      "colorsActive": true,
+      "summary": "账号 3 · 默认 a"
     },
     "notice": null
   }

@@ -13,7 +13,7 @@
 //! - 宿主交了一条 SSH（[`Feed::set_transport`]）⇒ 当场接；换了一条 ⇒ 旧流关掉、在新的上接；交 `None` ⇒ 不接、停在断开。
 //! - 只在接不上、或接上的不是这一版时问宿主放没放新的（[`Transport::install`]），接上的就是这一版就什么都不多做。
 //! - 流断了 ⇒ 按退避接（[`crate::backoff`]，活过 30 s 才清零）。下面那条 SSH 死没死不问宿主：再拨那一拨在拨号核心的池里自己换一条。
-//! - 开链路那一步 [`DIAL_WITHIN`] 里拨号核心一步进展都没报（静默断网；慢链路每过一步重新计时，[`Progress`]）⇒ 丢下、隔下界再拨，不涨退避；拨着的时候宿主报了事（[`Feed::wake`] · [`Feed::reconnect`] ·
+//! - 开链路那一步 [`DIAL_WITHIN`] 里拨号核心一步进展都没报（静默断网；慢链路每过一步重新计时，[`Progress`]）⇒ 丢下、隔下界那一档（往上抖到下界 × 1.5）再拨，不涨退避；拨着的时候宿主报了事（[`Feed::wake`] · [`Feed::reconnect`] ·
 //!   换了一条 SSH）⇒ 丢下马上再拨。
 //! - 连着的时候判死靠流自己的心跳（[`HEARTBEAT_IDLE`] 没来字节就问活、连着 [`PING_MISSES`] 问都没来字节就判死，一问的期限照最近的往返放宽），流上来着字节就算连着；
 //!   宿主报「网回来了 · 网变了 · 回前台」时连着 ⇒ 当场问一句活。
@@ -34,9 +34,8 @@ use crate::line::BACKEND_FRAME_LINE_CAP;
 use crate::watch::Desk;
 use cmd_wire::attach::Relation;
 use cmd_wire::attach::{REFUSE_ABSENT, REFUSE_MALFORMED, REFUSE_UNREACHABLE};
-use cmd_wire::dial::{CaptureEnd, Captured, OLD_BACKEND_MARKER};
 use cmd_wire::machine::{Blocker, Why};
-use comms_inward::line::{read_capped_line, CappedLine};
+use cmd_wire::machines::dial::{CaptureEnd, Captured, OLD_BACKEND_MARKER};
 use copy_core::copy_text;
 use copy_core::discard::{self, Discard};
 use relay_route_core::{RESIDENT_ATTACH, RESIDENT_ENSURE};
@@ -47,10 +46,14 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{watch as tw, Notify};
 
-/// 给人看的那一句 ＋ 复制详情；拨号拒了时另带原因码 · 那台出示的指纹与库里记下的那一枚（后端按它们定那一态与修法）。
+/// 给人看的那一句 ＋ 原话 ＋ 那台（拨号核心）写好的复制详情；拨号拒了时另带原因码 · 那台出示的指纹与库里记下的那一枚
+/// （后端按它们定那一态与修法）。原话与写好的详情各占一格：原话由读它的那一端排进自己的复制详情，写好的那一份照抄。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub said: String,
+    /// 这边看到的下层原话（空 ⇒ 没有）。
+    pub raw: String,
+    /// 那台或拨号核心已写好的复制详情（空 ⇒ 没有）。
     pub detail: String,
     pub why: Option<Why>,
     pub seen_key: Option<String>,
@@ -58,14 +61,45 @@ pub struct Problem {
 }
 
 impl Problem {
-    pub fn new(said: impl Into<String>, detail: impl Into<String>) -> Self {
+    /// 那一句 ＋ 这边看到的原话。
+    pub fn new(said: impl Into<String>, raw: impl Into<String>) -> Self {
         Problem {
             said: said.into(),
-            detail: detail.into(),
+            raw: raw.into(),
+            detail: String::new(),
             why: None,
             seen_key: None,
             expected_key: None,
         }
+    }
+
+    /// 那一句 ＋ 那台（拨号核心）写好的复制详情。
+    pub fn written(said: impl Into<String>, detail: impl Into<String>) -> Self {
+        Problem {
+            detail: detail.into(),
+            ..Problem::new(said, "")
+        }
+    }
+
+    /// 再带上那台写好的复制详情。
+    pub fn with_detail(self, detail: impl Into<String>) -> Self {
+        Problem {
+            detail: detail.into(),
+            ..self
+        }
+    }
+
+    /// 那台写好的复制详情，原话两格都有时补进它的「原话」那一项（它已有原话 ⇒ 照抄）；没有写好的 ⇒ `None`
+    /// （读的那一端照原话自己排）。
+    pub fn copy_detail(&self) -> Option<String> {
+        if self.detail.trim().is_empty() {
+            return None;
+        }
+        Some(
+            copy_core::detail::Detail::parse(&self.detail)
+                .or_raw(&self.raw)
+                .render(),
+        )
     }
 
     /// 拨号核心说没拨成的原因码 ＋ 那台出示的指纹与库里记下的那一枚。
@@ -196,6 +230,7 @@ impl State {
             } => Round::Down {
                 problem: RoundProblem {
                     said: problem.said.clone(),
+                    raw: problem.raw.clone(),
                     detail: problem.detail.clone(),
                     why: problem.why,
                     seen_key: problem.seen_key.clone(),
@@ -295,8 +330,8 @@ struct Connected<S> {
     relation: Relation,
     /// 形状对不上的那几种帧（[`State::Up`] 那一格）。
     differs: Vec<String>,
-    /// attach 行带过的那份名单。
-    carried: Option<cmd_wire::watch::WatchAsk>,
+    /// attach 行带过的那份名单（只有在看的会话 id）。
+    carried: Option<cmd_wire::sessions::record::watch::WatchAsk>,
 }
 
 /// 一台的常驻流。
@@ -402,6 +437,20 @@ impl<T: Transport> Feed<T> {
             self.wake();
         }
         Ok(replaced)
+    }
+
+    /// 重启那台的常驻（手机插件页「重启」）：在此刻那条 SSH 上跑一次 `--resident-stop`（与后端 `machine-stop` 停那台同一个子命令 · 同一个读法），
+    /// 停成了就整份重接（重接那一趟没人在听 ⇒ `--resident-ensure` 起新的一位）；停没成 ⇒ 那台写好的那一句，不重接。没连着 ⇒ 离线那一句。
+    pub async fn restart(&self) -> Result<(), Problem> {
+        let Some(t) = self.transport.borrow().clone() else {
+            return Err(self.offline());
+        };
+        let exec = t
+            .capture(backend_command(&[relay_route_core::RESIDENT_STOP]))
+            .await?;
+        read_one_shot(&exec, &self.cfg.machine).map_err(|f| f.problem)?;
+        self.reconnect();
+        Ok(())
     }
 
     /// 这台在屏上的名字。
@@ -565,9 +614,9 @@ impl<T: Transport> Feed<T> {
                 }
             };
             *lock(&self.cut) = None;
-            // 握上手且活过 30 s 才清零；首次失败只等下界，这一轮没站住才翻倍。
+            // 握上手且活过 30 s 才清零；首次失败名义数在下界，这一轮没站住才翻倍；真睡多久另带抖动。
             let healthy = should_reset_backoff(saw_hello, started.elapsed());
-            let wait = backoff.before_wait(healthy);
+            let wait = jitter(backoff.before_wait(healthy));
             let kicked = {
                 let ssh_changed = async {
                     ssh.changed().await.discard(discard::Why::Signal);
@@ -868,7 +917,7 @@ impl<T: Transport> Feed<T> {
     /// 心跳：[`HEARTBEAT_IDLE`] 没来一个字节 ⇒ 问一句活；一问到期（[`PingWindow`]，照这条流量到的往返放宽）还是一个字节都没来 ⇒ 再问一句，
     /// 连着 [`PING_MISSES`] 问都没来 ⇒ 判死（被叫醒时当场问，同一个判法）。问出去到流上来下一行，记一个往返样本。
     /// 「来了字节」按读进来的字节算、不按整行（一行几 MiB 的记录在慢网上要读好一阵，读着就是活着）。
-    /// 那台不认 `ping` ⇒ 不问（判死照旧靠 SSH 保活）。读一行不许中途取消（[`read_capped_line`] 不是 cancellation-safe）⇒ 这一行的读在心跳那几支之间一直留着。
+    /// 那台不认 `ping` ⇒ 不问（判死照旧靠 SSH 保活）。读一帧不许中途取消（[`crate::line::read_frame`] 不是 cancellation-safe）⇒ 这一行的读在心跳那几支之间一直留着。
     async fn pump(
         &self,
         client: &Arc<InboundClient>,
@@ -892,7 +941,7 @@ impl<T: Transport> Feed<T> {
         let mut window = PingWindow::default();
         loop {
             let got = {
-                let read = read_capped_line(&mut reader, &mut buf, BACKEND_FRAME_LINE_CAP);
+                let read = crate::line::read_frame(&mut reader, &mut buf, BACKEND_FRAME_LINE_CAP);
                 tokio::pin!(read);
                 loop {
                     let due = match &asked {
@@ -947,7 +996,7 @@ impl<T: Transport> Feed<T> {
             }
             seen = (heard.load(std::sync::atomic::Ordering::Relaxed), now);
             match got {
-                Ok(CappedLine::Line) => {
+                Ok(crate::line::Framed::Frame { body }) => {
                     if std::str::from_utf8(&buf).is_err() {
                         bad_utf8 += 1;
                         if bad_utf8.is_power_of_two() {
@@ -963,7 +1012,7 @@ impl<T: Transport> Feed<T> {
                         continue;
                     }
                     match client.admit(line) {
-                        Admit::Pass(kind) => route(client, &kind, line, &self.events).await,
+                        Admit::Pass(kind) => route(client, &kind, line, body, &self.events).await,
                         Admit::Differs(kind) | Admit::Unknown(kind) => {
                             let n = held.entry(kind).or_default();
                             *n += 1;
@@ -977,15 +1026,26 @@ impl<T: Transport> Feed<T> {
                         }
                     }
                 }
-                Ok(CappedLine::TooLong(n)) => {
+                Ok(crate::line::Framed::TooLong(n)) => {
                     tracing::warn!(
-                        "[{}] 常驻流上一行 {n} 字节，超过上限 {}，丢了这一行",
+                        "[{}] 常驻流上一行 {n} 字节，超过上限 {}，丢了这一帧（连它的体）",
                         self.cfg.machine,
                         BACKEND_FRAME_LINE_CAP.bytes
                     );
                     (self.events)(Event::Gap).await;
                 }
-                Ok(CappedLine::Eof) | Err(_) => return,
+                Ok(crate::line::Framed::BodyOver(n)) => {
+                    tracing::warn!(
+                        "[{}] 常驻流上一帧的体 {n} 字节，超过上限 {}，丢了这一份体",
+                        self.cfg.machine,
+                        crate::line::BODY_CAP.bytes
+                    );
+                    // 是应答、有人在等 ⇒ 那一问当场失败；归不到谁 ⇒ 同超长那一帧，交一格 `Gap`。
+                    if !client.body_over(&String::from_utf8_lossy(&buf), n) {
+                        (self.events)(Event::Gap).await;
+                    }
+                }
+                Ok(crate::line::Framed::Eof) | Err(_) => return,
             }
         }
     }
@@ -1066,15 +1126,22 @@ enum AttachOr {
     Shake(AttachFail),
 }
 
-/// 过了帧门的一行：`reply` · `cancelled` 按类型解后交回请求方（[`deliver_answer`]）；别的原样交宿主。
+/// 过了帧门的一行：`reply` · `cancelled` 按类型解后交回请求方（[`deliver_answer`]，应答那一行后面跟着的体 `body` 装进应答一起交）；别的原样交宿主。
 /// 应答解不开 ⇒ 两端契约对不上：当一条失败交回去，原文进详情。
-async fn route(client: &InboundClient, kind: &str, line: &str, events: &Sink) {
+async fn route(
+    client: &InboundClient,
+    kind: &str,
+    line: &str,
+    body: Option<Vec<u8>>,
+    events: &Sink,
+) {
     if kind != "reply" && kind != "cancelled" {
         events(Event::Frame(line.to_string())).await;
         return;
     }
     match cmd_wire::frame::decode::<serde::de::IgnoredAny>(line) {
         Ok(f) => {
+            let f = f.with_body(body);
             if deliver_answer(client, f).is_some() {
                 events(Event::Frame(line.to_string())).await;
             }
@@ -1153,19 +1220,16 @@ pub fn read_one_shot(exec: &Captured, machine: &str) -> Result<serde_json::Value
         )),
         _ => {
             match serde_json::from_str::<cmd_wire::failed::Failed>(err).ok() {
-                // 那台的 `said` 这一格就是它的原话（脱离不了的系统报错）：句子由这边说，原话进详情。
+                // 那台的 `said` 这一格就是它的原话（脱离不了的系统报错）：句子由这边说，那一句进原话，它写的详情照带。
                 Some(f) if f.code == "unsupported" => Err(Fail::new(
                     Problem::new(
                         copy_text("rsRemoteResident.ensure.unsupported", &[]),
-                        if f.detail.is_empty() {
-                            f.said
-                        } else {
-                            format!("{}\n{}", f.said, f.detail)
-                        },
-                    ),
+                        f.said,
+                    )
+                    .with_detail(f.detail),
                     FailKind::Blocked(Blocker::NotUnix),
                 )),
-                Some(f) => install(Problem::new(f.said, f.detail)),
+                Some(f) => install(Problem::written(f.said, f.detail)),
                 None => match &exec.ended {
                     CaptureEnd::Dropped => hop_dropped(raw()),
                     CaptureEnd::Exited {
@@ -1202,8 +1266,36 @@ fn next_backoff(cur: Duration) -> Duration {
     (cur * 2).min(RECONNECT_MAX)
 }
 
+/// 名义数 × [0.5, 1) 的抖动，不低于下界 [`RECONNECT_MIN`]；名义数在下界那一档只往上抖：[下界, 下界 × 1.5)。
+/// 因子取 `r` 的高 16 位（0 ⇒ 区间下端，最大 ⇒ 刚不到上端）。
+fn spread(nominal: Duration, r: u64) -> Duration {
+    let [hi, lo, ..] = r.to_be_bytes();
+    let k = u32::from(u16::from_be_bytes([hi, lo]));
+    if nominal <= RECONNECT_MIN {
+        return RECONNECT_MIN + RECONNECT_MIN / 2 * k / (1 << 16);
+    }
+    let half = nominal / 2;
+    (half + half * k / (1 << 16)).max(RECONNECT_MIN)
+}
+
+/// 一个随机数：一份新的 `RandomState` 散列空串的结果（不加依赖；不拿来做密码学的事）。
+/// 标准库每条线程只随机取一次种子，之后每新起一份就把种子加一：同一条线程上前后几次不同、但彼此相关，
+/// 只够把几端的重连错开。
+fn entropy() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+}
+
+/// 这一轮真睡多久：名义数（[`Backoff::before_wait`]）带上随机因子（[`spread`] · [`entropy`]）。
+/// 一台后端重启、几端一起掉线，头一轮起就不照同一串数撞在同一刻重连。
+fn jitter(nominal: Duration) -> Duration {
+    spread(nominal, entropy())
+}
+
 /// 重连循环手里的那一份退避，模块私有：别处造不出一份（第二条重连循环写不出来）。两段式：
-/// 一轮结束先 [`Backoff::before_wait`]（这一轮站住了 ⇒ 回下界）按它睡，睡完 [`Backoff::after_wait`]：
+/// 一轮结束先 [`Backoff::before_wait`]（这一轮站住了 ⇒ 回下界）交名义数、循环带上抖动（[`jitter`]）睡，睡完 [`Backoff::after_wait`]：
 /// 被叫醒（［重新连接］· 换了一条 SSH）⇒ 回下界；这一轮没站住（没握上手，或握上手却活不过 [`MIN_HEALTHY_UPTIME`]）⇒ 翻倍。
 /// 「握上手却活不过」也要翻倍：对端发完 hello 就死的话，每一轮都「连上过」，只看握手退避就永远停在下界（F05 / I-1 的自激循环）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1216,7 +1308,7 @@ impl Backoff {
         Backoff { cur: RECONNECT_MIN }
     }
 
-    /// 这一轮结束：`healthy` = [`should_reset_backoff`] 的结论。回这一次要睡多久。
+    /// 这一轮结束：`healthy` = [`should_reset_backoff`] 的结论。回这一次的名义数（真睡多久另带抖动，[`jitter`]）。
     fn before_wait(&mut self, healthy: bool) -> Duration {
         if healthy {
             self.cur = RECONNECT_MIN;

@@ -21,7 +21,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { REPO_ROOT } from "../test-support/repo-root.ts";
-import { censusList, limitedHits, limitedMismatches, loadTable, loadTerms, r1Hits, scannerOf, type Term } from "./copy-support.ts";
+import { AUDIENCES, censusAudience, censusList, limitedHits, limitedMismatches, loadTable, loadTerms, r1Hits, scannerOf, type Term } from "./copy-support.ts";
 import { nonEmpty } from "../test-support/non-empty.ts";
 
 const CENSUS = resolve(REPO_ROOT, "tests", "evidence", "outward-copy-census.py");
@@ -35,13 +35,17 @@ const TIERS = new Set(["正名", "限用", "禁"]);
 /** 表自己的形状问题（纯函数，死值验与正控都喂它）。 */
 export function shapeProblems(terms: Term[]): string[] {
   const p: string[] = [];
-  const seen = new Set<string>();
+  // 同一个词许登两条，只要受众不相交（界面一条禁 · 技术读者一条正名）。
+  const seen = new Map<string, string[]>();
   const named = new Set(terms.filter((t) => t.tier !== "禁").map((t) => t.word));
+  const overlap = (a: string, b: string): boolean => a === b || a === "all" || b === "all";
   for (const t of terms) {
     const at = `「${t.word}」`;
     if (!t.word) p.push("有一条没有 word");
-    if (seen.has(t.word)) p.push(`${at} 重复`);
-    seen.add(t.word);
+    if (!(AUDIENCES as readonly string[]).includes(t.audience)) p.push(`${at} 的受众「${String(t.audience)}」不在 ui · tech · all 里`);
+    const before = seen.get(t.word) ?? [];
+    if (before.some((a) => overlap(a, t.audience))) p.push(`${at} 重复（受众相交）`);
+    seen.set(t.word, [...before, t.audience]);
     if (!TIERS.has(t.tier)) p.push(`${at} 的 tier「${t.tier}」不在三档里`);
     if (!t.source) p.push(`${at} 没写出处`);
     if (t.tier === "正名" && !t.meaning) p.push(`${at} 是正名却没写 meaning`);
@@ -117,6 +121,18 @@ describe("CP2a · 术语对照表", () => {
     expect(notBanned, "R1 禁词表里的词在术语表里不是禁档").toEqual([]);
   });
 
+  it("★ 普查的 R1_AUDIENCE == 术语表 census 那几条的受众（两向：名字集合相等 · 每个名字的受众相等）", () => {
+    const aud = censusAudience(py);
+    expect(aud.get("daemon"), "没从普查里抽出 R1_AUDIENCE —— 下面的相等会变成空集对空集").toBeDefined();
+    const names = new Set([...censusList(py, "R1_WORDS"), ...censusList(py, "R1_CANDIDATES")]);
+    expect(diff(names, new Set(aud.keys())), "R1 两张表里有、R1_AUDIENCE 没登受众").toEqual([]);
+    expect(diff(aud.keys(), names), "R1_AUDIENCE 登了、R1 两张表里没有").toEqual([]);
+    const off = terms
+      .filter((t) => t.census !== undefined && aud.get(t.census) !== t.audience)
+      .map((t) => `${t.census}：普查 ${aud.get(t.census!)} · 术语表 ${t.audience}`);
+    expect(off).toEqual([]);
+  });
+
   it("CP1 判不了的两条都有了答案（ccm · in-place 都是限用，并写明语境）", () => {
     const ccm = terms.find((t) => t.word === "ccm");
     const inPlace = terms.find((t) => t.word === "in-place");
@@ -145,20 +161,38 @@ describe("CP2a · 术语对照表", () => {
 });
 
 describe("CP2a · 术语表判据自己会不会死（正控）", () => {
-  const base: Term = { word: "daemon", tier: "禁", say: "后端。", scan: { re: "daemon", flags: "i" }, source: "x" };
+  const base: Term = { word: "daemon", tier: "禁", audience: "ui", say: "后端。", scan: { re: "daemon", flags: "i" }, source: "x" };
 
   it("禁词不给换法 / 换法指向没登记的词 / 死正则 / 误中反例 —— 各红一次", () => {
     expect(shapeProblems([{ ...base, say: undefined }]).join()).toMatch(/没写换成什么/);
     expect(shapeProblems([{ ...base, points: "不存在的词" }]).join()).toMatch(/不是表里的正名或限用词/);
     expect(shapeProblems([{ ...base, scan: { re: "daem0n", flags: "" } }]).join()).toMatch(/死正则/);
     expect(shapeProblems([{ ...base, counterExamples: ["daemon"] }]).join()).toMatch(/误中了反例/);
-    expect(shapeProblems([{ word: "tmux", tier: "限用", source: "x" }]).join()).toMatch(/许说的语境/);
-    expect(shapeProblems([{ word: "tmux", tier: "限用", source: "x", context: "y" }]).join()).toMatch(/tally/);
+    expect(shapeProblems([{ word: "tmux", tier: "限用", audience: "all", source: "x" }]).join()).toMatch(/许说的语境/);
+    expect(shapeProblems([{ word: "tmux", tier: "限用", audience: "all", source: "x", context: "y" }]).join()).toMatch(/tally/);
     expect(shapeProblems([{ ...base, tally: { re: "x", flags: "" } }]).join()).toMatch(/不是限用词却带了/);
   });
 
+  it("受众：缺了 · 不在三档里 · 同词两条受众相交 —— 各红一次；ui 与 tech 各一条放过", () => {
+    expect(shapeProblems([{ ...base, audience: undefined as never }]).join()).toMatch(/受众/);
+    expect(shapeProblems([{ ...base, audience: "dev" as never }]).join()).toMatch(/受众/);
+    const tech: Term = { word: "daemon", tier: "正名", audience: "tech", meaning: "守护进程", source: "x" };
+    expect(shapeProblems([base, tech])).toEqual([]);
+    expect(shapeProblems([base, { ...tech, audience: "all" }]).join()).toMatch(/重复/);
+    expect(shapeProblems([base, { ...tech, audience: "ui" }]).join()).toMatch(/重复/);
+  });
+
+  it("禁档只扫它的受众：ui 的只扫界面 · tech 的只扫技术读者 · all 两边都扫；不给受众（核换法）全扫", () => {
+    const tech: Term = { ...base, word: "回话", audience: "tech", scan: { re: "回话", flags: "" } };
+    const all: Term = { ...base, word: "回包", audience: "all", scan: { re: "回包", flags: "" } };
+    const t = [base, tech, all];
+    expect(r1Hits("daemon 回话 回包", t, "ui")).toEqual(["daemon", "回包"]);
+    expect(r1Hits("daemon 回话 回包", t, "tech")).toEqual(["回话", "回包"]);
+    expect(r1Hits("daemon 回话 回包", t)).toEqual(["daemon", "回话", "回包"]);
+  });
+
   it("限用词声明真在核：漏写 · 多写 · 写了非限用词各红一次，占位符名不算", () => {
-    const t: Term = { word: "tmux", tier: "限用", source: "x", tally: { re: "\\btmux\\b", flags: "i" } };
+    const t: Term = { word: "tmux", tier: "限用", audience: "all", source: "x", tally: { re: "\\btmux\\b", flags: "i" } };
     expect(limitedHits([t], "在 Tmux 里")).toEqual(["tmux"]);
     expect(limitedHits([t], "{tmux} 会话")).toEqual([]);
     const ok = { "a.b.c": { kind: "body", zh: "tmux 会话", args: [], limited: ["tmux"] } };
@@ -171,5 +205,10 @@ describe("CP2a · 术语表判据自己会不会死（正控）", () => {
   it("普查抽取器在合成语料上抽得出东西", () => {
     const py = 'X = 1\nR1_WORDS = [\n    ("daemon", re.compile(r"daemon")),\n]\n';
     expect(censusList(py, "R1_WORDS")).toEqual(["daemon"]);
+    const aud = 'X = 1\nR1_AUDIENCE = {\n    "daemon": "ui",\n    "回包": "all",\n}\n';
+    expect([...censusAudience(aud)]).toEqual([
+      ["daemon", "ui"],
+      ["回包", "all"],
+    ]);
   });
 });

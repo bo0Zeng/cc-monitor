@@ -5,7 +5,7 @@
  */
 import type { LocalBackend } from "./generated/LocalBackend";
 import { machineDot, problemTone } from "./machine-dot";
-import type { MachineFace } from "./settings/machine-state";
+import type { MachineFace } from "./features/machines/settings/machine-state";
 
 /** 连着 ⇒ `null`（看本机后端那一台的成品）。 */
 export function localBackendFace(l: LocalBackend): MachineFace | null {

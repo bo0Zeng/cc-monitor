@@ -660,13 +660,12 @@ fn typed_names_and_modes_go_to_the_far_side_as_typed() {
 #[test]
 fn every_box_says_what_it_is_asking() {
     let r = row("a.bin", false, false);
-    // 就地那一格（新建 · 改名）没有标题：它画在列表那一行里；改权限那一问的标题点名是哪一项。
+    // 就地那一格（新建 · 改名）没有标题：它画在列表那一行里；改权限那一问的标题随本机后端那一份回包落进来。
     assert_eq!(WritePrompt::for_mkdir("/srv").heading(), "");
     assert_eq!(WritePrompt::for_rename("/srv", &r).heading(), "");
-    assert_eq!(
-        WritePrompt::for_chmod_many("/srv", &[&r]).heading(),
-        copy_core::copy_text("rsFilewinWriteops.heading.chmodOne", &[("name", "a.bin")])
-    );
+    let mut p = WritePrompt::for_chmod_many("/srv", &[&r]);
+    apply_prefill(&mut p, &ro(&[Some(0o644)], None));
+    assert_eq!(p.heading(), "合成标题");
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -767,7 +766,7 @@ fn a_board_with_no_window_still_records_and_does_not_panic() {
 // ════════════════════════════════════════════════════════════════════════
 
 /// 🔴[`super::apply_remote_coded`] 发的是**后端写面那两条**（新建目录 · 改名），参数切成 `(root, rel)`。
-/// 删除 · 改权限不经它：一组一条、照 `batch_core::delete_plan` · `chmod_plan` 出（[`super::apply_all`]；
+/// 删除 · 改权限不经它：一组一条、照请求类型拼入参交本机后端（[`super::apply_all`]；
 /// 线上那几行由 `shell_keys_tests` 的多选删除 · 改权限那几条读）。
 ///
 /// **行为判据**（不扫源码）：挂一台合成后端，两件各发一次，读它收到了什么。
@@ -799,8 +798,8 @@ async fn the_real_adapter_speaks_the_backend_write_face_with_root_and_rel() {
     }
     let got: Vec<serde_json::Value> = wired.log.lock().unwrap().clone();
     let want = vec![
-        serde_json::json!({ "cmd": "files-mkdir", "args": { "root": "/srv/data", "rel": "新目录", "single": true } }),
-        serde_json::json!({ "cmd": "files-rename", "args": { "root": "/srv/data", "from": "x.bin", "to": "y.bin", "single": true } }),
+        serde_json::json!({ "cmd": "files-mkdir", "args": { "root": "/srv/data", "rel": "新目录", "single": true }, "at": "writeops-face" }),
+        serde_json::json!({ "cmd": "files-rename", "args": { "root": "/srv/data", "from": "x.bin", "to": "y.bin", "single": true }, "at": "writeops-face" }),
     ];
     assert_eq!(got, want, "线上那两行与期望不等");
 }
@@ -833,7 +832,7 @@ async fn a_lossy_rename_is_addressed_by_its_bytes() {
     let got: Vec<serde_json::Value> = wired.log.lock().unwrap().clone();
     let b16 = serde_json::json!({ "b16": "636166e92e747874" });
     let want = vec![
-        serde_json::json!({ "cmd": "files-rename", "args": { "root": "/srv/data", "from": b16, "to": "cafe.txt", "single": true } }),
+        serde_json::json!({ "cmd": "files-rename", "args": { "root": "/srv/data", "from": b16, "to": "cafe.txt", "single": true }, "at": "writeops-fw5" }),
     ];
     assert_eq!(got, want, "线上那一行与期望不等");
 }
@@ -867,7 +866,7 @@ fn a_lossy_name_is_writable_only_with_its_bytes_and_two_lookalikes_stay_two_ops(
     );
 }
 
-/// 🔴 **批量改权限**：N 项一个框、出 N 件，每件带着自己的字节；框上按件数说话。
+/// 🔴 **批量改权限**：N 项一个框、出 N 件，每件带着自己的字节（框上那几句随菜单交，判据在后端 `menu_tests`）。
 #[test]
 fn one_chmod_box_for_many_rows_yields_one_op_per_row() {
     let a = row("a.bin", false, false);
@@ -877,10 +876,6 @@ fn one_chmod_box_for_many_rows_yields_one_op_per_row() {
         ..row("\u{FFFD}", false, true)
     };
     let mut p = WritePrompt::for_chmod_many("/srv/data", &[&a, &d, &l]);
-    assert_eq!(
-        p.heading(),
-        copy_core::copy_text("rsFilewinSelect.label.chmodMany", &[("n", "3")])
-    );
     assert_eq!(p.text, "", "批量那个框也不许预填（读不到现值）");
     p.text = "750".into();
     assert_eq!(
@@ -922,67 +917,66 @@ fn one_chmod_box_for_many_rows_yields_one_op_per_row() {
 // `files::tests::gp1_stat_reports_the_declared_fields_and_the_real_mode_bits`。
 // ═══════════════════════════════════════════════════════════════════════
 
-/// P2：现值那一句 ＋ 预填 == 手写表（一项 · 多项同 · 多项不同 · 有一项读不到 · 空摞）。
-#[test]
-fn gp1_the_chmod_box_says_the_current_mode_and_prefills_only_what_it_really_read() {
-    let r = |line: &str, prefill: Option<&str>, modes: &[Option<u32>]| ModeReadout {
-        line: line.to_string(),
+/// 本机后端那一框交回来之后的样子（标题 · 那一行是合成的字；预填照后端给的）。
+fn ro(modes: &[Option<u32>], prefill: Option<&str>) -> ModeReadout {
+    ModeReadout {
+        title: "合成标题".into(),
+        line: "合成那一行".into(),
         prefill: prefill.map(str::to_string),
         modes: modes.to_vec(),
-    };
-    let cells: [(&[Option<u32>], ModeReadout); 6] = [
-        (
-            &[Some(0o644)],
-            r(
-                &*copy_core::copy_text("rsFilewinWriteops.mode.now", &[("mode", "644")]),
-                Some("644"),
-                &[Some(0o644)],
-            ),
-        ),
-        (
-            &[Some(0o4755)],
-            r(
-                &*copy_core::copy_text("rsFilewinWriteops.mode.now", &[("mode", "4755")]),
-                Some("4755"),
-                &[Some(0o4755)],
-            ),
-        ),
-        (
-            &[Some(0o750), Some(0o750)],
-            r(
-                &*copy_core::copy_text("rsFilewinWriteops.mode.now", &[("mode", "750")]),
-                Some("750"),
-                &[Some(0o750), Some(0o750)],
-            ),
-        ),
-        (
-            &[Some(0o750), Some(0o644)],
-            r(
-                copy_core::copy_static!("rsFilewinWriteops.mode.mixed"),
-                None,
-                &[Some(0o750), Some(0o644)],
-            ),
-        ),
-        (
-            &[Some(0o644), None],
-            r(
-                copy_core::copy_static!("rsFilewinWriteops.mode.unreadable"),
-                None,
-                &[Some(0o644), None],
-            ),
-        ),
-        (
-            &[],
-            r(
-                copy_core::copy_static!("rsFilewinWriteops.mode.unreadable"),
-                None,
-                &[],
-            ),
-        ),
-    ];
-    for (modes, want) in cells {
-        assert_eq!(mode_readout(modes), want, "mode_readout({modes:?})");
     }
+}
+
+/// P2：框上摆的全照本机后端那一份回包（`DeskMenu::chmod`）：给了那一框 ⇒ 标题 · 那一行 · 预填原样；
+/// 没给（这一件此刻做不了）⇒ 那一行说成品里改权限那一行的为什么、不预填；问不成 ⇒ 说没成那一句、不预填。字是合成后端编的，窗口不另写。
+#[test]
+fn gp1_the_chmod_box_shows_what_the_menu_reply_says() {
+    use cmd_wire::files::{ActState, Action, ChmodAsk, DeskMenu};
+    let menu = |chmod: Option<ChmodAsk>| DeskMenu {
+        groups: Vec::new(),
+        acts: vec![ActState {
+            action: Action::Chmod,
+            text: String::new(),
+            why: Some("合成：这台不让改".into()),
+        }],
+        chmod,
+        copy_as: None,
+    };
+    let modes = vec![Some(0o640), None];
+    let got = ModeReadout::of(
+        modes.clone(),
+        Ok(menu(Some(ChmodAsk {
+            title: "合成标题".into(),
+            line: "合成那一行".into(),
+            prefill: Some("640".into()),
+        }))),
+    );
+    assert_eq!(
+        got,
+        ModeReadout {
+            title: "合成标题".into(),
+            line: "合成那一行".into(),
+            prefill: Some("640".into()),
+            modes: modes.clone(),
+        }
+    );
+    let no_box = ModeReadout::of(modes.clone(), Ok(menu(None)));
+    assert_eq!(
+        (no_box.line.as_str(), no_box.prefill),
+        ("合成：这台不让改", None)
+    );
+    let failed = ModeReadout::of(modes.clone(), Err("合成：没问成".into()));
+    assert_eq!(
+        (failed.title.as_str(), failed.line.as_str(), failed.prefill),
+        ("", "合成：没问成", None)
+    );
+    // 标题随那一份落进框。
+    let a = row("a.bin", false, false);
+    let mut p = WritePrompt::for_chmod_many("/srv/data", &[&a]);
+    assert_eq!(p.heading(), "", "标题还没随菜单落进来就有了字");
+    apply_prefill(&mut p, &got);
+    assert_eq!(p.heading(), "合成标题");
+    assert_eq!(p.text, "640");
 }
 
 /// P2′：回包里的 `mode` 怎么读 —— 缺席 / 超出低 12 位 ⇒ 当读不到（不猜一个值；类型不对在解回包那一步就认不出了）。
@@ -1004,7 +998,7 @@ fn gp1_the_mode_is_read_from_the_stat_reply_or_not_at_all() {
 #[test]
 fn gp1_the_current_mode_is_prefilled_at_most_once_and_never_over_what_you_typed() {
     let a = row("a.bin", false, false);
-    let got = mode_readout(&[Some(0o640)]);
+    let got = ro(&[Some(0o640)], Some("640"));
     let mut p = WritePrompt::for_chmod_many("/srv/data", &[&a]);
     assert_eq!(p.text, "", "框摆出来时空着（现值还没答回来）");
     apply_prefill(&mut p, &got);
@@ -1019,7 +1013,7 @@ fn gp1_the_current_mode_is_prefilled_at_most_once_and_never_over_what_you_typed(
     assert_eq!(q.text, "7");
     // 各项不同 ⇒ 不预填（替用户挑一个就是猜）。
     let mut m = WritePrompt::for_chmod_many("/srv/data", &[&a, &a]);
-    apply_prefill(&mut m, &mode_readout(&[Some(0o600), Some(0o644)]));
+    apply_prefill(&mut m, &ro(&[Some(0o600), Some(0o644)], None));
     assert_eq!(m.text, "");
     // 读回来的值原样确认 ⇒ 出的那一件就是原值（点确认 = 不变，不会静默改坏）。
     p.text = "640".into();
@@ -1039,13 +1033,10 @@ fn gp1_a_late_answer_for_an_old_box_never_lands_on_the_new_one() {
     let probe = ModeProbe::default();
     let old = probe.start();
     let new = probe.start();
-    probe.land(old, vec![Some(0o777)]);
+    probe.land(old, ro(&[Some(0o777)], Some("777")));
     assert_eq!(probe.readout(), None, "旧框那一趟的答案落到了新框上");
-    probe.land(new, vec![Some(0o600)]);
-    assert_eq!(
-        probe.readout().map(|r| r.line),
-        Some(copy_core::copy_text("rsFilewinWriteops.mode.now", &[("mode", "600")]).to_string())
-    );
+    probe.land(new, ro(&[Some(0o600)], Some("600")));
+    assert_eq!(probe.readout().map(|r| r.modes), Some(vec![Some(0o600)]));
 }
 
 // P2⁗（现值那一趟真上线、按盘上真文件答）住 `shell_tests.rs::gp1_the_mode_probe_asks_files_stat_per_target_over_the_wire`：
@@ -1115,7 +1106,7 @@ fn the_chmod_grid_and_the_octal_field_follow_each_other() {
     let b = row("b.sh", false, false);
     // 一项：读回 644 ⇒ 九格照它摆、那一栏预填 644。
     let mut p = WritePrompt::for_chmod_many("/srv", &[&a]);
-    apply_prefill(&mut p, &mode_readout(&[Some(0o644)]));
+    apply_prefill(&mut p, &ro(&[Some(0o644)], Some("644")));
     assert_eq!(p.text, "644");
     assert_eq!(grid_text(&p.grid).as_deref(), Some("644"));
     // 勾上所有者执行（第 2 格）⇒ 那一栏跟着成 744。
@@ -1127,7 +1118,7 @@ fn the_chmod_grid_and_the_octal_field_follow_each_other() {
     assert_eq!(grid_bits(&p.grid), (0o777, 0o755));
     // 两项：640 与 600 ⇒ 同组读那一位（第 3 格）是「—」、那一栏空着。
     let mut m = WritePrompt::for_chmod_many("/srv", &[&a, &b]);
-    apply_prefill(&mut m, &mode_readout(&[Some(0o640), Some(0o600)]));
+    apply_prefill(&mut m, &ro(&[Some(0o640), Some(0o600)], None));
     assert_eq!(m.text, "");
     assert_eq!(m.grid[3], None, "各项不一样的那一位没成「—」");
     assert_eq!(m.grid[0], Some(true));
@@ -1146,7 +1137,7 @@ fn the_chmod_grid_and_the_octal_field_follow_each_other() {
     assert_eq!(modes, vec!["644", "604"]);
     // 读不到其中一项 ⇒ 「—」那几位算不出 ⇒ 拒（不猜）；整份填数字就照数字。
     let mut u = WritePrompt::for_chmod_many("/srv", &[&a, &b]);
-    apply_prefill(&mut u, &mode_readout(&[Some(0o640), None]));
+    apply_prefill(&mut u, &ro(&[Some(0o640), None], None));
     u.toggle_bit(0);
     assert!(
         u.to_ops().is_err(),
@@ -1262,37 +1253,70 @@ fn receipts_say_what_was_done_and_carry_an_undo_only_when_it_is_whole() {
     );
 }
 
-/// 改权限的撤销据后端回的 `before`：回了 ⇒ 改回那个数；有一件没回 ⇒ 整摞不给撤销（撤不全不撤，不猜）。
+/// 改权限的撤销是回包里现成的那几组（本机后端照那台回的 `before` 并的组）：一组 ⇒ 根底下每一项改回那一组的位，原样拆、不另判；
+/// 不是改权限的那一组 ⇒ 不出撤销。
 #[test]
-fn a_chmod_undo_comes_from_the_backends_before_or_not_at_all() {
-    let chmod_reply = |before: Option<u32>| {
-        crate::writeops::Applied::Chmod(cmd_wire::batch::BatchOutcome {
-            before,
-            ..cmd_wire::batch::BatchOutcome::bare("0", cmd_wire::batch::ItemState::Done)
-        })
-    };
-    let op = |p: &str| WriteOp::Chmod {
-        path: p.into(),
-        mode: "755".into(),
-        raw: None,
+fn a_chmod_undo_is_the_replys_undo_groups_as_given() {
+    let group = |mode: &str, rels: &[&str]| cmd_wire::files::batch::BatchJob {
+        machine: cmd_wire::Machine::named("devbox"),
+        order: cmd_wire::files::batch::BatchOrder::FilesChmod(cmd_wire::files::FilesChmodReq {
+            root: cmd_wire::files::WirePath::from("/s"),
+            items: rels
+                .iter()
+                .map(|r| cmd_wire::files::ChmodItem { rel: (*r).into() })
+                .collect(),
+            mode: mode.into(),
+            ticket: None,
+        }),
     };
     let back = |p: &str, m: &str| WriteOp::Chmod {
         path: p.into(),
         mode: m.into(),
         raw: None,
     };
+    let got: Vec<WriteOp> = [group("600", &["b"]), group("644", &["a", "c"])]
+        .iter()
+        .flat_map(undo_ops)
+        .collect();
     assert_eq!(
-        chmod_undo(&[
-            (op("/s/a"), chmod_reply(Some(0o644))),
-            (op("/s/b"), chmod_reply(Some(0o600))),
-        ]),
-        vec![back("/s/b", "600"), back("/s/a", "644")]
+        got,
+        vec![
+            back("/s/b", "600"),
+            back("/s/a", "644"),
+            back("/s/c", "644")
+        ]
     );
-    assert_eq!(
-        chmod_undo(&[
-            (op("/s/a"), chmod_reply(Some(0o644))),
-            (op("/s/b"), chmod_reply(None)),
-        ]),
-        Vec::new()
-    );
+    let delete = cmd_wire::files::batch::BatchJob {
+        machine: cmd_wire::Machine::named("devbox"),
+        order: cmd_wire::files::batch::BatchOrder::FilesDelete(cmd_wire::files::FilesDeleteReq {
+            root: cmd_wire::files::WirePath::from("/s"),
+            items: Vec::new(),
+            ticket: None,
+        }),
+    };
+    assert!(undo_ops(&delete).is_empty());
+}
+
+/// 🔴 撤销那一组里名字不是 UTF-8 的那一项：拆回那一件带着入参里那一段的原始字节（寻址得到），给人看的路径照旧有损。
+#[test]
+fn undoing_a_chmod_keeps_the_raw_bytes_of_a_name_that_is_not_utf8() {
+    let name: &[u8] = b"bad\xffname";
+    let job = cmd_wire::files::batch::BatchJob {
+        machine: cmd_wire::Machine::named("devbox"),
+        order: cmd_wire::files::batch::BatchOrder::FilesChmod(cmd_wire::files::FilesChmodReq {
+            root: cmd_wire::files::WirePath::from("/s"),
+            items: vec![cmd_wire::files::ChmodItem {
+                rel: cmd_wire::files::WirePath(name.to_vec()),
+            }],
+            mode: "644".into(),
+            ticket: None,
+        }),
+    };
+    match undo_ops(&job).as_slice() {
+        [WriteOp::Chmod { raw, mode, .. }] => {
+            assert_eq!(raw.as_deref(), Some(name), "原始字节丢了");
+            assert_eq!(mode, "644");
+        }
+        other => panic!("该拆回一件改权限：{other:?}"),
+    }
 }

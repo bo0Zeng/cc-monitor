@@ -11,6 +11,7 @@ import { icon, type IconName } from "../kit/icon";
 import { countBadge } from "../kit/badge";
 import { statusDot, setDot, type MachineDotState } from "../kit/status-dot";
 import { copyText } from "../copy-table";
+import { select, type SelectHandle } from "../kit/select";
 
 export interface SettingsRoute {
   id: string;
@@ -44,14 +45,13 @@ interface Entry {
   label: HTMLSpanElement;
   badge: HTMLSpanElement | null;
   dot: HTMLSpanElement | null;
-  option: HTMLOptionElement | null;
 }
 
 export class SettingsRouter {
   private readonly root: HTMLElement;
   private readonly nav: HTMLElement;
   private readonly content: HTMLElement;
-  private readonly narrowSelect: HTMLSelectElement | null;
+  private readonly narrowSelect: SelectHandle | null;
   private readonly landingId: string;
   private readonly hidePageHeader: boolean;
   private readonly routes = new Map<string, Entry>();
@@ -78,11 +78,14 @@ export class SettingsRouter {
     this.content = document.createElement("div");
     this.content.className = "settings-content";
     if (!horizontal) {
-      const sel = document.createElement("select");
-      sel.className = "settings-nav-select";
-      sel.setAttribute("aria-label", copyText("router.ctor.ariaLabel"));
-      sel.addEventListener("change", () => this.navigate(sel.value));
-      this.content.appendChild(sel);
+      // 窄窗下拉（kit 的下拉；宽窗由样式藏起，`.settings-nav-select` 那一层管显隐与占宽）。
+      // 读屏名另挂在框上（与左栏导航同一句、只进 aria-label）：弹出层照框上那一句。
+      const sel = select({ options: [], onChange: (id) => this.navigate(id) });
+      sel.el.setAttribute("aria-label", copyText("router.ctor.ariaLabel"));
+      const wrap = document.createElement("div");
+      wrap.className = "settings-nav-select";
+      wrap.appendChild(sel.el);
+      this.content.appendChild(wrap);
       this.narrowSelect = sel;
     } else {
       this.narrowSelect = null;
@@ -176,17 +179,8 @@ export class SettingsRouter {
     this.pages.set(route.id, page);
     this.content.appendChild(page);
 
-    let option: HTMLOptionElement | null = null;
-    if (this.narrowSelect) {
-      option = document.createElement("option");
-      option.value = route.id;
-      option.textContent = route.parentId ? `· ${route.title}` : route.title;
-      const at = route.parentId ? this.lastOptionUnder(route.parentId) : null;
-      if (at) at.after(option);
-      else this.narrowSelect.appendChild(option);
-    }
-
-    this.routes.set(route.id, { route, navButton, label, badge: null, dot: null, option });
+    this.routes.set(route.id, { route, navButton, label, badge: null, dot: null });
+    this.paintNarrow();
 
     if (this.active === null || route.id === this.landingId) this.navigate(route.id);
     else this.applyVisibility();
@@ -198,7 +192,7 @@ export class SettingsRouter {
     if (!entry || entry.route.title === title) return;
     entry.route = { ...entry.route, title };
     entry.label.textContent = title;
-    if (entry.option) entry.option.textContent = entry.route.parentId ? `· ${title}` : title;
+    this.paintNarrow();
     const head = this.pages.get(id)?.querySelector<HTMLElement>(":scope > .settings-page-head .settings-page-title");
     if (head) head.textContent = title;
   }
@@ -249,12 +243,13 @@ export class SettingsRouter {
     return node;
   }
 
-  private lastOptionUnder(parentId: string): HTMLOptionElement | null {
-    const parent = this.routes.get(parentId);
-    if (!parent) return null;
-    let opt = parent.option;
-    for (const [, e] of this.routes) if (e.route.parentId === parentId && e.option) opt = e.option;
-    return opt;
+  /** 窄窗下拉照左栏导航的先后列各页（子页前加「· 」），勾在当前页。 */
+  private paintNarrow(): void {
+    if (!this.narrowSelect) return;
+    const byButton = new Map([...this.routes.values()].map((e) => [e.navButton, e.route]));
+    const order = [...this.nav.querySelectorAll<HTMLButtonElement>("button")].flatMap((b) => byButton.get(b) ?? []);
+    const options = order.map((r) => ({ value: r.id, label: r.parentId ? `· ${r.title}` : r.title }));
+    this.narrowSelect.setOptions(options, this.active ?? undefined);
   }
 
   /** 注销一页（机器删掉）；正看着它就切到父页（没有父就第一页）。 */
@@ -264,10 +259,10 @@ export class SettingsRouter {
     const wasActive = this.active === id;
     const fallback = entry.route.parentId ?? this.routeIds.find((x) => x !== id);
     entry.navButton.remove();
-    entry.option?.remove();
     this.pages.get(id)?.remove();
     this.pages.delete(id);
     this.routes.delete(id);
+    this.paintNarrow();
     if (wasActive) {
       this.active = null;
       if (fallback) this.navigate(fallback);
@@ -332,6 +327,6 @@ export class SettingsRouter {
       navButton.setAttribute("aria-selected", on ? "true" : "false");
       navButton.tabIndex = on ? 0 : -1;
     }
-    if (this.narrowSelect && this.active) this.narrowSelect.value = this.active;
+    if (this.narrowSelect && this.active) this.narrowSelect.setValue(this.active);
   }
 }

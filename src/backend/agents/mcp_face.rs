@@ -57,6 +57,33 @@ pub fn mcp_said_of(kind: &str, v: &serde_json::Value) -> Option<McpSaid> {
         .and_then(|f| f(v))
 }
 
+/// 一份 MCP 配置为什么读不成（[`mcp_file_unread`]，适配层只递这一样，不取文）。
+#[derive(Debug)]
+pub enum McpUnread {
+    /// 问它在不在那一下就没成：下层 IO 错（原因词照它，原话进日志）。
+    Io(std::io::Error),
+    /// 读的那一步交来的（原因与原话照带）。
+    Read(crate::common::said::Said),
+    /// 读出来那一家读不懂（[`ConfigFault`]）。
+    Fault(ConfigFault),
+}
+
+/// 一份 MCP 配置读不成那一句（`path` 原样 ＋ 为什么）：进 [`McpRead::problems`]，句子只在这里写。
+pub fn mcp_file_unread(path: &Path, why: McpUnread) -> String {
+    use crate::common::said::{IntoNote as _, Said};
+    let say = |why: &str| {
+        copy_core::copy_text(
+            "reason.fs.readFailed",
+            &[("path", &path.display().to_string()), ("why", why)],
+        )
+    };
+    match why {
+        McpUnread::Io(e) => Said::with_raw(say(&copy_core::io_reason(e.kind())), &e).into_note(),
+        McpUnread::Read(s) => s.wrap(say).into_note(),
+        McpUnread::Fault(f) => say(&f.said()),
+    }
+}
+
 /// 一家读出来的 MCP 事实：条目（user / local / project）· 用过的项目目录（`dirs`）· 读不出来的那几份（说出来，不当成空）。
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct McpRead {

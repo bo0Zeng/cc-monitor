@@ -6,7 +6,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
   commands: { terminal_choices: ipc.choices, patch_config: ipc.patch },
 }));
 
-import { buildTerminalRow, optionsOf, selectedOf } from "../../../../src/frontend/ui/settings/terminal-row";
+import { buildTerminalRow, optionsOf, selectedOf } from "../../../../src/frontend/ui/features/sessions/terminals/settings/terminal-row";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 const facts = (auto: string | null, found: string[], setting = "") => ({ applies: true, auto, found, setting });

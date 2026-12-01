@@ -1,14 +1,14 @@
 /**
- * 桌面附件草稿：那一圈是本机后端的事（`backend/control/attach_upload.rs`，判据在 `tests/backend/control/attach_upload_tests.rs`），
+ * 桌面附件草稿：那一圈是本机后端的事（`backend/control/sessions/record/attach_upload.rs`，判据在 `tests/backend/control/sessions/record/attach_upload_tests.rs`），
  * 这里只看界面交了什么（字节交壳拿路径 ⇒ put 带路径 · ✕ ⇒ drop · ［重试］⇒ retry · 送出 ⇒ take）、照推来的那一排怎么画。
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { AttachDraft, type AttachIo } from "../../../src/frontend/ui/attach-draft";
+import { AttachDraft, type AttachIo } from "../../../src/frontend/ui/features/sessions/record/attach-draft";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { AttachCardPhase } from "../../../src/frontend/ui/generated/AttachCardPhase";
-import type { AttachDraftCard } from "../../../src/frontend/ui/generated/AttachDraftCard";
-import type { AttachDraftShown } from "../../../src/frontend/ui/generated/AttachDraftShown";
+import type { AttachCardPhase } from "../../../src/frontend/ui/generated/sessions/AttachCardPhase";
+import type { AttachDraftCard } from "../../../src/frontend/ui/generated/sessions/AttachDraftCard";
+import type { AttachDraftShown } from "../../../src/frontend/ui/generated/sessions/AttachDraftShown";
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));

@@ -34,6 +34,8 @@ pub struct Shape {
     pub codes: &'static [&'static str],
     /// `(TS 名, 声明)`，按名排、去重：入参与回包本身 ＋ 它们递归引到的每个具名类型。
     pub decls: Vec<(String, String)>,
+    /// 每个具名类型（键同 `decls`）落在生成物目录的哪个子目录（功能名；根上的是空串）。不进指纹，界面命令表写 import 用。
+    pub homes: std::collections::BTreeMap<String, String>,
     /// 开跑之后撤不动（阻塞档）。登记那一档定，读形状表的那一处填；算进指纹：两端指纹对得上 ⇒ 撤不撤得动也一致。
     pub uncancellable: bool,
     /// 带 `data` 的那几个码 ⇒ `data` 的 TS 名（码表次序）；算进指纹：两端读 `data` 的形状对不上 ⇒ 指纹就对不上。
@@ -88,6 +90,8 @@ where
     let (req, reply) = (ty_of::<C::Req>(), ty_of::<C::Reply>());
     let mut decls = req.decls;
     decls.extend(reply.decls);
+    let mut homes = req.homes;
+    homes.extend(reply.homes);
     let codes = <C::Err as Codes>::DATA;
     let tys = <<C::Err as Codes>::Data as DataTys>::tys(codes.len());
     assert_eq!(
@@ -99,6 +103,7 @@ where
     let mut data = Vec::new();
     for (code, ty) in codes.iter().zip(tys) {
         decls.extend(ty.decls);
+        homes.extend(ty.homes);
         data.push((*code, ty.name));
     }
     Shape {
@@ -106,6 +111,7 @@ where
         reply: reply.name,
         codes: <C::Err as Codes>::ALL,
         decls: decls.into_iter().collect(),
+        homes,
         uncancellable: false,
         data,
         decode: decode_of::<C>,
@@ -113,7 +119,7 @@ where
 }
 
 impl Shape {
-    /// 形状指纹：名 · 声明 · 码表逐行拼起来的 FNV-1a 32 位，8 位十六进制（两端比的就是它）。
+    /// 形状指纹：名 · 剥掉注释的声明 · 码表逐行拼起来的 FNV-1a 32 位，8 位十六进制（两端比的就是它）。
     pub fn fingerprint(&self) -> String {
         let mut text = format!(
             "req {}\nreply {}\ncodes {}\ncancel {}\n",
@@ -127,9 +133,41 @@ impl Shape {
             let d: Vec<String> = self.data.iter().map(|(c, t)| format!("{c}={t}")).collect();
             text.push_str(&format!("data {}\n", d.join(",")));
         }
+        // 声明先剥注释（与帧表同一套 `shape_text`）：只认形状，字段说明改写不换代。
         for (name, decl) in &self.decls {
-            text.push_str(&format!("{name}\n{decl}\n"));
+            text.push_str(&format!(
+                "{name}\n{}\n",
+                cmd_wire::fingerprint::shape_text(decl)
+            ));
         }
         cmd_wire::fingerprint::fnv32(&text)
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::Shape;
+
+    fn shape(decl: &str) -> Shape {
+        Shape {
+            req: "Req".into(),
+            reply: "Reply".into(),
+            codes: &["gone"],
+            decls: vec![("Reply".into(), decl.into())],
+            homes: Default::default(),
+            uncancellable: false,
+            data: Vec::new(),
+            decode: |_| Ok(()),
+        }
+    }
+
+    /// 只改一处字段说明（文档注释），命令表的指纹不变；改了形状，指纹就变（与帧表同一套剥注释）。
+    #[test]
+    fn a_comment_does_not_move_the_fingerprint() {
+        let before = shape("type Reply = {\n  /** 旧说明 */\n  x: number,\n};");
+        let reworded = shape("type Reply = {\n  /** 改写过的说明 */\n  x: number, // 尾注\n};");
+        let reshaped = shape("type Reply = {\n  /** 旧说明 */\n  x: string,\n};");
+        assert_eq!(before.fingerprint(), reworded.fingerprint());
+        assert_ne!(before.fingerprint(), reshaped.fingerprint());
     }
 }

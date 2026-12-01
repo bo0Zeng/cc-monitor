@@ -8,27 +8,27 @@ import org.junit.Test
 import java.io.File
 
 /**
- * **手机生产源码里不写死界面中文**：手机各模块 `src/main/` 下的 `.kt` 里每一个含汉字的字符串字面量，要么按位置放过，
+ * **手机生产源码里不写死界面中文**：手机各模块 `src/main/` 下的 `.kt`（[MobileMainSources]）里每一个含汉字或中文标点的字符串字面量，要么按位置放过，
  * 要么逐条登记在 `tests/copy/mobile-literal-exempt.json`（按 文件 · 那句 · 用途 认）；其余一律红 —— 改成 `copyText("键", …)` 取文。
  *
  * # 为什么
  *
- * 手机、桌面、后端读同一张 `src/shared/copy/table.json`。桌面那一半由普查（`copy-ledgers.vitest.ts` 的 CP2：全仓对外字面量零条）
+ * 手机、桌面、后端读同一张表（`src/shared/copy/table/` 底下各份的并）。桌面那一半由普查（`copy-ledgers.vitest.ts` 的 CP2：全仓对外字面量零条）
  * 钉住「抽完的文件不许长回字面量」；手机抽完了，就不另起待办表，直接判零。
  * 口径与桌面那一条一致：日志不对外（桌面放过 console / tracing）、前置条件的报错是程序员错（桌面放过 panic / assert），
  * 其余对外的字只从表里来。
  *
  * # 判什么
  *
- * 1. 人群：生产 Kotlin（[KotlinSourceScanner] 按词法读，注释不算）里含汉字的字面量；模板那一截记 `{…}`（[KotlinSourceScanner.templateShape]）。
- * 2. 按位置放过（[PASS_CALLS]）：`Log.v/d/i/w/e/wtf(…)` 日志 · `testTag(…)` · `require/check(…) { … }` 前置条件。
+ * 1. 人群：生产 Kotlin（[KotlinSourceScanner] 按词法读，注释不算）里含 [HAN] 那几段码位（汉字 · 中文标点）的字面量；模板那一截记 `{…}`（[KotlinSourceScanner.templateShape]）。
+ * 2. 按位置放过（[PASS_CALLS]）：`Log.v/d/i/w/e/wtf(…)` 日志 · `testTag(…)` · `require/check(…) { … }` 前置条件；字形的家 `Glyphs.kt` 整份（`HardcodedSeparatorTest` 判它只登字形）。
  * 3. 其余每一处的（文件 · 字面量）都要在豁免表里、用途取自闭集 [USES]；否则红。
  * 4. 豁免表无死条：登记的那句在那份文件里真有一处命中、文件存在。
  * 5. 正控：同一个读法对着样本认出界面字、放过日志 / testTag / 前置条件 / 注释，模板记成 `{…}`。
  *
  * # 不判什么
  *
- * - 只认含汉字的：纯英文、纯符号（`⊕` `▸`）不在人群里（与桌面普查「含汉字」那一刀同）。
+ * - 只认含汉字或中文标点的：纯英文、别的符号（`⊕` `▸` `·`）不在人群里（「·」归 `HardcodedSeparatorTest`）。
  * - 不判豁免登记得对不对：用途写成「内部」的那一句到底上不上屏，靠人复核（登记时写清去向）。
  * - 拼接绕过（`"连" + "接"` 各一个字也照样数得到；`String(charArrayOf(…))` 数不到）：防手滑，不防故意。
  * - 模板插值里再嵌字面（`"a ${q("b")} c"`）会让引号配对翻面（扫描器头注那一条），那种字面切成两截各算各的。
@@ -64,19 +64,20 @@ class MobileLiteralsTest {
                 "check(f(x)) { \"带括号的条件也认得出\" }",
                 "val m = mapOf(1 to \"映射里的照算\")",
                 "Text(\"转义的 \\${dollar}x 不是模板\")",
+                "val q = \"（$dollar{n}）\"",
             ).joinToString("\n")
         val got = hitsOf(listOf("x.kt" to sample)).map { "${it.line}:${it.text}" }
         assertEquals(
-            listOf("3:连接失败：{…}", "7:原样串 {…} 行", "9:新建会话", "11:映射里的照算", "12:转义的 \\${dollar}x 不是模板"),
+            listOf("3:连接失败：{…}", "7:原样串 {…} 行", "9:新建会话", "11:映射里的照算", "12:转义的 \\${dollar}x 不是模板", "13:（{…}）"),
             got,
         )
     }
 
     @Test
     fun noHardCodedUiChineseOutsideTheExemptListAndNoDeadExemptions() {
-        val root = repoRoot()
-        val files = productionKtFiles(root)
-        assertTrue("生产 Kotlin 一份都没扫到（实得 ${files.size}）⇒ 扫描面写错了，本条会恒绿", files.size > MIN_FILES)
+        val root = MobileMainSources.repoRoot()
+        val files = MobileMainSources.files(root).filter { it.first != MobileMainSources.GLYPHS }
+        assertTrue("生产 Kotlin 一份都没扫到（实得 ${files.size}）⇒ 扫描面写错了，本条会恒绿", files.size > MobileMainSources.MIN_FILES)
         val all = files.sumOf { (_, text) -> hanLiteralsOf(text).size }
         assertTrue("生产 Kotlin 里一条含汉字的字面都没认出 ⇒ 读法瞎了，本条会恒绿", all > 0)
 
@@ -91,7 +92,7 @@ class MobileLiteralsTest {
             }
         }
         assertEquals(
-            "这几处在手机界面上写死了中文 —— 改成 copyText(\"键\", \"名\" to 值) 取文（src/shared/copy/table.json）；" +
+            "这几处在手机界面上写死了中文 —— 改成 copyText(\"键\", \"名\" to 值) 取文（src/shared/copy/table/ 底下取它的那个功能那一份）；" +
                 "不上屏的（词表 · 远端命令 · 内部诊断）才进 tests/copy/mobile-literal-exempt.json",
             emptyList<String>(),
             bad,
@@ -135,30 +136,14 @@ class MobileLiteralsTest {
         }
     }
 
-    /** 手机各模块 `src/main/` 下的 `.kt`：（相对仓根的路径, 正文）。 */
-    private fun productionKtFiles(root: File): List<Pair<String, String>> =
-        File(root, "src/mobile")
-            .walkTopDown()
-            .onEnter { it.name !in SKIPPED_DIRS }
-            .filter { it.isFile && it.extension == "kt" }
-            .map { it.relativeTo(root).invariantSeparatorsPath to it }
-            .filter { (rel, _) -> "/src/main/" in rel }
-            .sortedBy { it.first }
-            .map { (rel, f) -> rel to f.readText() }
-            .toList()
-
-    private fun repoRoot(): File =
-        generateSequence(File("").absoluteFile) { it.parentFile }
-            .firstOrNull { File(it, EXEMPT_PATH).isFile }
-            ?: error("找不到仓根（往上没有 $EXEMPT_PATH）：${File("").absolutePath}")
-
     private companion object {
-        const val EXEMPT_PATH = "tests/copy/mobile-literal-exempt.json"
+        const val EXEMPT_PATH = MobileMainSources.ANCHOR
 
-        /** 生产 Kotlin 份数下限：只用来证明扫描面是真的，不钉准数。 */
-        const val MIN_FILES = 100
-
-        val HAN = Regex("[㐀-䶿一-鿿豈-﫿]")
+        /**
+         * 认的字符：CJK 统一汉字（U+3400–4DBF · U+4E00–9FFF · U+f900–faff）∪ U+3000–303F ∪ 全角标点
+         * （U+FF01–FF0F · U+FF1A–FF20 · U+FF3B–FF40 · U+FF5B–FF65）；分隔判据（`HardcodedSeparatorTest`）已指了住处的「·」U+00B7 · 「、」U+3001 · 「「」U+300C · 「」」U+300D 不在里面：只由这几样（与非汉字）构成的字面归分隔判据，带汉字的两边都报。
+         */
+        val HAN = Regex("[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\u3000-\\u303F\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\uFF3B-\\uFF40\\uFF5B-\\uFF65&&[^\\u3001\\u300C\\u300D]]")
 
         /** 按位置放过的调用：日志 · testTag · 前置条件（程序员错，同桌面放过 panic / assert）。 */
         val PASS_CALLS = Regex("""(^|\.)(Log\.(v|d|i|w|e|wtf)|testTag|require|check|requireNotNull|checkNotNull)$""")
@@ -170,8 +155,5 @@ class MobileLiteralsTest {
                 "命令" to "发给远端 shell / tmux 的命令串，字落在远端终端，不是手机界面上的字",
                 "内部" to "内部诊断 · 断言 · 协议错的说明，只进日志 · 异常栈 · 复制详情的原话栏，不当句子上屏（登记时写清去向）",
             )
-
-        // `detekt-rules`：手机的开发工具（本仓的 detekt 规则，只在 detekt 跑时装进去），不是产品代码，它的字不上屏。
-        val SKIPPED_DIRS = setOf("build", ".git", ".gradle", ".idea", "libs", ".codepicture", "generated", "detekt-rules")
     }
 }

@@ -392,6 +392,127 @@ fn each_connection_keeps_its_own_list_and_leaving_drops_only_its_dirs() {
     assert_eq!(watched_count(), 0, "名单都空了还盯着");
 }
 
+/// 没有新动静时两次取 overlay 是同一份（每趟查询不复制子项）；名单一变（重列了一个目录）就换一份。
+#[test]
+fn the_overlay_is_shared_until_the_list_changes() {
+    let _lock = resident_lock();
+    let fx = make_tree("overlayshare", 2, 3, 0);
+    let a = fx.root.join("d0000");
+    let b = fx.root.join("d0001");
+    set_browsing(1, &[a.clone(), b]);
+    let one = overlay_snapshot();
+    let two = overlay_snapshot();
+    let same = std::sync::Arc::ptr_eq(&one.0, &two.0);
+    let count = one.iter().count();
+    assert!(on_change(super::super::raw::path_bytes(&a)));
+    let three = overlay_snapshot();
+    let changed = !std::sync::Arc::ptr_eq(&one.0, &three.0);
+    set_browsing(1, &[]);
+    assert!(same, "没有新动静，两次取 overlay 却各拼了一份");
+    assert_eq!(count, 6, "两个目录各三份");
+    assert!(changed, "重列过一个目录，取到的还是旧那一份");
+}
+
+/// 判「被盖住」：父目录（最后一个分隔符之前）在 overlay 里才算；末尾带分隔符 · 根底下 · 孙子项 · 两种分隔符逐条照手写。
+#[test]
+fn superseding_is_judged_by_the_parent_directory() {
+    let o = Overlay(std::sync::Arc::new(OverlayInner {
+        covering: [
+            b"/a".to_vec(),
+            b"/".to_vec(),
+            b"C:\\w".to_vec(),
+            b"/t/".to_vec(),
+        ]
+        .into_iter()
+        .collect(),
+        lists: Vec::new(),
+    }));
+    let cases: [(&[u8], bool); 12] = [
+        (b"/a/b", true),
+        (b"/a/b/", false),
+        (b"/a/b/c", false),
+        (b"/a", false),
+        (b"/ab/c", false),
+        (b"/b", false),
+        (b"//b", true),
+        (b"C:\\w\\x", true),
+        (b"C:\\w/x", true),
+        (b"/t/x", false),
+        (b"/t//x", true),
+        (b"", false),
+    ];
+    for (entry, want) in cases {
+        assert_eq!(
+            o.supersedes(entry),
+            want,
+            "{}",
+            String::from_utf8_lossy(entry)
+        );
+        let by_dirs =
+            o.0.covering
+                .iter()
+                .any(|d| super::super::raw::is_direct_child(entry, d));
+        assert_eq!(
+            by_dirs,
+            want,
+            "手写的预期与 is_direct_child 不一致：{}",
+            String::from_utf8_lossy(entry)
+        );
+    }
+}
+
+/// 重列一个目录要读盘：那一下名单的锁空着（别人取 overlay · 判事件归哪个目录不必等它读完）。
+#[test]
+fn relisting_a_directory_does_not_hold_the_list_lock() {
+    let _lock = resident_lock();
+    let fx = make_tree("relistlock", 1, 2, 0);
+    let dir = fx.root.join("d0000");
+    let bytes = super::super::raw::path_bytes(&dir).to_vec();
+    set_browsing(1, std::slice::from_ref(&dir));
+    let free = std::cell::Cell::new(None);
+    let hit = on_change_with(&bytes, |p| {
+        free.set(Some(WATCHED.try_write().is_ok()));
+        list_dir(p)
+    });
+    set_browsing(1, &[]);
+    assert!(hit, "目录在名单上，重列却没算它");
+    assert_eq!(
+        free.get(),
+        Some(true),
+        "重列那个目录时还攥着名单的锁（None ＝ 根本没列）"
+    );
+}
+
+/// 一个目录的子项多过 [`MAX_DIR_CHILDREN`] ⇒ 不进 overlay（overlay 里一条都没有它的、也不盖大索引里的），
+/// 那个目录照大索引答，日志里说出是哪个目录、有几项。
+#[test]
+fn a_directory_over_the_child_cap_stays_out_of_the_overlay_and_the_index_answers() {
+    let _lock = resident_lock();
+    let fx = make_tree("bigdir", 1, MAX_DIR_CHILDREN + 1, 0);
+    let dir = fx.root.join("d0000");
+    let _serial = crate::files::index::test_support::serial();
+    crate::files::index::rebuild_once(&fx.root).expect("本格独占跑");
+    let mut applied = None;
+    let lines = test_meters::heard(|| applied = Some(set_browsing(1, std::slice::from_ref(&dir))));
+    let o = overlay_snapshot();
+    let in_overlay = o.iter().count();
+    let one = super::super::raw::path_bytes(&dir.join("f0000")).to_vec();
+    let covered = o.supersedes(&one);
+    let found = crate::files::index::tests::query("f0000", 10).total_hits;
+    set_browsing(1, &[]);
+    assert_eq!(applied.map(|a| a.added), Some(1), "照旧挂上 watch");
+    assert_eq!(in_overlay, 0, "超上限的目录子项进了 overlay");
+    assert!(!covered, "超上限的目录还盖着大索引里它的子项");
+    assert_eq!(found, 1, "那个目录没照大索引答");
+    let n = (MAX_DIR_CHILDREN + 1).to_string();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("WARN") && l.contains("d0000") && l.contains(&n)),
+        "超上限没出声（要一条 warn 带目录与项数）：{lines:?}"
+    );
+}
+
 /// 盯着的目录列不动了（这里：被删掉）⇒ 照旧记成空的，但要出声、带上哪个目录与原因，不悄悄当成「空目录」。
 #[test]
 fn a_dir_that_cannot_be_listed_is_said_not_silently_empty() {

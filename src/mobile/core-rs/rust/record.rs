@@ -1,9 +1,9 @@
 //! **客户端解记录那一层**：解得开的那一条原样；解不开的成认不出那一条（[`OrUnread`]，句子是后端适配层那一份 `face_core::record::unread_body`），
 //! 不让整份回包 / 整帧失败；带记录的回包交 Kotlin 之前照同一判法改那一格（[`mend_records`]）。
-//! 线上形（`Body::Unread` · `t` 的闭集 · 哪几条回包带记录 `records_cell`）住 `cmd_wire::record`。
+//! 线上形（`Body::Unread` · `t` 的闭集 · 哪几条回包带记录 `records_cell`）住 `cmd_wire::sessions::record`。
 
 use cmd_wire::cells::Words;
-use cmd_wire::record::{records_cell, Draw, Record, UnreadWhy, BODY_TAGS};
+use cmd_wire::sessions::record::{records_cell, Draw, Record, UnreadWhy, BODY_TAGS};
 use face_core::record::unread_body;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,7 +52,7 @@ impl<'de> Deserialize<'de> for OrUnread {
     }
 }
 
-/// 带记录的那几条回包（`cmd_wire::record::records_cell`）：记录那一格解不开完整记录的，换成认不出那一条（[`OrUnread::of`]：
+/// 带记录的那几条回包（`cmd_wire::sessions::record::records_cell`）：记录那一格解不开完整记录的，换成认不出那一条（[`OrUnread::of`]：
 /// 带原样的类名与摘录，同桌面那几句）；解得开的、别的格都原样不动。
 /// 后端照原样的一团写记录、记录的形状不进形状指纹：那一家新出一种记录不该让整页读不出，这一条判定只在这里（交 Kotlin 之前）。
 pub fn mend_records(cmd: &str, data: &mut Value) {
@@ -79,8 +79,8 @@ mod tests {
     //! 4. 会话流的 `line` 帧按 [`OrUnread`] 解：金样逐字节写回；解不开的那一条成认不出那一条，整帧照样解得开。
     use super::*;
     use cmd_wire::frame::{decode, Frame};
-    use cmd_wire::record::Body;
-    use cmd_wire::session::HistoryTail;
+    use cmd_wire::sessions::record::Body;
+    use cmd_wire::sessions::session::HistoryTail;
     use copy_core::copy_text;
     use serde_json::json;
 
@@ -188,7 +188,7 @@ mod tests {
 
     /// 照 `cmd_wire::call` 的回包型解、记录那一格按 [`OrUnread`] 解，再照类型写成一行（同 `cmd_wire::call::typed_text` 那一形）。
     fn typed_text(cmd: &str, data: serde_json::Value) -> Option<Result<String, String>> {
-        use cmd_wire::record::{HistoryLines, HistoryRead};
+        use cmd_wire::sessions::record::{HistoryLines, HistoryRead};
         fn text<T: serde::Serialize + serde::de::DeserializeOwned>(
             data: serde_json::Value,
         ) -> Result<String, String> {
@@ -305,5 +305,31 @@ mod tests {
             panic!("不是 line 帧");
         };
         assert!(matches!(l.record.unwrap().0.body, Body::Unread { .. }));
+    }
+
+    /// 实时行上插件附的格（`Line.cells`）：按 [`OrUnread`] 解再写回原样带着（交 Kotlin 的那一行同桌面会话流那一行有格）；
+    /// 记录那一格解不开、成了认不出那一条，格照样留着。金样里的行没有格（后端那一份不附插件），这里手写。
+    #[test]
+    fn a_live_line_keeps_its_cells_through_the_record_layer() {
+        let cells = r#""cells":[{"plugin":"translate","cells":[{"id":"x","at":{"t":"prose","b":0,"s":0},"state":{"t":"same"}}]}]"#;
+        let line = format!(
+            r#"{{"kind":"line","session_id":"s","path":"/p","seq":1,"record":{{"agent":"claude","id":"x","t":"reply","blocks":[],"autoReply":false}},"byte_offset":9,{cells}}}"#
+        );
+        let f = decode::<OrUnread>(&line).unwrap();
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            serde_json::to_value(&f).unwrap()["cells"],
+            sent["cells"],
+            "解开再写回，格变了或丢了"
+        );
+        let unread = line.replace(
+            r#""t":"reply","blocks":[],"autoReply":false"#,
+            r#""t":"later""#,
+        );
+        let Frame::Line(l) = decode::<OrUnread>(&unread).unwrap() else {
+            panic!("不是 line 帧");
+        };
+        assert!(matches!(l.record.unwrap().0.body, Body::Unread { .. }));
+        assert_eq!(l.cells.len(), 1, "记录认不出时格丢了");
     }
 }

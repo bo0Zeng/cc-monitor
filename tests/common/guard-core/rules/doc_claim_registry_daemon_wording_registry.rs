@@ -34,7 +34,7 @@ const EXEMPT: &[(&str, &str, &str)] = &[
     //      · `CONTRIBUTING.md` 的 markdown 锚点 —— 目标标题同时跟着改了，锚点同步改，链接没断；
     //      · `README.md` 里那串 CI job 名 —— `.github/workflows/ci.yml` 的 job 同拍改名；
     //      · `tests/e2e/README.md` 与 `src/frontend/shell/README.md` 的两处占位符 `<daemon>` —— 换成 `<backend>`；
-    //      · `src/frontend/shell/README.md` 里「安装 / 卸载 daemon」两句 —— 界面按钮文案住 `src/frontend/ui/settings/machine-card.ts`，同拍改成「安装 / 卸载后端」。
+    //      · `src/frontend/shell/README.md` 里「安装 / 卸载 daemon」两句 —— 界面按钮文案住 `src/frontend/ui/features/machines/settings/machine-card.ts`，同拍改成「安装 / 卸载后端」。
     //    ⇒ **账不许挂空号**：这六条今天在盘上都命中 0 次，留着就是六条空转的放行。
     // 〔文档清理 10-10〕INVARIANTS 收成现状之后，那两句引文（要求 · §41.6 的原措辞）随沿革删了，两条例外跟着删。
 ];

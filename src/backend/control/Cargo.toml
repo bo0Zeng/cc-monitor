@@ -13,20 +13,25 @@ workspace = true
 
 [features]
 # 只给上层测试用的那几样（打标那一口的测试那一份 · 起 `sleep` 的夹具 · 判据要的几样内部件）：上层的 `[dev-dependencies]` 开它。
-test-support = []
+test-support = ["dep:backend-files"]
 # 线上类型的 TS 派生（上层测试档开它，生成物落 `src/frontend/ui/generated/`）。
-ts = ["dep:ts-rs", "cmd-wire/ts", "backend-platform/ts", "backend-common/ts", "backend-dial/ts", "backend-agents/ts", "backend-wire/ts", "backend-history/ts", "backend-accounts/ts", "backend-assets/ts"]
+ts = ["dep:ts-rs", "cmd-wire/ts", "backend-platform/ts", "backend-common/ts", "backend-dial/ts", "backend-agents/ts", "backend-wire/ts", "backend-history/ts", "backend-accounts/ts"]
 
 [dependencies]
-backend-assets = { path = "../assets" }
 backend-accounts = { path = "../accounts" }
 backend-agents = { path = "../agents" }
 backend-dial = { path = "../dial" }
 backend-history = { path = "../history" }
+# 配置文件的读与按条目改（保留用户手写的注释与排版，`sessions::launch::aliases::profile`）。
+toml_edit.workspace = true
+# 判据用的真盘门（`aliases::test_support`）问的本体：只在 `test-support` 那一档引。
+backend-files = { path = "../files", optional = true }
 backend-host = { path = "../host" }
 backend-wire = { path = "../wire" }
 backend-common = { path = "../common" }
 backend-platform = { path = "../platform" }
+# 远端屏幕的本体（screens 功能的整包）：屏那几条命令的本机那一半用它。
+backend-screens = { path = "../screens" }
 # 帧的线上形（客户端按同一份解）。
 cmd-wire = { path = "../../common/cmd-wire" }
 copy-core = { path = "../../common/copy-core" }
@@ -45,6 +50,8 @@ win-path-core = { path = "../../common/win-path-core" }
 shell-quote-core = { path = "../../common/shell-quote-core" }
 # 后端的门牌与家的契约（`~/.cc-monitor/` 下每一样的相对路径）。
 relay-route-core = { path = "../../common/relay-route-core" }
+# 收场核心（触发写法 · 分级 · 判 · 量事实）：常驻后端闲多久退照它判，与编译节点同一份（`sessions::launch::exit_policy`）。
+life-core = { path = "../../common/life-core" }
 # 有上限读（读上限 `Cap` · 同步整读）的唯一一份；零依赖。
 cap-core = { path = "../../common/cap-core" }
 # 本人通道（常驻后端听的那个 Unix 套接字）。
@@ -58,6 +65,8 @@ ssh-dial = { path = "../../comms/ssh-dial" }
 resident-client = { path = "../../comms/resident-client" }
 # 通道那一句（离线那一句只由连接层写）。
 comms-inward = { path = "../../comms/inward" }
+# 推公钥那一行照 OpenSSH 解一遍（`machines/pubkey.rs`：只收解得开的 ed25519 · ecdsa · rsa · sk）。
+russh.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -82,6 +91,8 @@ cmd-wire = { path = "../../common/cmd-wire", features = ["ts"] }
 tokio = { workspace = true, features = ["test-util"] }
 ssh-dial = { path = "../../comms/ssh-dial", features = ["test-support"] }
 backend-platform = { path = "../platform", features = ["test-support", "ts"] }
+# 屏那几条命令的判据用的假 RFB 服务。
+backend-screens = { path = "../screens", features = ["test-support"] }
 backend-common = { path = "../common", features = ["test-support", "ts"] }
 backend-agents = { path = "../agents", features = ["test-support", "ts"] }
 backend-wire = { path = "../wire", features = ["test-support"] }
@@ -89,4 +100,3 @@ backend-dial = { path = "../dial", features = ["test-support", "ts"] }
 backend-host = { path = "../host", features = ["test-support"] }
 backend-history = { path = "../history", features = ["test-support", "ts"] }
 backend-accounts = { path = "../accounts", features = ["test-support", "ts"] }
-backend-assets = { path = "../assets", features = ["test-support", "ts"] }

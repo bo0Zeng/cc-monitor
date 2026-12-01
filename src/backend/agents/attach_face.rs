@@ -1,4 +1,4 @@
-//! 送进会话的字：附件引用写法 `AttachRefer` 与送进终端的两句命令。
+//! 送进会话的字：附件引用写法 `AttachRefer` · 送进终端的两句命令 · shell 前缀。
 
 use super::*;
 
@@ -6,7 +6,7 @@ use super::*;
 pub const PASTED_IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 
 /// 一家的**附件引用写法**（[`Adapter::attach`]）：聊天里随一句发的一份附件，送进那一家时写成哪一形。
-/// 落点（`.ccm-attach/<编号>/<原名>`）住通用层（`common::attachment_dir`）；是不是图片由通用层判（[`is_image`]），
+/// 落点（`.ccm-attach/<编号>/<原名>`）住线上契约（`cmd_wire::sessions::record::attachment::layout`）；是不是图片由通用层判（[`is_image`]），
 /// 拼成一句的那一步只此一处（[`typed_with`]）。
 #[derive(Debug, Clone, Copy)]
 pub struct AttachRefer {
@@ -112,6 +112,27 @@ pub fn clear_request_of(kind: &str) -> Option<&'static str> {
 /// 某一家请求压缩上下文用的那一句（[`Adapter::compact_request`]）。认不出这家 / 这一家不支持 ⇒ `None`。
 pub fn compact_request_of(kind: &str) -> Option<&'static str> {
     adapter_among(REGISTRY, kind).and_then(|a| a.compact_request)
+}
+
+/// 某一家的 shell 前缀（[`Adapter::shell_prefix`]）。认不出这家 / 这一家没有 ⇒ `None`。
+pub fn shell_prefix_of(kind: &str) -> Option<&'static str> {
+    adapter_among(REGISTRY, kind).and_then(|a| a.shell_prefix)
+}
+
+/// 这台注册表里各家声明的 shell 前缀（去重；没有前缀的家不列）：`compose-hint` 拿它判一段字值不值得去拉命令表，不点名哪一家。
+pub fn shell_prefixes() -> Vec<&'static str> {
+    shell_prefixes_among(REGISTRY)
+}
+
+/// [`shell_prefixes`] 在给定注册表上（判据喂合成注册表）。
+pub(crate) fn shell_prefixes_among(registry: &[Adapter]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for p in registry.iter().filter_map(|a| a.shell_prefix) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

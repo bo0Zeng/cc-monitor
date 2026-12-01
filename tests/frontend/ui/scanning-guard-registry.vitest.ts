@@ -28,7 +28,6 @@ const WALK_CALL = /\b(?:readdirSync|readdir|opendirSync|globSync)\s*\(/;
  */
 const BARE_INCLUDES: readonly string[] = [
   'tests/frontend/ui/generated-boundary-guard.vitest.ts :: attrs.includes("ts_rs::TS"',
-  'tests/frontend/ui/generated-boundary-guard.vitest.ts :: attrs.includes("ts_rs::TS"',
   'tests/frontend/ui/generated-boundary-guard.vitest.ts :: own.includes("skip_serializing_if"',
   'tests/frontend/ui/gray-light-wiring.vitest.ts :: viewer.includes("onFace"',
   'tests/frontend/ui/gray-light-wiring.vitest.ts :: viewer.includes("follow: {"',

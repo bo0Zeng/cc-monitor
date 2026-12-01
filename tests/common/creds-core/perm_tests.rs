@@ -4,7 +4,7 @@ fn production() -> String {
     guard_core::production_code(include_str!("../../../src/common/creds-core/src/perm.rs"))
 }
 
-/// ★★ **`KS5` 的机检那一半：Windows 那半不许是「无操作」。**
+/// ★★ **文件只给本人的机检那一半：Windows 那半不许是「无操作」。**
 ///
 /// # 窗口有界 + 次数钉死（`KP4` 那两个价钱，一个都不省）
 ///
@@ -132,7 +132,7 @@ fn the_windows_create_path_really_creates_with_a_dacl() {
     );
 }
 
-/// `KS11`：Unix 上「过宽」的判断，以及它**说不说得清怎么修**。
+/// Unix 上「过宽」的判断，以及它**说不说得清怎么修**。
 #[test]
 fn a_unix_mode_wider_than_owner_only_is_called_out_with_a_fix() {
     let unix = |mode| Protection::Unix {
@@ -328,7 +328,7 @@ fn the_windows_wording_follows_the_mask_and_names_the_account() {
     );
 }
 
-/// `KS11` Windows 那半：白名单（本人 · SYSTEM · Administrators），逐条读 ACE。
+/// 「过宽」的 Windows 那半：白名单（本人 · SYSTEM · Administrators），逐条读 ACE。
 #[test]
 fn a_windows_dacl_is_judged_against_a_whitelist() {
     // 只有本人 ＋ SYSTEM ＋ Administrators ⇒ 只给本人。
@@ -420,7 +420,7 @@ fn undetermined_is_not_a_green_light() {
     .needs_attention());
 }
 
-/// ★★★ **`KS5` 阻-2 的行为那一半〔D1，08-27〕：文件在**出生那一刻**就只给本人。**
+/// ★★★ **文件只给本人的行为那一半：文件在**出生那一刻**就只给本人。**
 ///
 /// # 它量的是别的判据量不到的那一格
 ///
@@ -498,4 +498,54 @@ fn a_failed_measurement_keeps_the_system_words_out_of_the_sentence() {
         }
         other => panic!("应当是 Undetermined，实得 {other:?}"),
     }
+}
+
+/// 收回只给本人（`restrict_private`）：已在的一份放宽过（0644）⇒ 收回后 0600、判只给本人；不在 ⇒ 回错。
+#[cfg(all(unix, feature = "harden"))]
+#[test]
+fn restrict_private_narrows_an_existing_file_back_to_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = test_home::scratch("restrict");
+    clear_leftover(&dir);
+    std::fs::create_dir_all(&dir).expect("建临时目录");
+    let wide = dir.join("creds.json");
+    std::fs::write(&wide, b"{}").expect("建");
+    std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o644)).expect("放宽");
+    assert!(
+        open_checked(&wide).expect("量").1.needs_attention(),
+        "对照：0644 该判宽"
+    );
+    restrict_private(&wide).expect("收回");
+    let m = std::fs::metadata(&wide).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(m, 0o600);
+    assert_eq!(open_checked(&wide).expect("量").1, Verdict::OwnerOnly);
+    assert!(
+        restrict_private(&dir.join("absent")).is_err(),
+        "不在 ⇒ 回错"
+    );
+    std::fs::remove_dir_all(&dir).expect("收掉这一条建的临时目录");
+}
+
+/// 上一趟留下的临时目录先清掉；本来就不在 ⇒ 照常往下，别的错照实抛。
+#[cfg(feature = "harden")]
+fn clear_leftover(dir: &std::path::Path) {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => panic!("清不掉上一趟留下的 {}：{e}", dir.display()),
+    }
+}
+
+/// Windows：照常建的一份（ACL 按父目录继承）收回后判只给本人。
+#[cfg(all(windows, feature = "harden"))]
+#[test]
+fn restrict_private_resets_the_dacl_on_windows() {
+    let dir = test_home::scratch("restrict-win");
+    clear_leftover(&dir);
+    std::fs::create_dir_all(&dir).expect("建临时目录");
+    let f = dir.join("creds.json");
+    std::fs::write(&f, b"{}").expect("建");
+    restrict_private(&f).expect("收回");
+    assert_eq!(verdict_at(&f), Some(Verdict::OwnerOnly));
+    std::fs::remove_dir_all(&dir).expect("收掉这一条建的临时目录");
 }

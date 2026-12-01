@@ -19,15 +19,12 @@ use cmd_wire::files as w;
 use copy_core::copy_text;
 use std::sync::{Arc, Mutex};
 
-/// 🔴**一条请求行最多多长** ＝ 后端入方向一行的上限（`src/backend/stream/inbound/mod.rs::MAX_LINE_BYTES`，
-/// 审计加的防 OOM 线，所有命令共用；多一个字节整行丢弃）。
+/// 🔴**一条请求行最多多长** ＝ 进后端的一行的上限（[`cap_core::INBOUND_LINE_BYTES`]，后端入方向读行也取它；多一个字节整行丢弃）。
 ///
 /// 存盘用它分两支：整份装得进一行（[`fits_one_line`]，保守地判）⇒ 一条 `files-write-text`；
-/// 装不进 ⇒ 与上传同一套分块（`chunk_core::stage`，块按字节切、恒发 `{"b16": …}`）＋ `files-commit-text`。
-/// 两侧各写一个数（后端那一处不在窗口够得着的包里），`editor_tests::the_save_line_cap_is_the_backend_line_cap` 读两侧源码钉相等：
-/// 窗口多给 ⇒ 后端整行丢弃；少给 ⇒ 只是多走几趟分块。
+/// 装不进 ⇒ 全文按段（`cmd_wire::files::RELAY_PART`）交本机后端（`files-text-part`）＋ 一条 `files-text-save`：往那台分块 · 摘要 · 提交都在本机后端。
 pub const SAVE_LINE_CAP: host_core::Cap = host_core::Cap {
-    bytes: 1 << 20,
+    bytes: cap_core::INBOUND_LINE_BYTES,
     over: host_core::Over::Chunk,
 };
 
@@ -62,18 +59,21 @@ pub fn save_args_at(
     }
 }
 
-/// 提交那一趟的参数：块数与总字节数**显式**给（`chunk_core` 送完交的那两个数），后端读回来必须对得上。
-fn commit_args_at(
+/// 交齐了的那几段存到哪：那台 · 那一份 · 段数与总字节数**显式**给，本机后端对得上才存（往那台分块 · 提交都在它那里）。
+fn save_parts_at(
+    origin: &super::source::Origin,
     at: &super::source::RemotePath,
-    s: &cmd_wire::transfer::Staged,
+    ticket: &str,
+    content: &str,
     expect_sha256: &str,
-) -> w::FilesCommitTextReq {
-    w::FilesCommitTextReq {
+) -> w::FilesTextSaveReq {
+    w::FilesTextSaveReq {
+        ticket: ticket.to_string(),
+        machine: cmd_wire::Machine::named(origin.to_string()),
         root: at.parent().path(),
         rel: at.tail(),
-        key: s.key.clone(),
-        chunks: s.chunks,
-        bytes: s.bytes,
+        parts: content.len().div_ceil(w::RELAY_PART) as u64,
+        bytes: content.len() as u64,
         expect: expect_of(expect_sha256),
     }
 }
@@ -112,18 +112,6 @@ pub fn over_cap_notice(len: usize, cap: u64) -> String {
             ("len", &len.to_string()),
             ("limit", &cap.to_string()),
             ("over", &(len as u64).saturating_sub(cap).to_string()),
-        ],
-    )
-}
-
-/// 分块存到一半断了那句话（第几段从 1 数；原话接在后面）。提交那一趟没发 ⇒ 远端那份一个字节没动。
-pub fn chunk_failed_notice(seq: usize, total: usize, why: &str) -> String {
-    copy_text(
-        "rsFilewinEditor.chunkFailed.notice",
-        &[
-            ("seq", &(seq + 1).to_string()),
-            ("total", &total.to_string()),
-            ("why", &why.to_string()),
         ],
     )
 }
@@ -599,9 +587,9 @@ pub fn text_from_reply(
 ///
 /// | 整份装得进一行（[`fits_one_line`]） | 一条 `files-write-text` |
 /// |---|---|
-/// | 装不进 | 现造一个键 ⇒ `chunk_core::stage`（与上传同一套：按字节切块、逐块 `files-stage-chunk`）⇒ `files-commit-text` |
+/// | 装不进 | 现铸一张票 ⇒ 逐段 `files-text-part` 交本机后端 ⇒ `files-text-save`（往那台分块 · 提交在本机后端） |
 ///
-/// ⚠ 某一块没送成 ⇒ **不发提交**、当场回错（第几段、共几段、原话）；已经送进暂存区的块由后端孤儿扫收，
+/// ⚠ 某一段没交进 ⇒ **不发存**、当场回本机后端那一句；往那台分块时哪一块没送进是本机后端那一句（第几段 · 共几段 · 原话），
 ///   远端那份一个字节没动。编辑框里的字一个不丢（「存失败不清编辑框」照旧，[`Pane::mark_failed_with`]）。
 /// ⚠ 超上限 ⇒ 本地拒、一个字节不发（[`over_cap_notice`]）。
 /// 路径可以带字节；`cap` ＝ 打开时后端给的编辑上限。
@@ -618,55 +606,39 @@ pub async fn write_text_at(
             over_cap_notice(content.len(), cap).into(),
         ));
     }
-    let budget = super::writeops::WRITE_BUDGET;
     let r = if fits_one_line(at, content) {
         let req = save_args_at(at, content, expect_sha256);
-        super::source::ask_typed(line, origin, &req, budget).await
+        super::source::ask_typed(line, origin, &req, super::writeops::WRITE_BUDGET).await
     } else {
-        let staged = stage_text(line, origin, content).await?;
-        let req = commit_args_at(at, &staged, expect_sha256);
-        super::source::ask_typed(line, origin, &req, budget).await
+        let ticket = uuid::Uuid::new_v4().to_string();
+        let here = super::source::Origin::local();
+        hand_parts(line, &here, &ticket, content).await?;
+        let req = save_parts_at(origin, at, &ticket, content, expect_sha256);
+        // 存那一问里本机后端把整份往那台搬完再提交 ⇒ 等多久按字节给。
+        let budget = super::writeops::by_bytes(content.len() as u64);
+        super::source::ask_typed(line, &here, &req, budget).await
     };
     saved_from_reply(content, r)
 }
 
-/// 存盘分块那一圈的进度：只记送过去几个字节（断了时据它说第几段）；存盘不能撤。
-struct Sent(u64);
-
-impl chunk_core::Watch for Sent {
-    fn stopped(&self) -> bool {
-        false
-    }
-    fn moved(&mut self, done: u64, _total: Option<u64>) {
-        self.0 = done;
-    }
-}
-
-/// 全文逐块进暂存区（`chunk_core::stage`，与上传同一套）。某一块没送成 ⇒ 那句话说第几段、共几段、原话。
-async fn stage_text(
+/// 全文按 [`w::RELAY_PART`] 截段、逐段交本机后端（`files-text-part`，段号从 0 连着来）。哪一段没交进 ⇒ 本机后端那一句，不发存。
+async fn hand_parts(
     line: &super::source::Line,
-    origin: &super::source::Origin,
+    here: &super::source::Origin,
+    ticket: &str,
     content: &str,
-) -> Result<cmd_wire::transfer::Staged, SaveError> {
-    let key = chunk_core::key_of(*uuid::Uuid::new_v4().as_bytes());
-    let total = content.len().div_ceil(chunk_core::CHUNK);
-    let mut sent = Sent(0);
-    let over = super::source::Over { line, origin };
-    // 读的是内存里那一份、也不撤 ⇒ 后两口走不到；照样给一句原话，不 panic。
-    chunk_core::stage(
-        &over,
-        key,
-        content.as_bytes(),
-        Some(content.len() as u64),
-        &mut sent,
-        || super::source::Failed::from(String::new()),
-        |e| super::source::Failed::from(e.to_string()),
-    )
-    .await
-    .map_err(|f| {
-        let seq = (sent.0 as usize) / chunk_core::CHUNK;
-        SaveError::Failed(chunk_failed_notice(seq, total, &f.said).into())
-    })
+) -> Result<(), SaveError> {
+    for (seq, part) in content.as_bytes().chunks(w::RELAY_PART).enumerate() {
+        let req = w::FilesTextPartReq {
+            ticket: ticket.to_string(),
+            seq: seq as u64,
+            content: Vec::new(),
+        };
+        super::source::ask_typed_body(line, here, &req, Some(part), super::writeops::WRITE_BUDGET)
+            .await
+            .map_err(SaveError::Failed)?;
+    }
+    Ok(())
 }
 
 /// 存成了：发出去的那一份 ＋ 后端交的新摘要（下一次存的 `expect`；后端写了却没交像样的摘要 ⇒ `None`）。

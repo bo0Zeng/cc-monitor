@@ -3,15 +3,18 @@
 //   ② 「登记」与「在线」分开呈现——读名单时**不得**顺带逐个查在线；
 //   ③ 读不到要说清，不留空面板；
 //   ④ 驾驶舱不起、不收会话，也不广播（起会话走「开会话」）。
-// 界面经通道直接说后端的 `bus-*`（`src/frontend/ui/cc-bus-control.ts`）；这里的替身直接答 `chan_call`，
+// 界面经通道直接说后端的 `bus-*`（`src/frontend/ui/features/bus/cc-bus-control.ts`）；这里的替身直接答 `chan_call`，
 //   通道那一跳的判据在 `tests/frontend/ui/cc-bus-control.vitest.ts`。
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { componentSources } from "../../../test-support/component-sources";
 const mockInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
-import { CcBusSection } from "../../../../src/frontend/ui/views/cc-bus-section";
-import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
+import { CcBusSection } from "../../../../src/frontend/ui/features/bus/views/cc-bus-section";
+import { __resetMachineContextForTests, getCurrentMachine, setCurrentMachine } from "../../../../src/frontend/ui/machine-context";
+import { closeMenu } from "../../../../src/frontend/ui/kit/menu";
+import { select } from "../../../../src/frontend/ui/kit/select";
+import { machineName } from "../../../../src/frontend/ui/ipc/chan-caller";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { nonEmpty } from "../../../test-support/non-empty.ts";
 import { chanArgsJson, chanReply, refusedReply, type ChanCallArgs } from "../../../test-support/chan-fake";
@@ -20,6 +23,7 @@ const ROSTER = {
   agents: [
     { id: "proj_cc", title: "占位标题甲", unread: 2, live: false },
     { id: "KVM_cc", title: "占位标题乙", unread: 0, live: true },
+    { id: "gone_cc", title: "占位标题丙", unread: 0, live: null },
   ],
   summary: "名单那一句（夹具）",
 };
@@ -62,6 +66,17 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
+/** 机器下拉（kit 的下拉，不是系统原生那一个：原生的不跟主题）里列的那几台（照面板里的字）。 */
+function originLabels(s: CcBusSection): string[] {
+  const sel = s.element.querySelector<HTMLElement>(".cc-bus-origin");
+  expect(sel?.tagName).toBe("BUTTON");
+  expect(sel?.getAttribute("aria-haspopup")).toBe("listbox");
+  sel!.click();
+  const got = [...document.querySelectorAll<HTMLElement>('body > [role="menu"] [role^="menuitem"]')].map((b) => b.textContent ?? "");
+  closeMenu();
+  return got;
+}
+
 /** 起面板、点一次「读取」。 */
 async function readOnce(answer: Answer = () => ROSTER): Promise<CcBusSection> {
   serve(answer);
@@ -95,8 +110,33 @@ describe("cc-bus 驾驶舱：不预取、不轮询", () => {
     const s = new CcBusSection();
     document.body.appendChild(s.element);
     await flush();
-    const sel = s.element.querySelector(".cc-bus-origin") as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.value)).toEqual(["devbox", "<local>"]);
+    expect(originLabels(s)).toEqual(["devbox", machineName("<local>")]);
+  });
+
+  it("★ 下拉换一台 ⇒ 写进共用的「当前机器」，点「读取」问的是那一台；共用的换了 ⇒ 下拉跟着换", async () => {
+    serve(() => ROSTER, ["<local>", "devbox", "gpu-01"]);
+    const s = new CcBusSection();
+    document.body.appendChild(s.element);
+    await flush();
+    s.element.querySelector<HTMLElement>(".cc-bus-origin")!.click();
+    const pick = [...document.querySelectorAll<HTMLElement>('body > [role="menu"] [role^="menuitem"]')].find((b) => b.textContent === "gpu-01");
+    pick!.click();
+    expect(getCurrentMachine()).toBe("gpu-01");
+    (s.element.querySelector(".cc-bus-read") as HTMLButtonElement).click();
+    await flush();
+    expect(ops("bus-list").map((c) => c[0])).toEqual(["gpu-01"]);
+    setCurrentMachine("<local>");
+    expect((s.element.querySelector(".cc-bus-origin") as HTMLElement).dataset.value).toBe("<local>");
+  });
+
+  it("★ 机器下拉的宽照 kit 下拉的定宽那一项（宽只住 kit 一处，这里不另写）", () => {
+    serve(() => ROSTER);
+    const s = new CcBusSection();
+    const el = s.element.querySelector<HTMLElement>(".cc-bus-origin")!;
+    const fixed = select({ label: "x", options: [], fixed: true }).el;
+    expect([el.style.flex, el.style.width]).toEqual([fixed.style.flex, fixed.style.width]);
+    const code = componentSources("features/bus/views", "cc-bus-section").map((f) => f.code).join("\n");
+    expect(code).not.toMatch(/style\.width\s*=/);
   });
 
   it("点「读取」才问一次那台的 `bus-list`", async () => {
@@ -105,28 +145,34 @@ describe("cc-bus 驾驶舱：不预取、不轮询", () => {
   });
 
   it("源码里没有定时器（红线：不新增轮询）", () => {
-    const files = componentSources("views", "cc-bus-section");
+    const files = componentSources("features/bus/views", "cc-bus-section");
     nonEmpty(files);
     const code = files.map((f) => f.code).join("\n");
     expect(code).not.toMatch(/setInterval|requestAnimationFrame/);
     expect(code).not.toMatch(/setTimeout\s*\(/);
   });
 
-  it("★ 驾驶舱不起、不收会话，不广播，也不发信：按钮只有读取 · 检查 · 收件箱，没有输入框", async () => {
+  it("★ 驾驶舱不起、不收会话，不广播，也不发信：按钮只有读取 · 检查 · 收件箱（另有选机器的下拉），没有输入框", async () => {
     const s = await readOnce();
-    // 按钮的样子归 kit/button；这里只认各自那一个 `cc-bus-*` 钩子。
-    const buttons = new Set([...s.element.querySelectorAll("button")].flatMap((b) => [...b.classList].filter((c) => c.startsWith("cc-bus-"))));
+    // 按钮的样子归 kit/button；这里只认各自那一个 `cc-bus-*` 钩子。选机器的下拉不是动作。
+    const acts = [...s.element.querySelectorAll("button")].filter((b) => !b.classList.contains("cc-bus-origin"));
+    const buttons = new Set(acts.flatMap((b) => [...b.classList].filter((c) => c.startsWith("cc-bus-"))));
     expect([...buttons].sort()).toEqual(["cc-bus-check", "cc-bus-inbox", "cc-bus-read"]);
     expect(s.element.querySelectorAll("input")).toHaveLength(0);
   });
 });
 
 describe("登记 ≠ 在线", () => {
-  it("读名单**不得**顺带逐行查在线：名单里带着 `live` 也照样显示「未知」，等人点「检查」", async () => {
+  it("在线那一格照名单里那一条的 `live` 画（不在线 · 在线 · 判不了 ⇒ 未知），读名单不逐行另问", async () => {
     const s = await readOnce();
     expect(ops("bus-list")).toHaveLength(1);
-    const states = [...s.element.querySelectorAll(".cc-bus-online")].map((e) => e.textContent);
-    expect(states).toEqual([copyText("ccBus.row.onlineUnknown"), copyText("ccBus.row.onlineUnknown")]);
+    const cells = [...s.element.querySelectorAll<HTMLElement>(".cc-bus-online")];
+    expect(cells.map((e) => e.textContent)).toEqual([
+      copyText("machinePage.state.down"),
+      copyText("ccBus.check.online"),
+      copyText("ccBus.row.onlineUnknown"),
+    ]);
+    expect(cells.map((e) => e.dataset.state)).toEqual(["no", "yes", "unknown"]);
     // 名单上方那一句由后端写好（登记几个 · 登记的不一定在线），界面照抄。
     expect(s.element.querySelector(".cc-bus-status")?.textContent).toBe("名单那一句（夹具）");
   });
@@ -138,7 +184,7 @@ describe("登记 ≠ 在线", () => {
     await flush();
     expect(ops("bus-list")).toHaveLength(2);
     expect(rows[1].querySelector(".cc-bus-online")?.textContent).toBe(copyText("ccBus.check.online"));
-    expect(rows[0].querySelector(".cc-bus-online")?.textContent).toBe(copyText("ccBus.row.onlineUnknown"));
+    expect(rows[0].querySelector(".cc-bus-online")?.textContent, "别的行照名单画、不跟着变").toBe(copyText("machinePage.state.down"));
   });
 
   it("查失败 ≠ 不在线（不能把网络抖动报成 agent 死了）", async () => {
@@ -177,16 +223,15 @@ describe("如实呈现", () => {
     await flush();
     expect((s.element.querySelector(".cc-bus-read") as HTMLButtonElement).disabled).toBe(false);
     expect(s.element.querySelector(".cc-bus-status")?.textContent).toContain(copyText("ccBus.machine.noRemote"));
-    const sel = s.element.querySelector(".cc-bus-origin") as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.value)).toEqual(["<local>"]);
+    expect(originLabels(s)).toEqual([machineName("<local>")]);
   });
 
   it("每一行摆后端给的标题，会话 id 另一格照摆", async () => {
     const s = await readOnce();
     const metas = [...s.element.querySelectorAll(".cc-bus-meta")].map((e) => e.textContent);
-    expect(metas).toEqual(["proj_cc", "KVM_cc"]);
+    expect(metas).toEqual(["proj_cc", "KVM_cc", "gone_cc"]);
     const titles = [...s.element.querySelectorAll(".cc-bus-id")].map((e) => e.textContent);
-    expect(titles).toEqual(["占位标题甲", "占位标题乙"]);
+    expect(titles).toEqual(["占位标题甲", "占位标题乙", "占位标题丙"]);
   });
 });
 

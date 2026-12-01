@@ -23,7 +23,7 @@
 *.dll   binary
 
 # C01（rust-ts-boundary）：ts-rs 生成物，diff 默认折叠。源是 src/frontend/shell/src/**.rs 的
-# #[cfg_attr(test, derive(ts_rs::TS))]，重新生成走 `npm run gen:types`。
+# #[cfg_attr(test, derive(ts_rs::TS))]。各分支不重打、不提交生成物；重打只在合并树里（`npm run gen:types`）。
 #
 # **别把这条保证挂在 vitest 守卫上**（Phase D 审计 B2 实测：手改生成物、甚至插一个 Rust 侧
 # 根本不存在的字段，5 条守卫 + tsc **全绿**）。真正抓它的是 **C05**：`ci.yml` 的 `rust` job

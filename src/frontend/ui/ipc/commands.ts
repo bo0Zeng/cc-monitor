@@ -13,7 +13,7 @@
  * ② 有载荷但 TS 不读字段 ⇒ `unknown`（或不透明 JSON）并在那一行注明；③ TS 真消费字段 ⇒ 生成物类型。
  * 条目按落地顺序追加，不按字母序。
  */
-import { invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke, type Channel, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import type { Failed } from "../generated/Failed";
 
 /**
@@ -63,6 +63,7 @@ import type { AutoLaunchConfig } from "../generated/AutoLaunchConfig";
 //（判据：`commands.vitest.ts` 末尾「TS 侧 origin 去 null」那一节）。
 import type { Machine } from "../generated/Machine";
 import type { FrontTold } from "../generated/FrontTold";
+import type { FrontWindow } from "../generated/FrontWindow";
 import type { TabSession } from "../generated/TabSession";
 import type { TerminalChoices } from "../generated/TerminalChoices";
 import type { ConfigEdit } from "../generated/ConfigEdit";
@@ -74,6 +75,7 @@ import type { LogFileInfo } from "../generated/LogFileInfo";
 import type { RestartHint } from "../generated/RestartHint";
 import type { TerminalOpened } from "../generated/TerminalOpened";
 import type { OsOpen } from "../generated/OsOpen";
+import type { FootprintClient } from "../generated/machines/FootprintClient";
 
 /**
  * 这台电脑上的系统窗口与路径（选文件框 · 家目录与拼路径）：界面里只这一处 import Tauri 插件与 `api/path`，别处从这里引。
@@ -130,7 +132,7 @@ export const commands = {
   /** 开一个终端窗口跑 `command`（**成品**：本机远端一样由本机后端 `terminal-ssh` 渲好 —— monitor 只开窗），起始目录 `cwd`（`null` ⇒ 不设）。
    *  POSIX 上按设置 / 探到的终端，Windows 上 PowerShell。
    *  Rust 返回 `Result<TerminalOpened, Failed>`（`opened` / `noWindow` 带壳写好的那几句）⇒ 生成物（桶③）。
-   *  只经 `src/frontend/ui/terminal-open.ts::openTerminal` 调（开终端只有一个家）。 */
+   *  只经 `src/frontend/ui/features/sessions/terminals/terminal-open.ts::openTerminal` 调（开终端只有一个家）。 */
   open_terminal_window: (args: { command: string; cwd: string | null }) =>
     invoke<TerminalOpened>("open_terminal_window", args),
 
@@ -165,11 +167,10 @@ export const commands = {
 
   /**
    * 「足迹」里 monitor 自己那台那几行（`HostScope::Client`）要的、只有 monitor 知道的事实（`footprint_client.rs`）：
-   * 它自己进程的 `{home, path, webview}`。成品由那台后端的帧命令 `data-report` 出（这一份原样带过去），
-   * 本侧不认识它的形状 ⇒ **桶②**。
+   * 它自己进程的 `{home, path, webview}`。成品由那台后端的帧命令 `data-report` 出（这一份原样带进 `client` 一格），
+   * 形状是 cmd-wire 那一份、后端照同一份收 ⇒ **桶③**。
    */
-  footprint_client_facts: () =>
-    invoke<Record<string, unknown>>("footprint_client_facts"),
+  footprint_client_facts: () => invoke<FootprintClient>("footprint_client_facts"),
 
   /**
    * 读配置。**Rust 侧返回 `Result<serde_json::Value, String>`——它把配置当不透明 JSON 透传**，
@@ -200,7 +201,7 @@ export const commands = {
    *
    * 🔴 **它为什么不是「发个请求就回」**：Rust 侧**先真的把那个目录列出来**，
    * 列不出来就带着那台后端列目录那一趟的原文 reject ⇒ 这一条 `await` 真的能失败，
-   * 调用方该接住它并出声（`src/frontend/ui/file-window.ts::openFileWindow`，全仓唯一调用点）。
+   * 调用方该接住它并出声（`src/frontend/ui/features/files/file-window.ts::openFileWindow`，全仓唯一调用点）。
    * 没有这一层的话「点了按钮什么都没发生」与「开成功了」在界面上分不开
    * —— 本机没有图形会话时那正是必然发生的事。
    *
@@ -255,8 +256,11 @@ export const commands = {
   open_terminal_in_new_window: (args: { origin: Machine; terminal: string; name: string; title: string; windowTitle: string }) =>
     invoke<void>("open_terminal_in_new_window", args),
 
-  /** ↗ 拉前会话的终端窗口：壳问本机后端 `session-window`、先按标签再沿链拉窗，回切过去了或本机后端写好的那一张（壳照结局码挑）；问后端没问成 ⇒ 拒。**桶①**。 */
-  bring_terminal_to_front: (args: { origin: Machine; sid: string }) =>
+  /**
+   * ↗ 拉前会话的终端窗口：壳问本机后端 `session-window`、先按标签再沿链拉窗，回切过去了或本机后端写好的那一张（壳照结局码挑）；
+   * 分不清 ⇒ 那一张连候选窗口，挑了带着它（`pick`）再调一次；问后端没问成 ⇒ 拒。**桶①**。
+   */
+  bring_terminal_to_front: (args: { origin: Machine; sid: string; pick?: FrontWindow }) =>
     invoke<FrontTold>("bring_terminal_to_front", args),
 
   /** 关 tab 时让事件重放忘掉这个会话。**桶①**。 */
@@ -297,7 +301,7 @@ export const commands = {
 
   /**
    * 聊天附件那一份的原样字节交壳放进本机暂存区（`attach_stage.rs`），回那条本机路径（交 `attach-draft-put`；分块 · 问那台都是本机后端的事）。
-   * ⚠ 调用方经 `attach-draft.ts::channelIo`：失败是通道那一形（`chan/webview.rs::Fail`），由它照 `chan.ts::decodeFail` 解回三层。**桶①**。
+   * 失败是壳命令那一形（`Failed`：哪一步、为什么），经 `callShell` 成 `SaidError`，`attach-draft.ts::channelIo` 原样交给附件那一格。**桶①**。
    */
   attach_stage: (bytes: Uint8Array) => invoke<string>("attach_stage", bytes),
 
@@ -316,4 +320,25 @@ export const commands = {
   chan_want: (args: { id: number; more: number }) =>
     invoke<void>("chan_want", args),
   chan_stop: (args: { id: number }) => invoke<void>("chan_stop", args),
+
+  /**
+   * **通道「流」在 Tauri IPC 这一跳上的四条命令**（`chan/webview.rs`）。一条流一条 `Channel`（`on`）：往这边来的字节 · 额度 · 结束都在它里面按序到。
+   * ⚠ 调用方**不直接用它们**：一律经 `src/comms/inward/chan.ts` 的 `chan.stream(…)`（消息格式、额度、解码都住那里）。`id` 由那一侧给（每页从 1 起）。
+   * 开不成 ⇒ 抛通道那一形的失败（同 `chan_call`，由 `chan.ts` 解回三层）。**桶①**。
+   */
+  chan_stream: (args: {
+    origin: Machine;
+    op: string;
+    payload: number[];
+    leftMs: number;
+    credit: number;
+    id: number;
+    on: Channel<ArrayBuffer>;
+  }) => invoke<void>("chan_stream", args),
+  chan_stream_bytes: (args: { id: number; body: number[] }) =>
+    invoke<void>("chan_stream_bytes", args),
+  chan_stream_credit: (args: { id: number; more: number }) =>
+    invoke<void>("chan_stream_credit", args),
+  chan_stream_shut: (args: { id: number; ok: boolean }) =>
+    invoke<void>("chan_stream_shut", args),
 } as const;

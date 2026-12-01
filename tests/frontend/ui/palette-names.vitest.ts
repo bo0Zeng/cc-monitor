@@ -2,10 +2,10 @@
  * 命令面板里没有两条同名的项（A2-17-12-2）：抽屉终端页那一条叫「看它的终端」（同右键），终端弹层那一条叫「终端名单」。
  */
 import { describe, it, expect } from "vitest";
-import table from "../../../src/shared/copy/table.json";
 import { copyText } from "../../../src/frontend/ui/copy-table";
+import { copyTableEntries } from "../../test-support/copy-table-files";
 
-const entries = (table as { entries: Record<string, { zh?: string }> }).entries;
+const entries: Record<string, { zh?: string }> = copyTableEntries();
 
 describe("命令面板项名", () => {
   it("main.cmd.* 的标题两两不同（Keywords 那几条是搜索词，不算）", () => {

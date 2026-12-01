@@ -24,7 +24,7 @@ vi.mock("../../../src/frontend/ui/config", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   patchConfig: vi.fn(() => boom()),
 }));
-vi.mock("../../../src/frontend/ui/tab-bar-state", async (orig) => ({
+vi.mock("../../../src/frontend/ui/features/sessions/tab-bar-state", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   setCollapsed: vi.fn(() => boom()),
   setTabOrder: vi.fn(() => boom()),
@@ -41,21 +41,21 @@ vi.mock("../../../src/frontend/ui/keybindings/registry", () => ({
 
 import { failToast } from "../../../src/frontend/ui/kit/toast";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { TabBarPrefs } from "../../../src/frontend/ui/tab-bar-prefs";
-import { GroupBook } from "../../../src/frontend/ui/group-book";
+import { TabBarPrefs } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
+import { GroupBook } from "../../../src/frontend/ui/features/sessions/group-book";
 import { KeybindingsEditor } from "../../../src/frontend/ui/keybindings/editor";
 
 const toast = vi.mocked(failToast);
 
 function prefs(): TabBarPrefs {
-  const store = { orderedIds: [], tabs: new Map(), savedOrder: [], mergedOrder: () => [] };
+  const store = { orderedIds: [], tabs: new Map() };
   const host = { refreshTabBar: () => {} };
   return new TabBarPrefs(store as never, host as never);
 }
 
 /** 组的账的替身：写一律照 `fail.on` 失败（读回一份空账）。 */
 function failingBook(): GroupBook {
-  const empty = { groups: [], pinned: [], machines: [] };
+  const empty = { groups: [], pinned: [], machines: [], bar: [] };
   return new GroupBook(async (_origin, cmd) => {
     if (cmd === "groups-read") return empty as never;
     await boom();
@@ -65,7 +65,7 @@ function failingBook(): GroupBook {
 
 /** 栏里一个 tab 在组 `g` 里（组员在本机）—— 解散它就是一次分组写，固定它就是一次固定写。 */
 function groupedPrefs(): TabBarPrefs {
-  const store = { orderedIds: ["s"], tabs: new Map([["s", { sessionId: "s", origin: "<local>", group: "g", pinned: false }]]), savedOrder: [] };
+  const store = { orderedIds: ["s"], tabs: new Map([["s", { sessionId: "s", origin: "<local>", group: "g", pinned: false }]]) };
   const p = new TabBarPrefs(store as never, { refreshTabBar: () => {} } as never);
   p.attachBook(failingBook());
   p.collections = [{ id: "g", name: "n", counts: [] }];
@@ -77,11 +77,11 @@ const CASES: readonly { name: string; run: () => Promise<unknown>; head: string 
   { name: "分组", run: () => groupedPrefs().dissolveGroup("g"), head: copyText("tabBar.persist.collectionsFailed") },
   { name: "固定", run: () => groupedPrefs().setPinnedMany(["s"], true), head: copyText("tabBar.persist.pinnedFailed") },
   { name: "收着的组", run: () => prefs().setCollapsed(["g"], true), head: copyText("tabBar.persist.collectionsFailed") },
-  { name: "顺序", run: () => prefs().persistOrder(), head: copyText("tabBar.persist.orderFailed") },
   {
     name: "快捷键",
     run: () =>
-      (Object.create(KeybindingsEditor.prototype) as { persist(): Promise<void> }).persist(),
+      // 改之前那份覆盖表里有一条、替身分派器此刻是空的 ⇒ 这一下删了那一条，要落一次盘。
+      (Object.create(KeybindingsEditor.prototype) as { persist(before: Record<string, string | null>): Promise<void> }).persist({ "tab.next": "KeyQ" }),
     head: copyText("keybindings.persist.failed"),
   },
 ];

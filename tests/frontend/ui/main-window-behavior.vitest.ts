@@ -1,13 +1,13 @@
 // 主窗口剩下的几处行为：状态栏两块浮层（任务 · 子 agent）· tab 右键菜单（躲窗口边 · 关得掉已结束的 · 说不清的不当已结束）·
-// 顶栏远端文件选单 · 命令面板里的机器名 · 命令卡展开显示命令本身。
+// 栏顶「文件」选单 · 命令面板里的机器名 · 命令卡展开显示命令本身。
 // 行为口径：同一时刻同一层只开一块；看得见 ⇔ 在 Esc 弹层栈上，Esc 一次只关最上一层；浮层躲窗口边、贴边内缩 8px；
 // 收起后看不见的动作在右键菜单里有；「说不清」是一个单独的状态，不并进「已结束」。
 import { fmtDur } from "../../../src/frontend/ui/duration-format";
 import * as durationFormatModule from "../../../src/frontend/ui/duration-format";
 import { owned } from "../../test-support/owned-tab-manager.ts";
-import { buildStepLine, middleEllipsis, paintWaiting, settleStepLine, stateOf, stepRight } from "../../../src/frontend/ui/cards/step-line";
-import * as stepLineModule from "../../../src/frontend/ui/cards/step-line";
-import { applyNotices } from "../../../src/frontend/ui/cards/speaker-bar";
+import { buildStepLine, middleEllipsis, paintWaiting, settleStepLine, stateOf, stepRight } from "../../../src/frontend/ui/features/sessions/record/cards/step-line";
+import * as stepLineModule from "../../../src/frontend/ui/features/sessions/record/cards/step-line";
+import { applyNotices } from "../../../src/frontend/ui/features/sessions/record/cards/speaker-bar";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REPO_ROOT } from "../../test-support/repo-root";
@@ -16,7 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
 // TabManager 的重协作者换成空壳（流 · 时间线 · 分支折叠）。
-vi.mock("../../../src/frontend/ui/stream", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/stream", () => ({
   MessageStream: class {
     contentElement = document.createElement("div");
     park(): void {}
@@ -32,7 +32,7 @@ vi.mock("../../../src/frontend/ui/stream", () => ({
     dispose(): void {}
   },
 }));
-vi.mock("../../../src/frontend/ui/record-timeline", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/record-timeline", () => ({
   RecordTimeline: class {
     _seqs = new Set<number>();
     _maxSeq = -Infinity;
@@ -50,35 +50,40 @@ vi.mock("../../../src/frontend/ui/record-timeline", () => ({
     }
   },
 }));
-vi.mock("../../../src/frontend/ui/tasks-panel", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/tasks-panel")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/record/tasks-panel")>()),
   fetchSessionTasks: vi.fn().mockResolvedValue([]),
 }));
-// 顶栏远端文件：两台可去的机器；开文件窗口记一笔。
+// 栏顶「文件」：本机 ＋ 两台可去的机器；开文件窗口记一笔。
 const files = vi.hoisted(() => ({ opened: [] as string[] }));
-vi.mock("../../../src/frontend/ui/remote-config", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/remote-config")>()),
-  readRemoteConfig: () =>
+vi.mock("../../../src/frontend/ui/features/machines/remote-config", async (orig) => {
+  const cfg = () =>
     Promise.resolve({
-      enabled: true,
       hosts: ["pi", "gpu"].map((label) => ({ name: label, host: { label, host: label, port: 22, user: "u", keyPath: "", addresses: [], jump: "", connect: true } })),
-    }),
-}));
-vi.mock("../../../src/frontend/ui/file-window", () => ({
-  openFileWindow: (h: { label: string }) => {
-    files.opened.push(h.label);
+    });
+  return {
+    ...(await orig<typeof import("../../../src/frontend/ui/features/machines/remote-config")>()),
+    readRemoteConfig: cfg,
+    askRemoteConfig: cfg,
+  };
+});
+vi.mock("../../../src/frontend/ui/features/files/file-window", () => ({
+  openFileWindow: (name: string) => {
+    files.opened.push(name);
     return Promise.resolve();
   },
 }));
 
 // 行为开关读写换成内存里的一份；广播记一笔。
-const behavior = vi.hoisted(() => ({ now: {} as Record<string, unknown>, saved: [] as Record<string, unknown>[] }));
+// `readFails` 置上 ⇒ 严格读（`readBehavior`）读不成；`setBehavior` 收的是补丁（只交拨的那几个键）。
+const behavior = vi.hoisted(() => ({ now: {} as Record<string, unknown>, saved: [] as Record<string, unknown>[], readFails: false }));
 vi.mock("../../../src/frontend/ui/behavior", async (orig) => ({
   ...(await orig<typeof import("../../../src/frontend/ui/behavior")>()),
   getBehavior: () => Promise.resolve({ ...behavior.now }),
+  readBehavior: () => (behavior.readFails ? Promise.reject(new Error("读坏了-xyz")) : Promise.resolve({ ...behavior.now })),
   setBehavior: (b: Record<string, unknown>) => {
     behavior.saved.push(b);
-    behavior.now = b;
+    behavior.now = { ...behavior.now, ...b };
     return Promise.resolve();
   },
 }));
@@ -87,24 +92,24 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(() => Promise.resolve()), 
 import { emit } from "@tauri-apps/api/event";
 import { flipBehavior } from "../../../src/frontend/ui/behavior-toggle";
 import { dispatcher, type OverlayHandle } from "../../../src/frontend/ui/keybindings/registry";
-import { NO_TASKS, TasksPanel, type TaskEntry } from "../../../src/frontend/ui/tasks-panel";
-import type { TasksList } from "../../../src/frontend/ui/generated/TasksList";
-import { AgentsPanel } from "../../../src/frontend/ui/agents-panel";
+import { NO_TASKS, TasksPanel, type TaskEntry } from "../../../src/frontend/ui/features/sessions/record/tasks-panel";
+import type { TasksList } from "../../../src/frontend/ui/generated/sessions/TasksList";
+import { AgentsPanel } from "../../../src/frontend/ui/features/sessions/agents-panel";
 import { MainDrawer } from "../../../src/frontend/ui/main-drawer";
-import { TerminalPage, type TerminalReads } from "../../../src/frontend/ui/terminal-page";
+import { TerminalPage, type TerminalReads } from "../../../src/frontend/ui/features/sessions/terminals/terminal-page";
 import { closeMenu, openMenu } from "../../../src/frontend/ui/kit/menu";
-import { TabManager, type Tab } from "../../../src/frontend/ui/tabs";
+import { TabManager, type Tab } from "../../../src/frontend/ui/features/sessions/tabs";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { announced, goldenFace } from "../../test-support/session-faces";
-import type { TabStore } from "../../../src/frontend/ui/tab-store";
+import type { TabStore } from "../../../src/frontend/ui/features/sessions/tab-store";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { openSftpFromTopbar } from "../../../src/frontend/ui/sftp-host-picker";
-import { sessionCommands } from "../../../src/frontend/ui/session-commands";
-import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
-import { renderMessage, type RenderContext } from "../../../src/frontend/ui/cards/index";
-import type { LineRecord } from "../../../src/frontend/ui/generated/LineRecord";
+import { machineName } from "../../../src/frontend/ui/ipc/chan-caller";
+import { openSftpFromTopbar } from "../../../src/frontend/ui/features/machines/sftp-host-picker";
+import { sessionCommands } from "../../../src/frontend/ui/features/sessions/session-commands";
+import { renderMessage, type RenderContext } from "../../../src/frontend/ui/features/sessions/record/cards/index";
+import type { LineRecord } from "../../../src/frontend/ui/generated/sessions/LineRecord";
 import type { RunInfo } from "../../../src/frontend/ui/generated/RunInfo";
-import type { RunTable } from "../../../src/frontend/ui/runs";
+import type { RunTable } from "../../../src/frontend/ui/features/sessions/record/runs";
 import { copyPattern } from "../../test-support/copy-pattern";
 
 const inside = (tm: TabManager): { store: TabStore } => tm as unknown as { store: TabStore };
@@ -407,18 +412,23 @@ describe("说不清（那台暂时看不见）不当已结束：tab 上是另一
   });
 });
 
-describe("远端文件的多机选单：点外面收起；Esc 只关它", () => {
+describe("栏顶「文件」的多机选单：本机算一台排第一；点外面收起；Esc 只关它", () => {
   afterEach(() => closeMenu());
 
   const press = (el: Element): void => {
     el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
   };
 
-  it("多台 ⇒ 一个选单；点外面收起", async () => {
+  it("本机 ＋ 两台 ⇒ 一个选单、本机在前；挑一台才开；点外面收起", async () => {
     const btn = document.createElement("button");
     document.body.appendChild(btn);
+    files.opened = [];
     await openSftpFromTopbar(btn);
-    expect(document.querySelectorAll("[role=menu]")).toHaveLength(1);
+    const menus = document.querySelectorAll("[role=menu]");
+    expect(menus).toHaveLength(1);
+    const items = [...menus[0].querySelectorAll<HTMLElement>("[role=menuitem]")];
+    expect(items.map((i) => i.textContent)).toEqual([machineName(LOCAL), "pi", "gpu"]);
+    expect(files.opened, "挑之前不开").toEqual([]);
     press(document.body);
     expect(document.querySelectorAll("[role=menu]")).toHaveLength(0);
   });
@@ -436,20 +446,27 @@ describe("远端文件的多机选单：点外面收起；Esc 只关它", () => 
   });
 });
 
+/** 别台的 tab：脸上带那台的名字（后端收下别台的会话那一下盖的那一枚）。 */
+function farTabs(sid: string, origin: string, machine: string): TabManager {
+  const tm = makeTabs([sid], origin);
+  for (const t of tm.tabsInOrder()) t.face = { ...t.face!, machine };
+  return tm;
+}
+
 describe("命令面板：远端会话的机器名只出一次", () => {
   it("会话行：机器名只在徽标那一格（标题里不再带一遍）", () => {
-    const tm = makeTabs(["r"], "pi");
+    const tm = farTabs("r", "pi", "pi");
     const [cmd] = sessionCommands(tm.tabsInOrder(), () => {}, () => undefined);
     expect(cmd.session?.machine).toBe("pi");
     expect(`${cmd.title} ${cmd.session?.title}`, cmd.title).not.toContain("pi");
   });
 
-  it("徽标那一格照那台的名字（机器成品里的 `name`），不照它的键", () => {
-    noteMachine("gpu-01" as never, { name: "〈gpu-01 的名字〉", offlineSaid: "" });
-    const tm = makeTabs(["g"], "gpu-01");
-    const [cmd] = sessionCommands(tm.tabsInOrder(), () => {}, () => undefined);
-    expect(cmd.session?.machine).toBe("〈gpu-01 的名字〉");
-    expect(cmd.session?.origin, "挑会话那一格仍是键").toBe("gpu-01");
+  it("徽标那一格只照脸上那一枚：脸不带 ⇒ 不出（来路是远端也不出）；挑会话那一格是来路", () => {
+    const [far] = sessionCommands(farTabs("g", "gpu-01", "gpu-01").tabsInOrder(), () => {}, () => undefined);
+    expect(far.session?.machine).toBe("gpu-01");
+    expect(far.session?.origin, "挑会话那一格是来路").toBe("gpu-01");
+    const [bare] = sessionCommands(makeTabs(["h"], "gpu-01").tabsInOrder(), () => {}, () => undefined);
+    expect(bare.session?.machine, "脸上没那一枚 ⇒ 不按来路补").toBeNull();
   });
 });
 
@@ -491,10 +508,13 @@ const ctx = (): RenderContext => ({
 
 describe("快捷键翻「自动跟随 / 自动切到前台」：说一句翻成了什么，并告诉设置窗", () => {
   it("翻一下 ⇒ 写盘、主窗口用上、右下角说「自动跟随：关」、发给设置窗翻完之后的两格", async () => {
-    behavior.now = { autoFollowUserActive: true, bringMonitorToFrontOnUserActive: false } as never;
+    behavior.now = { autoFollowUserActive: true, bringMonitorToFrontOnUserActive: false, resumeCommandPresets: ["ccm"] } as never;
+    behavior.saved = [];
+    behavior.readFails = false;
+    vi.mocked(emit).mockClear();
     const applied: unknown[] = [];
     await flipBehavior("autoFollowUserActive", (b) => applied.push(b.autoFollowUserActive));
-    expect(behavior.saved.map((b) => b.autoFollowUserActive)).toEqual([false]);
+    expect(behavior.saved, "只交翻的那一格（预设 · 另一个开关不跟着写回去）").toEqual([{ autoFollowUserActive: false }]);
     expect(applied).toEqual([false]);
     expect([...document.querySelectorAll("#kit-toast-stack > *")].map((t) => t.textContent ?? "").join("|")).toContain(
       copyText("behaviorToggle.autoFollow.off"),
@@ -502,6 +522,28 @@ describe("快捷键翻「自动跟随 / 自动切到前台」：说一句翻成�
     expect(vi.mocked(emit).mock.calls).toEqual([
       ["behavior-toggled", { autoFollowUserActive: false, bringMonitorToFrontOnUserActive: false }],
     ]);
+  });
+
+  it("★ 读不成 ⇒ 一个字节不写、主窗口不改、不告诉设置窗，右下角说一句读不成（审计 03-B1）", async () => {
+    behavior.now = { autoFollowUserActive: true, bringMonitorToFrontOnUserActive: false, resumeCommandPresets: ["ccm"] } as never;
+    behavior.saved = [];
+    behavior.readFails = true;
+    vi.mocked(emit).mockClear();
+    const applied: unknown[] = [];
+    await flipBehavior("autoFollowUserActive", (b) => applied.push(b.autoFollowUserActive));
+    behavior.readFails = false;
+    expect(behavior.saved).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(vi.mocked(emit).mock.calls).toEqual([]);
+    const toasts = [...document.querySelectorAll("#kit-toast-stack > *")].map((t) => t.textContent ?? "").join("|");
+    expect(toasts).toContain(copyText("behaviorToggle.flip.readFailed"));
+  });
+
+  it("翻转这一侧不认识设置窗：`behavior-toggle.ts` 不引 `settings/` 底下任何一份（设置窗要跟着变自己来引它）", () => {
+    const code = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/behavior-toggle.ts"), "utf8");
+    const froms = [...code.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
+    expect(froms.length, "量具失效：一条 import 都没扫到").toBeGreaterThan(0);
+    expect(froms.filter((f) => /(^|\/)settings\//.test(f))).toEqual([]);
   });
 });
 
@@ -531,7 +573,7 @@ describe("一步还没结果时：照会话事实画", () => {
   });
 
   it("★ 会话事实比那一步的卡先到：建卡时就照它画（事实里没有的那一步不画，等下一份事实）", () => {
-    const c = { ...ctx(), needs: { kind: "approve", call: "t2", waitedMs: 65_000, receivedAt: Date.now() }, stepWait: (id: string) => ({ t1: { state: "running", text: null, whyText: null }, t2: { state: "awaiting", text: null, whyText: null } } as Record<string, { state: "running" | "awaiting"; text: null; whyText: null }>)[id] };
+    const c = { ...ctx(), needs: { kind: "approve", call: "t2", waited: fmtDur(65) }, stepWait: (id: string) => ({ t1: { state: "running", text: null, whyText: null }, t2: { state: "awaiting", text: null, whyText: null } } as Record<string, { state: "running" | "awaiting"; text: null; whyText: null }>)[id] };
     const use = { ...(toolCalls([{ id: "t1", name: "Bash", input: {} }, { id: "t2", name: "Bash", input: {} }, { id: "t3", name: "Bash", input: {} }]) as object) } as unknown as LineRecord;
     const r = renderMessage(use, c);
     if (r.kind !== "steps") throw new Error(r.kind);
@@ -691,7 +733,7 @@ describe("事件条：agent 交回 / 来话 · 另一会话 · 后台通知并�
   });
 
   it("界面不判收场通知：不拼那一行、不数、不认状态词", () => {
-    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/cards/speaker-bar.ts"), "utf8");
+    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/record/cards/speaker-bar.ts"), "utf8");
     expect(src).not.toContain('copyText("speaker.notice');
     expect(src).not.toContain('"killed"');
     expect(src).not.toContain("sp.status");

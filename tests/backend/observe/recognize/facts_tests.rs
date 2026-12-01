@@ -567,9 +567,9 @@ fn needs_is_decided_from_the_wait_and_the_pending_call() {
             rank: needs_rank(NeedsKind::Approve, Some(1)),
             waited_ms: Some(1),
             since_ms: Some(42),
-            reply: cmd_wire::needs::NeedsReply::Manual(crate::common::cells::Words(
-                copy_core::copy_text("beAsk.manual.terminal", &[])
-            )),
+            reply: cmd_wire::sessions::asks::needs::NeedsReply::Manual(
+                crate::common::cells::Words(copy_core::copy_text("beAsk.manual.terminal", &[]))
+            ),
         })
     );
     // 批准框里是提问 ⇒ 回答；是计划 ⇒ 批准计划；那台没说是哪种框时同样认这两个工具。
@@ -1582,10 +1582,10 @@ fn ask_is_null_exactly_when_the_manual_line_is_written() {
     ];
     for (name, n, manual) in cases {
         match (n.expect(name).reply, manual) {
-            (cmd_wire::needs::NeedsReply::Manual(said), Some(want)) => {
+            (cmd_wire::sessions::asks::needs::NeedsReply::Manual(said), Some(want)) => {
                 assert_eq!(said, want, "{name}：那一句")
             }
-            (cmd_wire::needs::NeedsReply::Ask { ask, .. }, None) => {
+            (cmd_wire::sessions::asks::needs::NeedsReply::Ask { ask, .. }, None) => {
                 assert!(!ask.choices.is_empty(), "{name}：答得了 ⇒ 选项非空")
             }
             (got, want) => panic!("{name}：该是 {want:?}，交的是 {got:?}"),
@@ -1636,8 +1636,8 @@ fn a_hung_ask_names_the_kind_and_head_even_when_the_pidfile_waits() {
             n.head.clone(),
             n.head_code.clone(),
             match &n.reply {
-                cmd_wire::needs::NeedsReply::Ask { head, .. } => Some(head.clone()),
-                cmd_wire::needs::NeedsReply::Manual(_) => None,
+                cmd_wire::sessions::asks::needs::NeedsReply::Ask { head, .. } => Some(head.clone()),
+                cmd_wire::sessions::asks::needs::NeedsReply::Manual(_) => None,
             },
         )
     };
@@ -1707,14 +1707,21 @@ fn ranked(tier: usize, waited_ms: Option<u64>) -> Needs {
         head_code: None,
         rank: needs_rank(NEEDS_BY_DANGER[tier], waited_ms),
         waited_ms,
-        since_ms: None,
-        reply: cmd_wire::needs::NeedsReply::Manual(crate::common::cells::Words(String::new())),
+        // 有已等就有起点（答出那一刻 1_000_000_000 往回数）；会走的那一句照起点在不在出。
+        since_ms: waited_ms.map(|w| 1_000_000_000u64.saturating_sub(w)),
+        reply: cmd_wire::sessions::asks::needs::NeedsReply::Manual(crate::common::cells::Words(
+            String::new(),
+        )),
     }
 }
 
 /// 一条在等的会话那一行（夹具）：危险度第 `tier` 档 · 已等多久。
-fn waiting_row(sid: &str, tier: usize, waited: Option<u64>) -> cmd_wire::needs::NeedsRow {
-    cmd_wire::needs::NeedsRow {
+fn waiting_row(
+    sid: &str,
+    tier: usize,
+    waited: Option<u64>,
+) -> cmd_wire::sessions::asks::needs::NeedsRow {
+    cmd_wire::sessions::asks::needs::NeedsRow {
         sid: sid.to_string(),
         label: crate::common::cells::Words("t".into()),
         needs: ranked(tier, waited),
@@ -1723,14 +1730,14 @@ fn waiting_row(sid: &str, tier: usize, waited: Option<u64>) -> cmd_wire::needs::
 }
 
 /// 会话外的一项（夹具）：号 `account` 需登录。
-fn account_item(account: &str) -> cmd_wire::needs::ManualItem {
-    cmd_wire::needs::ManualItem::AccountLogin {
+fn account_item(account: &str) -> cmd_wire::sessions::asks::needs::ManualItem {
+    cmd_wire::sessions::asks::needs::ManualItem::AccountLogin {
         agent: "claude".into(),
         account: account.into(),
         said: account.into(),
-        fix: cmd_wire::needs::ManualFix {
+        fix: cmd_wire::sessions::asks::needs::ManualFix {
             command: "login-start".into(),
-            args: cmd_wire::needs::LoginStartReq::Account {
+            args: cmd_wire::sessions::asks::needs::LoginStartReq::Account {
                 agent: None,
                 account: account.into(),
             },
@@ -1743,7 +1750,7 @@ fn plan_at(workspace: &str, slice: &str, cell: Option<(&str, &str)>) -> NeedAt {
     NeedAt {
         workspace: workspace.into(),
         slice: slice.into(),
-        cell: cell.map(|(id, label)| cmd_wire::needs::NeedsCell {
+        cell: cell.map(|(id, label)| cmd_wire::sessions::asks::needs::NeedsCell {
             id: id.into(),
             label: label.into(),
         }),
@@ -1751,8 +1758,8 @@ fn plan_at(workspace: &str, slice: &str, cell: Option<(&str, &str)>) -> NeedAt {
 }
 
 /// 一项的短名（判先后用）：会话 ⇒ sid；计划 ⇒ `片@格`（没有格 ⇒ `片@-`）；会外 ⇒ `@号`。
-fn item_name(i: &cmd_wire::needs::NeedsItem) -> String {
-    use cmd_wire::needs::{ManualItem, NeedsItem};
+fn item_name(i: &cmd_wire::sessions::asks::needs::NeedsItem) -> String {
+    use cmd_wire::sessions::asks::needs::{ManualItem, NeedsItem};
     match i {
         NeedsItem::Session { session, .. } => session.sid.clone(),
         NeedsItem::Plan { slice, cell, .. } => {
@@ -1807,31 +1814,31 @@ fn one_machines_needs_are_sessions_then_plan_cells_then_the_rest() {
     );
     // 回包两端同一个类型：解得开、重写出来一样。
     let wire = serde_json::to_value(&got).unwrap();
-    let back: cmd_wire::needs::NeedsList = serde_json::from_value(wire.clone()).unwrap();
+    let back: cmd_wire::sessions::asks::needs::NeedsList =
+        serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(&back).unwrap(), wire);
 }
 
 /// ★ 会话那一项带写好的会走的钟（[`needs_list`] 一处写）：状态那一句的种类是 `needs.text`、钉条那一句的种类是 `needs.head`，
-/// 已等多久那一截留空位（各出口照 `waitedMs` ＋ 收到以后走过的填）；不知道等了多久 ⇒ 不带。
+/// 已等多久那一截留空位（各出口照（`sentAt` − `sinceMs`）＋ 收到以后走过的填）；不知道等了多久 ⇒ 不带。
 #[test]
 fn a_waiting_session_item_carries_the_written_clock() {
     let mut a = waiting_row("a", 0, Some(5_000));
     a.needs.text = crate::common::cells::Words("核心·t".into());
     a.needs.head = crate::common::cells::Words("核心·h".into());
     let got = needs_list(vec![a, waiting_row("b", 0, None)], &[], Ok(vec![]), vec![]);
-    let clock = |sid: &str| {
-        got.items
-            .iter()
-            .find_map(|i| match i {
-                cmd_wire::needs::NeedsItem::Session { session, clock, .. }
-                    if session.sid == sid =>
-                {
-                    Some(clock.clone())
-                }
-                _ => None,
-            })
-            .unwrap()
-    };
+    let clock =
+        |sid: &str| {
+            got.items
+                .iter()
+                .find_map(|i| match i {
+                    cmd_wire::sessions::asks::needs::NeedsItem::Session {
+                        session, clock, ..
+                    } if session.sid == sid => Some(clock.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
     let line = |kind: &str| {
         crate::common::cells::Words(copy_core::copy_text(
             "sessionFace.state.waiting",
@@ -1840,7 +1847,7 @@ fn a_waiting_session_item_carries_the_written_clock() {
     };
     assert_eq!(
         clock("a"),
-        Some(cmd_wire::needs::NeedsClock {
+        Some(cmd_wire::sessions::asks::needs::NeedsClock {
             text: line("核心·t"),
             head: line("核心·h"),
         })
@@ -1898,9 +1905,12 @@ fn needs_merge_orders_across_machines_by_the_one_rule() {
         ),
     ];
     for (name, rows, want) in cases {
-        let mut machines: Vec<(cmd_wire::Machine, cmd_wire::needs::NeedsList)> = Vec::new();
+        let mut machines: Vec<(
+            cmd_wire::Machine,
+            cmd_wire::sessions::asks::needs::NeedsList,
+        )> = Vec::new();
         for (m, sid, tier, waited) in *rows {
-            let item = cmd_wire::needs::NeedsItem::Session {
+            let item = cmd_wire::sessions::asks::needs::NeedsItem::Session {
                 rank: ranked(*tier, *waited).rank,
                 clock: None,
                 session: waiting_row(sid, *tier, *waited),
@@ -1909,10 +1919,11 @@ fn needs_merge_orders_across_machines_by_the_one_rule() {
                 Some(x) => x.1.items.push(item),
                 None => machines.push((
                     cmd_wire::Machine::named(m.to_string()),
-                    cmd_wire::needs::NeedsList {
+                    cmd_wire::sessions::asks::needs::NeedsList {
                         items: vec![item],
                         ended: vec![],
                         manual_unreadable: None,
+                        sent_at: None,
                     },
                 )),
             }
@@ -2318,7 +2329,7 @@ fn the_state_line_says_asks_only_when_the_dressed_need_carries_an_ask() {
         }
         dress_ask_with(None, Some(a), 4_000)
     };
-    let asks = |a: A, w: Option<Needs>| line_of(Some(a), &f, w.as_ref()).map(|l| l.asks);
+    let asks = |a: A, w: Option<Needs>| line_of(Some(a), &f, w.as_ref()).map(|l| l.asks());
     assert_eq!(asks(A::NeedsYou, hung(false)), Some(true), "挂着有选项");
     assert_eq!(asks(A::NeedsYou, hung(true)), Some(false), "挡着终端的");
     assert_eq!(asks(A::NeedsYou, None), Some(false), "没配上请求");
@@ -2326,5 +2337,36 @@ fn the_state_line_says_asks_only_when_the_dressed_need_carries_an_ask() {
         asks(A::Working, hung(false)),
         Some(false),
         "一轮在跑、没在等人"
+    );
+}
+
+/// ★ 在等的那一份只经脸出：会话事实写出去不带 `needs`（`line_of` 照拿配上的那一份）；`Needs` 写出去带起点 `sinceMs`、不带已等多久
+/// （状态一句会走的那一截也照这个起点）。
+#[test]
+fn the_needs_leave_the_facts_and_their_start_stays_in_the_backend() {
+    use crate::agents::asks::{specimen, Asked};
+    use crate::agents::SessionActivity as A;
+    let n = dress_ask_with(
+        None,
+        Some(Asked {
+            ask: specimen(),
+            since_ms: 1_000,
+        }),
+        4_000,
+    )
+    .expect("挂着的请求配出一份");
+    assert_eq!(n.since_ms, Some(1_000), "起点在后端那一份上");
+    let mut f = SessionFacts::default();
+    f.needs = Some(n.clone());
+    let facts = serde_json::to_value(&f).unwrap();
+    assert!(facts.get("needs").is_none(), "会话事实不带 needs：{facts}");
+    let wire = serde_json::to_value(&n).unwrap();
+    assert_eq!(wire["sinceMs"], 1_000, "线上带起点：{wire}");
+    assert!(wire.get("waitedMs").is_none(), "线上不带已等多久：{wire}");
+    let line = line_of(Some(A::NeedsYou), &f, f.needs.as_ref()).expect("在等人有那一句");
+    assert_eq!(
+        line.clock.map(|c| c.from),
+        Some(1_000),
+        "会走的那一截照后端那一份的起点"
     );
 }

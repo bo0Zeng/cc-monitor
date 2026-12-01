@@ -12,11 +12,12 @@ import { commands } from "../ipc/commands";
 import { toast, failToast } from "../kit/toast";
 import { button, setDisabled } from "../kit/button";
 import { toggleSwitch } from "../kit/switch";
+import { select, type SelectHandle, type SelectOption } from "../kit/select";
 import { icon } from "../kit/icon";
 import { clearRestartNeeded, markRestartNeeded } from "./restart-notice";
-import { restartNowButton } from "./restart-now";
+import { restartNowButton, type RestartDeps } from "./restart-now";
 import { copyText } from "../copy-table";
-import { openFileWindow } from "../file-window";
+import { openFileWindow } from "../features/files/file-window";
 import { LOCAL } from "../ipc/origin";
 import { writeClipboard } from "../clipboard";
 import type { DiagnosticsConfig } from "../generated/DiagnosticsConfig";
@@ -30,6 +31,12 @@ const LEVELS = (): readonly (readonly [string, string])[] => [
   ["info", copyText("diagnostics.level.info")],
   ["debug", copyText("diagnostics.level.debug")],
 ];
+
+/** 下拉里的几档：四档 ＋ 盘上那一档若在四档以外（手改过）就照原样多摆一项，不悄悄换成别的。 */
+function levelOptions(onDisk: string | null): SelectOption[] {
+  const four = LEVELS().map(([value, label]) => ({ value, label }));
+  return onDisk === null || four.some((o) => o.value === onDisk) ? four : [...four, { value: onDisk, label: onDisk }];
+}
 
 type SwitchHandle = ReturnType<typeof toggleSwitch>;
 
@@ -45,14 +52,15 @@ export class DiagnosticsSection {
   private readonly copyBtns: HTMLButtonElement[] = [];
   private readonly logEnabled: SwitchHandle;
   private readonly restartLine: HTMLElement;
-  private readonly levelSelect: HTMLSelectElement;
+  private readonly levelSelect: SelectHandle;
   private readonly errorToast: SwitchHandle;
   private readonly saveError: HTMLElement;
   private readonly todayRow: HTMLElement;
   private readonly outputRow: HTMLElement;
   private readonly fallback: HTMLElement;
 
-  constructor() {
+  /** `restart`：［现在重启］问「会断哪几个会话」的那一口（设置面板交）。 */
+  constructor(restart: RestartDeps) {
     const root = document.createElement("div");
     root.className = "settings-headless diag-page";
     this.root = root;
@@ -73,7 +81,7 @@ export class DiagnosticsSection {
     this.restartLine = document.createElement("div");
     this.restartLine.className = "diag-restart";
     this.restartLine.hidden = true;
-    this.restartLine.append(icon("warning", "compact"), document.createTextNode(copyText("diagnostics.file.restart")), restartNowButton());
+    this.restartLine.append(icon("warning", "compact"), document.createTextNode(copyText("diagnostics.file.restart")), restartNowButton(restart));
     this.logEnabled = toggleSwitch({
       label: copyText("diagnostics.file.enable"),
       on: false,
@@ -84,16 +92,13 @@ export class DiagnosticsSection {
 
     // ── 记多细 ──
     const level = this.line(copyText("diagnostics.build.level"));
-    this.levelSelect = document.createElement("select");
-    this.levelSelect.className = "settings-input";
-    for (const [v, said] of LEVELS()) {
-      const opt = document.createElement("option");
-      opt.value = v;
-      opt.textContent = said;
-      this.levelSelect.appendChild(opt);
-    }
-    this.levelSelect.addEventListener("change", () => void this.save({ log_level: this.levelSelect.value }));
-    level.row.appendChild(this.levelSelect);
+    this.levelSelect = select({
+      label: copyText("diagnostics.build.level"),
+      options: levelOptions(null),
+      fixed: true,
+      onChange: (v) => void this.save({ log_level: v }),
+    });
+    level.row.appendChild(this.levelSelect.el);
     root.appendChild(level.row);
 
     // ── 后台出错 · 弹提示 ──
@@ -191,7 +196,7 @@ export class DiagnosticsSection {
 
   /** 会写回壳的那三格：读回来之前一律不可交互（构造期的值不是真状态）。 */
   private setControlsReady(ready: boolean): void {
-    this.levelSelect.disabled = !ready;
+    this.levelSelect.setDisabled(!ready);
     for (const sw of [this.logEnabled, this.errorToast]) sw.input.setAttribute("aria-disabled", String(!ready));
   }
 
@@ -219,14 +224,7 @@ export class DiagnosticsSection {
   private paintConfig(cfg: DiagnosticsConfig): void {
     this.logEnabled.set(cfg.log_enabled);
     this.errorToast.set(cfg.error_toast);
-    if (![...this.levelSelect.options].some((o) => o.value === cfg.log_level)) {
-      // 盘上是这四档以外的值（手改过）：照原样摆出来，不悄悄换成别的。
-      const opt = document.createElement("option");
-      opt.value = cfg.log_level;
-      opt.textContent = cfg.log_level;
-      this.levelSelect.appendChild(opt);
-    }
-    this.levelSelect.value = cfg.log_level;
+    this.levelSelect.setOptions(levelOptions(cfg.log_level), cfg.log_level);
     this.restartLine.hidden = this.logEnabledAtStart === null || cfg.log_enabled === this.logEnabledAtStart;
   }
 
@@ -234,7 +232,7 @@ export class DiagnosticsSection {
   private async readReport(): Promise<void> {
     try {
       this.report = await commands.diagnostics_report();
-      this.unknownLine.textContent = unknownSaid(this.report);
+      this.unknownLine.textContent = this.report.unknownSaid;
     } catch (e) {
       this.report = null;
       sayFailure(this.unknownLine, copyText("diagnostics.unknown.unread"), e);
@@ -276,7 +274,7 @@ export class DiagnosticsSection {
     } catch (e) {
       sayFailure(this.saveError, copyText("remote.save.failed"), e);
       this.saveError.hidden = false;
-      this.levelSelect.value = cur.log_level;
+      this.levelSelect.setValue(cur.log_level);
       return false;
     }
     this.current = cfg;
@@ -314,18 +312,6 @@ export class DiagnosticsSection {
       this.todayRow.replaceChildren(fileText(copyText("diagnostics.files.today"), said, false), ...(copy ? [copy] : []));
     }
   }
-}
-
-/** 「未识别数据」那一行：有数的几台 · config.json 几项 · 已计入诊断信息；都没有 ⇒ 无；读不到的那台照实说。 */
-export function unknownSaid(r: DiagnosticsReport): string {
-  const parts: string[] = [];
-  for (const m of r.unknown) {
-    if (m.records === null) parts.push(copyText("diagnostics.unknown.machineUnread", { machine: m.machine }));
-    else if (m.records > 0) parts.push(copyText("diagnostics.unknown.machine", { machine: m.machine, n: m.records }));
-  }
-  if (r.configUnknown > 0) parts.push(copyText("diagnostics.unknown.config", { n: r.configUnknown }));
-  if (parts.length === 0) return copyText("hostKey.compare.none");
-  return copyText("diagnostics.unknown.line", { parts: parts.join(copyText("kit.text.sep")) });
 }
 
 /** 壳写好的大小照抄；读不到大小（`null`）⇒ 那一格不摆。 */

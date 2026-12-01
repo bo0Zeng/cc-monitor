@@ -2,8 +2,8 @@
  * 🔴 **config.json 丢更新**的复现判据（E §E1 · B §2.4）。
  *
  * 守的要求（住址）：
- * -：「两者 …… 各自只写自己那个键」；`§C.3`：「**只动自己那个键**（`tabBar.order`），不整段覆盖 ——
- *   否则 order 与 pinned 两条路会互相把对方写没」。
+ * -：「两者 …… 各自只写自己那个键」；`§C.3`：「**只动自己那个键**（`tabBar.collapsed`），不整段覆盖 ——
+ *   否则段里几条路会互相把对方写没」。
  * -：「两边写不同的文件 ⇒ 单写者，『读—改—写整份覆盖掉对方刚写的键』那个竞态在构造上不存在」
  *   —— config.json 是**同一个文件、多个写者**，本条要的是同一个性质：谁写的键谁的值留在盘上。
  *
@@ -66,12 +66,11 @@ const KEYS = { "open-settings": "Ctrl+,", "kill-session": null };
 
 /** 手写期望：全部写者一起发之后，交出去的补丁**恰好**是这几条（不论先后）。 */
 const EXPECTED: Edit[] = [
-  { op: "set", path: ["tabBar", "order"], value: ["sid-b", "sid-a"] },
   { op: "set", path: ["tabBar", "collapsed"], value: ["g1"] },
-  { op: "set", path: ["tabBar", "hiddenOpen"], value: true },
   ...Object.entries(BEHAVIOR).map(([k, value]): Edit => ({ op: "set", path: [k], value })),
   { op: "set", path: ["theme"], value: { bg: "#010203" } },
-  { op: "set", path: ["keybindings"], value: KEYS },
+  // 快捷键只交改到的那几个 id（审计 03-B1：整键替换会抹掉盘上别的 id，连本版认不出的）。
+  ...Object.entries(KEYS).map(([id, value]): Edit => ({ op: "set", path: ["keybindings", id], value })),
   // 机器表 · Claude 数据目录不在这份文件里了（住本机后端 `machines.json` / `prefs.json`，写口是 `machines-set` / `prefs-set`），不在本条的写者里。
 ];
 const byPath = (a: Edit, b: Edit) => a.path.join(".").localeCompare(b.path.join("."));
@@ -82,13 +81,13 @@ async function realm(): Promise<{
   settings: () => Promise<unknown>[];
 }> {
 
-  const bar = await import("../../../src/frontend/ui/tab-bar-state");
+  const bar = await import("../../../src/frontend/ui/features/sessions/tab-bar-state");
   const beh = await import("../../../src/frontend/ui/behavior");
   const theme = await import("../../../src/frontend/ui/theme");
   const kb = await import("../../../src/frontend/ui/keybindings/store");
   return {
-    // 主窗：tab 栏那几条（E1 的原形：拖放同拍发收起 ＋ 顺序；组与固定住后端，不在这份文件里）。
-    main: () => [bar.setTabOrder(["sid-b", "sid-a"]), bar.setCollapsed(["g1"]), bar.setHiddenOpen(true)],
+    // 主窗：tab 栏那一条（收着的组；组 · 固定 · 先后住后端，不在这份文件里）。
+    main: () => [bar.setCollapsed(["g1"])],
     // 设置窗：其余全部
     settings: () => [
       beh.setBehavior(BEHAVIOR),
@@ -123,5 +122,36 @@ describe("CFG1 J1 · 两个 realm × 全部写者同时写，谁写的键谁的�
     disk.delays = [3];
     await Promise.all([cfg.patchConfig([cfg.setAt(["tabBar", "collapsed"], v1)]), cfg.patchConfig([cfg.setAt(["tabBar", "collapsed"], v2)])]);
     expect(disk.patches, "写口照到达的先后落盘 ⇒ 后发的要后到").toEqual([[{ op: "set", path: ["tabBar", "collapsed"], value: v1 }], [{ op: "set", path: ["tabBar", "collapsed"], value: v2 }]]);
+  });
+});
+
+// 审计 03-B1：快捷键的存取 —— 只写交给它的那几个 id；严格读读不成就抛（宽容读照旧回空、给开页用）。
+describe("B1 快捷键存取：按 id 写 · 读不成不当空", () => {
+  beforeEach(() => {
+    disk.text = "{}";
+    disk.patches = [];
+    disk.delays = [];
+  });
+
+  it("★ setKeybindings 只交那几个 id；交 undefined ⇒ 删那一条（回默认），不碰别的", async () => {
+    vi.resetModules();
+    const kb = await import("../../../src/frontend/ui/keybindings/store");
+    await kb.setKeybindings({ "tab.next": "KeyQ", "tab.prev": undefined });
+    expect(disk.patches).toEqual([
+      [
+        { op: "set", path: ["keybindings", "tab.next"], value: "KeyQ" },
+        { op: "remove", path: ["keybindings", "tab.prev"] },
+      ],
+    ]);
+  });
+
+  it("★ 盘上读不成 ⇒ readKeybindings 抛（不拿空表当盘上那份）；getKeybindings 照旧回空（开页按默认起）", async () => {
+    vi.resetModules();
+    const kb = await import("../../../src/frontend/ui/keybindings/store");
+    disk.text = "{坏的";
+    await expect(kb.readKeybindings()).rejects.toThrow();
+    expect(await kb.getKeybindings()).toEqual({});
+    disk.text = JSON.stringify({ keybindings: { "tab.next": "KeyQ", "某个将来的动作": "KeyW" } });
+    expect(await kb.readKeybindings(), "读成了：认得的 id 照收（认不出的不进分派器，盘上照留）").toEqual({ "tab.next": "KeyQ" });
   });
 });

@@ -52,7 +52,7 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../../src/frontend/ui/behavior", () => ({
   getBehavior: vi.fn().mockResolvedValue({ resumeCommand: "cct" }),
 }));
@@ -68,13 +68,14 @@ import {
   settleOutline,
   type RigPayload,
 } from "../../../test-support/session-viewer-rig";
-import { TabManager, type Tab } from "../../../../src/frontend/ui/tabs";
-import { SessionFindPanel, type SessionFindHost } from "../../../../src/frontend/ui/views/session-find";
+import { TabManager, type Tab } from "../../../../src/frontend/ui/features/sessions/tabs";
+import { SessionFindPanel, type SessionFindHost } from "../../../../src/frontend/ui/features/sessions/history/views/session-find";
 import { dispatcher } from "../../../../src/frontend/ui/keybindings/registry";
-import { findInSession, type FindResult } from "../../../../src/frontend/ui/session-reads";
-import { FindStrip, __resetFindScopeForTests } from "../../../../src/frontend/ui/find-strip";
+import { findInSession, type FindResult } from "../../../../src/frontend/ui/features/sessions/session-reads";
+import { FindStrip, __resetFindScopeForTests } from "../../../../src/frontend/ui/features/sessions/history/find-strip";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import type { JumpTarget } from "../../../../src/frontend/ui/views/user-input-panel";
+import { saidOf } from "../../../../src/frontend/ui/kit/detail";
+import type { JumpTarget } from "../../../../src/frontend/ui/features/sessions/record/views/user-input-panel";
 
 const hit = (uuid: string, matched = "needle", before = "a ", after = " b", turn = 0) => ({
   uuid,
@@ -254,6 +255,39 @@ describe("会话内查找 · 搜索", () => {
     list.dispatchEvent(new Event("scroll"));
     await settleOutline();
     expect(search, "列完了不再要").toHaveBeenCalledTimes(2);
+  });
+
+  it("★ 续页没成 ⇒ 清单尾巴上一行写那台那一句 ＋［重试］；点［重试］续成 ⇒ 多出那几条、那一行没了；抛错 ⇒ 那一行是 saidOf 那一句", async () => {
+    const pages: Array<FindResult | Error> = [
+      found([hit("a"), hit("b")], 4, "甲页头"),
+      { available: false, reason: "核心·那台这一页没读到", hits: [], total: 0 },
+      found([hit("c")], 4, "乙页头"),
+      new Error("核心·通道断了"),
+    ];
+    const search = vi.fn(async () => {
+      const p = pages.shift()!;
+      if (p instanceof Error) throw p;
+      return p;
+    });
+    const { p } = panelWith({ search } as Partial<SessionFindHost>);
+    enter(p, "x");
+    await settleOutline();
+    const list = q(p, "[role=listbox]");
+    Object.defineProperty(list, "scrollHeight", { value: 100, configurable: true });
+    Object.defineProperty(list, "clientHeight", { value: 100, configurable: true });
+    const tail = (): HTMLElement | null => p.el.querySelector<HTMLElement>("[data-role=find-more-failed]");
+    list.dispatchEvent(new Event("scroll"));
+    await settleOutline();
+    expect(tail()?.textContent, "续页回不可用 ⇒ 那台那一句").toContain("核心·那台这一页没读到");
+    const retry = tail()!.querySelector<HTMLButtonElement>("button")!;
+    expect(retry.textContent).toBe(copyText("front.act.retry"));
+    retry.click();
+    await settleOutline();
+    expect(hitRows(p.el).map((r) => r.dataset.hitUuid)).toEqual(["a", "b", "c"]);
+    expect(tail(), "续成了 ⇒ 那一行摘掉").toBeNull();
+    list.dispatchEvent(new Event("scroll"));
+    await settleOutline();
+    expect(tail()?.textContent, "抛错 ⇒ saidOf 那一句（不带 Error: 前缀）").toBe(saidOf(new Error("核心·通道断了")) + copyText("front.act.retry"));
   });
 
   it("零条 ⇒ 照摆那台的那一句；查不了 ⇒ 说原因；空查询 ⇒ 不发", async () => {

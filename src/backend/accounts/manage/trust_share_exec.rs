@@ -11,7 +11,9 @@
 //! - 整趟持账号库那把锁（与 MCP 同步 · 改账号库那几条命令同一把）。写不成只出声，不挡起会话。
 
 use super::layout;
-use super::mcp_share_exec::{lock, manifest_in, put_private, read_text, MAX_CONFIG_BYTES};
+use super::mcp_share_exec::{
+    lock, manifest_in, manifest_in_among, put_private, read_text, MAX_CONFIG_BYTES,
+};
 use super::model::{Account, Manifest};
 use super::scan::{self, join};
 use super::trust_share;
@@ -39,7 +41,7 @@ pub enum Marked {
 
 /// 同步一趟（文件事件 · 加号 · 建库之后）。回改写了的号名。这台没有账号库 / 那一家没有「信任」这件事 ⇒ 什么都不做。
 pub fn sync(d: &dyn Door) -> Result<Vec<String>, Said> {
-    let home = super::scan::home(d).map_err(|e| Said::new("io_failed", e))?;
+    let home = super::scan::home(d).map_err(|e| e.recoded("io_failed"))?;
     let _held = lock(&home)?;
     let Some(m) = manifest_in(&home)? else {
         return Ok(Vec::new());
@@ -89,21 +91,28 @@ struct TrustFamily {
     family: Manifest,
 }
 
-/// 注册表里有「信任」这件事、清单里有它的号的每一家（同步与「账号 0 缺的信任」同一份取法）。
+/// 注册表里声明了信任格的每一家（家名 · 账号面 · 信任格）：「哪几家有信任这件事」只在这里判，只吃注册表
+/// （监看认文件名不看清单，[`trust_families`] 再加「清单里有它的号」）。
+pub(crate) fn trust_faces(
+    registry: &[crate::agents::Adapter],
+) -> impl Iterator<Item = (&'static str, crate::agents::AccountsFace, TrustCells)> + '_ {
+    registry
+        .iter()
+        .filter_map(|a| a.accounts.and_then(|f| f.trust.map(|t| (a.kind, f, t))))
+}
+
+/// 注册表里有「信任」这件事（[`trust_faces`]）、清单里有它的号的每一家（同步与「账号 0 缺的信任」同一份取法）。
 fn trust_families(
     home: &str,
     registry: &[crate::agents::Adapter],
     m: &Manifest,
 ) -> Vec<TrustFamily> {
-    registry
-        .iter()
-        .filter_map(|a| {
-            let f = a.accounts?;
-            let cells = f.trust?;
-            let family = of_family(registry, m, a.kind);
+    trust_faces(registry)
+        .filter_map(|(kind, f, cells)| {
+            let family = of_family(registry, m, kind);
             family.managed().next()?;
             Some(TrustFamily {
-                kind: a.kind,
+                kind,
                 cells,
                 file: f.config_file,
                 zero: layout::base_config_of(&f, home),
@@ -181,10 +190,10 @@ pub struct ZeroGap {
 
 /// 这台账号库里各家账号 0 缺的信任（没有账号库 · 读不出 ⇒ 空）。家与号照 `registry`（足迹那一趟取的那一份）。只读，不持锁。
 pub fn zero_gaps(d: &dyn Door, registry: &[crate::agents::Adapter]) -> Vec<ZeroGap> {
-    let Ok(home) = super::scan::home(d) else {
+    let Ok(home) = super::scan::home(d).map_err(crate::common::said::IntoNote::into_note) else {
         return Vec::new();
     };
-    match manifest_in(&home) {
+    match manifest_in_among(registry, &home) {
         Ok(Some(m)) => zero_gaps_among(&home, registry, &m),
         _ => Vec::new(),
     }
@@ -253,10 +262,10 @@ pub struct OutsideLibrary {
 
 /// 这台清单里有「信任」这件事的那几家、号目录不在账号库里的号（没有账号库 · 读不出 ⇒ 空）。家与号照 `registry`（足迹那一趟取的那一份）。只读，不持锁。
 pub fn outside_library(d: &dyn Door, registry: &[crate::agents::Adapter]) -> Vec<OutsideLibrary> {
-    let Ok(home) = super::scan::home(d) else {
+    let Ok(home) = super::scan::home(d).map_err(crate::common::said::IntoNote::into_note) else {
         return Vec::new();
     };
-    match manifest_in(&home) {
+    match manifest_in_among(registry, &home) {
         Ok(Some(m)) => outside_library_among(&home, registry, &m),
         _ => Vec::new(),
     }
@@ -413,7 +422,7 @@ pub fn pretrust(
     config_dir: &str,
     cwd: &str,
 ) -> Result<Marked, crate::common::said::Said> {
-    let home = super::scan::home(d)?;
+    let home = super::scan::home(d).map_err(|e| e.recoded("io_failed"))?;
     let _held = lock(&home)?;
     let Some(m) = manifest_in(&home)? else {
         return Ok(Marked::Nothing);

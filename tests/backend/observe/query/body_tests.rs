@@ -139,6 +139,7 @@ fn the_record_face_follows_the_root_the_file_lives_under() {
             launch: None,
             compact_request: None,
             clear_request: None,
+            shell_prefix: None,
             local: None,
             live: crate::agents::LiveBy::Unknown,
             asks: None,
@@ -534,5 +535,291 @@ fn a_start_taken_before_the_file_shrank_is_not_read_from() {
         let (page, _) = read_lines_after(&target, seek, 1, Some(3), 1 << 20, 1 << 20).unwrap();
         assert_eq!(page.lines, vec![line(1, width), line(2, width)], "{shape}");
     }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 记录路径上放一个目录（打得开、读不了：`EISDIR`），回家目录 · 那条路径 · 读不动时该说的那一句。
+/// 目录里放一份东西：有的文件系统上空目录的长度是 0，读的那几处会当「没东西可读」直接回空。
+#[cfg(unix)]
+fn unreadable_record(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, String) {
+    let home = test_home::scratch(tag);
+    let dir = home.join("projects").join("-p").join("s-dir.jsonl");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("x"), b"x").unwrap();
+    assert!(
+        std::fs::metadata(&dir).unwrap().len() > 0,
+        "目录长度是 0，夹具不成立"
+    );
+    let dir = dir.canonicalize().unwrap();
+    let want = copy_text(
+        "reason.fs.readFailed",
+        &[
+            ("path", &dir.display().to_string()),
+            (
+                "why",
+                &copy_core::io_reason(std::io::ErrorKind::IsADirectory),
+            ),
+        ],
+    );
+    (home, dir, want)
+}
+
+/// 读不动的那一份：码 `failed`，那一句恰是 `want`，原话里有哪一步（`step`）。
+#[cfg(unix)]
+fn assert_read_failed(got: Said, want: &str, step: &str, what: &str) {
+    assert_eq!(got.code.as_deref(), Some("failed"), "{what}：{got:?}");
+    assert_eq!(got.said, want, "{what}");
+    assert!(
+        got.raw.as_deref().is_some_and(|r| r.contains(step)),
+        "{what}：哪一步没进原话：{got:?}"
+    );
+}
+
+/// 按路径读正文读不动 ⇒ `failed`：那一句是 `reason.fs.readFailed`（路径 · 原因词），哪一步与下层的错误文字进原话、不上那一句。
+#[cfg(unix)]
+#[test]
+fn a_record_that_cannot_be_read_says_read_failed_with_the_path_and_keeps_the_step_as_raw() {
+    let (home, dir, want) = unreadable_record("body-unreadable");
+    let path = dir.to_string_lossy().into_owned();
+    let homes = crate::agents::IntoHomes::into_homes(&home);
+    let page = read_page(&homes, &path, 0, None, 1 << 10, 1 << 10).map(drop);
+    assert_read_failed(page.unwrap_err(), &want, "read failed", "read_page");
+    let back = read_back(&homes, &path, None, 1 << 10, 1 << 10).map(drop);
+    assert_read_failed(back.unwrap_err(), &want, "read failed", "read_back");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 按行号读、扫到一半读坏了：`read_lines_at` 只知道原因词，`read_lines_after` 补上是哪一份 ⇒ 同一句 `reason.fs.readFailed`，
+/// 原话是扫描那一步的。
+#[cfg(unix)]
+#[test]
+fn a_scan_that_breaks_names_the_record_it_was_reading() {
+    let (home, dir, want) = unreadable_record("body-scan-unreadable");
+    let got = read_lines_after(&dir, (0, 0), 0, None, 1 << 10, 1 << 10).map(drop);
+    assert_read_failed(got.unwrap_err(), &want, "scan failed", "read_lines_after");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+// ───────────── 按路径读记录的那几问：失败那一句走文案表、英文进原话 ─────────────
+
+/// 那一份：码不管，那一句恰是 `want`，原话里有 `raw`。
+fn assert_said(got: Said, want: &str, raw: &str, what: &str) {
+    assert_eq!(got.said, want, "{what}：{got:?}");
+    assert!(
+        got.raw.as_deref().is_some_and(|r| r.contains(raw)),
+        "{what}：英文那一句没进原话：{got:?}"
+    );
+}
+
+/// 路径在记录树外 · 不是会话文件 ⇒ `beHistoryQuery.path.refused`（路径），围栏的英文进原话。
+#[test]
+fn a_path_the_fence_refuses_says_so_from_the_copy_table_for_every_read() {
+    use crate::observe::query::{locate, tail};
+    let home = test_home::scratch("said-refused");
+    let elsewhere = home.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let outside = elsewhere.join("s.jsonl");
+    std::fs::write(&outside, format!("{USER}\n")).unwrap();
+    let proj = home.join("projects").join("-p");
+    std::fs::create_dir_all(&proj).unwrap();
+    let txt = proj.join("notes.txt");
+    std::fs::write(&txt, "x\n").unwrap();
+    let homes = crate::agents::IntoHomes::into_homes(&home);
+    for (p, raw) in [(&outside, "refusing"), (&txt, "non-jsonl")] {
+        let path = p.to_string_lossy().into_owned();
+        let want = copy_text("beHistoryQuery.path.refused", &[("path", &path)]);
+        let limits = Vec::new();
+        let all: Vec<(&str, Said)> = vec![
+            (
+                "tail_now",
+                tail::tail_now(&homes, &path, 10).map(drop).unwrap_err(),
+            ),
+            (
+                "mark_at",
+                tail::mark_at(&homes, &path, 0, 1, 1 << 10)
+                    .map(drop)
+                    .unwrap_err(),
+            ),
+            (
+                "cold_scan",
+                locate::cold_scan(&homes, &path).map(drop).unwrap_err(),
+            ),
+            (
+                "scan_from",
+                locate::scan_from(&homes, &path, 0).map(drop).unwrap_err(),
+            ),
+            (
+                "facts",
+                locate::facts(&homes, &path, &limits, None)
+                    .map(drop)
+                    .unwrap_err(),
+            ),
+            (
+                "open_session_at",
+                locate::open_session_at(&homes, &path, 0)
+                    .map(drop)
+                    .unwrap_err(),
+            ),
+            (
+                "session_path_at",
+                locate::session_path_at(&homes, &path)
+                    .map(drop)
+                    .unwrap_err(),
+            ),
+        ];
+        for (what, got) in all {
+            assert_said(got, &want, raw, what);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 路径上是读不动的东西（目录）⇒ `reason.fs.readFailed`（路径 · 原因词），哪一步进原话。
+#[cfg(unix)]
+#[test]
+fn a_record_that_cannot_be_read_says_read_failed_for_every_read() {
+    use crate::observe::query::{locate, tail};
+    let (home, dir, want) = unreadable_record("said-unreadable");
+    let path = dir.to_string_lossy().into_owned();
+    let homes = crate::agents::IntoHomes::into_homes(&home);
+    let limits = Vec::new();
+    let all: Vec<(&str, Said, &str)> = vec![
+        (
+            "tail_now",
+            tail::tail_now(&homes, &path, 10).map(drop).unwrap_err(),
+            "scan failed",
+        ),
+        (
+            "mark_at",
+            tail::mark_at(&homes, &path, 0, 1, 1 << 10)
+                .map(drop)
+                .unwrap_err(),
+            "read failed",
+        ),
+        (
+            "cold_scan",
+            locate::cold_scan(&homes, &path).map(drop).unwrap_err(),
+            "scan failed",
+        ),
+        (
+            "scan_from",
+            locate::scan_from(&homes, &path, 0).map(drop).unwrap_err(),
+            "scan failed",
+        ),
+        (
+            "facts",
+            locate::facts(&homes, &path, &limits, None)
+                .map(drop)
+                .unwrap_err(),
+            "scan failed",
+        ),
+    ];
+    for (what, got, raw) in all {
+        assert_said(got, &want, raw, what);
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 续取请求的 `from` 越过文件长度 ⇒ `beHistoryQuery.from.pastEnd`（起点 · 长度），英文那一句进原话。
+#[test]
+fn a_resume_point_past_the_end_says_so_from_the_copy_table() {
+    let home = test_home::scratch("said-past-end");
+    let proj = home.join("projects").join("-p");
+    std::fs::create_dir_all(&proj).unwrap();
+    let p = proj.join("s.jsonl");
+    std::fs::write(&p, format!("{USER}\n")).unwrap();
+    let len = std::fs::metadata(&p).unwrap().len();
+    let path = p.to_string_lossy().into_owned();
+    let homes = crate::agents::IntoHomes::into_homes(&home);
+    let from = len + 1;
+    let want = copy_text(
+        "beHistoryQuery.from.pastEnd",
+        &[("from", &from.to_string()), ("len", &len.to_string())],
+    );
+    let got = crate::observe::query::locate::scan_from(&homes, &path, from)
+        .map(drop)
+        .unwrap_err();
+    assert_said(got, &want, "past EOF", "scan_from");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+// ───────────── 按调用找子运行：先查扫描图、坏行跳过 ─────────────
+
+/// 一行不是 UTF-8 的记录行（里头带着要找的那个调用 id，按字符串读的会在这里停）。
+const BAD: &[u8] = b"{\"type\":\"user\",\"x\":\"t1 \xff\xfe\"}\n";
+
+/// 父记录里派出 `t1`、交回说子运行是 `f1` 的那一行。
+const LINK: &str = r#"{"type":"user","uuid":"r1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},"toolUseResult":{"agentId":"f1","status":"completed"}}"#;
+
+/// 子运行 `f1` 记录里认得出它是哪个运行的那一行。
+const KID: &str = r#"{"type":"user","uuid":"c1","isSidechain":true,"agentId":"f1","message":{"role":"user","content":"p"}}"#;
+
+/// 家目录 · 父记录 · 子运行记录（父与子的内容照给的写）。
+fn run_tree(
+    tag: &str,
+    parent: &[u8],
+    kid: &[u8],
+) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let home = test_home::scratch(tag);
+    let proj = home.join("projects").join("-p");
+    let kids = proj.join("s1").join("subagents");
+    std::fs::create_dir_all(&kids).unwrap();
+    let p = proj.join("s1.jsonl");
+    std::fs::write(&p, parent).unwrap();
+    let c = kids.join("agent-f1.jsonl");
+    std::fs::write(&c, kid).unwrap();
+    (home, p.canonicalize().unwrap(), c.canonicalize().unwrap())
+}
+
+fn run_of(home: &Path, parent: &Path) -> Result<(std::path::PathBuf, String), Option<String>> {
+    crate::observe::query::locate::run_source(home, &parent.to_string_lossy(), None, Some("t1"))
+        .map(|(c, r)| (c.canonicalize().unwrap(), r))
+        .map_err(|s| s.code)
+}
+
+/// 父记录里派出链接前面夹着一行不是 UTF-8 的 ⇒ 跳过它，照样找到那个子运行。
+#[test]
+fn a_run_is_found_past_a_line_that_is_not_utf8_in_the_parent() {
+    let parent = [BAD, LINK.as_bytes(), b"\n"].concat();
+    let kid = format!("{KID}\n");
+    let (home, p, c) = run_tree("run-bad-parent", &parent, kid.as_bytes());
+    assert_eq!(run_of(&home, &p), Ok((c, "f1".to_string())));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 子运行记录头几行里夹着一行不是 UTF-8 的 ⇒ 跳过它，照样认出它属于哪个运行。
+#[test]
+fn a_run_record_is_recognized_past_a_line_that_is_not_utf8_in_its_head() {
+    let parent = format!("{LINK}\n");
+    let kid = [BAD, KID.as_bytes(), b"\n"].concat();
+    let (home, p, c) = run_tree("run-bad-kid", parent.as_bytes(), &kid);
+    assert_eq!(run_of(&home, &p), Ok((c, "f1".to_string())));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 父记录那张扫描图留在进程里且没变 ⇒ 照图上说到子运行的那几行答：盘上那一行原地抹掉（长度 · 修改时刻照旧）也照样答出 `f1`。
+#[test]
+fn a_held_scan_map_of_the_parent_answers_without_reading_it() {
+    let parent = format!("{USER}\n{LINK}\n");
+    let kid = format!("{KID}\n");
+    let (home, p, c) = run_tree("run-held-map", parent.as_bytes(), kid.as_bytes());
+    let fam = crate::observe::record_scan::Family::of(crate::agents::claudecode::AGENT_KIND);
+    let map = crate::observe::record_scan::global().get(&p, fam).unwrap();
+    assert!(!map.runs().is_empty(), "前提：图上记着说到子运行的那一行");
+    let mtime = std::fs::metadata(&p).unwrap().modified().unwrap();
+    let blank = format!("{USER}\n{}\n", "x".repeat(LINK.len()));
+    assert_eq!(blank.len(), parent.len());
+    std::fs::write(&p, &blank).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&p)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    assert_eq!(
+        run_of(&home, &p),
+        Ok((c, "f1".to_string())),
+        "图留着却去读了盘上那一份"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }

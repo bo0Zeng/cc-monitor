@@ -1,20 +1,34 @@
 #!/usr/bin/env python3
 """gate-affected 的挑格那一半：读改动路径（stdin 一行一条）＋ 映射表 tests/scripts/gate-affected/map ＋ 仓里现状，印出计划。
 
-用法：git diff --name-status -M <基>...HEAD | python3 tests/scripts/gate-affected/plan.py <仓根> [--quiet] [--trust-ci]
+用法：git diff --name-status -M <基>...HEAD | python3 tests/scripts/gate-affected/plan.py <仓根> [--quiet] [--trust-ci] [--base <基>]
+  --base <基>：一份文件跟基比只差版本号那几行（减的是基上 package.json 的版本、加的是 HEAD 上的）⇒ 按表里 `:version` 那一行判，
+              不按它自己的路径判（每一版都打版本号；不这样，打了版本号的那几份把补丁档与 CI 都判成全量）。不给 ⇒ 照路径判。
   --trust-ci：CI（推候选分支 next 后）会跑的格这一趟不跑，只跑恒跑的便宜格 ＋ 被改到的、CI 上没有的格
               ＋ @keep-local 那几格 ＋ 被改到被测对象的 e2e 套件（逐套算，见现算规则 ②）。
 输出：逐条路径 → 组 · 理由；末尾机读：
   PLAN-WHY: <格> <头一条挑上它的路径 | @恒跑的组>   （每个挑上的格一行；mode=full 时是 PLAN-WHY: FULL <路径>）
   PLAN-MODE: affected | full | none
   PLAN-CELLS: <空格分隔的格名>      （mode=full 时为空：调用方不带 GATE_ONLY）
+  PLAN-WIN11: 要 <头一条要它的路径> | 不要   （Win11 真机手测：命中的行里有 @win11 标注、或表不认识这条路径 ⇒ 要）
+  PLAN-CI-JOBS:  <job…>             （只在带 --ci-jobs 时：ci.yml 里盖到挑上的格的那几个 job；全量 ⇒ 全部。ci.yml 的 changes job 照它起 job）
+截图那一用：`plan.py <仓根> --shots`：stdin 同上，印 `PLAN-SHOTS: all` 或 `PLAN-SHOTS: <场景文件…>`（相对 tests/shots/；空 ＝ 一张不截）。
+  照表里 `@shot-<名>` 那几组：一条路径命中的各行里的截图组取并集，一个都没写（或表不认识这条路径）⇒ all。
 另一用：`plan.py <仓根> --cover <格>`：stdin 是一行一条的仓内路径，印出改了不会挑上这一格的那几条（`COVER-MISS: <路径>`），
   退出码 1 = 有。读某一格的人（例：手机树里字面写到的仓外路径）拿它核表漏没漏。
+再一用：`plan.py <仓根> --unknown`：不读 stdin，拿树况索引里每一条被跟踪的路径对表，表一行都没命中的印 `UNKNOWN: <路径>`、退 1；
+  全认识 ⇒ 印 `map-known: <条数> passed`、退 0。快检 static 段每趟跑它（表不认识的路径会把每趟快检拖成全量）。
 gate.sh · ci.yml · package.json 读的是本脚本所在那棵树的（表与它对账的格同源）；改动路径与 Rust 归属读 <仓根>。
-退出码：0 出了计划；2 映射表与 gate.sh 对不上（表过期，停下来修表，不猜）。
+退出码：0 出了计划；2 映射表与 gate.sh 对不上（表过期，停下来修表，不猜），或 <仓根> 下没有树况（`.ccm-tree/`，tree-facts.sh 写）。
 """
 import os, re, sys, fnmatch, subprocess, tomllib
 from collections import defaultdict
+
+# 读进来的路径与印出去的理由都有汉字。Windows 上 python 的标准输入输出默认不是 UTF-8（cp1252 一类）⇒ 不钉住就当场
+# UnicodeEncodeError / 乱码。调用方一律按 UTF-8 收发，钉在这一处（同 tests/evidence/offline-cache-check.py），不靠各调用方设环境。
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAP = os.path.join(HERE, "map")
@@ -22,6 +36,7 @@ root = sys.argv[1]
 quiet = "--quiet" in sys.argv
 trust_ci = "--trust-ci" in sys.argv
 cover = sys.argv[sys.argv.index("--cover") + 1] if "--cover" in sys.argv else None
+base_rev = sys.argv[sys.argv.index("--base") + 1] if "--base" in sys.argv else None
 CONF = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 os.chdir(root)
 
@@ -56,6 +71,9 @@ def glob_re(p):
         else: r += re.escape(p[i]); i += 1
     return re.compile(r + r"\Z")
 rules = [(glob_re(p), p, gs, why, ln) for p, gs, why, ln in rules]
+def map_knows(p):
+    """表认识这条路径：至少命中一行（只看表里的行，现算规则不算）。不认识 ⇒ judge 判全量、--unknown 报出来。"""
+    return any(rx.match(p) for rx, *_ in rules)
 
 # ── 与 gate.sh 对账：表里每个格名都得是盘上真有的格；盘上有、表里没提的格按恒跑 ──
 gate = open(os.path.join(CONF, "tests/scripts/gate.sh"), encoding="utf-8").read()
@@ -65,7 +83,15 @@ for m in re.finditer(r"^(?:run_gate|run_gate_sum|run_e2e)\s+([A-Za-z0-9_-]+)|^if
     if n not in cells_on_disk:
         cells_on_disk.append(n)
 known = set(cells_on_disk)
+# 截图组（`shot-` 起头）：组员是 tests/shots/ 下定义场景的文件，不是门禁格；核它们在不在（同 gate.sh，核本脚本所在那棵树）
+SHOT = {g for g in groups if g.startswith("shot-")}
+for g in sorted(SHOT):
+    for f in groups[g]:
+        if not os.path.isfile(os.path.join(CONF, "tests/shots", f)):
+            print(f"gate-affected/map：截图组 @{g} 里的场景文件 `{f}` 不在 tests/shots/ 下 —— 表过期了，先改表", file=sys.stderr); sys.exit(2)
 for g, cs in groups.items():
+    if g in SHOT:
+        continue
     for c in cs:
         if c not in known:
             print(f"gate-affected/map：组 @{g} 里的 `{c}` 不是 gate.sh 盘上的格 —— 表过期了，先改表", file=sys.stderr); sys.exit(2)
@@ -73,15 +99,17 @@ for _, p, gs, _, ln in rules:
     for g in gs:
         if g != "FULL" and g not in groups:
             print(f"gate-affected/map 第 {ln} 行：组 `{g}` 没有 @ 定义", file=sys.stderr); sys.exit(2)
-META = {"ci-windows", "keep-local"}   # 不是「改了跑哪几格」的组，是标注
-for need in ("cheap", "suites", "ci-windows"):
+# 不是「改了跑哪几格」的组，是标注；`@ci-job-<job>` 登记 ci.yml 里自己写命令（不经 GATE_ONLY）的 job 盖哪几格
+# `@win11` 是标注：写在它上面的路径改了，发版前要在 Windows 真机上手测（壳 · 终端切换 · 渲染管线）。
+META = {"keep-local", "win11"} | {g for g in groups if g.startswith("ci-job-")} | SHOT
+for need in ("cheap", "suites", "ci-job-rust", "ci-job-frontend", "win11"):
     if need not in groups:
         print(f"gate-affected/map 缺 @{need}", file=sys.stderr); sys.exit(2)
 mentioned = {c for g, cs in groups.items() if g not in META for c in cs}
 unmapped = [c for c in cells_on_disk if c not in mentioned]
 # CI 跑哪几格：Linux job 的 GATE_ONLY 从 ci.yml 现读（`e2e` 展开成全部套件）＋ 表里登记的 Windows 等价物
 ci_yml = open(os.path.join(CONF, ".github/workflows/ci.yml"), encoding="utf-8").read()
-ci_cells = set(groups["ci-windows"])
+ci_cells = set().union(*(groups[g] for g in groups if g.startswith("ci-job-")))
 all_suites = re.findall(r"^run_e2e ([A-Za-z0-9_-]+)$", gate, re.M)
 for m in re.finditer(r"^\s*GATE_ONLY:\s*(.+)$", ci_yml, re.M):
     for tok in m.group(1).split():
@@ -90,12 +118,50 @@ for m in re.finditer(r"^\s*GATE_ONLY:\s*(.+)$", ci_yml, re.M):
         elif tok in known:
             ci_cells.add(tok)
 local_only = [c for c in cells_on_disk if c not in ci_cells]
+
+# --ci-jobs：ci.yml 的各 job 照改到的路径起。job → 它盖的格：经门禁的 job 读它的 GATE_ONLY，自己写命令的读 @ci-job-<job>；
+#   一格都没登记的 job（如最前那个 changes）不在名单里。印 `PLAN-CI-JOBS: <job…>`，前后各一个空格（ci.yml 里按 ` <名> ` 找）。
+ci_jobs = {}
+cur = None
+in_jobs = False
+for line in ci_yml.splitlines():
+    if line.rstrip() == "jobs:":
+        in_jobs = True; continue
+    m = re.match(r"^  ([a-z][a-z0-9-]*):\s*$", line)
+    if in_jobs and m:
+        cur = m.group(1); ci_jobs.setdefault(cur, set(groups.get(f"ci-job-{cur}", [])))
+        continue
+    m = re.match(r"^\s*GATE_ONLY:\s*(.+)$", line)
+    if in_jobs and cur and m:
+        for tok in m.group(1).split():
+            ci_jobs[cur] |= set(all_suites) | {"env-sandbox"} if tok == "e2e" else {tok}
+ci_jobs = {j: cs for j, cs in ci_jobs.items() if cs}
+def print_ci_jobs(cells):
+    if "--ci-jobs" in sys.argv:
+        names = [j for j, cs in ci_jobs.items() if cells is None or cs & set(cells)]
+        print("PLAN-CI-JOBS: " + " " + " ".join(names) + " ")
 always_by = {c: g for g in ("cheap", *([] if trust_ci else ["suites"])) for c in groups[g]}
 always = list(always_by) + unmapped
 
 # ── 现算规则 ① ④：Rust 的 include / #[path] 归属 ──
-ls = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files"], capture_output=True, text=True).stdout.split("\n")
-tracked = set(f for f in ls if f)
+# 跟踪着的文件：读树况的索引那一份（tests/scripts/tree-facts.sh 在本机写好；编译机上没有 .git），不问 git
+try:
+    _stage = open(os.path.join(root, ".ccm-tree", "stage"), "rb").read()
+except OSError as e:
+    print(f"plan.py：读不到树况 {os.path.join(root, '.ccm-tree', 'stage')}（{e.strerror}）—— 先在本机跑 tests/scripts/tree-facts.sh", file=sys.stderr)
+    sys.exit(2)
+tracked = set(r.split(b"\t", 1)[1].decode("utf-8") for r in _stage.split(b"\0") if b"\t" in r)
+
+# --unknown：表认识仓里每一条被跟踪的路径吗（不认识的路径一改就整趟全量）。
+if "--unknown" in sys.argv:
+    miss = sorted(p for p in tracked if not map_knows(p))
+    for p in miss:
+        print(f"UNKNOWN: {p}")
+    if miss:
+        print(f"map-known: 表不认识 {len(miss)} 条被跟踪的路径 —— 在 tests/scripts/gate-affected/map 里给它们补行（照读它的格归组）")
+        sys.exit(1)
+    print(f"map-known: {len(tracked)} passed")
+    sys.exit(0)
 WS = {
     "shellrs": ("src/frontend/shell/", "src/frontend/filewin/", "src/common/",
                 "src/comms/inward/", "src/comms/outward/", "src/comms/resident-client/",
@@ -153,7 +219,7 @@ suites = [c for c in groups.get("e2e", []) if re.search(r"^run_e2e " + re.escape
 HARNESS = {"tests/e2e/assert-pass-floor.sh", "tests/e2e/sandbox-env.sh"}   # 每一套都经它们起、判
 # 说明文档（README.md 等）不执行、却点名每一套脚本 ⇒ 不进闭包（进了，一份 README 就把每套连成全部套件）。
 e2e_tree = sorted(f for f in tracked if f.startswith("tests/e2e/") and not f.startswith("tests/e2e/weak-net/") and not f.endswith(".md"))
-# 前面紧挨着 `/` 也认（`"$REPO/src/shared/cc-bus/scripts"` 那一形）：多认只会多跑一套，少认会漏跑。
+# 前面紧挨着 `/` 也认（`"$REPO/src/shared/bus/scripts"` 那一形）：多认只会多跑一套，少认会漏跑。
 tok_re = re.compile(r"(?<![A-Za-z0-9_.-])((?:src|tests)/[A-Za-z0-9_.\-/]+)")
 imp_re = re.compile(r"""(?:from|import)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
 BACKEND_BIN = re.compile(r"cc-monitor-backend")
@@ -245,10 +311,8 @@ sc_globs = m.group(1).split() if m else []
 def judge(p, gone):
     """一条改动路径 → (它挑上的组, 理由, e2e 套件)。组里有 FULL ⇒ 整趟全量。"""
     gs, whys = set(), []
-    hit = False
     for rx, pat, rgs, why, ln in rules:
         if rx.match(p):
-            hit = True
             gs |= set(rgs)
             whys.append(f"{pat}")
     for g in sorted(owners.get(p, ())):
@@ -266,7 +330,7 @@ def judge(p, gone):
         whys.append(f"{len(hit_suites)} 套 e2e 的被测对象（{' '.join(hit_suites[:4])}{' …' if len(hit_suites) > 4 else ''}）")
     if p.endswith(".sh") or any(fnmatch.fnmatchcase(p, g) for g in sc_globs):
         gs.add("shellcheck"); whys.append("shellcheck 人群")
-    if not hit:
+    if not map_knows(p):
         gs.add("FULL"); whys.append("映射表不认识这条路径")
     return gs, whys, hit_suites
 
@@ -302,17 +366,74 @@ for line in sys.stdin:
         if st == "D":
             gone.add(f[1])
 paths = list(dict.fromkeys(paths))
+
+# ── 只改了版本号那几行的文件：按表里 `:version` 那一行判（--base 给了才认）──
+VERSION_PATH = ":version"
+def git_out(*args):
+    r = subprocess.run(["git", "-c", "core.quotepath=false", *args], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+def pkg_version(rev):
+    txt = git_out("show", f"{rev}:package.json")
+    m = re.search(r'^  "version":\s*"([^"]+)"', txt or "", re.M)
+    return m.group(1) if m else None
+version_only = set()
+if base_rev:
+    old_v, new_v = pkg_version(base_rev), pkg_version("HEAD")
+    if old_v and new_v and old_v != new_v:
+        ver_line = re.compile(r'^([-+])\s*"?version"?\s*[:=]\s*"([^"]+)"\s*,?\s*$')
+        for p in paths:
+            if p in gone:
+                continue
+            diff = git_out("diff", "-U0", base_rev, "HEAD", "--", p)
+            # 文件头（`---` / `+++`）只在头一个 `@@` 之前；之后以 `---` · `+++` 起头的是正文里改的行，照算
+            body = (diff or "").split("\n@@", 1)
+            lines = [l for l in body[1].splitlines()[1:] if l[:1] in ("+", "-")] if len(body) > 1 else []
+            ok = bool(lines)
+            for l in lines:
+                m = ver_line.match(l)
+                if not m or m.group(2) != (old_v if m.group(1) == "-" else new_v):
+                    ok = False; break
+            if ok:
+                version_only.add(p)
+def as_judged(p):
+    return VERSION_PATH if p in version_only else p
+
+if "--shots" in sys.argv:
+    def shots_of(p):
+        """一条路径要截的截图组；命中的行里一个截图组都没写（含表不认识）⇒ None（全部截）。"""
+        s = {g for rx, _, rgs, _, _ in rules if rx.match(p) for g in rgs if g in SHOT}
+        return s or None
+    per = {p: shots_of(as_judged(p)) for p in paths}
+    for p, s in per.items():
+        out(f"  {p}\n      → {'全部截' if s is None else (' '.join(sorted(s)) or '不截')}")
+    if any(s is None for s in per.values()):
+        print("PLAN-SHOTS: all")
+    else:
+        files = sorted({f for s in per.values() for g in s for f in groups[g]})
+        print("PLAN-SHOTS: " + " ".join(files))
+    sys.exit(0)
+
+def print_win11():
+    print("PLAN-WIN11: " + (f"要 {win11_by}" if win11_by else "不要"))
+
 want = set()
 full_why = []
 picked_by = {}   # 格 → 头一条挑上它的路径
 e2e_hit = set()   # 被改到被测对象的 e2e 套件（--trust-ci 下本机照跑这几套，不只是 @keep-local 写死的那几套）
+win11_by = None   # 头一条要 Win11 真机手测的路径
 for p in paths:
-    gs, whys, hit_suites = judge(p, gone)
+    q = as_judged(p)
+    gs, whys, hit_suites = judge(q, gone)
+    if q != p:
+        whys.insert(0, "只改了版本号那几行 ⇒ 按 :version 判")
+    hits = [rgs for rx, _, rgs, _, _ in rules if rx.match(q)]
+    if win11_by is None and (not hits or any("win11" in rgs for rgs in hits)):
+        win11_by = p
     e2e_hit.update(hit_suites)
     if "FULL" in gs:
         full_why.append(p)
-    want |= gs - {"FULL"}
-    for g in gs - {"FULL"}:
+    want |= gs - {"FULL"} - SHOT
+    for g in gs - {"FULL"} - SHOT:
         for c in groups[g]:
             picked_by.setdefault(c, p)
     for c in hit_suites:
@@ -326,7 +447,7 @@ if not paths:
 
 if full_why and not trust_ci:
     out(f"\n  ⇒ 全量：{len(full_why)} 条路径要全量（{' · '.join(full_why[:6])}{' …' if len(full_why) > 6 else ''}）")
-    print(f"PLAN-WHY: FULL {full_why[0]}"); print("PLAN-MODE: full"); print("PLAN-CELLS: "); sys.exit(0)
+    print(f"PLAN-WHY: FULL {full_why[0]}"); print("PLAN-MODE: full"); print("PLAN-CELLS: "); print_win11(); print_ci_jobs(None); sys.exit(0)
 if full_why:   # --trust-ci 下不认识的路径：本机才有的格全跑（CI 那半推了看 CI）
     out(f"\n  ⇒ {len(full_why)} 条路径要全量，--trust-ci 下按「本机才有的格全跑」处理（{' · '.join(full_why[:6])}）")
     want = {g for g in groups if g not in META}
@@ -350,3 +471,5 @@ for c in ordered:
         print(f"PLAN-WHY: {c} {picked_by[c] if not full_why else full_why[0]}")
 print("PLAN-MODE: " + ("affected" if paths else "none"))
 print("PLAN-CELLS: " + " ".join(ordered))
+print_win11()
+print_ci_jobs(ordered)

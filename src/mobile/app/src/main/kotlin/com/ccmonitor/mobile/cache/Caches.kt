@@ -29,7 +29,10 @@ data class CachedRecords(
     val anchor: Anchor?,
 )
 
-/** 一句待发（`pending` 那一行）：[outcome] 是 `PendingOutcome` 那五种之一（还没回执 · 回执到了 · 送没送到说不准 · 拒了 · 撤着）；[refusedSaid] 是那台拒时那一句（拒了才有）。 */
+/**
+ * 一句待发（`pending` 那一行）：[outcome] 是 `PendingOutcome` 那五种之一（还没回执 · 回执到了 · 送没送到说不准 · 拒了 · 撤着）；[refusedSaid] 是那台拒时那一句（拒了才有）；
+ * [mintedAt] 是落库那一刻（这一端的钟，unix 毫秒，库自己盖）：读回才有，交去落库的那一份 ⇒ `null`。
+ */
 data class Pending(
     val id: String,
     val sid: String?,
@@ -37,6 +40,7 @@ data class Pending(
     val outcome: String,
     val attempts: Int,
     val refusedSaid: String? = null,
+    val mintedAt: Long? = null,
 )
 
 /** 一台机器的聊天缓存：记录页 · 续点 · 待发 · 草稿。 */

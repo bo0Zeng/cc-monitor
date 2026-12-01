@@ -25,7 +25,7 @@ pub fn parse(text: &str) -> Vec<ConfigHost> {
             out.push(ConfigHost {
                 alias: a.clone(),
                 host_name: host_name.clone().unwrap_or_else(|| a.clone()),
-                port: port.unwrap_or(22),
+                port,
                 user: user.clone(),
                 identity_file: identity.clone(),
             });

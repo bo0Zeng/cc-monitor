@@ -15,8 +15,8 @@
  * # 射程：它盖不到什么
  *
  * - **不判用户那一侧真不真的显示出来**。那条在 `tests/frontend/ui/settings/unknown-keys-notice.vitest.ts`
- *   （真渲染设置面板，去 DOM 里找那个键名）。两条缺一不可：这里证明「数得出来」，
- *   那里证明「说出来了」。
+ *   （真渲染设置面板，去 DOM 里找那个键名）。认不出哪几个由本机后端数（诊断回包 `configUnknownKeys`），
+ *   这里只钉「界面不另数」。
  * - **不盖「一个新模块开始用 config.json 却没登记」**。测试里做目录遍历的文件要逐个登记理由
  *   （`tests/frontend/ui/scanning-guard-registry.vitest.ts` 的 `WALKERS`），
  *   所以下面的对拍是**逐个登记的主人**去核，不是全树扫。
@@ -45,14 +45,12 @@ vi.mock("../../../src/frontend/ui/ipc/commands", async () => {
 
 import {
   CONFIG_KEY_OWNERS,
-  KNOWN_CONFIG_KEYS,
-  loadConfig,
-  unknownConfigKeys,
-  unknownKeysIn,
-  __resetUnknownConfigKeysForTests,
 } from "../../../src/frontend/ui/config";
 import { getBehavior, setBehavior } from "../../../src/frontend/ui/behavior";
 import { nonEmpty } from "../../test-support/non-empty";
+
+/** 登记表的键（照 `CONFIG_KEY_OWNERS` 现取；界面产品代码不另导出这一份）。 */
+const KNOWN_CONFIG_KEYS = Object.keys(CONFIG_KEY_OWNERS) as (keyof typeof CONFIG_KEY_OWNERS)[];
 
 /** 退役的那个旧名字。**逐字**写在这里 —— 本条判据的全部意义就是它出现时会红。 */
 const RETIRED_KEY = "forceLegacyLaunchRenderer";
@@ -76,11 +74,11 @@ const sorted = (xs: readonly string[]): string[] => [...xs].sort();
 const CENSUS: readonly string[] = [
   "theme", // src/frontend/ui/theme.ts
   "keybindings", // src/frontend/ui/keybindings/store.ts
-  "tabBar", // src/frontend/ui/tab-bar-state.ts
-  "sessionHead", // src/frontend/ui/session-head.ts（会话头按钮）
+  "tabBar", // src/frontend/ui/features/sessions/tab-bar-state.ts
+  "sessionHead", // src/frontend/ui/features/sessions/session-head.ts（会话头按钮）
   "autoFollowUserActive", // ── src/frontend/ui/behavior.ts 那一族 ──
   "bringMonitorToFrontOnUserActive",
-  "terminal", // src/frontend/ui/settings/terminal-row.ts（壳开终端时只读）
+  "terminal", // src/frontend/ui/features/sessions/terminals/settings/terminal-row.ts（壳开终端时只读）
   "resumeCommandPresets",
   // `forceLaunchPayloadRenderer` 退役 ⇒ 这一行删，两份普查恒等地各少一键。
   // 现打反扫 Rust 侧补一个：`src/frontend/shell/src/logging.rs::write_diagnostics_to_config` 写的 `diagnostics`。
@@ -91,7 +89,6 @@ const CENSUS: readonly string[] = [
 beforeEach(() => {
   store.cfg = {};
   store.edits = [];
-  __resetUnknownConfigKeysForTests();
 });
 
 describe("P12 ① 那个逃生口的两代落盘键都退役了（`forceLegacyLaunchRenderer` → `forceLaunchPayloadRenderer` → 删）", () => {
@@ -139,46 +136,12 @@ describe("P12 ① 那个逃生口的两代落盘键都退役了（`forceLegacyLa
   });
 });
 
-describe("P12 ② 未知键要被数出来（`unknownKeysIn` / `loadConfig` 那一格）", () => {
-  it("🔴 旧键出现 ⇒ 数得出来，而且逐字就是它（两代退役键都算）", () => {
-    expect(
-      unknownKeysIn({ [RETIRED_KEY]: true, theme: {}, [RETIRED_KEY_2]: false }),
-      `盘上放了退役键而这里没全数出来 —— 「静默忽略」原样还在`,
-    ).toEqual([RETIRED_KEY, RETIRED_KEY_2]);
-  });
-
-  it("🔴 旧键出现 ⇒ **读盘那一步**就记下来了（在执行链上，不是纯函数自娱自乐）", async () => {
-    store.cfg = { theme: {}, [RETIRED_KEY]: true };
-    await loadConfig();
-    expect(
-      unknownConfigKeys(),
-      "`loadConfig()` 读完之后那格快照是空的 —— 提示条到时候会无话可说，" +
-        "而「没话说」与「配置很干净」在屏幕上一模一样",
-    ).toEqual([RETIRED_KEY]);
-  });
-
-  it("★ 反空真正控：把 [`CENSUS`] 那几个键整份喂进去 ⇒ 一个未知键都不许报", () => {
-    const full: Record<string, unknown> = {};
-    for (const k of CENSUS) full[k] = true;
-    expect(
-      unknownKeysIn(full),
-      "真实用户会写的那几个键里，有的被当成了未知键 —— 这把尺子会对着正常配置喊，" +
-        "而一把乱喊的尺子用不了几天就会被关掉",
-    ).toEqual([]);
-  });
-
-  it("★ 空配置 / 非对象都不报（那不是「多写了一个键」）", () => {
-    expect(unknownKeysIn({})).toEqual([]);
-    expect(unknownKeysIn(null)).toEqual([]);
-    expect(unknownKeysIn([1, 2])).toEqual([]);
-    expect(unknownKeysIn(7)).toEqual([]);
-  });
-
-  it("多个未知键按**盘上的顺序**全报，不截断", () => {
-    expect(
-      unknownKeysIn({ zz: 1, theme: {}, aa: 2, bb: 3 }),
-      "少报了一个 —— 用户改完被报出来的那个，剩下的仍然在静默失效",
-    ).toEqual(["zz", "aa", "bb"]);
+describe("P12 ② 认不出哪几个只由后端判（诊断回包 `configUnknownKeys`），界面不另数", () => {
+  it("🔴 界面的配置读写口里没有自己数未知键的那一口（提示条只摆回包那一格）", () => {
+    const src = readFileSync("src/frontend/ui/config.ts", "utf8");
+    for (const name of ["unknownKeysIn", "unknownConfigKeys", "lastUnknownKeys"]) {
+      expect(src.includes(name), `config.ts 里还有 \`${name}\` —— 界面又在拿主人表自己判一遍`).toBe(false);
+    }
   });
 });
 

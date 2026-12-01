@@ -7,7 +7,8 @@
 //! - 键 ＝ 路径 ＋ 长度 ＋ 修改时刻 ＋ 游标前 [`WITNESS`] 字节的见证（[`Mark`]）：
 //!   长度与修改时刻都没变 ⇒ 不开文件（读 0 字节）；变长 ⇒ 读见证、对得上就从游标接着读（读 追加的 ＋ 见证）；其余 ⇒ 整份重扫。
 //! - 格式带版本号（[`VERSION`]），认不出 · 解析不了 · 路径对不上 ⇒ 当没有，整份重扫（不迁移）。
-//! - 只给大记录落（[`MIN_LEN`] 起）；目录里份数超了 [`MAX_FILES`] ⇒ 删最久没写的那些。它是从记录推出来的缓存：
+//! - 只给大记录落（[`MIN_LEN`] 起）；落完收拾：每 [`SWEEP_EVERY`] 份清一回记录已不在的那几份，份数超了 [`MAX_FILES`] ·
+//!   总字节超了 [`SKELETON_MAX_BYTES`] ⇒ 删最久没写的那些（刚落的不删）。它是从记录推出来的缓存：
 //!   删了能从记录重建，足迹里归「能重建」一类（`relay_route_core::SKELETON_DIR_REL`）。
 //! - 写只经 [`Own`]：建目录 · 拿目录锁 · 原子写（流式）· 删文件。
 //! - **按块读写**：写的时候边序列化边往盘上流（缓冲一块 [`READ_BLOCK`]），每过一块在两项之间插一个换行（JSON 允许）⇒ 文件是一行行
@@ -20,7 +21,8 @@ use crate::platform::fs::{Own, OwnPath, Ro};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// 格式版本：骨架里任何一样的形状变了就在表里（`relay_route_core::SKELETON_FILE`）加一（旧的那几份读出来版本对不上 ⇒ 整份重扫、覆盖）。
 pub(crate) const VERSION: u32 = DOC.version();
@@ -31,8 +33,23 @@ pub(crate) const WITNESS: u64 = 64;
 /// 多大的记录才落骨架（小记录整份读一遍比读骨架还快）。
 pub(crate) const MIN_LEN: u64 = 1 << 20;
 
-/// 目录里至多留几份（超了删最久没写的）。
-pub(crate) const MAX_FILES: usize = 256;
+/// 目录里至多留几份 · 多少字节（超了删最久没写的）：取声明表骨架那一行的保留格（总量上限）。
+const LIMITS: (usize, u64) = match relay_route_core::SKELETON_FILE.row.retain {
+    relay_route_core::Retain::Total { bytes, files } => (files, bytes),
+    _ => panic!("骨架那一行的保留要写成总量上限"),
+};
+
+/// 目录里至多留几份（[`LIMITS`]）。
+pub(crate) const MAX_FILES: usize = LIMITS.0;
+
+/// 目录里至多留多少字节（[`LIMITS`]）。
+pub(crate) const SKELETON_MAX_BYTES: u64 = LIMITS.1;
+
+/// 每落几份清一回「记录已不在」的那几份（清要开每一份读开头那一截；头一回落的时候必清）。
+pub(crate) const SWEEP_EVERY: u32 = 32;
+
+/// 认键路径读一份骨架开头多少字节（顶层 `version` · `path` 在最前）。
+const HEAD_BYTES: u64 = 64 << 10;
 
 /// 一份骨架：缓存（读不出来 · 版本或路径对不上 ⇒ 当没有，照记录整份重扫；落点 · 版本 · 读上限照表）。
 /// 各份读成哪一形由 [`Skeletons::load`] 的调用方定；流式读写不经读写口的 `Value`，顶层 `version` 自己核。
@@ -94,6 +111,12 @@ struct File<T> {
 pub struct Skeletons {
     own: Own,
     min_len: u64,
+    /// 目录总字节上限（[`SKELETON_MAX_BYTES`]；判据经测试模块里的 `bounded` 换小）。
+    max_bytes: u64,
+    /// 每落几份清一回记录已不在的（[`SWEEP_EVERY`]）。
+    sweep_every: u32,
+    /// 落过几份（克隆共用一个数）：第 1 · 1＋n · 1＋2n … 份落完清一回。
+    stores: Arc<AtomicU32>,
 }
 
 /// 整台那一份（启动入口装：[`install`]）。冷开扫描图（全进程一份）经它找家。
@@ -134,7 +157,13 @@ impl Skeletons {
 
     /// 判据用：门槛另给（夹具的记录小）。
     pub fn at(own: Own, min_len: u64) -> Self {
-        Skeletons { own, min_len }
+        Skeletons {
+            own,
+            min_len,
+            max_bytes: SKELETON_MAX_BYTES,
+            sweep_every: SWEEP_EVERY,
+            stores: Default::default(),
+        }
     }
 
     /// 上一次落盘时读到 `stored`，之后读进来多少才再落一份（实时回写的门槛：落一份是整份重写，按长度的四分之一摊开 ⇒ 写的总量是读的常数倍）。
@@ -153,6 +182,12 @@ impl Skeletons {
 
     fn file(&self, key: &Path) -> Option<OwnPath> {
         self.dir()?.join(&format!("{}.json", digest(key))).ok()
+    }
+
+    /// 盘上有没有 `path` 那一份（只看在不在，不读：版本或路径对不上的照样算有，读的时候才当没有）。
+    pub(crate) fn has(&self, path: &Path) -> bool {
+        self.file(&key_of(path))
+            .is_some_and(|f| Ro::metadata(f.as_path()).is_ok_and(|m| m.is_file()))
     }
 
     /// 读 `path` 那一份。没有 · 读不出 · 版本或路径对不上 ⇒ `None`。
@@ -184,8 +219,9 @@ impl Skeletons {
         let key = key_of(path);
         let file = self.file(&key).ok_or("bad name")?;
         let held = self.own.lock(&dir).map_err(|e| format!("{e:?}"))?;
+        // 缓存那一档：不落盘（崩了读出半份 ⇒ 当没有，照记录重扫）。
         self.own
-            .write_streamed(&file, &held, |f| {
+            .write_streamed_cache(&file, &held, |f| {
                 write_lined(
                     f,
                     &File {
@@ -196,46 +232,92 @@ impl Skeletons {
                 )
             })
             .map_err(|e| e.to_string())?;
-        self.prune(&dir);
+        self.prune(&dir, &format!("{}.json", digest(&key)));
         Ok(())
     }
 
-    /// 拿着目录锁时收拾：写到一半就没了的旁名（进程在原子写当中被杀留下的，`.tmp` 结尾 —— 锁在手里 ⇒ 没有别人正在写）一律删；
-    /// 份数超了 ⇒ 删最久没写的那些（只删本目录里的骨架文件）。
-    fn prune(&self, dir: &OwnPath) {
+    /// 拿着目录锁时收拾（`kept` ＝ 刚落的那一份的文件名，不删）：写到一半就没了的旁名（进程在原子写当中被杀留下的，`.tmp` 结尾 ——
+    /// 锁在手里 ⇒ 没有别人正在写）一律删；到了清的那一回（[`SWEEP_EVERY`]）⇒ 键路径已不在的那几份删；
+    /// 再照最久没写的先删，删到份数 ≤ [`MAX_FILES`]、总字节 ≤ 上限（[`SKELETON_MAX_BYTES`]）。只删本目录里的骨架文件。
+    fn prune(&self, dir: &OwnPath, kept: &str) {
         let Ok(rd) = Ro::read_dir(dir.as_path()) else {
             return;
         };
-        let mut v: Vec<(std::time::SystemTime, String)> = Vec::new();
+        let nth = self.stores.fetch_add(1, Ordering::Relaxed);
+        let sweep = nth % self.sweep_every == 0;
+        let mut v: Vec<(std::time::SystemTime, String, u64)> = Vec::new();
         for e in rd.filter_map(Result::ok) {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with(".tmp") {
-                if let Ok(p) = dir.join(&name) {
-                    if let Err(e) = self.own.delete_file(&p) {
-                        tracing::debug!("stale skeleton temp {name} not removed: {e}");
-                    }
-                }
+                self.drop_file(dir, &name);
                 continue;
             }
-            if let Some(t) = e.metadata().ok().and_then(|m| m.modified().ok()) {
-                if name.ends_with(".json") {
-                    v.push((t, name));
-                }
+            if !name.ends_with(".json") {
+                continue;
+            }
+            let Ok(m) = e.metadata() else {
+                continue;
+            };
+            let gone = || dir.join(&name).is_ok_and(|p| record_gone(p.as_path()));
+            if sweep && name != kept && gone() && self.drop_file(dir, &name) {
+                continue;
+            }
+            if let Ok(t) = m.modified() {
+                v.push((t, name, m.len()));
             }
         }
-        if v.len() <= MAX_FILES {
-            return;
-        }
         v.sort();
-        let extra = v.len() - MAX_FILES;
-        for (_, name) in v.into_iter().take(extra) {
-            if let Ok(p) = dir.join(&name) {
-                if let Err(e) = self.own.delete_file(&p) {
-                    tracing::debug!("skeleton {name} not pruned: {e}");
-                }
+        let mut files = v.len();
+        let mut bytes: u64 = v.iter().map(|(_, _, n)| n).sum();
+        for (_, name, n) in v {
+            if files <= MAX_FILES && bytes <= self.max_bytes {
+                break;
+            }
+            if name == kept {
+                continue;
+            }
+            if self.drop_file(dir, &name) {
+                files -= 1;
+                bytes = bytes.saturating_sub(n);
             }
         }
     }
+
+    /// 删本目录里的一份；回：删掉了没有（删不掉的照旧算在份数 · 字节里）。
+    fn drop_file(&self, dir: &OwnPath, name: &str) -> bool {
+        let Ok(p) = dir.join(name) else {
+            return false;
+        };
+        match self.own.delete_file(&p) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::debug!("skeleton {name} not removed: {e}");
+                false
+            }
+        }
+    }
+}
+
+/// 这一份骨架记着的那份记录已经不在了（读开头 [`HEAD_BYTES`] 认出 `path`，问它只认「没有这个文件」；
+/// 读不出 · 认不出 · 问它报别的错（没权限之类）⇒ 不算不在，留着）。
+fn record_gone(file: &Path) -> bool {
+    let Ok(f) = Ro::open(file) else {
+        return false;
+    };
+    let Ok(head) = cap_core::read_window(f, HEAD_BYTES) else {
+        return false;
+    };
+    head_path(&head).is_some_and(|p| {
+        Ro::symlink_metadata(&p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    })
+}
+
+/// 骨架开头那一截里顶层 `path` 那一格（写的时候 `version` · `path` 排在 `body` 之前）。
+fn head_path(head: &[u8]) -> Option<std::path::PathBuf> {
+    const KEY: &[u8] = b"\"path\":";
+    let at = head.windows(KEY.len()).position(|w| w == KEY)? + KEY.len();
+    let mut de = serde_json::Deserializer::from_slice(&head[at..]);
+    String::deserialize(&mut de).ok().map(Into::into)
 }
 
 /// 从流里解一份骨架。解析器逐字节取：直接读 `dyn Read` ⇒ 每个字节一次动态调用（比解析本身还慢）；

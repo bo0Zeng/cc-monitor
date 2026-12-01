@@ -4,7 +4,7 @@
 //! 解析（Include / Match / 通配都由它处理），按「同一台机器的多个地址」聚合成预览组，照本机后端自己那张机器表标出已在里面的那几组。
 //!
 //! monitor 一处 `.ssh` 都不读、不起 `ssh`。
-//! 只读 `~/.ssh/config`，**不碰任何密钥文件**（`identityfile` 只问「在不在」，不读内容）。
+//! 只读 `~/.ssh/config` 与 `~/.ssh/known_hosts`（公钥，[`user_known_keys`]），**不碰任何私钥文件**（`identityfile` 只问「在不在」，不读内容）。
 
 use crate::platform::child::{Child, Deadline};
 use crate::platform::fs::Ro;
@@ -36,7 +36,7 @@ pub(crate) struct ResolvedHost {
     ts(
         export,
         rename = "SshImportMember",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")
     )
 )]
 #[serde(rename_all = "camelCase")]
@@ -55,7 +55,7 @@ pub(crate) struct ImportMember {
     ts(
         export,
         rename = "SshImportGroup",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")
     )
 )]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +295,70 @@ pub(crate) fn aliases_under(home: Option<&std::path::Path>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 读用户 `~/.ssh/known_hosts` 的上限（同 `~/.ssh/config` 一个量级）；超了 ⇒ 当没有。
+pub const KNOWN_HOSTS_CAP: Cap = Cap {
+    bytes: 1 << 20,
+    over: Over::SkipAndSay,
+};
+
+/// 用户自己那份 `~/.ssh/known_hosts` 里终端 `ssh` 记过的、点着这台任一地址的钥匙（`算法 base64`，去重保序）。
+/// 认行的规矩同拨号核心那份库（[`ssh_dial::known_hosts::known`]：明文行 · 散列行 · `[地址]:口`；注释 · `@` 标记行 · 通配不认）；
+/// 被 `@revoked` 列过的那一把一律不收（用户那份与系统那份 `ssh_known_hosts` 里的都算；按钥匙本身的指纹比，不按文字比；
+/// 同一把在别的行里也不收）。KRL 吊销表（`RevokedHostKeys`）不读：这一读只免首见确认，连上时终端 `ssh` 照它自己的规矩再判。
+/// 路径由家目录（`Path`）拼、不经字符串，家名不是 UTF-8 也照原样读；读不到 · 超上限 · 内容不是 UTF-8 ⇒ 空（这一读只是让人少核一遍，读不成照首见确认走）。
+/// 只读公钥，不碰私钥。
+pub fn user_known_keys(home: &std::path::Path, addrs: &[ssh_dial::Endpoint]) -> Vec<String> {
+    let system = std::path::Path::new(&crate::platform::ssh_client::system_config())
+        .with_file_name("ssh_known_hosts");
+    user_known_keys_with(home, &system, addrs)
+}
+
+/// [`user_known_keys`] 的本体：系统那份 known_hosts 在哪是参数（判据拿临时目录里的假文件喂）。
+pub(crate) fn user_known_keys_with(
+    home: &std::path::Path,
+    system: &std::path::Path,
+    addrs: &[ssh_dial::Endpoint],
+) -> Vec<String> {
+    let path = home.join(".ssh").join("known_hosts");
+    let Ok(text) = Ro::read_string_capped(path, KNOWN_HOSTS_CAP) else {
+        return Vec::new();
+    };
+    let system = Ro::read_string_capped(system, KNOWN_HOSTS_CAP).unwrap_or_default();
+    // 吊销行 `@revoked <主机名段> <算法> <base64>`：钥匙照拨号核心那一读解出来（借一个占位主机名），按指纹收。
+    let probe = [ssh_dial::Endpoint {
+        host: "revoked".into(),
+        port: 22,
+    }];
+    let revoked: std::collections::HashSet<String> = text
+        .lines()
+        .chain(system.lines())
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            (f.next() == Some("@revoked")).then(|| f.skip(1).take(2).collect::<Vec<_>>().join(" "))
+        })
+        .flat_map(|k| ssh_dial::known_hosts::known(&format!("revoked {k}"), &probe))
+        .map(|k| ssh_dial::known_hosts::fingerprint(&k))
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for k in ssh_dial::known_hosts::known(&text, addrs) {
+        if revoked.contains(&ssh_dial::known_hosts::fingerprint(&k)) {
+            continue;
+        }
+        let Ok(line) = k.to_openssh() else {
+            continue;
+        };
+        let key = line
+            .split_whitespace()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !out.contains(&key) {
+            out.push(key);
+        }
+    }
+    out
+}
+
 /// `ssh -G` 一发的期限（只读配置、不建连接，正常毫秒级；整批的上限见 [`SSH_IMPORT_CAP`]）。
 const SSH_G_WITHIN: Deadline = Deadline::secs(5);
 
@@ -303,13 +367,13 @@ const SSH_G_WITHIN: Deadline = Deadline::secs(5);
 pub(crate) fn resolve(alias: &str) -> Result<ResolvedHost, Said> {
     let alias = alias.trim();
     if !is_safe_alias(alias) {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_alias",
             copy_text("beSshConfig.host.badAlias", &[("alias", alias)]),
         ));
     }
     if alias.starts_with('-') {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_alias",
             copy_text("beSshConfig.host.dashAlias", &[]),
         ));
@@ -326,7 +390,7 @@ pub(crate) fn resolve(alias: &str) -> Result<ResolvedHost, Said> {
             let (code, said) = e.into_cmd_said("failed", |why| {
                 copy_text("beSshConfig.host.sshGFailed", &[("why", why)])
             });
-            crate::wire::spec::fail(code, said)
+            crate::common::said::Said::new(code, said)
         })?;
     if !out.status.success() {
         return Err(ssh_g_exited(alias, &out.stderr));
@@ -339,7 +403,7 @@ pub(crate) fn resolve(alias: &str) -> Result<ResolvedHost, Said> {
 
 /// `ssh -G` 退了非 0：句子只说哪个别名，ssh 自己说的那句进复制详情。
 pub(crate) fn ssh_g_exited(alias: &str, stderr: &[u8]) -> Said {
-    crate::wire::spec::fail(
+    crate::common::said::Said::new(
         "failed",
         copy_text("beSshConfig.host.sshGExit", &[("alias", alias)]),
     )
@@ -376,7 +440,7 @@ pub const SSH_IMPORT_CAP: Deadline = Deadline::secs(28);
 /// `ssh-config-import` 的应答：聚合成的预览组（每组带上「已在列表里」）。
 #[derive(Debug, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub struct SshImported {
     pub(crate) groups: Vec<ImportGroup>,
     /// 有别名在期限内没读完（整批的期限用完 · 那一发卡住）：`groups` 只是读到的那一部分。

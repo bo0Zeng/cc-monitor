@@ -104,24 +104,35 @@ pub const UPSTREAM: super::DefaultUpstream = super::DefaultUpstream {
         },
     ],
     relay_env: runs::RELAY_ENV,
-    // 界面给这一家的账号配第三方 key 时写那份凭据文件 ⇒ 文件里的行都是这一家的。
-    owns_credentials_file: true,
+    // key 表号的模型名映射：环境变量（主模型连 opus · sonnet 两档的缺省一起盖，会话里 `/model` 切档也落在映射的那个名字上）。
+    models: Some(super::ModelFace {
+        main: Some(super::ModelWrite::Env(&[
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        ])),
+        small: Some(super::ModelWrite::Env(&["ANTHROPIC_DEFAULT_HAIKU_MODEL"])),
+        subagent: Some(super::ModelWrite::Env(&["CLAUDE_CODE_SUBAGENT_MODEL"])),
+    }),
     // 直接敲的 claude 读 `~/.claude/settings.json` 的 `env` 块（各号的那一份都链回它）。
     settings_env: Some(paths::SETTINGS_ENV),
     quota: Some(quota::reading),
+    // 一发回包 ⇒ 这一发对那个号说明了什么（余额 · 凭据不认 · 暂时 · 不知道）：Anthropic 回包的含义只在 `quota::outcome` 读。
+    outcome: Some(quota::outcome),
     window_slot: Some(quota::slot_of),
     window_key: Some(quota::key_of),
     usage: Some(usage::FACE),
-    warm: Some(WARM),
-    login: Some(LOGIN),
+    once: Some(usage::ONCE),
     // 换到别的订阅号：`Authorization: Bearer <那个号的访问令牌>`（请求体里的账号身份那一格由 `LOGIN.rewrite_identity` 换）。
     swap_heads: &[super::SwapHead {
         name: "Authorization",
         prefix: "Bearer ",
         cell: super::CredCell::Access,
     }],
-    // 起会话前先定会话号（`--session-id`，见 `LAUNCH.preset_sid`）：起会话那个号照路由第 2 段。
-    bind: super::Bind::Preset,
+    // 起会话前先定会话号（`--session-id`）：起会话那个号照路由第 2 段。
+    bind: super::Bind::Preset {
+        flag: resume::SESSION_ID_FLAG,
+    },
     limit_reply: Some(quota::limit_reply),
     // 收到「用满」后，重置落在 24 小时内才挂「等到重置自动续」（2.1.314 读码核过）。
     resumes_within: Some(24 * 3600),
@@ -132,31 +143,6 @@ pub const UPSTREAM: super::DefaultUpstream = super::DefaultUpstream {
         via: &["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
         skip: &["no_proxy", "NO_PROXY"],
     },
-};
-
-/// 开窗那一句：`-p` 一发 haiku · 不给工具 · 只读项目级设置 · 不起 MCP · 不落会话记录 · 系统提示换成一句（不换约 6.8k token，
-/// 隔几小时才发一次时缓存早过期、按写缓存价付）· 关掉思考。实测一发（claude 2.1.289）：输入约 870 token（自带、去不掉的那一段）· 输出 4 token。
-pub(crate) const WARM: super::WarmFace = super::WarmFace {
-    args: &[
-        "-p",
-        "--model",
-        "haiku",
-        "--tools",
-        "",
-        "--no-session-persistence",
-        "--setting-sources",
-        "project",
-        "--strict-mcp-config",
-        "--output-format",
-        "json",
-        "--system-prompt",
-        "Reply with the single letter a.",
-        "a",
-    ],
-    env_set: &[
-        ("MAX_THINKING_TOKENS", "0"),
-        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
-    ],
 };
 
 /// 凭据文件名（每个号的配置目录下）：订阅号登录与 MCP 登录同一份。全仓只这里写它；包外要它读 [`LOGIN`] 的 `creds_file`。
@@ -229,7 +215,7 @@ pub const LAUNCH: super::LaunchFace = super::LaunchFace {
     launcher_alias: Some(resume::LAUNCHER_ALIAS),
     resume_token: resume::RESUME_TOKEN,
     resume_short: Some("-r"),
-    preset_sid: Some(resume::SESSION_ID_FLAG),
+    continue_flags: &["--continue", "-c"],
     // `claude [options] [prompt]`：位置参数的提示词在启动画面（信任框在里头）走完之后才交进会话。
     first_prompt_arg: true,
     permission: Some(super::PermissionFace {
@@ -263,29 +249,7 @@ pub const LAUNCH: super::LaunchFace = super::LaunchFace {
         }),
     }),
     rewind: Some(rewind::FACE),
-    // `claude -p`：不开交互界面、跑完就退；结果是 `--output-format json` 那一份的 `result`（它不写结果文件）。
-    task: Some(super::TaskFace {
-        args: task_args,
-        text: super::TaskText::Stdout(task_text),
-    }),
 };
-
-/// 一次性跑一件活交给 `claude` 的那几个参数：`-p --output-format json -- <说明>`（说明作位置参数、放在 `--` 之后，不被认成旗标）；
-/// 结果文件不交（它不写，结果在标准输出）。
-fn task_args(say: &str, _out: &str) -> Vec<String> {
-    ["-p", "--output-format", "json", "--", say]
-        .map(str::to_string)
-        .to_vec()
-}
-
-/// `claude -p --output-format json` 印的那一份里的 `result`（最后那段话）；不是那一形 ⇒ `None`。
-fn task_text(stdout: &str) -> Option<String> {
-    serde_json::from_str::<serde_json::Value>(stdout.trim())
-        .ok()?
-        .get("result")?
-        .as_str()
-        .map(str::to_string)
-}
 
 /// 本 agent 在这台机器上的 home 目录 —— **只答"它该在哪"，不答"在不在"**。
 ///
@@ -406,6 +370,8 @@ pub(crate) const ASSETS: super::AssetFace = super::AssetFace {
     plugin_cells: Some(assets::PLUGIN_CELLS),
     session_scan: assets::session_scan,
     builtin_commands: assets::BUILTIN_COMMANDS,
+    // Claude Code 的 Skill 在输入框里打 `/名字` 就叫得到（斜杠菜单里与命令同列）。
+    skills_slash: true,
 };
 
 /// 注册表里 Claude 那一行（`agents::REGISTRY` 列它）：逐格指到这一家的面，没有的照实 `None`。
@@ -425,6 +391,8 @@ pub const ADAPTER: super::Adapter = super::Adapter {
     launch: Some(LAUNCH),
     compact_request: Some(COMPACT_REQUEST),
     clear_request: Some(CLEAR_REQUEST),
+    // 空输入框里以 `!` 开头 ⇒ shell 模式：跑完接着起一轮模型；一轮在跑时排进它自己的队。
+    shell_prefix: Some("!"),
     local: Some(LOCAL),
     live: LIVE,
     asks: Some(asks::FACE),

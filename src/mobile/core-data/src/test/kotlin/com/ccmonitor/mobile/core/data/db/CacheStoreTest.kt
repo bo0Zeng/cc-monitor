@@ -32,7 +32,12 @@ class CacheStoreTest {
             "缓存库的 builder 没写「版本一换整份重建」（`fallbackToDestructiveMigration(dropAllTables = true)`）",
             "fallbackToDestructiveMigration(dropAllTables = true)" in src,
         )
-        assertTrue("缓存库不是另一个文件", "\"$CACHE_FILE\"" in src)
+        assertEquals("缓存库不是另一个文件", CACHE_FILE, CACHE_DB_FILE)
+        assertTrue("builder 没用 `CACHE_DB_FILE`（库文件名只住那一个常量）", "CacheDatabase::class.java, CACHE_DB_FILE)" in src)
+        assertFalse(
+            "库文件名的字面只许写在 `CACHE_DB_FILE` 那一行",
+            src.lines().any { "\"$CACHE_FILE\"" in it && "const val CACHE_DB_FILE" !in it },
+        )
         assertTrue("DataModule 没从缓存库那一口造它", "cacheDatabase(" in read(DATA_MODULE))
     }
 

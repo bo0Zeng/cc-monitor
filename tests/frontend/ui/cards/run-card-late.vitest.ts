@@ -4,11 +4,11 @@
  * 建卡时问上下文要（`RenderContext.onRunCard`，主窗口那一侧照它的运行表标、连「窗口已开」一起）。
  */
 import { describe, expect, it, vi } from "vitest";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
 import type { RunInfo } from "../../../../src/frontend/ui/generated/RunInfo";
-import { buildAgentCard, markRunCard } from "../../../../src/frontend/ui/cards/subagent";
+import { buildAgentCard, markRunCard } from "../../../../src/frontend/ui/features/sessions/record/cards/subagent";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 describe("派出卡建出来就交给上下文标运行状态", () => {

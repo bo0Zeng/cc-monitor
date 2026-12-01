@@ -10,7 +10,7 @@
           "command": "\"$HOME/.local/bin/cc-bus\" stop-hook",
           "path": "$HOME/.local/bin/cc-bus"
         },
-        "said": "已装 · 显式路径 $HOME/.local/bin/cc-bus",
+        "said": "已安装 · 显式路径 $HOME/.local/bin/cc-bus",
         "tone": "ok",
         "note": ""
       },

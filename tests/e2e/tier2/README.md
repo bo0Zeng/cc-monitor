@@ -18,15 +18,20 @@ session-0（普通 SSH 非交互会话）**起不来 WebView2**（无桌面 / �
 
 - `tauri-driver.exe` = `%USERPROFILE%\.cargo\bin\tauri-driver.exe`（`cargo install tauri-driver`）
 - `msedgedriver.exe` —— 版本匹配 VM 的 WebView2 Runtime；放 `%USERPROFILE%\.cargo\bin\` 或填 `MSEDGEDRIVER` env
-- app exe：`C:/Users/user/cc-monitor/src/frontend/shell/target/debug/monitor.exe`（KVM_cc build 出，可用 `APP_EXE` 覆盖）
+- app exe：没有默认值，**必须经 `APP_EXE` 给**（`wdio.conf.mjs` · `run-in-session1.ps1` 没给就当场停）。被测的是本仓编出的
+  `cc-monitor.exe`（壳的 `[[bin]]` 名；cargo 的产物目录是仓根 `.build/shell/`，Windows 上编在 `.build/shell/debug/`，
+  从别处交叉编的在 `.build/shell/x86_64-pc-windows-msvc/debug/`），连同旁边的 `WebView2Loader.dll` 一起拷进 VM（少了它进程立刻自退、三处日志全空）
 - wdio devDeps：repo 根 `npm install` 后 `node_modules` 会被 Node 从 `tests/e2e/tier2/` 向上解析到；
   或复用 VM 上已缓存 node_modules 的目录（把本目录内容拷进去即可）。
 
 ## 跑法（从 devbox 驱动，三步）
 
 ```bash
-# 1. 把本目录同步到 VM（示例落 C:\Users\user\e2e-tier2；或拷进已装 node_modules 的目录复用缓存）
+# 1. 把本目录与被测的 exe（连 WebView2Loader.dll）同步到 VM（示例落 %USERPROFILE%\e2e-tier2；或拷进已装 node_modules 的目录复用缓存），
+#    再把 APP_EXE 设成用户环境变量：交互会话里由计划任务起的那一段读得到它（SSH 那一趟的环境变量带不过去）
 scp -r tests/e2e/tier2/* win11:e2e-tier2/
+scp <编出的 cc-monitor.exe> <同目录的 WebView2Loader.dll> win11:e2e-tier2/
+ssh win11 "powershell -NoProfile -Command \"setx APP_EXE (Join-Path \$env:USERPROFILE 'e2e-tier2\cc-monitor.exe')\""
 
 # 2. 装 wdio 依赖（若该目录还没 node_modules）
 ssh win11 "powershell -NoProfile -Command \"Set-Location \$env:USERPROFILE\e2e-tier2; npm install --no-fund --no-audit\""

@@ -23,8 +23,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import com.ccmonitor.mobile.core.ui.theme.AppTokens
 import com.ccmonitor.mobile.core.ui.theme.LocalAppTokens
 import com.ccmonitor.mobile.core.ui.theme.ThemeTokens
+import com.ccmonitor.mobile.core.wire.gen.DotForm
+import com.ccmonitor.mobile.core.wire.gen.DotInk
+import com.ccmonitor.mobile.core.wire.gen.DotLook
+import com.ccmonitor.mobile.core.wire.gen.DotLooks
 import com.ccmonitor.mobile.core.wire.gen.MachineDot
 import com.ccmonitor.mobile.core.wire.gen.SessionDot
 
@@ -35,9 +40,8 @@ private val RING = 1.5.dp
 private const val BREATHE_LOW = 0.6f
 
 /**
- * 一颗会话状态点（V10，与桌面 `kit/status-dot` 同一套）：8 dp、固定一列宽，状态变了不挤字。颜色 ＝ 在干什么，形状 ＝ 进程还在不在：
- * 实心（运行中 `--success` 呼吸 · 待答请求 · 需手动同一个 `--warn` · 后台任务 `--bgwork` · 空闲 `--text-2`）·
- * 空心环（已退出 `--text-2` · 已结束 `--text-faint`）· 虚线环（说不清 `--text-2`）· 短横（记录已不在 `--text-faint`）。
+ * 一颗会话状态点（与桌面 `kit/status-dot` 同一套）：8 dp、固定一列宽，状态变了不挤字。颜色 ＝ 在干什么，形状 ＝ 进程还在不在；
+ * 每一颗画成什么只照 [DotLooks]（契约 `cmd_wire::dot_look` 生成），这里不逐档写。
  * [label] 是读屏念的那一句（人话状态）；系统关了动画 ⇒ 不呼吸、常亮。
  */
 @Composable
@@ -46,23 +50,12 @@ fun StatusDot(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalAppTokens.current
-    val text2 = MaterialTheme.colorScheme.onSurfaceVariant
-    val color =
-        when (dot) {
-            SessionDot.RUNNING -> tokens.success
-            SessionDot.ASKS, SessionDot.NEEDS_YOU -> tokens.warn
-            SessionDot.BACKGROUND -> tokens.bgwork
-            SessionDot.IDLE, SessionDot.EXITED, SessionDot.UNKNOWN -> text2
-            SessionDot.ENDED, SessionDot.GONE -> tokens.textFaint
-        }
-    Dot(Face(formOf(dot), color), label, breathing = dot == SessionDot.RUNNING, modifier)
+    Dot(DotLooks.SESSION.getValue(dot), label, modifier)
 }
 
 /**
- * 机器那一颗点：画哪一档是那台成品的 `dot`（`copy_core::machine::dot` 定，桌面同一份），这里只挑样子，与桌面 `machine-dot.ts` 一档对一样：
- * 在线（实心 `--success`、不呼吸）· 正在连 · 装 · 更新 · 还不知道（虚线环 `--text-2`）· 要更新（实心 `--warn`，照常能用）·
- * 离线 · 做不了（实心 `--error`）· 停用（空心环 `--text-2`）。[dot] 为 `null`（核心还没交过那一行）⇒ 只占位不画。
+ * 机器那一颗点：画哪一档是那台成品的 `dot`（`copy_core::machine::dot` 定，桌面同一份），样子照 [DotLooks]。
+ * [dot] 为 `null`（核心还没交过那一行）⇒ 只占位不画。
  */
 @Composable
 fun StatusDot(
@@ -70,60 +63,49 @@ fun StatusDot(
     label: String?,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalAppTokens.current
-    val text2 = MaterialTheme.colorScheme.onSurfaceVariant
-    val face =
-        when (dot) {
-            null -> null
-            MachineDot.UP -> Face(DotForm.SOLID, tokens.success)
-            MachineDot.PENDING -> Face(DotForm.DASHED, text2)
-            MachineDot.WARN -> Face(DotForm.SOLID, tokens.warn)
-            MachineDot.FAILED -> Face(DotForm.SOLID, MaterialTheme.colorScheme.error)
-            MachineDot.OFF -> Face(DotForm.RING, text2)
-        }
-    Dot(face, label, breathing = false, modifier)
+    Dot(dot?.let(DotLooks.MACHINE::getValue), label, modifier)
 }
 
 @Composable
 private fun Dot(
-    face: Face?,
+    look: DotLook?,
     label: String?,
-    breathing: Boolean,
     modifier: Modifier,
 ) {
-    val sem = if (label == null || face == null) Modifier.clearAndSetSemantics {} else Modifier.clearAndSetSemantics { contentDescription = label }
-    val alpha = if (breathing) breathe() else 1f
-    Canvas(modifier.size(LocalAppTokens.current.dotSize).then(sem)) { face?.let { drawFace(it, alpha) } }
+    val sem = if (label == null || look == null) Modifier.clearAndSetSemantics {} else Modifier.clearAndSetSemantics { contentDescription = label }
+    val alpha = if (look?.breathe == true) breathe() else 1f
+    val color = look?.let { inkColor(it.ink, LocalAppTokens.current, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.error) }
+    Canvas(modifier.size(LocalAppTokens.current.dotSize).then(sem)) { if (look != null && color != null) drawFace(look.form, color, alpha) }
 }
 
-/** 点画成什么形。 */
-internal enum class DotForm { SOLID, RING, DASHED, DASH }
-
-/** 会话点的形 ＝ 进程还在不在：在 ⇒ 实心；退了 · 结束了 ⇒ 环；说不清 ⇒ 虚线环；记录已不在 ⇒ 短横。 */
-internal fun formOf(dot: SessionDot): DotForm =
-    when (dot) {
-        SessionDot.RUNNING, SessionDot.ASKS, SessionDot.NEEDS_YOU, SessionDot.BACKGROUND, SessionDot.IDLE -> DotForm.SOLID
-        SessionDot.EXITED, SessionDot.ENDED -> DotForm.RING
-        SessionDot.UNKNOWN -> DotForm.DASHED
-        SessionDot.GONE -> DotForm.DASH
+/** 色令牌 ⇒ 颜色：只取 core-ui 的令牌（`text-2` · `error` 两色照主题的 [text2] · [error]），不另定颜色。 */
+internal fun inkColor(
+    ink: DotInk,
+    tokens: AppTokens,
+    text2: Color,
+    error: Color,
+): Color =
+    when (ink) {
+        DotInk.SUCCESS -> tokens.success
+        DotInk.WARN -> tokens.warn
+        DotInk.BGWORK -> tokens.bgwork
+        DotInk.TEXT_2 -> text2
+        DotInk.TEXT_FAINT -> tokens.textFaint
+        DotInk.ERROR -> error
     }
 
-private data class Face(
-    val form: DotForm,
-    val color: Color,
-)
-
 private fun DrawScope.drawFace(
-    f: Face,
+    form: DotForm,
+    color: Color,
     alpha: Float,
 ) {
     val r = size.minDimension / 2
     val w = RING.toPx()
-    when (f.form) {
-        DotForm.SOLID -> drawCircle(f.color, r, alpha = alpha)
-        DotForm.RING -> drawCircle(f.color, r - w / 2, style = Stroke(w))
-        DotForm.DASHED -> drawCircle(f.color, r - w / 2, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * DASH_ON, w * DASH_OFF))))
-        DotForm.DASH -> drawRoundRect(f.color, topLeft = Offset(0f, (size.height - w) / 2), size = Size(size.width, w), cornerRadius = CornerRadius(w / 2))
+    when (form) {
+        DotForm.SOLID -> drawCircle(color, r, alpha = alpha)
+        DotForm.RING -> drawCircle(color, r - w / 2, style = Stroke(w))
+        DotForm.DASHED -> drawCircle(color, r - w / 2, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * DASH_ON, w * DASH_OFF))))
+        DotForm.DASH -> drawRoundRect(color, topLeft = Offset(0f, (size.height - w) / 2), size = Size(size.width, w), cornerRadius = CornerRadius(w / 2))
     }
 }
 

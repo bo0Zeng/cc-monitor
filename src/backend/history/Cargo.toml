@@ -58,3 +58,5 @@ backend-platform = { path = "../platform", features = ["test-support"] }
 backend-common = { path = "../common", features = ["test-support"] }
 # 跨台合并那几条判据的「那几台」替身（拨号那一侧的 `test-support`）。
 backend-dial = { path = "../dial", features = ["test-support"] }
+# 判据造帧面写句柄（`EndOwn::for_tests`）用线上那一层的 `test-support`。
+backend-wire = { path = "../wire", features = ["test-support"] }

@@ -2,10 +2,8 @@
  * **CSS 三条约定的量具**。
  *
  * 🔴 **这份文件只是量具，不是判据。** 登记表与判定住 `tests/frontend/ui/css-conventions.vitest.ts`。
- * 分家的理由与 `tests/evidence/class-ledger.ts` 逐字相同，这里不复述一份：
- * `tests/frontend/ui/scanning-guard-registry.vitest.ts` 的 `WALKER_CEILING` 只数
- * `.vitest.ts` / `.test.ts`（`IS_TEST`）里的遍历者，量具住在 `tests/evidence/` 下的
- * 普通 `.ts` 里既满足那条棘轮，又让死值验能对着**镜像树**跑（`cssFacts(<别的根>)`）。
+ * 分家的理由与 `tests/evidence/class-ledger.ts` 相同：量具能对着**镜像树**跑死值验（`cssFacts(<别的根>)`），不必动真工作树。
+ * 读目录经 `tests/test-support/production-sources.ts`，剥注释经 `tests/test-support/strip-comments.ts`（`lang: "css"`）。
  *
  * ## 为什么不是扩 `tests/frontend/ui/css-ledger.vitest.ts`
  *
@@ -27,7 +25,7 @@
  * 1. **CSS 注释里的散文会被当成代码。** `src/shared/theme/tokens.css` 的头注逐字写着
  *    「z-index 只许写 `var(--z-*)`」—— 不剥注释就会多出一个叫 `--z-` 的「未定义变量」，
  *    而它根本不存在。⇒ `stripCssComments` 是承重的，判据那边有一条自检盯着它真的剥掉了东西。
- * 2. **同名局部变量跨函数串味。** `src/frontend/ui/tabs.ts` 里 `wrap` / `list` 这两个名字在
+ * 2. **同名局部变量跨函数串味。** `src/frontend/ui/features/sessions/tabs.ts` 里 `wrap` / `list` 这两个名字在
  *    `ensureArchiveUi()`（`.tab-archive` / `.tab-archive-list`）与建分组那段
  *    （`.tab-group` / `.tab-group-list`）各用了一次。按「整份文件里这个名字挂过哪些类」
  *    去收，一个 `.hidden =` 会同时认领四个类名 —— **四个里有两个是错的**。
@@ -55,6 +53,7 @@ import { join, relative, resolve } from "node:path";
 
 import { filePaths } from "../test-support/production-sources.ts";
 import { REPO_ROOT } from "../test-support/repo-root.ts";
+import { stripComments } from "../test-support/strip-comments.ts";
 
 /** `dir` 底下挑中的文件（绝对路径；连生成物与测试文件一起，`.build` 不进）。读目录只经 `test-support/production-sources.ts`。 */
 function walk(dir: string, keep: (p: string) => boolean): string[] {
@@ -66,10 +65,8 @@ function walk(dir: string, keep: (p: string) => boolean): string[] {
 
 const relOf = (root: string, p: string): string => relative(root, p).split("\\").join("/");
 
-/** 把 `/* … *\/` 换成等长的空白（行号不许漂，否则所有住址都错位）。 */
-export function stripCssComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
-}
+/** CSS 注释换成空白、行结构不变（行号不许漂，否则所有住址都错位）。 */
+const stripCssComments = (src: string): string => stripComments(src, "css");
 
 const lineAt = (src: string, index: number): number => {
   let n = 1;

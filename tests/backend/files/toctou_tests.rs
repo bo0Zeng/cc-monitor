@@ -279,3 +279,92 @@ fn a_parent_swapped_for_a_link_after_resolving_does_not_lead_out_of_the_root() {
     );
     std::fs::remove_dir_all(&base).ok();
 }
+
+/// 同一个后端里两个窗口拿着同一份期望值同时存（`which` 选形状 · `second` 是后一个经的那一格）：前一个比过、停在上位之前，
+/// 后一个起跑；等它在锁上排着（或已经跑完）再放前一个落。只许成一次：后到的回 `stale`，盘上是前一个写的。
+type Save = fn(&Path, &str, &[u8], &mut dyn FnMut()) -> Result<(), WriteRefusal>;
+
+fn two_saves_with_one_expectation(tag: &str, which: Save, second: &'static str) {
+    let base = temp_root(tag);
+    let target = base.join("f.txt");
+    std::fs::write(&target, b"v0").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("f.txt", base.join("via")).unwrap();
+    // 只看这一格上排着的（几条判据并行跑，别处的排队不算）。
+    let key = held::key_of(&base, Path::new("f.txt"));
+    let mut later: Option<std::thread::JoinHandle<Result<(), WriteRefusal>>> = None;
+    let first = which(&base, "f.txt", b"first", &mut || {
+        let b = base.clone();
+        let h = std::thread::spawn(move || which(&b, second, b"second", &mut || {}));
+        // 照事件等：后一个在锁上排着，或者（没有锁时）它已经落完。
+        while !h.is_finished() && held::waiting_on(&key) == 0 {
+            std::thread::yield_now();
+        }
+        later = Some(h);
+    });
+    let second = later.expect("前一个没走到上位之前").join().unwrap();
+    assert!(first.is_ok(), "前一个：{first:?}");
+    assert!(
+        matches!(second, Err(WriteRefusal::Stale(_))),
+        "后一个该回 stale：{second:?}"
+    );
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        b"first",
+        "后到的盖掉了前一个"
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+fn bytes_form(
+    base: &Path,
+    rel: &str,
+    body: &[u8],
+    between: &mut dyn FnMut(),
+) -> Result<(), WriteRefusal> {
+    put_text_racing(
+        &Face::issue(),
+        base,
+        Path::new(rel),
+        body,
+        Some(b"v0"),
+        false,
+        false,
+        between,
+    )
+    .map(|_| ())
+}
+
+fn digest_form(
+    base: &Path,
+    rel: &str,
+    body: &[u8],
+    between: &mut dyn FnMut(),
+) -> Result<(), WriteRefusal> {
+    overwrite_text_expecting_racing(
+        &Face::issue(),
+        base,
+        Path::new(rel),
+        body,
+        &content_sha256(b"v0"),
+        between,
+    )
+    .map(|_| ())
+}
+
+#[test]
+fn two_byte_form_saves_with_one_expectation_land_once() {
+    two_saves_with_one_expectation("cas-bytes", bytes_form, "f.txt");
+}
+
+#[test]
+fn two_digest_form_saves_with_one_expectation_land_once() {
+    two_saves_with_one_expectation("cas-sha", digest_form, "f.txt");
+}
+
+/// 一边经链接、一边经它指的那份：锁的键是跟到底的真路径，两边排在同一把锁上。
+#[cfg(unix)]
+#[test]
+fn a_save_through_a_link_and_one_on_its_target_share_one_lock() {
+    two_saves_with_one_expectation("cas-link", digest_form, "via");
+}

@@ -333,6 +333,11 @@ pub fn data_home_from(get: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     )
 }
 
+/// 交来的家底下的数据目录，不读覆盖变量（`CCM_DATA_DIR`）：对照「这个账号真家里的那一份」时用（沙箱拒起）。
+pub fn data_home_in(home: PathBuf) -> Option<PathBuf> {
+    data_home_of(None, Some(home))
+}
+
 /// **后端推数据目录只在这里**（判据 `shell_home_guard.rs::the_data_home_is_derived_in_one_place`）：覆盖变量的值 ＋ 家 ⇒ 数据目录。
 fn data_home_of(env_val: Option<String>, home: Option<PathBuf>) -> Option<PathBuf> {
     relay_route_core::monitor_data_dir(env_val.as_deref(), home)

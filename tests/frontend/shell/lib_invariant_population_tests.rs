@@ -61,7 +61,7 @@ fn production_sources() -> Vec<(String, String)> {
             .any(|(r, _)| r == "src/backend/observe/watcher.rs")
             && out
                 .iter()
-                .any(|(r, _)| r == "src/shared/cc-bus/scripts/cc-bus-whoami.sh"),
+                .any(|(r, _)| r == "src/shared/bus/scripts/cc-bus-whoami.sh"),
         "扫到的生产源码只有 {} 份、或缺 watcher.rs / cc-bus-whoami.sh —— 根没对上，下面的相等会空真",
         out.len()
     );
@@ -192,13 +192,13 @@ fn tmux_print_sites() -> BTreeMap<(String, String, Carry), usize> {
 /// 今天盘上一处 `Carry::None` 都没有（新长一处就进两向相等那一条红）。
 const TMUX_PRINT_SITES: &[(&str, &str, Carry, usize, &str)] = &[
     ("src/backend/host/tmux.rs", "list-sessions", Carry::Flag, 1, "argv；会话快照的探测器，`session_snapshot_tests.rs` 钉旗在子命令前"),
-    ("src/backend/control/gate.rs", "display-message", Carry::Flag, 1, "argv；`gate_tests.rs` 钉旗在子命令前"),
+    ("src/backend/control/sessions/terminals/gate.rs", "display-message", Carry::Flag, 1, "argv；`gate_tests.rs` 钉旗在子命令前"),
     ("src/backend/host/tmux.rs", "ls", Carry::Env, 1, "观测那一跳 `sh -c` 一段脚本（期限归起子进程原语），env 一行盖住（`via_shell`）；`tmux_observe_tests.rs` 钉 env"),
     ("src/backend/host/tmux.rs", "display-message", Carry::Env, 1, "观测那一跳 `sh -c`，同上"),
     // monitor `tmux.rs` 那条跨 SSH `ls`（Flag）删了：`list_remote_tmux` 改问那台后端 `tmux-list`（那一趟 `ls` 住 `watcher.rs`，env 形）。
     ("src/backend/host/tmux.rs", "list-panes", Carry::Flag, 2, "argv；终端名单逐窗格读会话名 · 工作目录 · 窗格标题（可以非 ASCII）⇒ 旗；按 sid 找窗格读一个会话各窗格的句柄 · 根进程 pid · `@ccm_sid`（ASCII，照表仍带旗）；`host/tmux_tests.rs` 钉旗在子命令前"),
     ("src/backend/host/tmux.rs", "list-clients", Carry::Flag, 1, "argv；读会话 ID 与两个时刻（ASCII，照表仍带旗）"),
-    ("src/backend/control/terminals.rs", "display-message", Carry::Flag, 2, "argv；预览问尺寸与光标 · 实时预览订上之前问 tmux 版本（数字与 ASCII，照表仍带旗）"),
+    ("src/backend/control/sessions/terminals/mod.rs", "display-message", Carry::Flag, 2, "argv；预览问尺寸与光标 · 实时预览订上之前问 tmux 版本（数字与 ASCII，照表仍带旗）"),
 ];
 
 /// `INVARIANTS §49` 人群判据：盘上每一处「tmux 打印子命令 ＋ 读打印通道的旗」== 登记表（两向，含处数与带法）。
@@ -383,19 +383,19 @@ const QUOTE_SITES: &[QuoteRow] = &[
         "src/backend/common/tmux_utf8.rs",
         &["join_session"],
         &[
-            ("src/backend/control/ccm/plan.rs", "validate_tmux_name"),
-            ("src/backend/control/gate_rules.rs", "existing_tmux_name_issue"),
+            ("src/backend/control/sessions/launch/ccm/plan.rs", "validate_tmux_name"),
+            ("src/backend/control/sessions/terminals/gate_rules.rs", "existing_tmux_name_issue"),
         ],
         "",
         "",
     ),
     (
-        "src/backend/control/ccm/plan.rs",
-        &["build_among", "carried_into_pane", "posix_relay_word", "relay_export", "render", "render_container", "render_container_tail", "render_direct", "render_managed", "render_short"],
+        "src/backend/control/sessions/launch/ccm/plan.rs",
+        &["build_among", "carried_into_pane", "posix_relay_word", "relay_export", "render", "render_container", "render_container_tail", "render_direct_as", "render_managed", "render_short"],
         &[
-            ("src/backend/control/ccm/plan.rs", "validate_tmux_name"),
-            ("src/backend/control/ccm/plan.rs", "free_text_gate"),
-            ("src/backend/control/ccm/plan.rs", "inherited_gate"),
+            ("src/backend/control/sessions/launch/ccm/plan.rs", "validate_tmux_name"),
+            ("src/backend/control/sessions/launch/ccm/plan.rs", "free_text_gate"),
+            ("src/backend/control/sessions/launch/ccm/plan.rs", "inherited_gate"),
             (
                 "src/common/shell-quote-core/src/lib.rs",
                 "free_text_ok",
@@ -412,32 +412,32 @@ const QUOTE_SITES: &[QuoteRow] = &[
     ),
     // 探针那一问（`self=`）答「怎么叫我」：本进程自己的叫法（`self_invocation`）逐词过 `posix_word`，不收外来值。
     (
-        "src/backend/control/ccm/mod.rs",
+        "src/backend/control/sessions/launch/ccm/mod.rs",
         &["run"],
         &[],
         "",
         "本进程自己的叫法（argv0；被配置名叫起时换成同目录下的 `ccm`）",
     ),
     (
-        "src/backend/control/tmux_hook.rs",
+        "src/backend/control/sessions/terminals/tmux_hook.rs",
         &["hook_set_args"],
         &[],
         "",
         "本进程自己的可执行文件路径 · 本侧拼的 hook 命令",
     ),
-    // 〔§47〕路径那一格在 `register` 进门判；落点常量之后只跟本侧旗标。
+    // 〔§47〕路径那一格在 `register` 进门判；落点常量之后只跟本侧旗标。拼远端后端那一行只此一份：后端（`dial/remote_ask.rs` · `assets/asset_sync.rs`）与手机核心开看屏那一跳都调它。
     (
-        "src/backend/dial/remote_ask.rs",
-        &["command_line"],
+        "src/common/relay-route-core/src/lib.rs",
+        &["backend_line"],
         &[],
         "",
-        "落点常量后只跟本侧旗标（`--<帧命令>` · `--stdin-line` · 资产目录两旗）",
+        "落点常量后只跟调用方给的词：看屏那一跳是 `--screen-attach` · 屏名（名单里那一行，后端开屏时判过）· `--hold`",
     ),
     // 〔§47〕cwd（`shell_quote_core::posix_free_path_ok`）· 透传参数（`free_text_ok`）进门判；剩下的见第四列。
     // `ccm …` 那一行逐词过 `posix_word`：`--attach <名>` 的目标名过 `gate_rules::existing_tmux_name_issue`。
     (
-        "src/backend/control/launch_render/ccm_invocation.rs",
-        &["render_ccm_invocation", "render_ccm_invocation_ps"],
+        "src/backend/control/sessions/launch/launch_render/ccm_invocation.rs",
+        &["render_ccm_invocation"],
         &[
             (
                 "src/common/shell-quote-core/src/lib.rs",
@@ -461,7 +461,7 @@ const QUOTE_SITES: &[QuoteRow] = &[
                 "account_name_ok",
             ),
             ("src/common/acct-core/src/lib.rs", "config_dir_ok"), // `--account-dir`
-            ("src/backend/control/gate_rules.rs", "existing_tmux_name_issue"), // `--attach <名>` 的目标
+            ("src/backend/control/sessions/terminals/gate_rules.rs", "existing_tmux_name_issue"), // `--attach <名>` 的目标
         ],
         "",
         "ccm 入口路径（`ccm_path`，这台自己的）· 常量旗标 · 那一家的 resume 词",
@@ -532,7 +532,7 @@ const QUOTE_SITES: &[QuoteRow] = &[
             "render_hosted_completion",
             "render_start",
         ],
-        &[("src/backend/assets/aliases/profile.rs", "name_ok")],
+        &[("src/backend/control/sessions/launch/aliases/profile.rs", "name_ok")],
         "",
         "我们那份别名文件的路径",
     ),
@@ -556,7 +556,7 @@ const QUOTE_SITES: &[QuoteRow] = &[
     ),
     // cc-bus 钩子要加的那条命令：指向这台 skills 根下的 cc-bus 入口；skills 根不在家目录底下时那条路径整份 quote（是这台后端自己的路径）。
     (
-        "src/backend/assets/cc_bus_hooks.rs",
+        "src/backend/control/bus/hooks.rs",
         &["entry_command"],
         &[],
         "",
@@ -580,6 +580,8 @@ const QUOTE_SITES: &[QuoteRow] = &[
     ),
     // stream_source/exec.rs 2 → 0 · remote_resident.rs 2 → 0：远端后端落点是固定常量 `relay_route_core::BACKEND_LANDING_SHELL`（`backendPath` 那一格删了），
     //   流 / 探针 / 常驻起停四条命令不再 quote 任何外来值 ⇒ 两行出列。
+    // 开发调度 `sched/src/environ.rs` 出列：开发调度不经 shell-quote-core，单引号只经它自己的 `devsched_wire::guard::q` 一处；
+    //   以前在这里是因为本地那份 `sq` 与后端别名同名被认进来。
 ];
 
 /// `INVARIANTS §47` 人群判据：盘上每一份调 quote 的 Rust 生产文件 × 外层函数 == 登记表（两向）；

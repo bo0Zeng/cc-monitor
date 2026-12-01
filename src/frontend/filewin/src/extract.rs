@@ -84,7 +84,7 @@ pub fn outcome_text(name: &str, o: &Outcome) -> String {
 /// 结局那一句的［复制详情］整段（没解成、带详情时才有）。
 pub fn outcome_copy(name: &str, o: &Outcome) -> Option<String> {
     match o {
-        Outcome::Failed(f) => batch_core::copy_body(&outcome_text(name, o), &f.detail),
+        Outcome::Failed(f) => super::kit::detail_body(&outcome_text(name, o), &f.detail),
         _ => None,
     }
 }

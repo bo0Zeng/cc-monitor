@@ -18,9 +18,9 @@
 - 例外 4 · **别名块与别名文件**：rc / `$PROFILE` 里的 BEGIN / END 块（`aliases_block_install` / `aliases_block_remove`，本机远端同一条），经 `Door::put`（§4）。
 - 例外 5 · **项目 MCP 配置**：帧命令 `mcp-sync-apply`（装）/ `ext-uninstall-apply`（卸），写面只有那一家声明的项目级 MCP 文件（`project_mcp_of`），只改服务器表里那一节、别的节与写法一字不变（落点必须是那台上的绝对项目目录，不含 `..`），绝不写各家的用户级配置。
 - 例外 6 · **公钥推送**：帧命令 `pubkey-push`，只追加到远端 `~/.ssh/authorized_keys`（幂等去重），一律经那台后端 `authorized-keys-add` 写；那台后端不在就没成、先装后端，monitor 侧不再有远端直写。
-- 例外 7 · **装 cc-bus skill**：往 `<claude_dir>/skills/cc-bus/` 写（`src/backend/assets/cc_bus_install.rs`），四个配套一条不许省：只由扩展页确认卡触发 · realpath 白名单（解到底仍在 claude 目录底下）· 逐文件比、一致就不写 · 覆盖前整目录改名成 `cc-bus.bak-<秒>`。
+- 例外 7 · **装整套 ccm skill**：往 `<claude_dir>/skills/<名>/` 写常驻的 ccm 与各功能单开的几份（`src/backend/control/machines/ccm_skill.rs`），四个配套一条不许省：只由两处触发 —— 部署那一趟新的一份后端在那台换进落点（`--place-self`）成功的那一下 · 扩展页 ccm 那一行的确认卡；装不成不挡换进落点，结局照实进部署那一句 · realpath 白名单（解到底仍在 claude 目录底下）· 逐份逐文件比、一致就不写 · 一份要写时先把那一份整目录改名成 `<名>.bak-<秒>`；手拷的旧名只报「需手动删」、不动。
 
-**分叉不是例外**：从某一轮分叉（帧命令 `session-fork`，本体 `control/fork_write.rs`）只新增一份 `<new-sid>.jsonl`：`create_new(true)`（`O_EXCL`）、只收 sid、原会话零改动。后端写盘只许发生在登记过的模块里（§41.6）。
+**分叉不是例外**：从某一轮分叉（帧命令 `session-fork`，本体 `control/sessions/launch/fork_write.rs`）只新增一份 `<new-sid>.jsonl`：`create_new(true)`（`O_EXCL`）、只收 sid、原会话零改动。后端写盘只许发生在登记过的模块里（§41.6）。
 
 **起进程不算后端写**：后端起 `ccm` / `claude` 之后由被起的程序写它自己的文件；后端的责任是不替用户决定往它的配置里塞什么。起进程的面逐条登记（后端 `src/backend/clippy.toml` 起进程那一组：`Child::new` · `host::tmux::child` 逐处在调用点放行、写清起什么）。`ccm` 不写 agent 的信任项，也不往会话里按键去答信任框。
 
@@ -28,11 +28,11 @@
 
 **多账号的读面**（`src/backend/accounts/manage/library.rs`，零写入、不 shell out）：账号清单 manifest 整份只读、`configDir` 逐条过白名单；`/proc/<pid>/environ` 只抠写死的两个键（`CLAUDE_CONFIG_DIR` · `ANTHROPIC_BASE_URL`，后者只折成「走不走本机中转」一个布尔）；`<configDir>/.claude.json` 只取 `projects[<cwd>].hasTrustDialogAccepted` 一个布尔，且 `configDir` 必须逐字是清单里的一个；`.credentials.json` 只 stat。`sessions/` 必须留在账号库的共享集里（判活靠它）。账号库的改动住 `accounts/manage/`，每次先备份。
 
-**发按键只进本工具建的 tmux 会话**：会话名由后端派生（`control/ccm/plan.rs`），`control/gate_rules.rs::is_ccm_tmux_name` 白名单门控送键；kill 只在精确命中 `@ccm_sid` 时做（§34）。
+**发按键只进本工具建的 tmux 会话**：会话名由后端派生（`control/sessions/launch/ccm/plan.rs`），`control/sessions/terminals/gate_rules.rs::is_ccm_tmux_name` 白名单门控送键；kill 只在精确命中 `@ccm_sid` 时做（§34）。
 
 **为什么不能松动**：核心价值是「看 claude 的输出不破坏它」。用户对「数据源就是我自己的命令痕迹」的信任一旦破了就回不来；写只能是显式的、可见的（「文件与数据」页逐条列出）。
 
-**谁在守**：`src/frontend/clippy.toml` 写盘那一组（壳往盘上写只经 `platform/own_fs.rs`，按落点各一组函数，没有「用户文件」一组）· `dial_move_judge.rs::the_interface_manifest_has_no_ssh_dependency`（monitor 的依赖清单里没有 SSH crate，拿不到远端写的能力） · 后端 `src/backend/clippy.toml` 起进程那一组（`Child::new` · `host::tmux::child` 逐处在调用点放行、写清起什么） · `cc_bus_install_tests.rs::a_symlinked_skills_dir_is_refused`。
+**谁在守**：`src/frontend/clippy.toml` 写盘那一组（壳往盘上写只经 `platform/own_fs.rs`，按落点各一组函数，没有「用户文件」一组）· `dial_move_judge.rs::the_interface_manifest_has_no_ssh_dependency`（monitor 的依赖清单里没有 SSH crate，拿不到远端写的能力） · 后端 `src/backend/clippy.toml` 起进程那一组（`Child::new` · `host::tmux::child` 逐处在调用点放行、写清起什么） · `ccm_skill_tests.rs::a_symlinked_skills_dir_is_refused`。
 
 ---
 
@@ -56,8 +56,8 @@
 | `auto-launch.json` | **混（良性）** | `auto_launch.rs` | `enabled` 是真相；`monitor_exe_path` 每次启动自愈改写 |
 | `ps-registry/` `ps-await/` | **缓存/IPC** | `bind.rs` | Linux bash / zsh 接入块留的终端记录与认出来的窗口，启动重扫 |
 | `logs/` | **缓存/派生** | `logging.rs` · 本机常驻后端 | `monitor/` 按天滚动、留 3 天（§15）；`backend/` 是脱离运行的本机后端 stderr |
-| `bin/` `staging/` `logs/backend/` `relay-key` `cache/last-seen.json` `launch-pending/` `answer-plugin/` `ssh_config` `profiles-written.json` `cache/skeleton/` `cache/listing.json` `cache/remote-listing/` | **缓存** | 本机后端 | 能重建的：程序 · 上传暂存区 · 错误输出 · 中转钥匙（丢了重铸）· 离线那台的上次值 · 起会话便条 · 答题插件 · 终端用的 ssh 配置 · 上次写出的配置指纹 · 大记录的骨架 · 历史清单缓存（都照记录重扫）· 远端那几台的会话清单副本（照那台再问一次整份） |
-| `run/` `backend.json` `prefs.json` `machines.json` `profiles.toml` `aliases.sh` `aliases.ps1` `skill-installs.json` `assets-catalog.json` `chores.json` `plan-review.json` `bookmarks.json` `backups/` `accounts/` `accounts-mcp.json` `apikey-credentials.json` `quota.json` `rotation.json` `lineage.json` `launch-accounts.json` `session-queue/` `cc-bus/` `known_hosts` `set-groups.json` `groups-owed.json` `strategies/` `hosts/` | **真相** | 本机后端 | 删了会丢的：常驻后端的套接字与进程记录 · 退出行为 · 这台的偏好（启动命令 · 每号模型 · 上下文上限 · 各家数据目录）· 机器表 · 别名配置 · 装记录 · 资产目录 · 「待办」里的选择 · 计划需手动的认可 · 这台的书签（文件窗口与手机收藏的目录）· 卸外来资产前的备份 · 账号库 · API key · 各号最近的用量与轮换设置 · 会话血缘 · 每条会话上次用的号 · 会话输入队（还没送进会话的那几句，一条会话一份）· cc-bus 的收件箱与已读位置 · 各台的主机钥匙（删了下回连上就是首见）· 补足会话建的组与组名的对应 · 组改名与解散没送到别台的待补 · 轮换策略的源码 · 托管终端（各自的事实与连接入口；按版本的程序副本也住这里）。声明表（`relay_route_core::OWN_FILES`）里的每一份都在「文件与数据」那一页列着，故意不列的写在 `tests/backend/footprint/data_tests.rs`（每行写为什么）。名字只取 `relay_route_core`：家里那几样（含 `history-metadata.json` · `apikey-credentials.json`）由本机后端 `data-report` 的 `own` 列（`relay_route_core::OWN_HOME_ENTRIES`）；住数据目录的那几样名字住 `relay_route_core::MONITOR_DATA_ENTRIES`，由本机后端 `data-report` 本机那一问列 |
+| `bin/` `staging/` `logs/backend/` `relay-key` `cache/last-seen.json` `answer-plugin/` `ssh_config` `profiles-written.json` `cache/skeleton/` `cache/listing.json` `cache/remote-listing/` | **缓存** | 本机后端 | 能重建的：程序 · 上传暂存区 · 错误输出 · 中转钥匙（丢了重铸）· 离线那台的上次值 · 答题插件 · 终端用的 ssh 配置 · 上次写出的配置指纹 · 大记录的骨架 · 历史清单缓存（都照记录重扫）· 远端那几台的会话清单副本（照那台再问一次整份） |
+| `run/` `backend.json` `prefs.json` `features.json` `plugins.json` `machines.json` `profiles.toml` `aliases.sh` `aliases.ps1` `skill-installs.json` `assets-catalog.json` `chores.json` `plan-review.json` `bookmarks.json` `backups/` `accounts/` `accounts-mcp.json` `apikey-credentials.json` `quota.json` `rotation.json` `rotation.journal` `lineage.json` `lineage.journal` `launch-accounts.json` `session-queue/` `cc-bus/` `outcomes/` `known_hosts` `set-groups.json` `groups-owed.json` `outbox.json` `strategies/` `hosts/` `translate/` `launch-pending/` `screens/` | **真相** | 本机后端 | 删了会丢的：常驻后端的套接字与进程记录 · 退出行为 · 这台的偏好（启动命令 · 每号模型 · 上下文上限 · 各家数据目录）· 这台关了哪几个插件 · 这台接入的独立程序插件（插件名单）· 机器表 · 别名配置 · 装记录 · 资产目录 · 「待办」里的选择 · 计划需手动的认可 · 这台的书签（文件窗口与手机收藏的目录）· 卸外来资产前的备份 · 账号库 · API key · 各号最近的用量与轮换设置 · 会话血缘 · 每条会话上次用的号 · 会话输入队（还没送进会话的那几句，一条会话一份）· cc-bus 的收件箱与已读位置 · 结局簿（按编号记下的写命令结局，一个编号一格）· 各台的主机钥匙（删了下回连上就是首见）· 补足会话建的组与组名的对应 · 组改名与解散没送到别台的待补 · 桌面的待发（说出去、那台还没回执的那几句，那台接上照原编号补交）· 轮换策略的源码 · 托管终端（各自的事实与连接入口；按版本的程序副本也住这里）· 翻译插件存的译文 · 哪几条开着「译」· 目标语言（关了插件也留着）· 起会话便条那个目录（各条会话的上游描述住它底下；便条本身是能丢的）· 屏（各自的事实 · 录下的操作步骤 · 派给屏的活）。目录那一格的类照它底下的声明推（`relay_route_core` 的 `dir_of`：底下有一份是真相，目录就记真相）。声明表（`relay_route_core::OWN_FILES`）里的每一份都在「文件与数据」那一页列着，故意不列的写在 `tests/backend/footprint/data_tests.rs`（每行写为什么）。名字只取 `relay_route_core`：家里那几样（含 `history-metadata.json` · `apikey-credentials.json`）由本机后端 `data-report` 的 `own` 列（`relay_route_core::OWN_HOME_ENTRIES`）；住数据目录的那几样名字住 `relay_route_core::MONITOR_DATA_ENTRIES`，由本机后端 `data-report` 本机那一问列 |
 
 - **真相** = 用户手写 / 意图，删了丢东西、要备份、要迁移友好；**缓存/派生** = 能从别处重建，随便删。
 - **新增任何 data dir 文件，必须声明它是哪类**：界面这一侧的（monitor 数据目录）在 `data_paths.rs` 的枚举里（`DataPathInfo.class: DataClass` 非可选）；本机后端家里的（`~/.cc-monitor/`）在 `relay_route_core::OWN_HOME_ENTRIES` 里（后端 `data-report` 的 `own` 照它出、界面照抄）。设置页每行据它显示「删了会丢 / 可随手删」。两边拼起来与上表两向相等（`data_paths_tests.rs`，异源判据）；后端自家那几样另与上表逐样对（`footprint/data_tests.rs`）。
@@ -252,7 +252,7 @@ Claude Code 把很多不是人说的东西也写成 `type=user`。判定只有�
 
 ## 21. 启动重放滚动稳定性（贴底不抖）
 
-`MessageStream`（`src/frontend/ui/stream.ts`）维持贴底时必须守三条：
+`MessageStream`（`src/frontend/ui/features/sessions/record/stream.ts`）维持贴底时必须守三条：
 
 1. **`snap()` 必须守卫**：只在落后底部超过 1px 时才写 `scrollTop`，禁止每帧无脑重钉。
 2. **视口上方插入不手动补偿 `scrollTop`**，交给原生 `overflow-anchor`（禁止给 `.stream` 设 `overflow-anchor: none`；唯一豁免是上翻补批那一个同步任务内临时关、`finally` 还原：`tabs.fillAbove` 与 `session-viewer.maybeFillAbove`）。手动补偿叠加原生锚定会双重位移。
@@ -314,7 +314,7 @@ Claude Code 把很多不是人说的东西也写成 `type=user`。判定只有�
 
 任何会落盘、跨进程或上线的身份标识，必须 **opaque ＋ 稳定 ＋ 出生一次 ＋ 永不从名字 / 路径 / 位置算**。想不清就先别发，用外部已有的稳定 id 顶着（Claude Code 的 `sessionId`）。
 
-持久身份全挂外部稳定 id：会话与历史注解按 `sessionId`（`cmd-wire/src/listing.rs::Table`）· `ps-registry` 按 pid。`origin`（机器表里那一台的名字：`label`，空则回退 `host`；只在拨号核心 `ssh_dial::machine::Host::name` 算，`machines-read` 每行带着它）是用户可控的外部 id，只做结构字段与内存表的键，不当任何落盘登记表的主键；别把它换成从 IP / 路径现算的值。会话 / 后端登记表的主键不许拿 tmux 会话名 · 主机名 · 路径。
+持久身份全挂外部稳定 id：会话与历史注解按 `sessionId`（`cmd-wire/src/sessions/history/listing.rs::Table`）· `ps-registry` 按 pid。`origin`（机器表里那一台的名字：`label`，空则回退 `host`；只在拨号核心 `ssh_dial::machine::Host::name` 算，`machines-read` 每行带着它）是用户可控的外部 id，只做结构字段与内存表的键，不当任何落盘登记表的主键；别把它换成从 IP / 路径现算的值。会话 / 后端登记表的主键不许拿 tmux 会话名 · 主机名 · 路径。
 
 **为什么是单向门**：id 一旦被别处引用或落盘就锁死；拿会变的值当键（Claude Code 自己的 `enc(cwd)`）一搬目录历史全对不上。
 
@@ -324,7 +324,7 @@ Claude Code 把很多不是人说的东西也写成 `type=user`。判定只有�
 
 ## 30. tmux ↔ 会话精确映射靠 `@ccm_sid`，不靠名字/目录反推
 
-`/branch` 在同一个 tmux 里把会话从 A 换成 B，tmux 名不变；同一目录常有多个 claude tmux ⇒ 按名字或 `cwd` 反推会撞进别的会话。tmux 用户选项 **`@ccm_sid`** 记「此刻在跑哪个 sid」，写者是后端 `src/backend/control/identity_tag.rs`（看到 pidfile 的那一刻读那个进程的 `TMUX_PANE` 定位窗格、对那个窗格打标，`/clear`、`/branch` 跟着重打，零新增节拍）；读它的有三处：终端名单 `terminals-list`（`host::list`，tmux 那一臂是 `host/tmux.rs::parse_rows`）· 身份门 `control/gate.rs` · ccm 的会话快照 `common/session_snapshot.rs`；托管终端那一形由托管进程带着同一个 sid。起会话的那一方（ccm · `control/launch.rs`）一个身份标都不写，**任何破坏性判断只认 `@ccm_sid`**。
+`/branch` 在同一个 tmux 里把会话从 A 换成 B，tmux 名不变；同一目录常有多个 claude tmux ⇒ 按名字或 `cwd` 反推会撞进别的会话。tmux 用户选项 **`@ccm_sid`** 记「此刻在跑哪个 sid」，写者是后端 `src/backend/control/sessions/terminals/identity_tag/mod.rs`（看到 pidfile 的那一刻读那个进程的 `TMUX_PANE` 定位窗格、对那个窗格打标，`/clear`、`/branch` 跟着重打，零新增节拍）；读它的有三处：终端名单 `terminals-list`（`host::list`，tmux 那一臂是 `host/tmux.rs::parse_rows`）· 身份门 `control/sessions/terminals/gate.rs` · ccm 的会话快照 `common/session_snapshot.rs`；托管终端那一形由托管进程带着同一个 sid。起会话的那一方（ccm · `control/sessions/launch/mod.rs`）一个身份标都不写，**任何破坏性判断只认 `@ccm_sid`**。
 
 **铁律**：attach / resume 一律先按 `sid == @ccm_sid` 精确匹配；已知 sid 无一命中 ⇒ 判「不在任何 tmux」，绝不回退按 `cwd` 抓别的会话。命中多个时：非破坏性动作按第一个继续（界面写明命中几个；`ccm` 接回不另说），破坏性动作（kill · 换号重启）拒绝。
 
@@ -340,7 +340,7 @@ Claude Code 把很多不是人说的东西也写成 `type=user`。判定只有�
 
 裸 `-t <名>` 按「精确 → 名字开头 → glob」解析：只有 `sib-2` 在时 `kill-session -t sib` 杀掉 `sib-2` 且 rc=0。`=` 只在 target-session 路径上被认，`send-keys` / `capture-pane` / `set-option` 走 pane 解析 ⇒ 必须带尾冒号 `=<名>:`，它是所有动词上都既通用又精确的唯一形式。`new-session -s <名>` 收的是名字，不加 `=` / `:`。e2e 的 shell 探针同样用 `=<名>:`。
 
-构造点只一处：后端 `common/tmux_utf8.rs::exact_target`（argv 那一格，不引号化）；`control/launch.rs`（argv 直传）· `control/ccm/plan.rs` · `tmux_utf8::join_session`（渲给客户端的那一行，再引号化）都调它，调用行渲染器（`ccm_invocation.rs` 就地 resume 那一形）由 `ccm_invocation_tests.rs` 那张表逐字节钉。新建的名字走 `gate_rules::new_tmux_name_issue`（禁 glob 与目标语法字符、前导 `-`、控制符、视觉欺骗字符、超长），attach（`ccm --attach`）· 送键那一路的已有会话名走 `gate_rules::existing_tmux_name_issue`（只拒空 · 控制符 · 视觉欺骗字符 · `:`）。
+构造点只一处：后端 `common/tmux_utf8.rs::exact_target`（argv 那一格，不引号化）；`control/sessions/launch/mod.rs`（argv 直传）· `control/sessions/launch/ccm/plan.rs` · `tmux_utf8::join_session`（渲给客户端的那一行，再引号化）都调它，调用行渲染器（`ccm_invocation.rs` 就地 resume 那一形）由 `ccm_invocation_tests.rs` 那张表逐字节钉。新建的名字走 `gate_rules::new_tmux_name_issue`（禁 glob 与目标语法字符、前导 `-`、控制符、视觉欺骗字符、超长），attach（`ccm --attach`）· 送键那一路的已有会话名走 `gate_rules::existing_tmux_name_issue`（只拒空 · 控制符 · 视觉欺骗字符 · `:`）。
 
 **谁在守**：`exact_target_is_the_exact_match_shape` · `tmux_backend_gate_guard_tests.rs::the_exact_target_is_spelled_in_one_place`（后端生产段 `"={` 只在 `tmux_utf8.rs`） · `tmux_backend_gate_guard_tests.rs::every_target_placeholder_comes_from_exact_target`（monitor 生产段零处 `-t {…}`）。
 
@@ -356,31 +356,31 @@ monitor 的每一条起会话路径（新起 · resume · 换号重启 · 分叉
 
 ## 33a. `ccm --print` 是平价预言机——它对**环境变量**说的必须逐条等于真跑做的
 
-`ccm --print` 打印将要执行的命令而不执行，全仓把它当离线预言机用。① 凡是真 exec 会设的、`ccm` 自己决定的环境变量，`--print` 必须说出来且顺序对齐；② `--print` 必须是纯的（不查实时 tmux、不写文件、对宿主环境逐字节稳定）——值不知道就打印配方（执行时才求值）。它刻意不说撞名避让退到第几个（要查实时状态）。`--ccm-probe` 首行逐字 `name=ccm`（调用方的能力协商读同一张名片），`capabilities=` 必须覆盖 `src/backend/control/launch_render/ccm_invocation.rs::CLI_REQUIRED_CAPS`（⊇，不是 ==）。
+`ccm --print` 打印将要执行的命令而不执行，全仓把它当离线预言机用。① 凡是真 exec 会设的、`ccm` 自己决定的环境变量，`--print` 必须说出来且顺序对齐；② `--print` 必须是纯的（不查实时 tmux、不写文件、对宿主环境逐字节稳定）——值不知道就打印配方（执行时才求值）。它刻意不说撞名避让退到第几个（要查实时状态）。`--ccm-probe` 首行逐字 `name=ccm`（调用方的能力协商读同一张名片），`capabilities=` 必须覆盖 `src/backend/control/sessions/launch/launch_render/ccm_invocation.rs::CLI_REQUIRED_CAPS`（⊇，不是 ==）。
 
 **谁在守**：`tests/e2e/ccm-contract-parity.sh`（差分 ＋ 每条保住项各一条绝对断言 ＋ 「真跑确实产出了环境」自检 ＋ 顺序两侧各钉一条）。
 
 ## 33b. 起会话那一行只由后端渲
 
-起会话交给终端的只有一行 `ccm …`，由那台后端渲（`control/launch_render/`，经 `session-open` 回包里的 `line`，本机远端同一条）。界面没有渲染器、不留回落：后端答不出就明说失败。建得出来、主路杀不掉的名字不许被铸出来（`backend_kill_tests`）。
+起会话交给终端的只有一行 `ccm …`，由那台后端渲（`control/sessions/launch/launch_render/`，经 `session-open` 回包里的 `line`，本机远端同一条）。界面没有渲染器、不留回落：后端答不出就明说失败。建得出来、主路杀不掉的名字不许被铸出来（`backend_kill_tests`）。
 
-用到的能力缺一项就拒，不近似；一个修饰「不出现」时下游的默认若不等于用户的期望，就恒要求那一项能力（`ccm_invocation_tests.rs::unconditional_caps_are_always_required_and_conditional_ones_only_when_used`）。新的一条轴直接是后端起会话请求里的一格（`control/launch_render/`），界面上「有哪些可选值」现查后端（例：账号 `src/frontend/ui/account-reads.ts::fetchAccounts`）。
+用到的能力缺一项就拒，不近似；一个修饰「不出现」时下游的默认若不等于用户的期望，就恒要求那一项能力（`ccm_invocation_tests.rs::unconditional_caps_are_always_required_and_conditional_ones_only_when_used`）。新的一条轴直接是后端起会话请求里的一格（`control/sessions/launch/launch_render/`），界面上「有哪些可选值」现查后端（例：账号 `src/frontend/ui/features/accounts/account-reads.ts::fetchAccounts`）。
 
 ## 34. tmux 破坏性/半破坏性命令三道门 + 原子 verify+act
 
-送键与杀会话只走后端（结束：界面 · 手机交 `terminal-end`（按名单句柄或会话 ID，两种宿主同一条），批量停 `sessions-stop` 每一项同它；送字：`terminal-input` · 会话输入队的投递（`faces/session_send.rs`），就地键入在 `session-open` · 换号重启里头；monitor 一道门都没有、生产段一处 `kill-session` 都没有）。三道门都在后端：
+送键与杀会话只走后端（结束：界面 · 手机交 `terminal-end`（按名单句柄或会话 ID，两种宿主同一条），批量停 `sessions-stop` 每一项同它；送字：`terminal-input` · 会话输入队的投递（`faces/sessions/session_send.rs`），就地键入在 `session-open` · 换号重启里头；monitor 一道门都没有、生产段一处 `kill-session` 都没有）。三道门都在后端：
 
-1. **Gate 1（恒强制）**：目标名过 `gate_rules::existing_tmux_name_issue`（空 · 控制符 · 视觉欺骗字符 · `:`）；入口 `kill.rs::admit_existing_name`（送键那一路）· `ccm --attach` · `src/backend/control/launch.rs::parse_request`。空目标（`=:` 会被当成当前会话）是唯一真正危险的默认值。
-2. **Gate 2（身份，并集）**：`control/gate.rs::admit`：`is_ccm_tmux_name` 前缀命中**或** `@ccm_sid` 已设（只认事实，不认 `_expect`）。判定本体在 `control/gate_rules.rs`。
-3. **Gate 3（只对 kill）**：`control/gate.rs::admit_destructive`：会话只有一个 window 才许 kill（长出了别的 window ⇒ 有独立于本工具的用户活动）。
+1. **Gate 1（恒强制）**：目标名过 `gate_rules::existing_tmux_name_issue`（空 · 控制符 · 视觉欺骗字符 · `:`）；入口 `kill.rs::admit_existing_name`（送键那一路）· `ccm --attach` · `src/backend/control/sessions/launch/mod.rs::parse_request`。空目标（`=:` 会被当成当前会话）是唯一真正危险的默认值。
+2. **Gate 2（身份，并集）**：`control/sessions/terminals/gate.rs::admit`：`is_ccm_tmux_name` 前缀命中**或** `@ccm_sid` 已设（只认事实，不认 `_expect`）。判定本体在 `control/sessions/terminals/gate_rules.rs`。
+3. **Gate 3（只对 kill）**：`control/sessions/terminals/gate.rs::admit_destructive`：会话只有一个 window 才许 kill（长出了别的 window ⇒ 有独立于本工具的用户活动）。
 
-**原子 verify ＋ act**：`control/gate.rs::probe_with` 一次 `display-message -p -t <目标>` 取回 `session_id` · `@ccm_sid` · `session_windows`，判完之后对拿回来的 `#{session_id}` 句柄下命令，不另按名字发第二条（两次往返之间的窗口可被抢跑）。所有形态都先探一次。**结束终端按名单句柄探**：`terminal-end` · `sessions-stop` 认出名单那一行之后，`gate::admit_destructive(on, row, …)` 探的是那一行的 `row.id`（`#{session_id}`，不复用），在列名单的同一台 tmux 上，不按名字再认一次 ⇒ 列名单之后那个会话没了、同名又起了一个，回 `no_such_session`，新的那一个不被杀；名字只拿来说话与判 Gate 2 的名字规则。后端不在 ⇒ 明确失败（文案 `tmuxControl.channel.*`），不走另一条路做掉。
+**原子 verify ＋ act**：`control/sessions/terminals/gate.rs::probe_with` 一次 `display-message -p -t <目标>` 取回 `session_id` · `@ccm_sid` · `session_windows`，判完之后对拿回来的 `#{session_id}` 句柄下命令，不另按名字发第二条（两次往返之间的窗口可被抢跑）。所有形态都先探一次。**结束终端按名单句柄探**：`terminal-end` · `sessions-stop` 认出名单那一行之后，`gate::admit_destructive(on, row, …)` 探的是那一行的 `row.id`（`#{session_id}`，不复用），在列名单的同一台 tmux 上，不按名字再认一次 ⇒ 列名单之后那个会话没了、同名又起了一个，回 `no_such_session`，新的那一个不被杀；名字只拿来说话与判 Gate 2 的名字规则。后端不在 ⇒ 明确失败（文案 `tmuxControl.channel.*`），不走另一条路做掉。
 
-**谁在守**：`tests/e2e/backend-gate2-acceptance.sh`（真后端 ＋ 真 tmux、私有 `-L` socket，用例逐行来自判定表 `gate2-golden.tsv`，送字那一路借 `terminal-input` 走 `gate::admit_with`——与就地键入同一道门）· `kill_tests.rs::terminal_end_does_not_kill_a_namesake_that_replaced_the_listed_session`（真 tmux 私有 socket：结束按句柄过门）· `tmux_backend_gate_guard_tests.rs`（monitor 侧零第二条路；门生产段不自己列窗格）· 类型：送键（`launch::type_literal` · `press_key` · `send-into` 那一臂）只收 `gate::Admitted`；结束会话只有 `kill::end` 一个口，只收 `gate::Doomed` 或 `launch::JustMade`（本趟刚建、启动命令没送进的空壳）。三样字段私有、不能复制：前两样只有 `control/gate.rs` 造得出、只由探测结果 `gate::Probed`（同样私有、不能复制，只有 `probe_with` 造）与门自己按 sid 找到的窗格构造，`JustMade` 只有 `launch.rs` 建会话那一臂造 ⇒ 不过门的送键 / 杀编不过。
+**谁在守**：`tests/e2e/backend-gate2-acceptance.sh`（真后端 ＋ 真 tmux、私有 `-L` socket，用例逐行来自判定表 `gate2-golden.tsv`，送字那一路借 `terminal-input` 走 `gate::admit_with`——与就地键入同一道门）· `kill_tests.rs::terminal_end_does_not_kill_a_namesake_that_replaced_the_listed_session`（真 tmux 私有 socket：结束按句柄过门）· `tmux_backend_gate_guard_tests.rs`（monitor 侧零第二条路；门生产段不自己列窗格）· 类型：送键（`launch::type_literal` · `press_key` · `send-into` 那一臂）只收 `gate::Admitted`；结束会话只有 `kill::end` 一个口，只收 `gate::Doomed` 或 `launch::JustMade`（本趟刚建、启动命令没送进的空壳）。三样字段私有、不能复制：前两样只有 `control/sessions/terminals/gate.rs` 造得出、只由探测结果 `gate::Probed`（同样私有、不能复制，只有 `probe_with` 造）与门自己按 sid 找到的窗格构造，`JustMade` 只有 `launch.rs` 建会话那一臂造 ⇒ 不过门的送键 / 杀编不过。
 
 ## 36. 本地（Windows）那一行也由本机后端出成品——清嵌套会话标记只归 `ccm` 的最终 exec，本地渲染器不重复实现
 
-本机那几形由本机后端出成品（`session-open`，渲在 `control/launch_render/mod.rs::line_of`）；Windows 那一格也只是一行 `ccm --resume <sid> -- …`（没有 tmux ⇒ 说了进 tmux 的走直路；起会话 · 恢复缺省落托管终端，接回那一行是 `ccm -- --attach <名>`）。**本地渲染器不渲任何清变量的代码**：清 Claude 自己的嵌套会话标记归 `ccm` 在最终 exec 那一处（进程内摘环境，不是一段 PowerShell 语法），本机远端、两个平台同一处。这一形要 `ccm` 在用户的 `PATH` 上。
+本机那几形由本机后端出成品（`session-open`，渲在 `control/sessions/launch/launch_render/mod.rs::line_of`）；Windows 那一格也只是一行 `ccm --resume <sid> -- …`（没有 tmux ⇒ 说了进 tmux 的走直路；起会话 · 恢复缺省落托管终端，接回那一行是 `ccm -- --attach <名>`）。**本地渲染器不渲任何清变量的代码**：清 Claude 自己的嵌套会话标记归 `ccm` 在最终 exec 那一处（进程内摘环境，不是一段 PowerShell 语法），本机远端、两个平台同一处。这一形要 `ccm` 在用户的 `PATH` 上。
 
 **谁在守**：`ccm_invocation_tests.rs::windows_launches_go_the_direct_way_and_attach_is_the_thin_client`。
 
@@ -396,9 +396,9 @@ monitor 的每一条起会话路径（新起 · resume · 换号重启 · 分叉
 
 ---
 
-## 41. 后端的判活信号全部由内核事件驱动 —— 四路事件、零定时器、四个盲区如实分类
+## 41. 后端的判活信号全部由内核事件驱动 —— 四路事件、判活零定时器、四个盲区如实分类
 
-后端生产段零定时器：判活与 tmux 观测全部由内核事件驱动，四路事件汇进 `watcher.rs` 的同一个通道，`watch_loop` 阻塞在 `recv()` 上：没有说在跑的会话、也没有在跑的子运行时无超时；有 ⇒ 至多等到最早那个「久未动静」的时刻（一次性期限，到点判一次、重算）。
+后端判活零定时器。到点自己醒的只有几处真期限、没有节拍：常驻后端「闲多久退」（没有哪个事件能报「太久没人连」，`stream/entry.rs::serve_listening`，放行恰好两处由 `no_timer_guard.rs` 钉着），以及到点要判一件事、那一刻又没有事件来的那几处（子运行久未动静 · 额度到重置时刻重读 · 会话输入队到点再看 …）；有哪几处只登在 `tests/backend/no_timer_guard.rs` 的 `SELF_WAKE`，这里不另抄。判活与 tmux 观测全部由内核事件驱动，四路事件汇进 `watcher.rs` 的同一个通道，`watch_loop` 阻塞在 `recv()` 上：没有说在跑的会话、也没有在跑的子运行时无超时；有 ⇒ 至多等到最早那个「久未动静」的时刻（一次性期限，到点判一次、重算）。
 
 ### 41.1 四路事件（延迟均为真机实测，标明测法）
 
@@ -424,7 +424,7 @@ PID 死亡判定用 `pidfd` 绑进程实例本身 ⇒ PID 复用在机制上无�
 | ③ | 整台机器挂掉 | 机器内部无解，靠 monitor 断连说「说不清」、重连自愈 |
 | ④ | 已存在的会话上 `@ccm_sid` 变了（`/branch`、`/clear`） | 四路事件一个都不响 ⇒ 由 §41.1 的第五个触发条件接住 |
 
-另有一条：inotify 队列溢出会被去抖库静默吞掉；`pidfd` 对溢出免疫。**绝不为它补定时器。**
+另有一条：inotify 队列溢出（notify 交 Rescan 或报错）时，`observe/watcher.rs` 投一份整机 `Resync` 走重新对齐那一臂（投出去的那份没被接手之前不再投），`platform/watch_file.rs` 以空批回调一次让调用方全量重判；`pidfd` 对溢出免疫。**绝不为它补定时器。**
 
 ### 41.4 红线：绝不为了让守卫变绿而删掉唯一信号源
 
@@ -440,7 +440,7 @@ PID 死亡判定用 `pidfd` 绑进程实例本身 ⇒ PID 复用在机制上无�
 |---|---|---|
 | `Ro` | 不用递 | 只读；`Ro::open` 交回的那一份不实现 `Write` |
 | `Face`（写方法只收 `Resolved`） | 分派那一层造，只递给文件管理那一族（`files/write.rs` · `files/commit.rs` …） | 改动动词是闭集；每一处改动之前先过路径解析（`common/root_path.rs::walk_in_root`：逐段只许普通段、解成真路径仍在根下、从根句柄逐段不跟链接地开到那一层，写只经那个目录句柄；跟链接的动词解到底）；这一面不问数据是谁的（文件管理器可以改会话文件） |
-| `NewFile` | 只给分叉那两条命令造（`control/fork_write.rs` 写） | 只会 `O_EXCL` 新建一份此前不存在的文件、一次写满；改 · 删 · 覆盖都拿不到 |
+| `NewFile` | 只给分叉那两条命令造（`control/sessions/launch/fork_write.rs` 写） | 只会 `O_EXCL` 新建一份此前不存在的文件、一次写满；改 · 删 · 覆盖都拿不到 |
 | `Own` · `DiagLog` | 只在启动入口造一次、顺着入口递下去 | 后端自家状态与诊断文件，每份只写它自己那一个（§2.2） |
 | 远端（SFTP，不在本机） | `ssh-dial/sftp.rs` | 只往远端 `~/.cc-monitor/staging/` 写，每处改动先过 `ssh-dial/sftp.rs::fenced_remote`；落进用户目录只经远端后端 `files-commit-upload`；换进 `~/.cc-monitor/bin/` · 卸载由传上去的那一份在那台上自己做（`--place-self` · `--unplace-self`）。这一维由 `readonly_guard.rs` 的远端那一层守 |
 
@@ -460,7 +460,7 @@ PID 死亡判定用 `pidfd` 绑进程实例本身 ⇒ PID 复用在机制上无�
 
 ## 42. 协议文档从代码生成，不手抄
 
-逐格那一半（每一帧的字段 · 每一条命令的字段 / 向 / 码 / 档位 · 每一个 CLI 子命令）只有一个家：代码（`cmd-wire` 的线上类型与它们的 `///`，帧在 `src/common/cmd-wire/src/frame.rs` · 入方向命令注册表 · CLI 子命令表），`src/doc/IPC-COMMANDS.md` 由它生成；`src/doc/IPC-PROTOCOL.md` 只写不随命令变的总述。别的文档提到帧命令，名字必须在注册表里。
+逐格那一半（每一帧的字段 · 每一条命令的字段 / 向 / 码 / 档位 · 每一个 CLI 子命令）只有一个家：代码（`cmd-wire` 的线上类型与它们的 `///`，帧在 `src/common/cmd-wire/src/frame.rs` · 入方向命令注册表 · CLI 子命令表），`src/doc/IPC-COMMANDS.md`（协议级的那些）＋ `src/shared/ccm/<功能>.md`（各功能的命令逐格）由它生成；`src/doc/IPC-PROTOCOL.md` 只写不随命令变的总述。别的文档提到帧命令，名字必须在注册表里。
 
 **为什么不能松动**：手抄的一份会和代码分叉，照文档写的客户端就静默读错字段名；对拍只查得出「名字在」，查不出「说得对」。
 
@@ -535,7 +535,7 @@ webview 拿得到的 Tauri 权限只许是登记过的那一批；webview 里跑
 
 ### 48.1 门由内核给（本人通道，没有钥匙）
 
-常驻后端只听这台家里的一个 Unix 套接字 `<家>/run/backend.sock`（路径只由共享 crate `relay_route_core::listen_socket_for` 算）。`run/` 只给本人（`0700`），每条连接再核对端 uid（共享 crate `own-chan`），不同 ⇒ 关掉、出声；在听的那一个攥着 `run/` 的独占锁，抢不到就带「已有人在听」的退出码退。attach 行只是 `{"attach":true}`（可带 `tz` · `mine` · `deflate` · `watch`，类型 `cmd_wire::attach::AttachLine`），形状不对 ⇒ `malformed-attach`；带了 `mine` ⇒ 回话里是这台相对它的新旧；带了 `deflate` ⇒ 回话认它，之后这台写过去的字节整条是一个 raw deflate 流（每帧 full flush，帧之间不回指，同一次排空里的几帧也一样，`wire::listen::Down`）：外来内容借密文长度猜不到别的帧里的秘密；代价是成批的小帧（attach 之后补报那一阵）多花字节，冷开那几页一页一帧、几乎不变。远端经 ssh 跑 `ccm -- --resident-attach` 小中继去连那台的套接字。常驻后端起子进程时清掉常驻开关、诊断文件与后端内部那几族环境（`platform/child_env.rs`）。沙箱跑（`CCM_SANDBOX=1`）却要占本账号真家目录里的门牌 ⇒ 拒绝起。文件窗口的通道不监听（父子管道，`chan/host.rs::serve_window`）。
+常驻后端只听这台家里的一个 Unix 套接字 `<家>/run/backend.sock`（路径只由共享 crate `relay_route_core::listen_socket_for` 算）。`run/` 只给本人（`0700`），每条连接再核对端 uid（共享 crate `own-chan`），不同 ⇒ 关掉、出声；在听的那一个攥着 `run/` 的独占锁，抢不到就带「已有人在听」的退出码退。attach 行只是 `{"attach":true}`（可带 `tz` · `mine` · `deflate` · `watch` · `folded`，类型 `cmd_wire::attach::AttachLine`），形状不对 ⇒ `malformed-attach`；带了 `mine` ⇒ 回话里是这台相对它的新旧；带了 `deflate` ⇒ 回话认它，之后这台写过去的字节整条是一个 raw deflate 流（每帧 full flush，帧之间不回指，同一次排空里的几帧也一样，`wire::listen::Down`）：外来内容借密文长度猜不到别的帧里的秘密；代价是成批的小帧（attach 之后补报那一阵）多花字节，冷开那几页一页一帧、几乎不变。远端经 ssh 跑 `ccm -- --resident-attach` 小中继去连那台的套接字。常驻后端起子进程时清掉常驻开关、诊断文件与后端内部那几族环境（`platform/child_env.rs`）。沙箱跑（`CCM_SANDBOX=1`）却要占本账号真家目录里的门牌 ⇒ 拒绝起。文件窗口的通道不监听（父子管道，`chan/host.rs::serve_window`）。
 
 **为什么不能松动**：回环 TCP 口没有权限位，只能靠一把钥匙补，而钥匙文件会被别的实例改写（远端从此一直被拒）；内核给的本人门不靠钥匙，能连上套接字的只有本账号自己的进程。
 
@@ -545,11 +545,11 @@ webview 拿得到的 Tauri 权限只许是登记过的那一批；webview 里跑
 
 中转口（常驻后端进程内的回环口，本机远端同一份代码）每条请求在读请求体、问上游选择之前过三问：带 `Origin` ⇒ 403；`Host` 不是回环字面量、缺或不止一个 ⇒ 421（防 DNS rebinding）；路径第一段不是钥匙 ⇒ 403（先过形状闸，再问宿主递进去的比对口；比对口由 `creds_core::SecretKey::matches` 造，定长时间）。过了才剥掉那一段交给路由（「钥匙对、没这条路由」是 404，与 403 可分）。
 
-**一把根钥匙、门上两个范围**：根钥匙 `~/.cc-monitor/relay-key`（`0600`，256 位，中转绑上口之后读回或铸，跨重起不变）开 `/s/` 与 `/t/`；只许直通那一把不落盘，由根钥匙派生（`relay/key.rs::pass_of`）、只开 `/t/`（中转在 `/t/` 永不代入凭据），它可以进 argv（有的 agent 只认命令行参数里的上游地址）。插哪一把只按地址的路由定（`relay/key.rs::KeyKind::for_url`：`/s/` 全权、`/t/` 只许直通），与哪一家无关；插钥匙只在 `relay/key.rs::keyed_with_key_on_disk` 一处。交给终端的那一行 `ccm …` 不带地址也不带钥匙，`ccm` 在最终 exec 那一处读文件、拼进 agent 环境；非得经 shell 那一趟，`/s/` 的钥匙段写成读那份文件的命令替换，`/t/` 照字面写只许直通那一把 ⇒ 根钥匙只从那份文件进 API 号会话的 agent 环境。用户选「直接敲的 agent 也走中转」时，「待办」里要贴的那一段插的是只许直通那一把（那条地址恒是 `/t/`）；贴过的旧地址里的钥匙段显示成 `…`。全权那一把不进线上帧。
+**一把根钥匙、门上三个范围**：根钥匙 `~/.cc-monitor/relay-key`（`0600`，256 位，中转绑上口之后读回或铸，跨重起不变）开 `/s/` 与 `/t/`，门上照收、地址里不插它；只许直通那一把与各条 `/s/` 路由的路由钥匙都不落盘，由根钥匙派生（`relay/key.rs::pass_of` · `route_of`）：只许直通那一把只开 `/t/`（门把进门范围随下游鉴权头交给上游选择：只许直通进门的 `/t/` 一发只在它带的令牌就是账号库里这一家某个订阅号盘上那一把时才换号，否则不代入本机号的任何凭据，`accounts/relay/mod.rs::Accounts::may_swap`），路由钥匙只开它自己那一条 `/s/` 路由。插哪一把按地址的路由定（`relay/key.rs::KeyKind::for_url`：`/s/` 那一条的路由钥匙、`/t/` 只许直通）；插钥匙只在 `relay/key.rs::keyed_with_key_on_disk` 一处。交给终端的那一行 `ccm …` 不带地址也不带钥匙，`ccm` 在最终 exec 那一处读文件、拼进 agent 环境；非得经 shell 那一趟，地址进环境的那一家插好钥匙的地址经 sh 的环境 `CCM_RELAY_URL_KEYED` 交（`ccm/plan.rs::render_for_shell`），不进 `sh -c` 的参数；帧命令 `ccm-print` 的别名预览里钥匙段只出掩码 ⇒ 根钥匙不进任何地址。地址只能进 argv 的那一家（Codex）走 `/s/` 时地址里不带钥匙（`accounts/relay/endpoint.rs::key_rides_in_address`）：那一家照号目录里自己的 key（`auth.json` 的 `OPENAI_API_KEY`，只本人可读）发 `Authorization: Bearer`；门在 `/s/` 路径里没有钥匙段时把头里那一串连同目标交给真 key 比对口（`Destinations::key_opens`：上游选择照表里那个号那一行的 key 定长比对，只回布尔），答对 ⇒ `door::Verdict::PassBearerKey`，中转放行就摘掉那个头、上游那一跳的鉴权头由上游选择照那一行写；中转那三把钥匙放进头里不认 ⇒ 参数 · shell 那一行 · Codex 日志里都没有路由钥匙。拿得到那把 key 的进程本来就能直打上游，经本机回环交给中转没有多一处暴露。用户选「直接敲的 agent 也走中转」时，「待办」里要贴的那一段插的是只许直通那一把（那条地址恒是 `/t/`）；贴过的旧地址里的钥匙段显示成 `…`。全权那一把不进线上帧。
 
 **为什么不能松动**：中转会代入账号的凭据打上游；门开着，同机任何进程（别的用户、浏览器里的网页）就能以这个账号的额度发请求。
 
-**谁在守**：`door_tests.rs::only_the_exact_key_as_the_first_segment_gets_in` · `door_tests.rs::the_pass_key_gets_in_but_only_for_passthrough_routes` · `door_tests.rs::any_origin_header_is_refused_before_the_key_is_looked_at` · `door_tests.rs::only_a_loopback_literal_host_gets_in` · `door_tests.rs::the_three_refusals_are_distinct_faces` · `chores_gather_tests.rs::待办里的钥匙只有只许直通那一把` · `key_tests.rs::the_key_file_is_minted_once_private_and_read_back_across_restarts` · `server_tests.rs::rk1_the_minted_key_never_shows_up_in_logs_tee_argv_env_or_upstream` · `plan_tests.rs::the_relay_address_is_decided_at_the_final_exec_and_only_there` · `plan_tests.rs::an_inherited_relay_address_of_ours_never_goes_into_the_pane`。诚实边界：`ccm` 是一次性进程，读不到常驻后端的监听状态 ⇒ 钥匙文件在、口被别人占着时会被认成在听（`accounts/upstream_select/endpoint.rs::relay_for_exec`）。
+**谁在守**：`door_tests.rs::only_the_exact_key_as_the_first_segment_gets_in` · `door_tests.rs::the_pass_key_gets_in_but_only_for_passthrough_routes` · `door_tests.rs::any_origin_header_is_refused_before_the_key_is_looked_at` · `door_tests.rs::only_a_loopback_literal_host_gets_in` · `door_tests.rs::the_three_refusals_are_distinct_faces` · `door_tests.rs::the_accounts_own_key_in_the_bearer_header_opens_only_its_own_route` · `door_tests.rs::the_relay_keys_in_the_bearer_header_open_nothing` · `server_tests.rs::the_accounts_own_key_from_the_bearer_header_opens_the_route_and_is_stripped_before_resolve` · `server_tests.rs::a_route_key_or_a_wrong_key_in_the_bearer_header_is_refused_at_the_door` · `mod_tests.rs::the_real_key_check_opens_only_with_that_accounts_own_key` · `mod_tests.rs::the_real_key_check_follows_a_reloaded_table` · `plan_tests.rs::the_relay_is_injected_the_way_that_family_declares` · `plan_tests.rs::at_exec_only_the_env_family_gets_the_route_key_on_a_substitute_address` · `oauth_tests.rs::a_key_table_account_s_directory_key_is_not_a_directory_key` · `chores_gather_tests.rs::待办里的钥匙只有只许直通那一把` · `key_tests.rs::the_key_file_is_minted_once_private_and_read_back_across_restarts` · `server_tests.rs::rk1_the_minted_key_never_shows_up_in_logs_tee_argv_env_or_upstream` · `plan_tests.rs::the_relay_address_is_decided_at_the_final_exec_and_only_there` · `plan_tests.rs::an_inherited_relay_address_of_ours_never_goes_into_the_pane`。诚实边界：`ccm` 是一次性进程，读不到常驻后端的监听状态 ⇒ 钥匙文件在、口被别人占着时会被认成在听（`accounts/relay/endpoint.rs::relay_for_exec`）。
 
 ### 48.2 脱离后不留僵尸
 
@@ -574,6 +574,43 @@ webview 拿得到的 Tauri 权限只许是登记过的那一批；webview 里跑
 **为什么不能松动**：tmux 判客户端是不是 UTF-8 只看 `LC_ALL` → `LC_CTYPE` → `LANG` 第一个非空值；一旦不是，输出里的 TAB 与非 ASCII 全被改写成 `_`、退出码仍是 0 ⇒ 会话从列表里静默消失。改写是每客户端全有全无的，所以下溢是完备检测器。
 
 **谁在守**：`gate_tests.rs::the_gate_tmux_call_asks_for_a_utf8_client_before_the_subcommand` · `host/tmux_tests.rs::every_list_panes_asks_for_a_utf8_client_before_the_subcommand` · `tmux_observe_tests.rs::every_sh_call_site_in_this_module_carries_the_utf8_env` · `session_snapshot_tests.rs::the_one_list_sessions_call_asks_for_a_utf8_client_before_the_subcommand` · `gate_tests.rs::the_underflow_predicate_catches_the_real_dirty_bytes` · `tmux_observe_tests.rs::the_underflow_predicate_only_fires_downward` · `host/tmux_tests.rs::a_tab_starved_line_is_dropped_instead_of_becoming_a_session` · `tmux_utf8_tests.rs::each_kou_jing_has_exactly_one_home_and_it_is_this_file` · `lib_invariant_population_tests.rs::every_tmux_print_site_is_registered_with_how_it_carries_utf8`（人群：每一处「打印子命令 ＋ `-F` / `-p`」== 登记表）· `tmux_backend_gate_guard_tests.rs::utf8_client_kou_jing_has_one_home_and_this_side_has_none`。上溢不管。
+
+---
+
+## 50. 全仓的规矩：改动之前先对一遍
+
+上面各节是一件件具体的约束；下面这几条管全仓的每一处改动，违反了不进。每条一句规矩，细节与判据在指着的那一处。
+
+| 规矩 | 一句话 | 细节 · 谁在守 |
+|---|---|---|
+| 一个事实只住一处 | 每件事实只有一个写者、一处声明，别处读它或从它生成；不写第二个读同一份源的函数、不写「两处读出来一样」的对拍。界面只存「在看什么」与「手上正在改的」 | 界面各留一份读口的例外只有 `judgment-single-home.vitest.ts` 的 `MIRROR_EXCEPTIONS` |
+| 一个概念一个名字一个值域 | 代码 · 线上 · 文案里各只一个名字、一个值域；特例是已有概念的一个值，不新开类型、不新开开关 | 新的对外词先进 `src/shared/copy/terms.json` |
+| 判定只在核心算一次 | 判定 · 汇总 · 写句子 · 格式化只在那台后端、拨号端核心（桌面在本机后端里，手机在嵌的核心里）；契约 crate 里放什么照 [ARCHITECTURE.md](ARCHITECTURE.md) §2.7 的分类；出口只挑格 · 筛排 · 截 · 装运 | [ARCHITECTURE.md](ARCHITECTURE.md) §2.9 |
+| 边界上只过类型和码 | 过边界的是生成的类型 ＋ 码 ＋ 身份，不是原文字段、手抄的镜像或人话；判不了就说判不了，破坏性动作碰上判不了就拒；认不出的帧每种报一次、缺必填格报契约对不上，不补默认值 | ARCHITECTURE §3.7 · §42 |
+| 本机就是一台远端 | 本机与远端同一个后端、同一套命令、同一条帧路，分叉只在载体；后端不在这件事就不发生，不本地兜、不填像真的数 | §40 |
+| 跨台写命令：结局三态，再发无害，不明就问主人 | 每条命令在登记行上声明写法（不改 · 目标态 · 条件写 · 带键 · 动作）；会自动重交的只许目标态 · 条件写 · 带键；结局只分没发出 · 主人说了 · 不知道，「不知道」（`unsure`）不说成失败或离线，按编号问主人那一份结局簿（`outcome`）；客户端的钟不进写命令入参。界面带 `machine` 的那一问走的 `feeds::forward` 同样分：写出去之后断开 · 超时回 `unsure`，能证明没发出才回 `unreachable`。现状：结局簿只挂上一部分（未迁的照 `NOT_YET`，每行写着为什么），`outcome` 已登进命令表；手机与桌面界面还没有「不知道」这一态（照旧画成离线 · 失败） | ARCHITECTURE §3.2 · `write_kind_tests.rs` · `feeds_tests.rs` · `keyed_scan_tests.rs` |
+| 机制与策略分开 | 下层只给事实与动作，「选哪个」住可替换的那一层（策略文件 · 出口的声明 · 用户设置）；被用的一方不认识用的一方，「A 怎么用 B」住在 A 里、只经 B 的公开接口 | ARCHITECTURE §2.10 · §2.11 |
+| 每样东西写得出谁在用、哪一版删 | 命令 · 帧字段 · 主题 · 冻结格写得出生产环境里谁在调；迁移与兼容分支写得出哪一版删（版本号），到期还在就红 | — |
+| 判据与文档只写现在成立的 | 一条判据守一句不变量、写得出什么时候删它，编译器挡得住的不写扫文字的判据；文档与注释只写现在的形状，名字与数要么生成、要么有判据对拍，历史交给 git | ARCHITECTURE §7 |
+| 测试只在沙箱里跑 | 每条修复先写会红的测试；tmux 显式指私有 server、清掉继承的 `$TMUX`，起后端的连 `HOME` 一起隔离；不碰真家目录、真号、真机器，不往仓的工作树里写 | §48.3 |
+| 生成物只在并进主线那一处重打 | 线上类型 · 命令表 · 手机 Kotlin · 协议参考 · 金样 · `BUILD_ID` 在各分支并到一起之后重打一次，各开发分支不提交重打的；合并 · 推送 · 发版只由那一处做 | ARCHITECTURE §3.7 · [RELEASING.md](RELEASING.md) |
+| 仓里不引仓外 | 代码 · 注释 · 文档 · 文案不写仓外的东西（本机路径 · 机器名 · 账号 · 仓外的笔记与编号），依据就地写成一句话 | `no_outside_refs_tests.rs` |
+| 依赖与借鉴的许可 | 依赖只收 MIT / Apache 兼容的，搬进来的代码带版权声明；GPL / AGPL / FSL 只借交互、不进依赖 | — |
+| 文案只住一张表 | 对外的字只从 `src/shared/copy/table/` 底下各份取 | ARCHITECTURE §3.6 |
+| 只动自家那一块 | 用户的文件里只写 cc-monitor 自己那一块（接入块 · 同步的 MCP · 自己装的 skill · `~/.cc-monitor/`），写了的每一处在「文件与数据」里有撤回入口；要用户动手的进「待办」 | §1 · §4 |
+| 状态文件抬格式下限之前，盘上先已是新版 | 换格式时常驻起来写回一次新版（原文另存 `.v<N>`）；抬下限至少隔一个发版，读到太老的照实说一句 | §2.2 |
+| 新加一份落盘文件三处登记 | 同一个改动里：`relay_route_core` 的 `MONITOR_DATA_ENTRIES` 或 `OWN_HOME_ENTRIES` · 文案表那一行 · §2.1 那张表的一格 | §2.1 · §2.2 |
+| 后端碰盘 · 起进程 · 出网 · 取时刻各只一口 | 碰盘与写句柄只经平台层，起子进程只经起进程原语，出站 TCP 只经出网口，取此刻只经 `common::time::now` | ARCHITECTURE §2.2 · `src/backend/clippy.toml` |
+| 控制面与观测层互不引用 | 两个包谁也不引谁，要对方的东西由上一层交进来 | ARCHITECTURE §2.3（引了编不过） |
+| 壳碰操作系统只经平台层 | 壳里起子进程 · 开终端 · 打开文件或网址 · 窗口修补只在壳的 `platform/` | §11 · §44 |
+| 文件窗口两边各只一条门 | 文件窗口只够得着共用 crate，不引壳、不引后端；壳起它 · 跟它说话只经 `filewin/` | `contract_crate_guard_tests.rs` |
+| 界面只画不存 | 界面不缓存业务数据，收到成品就画；界面自己的状态只有一份，经同一个 pub-sub 发；读口失败原样抛通道交来的错 | ARCHITECTURE §2.1 |
+| 界面写本机配置 · 剪贴板各只一个口 | `config.json` 只经 `config.ts` 的 `patchConfig`；剪贴板只经 `clipboard.ts`；「在文件夹中显示」只经 `reveal-in-folder.ts`；localStorage 只经 `local-storage.ts` | §14 · eslint |
+| 通用部件只在 kit 建 | 弹层 · 下拉 · 右键菜单 · 回执与报错 · 控件 · 占位这类只在 `src/frontend/ui/kit/` 建一份，各处经它要 | eslint `singleDoors` |
+| 推送与钟点触发的重画经 `whenFree` 换 | 换掉的那块里有可点的东西时经 kit 的 `morph` / `place` 换，不直接 `replaceChildren` | — |
+| 界面里 Esc 只住层栈 | 元素不自己挂 Esc；要收 Esc 的面板 · 弹层 · 会打字的地方开着时压一层，一下只退一层 | §22 第 6 条 |
+| 界面照 Claude app 的手感 | 不主动找人、不夺焦点；读不出 · 离线 · 过期 · 部分 · 状态不明各有自己的样子；撤得回的直接做 ＋［撤销］，撤不回的才确认 | — |
+| 手机屏只用 core-ui | 手机各屏的件与令牌只取 `core-ui`；命令名只取生成的那一份，不手写字符串 | ARCHITECTURE §3.9 |
 
 ---
 

@@ -1,16 +1,16 @@
 /**
  * 计划页的合成世界：本机一个工作区两个仓库（软件 `ledger` · 研究 `export-survey`）＋ devbox 一个工作区一个仓库（`site`）。
- * 盘上是 pb 0.7.2 原样的 dump（形状 8）与 pb 替身（`../disk/plan.ts`），计划那一族帧命令全由真后端答；名字与正文全是合成的中性例子。
+ * 盘上是 pb 原样的 dump（版本与形状照替身那一处，`PB_VERSION` · `PB_SHAPE`）与 pb 替身（`../disk/plan.ts`），计划那一族帧命令全由真后端答；名字与正文全是合成的中性例子。
  */
 import type { SessionSpec, World } from "./types";
 import { Convo } from "./records";
 import { LOCAL, session, sidOf, smallConvo } from "./world";
 import { HOME, type MachineDisk } from "../disk";
-import { dumpNodes, putPb, putWorkspace, type PbStandIn } from "../disk/plan";
+import { dumpNodes, PB_SHAPE, PB_VERSION, putPb, putWorkspace, type PbStandIn } from "../disk/plan";
 
 /** 计划用到的几个会话（会话号 11 起，不撞默认世界）。 */
 export const PLAN_SIDS = { lead: sidOf(11), parse: sidOf(12), base: sidOf(13), export: sidOf(14), site: sidOf(15) };
-/** 导入解析那个会话派出的子 agent（负责 A2-1 那个权力范围）。 */
+/** 导入解析那个会话派出的子 agent（负责导入解析那一块）。 */
 const SUB_ID = "a0b1c2d3e4f5a6b7c";
 /** 写得动 A4-2 元数据、对不上这台任何会话的 id。 */
 const STRANGER = "7f3e9a10-0000-4000-8000-00000000c41d";
@@ -103,9 +103,13 @@ const handoff = (repo: string, id: string, title: string): string =>
     ? `你负责 ${repo} 的 project：先 pb claim project <认领码>，再 pb where。认领码只在人登记这个仓库与重发时印出来；丢了请人敲 \`pb reissue project\``
     : `你负责 ${repo} 的 ${id} ${title}：先 pb claim ${id} <认领码>，再 pb where。认领码只在划出与重发时印出来；丢了找上一级重发`;
 
-const scope = (repo: string, id: string, title: string, assignee: string | null, phase: string, at: string | null): Record<string, unknown> => ({
+/**
+ * 一块（形状 9）：`id` 是划出它的排期节点（`project` 那一块例外），`root` 是它的根节点；`title` 是那个排期节点的标题，`items` 照 pb 给空。
+ */
+const scope = (repo: string, id: string, root: string, title: string, assignee: string | null, phase: string, at: string | null): Record<string, unknown> => ({
   id,
-  root_nodes: [id],
+  ...(id === "project" ? {} : { title, items: [] }),
+  root_nodes: [root],
   dir: id === "project" ? `.planned-build/${repo}` : `.planned-build/${repo}/${id}`,
   assignee,
   first_claimed_at: null,
@@ -158,8 +162,9 @@ export type Landed = "cell" | "top";
 function ledgerRepo(o: PlanWorldOpts, landed?: Landed): Record<string, unknown> {
   const P = PLAN_SIDS;
   const signed = o.topDone ? ["已签收"] : [];
-  const inA21 = { childrenIn: "A2-1", assignee: SUB_ID, signer: SUB_ID, coveredBy: ["A8"] };
-  const inA4 = { childrenIn: "A4", assignee: P.base, signer: P.base };
+  // 划出去的块（形状 9 起块号是划出它的排期节点，见下面那几个排期节点）。
+  const inA21 = { childrenIn: "P2", assignee: SUB_ID, signer: SUB_ID, coveredBy: ["A8"] };
+  const inA4 = { childrenIn: "P5", assignee: P.base, signer: P.base };
   const nodes = dumpNodes(
     [
       { id: "A1", title: "命令行入口", kind: "能力", state: ["已签收"], children: ["A1-1", "A1-2"], body: "一条命令跑完导入与导出，参数照 A2 与 A3 的约定。" },
@@ -190,7 +195,7 @@ function ledgerRepo(o: PlanWorldOpts, landed?: Landed): Record<string, unknown> 
           { path: "ledger/rows.py", check: "present", note: "1288 字" },
         ],
         evidencedBy: ["A2-1-5"],
-        view: "── A2-1-1 解析模块（模块 · 已签收 2 · 元数据写在 .planned-build/ledger/A2-1/图.md）\n> id: A2-1-1 | kind: 模块 | with: A2-1\n> file: ledger/import_csv.py\n> state: 已签收 2\n\n管什么：见上。\nA2-1-1 底下下一个可用编号：A2-1-1-1",
+        view: "── A2-1-1 解析模块（模块 · 已签收 2 · 元数据写在 .planned-build/ledger/P2/图.md）\n> id: A2-1-1 | kind: 模块 | with: A2-1\n> file: ledger/import_csv.py\n> state: 已签收 2\n\n管什么：见上。\nA2-1-1 底下下一个可用编号：A2-1-1-1",
       },
       { id: "A2-1-2", title: "解析单元测试", kind: "测试", edges: { with: ["A2-1-1"] }, ...inA21, files: [{ path: "tests/test_import.py", check: "present", note: "2840 字" }] },
       { id: "A2-1-3", title: "编码探测", kind: "模块", state: signed, edges: { with: ["A2-1"] }, ...inA21, body: "认出 GBK 与 UTF-8，别的编码直接报错。", files: [{ path: "ledger/encoding.py", check: "missing", note: "" }] },
@@ -198,9 +203,9 @@ function ledgerRepo(o: PlanWorldOpts, landed?: Landed): Record<string, unknown> 
       { id: "A2-1-5", title: "签收解析模块", kind: "验收记录", edges: { with: ["A2-1-1"] }, ...inA21, body: "读入与校验写完，单测 38 passed；变异 22/22 被杀，对过 A2 的边界三条。" },
       { id: "A2-2", title: "导入验收测试", kind: "测试", edges: { with: ["A2"], after: ["A2-1-1"] }, coveredBy: ["A8"], files: [{ path: "tests/test_accept_import.py", check: "empty", note: "0 字" }] },
       { id: "A3", title: "导出 CSV", kind: "能力", state: signed, children: ["A3-1", "A3-2", "A3-3"], edges: { after: ["A2"] }, body: "把对过账的行写回 CSV，列序照 A2。" },
-      { id: "A3-1", title: "导出实现", kind: "模块", state: signed, edges: { with: ["A3"] }, childrenIn: "A3-1", assignee: P.export, files: [{ path: "ledger/export_csv.py", check: "invalid", note: "是个目录" }] },
+      { id: "A3-1", title: "导出实现", kind: "模块", state: signed, edges: { with: ["A3"] }, childrenIn: "P3", assignee: P.export, files: [{ path: "ledger/export_csv.py", check: "invalid", note: "是个目录" }] },
       { id: "A3-2", title: "导出验收测试", kind: "测试", edges: { with: ["A3"] }, view: false },
-      { id: "A3-3", title: "导出格式选项", kind: "模块", state: signed, edges: { with: ["A3"] }, childrenIn: "A3-3", assignee: null, body: "分隔符与编码两个选项，默认逗号与 UTF-8。" },
+      { id: "A3-3", title: "导出格式选项", kind: "模块", state: signed, edges: { with: ["A3"] }, childrenIn: "P4", assignee: null, body: "分隔符与编码两个选项，默认逗号与 UTF-8。" },
       { id: "A4", title: "工程底座", kind: "能力", state: signed, children: ["A4-1", "A4-2", "A4-3"], ...inA4, signer: P.lead, body: "检查脚本与打包配置，一条命令跑全部检查。" },
       landed === "cell"
         ? { id: "A4-1", title: "检查脚本", kind: "模块", children: ["A4-1-1"], edges: { with: ["A4"] }, ...inA4, files: [{ path: "scripts/check.sh", check: "present", note: "912 字" }] }
@@ -213,7 +218,10 @@ function ledgerRepo(o: PlanWorldOpts, landed?: Landed): Record<string, unknown> 
       { id: "A6-1", title: "列定义只写一处", kind: "原话", edges: { with: ["A6"] }, body: "「列定义只写一处」「导出照导入的列序」" },
       { id: "A8", title: "列定义一处", kind: "规矩", covers: ["A2"], body: "守什么：导入与导出照同一份列定义（A2）。" },
       ...(landed === "top" ? [{ id: "A7", title: "导出与导入对拍", kind: "能力" }] : []),
-      { id: "P2", title: "划出", kind: "排期", graph: "排期", covers: ["A2-1"] },
+      { id: "P2", title: "导入解析", kind: "排期", graph: "排期", covers: ["A2-1"] },
+      { id: "P3", title: "导出实现", kind: "排期", graph: "排期", covers: ["A3-1"] },
+      { id: "P4", title: "导出格式选项", kind: "排期", graph: "排期", covers: ["A3-3"] },
+      { id: "P5", title: "工程底座", kind: "排期", graph: "排期", covers: ["A4"] },
     ],
     "架构",
     P.lead,
@@ -227,24 +235,24 @@ function ledgerRepo(o: PlanWorldOpts, landed?: Landed): Record<string, unknown> 
     ...SOFT,
     top_level: ["A1", "A2", "A3", "A4", "A5", "A6", "A8", ...(landed === "top" ? ["A7"] : [])],
     scopes: [
-      scope("ledger", "project", "", P.lead, o.topDone ? "回看" : "开发", "A3"),
-      scope("ledger", "A2-1", "导入解析", SUB_ID, "审实现", "A2-1-3"),
-      scope("ledger", "A3-1", "导出实现", P.export, "开发", null),
-      scope("ledger", "A3-3", "导出格式选项", null, "定架构", null),
-      scope("ledger", "A4", "工程底座", P.base, "回看", null),
+      scope("ledger", "project", "project", "",P.lead, o.topDone ? "回看" : "开发", "A3"),
+      scope("ledger", "P2", "A2-1", "导入解析", SUB_ID, "审实现", "A2-1-3"),
+      scope("ledger", "P3", "A3-1", "导出实现", P.export, "开发", null),
+      scope("ledger", "P4", "A3-3", "导出格式选项", null, "定架构", null),
+      scope("ledger", "P5", "A4", "工程底座", P.base, "回看", null),
     ],
     pending_scopes: [],
     unowned: { paths: ["README.md"], error: null },
     check: {
-      read_errors: [{ file: ".planned-build/ledger/A4/图.md", line: 31, message: "元数据那一行写不对：`with A4` 少了冒号" }],
+      read_errors: [{ file: ".planned-build/ledger/P5/图.md", line: 31, message: "元数据那一行写不对：`with A4` 少了冒号" }],
       unparsed_nodes: ["A4-9"],
-      failures: [{ rule: "边指着图上的节点", message: "A4-1 --to--> A9：A9 不在图上", scope: "A4", fix: "改掉那条边，或者补上 A9", refs: [{ start: 0, end: 4, ids: ["A4-1"] }] }],
+      failures: [{ rule: "边指着图上的节点", message: "A4-1 --to--> A9：A9 不在图上", scope: "P5", fix: "改掉那条边，或者补上 A9", refs: [{ start: 0, end: 4, ids: ["A4-1"] }] }],
       unknown: [],
     },
     nodes,
     pending_sets: [
       { source: "A2-1-4", target: "A2-1-3", value: "已签收", op: "add", blocked_reason: null, blocked_code: null, rule: null },
-      { source: "A4-3", target: "A4", value: "已签收", op: "add", blocked_reason: "源节点在 A4 那个权力范围（还划出着）：等上一级删掉划出那一项", blocked_code: "source_delegated", rule: null },
+      { source: "A4-3", target: "A4", value: "已签收", op: "add", blocked_reason: "源节点在 P5 那个权力范围（还划出着）：交回：上一级看过之后删掉排期里 P5 那一块再 update", blocked_code: "source_delegated", rule: null },
     ],
     pending_replaces: [],
     archived: [{ id: "A9", title: "网页导入", kind: "能力", replaced_by: null }],
@@ -261,7 +269,7 @@ function surveyRepo(): Record<string, unknown> {
     plan_only: false,
     ...RESEARCH,
     top_level: ["Q1", "Q2", "Q3"],
-    scopes: [scope("export-survey", "project", "", lead, "搜集", "Q3")],
+    scopes: [scope("export-survey", "project", "project", "",lead, "搜集", "Q3")],
     pending_scopes: [],
     unowned: { paths: [], error: null },
     check: NO_CHECK,
@@ -292,7 +300,7 @@ function freshRepo(): Record<string, unknown> {
     plan_only: true,
     ...SOFT,
     top_level: [],
-    scopes: [scope("invoice", "project", "", null, "定架构", null)],
+    scopes: [scope("invoice", "project", "project", "",null, "定架构", null)],
     pending_scopes: [],
     unowned: { paths: null, error: "仓库 invoice 不在盘上" },
     check: NO_CHECK,
@@ -315,7 +323,7 @@ function extraRepo(k: number): Record<string, unknown> {
     plan_only: false,
     ...SOFT,
     top_level: ids,
-    scopes: [scope(name, "project", "", PLAN_SIDS.site, "开发", null)],
+    scopes: [scope(name, "project", "project", "",PLAN_SIDS.site, "开发", null)],
     pending_scopes: [],
     unowned: { paths: [], error: null },
     check: NO_CHECK,
@@ -341,7 +349,7 @@ function siteRepo(): Record<string, unknown> {
     plan_only: false,
     ...SOFT,
     top_level: ["B1", "B2", "B3", "B4", "B5"],
-    scopes: [scope("site", "project", "", s, "开发", null)],
+    scopes: [scope("site", "project", "project", "",s, "开发", null)],
     pending_scopes: [],
     unowned: { paths: [], error: null },
     check: NO_CHECK,
@@ -371,7 +379,7 @@ const DOMAINS = [
   { name: "软件", source: "plugin", ...SOFT },
 ];
 
-const dumpOf = (workspace: string, repo: string, repos: Record<string, unknown>[]): Record<string, unknown> => ({ pb: "0.7.2", shape: 8, workspace, current_repo: repo, auto_continue: false, domains: DOMAINS, repos });
+const dumpOf = (workspace: string, repo: string, repos: Record<string, unknown>[]): Record<string, unknown> => ({ pb: PB_VERSION, shape: PB_SHAPE, workspace, current_repo: repo, auto_continue: false, domains: DOMAINS, repos });
 
 /** 本机那个工作区此刻的 dump（`landed` ⇒ 退回之后 pb 那一侧加了一个节点：场景开页之后改写那一份）。 */
 export function ledgerDump(o: PlanWorldOpts, landed?: Landed): Record<string, unknown> {

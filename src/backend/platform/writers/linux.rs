@@ -328,7 +328,7 @@ impl Tree {
         let wd = self.add(top, TREE_MASK)?;
         self.dirs.insert(wd, top.to_path_buf());
         let mut files = Vec::new();
-        for e in walkdir::WalkDir::new(top)
+        for e in crate::platform::fs::walk(top)
             .min_depth(1)
             .into_iter()
             .filter_map(Result::ok)

@@ -317,7 +317,7 @@ fn a_failed_ssh_g_keeps_what_ssh_said_out_of_the_sentence() {
 #[test]
 fn an_alias_that_ran_out_of_time_marks_the_import_partial() {
     let timed_out = || {
-        Err(crate::wire::spec::fail(
+        Err(crate::common::said::Said::new(
             crate::platform::child::TIMED_OUT,
             "过了期限".to_string(),
         ))
@@ -357,4 +357,159 @@ fn aliases_are_read_under_a_home_that_is_not_utf8() {
     let _ = std::fs::remove_dir_all(&base);
     assert_eq!(got, vec!["ledger".to_string()]);
     assert!(aliases_under(None).is_empty());
+}
+
+// ── 用户 known_hosts 里人核过的钥匙（`user_known_keys`）：家目录一律是临时目录里的假家，假文件 ──
+
+fn kh_ep(host: &str, port: u16) -> ssh_dial::Endpoint {
+    ssh_dial::Endpoint {
+        host: host.into(),
+        port,
+    }
+}
+
+fn kh_key(seed: u8) -> String {
+    let k = russh::keys::PrivateKey::from(
+        russh::keys::ssh_key::private::Ed25519Keypair::from_seed(&[seed; 32]),
+    );
+    let l = k.public_key().to_openssh().unwrap();
+    l.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
+}
+
+/// 假家：`<临时>/<tag>/.ssh/known_hosts` 写 `text`（`None` ⇒ 不建那份）。
+fn kh_home(tag: &str, text: Option<&[u8]>) -> std::path::PathBuf {
+    let home = std::env::temp_dir().join(format!("ccm-ukh-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    if let Some(t) = text {
+        std::fs::write(home.join(".ssh").join("known_hosts"), t).unwrap();
+    }
+    home
+}
+
+/// OpenSSH 自己算的散列行（同 `ssh_dial_known_hosts_tests` 那一对）：`a` 口 22 · `[b]:2222`。
+const UKH_HASHED_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDQsv2glYYT5ROe4g3nudvYifaM3UcKiuwBO2qnJ88Jp";
+const UKH_HASHED_A: &str = "|1|y5sTsb+sNpnfp6XLm/eYeWRG8N4=|NvNvHHLbRTA3rXdkrx5nHMlQZiw=";
+const UKH_HASHED_B2222: &str = "|1|WirzDc5SCKMIGfz13CHjB9k5R+M=|gMpiNGN+Z8kyVoKtPDnEsJ2zdw4=";
+
+/// ★ 明文行 · 散列行 · `[地址]:口` 都按地址认出；别台的行 · 注释 · 通配行 · `@cert-authority` 不收。
+#[test]
+fn user_known_keys_reads_plain_hashed_and_ported_lines_for_that_machine_only() {
+    let (k1, k2, k3) = (kh_key(1), kh_key(2), kh_key(3));
+    let text = format!(
+        "# g.lan {k3}\n\
+         g.lan,192.0.2.9 {k1}\n\
+         [192.0.2.5]:2222 {k2}\n\
+         *.lan {k3}\n\
+         @cert-authority g.lan {k3}\n\
+         other.lan {k3}\n\
+         {UKH_HASHED_A} {UKH_HASHED_KEY}\n\
+         {UKH_HASHED_B2222} {UKH_HASHED_KEY}\n"
+    );
+    let home = kh_home("plain", Some(text.as_bytes()));
+    let got = user_known_keys(&home, &[kh_ep("g.lan", 22), kh_ep("192.0.2.5", 2222)]);
+    assert_eq!(got, vec![k1.clone(), k2.clone()], "认错了行");
+    assert!(
+        !got.contains(&k3),
+        "注释 · 通配 · @cert-authority · 别台那一把被收了"
+    );
+    assert_eq!(
+        user_known_keys(&home, &[kh_ep("a", 22)]),
+        vec![UKH_HASHED_KEY.to_string()],
+        "散列行没认出"
+    );
+    assert_eq!(
+        user_known_keys(&home, &[kh_ep("b", 2222)]),
+        vec![UKH_HASHED_KEY.to_string()],
+        "非 22 口的散列行没认出"
+    );
+    assert!(
+        user_known_keys(&home, &[kh_ep("b", 22)]).is_empty(),
+        "口不同也认了"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// ★ 被 `@revoked` 列过的那一把一律不收：同一把另有一行明文点着这台也不收（攻击形：吊销了的钥匙借明文行混进来）。
+#[test]
+fn user_known_keys_never_takes_a_revoked_key() {
+    let (bad, good) = (kh_key(7), kh_key(8));
+    let text = format!("@revoked * {bad}\ng.lan {bad}\ng.lan {good}\n");
+    let home = kh_home("revoked", Some(text.as_bytes()));
+    assert_eq!(user_known_keys(&home, &[kh_ep("g.lan", 22)]), vec![good]);
+    let only = format!("g.lan {bad}\n@revoked g.lan {bad}\n");
+    std::fs::write(home.join(".ssh").join("known_hosts"), only).unwrap();
+    assert!(
+        user_known_keys(&home, &[kh_ep("g.lan", 22)]).is_empty(),
+        "吊销行在后面也得认"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 读不成都当空、不报错：文件不在 · 那一格是目录 · 超上限 · 内容不是 UTF-8。
+#[test]
+fn user_known_keys_is_empty_when_the_file_cannot_be_read() {
+    let k = kh_key(4);
+    let at = [kh_ep("g.lan", 22)];
+    let home = kh_home("absent", None);
+    assert!(user_known_keys(&home, &at).is_empty());
+    std::fs::create_dir_all(home.join(".ssh").join("known_hosts")).unwrap();
+    assert!(user_known_keys(&home, &at).is_empty(), "目录当文件读了");
+    let _ = std::fs::remove_dir_all(&home);
+    let mut big = format!("g.lan {k}\n").into_bytes();
+    big.resize(KNOWN_HOSTS_CAP.bytes as usize + 1, b'#');
+    let home = kh_home("big", Some(&big));
+    assert!(user_known_keys(&home, &at).is_empty(), "超上限照读了");
+    let _ = std::fs::remove_dir_all(&home);
+    let mut bad = format!("g.lan {k}\n").into_bytes();
+    bad.extend_from_slice(b"# \xff\xfe\n");
+    let home = kh_home("notutf8", Some(&bad));
+    assert!(
+        user_known_keys(&home, &at).is_empty(),
+        "不是 UTF-8 的那份照读了"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 家名不是 UTF-8：路径照字节拼，照样认出里面那一行。
+#[cfg(unix)]
+#[test]
+fn user_known_keys_reads_under_a_home_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let k = kh_key(5);
+    let base = std::env::temp_dir().join(format!("ccm-ukh-nu-{}", std::process::id()));
+    let home = base.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(
+        home.join(".ssh").join("known_hosts"),
+        format!("g.lan {k}\n"),
+    )
+    .unwrap();
+    let got = user_known_keys(&home, &[kh_ep("g.lan", 22)]);
+    let _ = std::fs::remove_dir_all(&base);
+    assert_eq!(got, vec![k]);
+}
+
+/// ★ 系统那份 `ssh_known_hosts` 里的 `@revoked` 也算：用户那份明文点着这台也不收；吊销按指纹比，同一把带不带注释都认得。
+#[test]
+fn user_known_keys_honours_revocations_in_the_system_file_by_fingerprint() {
+    let (bad, good) = (kh_key(11), kh_key(12));
+    let home = kh_home(
+        "sysrev",
+        Some(format!("g.lan {bad} me@box\ng.lan {good}\n").as_bytes()),
+    );
+    let system = home.join("ssh_known_hosts");
+    std::fs::write(&system, format!("@revoked * {bad} some comment\n")).unwrap();
+    let at = [kh_ep("g.lan", 22)];
+    assert_eq!(
+        user_known_keys_with(&home, &system, &at),
+        vec![good.clone()]
+    );
+    // 系统那份不在 ⇒ 照用户那份。
+    assert_eq!(
+        user_known_keys_with(&home, &home.join("nope"), &at),
+        vec![bad, good]
+    );
+    let _ = std::fs::remove_dir_all(&home);
 }

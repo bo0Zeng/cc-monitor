@@ -13,16 +13,23 @@
 //! 1. 带 `Origin` ⇒ [`Verdict::Browser`]（**403**）—— 浏览器发的请求一律带它；claude CLI 现打不带；
 //! 2. `Host` 不是回环字面量（或没有、或不止一个）⇒ [`Verdict::NotLoopbackHost`]（**421**，防 DNS rebinding）；
 //! 3. 钥匙不对 ⇒ [`Verdict::BadKey`]（**403**）；段的形状先过 `relay_route_core::key_shape_ok`，再交宿主递进来的比对口（[`KeyCheck`]；宿主用 `creds_core::SecretKey::matches` 造，定长时间）。
-//!    钥匙只在路径第一段。门上有两把（[`Keys`]）：全权那一把（[`Scope::All`]）与只许直通那一把（[`Scope::Passthrough`]）。
+//!    钥匙在路径第一段；`/s/` 路由路径里没有钥匙段时，看 `Authorization: Bearer` 里那一串：交给真 key 比对口（[`admit`] 的第三格，
+//!    中转从上游选择那里问来递进来：是不是这条路由那个号号目录里那一把 key），答对 ⇒ [`Verdict::PassBearerKey`]，放行方摘掉那个头再往下走。
+//!    门上有三把（[`Keys`]）：全权那一把（根钥匙，[`Scope::All`]；地址里不插它）· 只许直通那一把（[`Scope::Passthrough`]）·
+//!    各条 `/s/` 路由的路由钥匙（只开它自己那一条，过门算 [`Scope::All`]）；这三把只在路径第一段里认，放进头里不认。
 //!
 //! 过了才剥掉 `/<钥匙>`，余下的交给 `route::parse`（一字不改）⇒ 表里没这一行仍是 **404**，与 403 可分。
 //! 路由认出来之后再问一句 [`scope_refusal`]：直通那一把打 `/s/`（代入凭据）⇒ **403** `key-scope`。
 //!
-//! # 为什么要第二把（只许直通）
+//! # 为什么要派生的两种（只许直通 · 路由钥匙）
 //!
 //! 有的家的上游地址只能经命令行参数交给它（argv 同机别的用户读得到），也会被它原样写进自己的日志。
-//! 那一家只拿直通那一把：`/t/` 永不代入凭据、请求得自己带登录头 ⇒ 这把漏了，别人顶多拿我们的中转转发**他自己**的请求、
-//! 往活卡里塞几段假流；碰不到 `/s/` 那几行 API key。
+//! `/t/` 插只许直通那一把：进门范围随下游鉴权头交给上游选择（`Credentials::pass_key_only`），只许直通进门的那一发只在它带的令牌
+//! 就是池子里某个号盘上那一把时才换号，否则不代入凭据、请求得自己带登录头 ⇒ 漏了，别人顶多拿我们的中转转发**他自己**的请求、往活卡里塞几段假流。
+//! `/s/` 用那一条路由的路由钥匙：漏了只开那一条路由，碰不到别的号；但那一条路由本身能被拿去代入那个号的 key
+//! ⇒ 它不进参数：地址进环境变量的那一家照字面插进地址；地址只能进参数的那一家（Codex），地址里不带钥匙，
+//! 那一家照号目录里自己的 key（只本人可读）发 `Authorization: Bearer`，门拿它问真 key 比对口、放行方摘掉。
+//! 拿得到那把 key 的进程本来就能直打上游，经本机回环交给中转没有多一处暴露。
 //!
 //! # ⚠ 诚实边界
 //!
@@ -39,12 +46,17 @@ pub const MISDIRECTED: &str = "421 Misdirected Request";
 /// 门只调它 —— 不碰明文、不认装钥匙的类型（通信层不依赖业务 crate，`C2`）。
 pub type KeyCheck = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
-/// 门上的两把钥匙（各是一个比对口）。
+/// 路由钥匙的比对口：（钥匙段, 剥掉它之后的目标）⇒ 是不是那一条路由的那一把（宿主照路由从根钥匙派生；只对它自己那一条 `/s/` 成立）。
+pub type RouteCheck = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+/// 门上的三把钥匙（各是一个比对口）。
 pub struct Keys {
     /// 全权：`/s/` 与 `/t/` 都过。
     pub full: KeyCheck,
     /// 只许直通：只过 `/t/`（[`scope_refusal`]）。
     pub pass: KeyCheck,
+    /// 路由钥匙：只过它自己那一条 `/s/` 路由（比对口连目标一起看）。
+    pub route: RouteCheck,
 }
 
 /// 过门的是哪一把。
@@ -62,7 +74,7 @@ pub fn scope_refusal(
     (scope == Scope::Passthrough && mode == super::Mode::Substitute).then_some((
         FORBIDDEN,
         "key-scope",
-        "relay: this relay key only opens passthrough routes (/t/); substitute routes (/s/) need the full key",
+        "relay: this relay key only opens passthrough routes (/t/); substitute routes (/s/) need that route's key",
     ))
 }
 
@@ -71,6 +83,9 @@ pub fn scope_refusal(
 pub enum Verdict {
     /// 过了：剥掉 `/<钥匙>` 之后的目标（交给 `route::parse`）＋ 过门的是哪一把。
     Pass(String, Scope),
+    /// 过了，钥匙不在路径里、在 `Authorization: Bearer` 里：那一条 `/s/` 路由那个号自己的 key（地址只能进参数的那一家）。
+    /// 目标原样（路径里没有钥匙段可剥）；**放行方要先摘掉那个头**再往下走（上游那一跳的鉴权头由上游选择照那一行写）。
+    PassBearerKey(String),
     /// 带 `Origin` —— 浏览器发的。
     Browser,
     /// `Host` 不是回环字面量（或没有 / 不止一个）。
@@ -83,7 +98,7 @@ impl Verdict {
     /// 拒绝那几格回什么：状态行 ＋ 原因头的值（`server::REASON_HEADER`）＋ 一句为什么。`Pass` ⇒ `None`。
     pub fn refusal(&self) -> Option<(&'static str, &'static str, &'static str)> {
         match self {
-            Verdict::Pass(..) => None,
+            Verdict::Pass(..) | Verdict::PassBearerKey(_) => None,
             Verdict::Browser => Some((
                 FORBIDDEN,
                 "browser-origin",
@@ -103,8 +118,12 @@ impl Verdict {
     }
 }
 
-/// 进门三问。纯函数：只看请求头与钥匙，不读网络、不读盘。
-pub fn admit(head: &RequestHead, keys: &Keys) -> Verdict {
+/// 真 key 比对口：（`Authorization: Bearer` 里那一串, 目标）⇒ 是不是这条 `/s/` 路由那个号号目录里那一把 key（只回布尔；
+/// 定长比对与「那个号的 key 是哪一把」都在上游选择那一侧，中转问来递给门，`Destinations::key_opens`）。
+pub type BearerCheck<'a> = &'a dyn Fn(&str, &str) -> bool;
+
+/// 进门三问。纯函数：只看请求头与钥匙，不读网络、不读盘（`bearer` 是递进来的比对口，门只调它）。
+pub fn admit(head: &RequestHead, keys: &Keys, bearer: BearerCheck<'_>) -> Verdict {
     if head
         .headers
         .iter()
@@ -127,17 +146,39 @@ pub fn admit(head: &RequestHead, keys: &Keys) -> Verdict {
         Some(i) => (&after[..i], &after[i..]),
         None => (after, ""),
     };
-    // 形状闸：这一段长得不像钥匙（空 / 短 / 非小写十六进制）就不交给比对口。
+    // 形状闸：这一段长得不像钥匙（空 / 短 / 非小写十六进制）就不交给比对口；`/s/` 路由再看头里那一把。
     if rest.is_empty() || !relay_route_core::key_shape_ok(seg) {
-        return Verdict::BadKey;
+        return bearer_key(head, bearer);
     }
-    // 两把都比（各自定长时间），不按先比中哪把提前收工。
+    // 三把都比（各自定长时间），不按先比中哪把提前收工。路由钥匙只对它自己那一条路由成立 ⇒ 过了就是全权（那一条）。
     let full = (keys.full)(seg);
     let pass = (keys.pass)(seg);
-    match (full, pass) {
+    let route = (keys.route)(seg, rest);
+    match (full || route, pass) {
         (true, _) => Verdict::Pass(rest.to_string(), Scope::All),
         (false, true) => Verdict::Pass(rest.to_string(), Scope::Passthrough),
         (false, false) => Verdict::BadKey,
+    }
+}
+
+/// 路径里没有钥匙段的那一问：目标是 `/s/` 路由、`Authorization: Bearer <串>` 恰好一个、串不空、
+/// 真 key 比对口答对 ⇒ [`Verdict::PassBearerKey`]；别的 ⇒ [`Verdict::BadKey`]。中转那三把钥匙放在头里不认（只在路径第一段里认）。
+fn bearer_key(head: &RequestHead, bearer: BearerCheck<'_>) -> Verdict {
+    let target = head.target.as_str();
+    if !target.starts_with("/s/") {
+        return Verdict::BadKey;
+    }
+    let mut auths = head
+        .headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("authorization"));
+    let key = match (auths.next(), auths.next()) {
+        (Some((_, v)), None) => v.trim().strip_prefix("Bearer ").map(str::trim),
+        _ => None,
+    };
+    match key {
+        Some(k) if !k.is_empty() && bearer(k, target) => Verdict::PassBearerKey(target.to_string()),
+        _ => Verdict::BadKey,
     }
 }
 

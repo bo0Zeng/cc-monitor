@@ -101,7 +101,57 @@ fn the_face_is_registered_for_the_claude_route() {
         .and_then(crate::agents::usage_of)
         .expect("登记了");
     assert_eq!((f.program, f.args), ("claude", &["-p", "/usage"][..]));
-    assert_eq!(f.dir_env, "CLAUDE_CONFIG_DIR");
     assert!(f.env_set.contains(&("TZ", "UTC")));
     assert!(f.env_remove.contains(&"ANTHROPIC_API_KEY"));
+}
+
+/// ★ 「问一句」那一形：一发就退 · 不给工具 · 不落会话记录 · 只读项目级设置 · 不起 MCP · json 回话 · 换系统提示；
+/// 那一句不进 argv（`args` 里没有位置参数）；cheap 那一档是 haiku；关思考 · 不发非必要的请求；登记在注册表上。
+#[test]
+fn the_ask_once_face_is_haiku_with_the_prompt_on_stdin() {
+    let f = crate::agents::route_named("claude-code")
+        .and_then(crate::agents::once_of)
+        .expect("登记了");
+    assert_eq!(
+        f.args,
+        &[
+            "-p",
+            "--tools",
+            "",
+            "--no-session-persistence",
+            "--setting-sources",
+            "project",
+            "--strict-mcp-config",
+            "--output-format",
+            "json",
+            "--system-prompt",
+            "Do exactly what the message asks. Reply with the result only.",
+        ][..]
+    );
+    assert_eq!(f.cheap, &["--model", "haiku"][..]);
+    let mut env = f.env_set.to_vec();
+    env.sort_unstable();
+    assert_eq!(
+        env,
+        [
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+            ("MAX_THINKING_TOKENS", "0"),
+        ]
+    );
+}
+
+/// ★ 回话取 json 那一行的 `result`；`is_error` 为真 · 不是 json · 没有 `result` ⇒ 读不懂。
+#[test]
+fn the_ask_once_reply_is_the_result_field() {
+    let read = ONCE.read;
+    assert_eq!(
+        read(r#"{"type":"result","is_error":false,"result":"你好\n世界"}"#).as_deref(),
+        Ok("你好\n世界")
+    );
+    assert!(
+        read(r#"{"type":"result","is_error":true,"result":"Credit balance is too low"}"#).is_err()
+    );
+    assert!(read("Error: not logged in").is_err());
+    assert!(read(r#"{"type":"result","is_error":false}"#).is_err());
+    assert!(read("").is_err());
 }

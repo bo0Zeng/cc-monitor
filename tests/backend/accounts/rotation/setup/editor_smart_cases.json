@@ -1,0 +1,114 @@
+[
+ {
+  "case": "单成员 · 到上限照号牌换（智能切换关）",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "smart": false},
+  "accounts": [{"id": "a", "used": 92, "resetsIn": 120}, {"id": "b", "used": 40, "resetsIn": 200}, {"id": "c", "used": 10, "resetsIn": 60}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "forced"]}
+ },
+ {
+  "case": "单成员 · 到上限换到最先作废又装得下的（智能切换开）",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "smart": true},
+  "accounts": [{"id": "a", "used": 92, "resetsIn": 120}, {"id": "b", "used": 40, "resetsIn": 200}, {"id": "c", "used": 10, "resetsIn": 60}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["c", "forced"]}
+ },
+ {
+  "case": "单成员 · 上限分段：此刻 0% 的号用不了",
+  "settings": {"accounts": [{"id": "a", "caps": {"5h": [{"from": 0, "to": 1440, "v": 0}]}}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 5, "resetsIn": 120}, {"id": "b", "used": 40, "resetsIn": 200}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "forced"]}
+ },
+ {
+  "case": "单成员 · 强制切入有额度就切过去",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b", "in": "force"}], "smart": true},
+  "accounts": [{"id": "a", "used": 10, "resetsIn": 120}, {"id": "b", "used": 40, "resetsIn": 200}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "text"]}
+ },
+ {
+  "case": "单成员 · 强制切出：其余余量合计够了就换走",
+  "settings": {"accounts": [{"id": "a", "out": "force", "outTotal": 50}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 0, "resetsIn": 120}, {"id": "b", "used": 20, "resetsIn": 200}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "text"]}
+ },
+ {
+  "case": "单成员 · 延迟切入：其余用完才切到它",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b", "in": "delay"}, {"id": "c"}], "smart": false},
+  "accounts": [{"id": "a", "used": 95, "resetsIn": 120}, {"id": "b", "used": 0, "resetsIn": 200}, {"id": "c", "used": 95, "resetsIn": 60}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "text"]}
+ },
+ {
+  "case": "多成员 · 号被拒，上面三条照用速从大到小摊开：装得下的号里先放上面会话少的",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}], "smart": false},
+  "accounts": [{"id": "a", "used": 0, "resetsIn": 100, "refused": true}, {"id": "b", "used": 40, "resetsIn": 100}, {"id": "c", "used": 40, "resetsIn": 100}, {"id": "d", "used": 40, "resetsIn": 100}],
+  "sessions": [{"sid": "x", "current": "a", "pace": 5000}, {"sid": "y", "current": "a", "pace": 3000}, {"sid": "z", "current": "a", "pace": 2000}],
+  "expect": {"x": ["b", "forced"], "y": ["c", "forced"], "z": ["d", "forced"]}
+ },
+ {
+  "case": "多成员 · 同一个号上留着两条、合起来到作废前装不下 ⇒ 走一条",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 40, "resetsIn": 300}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "x", "current": "a", "pace": 3000, "context": 10000}, {"sid": "y", "current": "a", "pace": 3000, "context": 10000}],
+  "expect": {"x": ["b", "forced"], "y": ["a", "stay"]}
+ },
+ {
+  "case": "多成员 · 新来的放进去、留着的不动",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": true},
+  "accounts": [{"id": "a", "used": 20, "resetsIn": 200}, {"id": "b", "used": 30, "resetsIn": 150}],
+  "sessions": [{"sid": "x", "current": "a", "pace": 1000}, {"sid": "y", "current": "b", "pace": 1000}, {"sid": "n", "current": "", "pace": 1000}],
+  "expect": {"x": ["a", "under_bar"], "y": ["b", "stay"], "n": ["b", "new"]}
+ },
+ {
+  "case": "智能切换开 · 留着会卡住、先用快作废的不卡 ⇒ 自愿换",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": true},
+  "accounts": [{"id": "a", "used": 40, "resetsIn": 300}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 6000, "context": 10000}],
+  "expect": {"s": ["b", "gain"]}
+ },
+ {
+  "case": "智能切换开 · 视野里不卡住 ⇒ 留着（作废时剩的不算）",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": true},
+  "accounts": [{"id": "a", "used": 40, "resetsIn": 300}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000, "context": 10000}],
+  "expect": {"s": ["a", "under_bar"]}
+ },
+ {
+  "case": "智能切换开 · 一判至多一条自愿换",
+  "settings": {"accounts": [{"id": "a1"}, {"id": "a2"}, {"id": "b1"}, {"id": "b2"}], "smart": true},
+  "accounts": [{"id": "a1", "used": 40, "resetsIn": 300}, {"id": "a2", "used": 40, "resetsIn": 300}, {"id": "b1", "used": 0, "resetsIn": 120}, {"id": "b2", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "x", "current": "a1", "pace": 6000, "context": 10000}, {"sid": "y", "current": "a2", "pace": 6000, "context": 10000}],
+  "expect": {"x": ["b1", "gain"], "y": ["a2", "stay"]}
+ },
+ {
+  "case": "智能切换关 · 同一池子只有被迫换：不自愿换",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 40, "resetsIn": 300}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 6000, "context": 10000}],
+  "expect": {"s": ["a", "stay"]}
+ },
+ {
+  "case": "智能切换关 · 发不出去 ⇒ 换",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 10, "resetsIn": 300, "refused": true}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "forced"]}
+ },
+ {
+  "case": "智能切换关 · 到上限 ⇒ 换",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 90, "resetsIn": 300}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000}],
+  "expect": {"s": ["b", "forced"]}
+ },
+ {
+  "case": "智能切换关 · 先不用在用的号 ⇒ 换",
+  "settings": {"accounts": [{"id": "a"}, {"id": "b"}], "smart": false},
+  "accounts": [{"id": "a", "used": 10, "resetsIn": 300}, {"id": "b", "used": 0, "resetsIn": 120}],
+  "sessions": [{"sid": "s", "current": "a", "pace": 1000, "off": ["a"]}],
+  "expect": {"s": ["b", "forced"]}
+ }
+]

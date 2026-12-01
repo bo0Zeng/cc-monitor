@@ -3,36 +3,26 @@ name = "creds-core"
 version = "0.1.0"
 edition = "2021"
 workspace = "../../frontend/shell"
-description = "第三方 API key 的**唯一**住址——装它的类型、它落盘的格式、它权限够不够窄的判断。monitor 与远端后端共用。"
+description = "第三方 API key 与登录令牌的唯一住址：装它的类型 · 落盘格式 · 权限够不够窄的判断 · 收窄到只给本人（`harden`）。"
 
-# ★★ **本 crate 存在的理由是「一个安全性质只许有一个实现」**。
+# ★★ **本 crate 存在的理由是「一个安全性质只许有一个实现」**：key 怎么装、怎么落盘、权限怎么判只这一份。
+# 谁链它只登在共用包的登记表（`contract_crate_guard_tests.rs` 的 `CRATES`）。
 #
-# 读 key 的上游选择（挂在常驻后端进程里的中转上）住 `cc-monitor-backend`（`src/backend/`），它**不依赖 `src/frontend/shell` 整体**，
-# 只经 path 依赖吃 `src/common/` 下的共享 crate。所以 key 这件事有三种落点，前两种都是病：
-#   · 只放 `src/frontend/shell` ⇒ 后端的上游选择拿不到，`KS9②`（不开前端也能配）做不成；
-#   · 两个 crate 各写一份 ⇒ **一个安全性质两个实现**，什么时候漂开没有任何东西会说。
-# ⇒ 落这里，两边都 depend 它。
+# # ⚠ 本 crate 带平台 cfg——共用包的约束怎么守住
 #
-# # ⚠ 本 crate 带平台 cfg——这一层的约束怎么守住
+# 共用包要在静态 musl 目标上也链得上，平台相关的东西不进默认构建。
+# **办法是把平台那半做成可选 feature，默认不开**：`harden`（按句柄量权限 · 判一份文件 · 出生即只给本人）只给生产段真叫这几样的成员开，
+# 不开它的包里这一半连编都编不进来（开它的成员与生产段叫它的成员两向相等，判据 `creds_guard`）。
+# ⇒ 默认构建下本 crate **零依赖、零平台 cfg**；平台原语只在开了 `harden` 的那一侧存在。
 #
-# 这一层共享 crate 的约束：backend 是 Linux-only 的静态 musl 二进制、且刻意不在 monitor 的 workspace 里；
-# **一旦引入平台相关的东西，共享就破了**。
-#
-# **办法是把平台那半做成可选 feature，默认不开**：
-#   · backend 开 `harden`（每台机器上这份文件的程序写者恰好一个 ＝ 那台的后端账号域，`apikey-key-set`）；
-#   · `src/frontend/shell` **不开**（monitor 既不写也不读这份文件 —— 写半边在它那一侧连编都编不进来）。
-# ⇒ 默认构建下本 crate **零依赖、零平台 cfg**，那条共享约束原样成立；
-#   平台原语只在开了 `harden` 的那一侧存在。
-#
-# ⚠ **诚实边界**：默认关掉不等于「backend 的 lock 不受影响」——`Cargo.lock` 记的是解析出来的图，
-# 可选依赖在不在里面要**单独量**。读数与量法见件文件 `§0e`（两份 lock 分开量、分开报）。
+# ⚠ 默认关掉不等于「锁不受影响」：`Cargo.lock` 记的是解析出来的图，可选依赖在不在里面要按每一份锁单独量。
 
 [dependencies]
 # `serde_json` 在**两份** lock 里各已有 1 条
 # （`grep -c '^name = "serde_json"'`：`src/frontend/shell/Cargo.lock` ⇒ 1 · `src/backend/Cargo.lock` ⇒ 1）
 # ⇒ 本条**不给任何一份 lock 新增条目**。
-# 对外文案表的取文口（`perm.rs` 的判定出的那几句话 —— 本 crate 被 monitor 与后端同时链接，
-# 够不着任何一个宿主的读口；只能各写一份译法）。仓内 crate，只依赖 serde_json。
+# 对外文案表的取文口（`perm.rs` 的判定出的那几句话 —— 本 crate 是共用包，
+# 够不着任何一个宿主的读口）。仓内 crate，只依赖 serde_json。
 copy-core = { path = "../copy-core" }
 serde_json = "1"
 # `SecretKey` 的手写 `Deserialize`（入参解码那一刻就包好）。两份 lock 里都已有它（serde_json 本来就带进来）。
@@ -43,7 +33,7 @@ win-path-core = { path = "../win-path-core", optional = true }
 [dev-dependencies]
 # 测试档的家一开始就是沙箱（判据碰不到这台用户的真家）。
 test-home = { path = "../test-home" }
-# 源码扫描型判据的「只留生产段」剥法，与 monitor / backend 共用同一份。
+# 源码扫描型判据的「只留生产段」剥法。
 # **必须是 dev-dependency**：判据全在 `#[cfg(test)]` 里，它没有理由进发布二进制。
 guard-core = { path = "../guard-core" }
 
@@ -52,7 +42,7 @@ guard-core = { path = "../guard-core" }
 libc = { version = "0.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-# 只在 `harden` 打开时才真的进来。API 与 feature 的对应关系（08-27 实测，非空对照见件文件 `§0c 一`）：
+# 只在 `harden` 打开时才真的进来。API 与 feature 的对应关系：
 #   · `SetNamedSecurityInfoW` / SDDL 转换 / `ConvertSidToStringSidW` ⇒ `Win32_Security_Authorization`
 #   · `PSID` / `ACL` / `TOKEN_USER` / `GetSecurityDescriptorDacl` / `GetTokenInformation` ⇒ `Win32_Security`
 #   · `OpenProcessToken` / `GetCurrentProcess` ⇒ `Win32_System_Threading`

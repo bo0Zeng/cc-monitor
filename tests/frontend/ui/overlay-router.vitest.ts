@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OverlayRouter, type OverlayView } from "../../../src/frontend/ui/overlay-router";
+import { filePaths } from "../../test-support/production-sources.ts";
 import { REPO_ROOT } from "../../test-support/repo-root.ts";
 import { stripComments } from "../../test-support/strip-comments.ts";
 
@@ -43,12 +44,14 @@ describe("〔GAP1〕overlay 路由", () => {
     expect(() => r.toggle("grid")).toThrow();
   });
 
-  it("★ main.ts 零处自己判 overlay 开没开；登记的恰是那三个", () => {
-    const code = stripComments(readFileSync(resolve(REPO_ROOT, "src/frontend/ui/main.ts"), "utf8"), "ts");
+  it("★ main.ts 与各功能的 mount 零处自己判 overlay 开没开；登记的恰是那几个", () => {
+    // 登记 overlay 的：main.ts，与登记处的功能 mount 的实体（`features/**/*-wiring.ts`）。
+    const files = ["src/frontend/ui/main.ts", ...filePaths("src/frontend/ui/features", { ext: "-wiring.ts" })];
+    const code = files.map((f) => stripComments(readFileSync(resolve(REPO_ROOT, f), "utf8"), "ts")).join("\n");
     const judged = (src: string): number => (src.match(/\.isVisible\(/g) ?? []).length;
-    expect(judged(code), "main.ts 又自己判 overlay 开没开了 —— 走 overlays.toggle / open").toBe(0);
+    expect(judged(code), "又自己判 overlay 开没开了 —— 走 overlays.toggle / open").toBe(0);
     expect(judged(`${code}\nif (historyView.isVisible()) x();`), "正控：量具认得出").toBe(1);
     const names = [...code.matchAll(/overlays\.register\("([^"]+)"/g)].map((m) => m[1]).sort();
-    expect(names).toEqual(["cc-bus", "grid", "history", "plan", "terminals"]);
+    expect(names).toEqual(["cc-bus", "grid", "history", "plan", "screens", "terminals"]);
   });
 });

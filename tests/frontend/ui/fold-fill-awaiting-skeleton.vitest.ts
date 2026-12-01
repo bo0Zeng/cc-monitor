@@ -57,6 +57,7 @@ const turn = (k: number) => ({
       span: { text: "", from: null, to: null },
       phase: "idle",
       firstFail: null,
+      ids: Array.from({ length: PER - 2 }, (_, i) => `u${k * PER + 1 + i}`),
     },
   ],
 });
@@ -106,9 +107,9 @@ function layoutOf(scrollEl: HTMLElement, content: HTMLElement): void {
 async function rig() {
   const { invoke } = await import("@tauri-apps/api/core");
   const { withSessionReads } = await import("../../test-support/chan-fake");
-  const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-  const { TabStore } = await import("../../../src/frontend/ui/tab-store");
-  const { SKELETON_GAP_CLASS } = await import("../../../src/frontend/ui/skeleton-view");
+  const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+  const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
+  const { SKELETON_GAP_CLASS } = await import("../../../src/frontend/ui/features/sessions/record/skeleton-view");
   vi.stubGlobal("CSS", { escape: (s: string) => s });
   onTestFinished(() => void vi.unstubAllGlobals());
   // 开页那一批的每一行都带它的末字节（壳照后端 `line.byte_offset` 交）。

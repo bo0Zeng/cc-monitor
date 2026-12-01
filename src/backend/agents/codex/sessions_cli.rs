@@ -66,9 +66,7 @@ fn archive_cli(codex_home: &Path, verb: &str, sid: &str) -> crate::agents::Archi
 
 /// 注册表 `ArchiveFace.archived`：rollout 直接住在 `archived_sessions/` 底下 ⇒ 此刻是归档的（Codex 自己也照所在目录判，不读它的状态库）。
 pub(crate) fn is_archived(p: &Path) -> bool {
-    p.parent()
-        .and_then(Path::file_name)
-        .is_some_and(|n| n == super::parse::ARCHIVED_DIR)
+    matches!(super::parse::placed(p), Some((_, None)))
 }
 
 #[cfg(test)]

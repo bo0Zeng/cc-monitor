@@ -1,32 +1,36 @@
 package com.ccmonitor.mobile.core.claude.link
 
 import com.ccmonitor.mobile.core.wire.Wire
+import com.ccmonitor.mobile.core.wire.gen.BookmarksEditReq
+import com.ccmonitor.mobile.core.wire.gen.BookmarksEditReqOp
+import com.ccmonitor.mobile.core.wire.gen.BookmarksReadReq
+import com.ccmonitor.mobile.core.wire.gen.Commands
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.ccmonitor.mobile.core.wire.gen.Bookmarks as BookmarkList
 
 /*
- * 书签归那台后端（`bookmarks-read` · `bookmarks-edit`，本体在后端 `control/bookmarks.rs`）：手机只按那台问、照回包画，
+ * 书签归那台后端（`bookmarks-read` · `bookmarks-edit`，本体在后端 `control/files/bookmarks.rs`）：手机只按那台问、照回包画，
  * 与桌面文件窗口问的同一族、同一形。切换 · 删 · 加怎么比（归一）、此刻那个目录在不在书签里都由那台判；回包是改完的整份。
  */
 
-/** 两条命令的名字与入参。 */
+/** 两条命令的名字与入参（都取生成的那一份）。 */
 object Bookmarks {
-    const val READ: String = "bookmarks-read"
-    const val EDIT: String = "bookmarks-edit"
+    const val READ: String = Commands.BookmarksRead.NAME
+    const val EDIT: String = Commands.BookmarksEdit.NAME
 
     /** 那台交来的回包（核心按 `cmd-wire` 那一份解过）；认不出 ⇒ `null`。 */
     fun of(data: Any?): BookmarkList? = Wire.bind<BookmarkList>(data)
 
     /** 问的时候带上此刻那个目录（[at]；还没有 ⇒ 不带）：回包的 `here` 答它是第几条。 */
-    internal fun at(at: String?): Map<String, Any?> = at?.let { mapOf("at" to listOf(it)) } ?: emptyMap()
+    internal fun at(at: String?): Map<String, Any?> = Commands.BookmarksRead.args(BookmarksReadReq(at?.let(::listOf)))
 
     internal fun edit(
-        op: String,
+        op: BookmarksEditReqOp,
         dirs: List<String>,
         at: String? = null,
-    ): Map<String, Any?> = mapOf("op" to op, "dirs" to dirs) + at(at)
+    ): Map<String, Any?> = Commands.BookmarksEdit.args(BookmarksEditReq(op, dirs, at?.let(::listOf)))
 }
 
 /**
@@ -61,28 +65,33 @@ class BookmarkShelf(
 
     /** 切换 [dir]（☆ / ★）。 */
     suspend fun toggle(dir: String) {
-        ask(Bookmarks.EDIT, Bookmarks.edit("toggle", listOf(dir), at))
+        edit(Bookmarks.edit(BookmarksEditReqOp.TOGGLE, listOf(dir), at))
     }
 
     /** 删掉 [dir]（长按那一条）。 */
     suspend fun remove(dir: String) {
-        ask(Bookmarks.EDIT, Bookmarks.edit("remove", listOf(dir), at))
+        edit(Bookmarks.edit(BookmarksEditReqOp.REMOVE, listOf(dir), at))
     }
 
     /** 加上这几条（在的不动）：撤销删除。 */
     suspend fun adopt(dirs: List<String>) {
-        ask(Bookmarks.EDIT, Bookmarks.edit("add", dirs, at))
+        edit(Bookmarks.edit(BookmarksEditReqOp.ADD, dirs, at))
+    }
+
+    /** 改一笔：不知道那台做没做（[Reply.unsure]）⇒ 冷读一次那台、照读回的画（切换再点一次会撤回，不能猜）。 */
+    private suspend fun edit(args: Map<String, Any?>) {
+        if (ask(Bookmarks.EDIT, args).unsure) ask(Bookmarks.READ, Bookmarks.at(at))
     }
 
     private suspend fun ask(
         cmd: String,
         args: Map<String, Any?>,
-    ): Boolean {
+    ): Reply {
         val me = synchronized(this) { ++sent }
         val r = call(cmd, args)
         val got = (r as? Reply.Ok)?.let { Bookmarks.of(it.data) }
         synchronized(this) {
-            if (me < took) return got != null
+            if (me < took) return r
             took = me
             if (got != null) {
                 _dirs.value = got.dirs
@@ -93,6 +102,6 @@ class BookmarkShelf(
                 _said.value = r.failure.said
             }
         }
-        return got != null
+        return r
     }
 }

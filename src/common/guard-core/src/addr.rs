@@ -123,24 +123,15 @@ pub fn production_side_of(path: &Path, src: &str) -> String {
 /// 与走文件系统的遍历不同源，「扫到的 ⊇ 这里列的」是一条两侧不同源的对拍。
 pub fn tracked_under(dir: &str, ext: &str) -> Vec<String> {
     let root = repo_root();
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "-z", "--", dir])
-        .current_dir(&root)
-        .output()
-        .unwrap_or_else(|e| panic!("起不来 `git ls-files`（{e}）—— 采集面对拍的另一侧拿不到"));
-    assert!(
-        out.status.success(),
-        "`git ls-files -- {dir}` 非零退出：{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let mut v: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .split('\0')
+    // 跟踪着的读树况（[`crate::tracked_files`]），不问 git
+    let prefix = format!("{}/", dir.trim_end_matches('/'));
+    let mut v: Vec<String> = crate::tracked_files(&root)
+        .into_iter()
         .filter(|rel| {
-            !rel.is_empty()
+            (dir.is_empty() || dir == "." || rel.starts_with(&prefix) || rel == dir)
                 && Path::new(rel).extension().is_some_and(|e| e == ext)
                 && root.join(rel).is_file()
         })
-        .map(str::to_string)
         .collect();
     v.sort();
     v

@@ -1,11 +1,11 @@
 //! **历史那几行上按哪台换说法的两格**：「打开目录」出不出（[`reveal_of`]）· 删除确认的正文（[`delete_ask`]）。
 //!
-//! 两个调用方：本机后端写历史清单的行（`history/history_list.rs::row_of`）· 本机后端几台搜索结果合完之后逐行补（`faces/search_face.rs`）。
+//! 两个调用方：本机后端写历史清单的行（`history/history_list.rs::row_of`）· 本机后端几台搜索结果合完之后逐行补（`faces/sessions/history/search_face.rs`）。
 //! 出口照摆（`reveal` 为真才出那一项 · 确认框正文照抄 `deleteAsk`），不另判本机 / 远端。
 //! 两格都是「问的这一端眼里的」：`origin` 是这台 ⇒ 目录就在这一端、正文不点名机器。
 
 use cmd_wire::cells::Words;
-use cmd_wire::listing::CanDelete;
+use cmd_wire::sessions::history::listing::CanDelete;
 use cmd_wire::Machine;
 use copy_core::copy_text;
 

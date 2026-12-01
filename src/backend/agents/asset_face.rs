@@ -89,8 +89,11 @@ pub struct AssetFace {
     pub plugin_cells: Option<PluginCells>,
     /// 一条会话能用的命令与 skill：那条会话的项目目录（说不出 ⇒ `None`）＋ 它用的那个号的配置根，现扫。
     pub session_scan: fn(project: Option<&Path>, config_root: &Path) -> SessionAssets,
-    /// 这一家内置的斜杠命令（不住文件里的那几条）。
-    pub builtin_commands: &'static [BuiltinCommand],
+    /// 这一家内置的斜杠命令里清空 · 压缩之外的那几条（不住文件里的；清空 · 压缩照注册表 `clear_request` · `compact_request` 派生）。
+    /// 只申报有哪几条，简介 · 要不要参数由核心照闭集写（`faces/sessions/session_commands_face.rs`）。
+    pub builtin_commands: &'static [Builtin],
+    /// 这一家的 Skill 能在输入框里打 `/名字` 叫（补全列表照它列 Skill；用别的写法叫的填否）。
+    pub skills_slash: bool,
 }
 
 /// 一家的插件装删那一格（[`AssetFace::plugin_cells`]）：装 · 删 · 列各跑哪条命令，成败由读者读退出码。
@@ -120,17 +123,13 @@ pub struct PluginListed {
     pub on: bool,
 }
 
-/// 一条内置的斜杠命令（[`AssetFace::builtin_commands`]）。
-#[derive(Debug, Clone, Copy)]
-pub struct BuiltinCommand {
-    /// 命令名（不带 `/`）。
-    pub name: &'static str,
-    /// 写给人看的简介（经文案表取，键在适配层写成字面量）。
-    pub text: fn() -> String,
-    /// 要跟参数（填进输入框后停住等补）。
-    pub needs_args: bool,
-    /// 发之前先确认（会丢掉东西的那几条）。
-    pub confirm: bool,
+/// 内置斜杠命令里一家可申报的那几条（[`AssetFace::builtin_commands`]，闭集）：命令名 · 简介 · 要不要参数都由核心照它写。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Builtin {
+    /// `/init`：照工作目录写一份给那一家看的说明。
+    Init,
+    /// `/model <名>`：换模型，收参数。
+    Model,
 }
 
 /// 一条会话能用的命令与 skill（[`AssetFace::session_scan`] 的原始事实，字由通用层写）。
@@ -275,7 +274,7 @@ pub fn asset_face_among(registry: &[Adapter], kind: &str) -> Option<AssetFace> {
 }
 
 /// `kind` 那一家的 skill 根：`None` = 用户级，`Some(项目目录)` = 那个项目里的；注册表由调用方交。
-/// 全仓只有 `assets::skill_install::skill_root_among` 调它（取根照家只在那一处拼）。
+/// 取 skill 根照家只在这里拼；调用方各自照它那一家、那个项目问。
 pub fn skill_root_among(
     registry: &[Adapter],
     kind: &str,

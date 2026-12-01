@@ -34,7 +34,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     return Promise.reject(new Error(`[录音机] ${name} 没有真后端`));
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   MACHINE_PAGE_PREFIX: "machine:",
   LOCAL_MACHINE_PAGE_ID: "machine:<local>",
   RemoteSection: class {
@@ -76,13 +76,13 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.fn() }) }));
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { __resetMachineContextForTests } from "../../../../src/frontend/ui/machine-context";
 import { factsOn } from "../../../test-support/host-facts";
 import { nonEmpty } from "../../../test-support/non-empty";
 
 /** 落地页（机器列表）这一趟该打的命令 —— 与 `panel-deferred-io.vitest.ts` 的 LANDING_IPC 同一件事。 */
-const LANDING_IPC = ["load_config", "chan_call", "backend_status"] as const; // `chan_call` ＝ 机器清单问本机后端 `machine-read`
+const LANDING_IPC = ["load_config", "chan_call", "backend_status", "diagnostics_report"] as const; // `chan_call` ＝ 机器清单问本机后端 `machine-read`；`diagnostics_report` ＝ 顶上那条「认不出的键」照本机后端那一格摆
 
 /**
  * 本机子页**第一次可见**时新增的那一批：足迹 1 发 ＋ per-machine 那几块各自的第一发。
@@ -110,7 +110,8 @@ const SWITCH_TO_AYA_IPC: readonly string[] = [
   "chan_call", // 账号：读机器表（本机后端 `machines-read`；每一趟都问，界面不存一份）
   "chan_call", // 账号：devbox 那一台（经通道说 `accounts-list`）
   "chan_call", // 那台这里问不到 ⇒ 问本机后端它记着的上次那一份（`last-seen-read`，跨重启的离线值）
-  "chan_call", // 轮换：devbox 那一台的策略目录（`rotation-strategies`；问不到 ⇒ 不再问 `rotation-view`）
+  "chan_call", // 轮换：devbox 那一台的策略目录（`rotation-strategies`；问不到 ⇒ 不再问看哪份那一形）
+  "chan_call", // 轮换：devbox 那一台的池子卡（`rotation-view {pool}`，与目录同时发）
 ];
 /**
  * 第一次可见就是 devbox：per-machine 那一批放一次，**每一发恰好一次**。
@@ -122,7 +123,8 @@ const FIRST_VISIT_AYA_IPC: readonly string[] = [
   "chan_call", // 账号：读机器表（本机后端 `machines-read`，核这台在不在表里；每一趟都问，界面不存一份）
   "chan_call", // 账号：devbox 那一台（经通道说 `accounts-list`）
   "chan_call", // 那台这里问不到 ⇒ 问本机后端它记着的上次那一份（`last-seen-read`）
-  "chan_call", // 轮换：devbox 那一台的策略目录（`rotation-strategies`）
+  "chan_call", // 轮换：devbox 那一台的策略目录（`rotation-strategies`；问不到 ⇒ 不再问看哪份那一形）
+  "chan_call", // 轮换：devbox 那一台的池子卡（`rotation-view {pool}`，与目录同时发）
   "chan_call", // 轮换：读机器表（本机后端 `machines-read`，订那几台的策略目录推送）
 ];
 

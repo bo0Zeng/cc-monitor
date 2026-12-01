@@ -889,6 +889,66 @@ fn a_child_finds_its_parent_in_its_own_day_first() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// 归档了的会话平铺在 `<家>/archived_sessions/` 一层：父子不论哪一个归档了，子都认得出父、父都列得出子；
+/// 不在日期树 · 归档根底下的一份 ⇒ 不认父、不列子、一个目录都不走。
+#[test]
+fn archived_parents_and_children_find_each_other() {
+    let home = test_home::scratch("codex-child-archived");
+    let root = super::super::parse::sessions_root(&home);
+    let shelf = super::super::parse::archived_root(&home);
+    let pa = "0000beef-0000-4000-8000-0000000000a0";
+    let meta = |id: &str| {
+        format!(
+            "{}\n",
+            json!({"timestamp": "t", "type": "session_meta", "payload": {"id": id, "cwd": "/w", "source": "cli"}})
+        )
+    };
+    let day = root.join("2026/11/01");
+    std::fs::create_dir_all(&day).unwrap();
+    std::fs::create_dir_all(&shelf).unwrap();
+    let parent_name = format!("rollout-2026-11-01T00-00-00-{pa}.jsonl");
+    let ch1 = "0000beef-0000-4000-8000-0000000000c1";
+    let ch2 = "0000beef-0000-4000-8000-0000000000c2";
+    let child_dated = day.join(format!("rollout-2026-11-01T00-00-01-{ch1}.jsonl"));
+    let child_shelved = shelf.join(format!("rollout-2026-11-01T00-00-02-{ch2}.jsonl"));
+    std::fs::write(&child_dated, SUBAGENT).unwrap();
+    std::fs::write(&child_shelved, SUBAGENT).unwrap();
+
+    // 父在日期树：归档了的子认得出父；父列得出两个子（日期树那个 · 归档那个）。
+    let parent = day.join(&parent_name);
+    std::fs::write(&parent, meta(pa)).unwrap();
+    assert_eq!(child_owner(&child_shelved), Some(parent.clone()));
+    assert_eq!(
+        child_sources(&parent),
+        vec![child_dated.clone(), child_shelved.clone()]
+    );
+
+    // 父归档了：两个子都认得出它，它列得出两个子。
+    std::fs::remove_file(&parent).unwrap();
+    let parent = shelf.join(&parent_name);
+    std::fs::write(&parent, meta(pa)).unwrap();
+    assert_eq!(child_owner(&child_dated), Some(parent.clone()));
+    assert_eq!(child_owner(&child_shelved), Some(parent.clone()));
+    assert_eq!(
+        child_sources(&parent),
+        vec![child_dated.clone(), child_shelved.clone()]
+    );
+
+    // 不在两种根底下：不认父、不列子、一个目录都不走。
+    let stray_dir = home.join("elsewhere");
+    std::fs::create_dir_all(&stray_dir).unwrap();
+    let stray = stray_dir.join(format!("rollout-2026-11-01T00-00-03-{ch1}.jsonl"));
+    std::fs::write(&stray, SUBAGENT).unwrap();
+    let mut dirs = Vec::new();
+    assert_eq!(
+        owner_walk(&stray, &mut |d| dirs.push(d.to_path_buf())),
+        None
+    );
+    assert!(dirs.is_empty(), "不在记录根底下也走了盘：{dirs:?}");
+    assert!(child_sources(&stray_dir.join(&parent_name)).is_empty());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// 父记录里说到子线程的那几条：派它的那次调用对上它（带昵称 · 角色）；它收场了。
 #[test]
 fn the_parent_rollout_links_its_subagent_threads() {
@@ -1050,4 +1110,45 @@ fn images_hang_only_on_human_lines() {
         ]}),
     );
     assert!(images_of(&rec(&by_file).unwrap()).is_empty());
+}
+
+/// ★ Legacy 形的父记录（没有 `item_completed` 那几行）：子线程照样挂成它的子运行（父列得出它、子认得出父），
+/// 父那一份逐行都没有 `child_link`；只建了文件、没写头行的 rollout ⇒ 不是子线程（不认父 · 不出子运行 · 父不列它）。
+#[test]
+fn a_legacy_parent_still_owns_its_subagent_and_a_headless_rollout_is_nobodys_child() {
+    let home = test_home::scratch("codex-legacy-child");
+    let root = super::super::parse::sessions_root(&home);
+    let (pa, ch, blank) = (
+        "0000beef-0000-4000-8000-0000000000a0",
+        "0000beef-0000-4000-8000-0000000000c1",
+        "0000beef-0000-4000-8000-0000000000e5",
+    );
+    let day = root.join("2026/11/02");
+    std::fs::create_dir_all(&day).unwrap();
+    let parent = day.join(format!("rollout-2026-11-02T00-00-00-{pa}.jsonl"));
+    let child = day.join(format!("rollout-2026-11-02T00-00-01-{ch}.jsonl"));
+    let headless = day.join(format!("rollout-2026-11-02T00-00-02-{blank}.jsonl"));
+    let legacy = LEGACY.replace("0000cafe-0000-4000-8000-0000000000c2", pa);
+    assert!(!legacy.contains("\"item_completed\""), "夹具得是 Legacy 形");
+    std::fs::write(&parent, &legacy).unwrap();
+    std::fs::write(&child, SUBAGENT).unwrap();
+    std::fs::write(&headless, "").unwrap();
+
+    assert_eq!(child_sources(&parent), vec![child.clone()]);
+    assert_eq!(child_owner(&child), Some(parent.clone()));
+    assert_eq!(
+        child_spawned(&child).and_then(|l| l.run),
+        Some(ch.to_string())
+    );
+    for raw in legacy.lines() {
+        let v: Value = serde_json::from_str(raw).unwrap();
+        assert!(
+            child_link(&v).is_empty(),
+            "Legacy 形那一行出了 child_link：{raw}"
+        );
+    }
+    assert_eq!(child_owner(&headless), None);
+    assert!(child_spawned(&headless).is_none());
+    assert_eq!(child_find(&root, blank), None);
+    let _ = std::fs::remove_dir_all(&home);
 }

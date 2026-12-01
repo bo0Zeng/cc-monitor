@@ -1,0 +1,2744 @@
+{
+  "entries": {
+    "fileWindow.openFileWindow.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开文件窗口失败",
+      "args": []
+    },
+    "rsFilewinProc.open.noStderr": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{why} · 无错误输出",
+      "args": ["why"]
+    },
+    "rsFilewinProc.cause.noGraphicsAdapter": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机无可用的 DX12 或 OpenGL 显卡 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinProc.cause.noOpenGl": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此电脑的显卡或驱动不支持 OpenGL 2.0 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinProc.bin.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未安装\n此 cc-monitor 未自带它 · 要用别处的一份 · 设环境变量 {binEnv}",
+      "args": ["binEnv"]
+    },
+    "rsFilewinProc.seed.empty": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未收到启动参数 · 此程序由 cc-monitor 打开 · 不直接运行 · {binEnv} 指的就是它",
+      "args": ["binEnv"]
+    },
+    "rsFilewinShell.window.openFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "打开文件窗口失败 · 原因不明",
+      "args": []
+    },
+    "rsFilewinShell.window.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{tab} · {machine} · 文件",
+      "args": ["tab", "machine"]
+    },
+    "rsFilewinShell.search.hint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "搜文件名",
+      "args": []
+    },
+    "rsFilewinShell.frame.truncated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "前 {n} / {total}+ 项 · 按名字搜可找全部",
+      "args": ["n", "total"]
+    },
+    "rsFilewinShell.intent.noPrefix": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无以「{prefix}」开头的项",
+      "args": ["prefix"]
+    },
+    "rsFilewinShell.busy.writes": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "写操作未完成",
+      "args": []
+    },
+    "rsFilewinShell.busy.io": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读写中 · {path}",
+      "args": ["path"]
+    },
+    "rsFilewinShell.busy.pendingAsk": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "确认框未答",
+      "args": []
+    },
+    "rsFilewinShell.busy.editorOpen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "有文本在编辑",
+      "args": []
+    },
+    "rsFilewinShell.editor.discard": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "不保存",
+      "args": []
+    },
+    "rsFilewinShell.editor.unsavedWarn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不保存 = 丢弃改动",
+      "args": []
+    },
+    "rsFilewinShell.editor.unsaved": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "关闭 {name} · 未保存",
+      "args": ["name"]
+    },
+    "rsFilewinShell.save.noRuntime": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程文本保存功能无法启动 · 重新打开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.edit.tooBig": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "改后 {n} 字节 · 超过上限 {limit} · 无法存回",
+      "args": ["n", "limit"]
+    },
+    "rsFilewinShell.edit.noRuntime": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程文本读取功能无法启动 · 重新打开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.edit.refused": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{name} 不可改 · {why}",
+      "args": ["name", "why"]
+    },
+    "rsFilewinShell.edit.stillOpening": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {path} 中 · 完成后再开",
+      "args": ["path"]
+    },
+    "rsFilewinShell.writes.noRuntime": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写操作无法启动 · 重开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.copyUi.sameDirOnly": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "只在同一目录里重命名 · 名称不含 /",
+      "args": []
+    },
+    "rsFilewinShell.copyUi.heading": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "复制 {name} 为",
+      "args": ["name"]
+    },
+    "rsFilewinShell.copy.noRuntime": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "复制无法启动 · 重开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.drop.noNames": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拖入的 {n} 项名字均无法识别",
+      "args": ["n"]
+    },
+    "rsFilewinShell.drop.release": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "松开上传 → {dir} · 文件 ×{n}",
+      "args": ["dir", "n"]
+    },
+    "rsFilewinShell.search.noRuntime": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "搜索无法启动 · 重开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.reveal.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此目录无 {want}",
+      "args": ["want"]
+    },
+    "rsFilewinShell.terminal.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "打开终端失败 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinGrep.summary.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "命中 {m} · 文件 {n}",
+      "args": ["m", "n"]
+    },
+    "rsFilewinGrep.summary.skipped": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "跳过 {k}（过大 / 非文本）",
+      "args": ["k"]
+    },
+    "rsFilewinGrep.summary.stoppedHits": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "前 {n} · 缩小目录可列全",
+      "args": ["n"]
+    },
+    "rsFilewinGrep.summary.stoppedBytes": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已达读取上限 · 缩小目录可搜全",
+      "args": []
+    },
+    "rsFilewinShell.terminal.noRuntime": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "终端无法打开 · 重开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.reload.noRuntime": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程目录无法打开 · 重新打开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.menuEmpty.message": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "所选项无可用操作",
+      "args": []
+    },
+    "rsFilewinShell.noLine.message": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "窗口未连上后端 · 重新打开窗口",
+      "args": []
+    },
+    "rsFilewinSource.ask.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取后端回复失败 · 内容无法解析",
+      "args": []
+    },
+    "rsFilewinSource.hop.severed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "与 cc-monitor 的连接已断开 · 未执行",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsFilewinSource.hop.severedUnknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "与 cc-monitor 的连接断开 · 结果未知",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsFilewinSource.home.notUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器的主目录名不是合法 UTF-8 · 无法打开",
+      "args": []
+    },
+    "rsFilewinSource.home.relative": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程主目录是相对路径 {path} · 起点须为绝对路径",
+      "args": ["path"]
+    },
+    "rsFilewinSource.home.empty": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "远程主目录是空路径 · 无起点可打开窗口",
+      "args": []
+    },
+    "rsFilewinSource.sort.size": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "大小",
+      "args": []
+    },
+    "rsFilewinWriteops.result.failed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未完成 {n} 项 · {what} · {why}",
+      "args": ["n", "what", "why"]
+    },
+    "beFilesWrite.mode.outOfRange": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "超出范围 · 最大 7777",
+      "args": []
+    },
+    "beFilesWrite.mode.notOctal": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "需三位数字 · 例 644",
+      "args": []
+    },
+    "beFilesWrite.mode.empty": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "权限为空",
+      "args": []
+    },
+    "rsFilewinWriteops.toOps.nothingToChmod": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无可改权限的项",
+      "args": []
+    },
+    "rsFilewinWriteops.toOps.sameName": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{name}」就是当前名称 · 无需重命名",
+      "args": ["name"]
+    },
+    "rsFilewinWriteops.toOp.notOne": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此框一次只做一件 · 当前选中 ×{n}",
+      "args": ["n"]
+    },
+    "rsFilewinWriteops.op.chmod": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "改权限 {path} → {mode}",
+      "args": ["path", "mode"]
+    },
+    "rsFilewinWriteops.op.rename": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "重命名 {from} → {to}",
+      "args": ["from", "to"]
+    },
+    "rsFilewinWriteops.op.rm": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "删除文件 {path}",
+      "args": ["path"]
+    },
+    "rsFilewinWriteops.op.rmdir": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "删除目录 {path} 及其全部内容",
+      "args": ["path"]
+    },
+    "rsFilewinWriteops.op.mkdir": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "新建目录 {path}",
+      "args": ["path"]
+    },
+    "rsFilewinWriteops.label.mkdir": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新建目录",
+      "args": []
+    },
+    "rsFilewinFind.firstBuild.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "首建文件清单 · {machine} · 约 {dur}",
+      "args": ["machine", "dur"]
+    },
+    "rsFilewinWorkspace.sideUi.newTabHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "新标签页",
+      "args": []
+    },
+    "rsFilewinWorkspace.copyToOther.sameDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "两栏是同一目录 · 不可复制到自身",
+      "args": []
+    },
+    "rsFilewinWorkspace.copyToOther.needSplit": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "先开双栏",
+      "args": []
+    },
+    "rsFilewinWorkspace.setSplit.busy": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "右栏有操作未完成 · {why} · 完成后再收起",
+      "args": ["why"]
+    },
+    "rsFilewinWorkspace.closeTab.busy": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "标签页有操作未完成 · {why} · 完成后再关",
+      "args": ["why"]
+    },
+    "rsFilewinWorkspace.closeTab.last": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "本栏最后一个标签页",
+      "args": []
+    },
+    "rsFilewinWorkspace.label.copyAcross": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制到另一栏",
+      "args": []
+    },
+    "rsFilewinWorkspace.label.split": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "双栏",
+      "args": []
+    },
+    "rsFilewinBookmarks.bar.removeHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "移出书签",
+      "args": []
+    },
+    "rsFilewinBookmarks.label.drop": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前目录移出书签",
+      "args": []
+    },
+    "rsFilewinBookmarks.label.add": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "当前目录加入书签",
+      "args": []
+    },
+    "beFilesWrite.name.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "名称为空",
+      "args": []
+    },
+    "beFilesWrite.name.notOne": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "名称不能是路径 · {name}",
+      "args": ["name"]
+    },
+    "beFilesWrite.name.reserved": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{name} 是保留名",
+      "args": ["name"]
+    },
+    "beFilesWrite.name.badChar": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "名称不能含 {char} · {name}",
+      "args": ["name", "char"]
+    },
+    "beFilesWrite.name.trailing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "名称不能以点或空格结尾 · {name}",
+      "args": ["name"]
+    },
+    "beFilesWrite.copy.modeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "复制权限位到 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.copy.notRegular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是普通文件 · 未复制",
+      "args": ["path"]
+    },
+    "beFiles.batch.clash": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "同名 {n} 项",
+      "args": ["n"]
+    },
+    "beTransferCopy.from.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · {path} · 路径不存在",
+      "args": ["path"]
+    },
+    "beFilesWrite.copyTree.kindLink": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "符号链接",
+      "args": []
+    },
+    "beFilesWrite.copyTree.kindOther": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "设备、管道或套接字",
+      "args": []
+    },
+    "beFilesWrite.copyTree.rootUnresolved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "解析目标根失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.copyTree.srcIsRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "源即目标根 {path} · 复制目录要根下的源",
+      "args": ["path"]
+    },
+    "beFilesWrite.copyTree.cannotCopy": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 是{what} · 不可复制",
+      "args": ["path", "what"]
+    },
+    "beFilesWrite.copyTree.entryRefused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 有路径解析不过 · 整个目录未复制",
+      "args": ["why"]
+    },
+    "beFilesWrite.copyTree.entryUncopyable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 是{what} · 复制目录只建目录与普通文件 · 整个未复制",
+      "args": ["path", "what"]
+    },
+    "beFilesWrite.copyTree.crossMount": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 在另一文件系统（挂载点） · 不进入 · 整个未复制",
+      "args": ["path"]
+    },
+    "beFilesWrite.copyTree.overCap": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 下超过 {cap} 条 · 整个未复制",
+      "args": ["path", "cap"]
+    },
+    "beFilesWrite.copyTree.kindChanged": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 种类刚变 · 未复制",
+      "args": ["path"]
+    },
+    "beFilesWrite.copyTree.intoItself": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目标 {dst} 在源 {src} 内 · 不可复制",
+      "args": ["dst", "src"]
+    },
+    "beFilesWrite.copyTree.outsideRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目标 {dst} 不在目标根 {root} 下",
+      "args": ["dst", "root"]
+    },
+    "beFilesWrite.copyTree.undoneAll": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已撤销新建的 {n} 条",
+      "args": ["n"]
+    },
+    "beFilesWrite.copyTree.undoneSome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已撤销 {n}/{m} 条 · 有一条无法撤销 · {what}",
+      "args": ["n", "m", "what"]
+    },
+    "beFilesWrite.copyTree.stopped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 复制目录停在 {i}/{total} · {tail}",
+      "args": ["why", "i", "total", "tail"]
+    },
+    "beFilesWrite.copyTree.modeNotCopied": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 内容已复制完 · 只有此目录权限位未复制",
+      "args": ["why"]
+    },
+    "beFilesRead.grep.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目录不可读 · {kind}",
+      "args": ["kind"]
+    },
+    "beFilesRead.size.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "路径不可读 · {kind}",
+      "args": ["kind"]
+    },
+    "beFilesSize.outcome.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} · {human} · {bytes} 字节 · 文件 {files} · 目录 {dirs}",
+      "args": ["name", "human", "bytes", "files", "dirs"]
+    },
+    "beFilesSize.outcome.links": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · 未计链接 {n}",
+      "args": ["n"]
+    },
+    "beFilesSize.outcome.mounts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " · 未计其他磁盘的目录 {n}",
+      "args": ["n"]
+    },
+    "beFilesSize.outcome.unreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · 未计不可读目录 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinSize.outcome.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "计算失败 · {name} · {why}",
+      "args": ["name", "why"]
+    },
+    "rsFilewinShell.size.noRuntime": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "算大小无法启动 · 重开本窗口",
+      "args": []
+    },
+    "rsFilewinShell.editor.findLabel": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "查找",
+      "args": []
+    },
+    "rsFilewinShell.editor.findPrev": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "上一个",
+      "args": []
+    },
+    "rsFilewinShell.editor.replaceLabel": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "替换为",
+      "args": []
+    },
+    "rsFilewinShell.editor.replaceOne": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "替换",
+      "args": []
+    },
+    "rsFilewinShell.editor.replaceAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部替换",
+      "args": []
+    },
+    "rsFilewinShell.editor.findNone": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无匹配「{needle}」",
+      "args": ["needle"]
+    },
+    "rsFilewinShell.editor.replacedAll": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已替换 ×{n}",
+      "args": ["n"]
+    },
+    "rsFilewinShell.editor.findBig": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "大文件模式 · 长行不换行 · 无查找替换",
+      "args": []
+    },
+    "rsFilewinPicker.pick.noRuntime": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "窗口出错 · 选择框未打开 · 重开此窗口",
+      "args": []
+    },
+    "rsFilewinWorkspace.copyToOther.unaddressable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 名字无法读取 · 本批未执行",
+      "args": ["name"]
+    },
+    "rsFilewinCopy.suggest.name": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{stem} 副本",
+      "args": ["stem"]
+    },
+    "rsFilewinPreview.ui.reading": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读取中 · {name}",
+      "args": ["name"]
+    },
+    "beFilesOpen.preview.tooBig": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{size} · 预览上限 {limit} · 可点「编辑」打开",
+      "args": ["size", "limit"]
+    },
+    "rsFilewinPreview.decide.badName": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 的名字非合法 UTF-8 · 无法读取",
+      "args": ["name"]
+    },
+    "rsFilewinPreview.decide.isDir": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{name} 是目录",
+      "args": ["name"]
+    },
+    "rsFilewinPreview.decide.gone": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 已不在列表",
+      "args": ["name"]
+    },
+    "rsFilewinPreview.decide.many": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已选 {n} · 预览只看一个",
+      "args": ["n"]
+    },
+    "rsFilewinPreview.follow.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "预览失败 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinPreview.follow.notText": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 不是文本（含 NUL 或非 UTF-8）或刚变大 · 不预览",
+      "args": ["name"]
+    },
+    "rsFilewinPreview.pickOne.message": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "选一个文件预览",
+      "args": []
+    },
+    "rsFilewinSelect.refusal.cannot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{label}」不适用于所选项",
+      "args": ["label"]
+    },
+    "rsFilewinSelect.refusal.renameOne": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "一次只改一个名字 · 已选 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinSelect.refusal.openOne": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "一次只打开一项 · 已选 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinSelect.refusal.chmodBadNames": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "所选含无法识别的名字 · 不可改权限",
+      "args": []
+    },
+    "rsFilewinSelect.refusal.deleteBadNames": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "所选含无法识别的名字 · 不可删除",
+      "args": []
+    },
+    "rsFilewinBatch.btn.retry": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "重试失败的",
+      "args": []
+    },
+    "rsFilewinBatch.btn.each": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "逐项选",
+      "args": []
+    },
+    "rsFilewinBatch.row.items": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{done} / {total} 项",
+      "args": ["done", "total"]
+    },
+    "rsFilewinEditor.notText.notice": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是文本（含 NUL 或非 UTF-8） · 不可编辑 · 刚改过就刷新",
+      "args": ["path"]
+    },
+    "beFilesOpen.edit.tooBig": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件 {size} · {bytes} 字节 · 超过编辑上限 {limit} · 多 {over} 字节\n超限拒绝编辑 · 不截断 · 截断的文本存回会写坏文件",
+      "args": ["size", "bytes", "limit", "over"]
+    },
+    "beFilesText.chunkFailed.notice": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "存到段 {seq} / {total} 时中断 · {why}",
+      "args": ["seq", "total", "why"]
+    },
+    "rsFilewinEditor.stale.notice": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "磁盘上的文件 · 已被其他程序修改 · 未保存 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinEditor.stale.reopen": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "丢弃并重开",
+      "args": []
+    },
+    "rsFilewinEditor.saved.noDigest": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已保存 · 未取得新校验值 · 重开后再改",
+      "args": []
+    },
+    "rsFilewinEditor.overwrite.notText": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "磁盘上的文件当前不是可编辑的文本 · {why}\n无法覆盖 · 编辑框里的字仍在",
+      "args": ["why"]
+    },
+    "rsFilewinEditor.overwrite.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "覆盖前读取磁盘上的文件失败 · {why} · 编辑框内容保留",
+      "args": ["why"]
+    },
+    "rsFilewinEditor.overCap.notice": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{len} 字节超过上限 {limit} · 多 {over} 字节 · 未发出",
+      "args": ["len", "limit", "over"]
+    },
+    "rsFilewinEntry.open.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "文件窗口未启动 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinEntry.plan.noTarget": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法从 {target} 定出要高亮的文件",
+      "args": ["target"]
+    },
+    "rsFilewinBigfile.paint.lineLen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "本行 {n} 字",
+      "args": ["n"]
+    },
+    "rsFilewinBigfile.notice.longest": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "大文件模式 · 最长行 {longestLine} 字节 · 只排可见行 · 长行横向滚动",
+      "args": ["longestLine"]
+    },
+    "rsFilewinBigfile.notice.size": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "大文件模式 · 全文 {size} · 只排可见行 · 长行横向滚动",
+      "args": ["size"]
+    },
+    "rsFilewinBigfile.notice.both": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "大文件模式 · 全文 {size} · 最长行 {longestLine} 字节 · 只排可见行 · 长行横向滚动",
+      "args": ["size", "longestLine"]
+    },
+    "rsFilewinShell.mode.reading": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读取当前权限…",
+      "args": []
+    },
+    "beBookmarks.store.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "书签未读写 · 主目录不存在",
+      "args": []
+    },
+    "beFilesLink.land.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器不支持创建符号链接 · {path} · 未创建",
+      "args": ["path"]
+    },
+    "beFilesExtract.path.absolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{name}」是绝对路径 · 整个包未解压",
+      "args": ["name"]
+    },
+    "beFilesExtract.path.upward": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{name}」带 .. · 会解压到目标目录之外 · 整个包未解压",
+      "args": ["name"]
+    },
+    "beFilesExtract.entry.linkUnsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "「{name}」是符号链接 · 该机器不支持创建 · 整个包未解压",
+      "args": ["name"]
+    },
+    "beFilesExtract.entry.linkEscapes": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 链接「{name}」指向解压目录外「{to}」",
+      "args": ["name", "to"]
+    },
+    "beFilesExtract.entry.hardEscapes": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 硬链接「{name}」指向「{to}」 · 不是包里前面的文件",
+      "args": ["name", "to"]
+    },
+    "beFilesExtract.entry.special": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 「{name}」是{what}",
+      "args": ["name", "what"]
+    },
+    "beFilesExtract.kind.device": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "设备文件",
+      "args": []
+    },
+    "beFilesExtract.kind.fifo": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "命名管道",
+      "args": []
+    },
+    "beFilesExtract.kind.other": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未识别的条目",
+      "args": []
+    },
+    "beFilesExtract.entry.twice": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 「{name}」重复",
+      "args": ["name"]
+    },
+    "beFilesExtract.entry.underNonDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 「{name}」是文件或链接却有条目挂在下面",
+      "args": ["name"]
+    },
+    "beFilesExtract.plan.overCap": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 超出上限 {cap}",
+      "args": ["cap"]
+    },
+    "beFilesExtract.plan.overBytes": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 解出的内容超出上限 {cap}",
+      "args": ["cap"]
+    },
+    "beFilesExtract.archive.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "打开包失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesExtract.archive.broken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取包 {path} 失败 · 内容无法解析 · 包损坏或压缩 / 加密方式不支持",
+      "args": ["path"]
+    },
+    "beFilesExtract.archive.unknownKind": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不支持的格式「{name}」 · 支持 zip · tar · tar.gz · tgz",
+      "args": ["name"]
+    },
+    "beFilesExtract.into.exists": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已存在 · 不合并进已有目录 · 未解压",
+      "args": ["path"]
+    },
+    "beFilesExtract.undo.all": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已撤销本次新建的全部内容",
+      "args": []
+    },
+    "beFilesExtract.undo.stuck": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未撤销完 · 停在 {what}",
+      "args": ["what"]
+    },
+    "beFilesExtract.stopped.say": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "解压中途停止 · {why} · {tail}",
+      "args": ["why", "tail"]
+    },
+    "beFilesExtract.args.path": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "缺「{key}」或格式不对 · 只支持字符串或 b16 字节格式",
+      "args": ["key"]
+    },
+    "beFilesExtract.into.noFresh": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未解压 · 名字 (2) 到 ({n}) 均已存在",
+      "args": ["n"]
+    },
+    "rsFilewinExtract.outcome.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已解压 {name} → {path} · 文件 {files} · 目录 {dirs} · 链接 {links} · {human}",
+      "args": ["name", "path", "files", "dirs", "links", "human"]
+    },
+    "rsFilewinExtract.outcome.skipped": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未解压 {name} · {said}",
+      "args": ["name", "said"]
+    },
+    "rsFilewinExtract.outcome.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "解压失败 · {name} · {why}",
+      "args": ["name", "why"]
+    },
+    "rsFilewinExtract.ask.taken": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{said} · 可另建不重名的目录解压 · 如名称加 (2)",
+      "args": ["said"]
+    },
+    "rsFilewinExtract.ask.fresh": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "解压到新目录",
+      "args": []
+    },
+    "rsFilewinExtract.ask.skip": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "不解压",
+      "args": []
+    },
+    "beFilesExtract.undo.at": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.home.mismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "SFTP 起始目录 {sftp} 不是后端 home {home} · 未传输\n临时文件会写到后端不可见的位置",
+      "args": ["sftp", "home"]
+    },
+    "beUploadChunks.args.bad": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "分块上传参数不对 · 键「{key}」 · 块数 {chunks}",
+      "args": ["key", "chunks"]
+    },
+    "beUploadChunks.chunk.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "块 {seq} 不存在或不是普通文件 · 共 {chunks} 块 · 未写入",
+      "args": ["seq", "chunks"]
+    },
+    "beUploadChunks.total.mismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{chunks} 块拼得 {got} 字节 · 应为 {bytes} · 目标未写入",
+      "args": ["chunks", "got", "bytes"]
+    },
+    "rsFilewinCrossCopy.dir.notAbsolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "目标目录须以 / 开头 · {dir}",
+      "args": ["dir"]
+    },
+    "rsFilewinCrossCopy.prompt.heading": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "复制 {name} 到其他机器",
+      "args": ["name"]
+    },
+    "rsFilewinCrossCopy.prompt.machine": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "复制到",
+      "args": []
+    },
+    "rsFilewinCrossCopy.prompt.dir": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "放到",
+      "args": []
+    },
+    "rsFilewinCrossCopy.prompt.hint": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "目标 {machine}:{path}",
+      "args": ["machine", "path"]
+    },
+    "rsFilewinCrossCopy.prompt.noDirs": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无子文件夹",
+      "args": []
+    },
+    "rsFilewinCrossCopy.prompt.go": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制到 {machine}",
+      "args": ["machine"]
+    },
+    "beFilesExtract.entry.linkTooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "包里的链接「{name}」目标过长 · 超过 {cap} 字节 · 整个包未解",
+      "args": ["name", "cap"]
+    },
+    "rsFilewinLossyPull.local.badDest": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存位置须含目录与文件名 · 未下载",
+      "args": []
+    },
+    "beFilesWrite.deleteTree.stopped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 删除停在此条 · 已删 {n}/{total}",
+      "args": ["why", "n", "total"]
+    },
+    "beFilesWrite.create.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "新建失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.rename.exists": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已存在 · 重命名不覆盖 · 先删除它或换个名称",
+      "args": ["path"]
+    },
+    "beFilesWrite.rename.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "重命名失败 · {why} · {src} → {dst}",
+      "args": ["why", "src", "dst"]
+    },
+    "beFilesWrite.delete.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "删除失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.delete.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已不在 · 未删除 · 刷新后再试",
+      "args": ["path"]
+    },
+    "beFilesWrite.delete.notRegular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是普通文件 · 未删除",
+      "args": ["path"]
+    },
+    "beFilesWrite.delete.changed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} · 已被其他程序修改 · 未删除 · 刷新后再试",
+      "args": ["path"]
+    },
+    "beFilesWrite.rmdir.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已不在 · 未删除",
+      "args": ["path"]
+    },
+    "beFilesWrite.rmdir.notDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是目录 · 此处只删空目录",
+      "args": ["path"]
+    },
+    "beFilesWrite.rmdir.notEmpty": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 非空 · 此处只删空目录 · 未删除",
+      "args": ["path"]
+    },
+    "beFilesWrite.chmod.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "改权限失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.chmod.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此系统无 unix 权限位 · {path} 未动",
+      "args": ["path"]
+    },
+    "beFilesWrite.overwrite.changed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} · 已被其他程序修改 · 未写入",
+      "args": ["path"]
+    },
+    "beFilesWrite.deleteTree.entryRefused": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 有路径解析不过 · 整个未删",
+      "args": ["why"]
+    },
+    "beFilesWrite.deleteTree.crossMount": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 在另一文件系统（挂载点） · 不进入 · 整个未删",
+      "args": ["path"]
+    },
+    "beFilesWrite.deleteTree.overCap": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 下超过 {cap} 条 · 整个未删",
+      "args": ["path", "cap"]
+    },
+    "beFilesWrite.copy.same": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "源与目标相同 · {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.peek.notRegular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是普通文件 · 不可改",
+      "args": ["path"]
+    },
+    "beFilesWrite.peek.tooBig": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} {size} 字节 · 超过上限 {max} · 不可改",
+      "args": ["path", "size", "max"]
+    },
+    "beFilesWrite.peek.notUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是 UTF-8 文本 · 不可改",
+      "args": ["path"]
+    },
+    "beFilesWrite.put.hollow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 在磁盘上为 {size} 字节但读出为空 · 原因不明 · 已取消 · 未改动\nOneDrive 或杀毒软件锁住文件时会这样",
+      "args": ["path", "size"]
+    },
+    "beFilesWrite.put.gone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已不在 · 未写入 · 刷新后再试",
+      "args": ["path"]
+    },
+    "beFilesWrite.put.appeared": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 读时不在、现已存在 · 未写入 · 刷新后再试",
+      "args": ["path"]
+    },
+    "beFilesWrite.put.changed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} · 已被其他程序修改 · 未写入 · 刷新后再试",
+      "args": ["path"]
+    },
+    "beFilesWrite.put.verifyMismatch": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "回读 {got} 字节 · 与写入的 {want} 字节不一致",
+      "args": ["got", "want"]
+    },
+    "beFilesWrite.put.verifyUnreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "写后回读失败 · {why}",
+      "args": ["why"]
+    },
+    "beFilesWrite.put.restored": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · 原文件已恢复",
+      "args": []
+    },
+    "beFilesWrite.put.createdRemoved": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · 新建的文件已删除",
+      "args": []
+    },
+    "beFilesWrite.put.restoreFailedBackup": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " · 原文件未恢复 · 备份 {path}",
+      "args": ["path"]
+    },
+    "beFilesWrite.put.restoreFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " · 原文件未恢复 · 打开它查看",
+      "args": []
+    },
+    "beFilesWrite.put.createdKept": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " · 新建的文件未删除 · 手动删掉它",
+      "args": []
+    },
+    "beFilesWrite.put.verifyFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 写后核对不符 · {why}{note}",
+      "args": ["path", "why", "note"]
+    },
+    "beFilesWrite.mkdirs.notDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 已存在 · 不是目录",
+      "args": ["path"]
+    },
+    "beFilesWrite.backup.createFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份失败 · {path} · {why} · 原文件未动",
+      "args": ["path", "why"]
+    },
+    "beFilesWrite.backup.removed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "这份备份已删掉",
+      "args": []
+    },
+    "beFilesWrite.backup.notRemoved": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "备份也未删除 · {why} · 备份未沿用原文件的权限 · 需手动删除",
+      "args": ["why"]
+    },
+    "beFilesWrite.backup.modeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份 {path} 权限位未沿用原文件 · {why} · {gone} · 原文件未动",
+      "args": ["path", "why", "gone"]
+    },
+    "beFilesWrite.session.nameMismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "找到的 {path} 名字不是 {want} · 未删除",
+      "args": ["path", "want"]
+    },
+    "beFilesWrite.session.notRecord": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{path} 非会话记录 · 未删除",
+      "args": ["path"]
+    },
+    "beFilesWrite.archive.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "归档失败 · {id} · {why}",
+      "args": ["id", "why"]
+    },
+    "beFilesWrite.archive.noFace": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此会话不支持归档 · {id}",
+      "args": ["id"]
+    },
+    "beTransfer.land.notAbsolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机目标路径须为绝对路径 · {path}",
+      "args": ["path"]
+    },
+    "beTransfer.land.noName": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机目标路径无文件名 · {path}",
+      "args": ["path"]
+    },
+    "beTransfer.land.noParent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机目标路径无上一级目录 · {path}",
+      "args": ["path"]
+    },
+    "beTransfer.land.dropPartFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除未下载完的旧文件 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.land.createFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "创建本机 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.land.dropLeftoverFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删除上次留下的 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.land.moveAsideFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "挪开未下载完的旧文件 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.land.readPartFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取未下载完的旧文件 {path} 失败 · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.land.copyPrefixFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "续传时抄回前 {n} 字节失败 · {why}",
+      "args": ["n", "why"]
+    },
+    "beTransfer.land.copyPrefixShort": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "续传时只复制回 {got} 字节 · 应有 {n} 字节",
+      "args": ["got", "n"]
+    },
+    "beTransfer.local.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 本机 {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beTransfer.upload.notDeployed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器未部署后端 · 无法传文件",
+      "args": []
+    },
+    "beTransfer.upload.seekStagedFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "续传时定位到字节 {n} 失败 · {why}",
+      "args": ["n", "why"]
+    },
+    "beTransfer.local.seekFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机 {path} 定位到字节 {n} 失败 · {why}",
+      "args": ["path", "n", "why"]
+    },
+    "beTransfer.upload.writeRemoteFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入远程文件失败 · {why}",
+      "args": ["why"]
+    },
+    "beTransfer.download.seekFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取远程文件失败 · {why} · {path} 定位到字节 {n}",
+      "args": ["why", "path", "n"]
+    },
+    "beTransfer.download.readRemoteFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取远程文件失败 · {why}",
+      "args": ["why"]
+    },
+    "beTransfer.download.writeLocalFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "写入本机失败 · {why}",
+      "args": ["why"]
+    },
+    "beAttach.no.isDir": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不支持目录",
+      "args": []
+    },
+    "beAttach.no.tooBig": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "超上限 · ≤{cap}",
+      "args": ["cap"]
+    },
+    "beAttach.no.tooMany": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "附件数超上限 · ≤{n}",
+      "args": ["n"]
+    },
+    "beAttach.no.tooMuch": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "一条合计超上限 · ≤{cap}",
+      "args": ["cap"]
+    },
+    "beAttach.no.dirFull": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "附件目录已满 · ≤{cap}",
+      "args": ["cap"]
+    },
+    "beAttach.no.notWritable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "工作目录不可写",
+      "args": []
+    },
+    "beAttach.no.noSession": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法读取会话工作目录",
+      "args": []
+    },
+    "beAttach.commit.notDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是目录 · 附件未保存",
+      "args": ["path"]
+    },
+    "beAttach.commit.mkdirFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "建附件目录失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beAttach.commit.ignoreFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写附件目录的忽略规则失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "rsAttachStage.stage.notBytes": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "附件暂存失败 · 内部错误 · 通道降级",
+      "args": []
+    },
+    "beAttach.drop.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "删附件失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesCommit.upload.corruptRemoved": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "坏的临时文件已删掉",
+      "args": []
+    },
+    "beFilesCommit.upload.corruptKept": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "损坏的临时文件未删除 · 下次上传先核对 · 不一致则从头传",
+      "args": []
+    },
+    "beFilesCommit.upload.stagedMissing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到上传的临时文件 {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesCommit.upload.stagedNotRegular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上传的临时文件 {path} 不是普通文件 · 未保存",
+      "args": ["path"]
+    },
+    "beFilesCommit.upload.stagedUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取上传的临时文件失败 · {path} · {why}",
+      "args": ["path", "why"]
+    },
+    "beFilesCommit.upload.corrupt": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上传内容与本机那份不符 · 目标未动 · 须从头重传 · {tail}",
+      "args": ["tail"]
+    },
+    "beFilesCommit.chunk.createFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入失败 · 块 {seq} · {path} · {why}",
+      "args": ["seq", "path", "why"]
+    },
+    "beFilesCommit.chunk.writeBroke": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "写入中断 · 块 {seq} · {path} · {why}",
+      "args": ["seq", "path", "why"]
+    },
+    "beFilesCommit.chunk.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "缺块 {seq} · 共 {chunks} 块 · {path} · {why} · 未保存",
+      "args": ["seq", "chunks", "path", "why"]
+    },
+    "beFilesCommit.chunk.notRegular": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} · 块 {seq} 不是普通文件 · 未保存",
+      "args": ["seq", "path"]
+    },
+    "beFilesCommit.chunk.overflow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读到块 {seq} 即超出应有的 {bytes} 字节 · 未保存",
+      "args": ["seq", "bytes"]
+    },
+    "beFilesCommit.chunk.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 块 {seq} · {path} · {why}",
+      "args": ["seq", "path", "why"]
+    },
+    "beFilesCommit.chunk.lengthMismatch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未保存 · 大小不一致 · {got}/{bytes}",
+      "args": ["got", "bytes"]
+    },
+    "beFilesCommit.chunk.extra": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "多出一块 · 应为 {chunks} 块 · 未保存",
+      "args": ["chunks"]
+    },
+    "beFilesCommit.text.tooLarge": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存失败 · 超出上限 · {bytes} / {cap}",
+      "args": ["bytes", "cap"]
+    },
+    "beFilesRead.ls.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "打开失败 · {name} · {kind}",
+      "args": ["name", "kind"]
+    },
+    "beFilesRead.ls.notAbsolute": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "路径须为绝对路径 · {path}",
+      "args": ["path"]
+    },
+    "beFilesRead.rebuild.busy": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上次重新扫描未完成 · 本次未扫 · 已跳过 ×{n}",
+      "args": ["n"]
+    },
+    "beFilesRead.rebuild.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到主目录 · 无从建文件清单",
+      "args": []
+    },
+    "beFilesRead.find.superseded": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已有更新的搜索 · 本次不再查",
+      "args": []
+    },
+    "beFilesRead.find.strayCloser": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "字 {at}「{ch}」无配对左括号",
+      "args": ["ch", "at"]
+    },
+    "beFilesRead.find.unsupported": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不支持「{name}:」 · 可用 ext: path: file: folder:",
+      "args": ["name"]
+    },
+    "beFilesRead.text.tooLarge": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件 {size} 字节 · 超过上限 {max} · 多 {over} 字节 · 未打开",
+      "args": ["size", "max", "over"]
+    },
+    "beFilesRead.text.openFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "打开失败 · {kind}",
+      "args": ["kind"]
+    },
+    "beFilesRead.text.readBroke": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "读取中断 · {kind}",
+      "args": ["kind"]
+    },
+    "beFilesRead.text.grew": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件正在变大 · 已超上限 {max} · 未打开",
+      "args": ["max"]
+    },
+    "beFilesRead.text.hasNul": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "含 NUL 字节 · 不当文本打开",
+      "args": []
+    },
+    "beFilesRead.text.notUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不是 UTF-8 文本 · 从字节 {at} 起无法解码 · 未打开",
+      "args": ["at"]
+    },
+    "beFilesRead.home.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到后端主目录 · 无从打开",
+      "args": []
+    },
+    "beFilesRead.home.relative": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端主目录不是绝对路径 · 无从打开",
+      "args": []
+    },
+    "rsFilewinProc.child.noRuntime": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件窗口启动失败 · 内部错误",
+      "args": []
+    },
+    "beFilesWrite.rename.dirNoNoreplace": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 所在磁盘不支持以不覆盖方式重命名目录 · 未重命名",
+      "args": ["path"]
+    },
+    "rsFilewinTheme.tokens.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件窗口启动失败 · 内部错误 · 配色不全 · 重启 cc-monitor 再试",
+      "args": []
+    },
+    "rsFilewinTheme.tokens.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件窗口启动失败 · 内部错误 · 配色有一项未识别 · 重启 cc-monitor 再试",
+      "args": []
+    },
+    "rsFilewinTheme.tokens.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件窗口未打开 · 配色 {value} 无法识别 · 到设置的外观里改掉再试",
+      "args": ["value"]
+    },
+    "rsFilewinEntry.other.badArgs": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开其他机器的文件窗口失败 · 内部错误 · 重开本窗口再试",
+      "args": []
+    },
+    "beFilesKind.type.withExt": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{kind} · {ext}",
+      "args": ["kind", "ext"]
+    },
+    "rsFilewinSource.sort.mtime": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "修改时间",
+      "args": []
+    },
+    "rsFilewinChrome.nav.back": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "后退",
+      "args": []
+    },
+    "rsFilewinChrome.nav.forward": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "前进",
+      "args": []
+    },
+    "rsFilewinChrome.hidden.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "显示名字以点开头的文件",
+      "args": []
+    },
+    "rsFilewinChrome.status.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinChrome.status.countHidden": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} 项 · 隐藏 {hidden}",
+      "args": ["n", "hidden"]
+    },
+    "rsFilewinChrome.status.picked": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " · 已选 {n} 项 · {size}",
+      "args": ["n", "size"]
+    },
+    "rsFilewinChrome.status.pickedN": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " · 已选 {n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinChrome.status.transfers": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "进度 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinChrome.command.hidden": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "显示隐藏文件",
+      "args": []
+    },
+    "rsFilewinChrome.command.sidebar": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "收起 / 展开左栏",
+      "args": []
+    },
+    "rsFilewinChrome.side.bookmarks": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "书签",
+      "args": []
+    },
+    "rsFilewinChrome.side.noBookmarks": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "无书签",
+      "args": []
+    },
+    "rsFilewinChrome.side.root": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "根目录",
+      "args": []
+    },
+    "rsFilewinChrome.side.otherMachines": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "其他机器",
+      "args": []
+    },
+    "rsFilewinChrome.side.openOther": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "新窗口打开 {machine} 的文件",
+      "args": ["machine"]
+    },
+    "rsFilewinChrome.other.opening": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "打开中 · {machine} 文件窗口",
+      "args": ["machine"]
+    },
+    "rsFilewinSelect.menu.deleteMany": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "删除 {n} 项…",
+      "args": [
+        "n"
+      ]
+    },
+    "rsFilewinSelect.menu.chmod": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "改权限…",
+      "args": []
+    },
+    "rsFilewinSelect.menu.newFile": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "新建空文件",
+      "args": []
+    },
+    "rsFilewinSelect.menu.asking": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "正在查询可用操作…",
+      "args": []
+    },
+    "rsFilewinProps.label.owner": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "所有者",
+      "args": []
+    },
+    "rsFilewinProps.label.linkTarget": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "链接指向",
+      "args": []
+    },
+    "rsFilewinProps.value.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不可读",
+      "args": []
+    },
+    "rsFilewinProps.value.size": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{human} · {bytes} 字节",
+      "args": ["human", "bytes"]
+    },
+    "rsFilewinPicture.read.grew": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "图片读取中超过 {limit} · 不显示",
+      "args": ["limit"]
+    },
+    "rsFilewinPicture.decode.undecodable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "图片无法解码",
+      "args": []
+    },
+    "rsFilewinPicture.decode.tooManyPixels": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "像素过多 · 无法解码",
+      "args": []
+    },
+    "rsFilewinImgview.head.fit": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "适应窗口",
+      "args": []
+    },
+    "rsFilewinImgview.head.full": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "原尺寸",
+      "args": []
+    },
+    "rsFilewinImgview.head.prev": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "上一张",
+      "args": []
+    },
+    "rsFilewinImgview.head.next": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "下一张",
+      "args": []
+    },
+    "rsFilewinImgview.head.first": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "已是第一张",
+      "args": []
+    },
+    "rsFilewinImgview.head.last": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "已是最后一张",
+      "args": []
+    },
+    "rsFilewinImgview.head.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{i} / {n}",
+      "args": ["i", "n"]
+    },
+    "rsFilewinImgview.head.percent": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{p}%",
+      "args": ["p"]
+    },
+    "rsFilewinImgview.status.meta": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{w} × {h} · {size} · {time}",
+      "args": ["w", "h", "size", "time"]
+    },
+    "rsFilewinImgview.status.metaNoTime": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{w} × {h} · {size}",
+      "args": ["w", "h", "size"]
+    },
+    "rsFilewinImgview.status.shrunk": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "原图 {w} × {h} · 按 {dw} × {dh} 显示",
+      "args": ["w", "h", "dw", "dh"]
+    },
+    "rsFilewinImgview.state.reading": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "读取中 · {name} · {got} / {total}",
+      "args": ["name", "got", "total"]
+    },
+    "beFilesOpen.view.tooBig": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{size} · 超过查看上限 {limit} · 可下载到本机再打开",
+      "args": ["size", "limit"]
+    },
+    "rsFilewinImgview.state.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} · {why}",
+      "args": ["name", "why"]
+    },
+    "beFilesOpen.preview.imageKind": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "此图片格式不预览",
+      "args": []
+    },
+    "beFilesOpen.preview.imageTooBig": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{size} · 图片预览上限 {limit} · 可点「查看」打开",
+      "args": ["size", "limit"]
+    },
+    "beFilesOpen.preview.binaryKind": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不是文本 · 不预览 · 可下载到本机再打开",
+      "args": []
+    },
+    "rsFilewinPreview.ui.imageSize": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{w} × {h}",
+      "args": ["w", "h"]
+    },
+    "rsFilewinProps.box.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "属性 · {name}",
+      "args": ["name"]
+    },
+    "rsFilewinShell.frame.unreadable": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n} 项不可读 · 未列出",
+      "args": ["n"]
+    },
+    "rsFilewinShell.reveal.hiddenShown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{want} 为隐藏文件 · 已显示隐藏文件",
+      "args": ["want"]
+    },
+    "beFilesFind.status.scope": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{scope} 以下 · {n}",
+      "args": ["scope", "n"]
+    },
+    "beFilesFind.status.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n}",
+      "args": ["n"]
+    },
+    "beFilesFind.status.age": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "文件清单 · {age} 前",
+      "args": ["age"]
+    },
+    "beFilesFind.status.truncated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "清单仅前 {n} 项",
+      "args": ["n"]
+    },
+    "beFilesFind.status.holes": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "无权限目录 ×{n}",
+      "args": ["n"]
+    },
+    "beFilesFind.status.skippedMounts": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "其他磁盘未扫目录 ×{n}",
+      "args": ["n"]
+    },
+    "rsFilewinFind.action.searchMachine": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "搜整台机器",
+      "args": []
+    },
+    "rsFilewinFind.scope.under": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "当前目录以下",
+      "args": []
+    },
+    "rsFilewinFind.scope.machine": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "整台机器",
+      "args": []
+    },
+    "rsFilewinRows.hitCol.relevance": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "名称 · 按相关度",
+      "args": []
+    },
+    "rsFilewinRows.hitCol.location": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "位置",
+      "args": []
+    },
+    "rsFilewinRows.hitTail.end": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已到底",
+      "args": []
+    },
+    "rsFilewinRows.hitTail.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "加载更多失败",
+      "args": []
+    },
+    "beFilesFind.status.notBuilt": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "文件清单未建 · 结果不全",
+      "args": []
+    },
+    "rsFilewinShell.search.byContent": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "内容",
+      "args": []
+    },
+    "rsFilewinShell.search.hintContent": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "搜文件内容 · 回车",
+      "args": []
+    },
+    "rsFilewinGrep.summary.running": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "搜索中…",
+      "args": []
+    },
+    "rsFilewinGrep.detail.binary": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "非文本 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinGrep.detail.large": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "过大 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinGrep.detail.mounts": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "其他磁盘 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinGrep.detail.unreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不可读 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinGrep.detail.links": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "链接 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinChrome.command.pickFirst": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "先选中一项",
+      "args": []
+    },
+    "rsFilewinChrome.command.termHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "在此目录开终端",
+      "args": []
+    },
+    "rsFilewinChrome.side.noBookmarksHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "地址栏 {star} 收藏当前目录",
+      "args": ["star"]
+    },
+    "rsFilewinChrome.side.homeFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主目录未读到 · 点击重试",
+      "args": []
+    },
+    "rsFilewinChrome.status.hits": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "结果 {n}",
+      "args": ["n"]
+    },
+    "rsFilewinChrome.status.zoomReset": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "回 100%",
+      "args": []
+    },
+    "rsFilewinShell.open.up": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "回上一级",
+      "args": []
+    },
+    "rsFilewinShell.open.home": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "回主目录",
+      "args": []
+    },
+    "rsFilewinShell.frame.searchByName": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "按名字搜",
+      "args": []
+    },
+    "rsFilewinShell.frame.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "空目录",
+      "args": []
+    },
+    "rsFilewinShell.frame.emptyUpload": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "上传文件",
+      "args": []
+    },
+    "beFilesKind.type.linkTo": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "链接 → {kind}",
+      "args": ["kind"]
+    },
+    "beFilesKind.type.linkBroken": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "链接 · 目标不存在",
+      "args": []
+    },
+    "rsFilewinPreview.ui.meta": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{size} · {time}",
+      "args": ["size", "time"]
+    },
+    "rsFilewinWriteops.delete.rowDir": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "文件夹",
+      "args": []
+    },
+    "rsFilewinWriteops.delete.more": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "另外 {n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinWriteops.delete.body": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不可恢复",
+      "args": []
+    },
+    "rsFilewinWriteops.mode.needFull": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "当前权限不可读 · 需填数字写法",
+      "args": []
+    },
+    "rsFilewinWriteops.chmod.octal": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "数字写法",
+      "args": []
+    },
+    "rsFilewinWriteops.chmod.write": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "写",
+      "args": []
+    },
+    "rsFilewinWriteops.chmod.read": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "读",
+      "args": []
+    },
+    "rsFilewinWriteops.chmod.other": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "其他人",
+      "args": []
+    },
+    "rsFilewinWriteops.chmod.group": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "同组",
+      "args": []
+    },
+    "rsFilewinWriteops.inline.renamed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已重命名为 {name}",
+      "args": ["name"]
+    },
+    "rsFilewinWriteops.inline.newFile": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "新建文件",
+      "args": []
+    },
+    "rsFilewinWriteops.inline.newDir": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "新建文件夹",
+      "args": []
+    },
+    "rsFilewinWriteops.result.chmodMany": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已改权限 · {n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinWriteops.result.chmodOne": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已把 {name} 改成 {mode}",
+      "args": ["name", "mode"]
+    },
+    "rsFilewinWriteops.result.deleted": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已删除 {n} 项",
+      "args": ["n"]
+    },
+    "rsFilewinProgress.head.title": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "进度",
+      "args": []
+    },
+    "rsFilewinProgress.head.clear": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "清除已完成",
+      "args": []
+    },
+    "rsFilewinProgress.stop.uncancellable": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{machine} 上开始后不可停止",
+      "args": ["machine"]
+    },
+    "rsFilewinProgress.stop.noHandle": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "开始后不可停止",
+      "args": []
+    },
+    "rsFilewinProgress.size.running": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "计算大小 · {name}",
+      "args": ["name"]
+    },
+    "rsFilewinProgress.extract.running": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "解压 {name}",
+      "args": ["name"]
+    },
+    "rsFilewinProgress.row.waitLink": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "等待重连",
+      "args": []
+    },
+    "rsFilewinProgress.nums.bytes": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{got} / {total}",
+      "args": ["got", "total"]
+    },
+    "rsFilewinProgress.nums.eta": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "{bytes} · {left}",
+      "args": ["bytes", "left"]
+    },
+    "rsFilewinChrome.link.reconnecting": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 离线 · 重新连接中…",
+      "args": ["machine"],
+      "limited": ["连接"]
+    },
+    "rsFilewinChrome.link.severed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "与 cc-monitor 的连接已断开 · 从 cc-monitor 重新打开此窗口",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsFilewinChrome.link.close": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "关闭窗口",
+      "args": []
+    },
+    "rsFilewinShell.receipt.pathCopied": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "路径已复制",
+      "args": []
+    },
+    "rsFilewinEditPage.state.saving": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "保存中…",
+      "args": []
+    },
+    "rsFilewinEditPage.state.saved": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已保存 {time}",
+      "args": ["time"]
+    },
+    "rsFilewinEditPage.more.download": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "下载这份",
+      "args": []
+    },
+    "rsFilewinEditPage.more.reveal": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "在列表里显示",
+      "args": []
+    },
+    "rsFilewinEditPage.stale.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{name} 已在磁盘上被修改",
+      "args": ["name"]
+    },
+    "rsFilewinEditPage.offline.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 离线 · 改动保留",
+      "args": ["machine"]
+    },
+    "rsFilewinEditPage.severed.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "与 cc-monitor 的连接已断开 · 改动保留",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsFilewinEditPage.action.download": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "下载到本机",
+      "args": []
+    },
+    "rsFilewinEditPage.foot.at": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "行 {line} · 列 {col}",
+      "args": ["line", "col"]
+    },
+    "rsFilewinEditPage.foot.size": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{size} / {cap}",
+      "args": ["size", "cap"]
+    },
+    "rsFilewinEditPage.foot.overCap": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "超上限 {n} B · 不可保存",
+      "args": ["n"]
+    },
+    "rsFilewinWorkspace.closeAsk.title": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "关闭文件窗口 · {machine}",
+      "args": ["machine"]
+    },
+    "rsFilewinWorkspace.closeAsk.unsaved": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未保存",
+      "args": []
+    },
+    "rsFilewinWorkspace.closeAsk.deleting": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "删除中",
+      "args": []
+    },
+    "rsFilewinWorkspace.closeAsk.extracting": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "解压中",
+      "args": []
+    },
+    "rsFilewinWorkspace.closeAsk.sizing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "计算大小中",
+      "args": []
+    },
+    "rsFilewinWorkspace.closeAsk.up": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "上传 {pct}%",
+      "args": ["pct"]
+    },
+    "rsFilewinWorkspace.closeAsk.down": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "下载 {pct}%",
+      "args": ["pct"]
+    },
+    "rsFilewinWorkspace.closeAsk.copy": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "复制 {pct}%",
+      "args": ["pct"]
+    },
+    "rsFilewinWorkspace.closeAsk.saveAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部保存后关闭",
+      "args": [],
+      "waive": {
+        "C-W15": "压了换事实：「全部」是多份文件一起存，压成「保存并关闭」读着像只存当前这份"
+      }
+    },
+    "rsFilewinWorkspace.closeAsk.force": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "仍然关闭",
+      "args": []
+    },
+    "rsFilewinEditPage.find.count": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{k} / {n}",
+      "args": ["k", "n"]
+    },
+    "rsFilewinEditPage.find.close": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "收起查找",
+      "args": []
+    },
+    "rsFilewinEditPage.crumb.more": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "…",
+      "args": []
+    },
+    "rsFilewinEntry.open.crashed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "文件窗口未启动 · 内部错误",
+      "args": []
+    },
+    "rsFilewinPlan.cell.unowned": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无主",
+      "args": []
+    },
+    "rsFilewinPlan.cell.dup": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "共用 · 也在 {title}",
+      "args": ["title"]
+    },
+    "rsFilewinPlan.owner.block": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "权力范围「{block}」",
+      "args": ["block"]
+    },
+    "rsFilewinPlan.menu.open": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "在计划里看 · {title}",
+      "args": ["title"]
+    },
+    "rsFilewinPlan.owner.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "在计划里看",
+      "args": []
+    },
+    "rsFilewinPlan.open.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "切到计划页失败 · {why}",
+      "args": ["why"]
+    },
+    "rsFilewinPlan.cell.unreadableHint": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "读取失败 · {slice} · {said}",
+      "args": ["slice", "said"]
+    },
+    "mobFiles.pick.copyHere": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制到此处",
+      "args": []
+    },
+    "mobFiles.batch.failedShow": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "查看失败项",
+      "args": []
+    },
+    "mobFiles.bookmark.deleted": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已删除书签「{label}」",
+      "args": ["label"]
+    },
+    "mobFiles.edit.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "编辑 {name}",
+      "args": ["name"]
+    },
+    "mobFiles.overwrite.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "覆盖远程文件",
+      "args": []
+    },
+    "mobFiles.overwrite.body": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "覆盖  {name} · 字符 {chars} · 字节 {bytes}\n不可撤销",
+      "args": ["name", "chars", "bytes"]
+    },
+    "mobFiles.overwrite.back": {
+      "kind": "action",
+      "role": "确认框",
+      "zh": "返回编辑",
+      "args": []
+    },
+    "mobFiles.list.truncated": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{n}/{total} 项",
+      "args": ["n", "total"]
+    }
+  }
+}

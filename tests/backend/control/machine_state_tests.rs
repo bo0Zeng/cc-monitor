@@ -27,6 +27,7 @@ fn a_round_noted_is_pushed_as_the_product() {
             round: Round::Down {
                 problem: RoundProblem {
                     said: "拨号没成".into(),
+                    raw: String::new(),
                     detail: String::new(),
                     why: Some(Why::Auth),
                     seen_key: None,
@@ -44,6 +45,7 @@ fn a_round_noted_is_pushed_as_the_product() {
             round: Round::Down {
                 problem: RoundProblem {
                     said: "拨号没成".into(),
+                    raw: String::new(),
                     detail: String::new(),
                     why: Some(Why::Auth),
                     seen_key: None,
@@ -108,6 +110,7 @@ fn a_machine_dropped_from_the_table_is_forgotten() {
 fn the_product_matches_the_cross_language_golden() {
     let problem = |why| RoundProblem {
         said: "拨号没成".into(),
+        raw: String::new(),
         detail: "命令：dial\n原话：raw words".into(),
         why,
         seen_key: Some("SHA256:new".into()),
@@ -209,6 +212,8 @@ fn the_local_row_names_its_os() {
 /// 机器表里没有它，也照样带出。
 #[test]
 fn the_local_row_comes_from_this_backend() {
+    // 版本号由叶子（二进制入口）交进来；测试二进制没有那个入口，照它那样交一次。
+    crate::common::id::set_version(Box::leak(shipped_version().into_boxed_str()));
     let got = read_in(&[("ms-local-peer".to_string(), true)], &Links::new());
     let local = got
         .get(cmd_wire::machine::LOCAL)
@@ -305,6 +310,59 @@ fn the_fleet_lines_ride_a_push_only_when_they_changed() {
     assert_eq!(fleet_moved(&was, &t, &hosts, &Links::new()), None);
 }
 
+/// ★ 每台的成品变了才推：重推（机器表改了 · 池里成员动一笔，都走这一口）连着两次、中间什么都没变 ⇒ 第二次一帧都不推；
+/// 一台的「连不连」变了 ⇒ 只推那一台；表里去掉又加回来的那台 ⇒ 当新的推；收一件事实推过一台（记下）之后紧接着重推、那台没变 ⇒ 不再推它。
+/// 照一张自己的表与自己的「上次推出去的」算（进程里那几份别的判据在并行改）。
+#[test]
+fn a_repush_sends_only_the_machines_whose_product_changed() {
+    let was = Mutex::new(BTreeMap::new());
+    let fleet_was = Mutex::new(None);
+    let mut t = BTreeMap::new();
+    fold(
+        t.entry("ms-a".to_string()).or_default(),
+        Fact::Round {
+            round: Round::Up {
+                relation: Relation::Same,
+                differs: vec![],
+            },
+            version: Some("9.9.9".into()),
+        },
+    );
+    let names = |v: &[Moved]| v.iter().map(|m| m.machine.clone()).collect::<Vec<_>>();
+    let on = |a: bool, b: bool| [("ms-a".to_string(), a), ("ms-b".to_string(), b)];
+    let first = moved_since(&was, &fleet_was, &t, &on(true, true), &Links::new());
+    assert_eq!(names(&first), ["ms-a", "ms-b"], "头一推每台都推");
+    assert!(first[1].fleet.is_some(), "各台那几句随最后一推带上");
+    assert!(
+        moved_since(&was, &fleet_was, &t, &on(true, true), &Links::new()).is_empty(),
+        "什么都没变 ⇒ 一帧都不推"
+    );
+    let off = moved_since(&was, &fleet_was, &t, &on(true, false), &Links::new());
+    assert_eq!(names(&off), ["ms-b"], "只推连不连变了的那一台");
+    assert_eq!(off[0].state.state, MachineStateKind::Disabled);
+    let hosts_b = [("ms-b".to_string(), false)];
+    moved_since(&was, &fleet_was, &t, &hosts_b, &Links::new());
+    let back = moved_since(&was, &fleet_was, &t, &on(true, false), &Links::new());
+    assert_eq!(names(&back), ["ms-a"], "去掉又加回来的那台当新的推");
+    fold(t.get_mut("ms-a").unwrap(), Fact::Listed);
+    let hosts = on(true, false);
+    let noted = product_in(&t["ms-a"], "ms-a", true, &Links::new());
+    remember(&was, "ms-a", &noted);
+    let after = moved_since(&was, &fleet_was, &t, &hosts, &Links::new());
+    assert!(
+        !names(&after).contains(&"ms-a".to_string()),
+        "收事实那一推记下了，紧接着重推不再推它：{:?}",
+        names(&after)
+    );
+    let empty_was = Mutex::new(None);
+    assert!(moved_since(&was, &empty_was, &t, &[], &Links::new()).is_empty());
+    assert_eq!(
+        *empty_was.lock().unwrap(),
+        None,
+        "表里一台都没有 ⇒ 各台那几句不判（判了就记成推过了，那一帧却没处带）"
+    );
+}
+
 /// 这棵树要发的那一版：仓根 `package.json` 的 `version`（发版改的就是它）。
 fn shipped_version() -> String {
     let v: serde_json::Value = serde_json::from_str(include_str!("../../../package.json"))
@@ -351,10 +409,16 @@ fn the_product_carries_how_that_machine_is_reached() {
         noted.detail
     );
     assert_eq!(next_of(&mut rx, "ms-linked").route, route);
-    table_moved_in(&hosts, &links);
+    // 表动了推的那一帧（成品变了才推：换一条路过去）。
+    let moved_way = ssh_dial::pool::Way {
+        route: Some("经另一个跳板（夹具）".into()),
+        hops: way.hops.clone(),
+    };
+    let moved: Links = [("ms-linked".to_string(), moved_way)].into_iter().collect();
+    table_moved_in(&hosts, &moved);
     assert_eq!(
-        next_of(&mut rx, "ms-linked").route,
-        route,
+        next_of(&mut rx, "ms-linked").route.as_deref(),
+        Some("经另一个跳板（夹具）"),
         "表动了推的那一帧没带 route"
     );
     assert_eq!(next_of(&mut rx, "ms-unlinked").route, None);

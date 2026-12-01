@@ -337,6 +337,94 @@ pub fn create_private(p: &std::path::Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+/// 把**已在的**一份收回只给本人（覆盖写换上去之后：Windows `ReplaceFileW` 保的是目标原来的 ACL，手放宽过的那一份靠它收回）。
+///
+/// - Unix：模式设成 `0600`。
+/// - Windows：按 `owner_only_sddl` 那一句给它重设一次 DACL（`PROTECTED_DACL_SECURITY_INFORMATION` = 断继承）。
+/// - 其余平台：报错，不假装做到了。
+///
+/// 不在 · 设不上 ⇒ 系统原话（调用方照自己的主语说）。
+#[cfg(feature = "harden")]
+pub fn restrict_private(p: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        return std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(windows)]
+    {
+        return windows_restrict_owner_only(p);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            copy_text(
+                "credsPerm.createPrivate.unsupported",
+                &[("path", &(p.display()).to_string())],
+            ),
+        ))
+    }
+}
+
+#[cfg(all(windows, feature = "harden"))]
+fn windows_restrict_owner_only(p: &std::path::Path) -> std::io::Result<()> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{LocalFree, BOOL, HLOCAL, PSID};
+    use windows::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows::Win32::Security::{
+        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    };
+
+    // 先看它在不在（不在 ⇒ 与 unix 同一结局：NotFound）。
+    std::fs::metadata(p)?;
+    let sid = current_user_sid()?;
+    let sddl: Vec<u16> = owner_only_sddl(&sid)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let path_w = win_path_core::win32_path(p)?;
+    unsafe {
+        let mut psd = PSECURITY_DESCRIPTOR::default();
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl.as_ptr()),
+            SDDL_REVISION_1,
+            &mut psd,
+            None,
+        )
+        .map_err(|e| std::io::Error::other(e.message().to_string()))?;
+        let (mut present, mut defaulted) = (BOOL(0), BOOL(0));
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        let got = GetSecurityDescriptorDacl(psd, &mut present, &mut dacl, &mut defaulted);
+        let set = match got {
+            Ok(()) if present.as_bool() && !dacl.is_null() => {
+                let rc = SetNamedSecurityInfoW(
+                    PCWSTR(path_w.as_ptr()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    PSID::default(),
+                    PSID::default(),
+                    Some(dacl as *const ACL),
+                    None,
+                );
+                if rc.0 == 0 {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::from_raw_os_error(rc.0 as i32))
+                }
+            }
+            Ok(()) => Err(std::io::Error::other("owner-only SDDL carried no DACL")),
+            Err(e) => Err(std::io::Error::other(e.message().to_string())),
+        };
+        LocalFree(HLOCAL(psd.0)); // 回的不是 `Result`；放不掉没有补救
+        set
+    }
+}
+
 #[cfg(all(windows, feature = "harden"))]
 fn windows_create_owner_only(p: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::io::FromRawHandle;

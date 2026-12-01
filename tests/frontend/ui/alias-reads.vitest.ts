@@ -14,7 +14,7 @@ import {
   readAliases,
   removeAliasBlock,
   renderAliasBlock,
-} from "../../../src/frontend/ui/alias-reads";
+} from "../../../src/frontend/ui/features/sessions/launch/alias-reads";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { ChanError } from "../../../src/comms/inward/chan";
 import { chanArgsJson, chanReply, refusedReply, type ChanCallArgs } from "../../test-support/chan-fake";

@@ -191,3 +191,37 @@ fn a_listed_live_face_tells_where_it_really_lives() {
         );
     }
 }
+
+/// 回包里的脸（清单行 · 血缘 · 计划 · 组员，都经 `of` · `listed` 造）不出会走的那一截、不带发出那一刻：
+/// 已等只跟着推送走（会话三帧），回包照抄 `line`。每一种一生、换成待答请求那一颗之后都一样。
+#[test]
+fn a_reply_face_carries_no_running_clock() {
+    use crate::wire::{SessionActivity, SessionFace, SessionFaceExt as _, WireLife};
+    let mut lives: Vec<WireLife> = [
+        None,
+        Some(SessionActivity::Working),
+        Some(SessionActivity::NeedsYou),
+        Some(SessionActivity::Idle),
+        Some(SessionActivity::BackgroundWork),
+    ]
+    .into_iter()
+    .map(|activity| WireLife::Live { activity })
+    .collect();
+    lives.extend([
+        WireLife::Reconnectable,
+        WireLife::Ended { by: None },
+        WireLife::Gone,
+        WireLife::Unclear,
+    ]);
+    for l in lives {
+        for asks in [false, true] {
+            let f = SessionFace::listed(&l, None).asking(asks);
+            let v = serde_json::to_value(&f).unwrap();
+            assert_eq!(
+                (v.get("clock"), v.get("sentAt")),
+                (None, None),
+                "{l:?} asks={asks}"
+            );
+        }
+    }
+}

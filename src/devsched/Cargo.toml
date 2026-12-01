@@ -1,9 +1,10 @@
 # 开发调度：自己一棵 cargo 工作区，不进后端（src/backend）与壳（src/frontend/shell）那两棵、不动它们的 Cargo.lock。
-# 成员：wire（两端之间的帧与连接）· policy（排除清单 · 送出清单 · 信任）· sched（调度端）· node（编译节点）· e2e（端到端）。
-# 第三方依赖只用 serde · serde_json · libc · regex 四样（离线缓存里有、远端编得过）；要加别的先改架构节点。
+# 成员：wire（两端之间的帧与连接）· policy（排除清单 · 送出清单 · 信任）· fetch（下档 · 核摘要 · 解包）· sched（调度端）· node（编译节点）· e2e（端到端）。
+# 第三方依赖：serde · serde_json · libc · regex（只调度端的判据用）· base64（wire 的 feed 帧；fetch 引的 ureq 本来就带它），与 fetch 用的那几样（纯 Rust 解码 · rustls）；只取编译机 cargo 缓存里有的版本、musl 静态编得过；要加别的先改架构节点。
+# 仓里别处只引一样：收场核心 life-core（触发判法 · 分级动作 · 只一个 · 只在根下清），与常驻后端共用，住 src/common、登记在壳那棵工作区，这里经 path 依赖引。
 [workspace]
 resolver = "2"
-members = ["wire", "policy", "sched", "node", "e2e"]
+members = ["wire", "policy", "fetch", "sched", "node", "e2e"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,12 +16,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"
 regex = "1"
+base64 = "0.23"
 devsched-wire = { path = "wire" }
 devsched-policy = { path = "policy" }
+devsched-fetch = { path = "fetch" }
 devsched-sched = { path = "sched" }
 devsched-node = { path = "node" }
+life-core = { path = "../common/life-core", features = ["root"] }
 
-# 编译节点发布成 musl 静态单文件（`--target x86_64-unknown-linux-musl`），要小。
+# 调度与节点发布成 musl 静态单文件，要小。怎么编（那一条命令与为什么带 `CC_x86_64_unknown_linux_musl=gcc`）只写在 `sched/CONFIG.md`「编法」。
 [profile.release]
 opt-level = "s"
 lto = true

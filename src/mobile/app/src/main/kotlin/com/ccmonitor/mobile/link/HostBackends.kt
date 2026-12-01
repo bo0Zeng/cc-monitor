@@ -9,7 +9,6 @@ import com.ccmonitor.mobile.core.claude.link.ResidentFeed
 import com.ccmonitor.mobile.core.copy.copyText
 import com.ccmonitor.mobile.core.wire.gen.FleetLines
 import com.ccmonitor.mobile.ssh.HostConnector
-import com.ccmonitor.mobile.ui.session.TerminalOps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +64,9 @@ class HostBackends(
 
     /** 要这台核心做的终端那几件（[TerminalOps]）：走这台的常驻流，走不通时那一句里用这台的名字。按台只在这里造。 */
     fun terminals(hostId: String): TerminalOps = TerminalOps(of(hostId)) { labelOf(hostId) }
+
+    /** 往这台推公钥（[KeyPush]）：走这台的常驻流。按台只在这里造。 */
+    fun keys(hostId: String): KeyPush = KeyPush(of(hostId)) { labelOf(hostId) }
 
     /** 给这台装 / 更新后端（判定与做法在核心；走到哪在那台的状态成品里，结局经 [ResidentFeed.deploying]）。 */
     fun deploy(hostId: String) = of(hostId).deploy { withContext(Dispatchers.IO) { backendSlots() } }

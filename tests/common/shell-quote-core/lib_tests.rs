@@ -357,3 +357,37 @@ fn a_bus_id_is_a_plain_token_that_never_starts_with_a_dash() {
         assert!(!bus_id_ok(bad), "{bad:?} 应被拒");
     }
 }
+
+/// 标识符金样逐条：会话号 · 模型名 · 账号名那三条判定 == 金样里手写的期望（两向：ok 全过、bad 全拒），外加反空真。
+#[test]
+fn the_identifier_golden_agrees_with_the_one_rule() {
+    let raw = include_str!("../../__fixtures__/identifier-rules.golden.json");
+    let g: serde_json::Value = serde_json::from_str(raw).expect("金样不是合法 JSON");
+    let rules: [(&str, fn(&str) -> bool); 3] = [
+        ("session_id", session_id_ok),
+        ("model_name", model_name_ok),
+        ("account_name", account_name_ok),
+    ];
+    let mut wrong = Vec::new();
+    let mut seen = 0usize;
+    for (key, ok_fn) in rules {
+        for (verdict, want) in [("ok", true), ("bad", false)] {
+            let list = g[key][verdict]
+                .as_array()
+                .unwrap_or_else(|| panic!("金样缺 {key}.{verdict}"));
+            assert!(
+                !list.is_empty(),
+                "金样 {key}.{verdict} 是空的 —— 下面零命中地绿"
+            );
+            for v in list {
+                let s = v.as_str().expect("样本是字符串");
+                seen += 1;
+                if ok_fn(s) != want {
+                    wrong.push(format!("{key}：{s:?} 期望 {verdict}"));
+                }
+            }
+        }
+    }
+    assert!(seen > 30, "金样只有 {seen} 条 —— 读坏了");
+    assert_eq!(wrong, Vec::<String>::new(), "判定与金样对不上");
+}

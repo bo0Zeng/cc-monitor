@@ -87,6 +87,68 @@ fn the_resumed_session_is_read_the_way_that_agent_resumes() {
     assert_eq!(codex(&["exec", "resume", "s1"]).resumes, None);
 }
 
+/// 是不是接着的会话照这一家的写法认，带不带值都算：不带值的 `--resume` · `-r`（交互挑）、后面紧跟旗标的、
+/// Claude 的 `--continue` · `-c`、Codex 子命令形不带值（`resume` · `resume --last`）都是接着的；`--no-rotation` 带它们都拒。
+/// 认错了家的不算（Codex 的 `-c` 是配置项），什么都没写的是新会话。
+#[test]
+fn a_resume_without_a_value_is_still_a_resumed_session() {
+    let of = |a: &[&str], agent: &str| {
+        let mut w = v(a);
+        w.extend(v(&["--", "--ccm-agent", agent]));
+        match parse(&w).expect("该解析得动") {
+            Parsed::Opts(o) => *o,
+            other => panic!("{other:?}"),
+        }
+    };
+    let claude = Defaults::agent();
+    for a in [
+        &["--resume"][..],
+        &["-r"][..],
+        &["--resume", "--model", "opus"][..],
+        &["-r", "-p", "hi"][..],
+        &["--continue"][..],
+        &["-c", "--model", "opus"][..],
+        &["--resume", "s1"][..],
+    ] {
+        assert!(of(a, &claude).resuming, "{a:?} 该是接着的会话");
+    }
+    for a in [
+        &["resume"][..],
+        &["resume", "--last"][..],
+        &["resume", "s1"][..],
+    ] {
+        assert!(of(a, "codex").resuming, "codex {a:?} 该是接着的会话");
+    }
+    assert!(!of(&[], &claude).resuming);
+    assert!(!of(&["--model", "opus"], &claude).resuming);
+    assert!(
+        !of(&["resume"], &claude).resuming,
+        "Claude 那一趟里的首词 resume 不算"
+    );
+    assert!(
+        !of(&["--", "-c"], &claude).resuming,
+        "那一家自己的 -- 之后不看"
+    );
+    assert!(
+        !of(&["--resume"], "codex").resuming,
+        "Codex 那一趟里的 --resume 不算"
+    );
+    assert!(
+        !of(&["-c", "model=o3"], "codex").resuming,
+        "Codex 的 -c 是配置项"
+    );
+    assert!(!of(&["exec", "resume"], "codex").resuming);
+
+    for a in [&["--resume"][..], &["-r", "-p", "hi"][..], &["-c"][..]] {
+        let mut w = v(a);
+        w.extend(v(&["--", "--no-rotation"]));
+        assert!(
+            matches!(parse(&w), Err(Die(_))),
+            "{a:?} 带 --no-rotation 该拒"
+        );
+    }
+}
+
 /// 选号照「这一家有没有账号这一维」认，不写死哪一家：声明了账号面的每一家 `--account` / `--account-dir` 都收下；
 /// 没声明的 ⇒ 明说不行（不静默导出一个它不读的变量）。`--base` 每一家都照收。
 #[test]
@@ -235,7 +297,7 @@ fn every_default_lives_only_in_the_defaults_block() {
 /// 🔴 机检：**ccm 的旗标字面量只住 `argv.rs`。**
 ///
 /// 失效方向：「有人再起第二个 argv 解析口、或把某条子命令的行为
-/// 在第二处重写一遍」。判法 = 扫 `wire/ccm_line/` 与 `control/ccm/` 两棵目录下**除 `argv.rs` 外**
+/// 在第二处重写一遍」。判法 = 扫 `wire/ccm_line/` 与 `control/sessions/launch/ccm/` 两棵目录下**除 `argv.rs` 外**
 /// 全部 `.rs` 的生产段，不许出现 `"--` 打头的字面量（正控：`argv.rs` 自己有）。
 /// 买不到：不经字面量拼出来的旗标名；这两棵目录以外的文件。
 #[test]
@@ -247,7 +309,7 @@ fn ccm_flag_literals_live_only_in_argv_rs() {
             "wire/ccm_line",
             &["src/backend/wire/ccm_line/argv.rs"] as &[&str],
         ),
-        ("control/ccm", &[]),
+        ("control/sessions/launch/ccm", &[]),
     ] {
         for (p, raw) in guard_core::scan_tree_excluding(&src.join(dir), &["rs"], excluded) {
             let rel = p
@@ -453,29 +515,44 @@ fn a_stand_in_without_an_account_carrier_refuses_picking_an_account() {
     }
 }
 
-/// 不带 `--agent` ⇒ 起的是默认那一家；它不认先定会话ID、又要不轮换 ⇒ 拒，那一句说默认那一家的叫法（用户没敲那个码，不回显 kind）。
+/// ★ 起新会话带 `--no-rotation`：先定会话号的那一家 · 按来处绑号的那一家（起之前定不了会话号）· 没声明默认上游的那一家
+/// （不经中转、本来不轮换）都照收 —— 怎么钉照那一家的绑号形，ccm 收不收不看它。resume 一条会话仍拒。
 #[test]
-fn without_an_agent_the_refusal_says_the_default_familys_name() {
-    let row = crate::agents::fake::family_row("fake", "CCM_FAKE_A", "fakea", true, || None);
-    let row = crate::agents::Adapter {
-        launch: row.launch.map(|l| crate::agents::LaunchFace {
-            preset_sid: None,
-            ..l
+fn no_rotation_is_taken_whatever_way_the_family_binds() {
+    let with = |bind: Option<crate::agents::Bind>| crate::agents::Adapter {
+        upstream: bind.map(|bind| crate::agents::DefaultUpstream {
+            bind,
+            ..crate::agents::fake::upstream::UPSTREAM
         }),
-        ..row
+        ..crate::agents::fake::family_row("fake", "CCM_FAKE_A", "fakea", true, || None)
     };
-    let mut o = blank_opts(&[]);
-    // 不带 `--agent`：那一格空（`blank_opts` 预填的是生产默认那一家）。
-    o.agent = String::new();
-    o.no_rotation = true;
-    match finish_among(std::slice::from_ref(&row), o) {
-        Err(Die(m)) => assert_eq!(
-            m,
-            copy_core::copy_text(
-                "beArgv.validate.noRotationNoSid",
-                &[("agent", crate::agents::fake::said_of("fake"))],
-            )
-        ),
-        other => panic!("不认先定会话ID的默认那一家不轮换该被拒：{other:?}"),
+    let rows = [
+        with(Some(crate::agents::Bind::Preset { flag: "--sid" })),
+        with(Some(crate::agents::Bind::Origin)),
+        with(None),
+    ];
+    for row in rows {
+        let mut o = blank_opts(&[]);
+        o.agent = String::new();
+        o.no_rotation = true;
+        let bind = crate::agents::bind_among(std::slice::from_ref(&row), "fake");
+        let ok = finish_among(std::slice::from_ref(&row), o)
+            .unwrap_or_else(|e| panic!("{bind:?} 那一家不轮换该照收：{e:?}"));
+        assert!(ok.no_rotation, "{bind:?}");
     }
+}
+
+/// `--ccm-no-pin`：ccm 自己的开关词（右边认得、解进 `Opts.no_pin`）；不给 ⇒ 假。
+#[test]
+fn the_no_pin_word_is_taken_on_the_right() {
+    let Ok(Parsed::Opts(o)) = parse(&v(&["--", "--account", "z", "--ccm-no-pin"])) else {
+        panic!("该解得动")
+    };
+    assert!(o.no_pin);
+    assert_eq!(o.account, "z");
+    let Ok(Parsed::Opts(o)) = parse(&v(&["--", "--account", "z"])) else {
+        panic!("该解得动")
+    };
+    assert!(!o.no_pin);
+    assert!(is_ccm_word(flag::NO_PIN));
 }

@@ -1,6 +1,6 @@
-//! 后端代管的用户资产那一域：别名 · MCP · skill 的计算与判定住这里，写经这台后端自己的文件管理面（[`crate::common::door`]）。
+//! 后端代管的用户资产那一域：MCP · skill · 扩展的计算与判定住这里，写经这台后端自己的文件管理面（[`crate::common::door`]）。
 //!
-//! 独立的包 `backend-assets`：只引 `accounts` · `agents` · `dial` · `history` · `wire`（含 `ccm_line`）· `common` · `platform`，
+//! 独立的包 `backend-assets`：只引 `accounts` · `agents` · `control`（machines 那一块的装记录 · 整套 ccm skill）· `dial` · `history` · `wire`（含 `ccm_line`）· `common` · `platform`，
 //! 引了上层就编不过。上层只够得到这里的 `pub` 项。
 
 // 测试段可以直接问系统钟（量具、夹具的时刻）；生产段只许纯工具那一层的 `time::now`（`clippy.toml`）。
@@ -17,16 +17,20 @@
     )
 )]
 
-// 包里照旧写 `crate::assets::…` · `crate::accounts::…` · `crate::agents::…` · `crate::ccm_line::…` · `crate::dial::…` ·
+// 包里照旧写 `crate::assets::…` · `crate::accounts::…` · `crate::agents::…` · `crate::dial::…` ·
 // `crate::history::…` · `crate::wire::…` · `crate::common::…` · `crate::platform::…`。
 extern crate self as assets;
 use backend_accounts as accounts;
 use backend_agents as agents;
 use backend_common as common;
+// 内核的 machines 那一块：装记录（经 `control::machines::public`）· 整套 ccm skill；判据用的真盘门也住它（`control::sessions::launch::aliases::test_support`）。
+use backend_control as control;
 use backend_dial as dial;
 use backend_history as history;
 use backend_platform as platform;
 use backend_wire as wire;
+// 判据里拼 ccm 那一行要它（生产段不用）。
+#[cfg(test)]
 use backend_wire::ccm_line;
 
 // 测试档的家一开始就是沙箱（`src/common/test-home`）：这一行让链接器把它的启动段带进本包的测试二进制。
@@ -34,11 +38,6 @@ use backend_wire::ccm_line;
 #[used]
 static TEST_HOME: fn() = test_home::linked;
 
-// 别名 · 配置文件 · 别名块（后端起来时那一次照配置文件对齐别名文件与链接 `aliases::align_here` 由 `stream/inbound/doors.rs` 调）。
-pub mod aliases;
-// cc-bus 钩子诊断（`hooks-diag` 帧命令的本体，只读；帧面宿主在顶层 `feature_face`）：和装 cc-bus 的那一份同住。
-pub mod cc_bus_hooks;
-pub mod cc_bus_install;
 // 设置「扩展」页的后端：跨机器一张表 · 从一台卸（装那一件的枢纽住 `hub`）。
 pub mod ext;
 pub mod hub;
@@ -50,15 +49,12 @@ pub mod mcp_edit;
 pub(crate) mod mcp_sync_flow;
 // 插件装删：照那一家的插件那一格在这台跑装 · 删 · 列（扩展页卸载 · 枢纽 `plugin-install` 被写那台）。
 pub mod plugin_exec;
-// 公钥推进那台的 `authorized_keys`（`pubkey-push` 本机那一跳 · `authorized-keys-add` 被写那台）。
-pub mod pubkey;
 pub(crate) mod skill_flow;
 
 pub mod asset_catalog; // 资产目录：帧面 `assets-catalog` / `assets-catalog-merge`（后端自有状态 `~/.cc-monitor/assets-catalog.json`，经 `Own`；一个用户文件都不写）
 pub mod asset_sync; // 资产目录的自动同步：帧面 `assets-sync`（本机常驻后端沿池里那条 SSH 拉 / 并 / 推；写口由 inbound 递进来）
 pub(crate) mod mcp_sync; // MCP 资产同步的判定：（差异 · 可疑项 · 写哪几条；只读，写经文件管理那一面）
 pub(crate) mod skill_install; // skill「装到这台」：帧面 `skill-read`（来源那台）/ `skill-install-plan`（要被写的那一台；复用 AS1 的差异与闸）。只读
-pub mod skill_ledger; // skill 装记录（后端自有状态 `~/.cc-monitor/skill-installs.json`，经 `Own`）：装完记 / 卸掉摘只在本进程里经写句柄记（`skill_flow` · `ext` · `mcp_sync_flow` · `cc_bus_install`）。一个用户文件都不写
 
 // 资产目录那一族四条的线上字节（换形前钉、换形后比）。
 #[cfg(test)]
@@ -75,7 +71,7 @@ mod agents_tests;
 #[path = "../../../tests/backend/common/door_wire_tests.rs"]
 mod common_door_wire_tests;
 
-// 账号库判据里经判据用的真盘门（`aliases::test_support::HomeDoor`）真建库的那几条（账号域那个包够不到这一层）。
+// 账号库判据里经判据用的真盘门（`control::sessions::launch::aliases::test_support::HomeDoor`）真建库的那几条（账号域那个包够不到这一层）。
 #[cfg(test)]
 #[path = "../../../tests/backend/accounts/manage/library_any_os_tests.rs"]
 mod accounts_library_any_os_tests;

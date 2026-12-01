@@ -1,5 +1,6 @@
 package com.ccmonitor.mobile.core.claude.link
 
+import com.ccmonitor.mobile.core.wire.gen.Raw
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
@@ -45,7 +46,13 @@ internal object Json {
     fun line(value: Any?): String = any.toJson(value)
 
     /** 一条命令的入参写成一行：值是 null 的键照写（后端有几格要显式交 null，缺了不认）。 */
-    fun args(value: Map<String, Any?>): String = any.serializeNulls().toJson(value)
+    fun args(value: Map<String, Any?>): String = withNulls.toJson(value)
+
+    /** 手拼的值包成线上原样的一段（生成的 `Raw`：单元形与对象形并存的枚举 · 任意型的格）：与入参同一种写法，嵌在里面的 null 照写。 */
+    fun raw(value: Any?): Raw = Raw(withNulls.toJson(value))
+
+    /** 入参那一种写法：值是 null 的键照写。 */
+    private val withNulls = any.serializeNulls()
 
     /** 解一行成 `Any` 形（不限对象）；不是 JSON ⇒ `null`。 */
     fun value(line: String): Any? = runCatching { any.fromJson(line) }.getOrNull()

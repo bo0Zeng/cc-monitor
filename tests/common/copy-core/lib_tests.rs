@@ -5,15 +5,17 @@
 
 use super::*;
 
-/// 内嵌的就是盘上那一份（同一个文件，不是副本），而且解析得出条目（反空真：0 条时每一句都成了 ``）。
+/// 没装表（本包的测试就是这样）⇒ 取的是盘上那几份并成的一张，而且解析得出条目（反空真：0 条时每一句都成了 `〔键〕`）。
+/// 内嵌的那一张与盘上相等由 `tests/common/copy-table/lib_tests.rs` 钉。
 #[test]
-fn it_embeds_the_one_table_on_disk() {
-    let raw = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/copy/table.json"),
-    )
-    .expect("读不到 src/shared/copy/table.json");
-    assert_eq!(raw, TABLE_JSON, "内嵌的那一份与盘上那一份不是同一份");
-    assert!(!entries().is_empty(), "表解析出 0 条");
+fn without_install_it_reads_the_table_on_disk() {
+    let on_disk = table_on_disk().expect("盘上那几份读不成");
+    assert_eq!(
+        table(),
+        &on_disk,
+        "没装表时取的那一张与盘上各份的并不是同一张"
+    );
+    assert!(!table().is_empty(), "表解析出 0 条");
     assert_eq!(
         copy_text(
             "sessionOpen.attached.body",
@@ -139,13 +141,13 @@ fn the_interpolation_is_one_pass_and_never_rescans_a_value() {
     );
 }
 
-/// 因对方版本说不成的两个码各一句：取的是 `table.json` 里那两条（与界面 `chan-caller.ts::peerVersionSaid` 同键），本机说「本机」。
+/// 因对方版本说不成的两个码各一句：取的是文案表里那两条（与界面 `chan-caller.ts::peerVersionSaid` 同键），本机说「本机」。
 #[test]
 fn the_two_peer_version_codes_each_say_their_one_line() {
     let entry = |k: &str| {
         entries()[k]["zh"]
             .as_str()
-            .expect("table.json 里缺这一条")
+            .expect("文案表里缺这一条")
             .to_string()
     };
     assert_eq!(
@@ -362,4 +364,20 @@ fn a_cut_says_which_stretch_is_down_and_a_live_link_says_nothing() {
         "两段断开说的是同一句"
     );
     assert_eq!(peer::write_refused(None), None);
+}
+
+/// 带上限整读超了那一句只住这一处：量得出实际大小 ⇒ 带上限与大小；量不出（读的途中长过上限）⇒ 只带上限。
+#[test]
+fn over_cap_says_the_cap_and_the_size_when_it_is_known() {
+    assert_eq!(
+        over_cap_text(256, Some(300)),
+        copy_text(
+            "beFs.readRegularCapped.tooBigSized",
+            &[("cap", "256"), ("size", "300")]
+        )
+    );
+    assert_eq!(
+        over_cap_text(256, None),
+        copy_text("beFs.readRegularCapped.tooBig", &[("cap", "256")])
+    );
 }

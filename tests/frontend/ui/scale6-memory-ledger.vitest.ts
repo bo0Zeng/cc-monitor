@@ -60,7 +60,7 @@ vi.mock("@tauri-apps/api/core", async () => {
 vi.mock("@tauri-apps/plugin-opener", () => ({
   openPath: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../../../src/frontend/ui/tasks-panel", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({
   fetchSessionTasks: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({
@@ -79,7 +79,7 @@ import {
   resetResultTextLedger,
   type LineRecord,
   type RenderContext,
-} from "../../../src/frontend/ui/cards/index";
+} from "../../../src/frontend/ui/features/sessions/record/cards/index";
 import { buildCorpus } from "./scale2-height-corpus";
 import {
   installViewerRig,
@@ -90,7 +90,7 @@ import {
   settleOutline,
   type RigPayload,
 } from "../../test-support/session-viewer-rig";
-import { TabManager, type Tab } from "../../../src/frontend/ui/tabs";
+import { TabManager, type Tab } from "../../../src/frontend/ui/features/sessions/tabs";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import type { SessionBranchPayload } from "../../../src/frontend/ui/generated/SessionBranchPayload";
 

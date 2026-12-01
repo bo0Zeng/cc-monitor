@@ -7,12 +7,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
-import { enhanceCard } from "../../../../src/frontend/ui/render";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
+import { enhanceCard } from "../../../../src/frontend/ui/features/sessions/record/render";
 import { chanArgsJson, chanReply, isChanCall, NO_CHANNEL } from "../../../test-support/chan-fake";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
 
 const invokeMock = invoke as unknown as ReturnType<typeof vi.fn>;
 

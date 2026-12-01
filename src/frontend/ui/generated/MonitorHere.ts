@@ -2,6 +2,6 @@
 import type { MonitorHereRow } from "./MonitorHereRow";
 
 /**
- * `monitor-board-here` 的回包：问到的那几条里这台认得的（不认得的不进）。
+ * `monitor-board-here` 的响应：所查询会话中该机器能识别的（无法识别的不包含在内）。
  */
 export type MonitorHere = { rows: Array<MonitorHereRow>, };

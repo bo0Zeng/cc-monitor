@@ -9,10 +9,10 @@ fn run_on_frame(
     args: Value,
     own: Option<&crate::platform::fs::Own>,
 ) -> Result<(), String> {
-    let spec = crate::stream::inbound::REGISTRY
-        .iter()
-        .find(|s| s.name == cmd)
-        .unwrap();
+    let spec =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .find(|s| s.name == cmd)
+            .unwrap();
     let Some(Prepared::Blocking(run)) = invoke(spec.run, &crate::stream::inbound::hands(own))
     else {
         panic!("{cmd} 不在阻塞档");
@@ -62,10 +62,10 @@ fn an_extra_key_is_bad_args_on_the_frame_path_for_the_small_commands() {
 /// 足迹整张表不上线：命令表里只有它重排成的那一份（`data-report`），没有 `footprint-report`。
 #[test]
 fn the_raw_footprint_table_is_not_a_frame_command() {
-    let names: Vec<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .map(|s| s.name)
-        .collect();
+    let names: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .collect();
     assert!(names.contains(&"data-report"), "{names:?}");
     assert!(!names.contains(&"footprint-report"), "{names:?}");
 }

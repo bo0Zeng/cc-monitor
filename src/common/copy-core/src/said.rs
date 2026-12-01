@@ -62,15 +62,35 @@ impl std::fmt::Display for Said {
 }
 
 impl Said {
-    /// 码 ＋ 那一句（没有原话、没有 `data`）。
-    pub fn new(code: &str, said: String) -> Said {
-        Said::from(said).coded(code)
+    /// 码 ＋ 那一句：收一句（没有原话、没有 `data`），也收已带原话的整份 [`Said`]（外层的码换掉里层的，别的照带）。
+    /// 后端命令级失败都经它定码；已是 `Said` 的也可直接 `.coded(码)`。
+    pub fn new(code: &str, said: impl Into<Said>) -> Said {
+        said.into().coded(code)
     }
 
     /// 外层定码（已有码照样换掉）。
     pub fn coded(mut self, code: &str) -> Said {
         self.code = Some(code.to_string());
         self
+    }
+
+    /// 换一个码往上交：原来那个码的 `data` 不跟着走（形状归那个码）；那一句 · 原话 · 写好的详情照带。
+    pub fn recoded(mut self, code: &str) -> Said {
+        self.data = None;
+        self.coded(code)
+    }
+
+    /// 进那一格复制详情的一串（那一格只收一串、不按这台另写一份的那几处）：别台写好的在 ⇒ 照它、原话那一项它没有才补进去；
+    /// 不在 ⇒ 原话；两样都没有 ⇒ `None`。
+    pub fn copy_detail(&self) -> Option<String> {
+        match &self.written {
+            Some(w) => Some(
+                crate::detail::Detail::parse(w)
+                    .or_raw(self.raw.as_deref().unwrap_or_default())
+                    .render(),
+            ),
+            None => self.raw.clone(),
+        }
     }
 
     /// 带上别台已写好的复制详情（[`Said::written`]）。
@@ -129,42 +149,13 @@ impl Said {
     }
 }
 
-// ── 契约错那一串（调用方是我们自己的代码、请求格式不对：线上 `bad_args` / `bad_request`）────────────────────────────
-// 那一句只有一句（`beContract.malformed.say`）；`detail` 是给报 bug 的人看的英文诊断，不进表、不上句子，
-// 隔一个 [`DIAG_SEP`] 跟在那一句后面走，由失败信封那一处（[`parts`]）拆进复制详情的「原话」。
-// 记那一行 warn 日志的 `malformed` 在用它的那一层（拨号核心 `ssh_dial::malformed` · 后端 `common/contract.rs`）：本 crate 不链日志库。
+// ── 契约错（调用方是我们自己的代码、请求格式不对：线上 `bad_args` / `bad_request`）────────────────────────────
+// 那一句只有一句（`beContract.malformed.say`）；`detail` 是给报 bug 的人看的英文诊断，不进表、不上句子，进原话（复制详情的「原话」那一行）。
+// 记那一行 warn 日志的那一口在用它的那一层（拨号核心 `ssh_dial::malformed_said` · 后端 `common/contract.rs`）：本 crate 不链日志库。
 
-/// 句子与跟在它后面的契约诊断之间那一个字符。
-const DIAG_SEP: char = '\u{1f}';
-
-/// 契约错那一串：那一句 ＋ [`DIAG_SEP`] ＋ 诊断。
-pub fn malformed_said(detail: &str) -> String {
-    format!(
-        "{}{DIAG_SEP}{detail}",
-        crate::copy_text("beContract.malformed.say", &[])
-    )
-}
-
-/// 一条失败的那一句 ⇒ (给人看的那一句, 下层原话)：句子后面跟着契约诊断 ⇒ 拆出来、放在原话最前面；没有诊断 ⇒ 原样。
-pub fn parts(message: &str, raw: Option<&str>) -> (String, Option<String>) {
-    match message.split_once(DIAG_SEP) {
-        Some((said, diag)) => (
-            said.to_string(),
-            Some(match raw {
-                Some(r) => format!("{diag}\n{r}"),
-                None => diag.to_string(),
-            }),
-        ),
-        None => (message.to_string(), raw.map(str::to_string)),
-    }
-}
-
-/// [`parts`] 的反方向：那一句 ＋ 原话 ⇒ 一串（原话隔一个 [`DIAG_SEP`] 跟在后面；没有原话 ⇒ 那一句原样）。
-pub fn joined(said: String, raw: Option<String>) -> String {
-    match raw {
-        Some(r) => format!("{said}{DIAG_SEP}{r}"),
-        None => said,
-    }
+/// 契约错交整份 [`Said`]：那一句「请求格式不对」，诊断进原话；码由调用处定。
+pub fn malformed_said(detail: &str) -> Said {
+    Said::with_raw(crate::copy_text("beContract.malformed.say", &[]), detail)
 }
 
 #[cfg(test)]

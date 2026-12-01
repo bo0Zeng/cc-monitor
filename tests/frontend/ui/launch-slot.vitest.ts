@@ -9,11 +9,11 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(() => Promise.resolve()), 
 vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), failToast: vi.fn(), undoToast: vi.fn(), recentToasts: vi.fn(() => []) }));
 
 import { failToast, toast } from "../../../src/frontend/ui/kit/toast";
-import { LaunchSlots, SLOT_MISS_MS, type SlotActs, type SlotSpec } from "../../../src/frontend/ui/launch-slot";
-import type { ArriveSaid } from "../../../src/frontend/ui/session-open";
+import { LaunchSlots, SLOT_MISS_MS, type SlotActs, type SlotSpec } from "../../../src/frontend/ui/features/sessions/launch/launch-slot";
+import type { ArriveSaid } from "../../../src/frontend/ui/features/sessions/launch/session-open";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { endConfirm } from "../../../src/frontend/ui/end-confirm";
+import { endConfirm } from "../../../src/frontend/ui/features/sessions/end-confirm";
 import type { TerminalsEndReply } from "../../../src/frontend/ui/generated/TerminalsEndReply";
 
 let tail: HTMLElement;
@@ -66,9 +66,22 @@ const tick = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 
-/** 那台答的三格：标题照表 · 那一句 · 画面末几行（有句柄的那几种才有）。 */
-async function missWith(said: string, terminal: string | null): Promise<void> {
-  await answer({ kind: "missed", title: TITLE, said, words: terminal === null ? null : WORDS, terminal });
+/**
+ * 那台答的：标题照表 · 那一句 · 画面末几行（有句柄的那几种才有）· 接不接得进去（缺省照有没有句柄）· 机器那一枚（缺省是 SPEC 那台，
+ * 本机后端转回来时盖的；`null` ＝ 不上线）。
+ */
+async function missWith(said: string, terminal: string | null, o: { attach?: boolean; machine?: string | null } = {}): Promise<void> {
+  const attach = o.attach ?? terminal !== null;
+  const machine = o.machine === undefined ? "devbox" : o.machine;
+  await answer({
+    kind: "missed",
+    title: TITLE,
+    said,
+    words: terminal === null ? null : WORDS,
+    terminal,
+    can: { attach: attach ? { can: "yes" } : { can: "no", why: said } },
+    ...(machine === null ? {} : { machine }),
+  } as ArriveSaid);
 }
 
 beforeEach(() => {
@@ -166,10 +179,30 @@ describe("没见到", () => {
     expect(vi.mocked(toast), "不再另弹一句").not.toHaveBeenCalled();
   });
 
-  it("本机起的：没有［在终端里打开］（本机没有接回终端那条路）", async () => {
-    make().add({ ...SPEC, origin: LOCAL });
-    await missWith(SAID, "%7");
+  it("［接上终端］照回包 `can.attach`：不能 ⇒ 没有这一颗；能 ⇒ 有，本机起的也一样（不看来路）", async () => {
+    make().add(SPEC);
+    await missWith(SAID, "%7", { attach: false });
     expect(actsOnCard()).toEqual([`again:${copyText("launch.slot.again")}`, `screen:${copyText("launch.slot.screen")}`, `end:${copyText("tabMenu.kill.label")}`, `close:${copyText("launch.slot.close")}`]);
+    document.body.innerHTML = "";
+    root = document.createElement("div");
+    tail = document.createElement("div");
+    document.body.append(tail, root);
+    make().add({ ...SPEC, origin: LOCAL });
+    await missWith(SAID, "%7", { machine: null });
+    expect(actsOnCard().map((a) => a.split(":")[0])).toEqual(["again", "screen", "attach", "end", "close"]);
+  });
+
+  it("没报到那一行的机器标签照回包 `machine`：带 ⇒ 有（本机起的也一样）；不带 ⇒ 没有（远端起的也一样）", async () => {
+    make().add(SPEC);
+    await missWith(SAID, "%7", { machine: null });
+    expect(rows()[0].querySelector(".tab-machine")).toBeNull();
+    document.body.innerHTML = "";
+    root = document.createElement("div");
+    tail = document.createElement("div");
+    document.body.append(tail, root);
+    make().add({ ...SPEC, origin: LOCAL });
+    await missWith(SAID, "%7", { machine: "far" });
+    expect(rows()[0].querySelector(".tab-machine")?.textContent).toBe("far");
   });
 
   it("★ 那个终端已不在 / 读不到 / 开窗起的（那台不给句柄）⇒ 只有那一句 ＋［再查一次］［关闭标签页］、不出画面那一块", async () => {

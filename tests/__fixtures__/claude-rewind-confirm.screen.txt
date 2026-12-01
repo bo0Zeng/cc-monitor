@@ -1,0 +1,30 @@
+
+
+[38;5;246m✻[39m [38;5;246mChurned for 0s · done 3:10[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231msecond line[39m
+
+[38;5;231m[49m●[39m ok done
+
+[38;5;246m✻[39m [38;5;246mSautéed for 0s · done 3:11[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mthird line[39m
+
+[38;5;231m[49m●[39m ok done
+
+[38;5;246m✻[39m [38;5;246mBrewed for 0s · done 3:11[39m
+[38;5;153m▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+[39m   [1m[38;5;153mRewind[0m
+
+   Confirm you want to restore to the point before you sent this message:
+
+   [2m│[0m [38;5;231msecond line[39m
+   [2m│[0m [38;5;246m(27s ago)[39m
+
+   [38;5;246mThe conversation goes back to before this message.[39m
+   [38;5;246mThe code will be unchanged.[39m
+
+   [38;5;153m❯[39m [38;5;246m1. [38;5;153mRestore conversation[39m
+     [38;5;246m2. [39mSummarize from here
+     [38;5;246m3. [39mSummarize up to here
+     [38;5;246m4. [39mNever mind

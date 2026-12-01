@@ -73,3 +73,124 @@ fn chunks_assemble_into_one_commit_and_a_bad_set_lands_nothing() {
     );
     std::fs::remove_dir_all(&h).ok();
 }
+
+/// ★ 边拼边删：每拷完一块那一块就不在了（暂存区不叠两份），下一块还在；拼时交出的摘要就是整份摘要。
+#[test]
+fn each_chunk_is_gone_once_copied_and_the_digest_comes_out_of_the_same_pass() {
+    let h = home("drop");
+    let key = "c".repeat(32);
+    let body: Vec<u8> = (0u8..=250).cycle().take(4000).collect();
+    stage(&h, &key, &[&body[..1000], &body[1000..3000], &body[3000..]]);
+    let staging = h.join(crate::files::commit::STAGING_DIR);
+    let mut seen = Vec::new();
+    let got = assemble(&Face::issue(), &h, &key, 3, 4000, &mut |seq| {
+        let at =
+            |s: u64| std::fs::symlink_metadata(staging.join(format!("{key}.{s}.chunk"))).is_ok();
+        seen.push((seq, at(seq), at(seq + 1)));
+    })
+    .expect("拼块被拒");
+    assert_eq!(
+        seen,
+        [(0, false, true), (1, false, true), (2, false, false)],
+        "拷完的那一块还在（暂存区叠了两份）"
+    );
+    assert_eq!(got, sha(&body));
+    std::fs::remove_dir_all(&h).ok();
+}
+
+/// ★ 提交带着拼时的摘要就不再读暂存件：拼完之后暂存件被改了一个字节，照拼时摘要比照样落（比的是拼时那一份）。
+/// 没有拼时摘要（SFTP 腿写进来的那一形）⇒ 读一遍算，改坏的回 `stale`、暂存件删掉、目标不动。
+#[test]
+fn a_commit_with_the_assembled_digest_does_not_read_the_staged_file_again() {
+    let h = home("known");
+    let key = "d".repeat(32);
+    let body = b"hello chunked world".to_vec();
+    stage(&h, &key, &[&body[..5], &body[5..]]);
+    let known = assemble_part(&Face::issue(), &h, &key, 2, body.len() as u64)
+        .expect("拼块被拒")
+        .expect("这一趟拼的该交摘要");
+    let part = h
+        .join(crate::files::commit::STAGING_DIR)
+        .join(format!("{key}.part"));
+    let mut bent = std::fs::read(&part).unwrap();
+    bent[0] ^= 1;
+    std::fs::write(&part, &bent).unwrap();
+    crate::files::commit::commit_upload_with(
+        &Face::issue(),
+        &h,
+        &key,
+        &h.join("dst"),
+        "f.bin",
+        false,
+        &sha(&body),
+        Some(&known),
+    )
+    .expect("带着拼时摘要的提交被拒（又读了一遍暂存件）");
+    assert_eq!(std::fs::read(h.join("dst/f.bin")).unwrap(), bent);
+
+    let sftp = "e".repeat(32);
+    let part = h
+        .join(crate::files::commit::STAGING_DIR)
+        .join(format!("{sftp}.part"));
+    std::fs::write(&part, &bent).unwrap();
+    let e = crate::files::commit::commit_upload(
+        &Face::issue(),
+        &h,
+        &sftp,
+        &h.join("dst"),
+        "g.bin",
+        false,
+        &sha(&body),
+    )
+    .expect_err("改坏的暂存件提交成了");
+    assert_eq!(e.code(), "stale", "{e:?}");
+    assert!(std::fs::symlink_metadata(&part).is_err(), "坏的暂存件留着");
+    assert!(
+        std::fs::symlink_metadata(h.join("dst/g.bin")).is_err(),
+        "目标被写了"
+    );
+    std::fs::remove_dir_all(&h).ok();
+}
+
+/// ★ 拼到一半进程没了：半份 `.part` 在、块 0 已删 ⇒ 当「已拼好」不再拼（不交摘要），提交读一遍核出对不上 ⇒ `stale`、
+/// 删掉它、目标不动；剩下的块一并收掉。
+#[test]
+fn a_half_assembled_part_is_caught_at_commit_and_dropped() {
+    let h = home("half");
+    let key = "f".repeat(32);
+    let body = b"0123456789abcdef".to_vec();
+    stage(&h, &key, &[&body[..4], &body[4..9], &body[9..]]);
+    let staging = h.join(crate::files::commit::STAGING_DIR);
+    std::fs::write(staging.join(format!("{key}.part")), &body[..4]).unwrap();
+    std::fs::remove_file(staging.join(format!("{key}.0.chunk"))).unwrap();
+    let known =
+        assemble_part(&Face::issue(), &h, &key, 3, body.len() as u64).expect("已拼好那一支被拒");
+    assert_eq!(known, None, "没拼的那一趟不该交摘要");
+    for s in [1, 2] {
+        assert!(
+            std::fs::symlink_metadata(staging.join(format!("{key}.{s}.chunk"))).is_err(),
+            "剩下的块 {s} 没收"
+        );
+    }
+    let e = crate::files::commit::commit_upload_with(
+        &Face::issue(),
+        &h,
+        &key,
+        &h.join("dst"),
+        "h.bin",
+        false,
+        &sha(&body),
+        known.as_deref(),
+    )
+    .expect_err("半份暂存件提交成了");
+    assert_eq!(e.code(), "stale", "{e:?}");
+    assert!(
+        std::fs::symlink_metadata(staging.join(format!("{key}.part"))).is_err(),
+        "半份暂存件留着"
+    );
+    assert!(
+        std::fs::symlink_metadata(h.join("dst/h.bin")).is_err(),
+        "目标被写了"
+    );
+    std::fs::remove_dir_all(&h).ok();
+}

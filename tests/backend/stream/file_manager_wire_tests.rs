@@ -14,14 +14,19 @@ use serde_json::{json, Value};
 use crate::wire::spec::{invoke, Prepared};
 use crate::wire::Request;
 
-/// 走登记表跑一条（阻塞档当场跑，异步档在当场起的运行时上等）。
-fn run(cmd: &str, args: Value) -> Result<Value, String> {
+/// 走登记表跑一条（阻塞档当场跑，异步档在当场起的运行时上等），命令那一行后面跟着 `body`（行协议的原样体）；交回回包与应答后面跟着的体。
+fn run_body(
+    cmd: &str,
+    args: Value,
+    body: Option<Vec<u8>>,
+) -> Result<(Value, Option<Vec<u8>>), String> {
     let spec =
         crate::stream::inbound::lookup(cmd).unwrap_or_else(|| panic!("`{cmd}` 不在登记表里"));
     let req = Request {
         id: "t".to_string(),
         cmd: cmd.to_string(),
         args,
+        body,
         ..Default::default()
     };
     let got = match invoke(
@@ -36,13 +41,14 @@ fn run(cmd: &str, args: Value) -> Result<Value, String> {
             .block_on(f(req)),
         None => panic!("`{cmd}` 是内建档"),
     };
-    got.map(|v| v.unwrap_or(Value::Null)).map_err(|f| {
-        format!(
-            "{}: {}",
-            cmd_wire::failed::Failed::code_or_fallback(f.code.clone()),
-            f.said
-        )
-    })
+    got.map(|a| (a.data.unwrap_or(Value::Null), a.body))
+        .map_err(|f| {
+            format!(
+                "{}: {}",
+                cmd_wire::failed::Failed::code_or_fallback(f.code.clone()),
+                f.said
+            )
+        })
 }
 
 fn hex(b: &[u8]) -> String {
@@ -86,6 +92,14 @@ fn scrub(v: &mut Value, root: &str) {
             if let Some(h) = m.get_mut("held") {
                 if h.is_string() {
                     *h = json!("<HELD>");
+                }
+            }
+            // 「上次见到」那一格（这一问的时刻与按它写的那一句）每问都变，不是契约；形状照钉（两格都在）。
+            if let Some(Value::Object(seen)) = m.get_mut("seen") {
+                for (k, ph) in [("atMs", "<AT>"), ("said", "<SAID>")] {
+                    if seen.contains_key(k) {
+                        seen.insert(k.to_string(), json!(ph));
+                    }
                 }
             }
             if let Some(o) = m.get_mut("owner") {
@@ -262,12 +276,22 @@ fn reads_keep_their_wire_bytes(base: &Path, tag: &str) {
     let root_s = root.to_string_lossy().to_string();
     let mut got = BTreeMap::new();
     for (name, cmd, args) in cases(&root) {
-        let mut v = run(cmd, args).unwrap_or_else(|e| panic!("{name}（{cmd}）没答出来：{e}"));
+        let (mut v, body) =
+            run_body(cmd, args, None).unwrap_or_else(|e| panic!("{name}（{cmd}）没答出来：{e}"));
         if name == "home" {
             v = json!({ "path": if v["path"] == json!(home.to_string_lossy()) { json!("<HOME>") } else { v["path"].clone() } });
         }
         scrub(&mut v, &root_s);
-        got.insert(name.to_string(), serde_json::to_string(&v).unwrap());
+        // 读回的那一块是应答后面跟着的原样体（不进 JSON）：钉在 JSON 后面一格（`<TAB>` 之后，转义成可见字）。
+        let line = match body {
+            None => serde_json::to_string(&v).unwrap(),
+            Some(b) => format!(
+                "{}\t{}",
+                serde_json::to_string(&v).unwrap(),
+                b.escape_ascii()
+            ),
+        };
+        got.insert(name.to_string(), line);
     }
     std::fs::remove_dir_all(&root).ok();
     let want = pinned();
@@ -437,8 +461,22 @@ fn the_write_replies_the_file_window_reads_keep_their_wire_bytes() {
         ),
     ];
     let mut got = BTreeMap::new();
-    for (name, cmd, args) in steps {
-        let mut v = run(cmd, args).unwrap_or_else(|e| panic!("{name}（{cmd}）没答出来：{e}"));
+    for (name, cmd, mut args) in steps {
+        // 送块那几步：夹具里写在 `content` 的那一块，过线时是命令那一行后面跟着的原样体（不进 JSON）。
+        let body = (cmd == "files-stage-chunk").then(|| {
+            match args.as_object_mut().and_then(|o| o.remove("content")) {
+                Some(Value::String(s)) => s.into_bytes(),
+                Some(other) => {
+                    serde_json::from_value::<cmd_wire::files::WirePath>(other)
+                        .unwrap()
+                        .0
+                }
+                None => Vec::new(),
+            }
+        });
+        let mut v = run_body(cmd, args, body)
+            .map(|(v, _)| v)
+            .unwrap_or_else(|e| panic!("{name}（{cmd}）没答出来：{e}"));
         if let Some(b) = v.get_mut("backup") {
             if !b.is_null() {
                 *b = json!("<BACKUP>");

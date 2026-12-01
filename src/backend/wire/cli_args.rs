@@ -54,7 +54,7 @@ enum Source<'a> {
 }
 
 pub fn bad_args(why: &str) -> crate::common::said::Said {
-    crate::common::said::Said::new("bad_args", contract::malformed(why))
+    contract::malformed_said(why).coded("bad_args")
 }
 
 /// 读 `opts`（子命令之后的那些词）认出入参走哪个口。用法错 ⇒ `bad_args`。
@@ -94,25 +94,20 @@ fn source_of(opts: &[String]) -> Result<Source<'_>, crate::common::said::Said> {
 /// argv 那一形：base64 → UTF-8 串（JSON 由调用处与 stdin 那一形同一处解）。
 fn decode_argv(b64: &str) -> Result<String, crate::common::said::Said> {
     if b64.len() > MAX_ARGS_B64_LEN.as_len() {
-        return Err(crate::common::said::Said::new(
-            "args_too_large",
-            contract::malformed(&format!(
-                "{} value over the {}-byte cap, refused (not truncated); send larger args on stdin",
-                crate::wire::cli_words::ARGS_B64_FLAG,
-                MAX_ARGS_B64_LEN.bytes
-            )),
-        ));
+        return Err(contract::malformed_said(&format!(
+            "{} value over the {}-byte cap, refused (not truncated); send larger args on stdin",
+            crate::wire::cli_words::ARGS_B64_FLAG,
+            MAX_ARGS_B64_LEN.bytes
+        ))
+        .coded("args_too_large"));
     }
-    let bytes = crate::wire::b64_decode(b64)
-        .map_err(|e| crate::common::said::Said::new("bad_request", e))?;
+    let bytes = crate::wire::b64_decode(b64).map_err(|e| e.coded("bad_request"))?;
     String::from_utf8(bytes).map_err(|e| {
-        crate::common::said::Said::new(
-            "bad_request",
-            contract::malformed(&format!(
-                "{} is not UTF-8: {e}",
-                crate::wire::cli_words::ARGS_B64_FLAG
-            )),
-        )
+        contract::malformed_said(&format!(
+            "{} is not UTF-8: {e}",
+            crate::wire::cli_words::ARGS_B64_FLAG
+        ))
+        .coded("bad_request")
     })
 }
 
@@ -142,26 +137,19 @@ fn read_stdin_within<R: Read + Send + 'static>(
                 .discard(Why::PeerGone);
         }
     });
-    let gone = || {
-        crate::common::said::Said::new(
-            "stdin_read_failed",
-            "read stdin failed: the reader stopped".to_string(),
-        )
-    };
+    let gone = || stdin_read_failed(std::io::ErrorKind::Other, "the reader stopped");
     match rx.recv_timeout(quiet) {
         Ok(Ev::Arrived) => match rx.recv() {
             Ok(Ev::Done(got)) => got,
             _ => Err(gone()),
         },
         Ok(Ev::Done(got)) => got,
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(crate::common::said::Said::new(
-            "no_input",
-            contract::malformed(&format!(
-                "stdin is open but sent nothing within {} ms; pass the args with {} <base64 JSON>, or close stdin",
-                quiet.as_millis(),
-                crate::wire::cli_words::ARGS_B64_FLAG
-            )),
-        )),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(contract::malformed_said(&format!(
+            "stdin is open but sent nothing within {} ms; pass the args with {} <base64 JSON>, or close stdin",
+            quiet.as_millis(),
+            crate::wire::cli_words::ARGS_B64_FLAG
+        ))
+        .coded("no_input")),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(gone()),
     }
 }
@@ -184,9 +172,7 @@ pub fn read_input<R: std::io::BufRead>(
     r: R,
     one_line: bool,
 ) -> Result<String, crate::common::said::Said> {
-    let read_failed = |e: std::io::Error| {
-        crate::common::said::Said::new("stdin_read_failed", format!("read stdin failed: {e}"))
-    };
+    let read_failed = |e: std::io::Error| stdin_read_failed(e.kind(), &e);
     let within = if one_line {
         let mut buf: Vec<u8> = Vec::new();
         // 多读一个字节，好把「刚好装满」与「超了」分开 —— 只读上限那么多是分不开的。
@@ -200,18 +186,31 @@ pub fn read_input<R: std::io::BufRead>(
         }
     };
     let Some(buf) = within else {
-        return Err(crate::common::said::Said::new(
-            "args_too_large",
-            // 不截断：截半的 JSON 会被报成 bad_request，那句话与真实原因无关。
-            contract::malformed(&format!(
-                "args JSON over the {}-byte cap, refused (not truncated)",
-                MAX_CLI_STDIN.bytes
-            )),
-        ));
+        // 不截断：截半的 JSON 会被报成 bad_request，那句话与真实原因无关。
+        return Err(contract::malformed_said(&format!(
+            "args JSON over the {}-byte cap, refused (not truncated)",
+            MAX_CLI_STDIN.bytes
+        ))
+        .coded("args_too_large"));
     };
-    String::from_utf8(buf).map_err(|e| {
-        crate::common::said::Said::new("stdin_read_failed", format!("read stdin failed: {e}"))
-    })
+    String::from_utf8(buf).map_err(|e| stdin_read_failed(std::io::ErrorKind::InvalidData, &e))
+}
+
+/// 读 stdin 读坏了（下层 I/O 错 · 不是 UTF-8 · 读线程没了）：那一句是表里的「读取入参失败 · 原因词」，下层的错误文字进原话。
+fn stdin_read_failed(
+    kind: std::io::ErrorKind,
+    raw: impl std::fmt::Display,
+) -> crate::common::said::Said {
+    crate::common::said::Said::new(
+        "stdin_read_failed",
+        crate::common::said::Said::with_raw(
+            copy_core::copy_text(
+                "beCliArgs.stdin.readFailed",
+                &[("why", &copy_core::io_reason(kind))],
+            ),
+            format!("read stdin failed: {raw}"),
+        ),
+    )
 }
 
 /// 期限口 [`crate::wire::cli_words::WITHIN_MS_FLAG`]（位置不限）：缺值 · 给两次 ⇒ `bad_args`（同 [`crate::wire::cli_words::ARGS_B64_FLAG`]）；

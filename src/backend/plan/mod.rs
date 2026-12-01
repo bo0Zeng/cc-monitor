@@ -132,7 +132,7 @@ pub struct Live {
     /// `working` · `needs_you` · `idle`；说不清 ⇒ `None`。
     pub activity: Option<crate::agents::SessionActivity>,
     /// 在等你时等的是哪一类（批准 · 回答 · 计划 · 说不清）。
-    pub needs: Option<cmd_wire::needs::NeedsKind>,
+    pub needs: Option<cmd_wire::sessions::asks::needs::NeedsKind>,
     /// 它住在哪（名单里挂着它的那一行，`host::Housing::of`）；哪行都不挂 ⇒ `None`（不知道，不说「不在宿主里」）。
     pub housed: Option<crate::wire::SessionContainer>,
 }

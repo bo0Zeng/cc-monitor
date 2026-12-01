@@ -4,7 +4,8 @@ use super::FAKE_FILE_CAP;
 use crate::platform::fs::Ro;
 use std::path::Path;
 
-/// 假 agent 的 MCP 读面（夹具家那一份布局）：只认 `<项目>/.fake-mcp.json` 的 `servers` 表，一律记成 project 段。
+/// 假 agent 的 MCP 读面（夹具家那一份布局）：只认 `<项目>/.fake-mcp.json` 的 `servers` 表（不给项目 ⇒ 没设账号时的家
+/// `look.bare` 里那一份），一律记成 project 段。
 /// 它要证的是「通用层经注册表那一格读 MCP、不认识任何一家的文件名」—— 判据 `fake_tests.rs::the_fake_agents_mcp_face_is_read_through_the_generic_layer`。
 pub const MCP: crate::agents::McpFace = crate::agents::McpFace {
     read: read_mcp,
@@ -36,6 +37,7 @@ pub const ASSETS: crate::agents::AssetFace = crate::agents::AssetFace {
     plugin_cells: Some(PLUGINS),
     session_scan: |_, _| crate::agents::SessionAssets::default(),
     builtin_commands: &[],
+    skills_slash: false,
 };
 
 /// [`ASSETS_USER_SKILLS`] 的用户级 skill 根：一个测试进程只设一次（没设 ⇒ 说不出）。判据收尾会删它，所以只许一条判据用这一面。
@@ -174,9 +176,12 @@ fn scan_under(
     out
 }
 
-fn read_mcp(project_dir: Option<&Path>, _look: &crate::agents::McpLook) -> crate::agents::McpRead {
+fn read_mcp(project_dir: Option<&Path>, look: &crate::agents::McpLook) -> crate::agents::McpRead {
     let mut out = crate::agents::McpRead::default();
-    let Some(dir) = project_dir else { return out };
+    // 用户级那一份住没设账号时的家（`look.bare`，通用层照注册表收齐交下来）；项目级住项目目录。
+    let Some(dir) = project_dir.or(look.bare.as_deref()) else {
+        return out;
+    };
     let file = dir.join(".fake-mcp.json");
     let Ok(text) = Ro::read_string_capped(&file, FAKE_FILE_CAP) else {
         return out;

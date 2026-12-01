@@ -18,7 +18,13 @@ sys.path.insert(0, here)
 import ui  # noqa: E402
 
 # 屏上的字都照文案表取（App 与核心读的同一张表）：文案一改，冒烟跟着走，不靠抄一份字面。
-_COPY = json.load(open(os.path.join(here, "..", "..", "src", "shared", "copy", "table.json"), encoding="utf-8"))["entries"]
+#   表是 `src/shared/copy/table/` 底下各份的并。
+_COPY_DIR = os.path.join(here, "..", "..", "src", "shared", "copy", "table")
+_COPY = {}
+for _part in sorted(os.listdir(_COPY_DIR)):
+    if _part.endswith(".json"):
+        with open(os.path.join(_COPY_DIR, _part), encoding="utf-8") as _f:
+            _COPY.update(json.load(_f)["entries"])
 
 
 def t(key, **args):
@@ -112,6 +118,16 @@ def wait(text, secs=30):
     return False
 
 
+def until(cond, secs=30):
+    """[cond] 成立就回真；期限（按忙闲放宽）到了还不成立回假。点完之后结果落在台架上的（删掉 · 改名 · 进程停掉）照它等。"""
+    end = ui.within(secs)
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.5)
+    return cond()
+
+
 def typed(s):
     adb("shell", "input", "text", s.replace(" ", "%s"))
 
@@ -119,7 +135,7 @@ def typed(s):
 def hide_keyboard():
     if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
         adb("shell", "input", "keyevent", "4")
-        time.sleep(0.5)
+        ui.pause(0.5)
 
 
 # 本机的真名（登录名 · 主机名 · 家目录）：台架里的机器名 · 钥匙名都是假的，只有登录名躲不开（台架 sshd 不是 root 起的，
@@ -479,7 +495,7 @@ def switch_model(name):
     pick = models[-1]
     hide_keyboard()
     tap(t("detail.label.command"))
-    time.sleep(1.5)
+    ui.pause(1.5)
     row = ui.find(pick["text"])
     if row is None:
         raise Step.Fail(f"命令面板里没有「{pick['text']}」")
@@ -487,13 +503,13 @@ def switch_model(name):
     # 无障碍事件流和 `uiautomator dump` 抢同一个口：看事件的这几秒里只点 · 只读台架，不 dump 屏。
     events = subprocess.Popen(["adb", "shell", "uiautomator", "events"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
-        time.sleep(1)
+        ui.pause(1)
         adb("shell", "input", "tap", *map(str, ui.center(row)))
         end = ui.within(20)
         while time.time() < end and f"> /model {pick['value']}" not in rig("tmux", "capture-pane", "-p", "-t", name).stdout:
             time.sleep(1)
         got = time.time() < end
-        time.sleep(4)
+        ui.pause(4)
     finally:
         events.terminate()
     seen = events.communicate(timeout=5)[0]
@@ -511,7 +527,7 @@ def long_press(text):
         raise Step.Fail(f"屏上找不到「{text}」")
     x, y = ui.center(n)
     adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "900")
-    time.sleep(1.5)
+    ui.pause(1.5)
 
 
 def tap_last(text):
@@ -558,7 +574,7 @@ def files_page():
     if not wait(f"hello {T}", 15):
         raise Step.Fail("预览没出那一份的字")
     shot("11-预览")
-    tap(t("kit.drawer.close")); time.sleep(1)
+    tap(t("kit.drawer.close")); ui.pause(1)
     mk = t("rsFilewinWriteops.label.mkdir")
     tap(mk)
     type_in(f"new{T}"); hide_keyboard()
@@ -571,10 +587,9 @@ def files_page():
     tap_last(rn)
     if not wait(f"ren{T}", 15) or "ren" + T not in sh(f"ls ~/work/{d}"):
         raise Step.Fail("改名没落到那台")
-    pick_act(f"ren{T}", t("rsFilewinWriteops.label.delete")); time.sleep(1)
+    pick_act(f"ren{T}", t("rsFilewinWriteops.label.delete")); ui.pause(1)
     confirm_delete()
-    time.sleep(3)
-    if "ren" + T in sh(f"ls ~/work/{d}"):
+    if not until(lambda: "ren" + T not in sh(f"ls ~/work/{d}"), 15):
         raise Step.Fail("删除没落到那台")
     # 下载：选中 a.txt ⇒［下载］⇒ 系统选文件夹那一屏点 Download 下的 ccm-smoke ⇒［使用此文件夹］⇒ 盘上那一份是 a.txt。
     # （Download 本身系统不给选：「Can’t use this folder」，只能选它下面的一层。）
@@ -588,7 +603,7 @@ def files_page():
     open(os.path.join(OUT, up), "w").write(f"up {T}\n")
     adb("push", os.path.join(OUT, up), f"/sdcard/Download/{up}")
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file:///sdcard/Download/{up}")
-    time.sleep(2)
+    ui.pause(2)
     # 下载那条提示在的时候按钮让开（可能整个被盖住），等它收起再点。
     if not wait(t("rsFilewinUpload.label.upload"), 15):
         raise Step.Fail("找不到上传按钮")
@@ -655,7 +670,7 @@ def pick_folder():
         for a in ["ALLOW", "Allow", "允许"]:
             if tap(a, must=False):
                 break
-    time.sleep(1)
+    ui.pause(1)
 
 
 def landed(path, text, secs=30):
@@ -744,9 +759,9 @@ def big_text():
     print(said, flush=True)
     shot("11b-大文本编辑")
     adb("shell", "input", "keyevent", "4")
-    time.sleep(1)
+    ui.pause(1)
     adb("shell", "input", "keyevent", "4")
-    time.sleep(2)
+    ui.pause(2)
 
 
 # 轮换屏那一步用的两份策略（合成的：照号牌顺序用；每号一格「切入」，同编辑器那份的声明）。写进台架家里的策略目录（不是真家目录）。
@@ -820,10 +835,10 @@ def seed_rotation():
     import base64
     b = base64.b64encode(SMOKE_STRATEGY.encode()).decode()
     sh(f"mkdir -p ~/.cc-monitor/strategies && for n in smoke-a smoke-b; do echo {b} | base64 -d > ~/.cc-monitor/strategies/$n.rhai; done")
-    # 新会话用哪份：没有随包策略、没人选过就是空的；设置进的轮换屏改的是这一份。
-    r = frames("rotation-for-new", {"strategy": "smoke-a"})
+    # 这台用哪份：没有随包策略、没人选过就是空的；设置进的轮换屏改的是这一份。
+    r = frames("rotation-plan", {"strategy": "smoke-a"})
     if r.get("ok") is False or r.get("error"):
-        raise Step.Fail(f"台架定不了新会话用的那份策略：{r!r}"[:300])
+        raise Step.Fail(f"台架定不了这台用的那份策略：{r!r}"[:300])
 
 
 def plate_of(name):
@@ -968,34 +983,32 @@ def deploy_steps():
     if landing_id() != build_id():
         # 升级那一步没走完、那台还是旧版：放回这一版再往下走（后面几步不该跟着它红）。
         rig("land", os.environ.get("CCM_SMOKE_BACKEND", os.path.join(ROOT, ".build", "backend", "debug", "cc-monitor-backend")))
-    with Step("1d-主机设置核对版本"):
-        # 主机设置里那一行：通着、已是这一版 ⇒ 按钮是「核对版本」，按下去说「已是最新」、一个字节不写、不换常驻。
-        # 手机照样发 `--resident-ensure --replace`（换不换由那台判：在听的比落点旧才换）⇒ 看在听的那个进程换没换，不数命令。
+    with Step("1d-主机设置已是这一版"):
+        # 主机设置里那一行：通着、已是这一版 ⇒ 成品不给［安装］/［更新］，那一行不摆按钮（手机不补字），常驻不换。
         before = resident_pid()
         drawer(t("mobDrawer.server.named", name=""))
-        time.sleep(1.5)
+        ui.pause(1.5)
         # 编辑在主机行尾的 ⋯ 里：先点 ⋯，再在弹出的那一列里点「编辑」。
         tap(t("mobHosts.row.more", label=MACHINE))
-        time.sleep(1)
+        ui.pause(1)
         tap(t("rsFilewinEditor.label.edit"))
+        title = t("needs.windowTitle.base")
         for _ in range(4):
-            if ui.find(t("mobHostEdit.backend.check")) is not None:
+            if ui.find(title) is not None:
                 break
             adb("shell", "input", "swipe", "540", "1600", "540", "700", "400")
             time.sleep(1)
-        tap(t("mobHostEdit.backend.check"))
-        up_to_date = t("rsSftp.deploy.upToDate", buildId=build_id(), machine="", path="").split(" ")[0]
-        end = ui.within(60)
-        while time.time() < end and not any((n.get("text") or "").startswith(up_to_date) for n in ui.nodes()):
-            time.sleep(1)
-        if not any((n.get("text") or "").startswith(up_to_date) for n in ui.nodes()):
-            raise Step.Fail("核对版本没说「已是最新」")
+        if ui.find(title) is None:
+            raise Step.Fail("主机设置里没找到装后端那一行")
+        ui.pause(3)
+        if ui.find(t("mobHostEdit.backend.check")) is not None:
+            raise Step.Fail("已是这一版还摆了手机自己补的那一颗")
         if before is None or resident_pid() != before:
             raise Step.Fail(f"同版也换了常驻（在听的 {before} → {resident_pid()}）")
         shot("1d-主机设置")
         # 回那台的会话列表（后面几步从那里接着走）。
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1.5)
+        ui.pause(1.5)
         drawer(t("mobDrawer.item.sessions"))
 
 
@@ -1056,9 +1069,9 @@ def terminal_steps():
     with Step("9b-tmux 新建"):
         # tmux 管理窗「新建」：请那台建一个空会话（session-open 的 shell 那一形），手机不拼 tmux 命令；台架 tmux 里看得到它。
         drawer(t("mobDrawer.item.terminal"))
-        time.sleep(2)
+        ui.pause(2)
         hide_keyboard()
-        tap(t("mobDrawer.item.terminal")); time.sleep(3)
+        tap(t("mobDrawer.item.terminal")); ui.pause(3)
         fill(t("newSession.label.tmuxName"), f"{T}new"); hide_keyboard()  # 读回核过：忙时 `input text` 会丢字
         # 名字框独占一行、按钮在它下面一排：会话多时那一排落在窗里那一段可滚的底下，先往上滑到看得见。
         for _ in range(6):
@@ -1081,10 +1094,10 @@ def terminal_steps():
         # 从终端屏起（上一步红了收拾回起点时不在终端屏）。
         if ui.find(t("detail.label.command")) is None:
             drawer(t("mobDrawer.item.terminal"))
-            time.sleep(2)
+            ui.pause(2)
         hide_keyboard()
-        tap(t("detail.label.command")); time.sleep(1.5)
-        tap(t("mobPalette.item.key")); time.sleep(1.5)
+        tap(t("detail.label.command")); ui.pause(1.5)
+        tap(t("mobPalette.item.key")); ui.pause(1.5)
         outcomes = {t("mobKeyPush.result.added"): "added", t("mobKeyPush.result.already"): "already"}
         blob = open(os.path.join(BOX, "sshd", "client_ed25519.pub")).read().split()[1]
         keys_before = sh("cat ~/.ssh/authorized_keys").splitlines()
@@ -1098,7 +1111,7 @@ def terminal_steps():
         reader.start()
         try:
             # 事件流起来要几秒（机器忙时一秒不够：点下去那一下的 Toast 落在流起来之前，就看不到）。
-            time.sleep(4)
+            ui.pause(4)
             adb("shell", "input", "tap", *map(str, ui.center(row)))
             tapped = time.time()
             end = ui.within(60)
@@ -1139,7 +1152,7 @@ def terminal_steps():
             return sum(1 for r in rig("tmux", "list-clients", "-F", "#{session_name}").stdout.split() if r == pane)
         print(f"   抓屏前台架那边接着 {pane} 的终端：{clients()} 个", flush=True)
         drawer(t("mobDrawer.item.terminal"))
-        time.sleep(2)
+        ui.pause(2)
         hide_keyboard()
         tap(t("mobDrawer.item.terminal"))
         if not wait(pane, 15):
@@ -1152,9 +1165,9 @@ def terminal_steps():
         if clients() < 1:
             shot("9d-打开之后")
             raise Step.Fail(f"点了「{t('mobTerms.row.attach')}」，台架 tmux 里没有接着 {pane} 的终端")
-        time.sleep(2)
+        ui.pause(2)
         hide_keyboard()
-        tap(t("detail.label.command")); time.sleep(1.5)
+        tap(t("detail.label.command")); ui.pause(1.5)
         # 面板最上是那台给的模型一组，「读取画面」在下面：往上滑到它露出来。
         for _ in range(6):
             if ui.find(t("mobPalette.item.capture")) is not None:
@@ -1219,17 +1232,17 @@ def walk():
         with Step("1-加机器连上"):
             rig("land", "none")
             launch(fresh=True)
-            tap(t("mobIdentity.page.title")); time.sleep(1)
+            tap(t("mobIdentity.page.title")); ui.pause(1)
             open_import()
             fill(t("machineForm.field.name"), "smoke")
-            tap(t("mobIdentity.import.pem")); time.sleep(0.5)
+            tap(t("mobIdentity.import.pem")); ui.pause(0.5)
             for line in key:
                 typed(line)
                 adb("shell", "input", "keyevent", "66")
             tap(t("mobIdentity.import.ok"))
             if not wait("SHA256:", 10):
                 raise Step.Fail("整把钥匙没导进来")
-            tap(t("mobKit.act.back")); time.sleep(1)
+            tap(t("mobKit.act.back")); ui.pause(1)
             add_host(MACHINE)
             drawer(t("mobDrawer.item.sessions"))
             if not wait(t("machineState.fix.install"), 30):
@@ -1240,15 +1253,15 @@ def walk():
         # 只走终端屏那几步（台架里已有后端、钥匙已导；补跑 9–9d 用）。
         with Step("1-加机器连上"):
             launch(fresh=True)
-            tap(t("mobIdentity.page.title")); time.sleep(1)
+            tap(t("mobIdentity.page.title")); ui.pause(1)
             open_import()
             fill(t("machineForm.field.name"), "smoke")
-            tap(t("mobIdentity.import.pem")); time.sleep(0.5)
+            tap(t("mobIdentity.import.pem")); ui.pause(0.5)
             type_key(key)
             hide_keyboard(); tap(t("mobIdentity.import.ok"))
             if not wait("SHA256:", 40):
                 raise Step.Fail("整把钥匙没导进来")
-            tap(t("mobKit.act.back")); time.sleep(1)
+            tap(t("mobKit.act.back")); ui.pause(1)
             add_host(MACHINE)
             drawer(t("mobDrawer.item.sessions"))
         terminal_steps()
@@ -1257,17 +1270,17 @@ def walk():
         # 只走文件页（台架里已有 smokebox、钥匙已导；调样子 · 截图用）。
         with Step("1-加机器连上"):
             launch(fresh=True)
-            tap(t("mobIdentity.page.title")); time.sleep(1)
+            tap(t("mobIdentity.page.title")); ui.pause(1)
             open_import()
             fill(t("machineForm.field.name"), "smoke")
-            tap(t("mobIdentity.import.pem")); time.sleep(0.5)
+            tap(t("mobIdentity.import.pem")); ui.pause(0.5)
             for line in key:
                 typed(line)
                 adb("shell", "input", "keyevent", "66")
             hide_keyboard(); tap(t("mobIdentity.import.ok"))
             if not wait("SHA256:", 10):
                 raise Step.Fail("整把钥匙没导进来")
-            tap(t("mobKit.act.back")); time.sleep(1)
+            tap(t("mobKit.act.back")); ui.pause(1)
             add_host("smokebox")
             drawer(t("mobDrawer.item.sessions"))
         with Step("11-文件页"):
@@ -1282,12 +1295,12 @@ def walk():
         # 那台先没有后端：手机自己装（下一步）。
         rig("land", "none")
         launch(fresh=True)
-        tap(t("mobIdentity.page.title")); time.sleep(1)
+        tap(t("mobIdentity.page.title")); ui.pause(1)
         open_import()
         fill(t("machineForm.field.name"), "smoke")
-        tap(t("mobIdentity.import.pem")); time.sleep(0.5)
+        tap(t("mobIdentity.import.pem")); ui.pause(0.5)
         typed(key[0])  # 只贴一行：要当场拒
-        tap(t("mobIdentity.import.ok")); time.sleep(2)
+        tap(t("mobIdentity.import.ok")); ui.pause(2)
         if ui.find("imported") is not None:
             raise Step.Fail("只贴进一行的钥匙照样存下了")
         # 拒的那一句是条长提示（带「复制详情」）：它在的时候「+」要让开、不被盖住，接着点得到。
@@ -1297,7 +1310,7 @@ def walk():
             raise Step.Fail("提示盖住了「+」（按钮没让开）")
         open_import()
         fill(t("machineForm.field.name"), "smoke")
-        tap(t("mobIdentity.import.pem")); time.sleep(0.5)
+        tap(t("mobIdentity.import.pem")); ui.pause(0.5)
         # `input text` 敲进去是异步的、输入法还可能改字：type_key 读回框里的字逐字核过才往下走。
         type_key(key)
         tap(t("mobIdentity.import.ok"))
@@ -1305,7 +1318,7 @@ def walk():
         ok = wait("SHA256:", 40)
         if not ok:
             raise Step.Fail("整把钥匙没导进来")
-        tap(t("mobKit.act.back")); time.sleep(1)
+        tap(t("mobKit.act.back")); ui.pause(1)
         add_host(MACHINE)
         drawer(t("mobDrawer.item.sessions"))
         if not wait(t("machineState.fix.install"), 30):
@@ -1345,7 +1358,7 @@ def walk():
         if not wait(f"{T}dir", 20):
             raise Step.Fail("浏览屏里没列出那一层的文件夹")
         tap(f"{T}dir")
-        time.sleep(2)
+        ui.pause(2)
         tap(t("mobNewSession.dir.pick"))
         if not wait(f"~/work/{T}dir", 10):
             raise Step.Fail("选了目录，chip 没换成它")
@@ -1364,7 +1377,7 @@ def walk():
         tap(t("mobChat.input.send"))
         if not wait(t("cards.thinking.title"), 20):
             raise Step.Fail("过程没出来")
-        time.sleep(4)
+        ui.pause(4)
         for _ in range(12):
             adb("shell", "input", "swipe", "540", "700", "540", "2000", "150")
         if not wait(f"{T} new session", 5):
@@ -1400,7 +1413,7 @@ def walk():
             raise Step.Fail(f"权限档抽屉里没有「{modes[0]['text']}」")
         shot("4b-权限档抽屉")
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1)
+        ui.pause(1)
 
     with Step("4c-加号面板") as st:
         st.back_to(f"{T} new session")
@@ -1416,7 +1429,7 @@ def walk():
             raise Step.Fail("命令清单里没有 /init")
         shot("4c-命令清单")
         tap("/init")
-        time.sleep(1.5)
+        ui.pause(1.5)
         if ui.find("/init ") is None:
             raise Step.Fail("点了 /init 没填进输入框")
         if pane_has(name, "> /init", 2):
@@ -1433,7 +1446,7 @@ def walk():
             raise Step.Fail("清空会话没先确认")
         shot("4c-清空先确认")
         tap(t("kit.dialog.cancel"))
-        time.sleep(2)
+        ui.pause(2)
         if pane_has(name, "> /clear", 2):
             raise Step.Fail("取消了照样送了 /clear")
         tap(t("mobPlus.sheet.title"))
@@ -1462,7 +1475,7 @@ def walk():
         if key is None:
             raise Step.Fail("钉条上没有［答］（答题口没挂上？）")
         adb("shell", "input", "tap", *map(str, ui.center(key)))
-        time.sleep(1.5)
+        ui.pause(1.5)
         if title and not wait(title, 5):
             raise Step.Fail(f"抽屉头一行不是「{title}」")
 
@@ -1514,7 +1527,7 @@ def walk():
         ask_up(f"{T} quiz go", t("beSession.needs.answer"), t("mobAsk.head.page", head=t("beSession.needs.answer"), i=1, n=2))
         tap("Red")
         shot("4e-提问第一题")
-        tap(t("mobAsk.act.next")); time.sleep(1)
+        tap(t("mobAsk.act.next")); ui.pause(1)
         tap("Pear")
         tap(t("beAsk.choice.answer"))
         answered(f"{T} quiz go", '"Which color?": "Red"')
@@ -1537,7 +1550,7 @@ def walk():
             raise Step.Fail("抽屉里没出「已在终端答过或已关闭」")
         shot("4g-别处先答了")
         tap(t("kit.drawer.close"))
-        time.sleep(1)
+        ui.pause(1)
         if answer_key() is not None:
             raise Step.Fail("别处答完了钉条还在")
 
@@ -1564,7 +1577,7 @@ def walk():
             raise Step.Fail(f"点了没附着到 {name}")
         shot("4h-终端屏")
         adb("shell", "input", "keyevent", "4")
-        time.sleep(2)
+        ui.pause(2)
 
     with Step("4i-恢复后再附着") as st:
         # 那条会话的终端没了 ⇒ ⋯ 里那一项第二行写「恢复后在新终端中显示」，点了那台先恢复它、终端屏再附着到它落在的那个 tmux 会话。
@@ -1590,7 +1603,7 @@ def walk():
             raise Step.Fail("点了没恢复出新终端、也没附着上")
         shot("4i-终端屏")
         adb("shell", "input", "keyevent", "4")
-        time.sleep(2)
+        ui.pause(2)
 
     with Step("6-断网再连") as st:
         st.back_to(f"{T} new session")
@@ -1600,9 +1613,9 @@ def walk():
         offline = t("link.machine.offline", machine=MACHINE)
         said_offline = wait(offline, 20)
         rig("tmux", "send-keys", "-t", name or "", f"{T} offline", "Enter")
-        time.sleep(6)
+        ui.pause(6)
         adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
-        time.sleep(10)
+        ui.pause(10)
         to_bottom()
         if not wait(f"替身收到：{T} offline", 60):
             raise Step.Fail("网回来之后没补上断开那段")
@@ -1622,11 +1635,11 @@ def walk():
         # 换一张网（Wi-Fi 关掉 ⇒ 落到移动数据，再开回来）：SSH 那层重连换一条，常驻流在新的那条上当场重接；断着那段补上。
         name = tmux_name_of(f"{T} new session")
         adb("shell", "svc", "wifi", "disable")
-        time.sleep(4)
+        ui.pause(4)
         rig("tmux", "send-keys", "-t", name or "", f"{T} switched", "Enter")
-        time.sleep(4)
+        ui.pause(4)
         adb("shell", "svc", "wifi", "enable")
-        time.sleep(6)
+        ui.pause(6)
         to_bottom()
         if not wait(f"替身收到：{T} switched", 60):
             raise Step.Fail("换网之后没补上那一段")
@@ -1646,19 +1659,17 @@ def walk():
         tap("work")
         if not wait(tree, 15):
             raise Step.Fail(f"work 里没有 {tree}")
-        pick_act(tree, t("rsFilewinWriteops.label.delete")); time.sleep(1)
+        pick_act(tree, t("rsFilewinWriteops.label.delete")); ui.pause(1)
         confirm_delete()
         title = t("beFiles.batch.head", action=t("rsFilewinWriteops.label.delete"), n=1)
         done = t("beFiles.batch.done", action=t("rsFilewinWriteops.label.delete"), n=1)
-        time.sleep(1)
         if not wait(title, 10):
             raise Step.Fail("删除那一组没上卡（或杀之前已做完：树不够大）")
         adb("shell", "am", "force-stop", PKG)
-        time.sleep(2)
-        if adb("shell", "pidof", PKG).strip():
+        if not until(lambda: not adb("shell", "pidof", PKG).strip(), 10):
             raise Step.Fail("进程没停掉")
         rig("tmux", "send-keys", "-t", name or "", f"{T} while dead", "Enter")
-        time.sleep(4)
+        ui.pause(4)
         launch()
         drawer(t("mobDrawer.item.files"))
         seen_done = wait(done, 30)
@@ -1676,7 +1687,7 @@ def walk():
         if not wait(f"{T} new session", 30):
             raise Step.Fail("重开之后会话列表里没有那条会话")
         tap(f"{T} new session")
-        time.sleep(3)
+        ui.pause(3)
         to_bottom()
         if not wait(f"替身收到：{T} while dead", 60):
             raise Step.Fail("重开之后没有被杀那段的话")
@@ -1692,7 +1703,7 @@ def walk():
             raise Step.Fail("连着网时那一条没出这一步发的那句（断网之前就没跟上）")
         adb("shell", "am", "force-stop", PKG)
         adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
-        time.sleep(3)
+        ui.pause(3)
         try:
             launch()
             drawer(t("mobDrawer.item.sessions"))
@@ -1702,23 +1713,23 @@ def walk():
                 raise Step.Fail("断着那台的会话行没写离线")
             shot("8b-离线列表")
             tap(f"{T} new session")
-            time.sleep(3)
+            ui.pause(3)
             to_bottom()
             if not wait(f"替身收到：{T} before offline", 20):
                 raise Step.Fail("断网时那一条的最后一屏没上本地缓存")
             shot("8b-离线那一条")
             rig("tmux", "send-keys", "-t", name or "", f"{T} back online", "Enter")
-            time.sleep(4)
+            ui.pause(4)
         finally:
             adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
-        time.sleep(8)
+        ui.pause(8)
         # 断着网起的进程里 SSH 一次都没通过：网回来没有谁替它重拨（重连那一条循环归 SSH 层），这里退回列表再点进来、由那一屏重新建连；
         # 同一条对话还在（应用级持有），接上以后照缓存里的续点对齐，断着那段来的话补上。
         drawer(t("mobDrawer.item.sessions"))
         if not wait(f"{T} new session", 30):
             raise Step.Fail("网回来之后会话列表里没有那条会话")
         tap(f"{T} new session")
-        time.sleep(3)
+        ui.pause(3)
         to_bottom()
         if not wait(f"替身收到：{T} back online", 60):
             raise Step.Fail("网回来之后没跟上断着那段来的话")
@@ -1770,7 +1781,7 @@ def walk():
             raise Step.Fail("新建会话没画 agent chip")
         tap_until(names["claude"], names["codex"], what="agent 抽屉里那台能起的几家")
         tap(names["codex"])
-        time.sleep(1)
+        ui.pause(1)
         hide_keyboard()
         fill(t("chat.input.placeholder"), f"{T} codex")
         hide_keyboard()
@@ -1806,7 +1817,7 @@ def walk():
         if not wait(t("login.sheet.account"), 20):
             raise Step.Fail("点号那一行没开登录抽屉")
         tap(t("kit.dialog.cancel"))
-        time.sleep(2)
+        ui.pause(2)
         if ui.find(t("login.sheet.account")) is not None:
             raise Step.Fail("［取消］之后抽屉还在")
         adb("shell", "input", "keyevent", "4")
@@ -1858,9 +1869,9 @@ def report():
         if not wait(f"{T} rotation", 40):
             raise Step.Fail("会话列表里没有那条带轮换的会话")
         tap(f"{T} rotation")
-        time.sleep(3)
+        ui.pause(3)
         tap(t("history.row.more"))
-        time.sleep(1)
+        ui.pause(1)
         tap(t("machinePage.tab.rot"))
         if not wait("smoke-a", 20):
             raise Step.Fail("轮换屏没画出那条会话用的策略")
@@ -1878,7 +1889,7 @@ def report():
             raise Step.Fail("选了 smoke-b，那台记的那条会话没换过去")
         if not wait("smoke-b", 10):
             raise Step.Fail("换了策略，屏上没跟着换")
-        time.sleep(1)
+        ui.pause(1)
         # 顺序里长按第 3 行拖到第 2 行上：那台记成拖出来的顺序，小标题出「手动排过」。
         view = (frames("rotation-view", {"target": {"sid": sid}}).get("data") or {})
         line = [x.get("account") for x in view.get("lineup") or []]
@@ -1897,7 +1908,7 @@ def report():
         shot("12b-手动排过")
         # 另一个进口：设置 → 机器与账号 → 轮换（这台新会话用的那份），点得到。
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1)
+        ui.pause(1)
         drawer(t("mobDrawer.settings.aria"))
         if not wait(t("machinePage.tab.rot"), 10):
             raise Step.Fail("设置里没有「机器与账号 → 轮换」")
@@ -1936,7 +1947,7 @@ def report():
         want = "hide" if was == "show" else "show"
         seg = t("sessionHead.act.display" if want == "show" else "history.menu.hide")
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1)
+        ui.pause(1)
         drawer(t("mobDrawer.settings.aria"))
         if not wait(t("settings.machine.childTab"), 15):
             raise Step.Fail("设置里没有「子会话」那一行")
@@ -1948,7 +1959,7 @@ def report():
             raise Step.Fail(f"拨了「{seg}」，那台的偏好没写进 {want}")
         shot("13-拨过")
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1)
+        ui.pause(1)
         drawer(t("mobDrawer.settings.aria"))
         if not wait(t("settings.machine.childTab"), 15):
             raise Step.Fail("再进设置没有「子会话」那一行")
@@ -1971,7 +1982,7 @@ def report():
         # 点第一张卡 ⇒ 展开那几行的字 ＝ 回包那一号 rows[1..]。
         q = frames("quota-read", {}).get("data") or {}
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1)
+        ui.pause(1)
         drawer(t("mobDrawer.settings.aria"))
         if not wait(t("mobSettings.section.machine"), 15):
             raise Step.Fail("没进设置屏")
@@ -1985,7 +1996,7 @@ def report():
         first = (q.get("accounts") or [None])[0]
         if first:
             tap(first["rows"][0][0]["text"])
-            time.sleep(1)
+            ui.pause(1)
             texts = {n.get("text") for n in ui.nodes()}
             missing = [c["text"] for r in first["rows"][1:] for c in r if c["text"] not in texts]
             if missing:
@@ -2015,7 +2026,7 @@ def report():
             tap(t("history.rename.action"))
 
         adb("shell", "input", "keyevent", "4")
-        time.sleep(1)
+        ui.pause(1)
         drawer(t("mobDrawer.item.sessions"))
         if not wait(f"{T} seed", 30):
             raise Step.Fail("会话屏里没有那一行")

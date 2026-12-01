@@ -88,6 +88,7 @@ fn spawn_relay(port: u16, open: Arc<OpenFor>) -> (SocketAddr, Arc<HopMeter>) {
         door::Keys {
             full: Box::new(|s| s == FULL_KEY),
             pass: Box::new(|s| s == PASS_KEY),
+            route: Box::new(|_, _| false),
         },
         TeeSink::to_port(Arc::new(NoTap)),
         open,

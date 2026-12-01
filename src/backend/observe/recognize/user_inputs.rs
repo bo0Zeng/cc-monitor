@@ -1,5 +1,5 @@
 //! 「你说过的话」清单：会话里每一条主线用户输入，按文件顺序。大纲的数据源，判定（四条口径）全仓只这一个住址；
-//! 冷开扫描图（`record_scan`）逐行问它；帧命令 `history-user-inputs` 从那张图上切页（`faces/history_face.rs`），本机与远端同一条路。
+//! 冷开扫描图（`record_scan`）逐行问它；帧命令 `history-user-inputs` 从那张图上切页（`faces/sessions/history/history_face.rs`），本机与远端同一条路。
 //!
 //! # 口径
 //!
@@ -19,7 +19,7 @@ pub(crate) const EXCERPT_MAX: usize = 80;
 /// 一条可点的清单项。键名全称（一个会话最多几百条，省字节不值得牺牲可读）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct UserInputRow {
     /// 这一句那一行在记录里的字节起点（分页的续点按它给；逐条认的那一处不知道位置时是 0，由扫的那一处填）。
     #[serde(default)]

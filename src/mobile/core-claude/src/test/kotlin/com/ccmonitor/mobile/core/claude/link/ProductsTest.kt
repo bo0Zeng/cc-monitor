@@ -2,9 +2,11 @@ package com.ccmonitor.mobile.core.claude.link
 
 import com.ccmonitor.mobile.core.claude.link.wire.rawPatch
 import com.ccmonitor.mobile.core.wire.Wire
+import com.ccmonitor.mobile.core.wire.gen.Commands
+import com.ccmonitor.mobile.core.wire.gen.GroupsRead
+import com.ccmonitor.mobile.core.wire.gen.HereGroup
 import com.ccmonitor.mobile.core.wire.gen.Hidden
 import com.ccmonitor.mobile.core.wire.gen.HiddenBy
-import com.ccmonitor.mobile.core.wire.gen.Hide
 import com.ccmonitor.mobile.core.wire.gen.LOCAL
 import com.ccmonitor.mobile.core.wire.gen.Life
 import com.ccmonitor.mobile.core.wire.gen.NeedsRow
@@ -52,7 +54,7 @@ class ProductsTest {
         assertNull(book.face("zz"))
         assertEquals(setOf("a", "w", "d", "c"), book.faces().keys)
         val needs = book.face("a")!!.can
-        assertEquals("请求未答 · 答完再换", needs.model.blocked())
+        assertEquals("请求未处理，处理后再切换。", needs.model.blocked())
     }
 
     @Test
@@ -125,7 +127,7 @@ class ProductsTest {
     @Test
     fun `history-list：认不出是哪一家的行不带 agent、恢复那一项是 no ⇒ 照收，家那一格缺`() {
         // 照后端成品的形：恢复 `no` 时那一句（`resumeWhy`）由后端写好，与家名小牌同一句。
-        val why = "无法识别是哪一家的"
+        val why = "无法识别 agent 类型"
         val can = mapOf("resume" to "no", "resumeWhy" to why, "accounts" to false, "fork" to false, "delete" to "yes")
         val row = Fixtures.historyRow("can" to can, "agentTag" to why) - "agent"
         val got = HistoryList.of(whole(listOf(row)))?.rows?.single()
@@ -155,16 +157,70 @@ class ProductsTest {
         )
     }
 
+    /** 合好的那一份里的一组（结构夹具）：`kind` 与 `can` 照那一种填。 */
+    private fun groupRead(
+        id: String,
+        kind: String,
+        name: String,
+    ): Map<String, Any?> {
+        val can = if (kind == "hidden") mapOf("can" to "no", "why" to "常驻") else mapOf("can" to "yes")
+        return mapOf(
+            "id" to id,
+            "kind" to kind,
+            "can" to mapOf("rename" to can, "dissolve" to can, "nest" to can),
+            "name" to name,
+            "title" to name,
+            "made" to 0L,
+            "named" to 3L,
+            "known" to mapOf("is" to "now"),
+            "depth" to 0,
+            "into" to emptyList<Any>(),
+            "members" to emptyList<Any>(),
+            "counts" to emptyList<Any>(),
+        )
+    }
+
+    private fun groupsRead(vararg groups: Map<String, Any?>): GroupsRead =
+        Wire.bind<GroupsRead>(mapOf("groups" to groups.toList(), "pinned" to emptyList<Any>(), "machines" to emptyList<Any>(), "bar" to emptyList<Any>()))!!
+
     @Test
-    fun `history-annotate：单个那一格交 on · off，null 交 rule（回到规则）；回包的 prev 原样读出，撤销照它交回去`() {
-        assertEquals(mapOf("sid" to "s1", "patch" to mapOf("hide" to "on")), HistoryAnnotate.hide("s1", Hide.ON))
-        assertEquals(mapOf("sid" to "s1", "patch" to mapOf("hide" to "off")), HistoryAnnotate.hide("s1", Hide.OFF))
-        assertEquals(mapOf("sid" to "s1", "patch" to mapOf("hide" to "rule")), HistoryAnnotate.hide("s1", null))
-        assertEquals(Hide.OFF, HistoryAnnotate.of(mapOf("entry" to mapOf("starred" to false, "customTitle" to null, "updatedAt" to 0), "prev" to "off"))?.prev)
-        val none = HistoryAnnotate.of(mapOf("entry" to mapOf("starred" to false, "customTitle" to null, "updatedAt" to 0), "prev" to null))
-        assertNotNull(none)
-        assertNull(none!!.prev)
-        assertNull("认不出的字 ⇒ 解不出", HistoryAnnotate.of(mapOf("entry" to emptyMap<String, Any>(), "prev" to "maybe")))
+    fun `进 · 出隐藏组：组取自合好的那一份里 kind=hidden 那一组（换 id 跟着换），没有它 ⇒ null`() {
+        val read = groupsRead(groupRead("g1", "user", "开发"), groupRead("h-x", "hidden", "隐藏"))
+        val hidden = HiddenMove.groupOf(read)
+        assertEquals(HereGroup("h-x", "隐藏", 0L, 3L), hidden)
+        assertNull("没有 kind=hidden 那一组 ⇒ 交不出", HiddenMove.groupOf(groupsRead(groupRead("g1", "user", "开发"))))
+        val into = HiddenMove.args("s1", true, hidden!!)
+        assertEquals("sessions-batch", HiddenMove.COMMAND)
+        assertEquals(listOf(mapOf("machine" to "<local>", "sid" to "s1")), into["items"])
+        assertEquals("client 可缺（生成类型 client?: string）⇒ 不写这一键", setOf("op", "items"), into.keys)
+        val move = (into["op"] as Map<*, *>)["move"] as Map<*, *>
+        // `op` 那一格生成的是 `Raw`：读回来的数是 JSON 数（Double），线上照整数写（`Json.args`）。
+        assertEquals(mapOf("id" to "h-x", "name" to "隐藏", "made" to 0.0, "named" to 3.0), move["join"])
+        assertNull(move["leave"])
+        assertEquals(mapOf("move" to mapOf("join" to null, "leave" to "h-x")), HiddenMove.args("s1", false, hidden)["op"])
+    }
+
+    @Test
+    fun `进 · 出隐藏组的回包照生成类型解：撤销那一问带 client null 也解得开，原样交回`() {
+        val undo = mapOf("op" to mapOf("move" to mapOf("join" to null, "leave" to "hidden")), "items" to listOf(mapOf("machine" to "<local>", "sid" to "s1")), "client" to null)
+        val data =
+            mapOf(
+                "results" to emptyList<Any>(),
+                "said" to "S",
+                "failed" to false,
+                "lines" to emptyList<Any>(),
+                "copyDetail" to "",
+                "windows" to emptyList<Any>(),
+                "undo" to listOf(undo),
+            )
+        val reply = Commands.SessionsBatch.reply(data)
+        assertNotNull(reply)
+        assertEquals("S", reply!!.said)
+        val back = Commands.SessionsBatch.args(reply.undo.single())
+        // op 原样那一段过一趟线上值时 null 的格不写（那台照缺省收：Move 的两格都是 serde default）。
+        assertEquals("撤销那一问写回入参：op · items 跟那台给的一样", mapOf("move" to mapOf("leave" to "hidden")) to undo["items"], back["op"] to back["items"])
+        assertNull("client 可缺：那台给 null ⇒ 不交", back["client"])
+        assertNull("缺必填格 ⇒ null", Commands.SessionsBatch.reply(data - "said"))
     }
 
     @Test
@@ -175,16 +231,16 @@ class ProductsTest {
                 "items" to
                     sessionItems(
                         listOf(
-                            mapOf("sid" to "b", "label" to "标题 b", "face" to Fixtures.face("live-needs-you-tmux"), "needs" to mapOf("kind" to "approve", "text" to "等批准 · Bash", "head" to "等批准 · Bash", "tone" to "need", "rank" to 0.0, "waitedMs" to 180000.0, "waitedText" to "3m")),
-                            mapOf("sid" to "a", "label" to "标题 a", "face" to Fixtures.face("live-needs-you-tmux"), "needs" to mapOf("kind" to "answer", "text" to "等回答", "head" to "等回答", "tone" to "need", "rank" to 1.0, "waitedMs" to null, "waitedText" to null)),
+                            mapOf("sid" to "b", "label" to "标题 b", "face" to Fixtures.face("live-needs-you-tmux"), "needs" to mapOf("kind" to "approve", "text" to "等批准 · Bash", "head" to "等批准 · Bash", "tone" to "need", "rank" to 0.0, "sinceMs" to 820_000.0, "waitedText" to "3m")),
+                            mapOf("sid" to "a", "label" to "标题 a", "face" to Fixtures.face("live-needs-you-tmux"), "needs" to mapOf("kind" to "answer", "text" to "等回答", "head" to "等回答", "tone" to "need", "rank" to 1.0, "sinceMs" to null, "waitedText" to null)),
                         ),
                     ),
             )
         val rows = sessionRows(data)!!
         assertEquals(listOf("b", "a"), rows.map { it.sid })
         assertEquals("等批准 · Bash", rows[0].needs.text)
-        assertEquals("已等那一格读毫秒（手机按此刻走表），不抄收到那一刻写好的字", 180_000L, rows[0].needs.waitedMs)
-        assertEquals(null, rows[1].needs.waitedMs)
+        assertEquals("起点那一格读毫秒（那台的钟；已等由手机照 sentAt 走表），不抄收到那一刻写好的字", 820_000L, rows[0].needs.sinceMs)
+        assertEquals(null, rows[1].needs.sinceMs)
         assertEquals(emptyList<NeedsRow>(), sessionRows(mapOf("items" to sessionItems(emptyList()), "ended" to emptyList<Any>())))
         assertNull("缺 text ⇒ 契约对不上", sessionRows(mapOf("items" to sessionItems(listOf(mapOf("sid" to "a", "label" to "标题 a", "face" to Fixtures.face("live-needs-you-tmux"), "needs" to mapOf("kind" to "x", "head" to "需手动", "tone" to "need", "rank" to 0.0)))))))
         assertNull("缺 head（钉条第一行）⇒ 契约对不上", sessionRows(mapOf("items" to sessionItems(listOf(mapOf("sid" to "a", "label" to "标题 a", "face" to Fixtures.face("live-needs-you-tmux"), "needs" to mapOf("kind" to "x", "text" to "需手动", "tone" to "need", "rank" to 0.0)))))))

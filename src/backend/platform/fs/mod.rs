@@ -14,16 +14,20 @@
 use std::path::Path;
 
 mod face;
+/// 存储层计量表（自家文件每个落点写了 · 读了多少，只在内存）。
+pub mod meter;
 mod own;
 mod ro;
 /// 原子写落在原名旁边的旁名：造名与认名同一份形状。
 pub mod side_name;
+mod walk;
 pub use face::{Face, FaceFile, NewFile, NewFileFail, Resolved};
 pub use own::{
     inside_own_dir, AccountCreds, CredsLock, DiagFile, OwnPath, RenewLock, PRIVATE_DIR_MODE,
 };
 pub use own::{DiagLog, FileLockHeld, LoginLockForm, McpLoginsFile, Own, OwnLock, WriteLockForm};
 pub use ro::{Metadata, Perms, Ro, RoFile, Stamp};
+pub use walk::walk;
 
 /// Windows 的系统错号：拒绝访问。
 const WIN_ACCESS_DENIED: i32 = 5;

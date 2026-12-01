@@ -4,62 +4,62 @@ import type { SessionDot } from "./SessionDot";
 import type { Words } from "./Words";
 
 /**
- * 名单里的一行（一个终端）。
+ * 列表中的一行（一个终端）。
  */
 export type BoardRow = { 
 /**
- * 这一行在整张名单里的键（不透明、跨几次问稳定）：出口按它认行。
+ * 该行在整个列表中的键（不透明、多次查询之间保持稳定）：出口按它识别行。
  */
 key: string, 
 /**
- * 终端句柄（`terminals-list` 那一格；抓屏 · 订画面 · 送字时交回）。
+ * 终端句柄（`terminals-list` 的对应字段；截屏 · 订阅画面 · 发送文本时传回）。
  */
 terminal: string, 
 /**
- * 终端的名字（`terminals-list` 那一行的 `name`：tmux 是会话名，托管是 `ccm --attach <名>` 认的那个名）。
+ * 终端名称（`terminals-list` 中该行的 `name`：tmux 为会话名，托管终端为 `ccm --attach <名称>` 识别的名称）。
  */
 name: string, 
 /**
- * 里面跑着的会话。
+ * 其中运行的会话。
  */
 sid?: string, dot: SessionDot, 
 /**
- * 点的名字（读屏 · 悬停）。
+ * 状态点的名称（屏幕阅读器 · 悬停提示）。
  */
 dot_name: Words, title: Words, 
 /**
- * 单独终端窗口的系统标题（标题 · 终端 · 那台）：各台合成那一步写（那台叫什么合成时才知道），这台那一份是空的。
+ * 独立终端窗口的系统标题（标题 · 终端 · 机器名）：在合并各机器结果时写入（合并时才知道机器名），单台机器的结果中为空。
  */
 window_title: Words, 
 /**
- * 标题照命令原文、等宽画（没有会话的终端）。
+ * 标题为命令原文、以等宽字体显示（无会话的终端）。
  */
 mono: boolean, 
 /**
- * 标题旁的徽标（在等人 ⇒ 那一态的短名）。
+ * 标题旁的徽标（等待用户处理 ⇒ 该状态的短名称）。
  */
 badge?: Words, 
 /**
- * 第二行（号或「没有会话」· 目录）。
+ * 第二行（账号或「无会话」· 目录）。
  */
 meta: Words, 
 /**
- * 第二行尾的小签（后台 · 终端窗口 ×n · 已退出）。
+ * 第二行末尾的标签（后台 · 终端窗口 ×n · 已退出）。
  */
 chips: Array<Words>, 
 /**
- * 行尾那一格（现在 · 1m · 2h）。
+ * 行末字段（现在 · 1m · 2h）。
  */
 at_text: Words, 
 /**
- * 它算进哪几格筛选（不含 `all`）。
+ * 该行属于哪些筛选项（不含 `all`）。
  */
 tags: Array<BoardTag>, 
 /**
- * 找的时候比对的那一串（标题 · 目录 · 终端名，已小写）。
+ * 搜索时用于匹配的字符串（标题 · 目录 · 终端名，已转小写）。
  */
 find: string, 
 /**
- * 能不能结束。
+ * 是否可以结束。
  */
 can_end: true | { no: "not_yours" | "not_managed" | "other_windows", said: string }, };

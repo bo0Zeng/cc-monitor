@@ -76,3 +76,74 @@ fn branch_frames_carry_runs_and_resend_the_run_that_grew_from_its_head() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// `history-branch` 每一页带 `sum`：清单从头到这一页末那一截的摘要（同 `session_branch.sum` 那一算），中间那一页 · 最后一页都对；
+/// 拿到这几页的一端手上就是那一截，接实时帧时照它对得上。
+#[test]
+fn branch_pages_carry_the_sum_of_the_list_up_to_their_end() {
+    use crate::observe::query::branch::{branch_page, BranchReq};
+    let home = test_home::scratch("branch-sum");
+    let proj = home.join("projects").join("-p");
+    std::fs::create_dir_all(&proj).unwrap();
+    let line = |id: &str, parent: &str, ty: &str| {
+        format!(
+            r#"{{"type":"{ty}","uuid":"{id}","parentUuid":{p},"timestamp":"2026-10-12T00:00:00.000Z","message":{{"role":"{ty}","content":"w"}}}}"#,
+            p = if parent.is_empty() {
+                "null".to_string()
+            } else {
+                format!("\"{parent}\"")
+            }
+        ) + "\n"
+    };
+    // a1 底下先后起了六枝，前五枝都回退掉。
+    let mut body = line("u1", "", "user") + line("a1", "u1", "assistant").as_str();
+    for k in 2..=7 {
+        body += &line(&format!("u{k}"), "a1", "user");
+    }
+    let path = proj.join("sum-sid.jsonl");
+    std::fs::write(&path, &body).unwrap();
+    let path = path.to_string_lossy().into_owned();
+    let page = |from: Option<u64>, limit: Option<u64>| {
+        branch_page(
+            &home,
+            BranchReq {
+                path: path.clone(),
+                from,
+                limit,
+            },
+            usize::MAX,
+        )
+        .unwrap()
+    };
+    let whole = page(None, None);
+    assert_eq!(
+        whole.off.len(),
+        5,
+        "夹具的主线外清单该有五条：{:?}",
+        whole.off
+    );
+    assert_eq!(whole.sum, crate::wire::branch_sum(&whole.off));
+    let mut from = 0u64;
+    let mut seen = 0;
+    loop {
+        let p = page(Some(from), Some(2));
+        let end = from as usize + p.off.len();
+        assert_eq!(
+            p.sum,
+            crate::wire::branch_sum(&whole.off[..end]),
+            "从第 {from} 条起那一页"
+        );
+        seen += 1;
+        match p.next {
+            Some(n) => from = n,
+            None => break,
+        }
+    }
+    assert_eq!(seen, 3);
+    // 线上那一形带这一格。
+    assert_eq!(
+        serde_json::to_value(&whole).unwrap()["sum"],
+        serde_json::Value::String(whole.sum.clone())
+    );
+    std::fs::remove_dir_all(&home).ok();
+}

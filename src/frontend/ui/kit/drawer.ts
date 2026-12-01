@@ -78,7 +78,6 @@ export function openDrawer(spec: DrawerSpec): DrawerHandle {
   const layer: OverlayHandle = {
     handleEsc: () => {
       void close();
-      return true;
     },
   };
   const close = async (): Promise<boolean> => {
@@ -98,6 +97,6 @@ export function openDrawer(spec: DrawerSpec): DrawerHandle {
   };
   dispatcher.pushOverlay(layer);
   document.body.append(dim, panel);
-  (panel.querySelector<HTMLElement>("input, textarea, select") ?? x).focus();
+  (panel.querySelector<HTMLElement>("input, textarea") ?? x).focus();
   return { root: panel, close };
 }

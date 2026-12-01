@@ -8,8 +8,8 @@ vi.mock("../../../src/frontend/ui/copy-table", () => ({
   copyText: (k: string, a?: Record<string, unknown>) => (a ? `${k}(${Object.entries(a).map(([x, y]) => `${x}=${String(y)}`).join(",")})` : k),
 }));
 
-import { blocksOfGroup, groupsCell, sliceForGroup } from "../../../src/frontend/ui/views/plan-groups.ts";
-import type { PlanBlock, PlanList } from "../../../src/frontend/ui/plan-reads.ts";
+import { blocksOfGroup, groupsCell, sliceForGroup } from "../../../src/frontend/ui/features/plan/views/plan-groups.ts";
+import type { PlanBlock, PlanList } from "../../../src/frontend/ui/features/plan/plan-reads.ts";
 
 type G = PlanBlock["groups"];
 const block = (id: string, groups: G): PlanBlock => ({ id, cells: [id], groups }) as unknown as PlanBlock;

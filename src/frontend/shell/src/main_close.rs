@@ -3,15 +3,13 @@
 //!
 //! 进程退不退照 [`closing_exits`]：主窗销毁时壳只顺手收掉设置窗（`lib.rs::windows_to_destroy_after`），还开着的查看窗 / agent 窗会把进程吊住
 //! ⇒ 那时关主窗不是退出，不问。会退 ⇒ 问本机后端一条 `machine-interrupts`（带 `appExit` ＋ `fleet` ＋ 文件窗口那张表的两个数，[`request_of`]；
-//! 与「现在重启」同一问，[`BUDGET`] 为期）。会断什么由后端排成「中断 · 保留」两行写好（`rows`），这里只画：空 ⇒ 直接关，
-//! 不空 ⇒ 原生确认框（不靠网页画），取消 ⇒ 不关。本机后端问不到 · 到期 ⇒ 框里只说一句「问不到」（`quitNow.dialog.unknown`）。
+//! 与「现在重启」同一问，[`BUDGET`] 为期）。会断什么由后端写好整段确认正文（`confirm`），这里只摆：没有 ⇒ 直接关，
+//! 有 ⇒ 原生确认框（不靠网页画）原样当正文，取消 ⇒ 不关。本机后端问不到 · 到期 ⇒ 框里只说一句「问不到」（`quitNow.dialog.unknown`）。
 //!
 //! 买不到：主窗先关、最后一个查看窗后关（那一下才退）这条路不问；原生框的默认焦点由系统定（不保证落在［取消］）。
 
 use crate::chan::host::busy::FilewinTotals;
-use cmd_wire::machine::{
-    FilewinBusy, InterruptAct, InterruptRow, MachineInterruptsReply, MachineInterruptsReq,
-};
+use cmd_wire::machine::{FilewinBusy, InterruptAct, MachineInterruptsReply, MachineInterruptsReq};
 use copy_core::{copy_text, Discard, Why};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,19 +39,6 @@ pub(crate) fn request_of(files: FilewinTotals) -> MachineInterruptsReq {
     }
 }
 
-/// 确认框正文：后端写好的那几行，一行抬头、底下逐项。
-pub(crate) fn dialog_text(rows: &[InterruptRow]) -> String {
-    rows.iter()
-        .map(|r| {
-            std::iter::once(r.label.clone())
-                .chain(r.items.iter().map(|i| format!("· {i}")))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 /// 关主窗那一下放不放行（`false` ＝ 在框里取消了）。问、弹框都由调用方给（判据喂假的）；`ask` 到 `budget` 没回 ⇒ 当问不到。
 pub(crate) async fn settle<A, AF, C, CF>(exits: bool, ask: A, budget: Duration, confirm: C) -> bool
 where
@@ -67,8 +52,11 @@ where
     }
     let body = match tokio::time::timeout(budget, ask()).await.ok().flatten() {
         None => copy_text("quitNow.dialog.unknown", &[]),
-        Some(r) if r.rows.is_empty() => return true,
-        Some(r) => dialog_text(&r.rows),
+        Some(MachineInterruptsReply { confirm: None, .. }) => return true,
+        Some(MachineInterruptsReply {
+            confirm: Some(text),
+            ..
+        }) => text.0,
     };
     confirm(body).await
 }

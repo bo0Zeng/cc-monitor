@@ -11,11 +11,11 @@ import com.ccmonitor.mobile.core.wire.gen.Tab
 import com.ccmonitor.mobile.core.wire.gen.Tone
 import com.ccmonitor.mobile.link.Fetched
 import com.ccmonitor.mobile.ui.Wires
-import com.ccmonitor.mobile.ui.chat.FakeCoreLink
-import com.ccmonitor.mobile.ui.chat.linkConnecting
-import com.ccmonitor.mobile.ui.chat.linkDown
-import com.ccmonitor.mobile.ui.chat.machineOf
-import com.ccmonitor.mobile.ui.usage.QuotaGolden
+import com.ccmonitor.mobile.ui.accounts.quota.QuotaGolden
+import com.ccmonitor.mobile.ui.sessions.record.FakeCoreLink
+import com.ccmonitor.mobile.ui.sessions.record.linkConnecting
+import com.ccmonitor.mobile.ui.sessions.record.linkDown
+import com.ccmonitor.mobile.ui.sessions.record.machineOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope

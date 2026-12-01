@@ -13,7 +13,6 @@ import {
 import {
   closeMenu,
   menuGeneration,
-  menuOpen,
   openMenu,
   updateMenuItem,
 } from "../../../../src/frontend/ui/kit/menu";
@@ -84,11 +83,7 @@ describe("弹出菜单", () => {
     b.click();
     expect(skip).not.toHaveBeenCalled();
     a.click();
-    expect([run.mock.calls.length, menuOpen(), menus().length]).toEqual([
-      1,
-      false,
-      0,
-    ]);
+    expect([run.mock.calls.length, menus().length]).toEqual([1, 0]);
   });
 
   it("组名一行只读、不进键盘走位；单选组：点一项 ⇒ 勾挪到它（同组别的去勾）、菜单不关、调它的 onClick；别的组不动；跟着单选走的灰字随之重取", () => {
@@ -128,7 +123,7 @@ describe("弹出菜单", () => {
       [work, home, tmux, direct].map((b) => b.getAttribute("aria-checked")),
     ).toEqual(["true", "false", "false", "true"]);
     home.click();
-    expect(menuOpen(), "点单选菜单不关").toBe(true);
+    expect(menus().length, "点单选菜单不关").toBe(1);
     expect(
       [work, home, tmux, direct].map((b) => b.getAttribute("aria-checked")),
     ).toEqual(["false", "true", "false", "true"]);

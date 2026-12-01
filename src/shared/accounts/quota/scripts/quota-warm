@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""quota-warm：让各账号的 5h 窗口尽早开始计时。
+
+经 `ccm -- --resident-call` 查询本机后端守护进程的 `quota-read`，按每个账号的 `warm` 处理：
+- 窗口在计时（重置时刻在将来）⇒ 不发送，休眠到 `warm.at`；
+- 窗口已过期，或本机中继从未采到该账号的数据 ⇒ 用该账号发送一条最短的消息，让窗口开始计时
+  （正在计时的窗口不会因此被推后；从未采到数据的账号只有发送一条才能知道它此刻的状态）；
+- 被拒绝（5h 或 7d 已用尽）· 登录失效 ⇒ 按 `warm.at` 再检查。
+
+发送方式：调用守护进程的 `quota-warm`（发送逻辑与「同一账号 15 分钟内只成功发送一次，失败的不计」这一记录只保存在守护进程中，轮换决策后开窗也调用它）。
+发送后重新读取 `quota-read`，下次唤醒时刻取它的 `warm.at`；仍为发送 ⇒ 未成功，稍后重试。可读时刻由后端写好（`warm.atText`），这里原样使用。
+
+用法：
+  quota-warm status             只读：列出各账号的重置时刻
+  quota-warm once               运行一次（需要发送的发送）后退出
+  quota-warm run                先运行一次，之后按最早的唤醒时刻自动唤醒再运行，持续运行
+  选项：--accounts work,personal（不指定 ⇒ quota-read 的 candidates：有过读数的账号 ＋ 账号库中尚无读数的账号）· --dry-run
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+CCM = os.path.join(HOME, ".cc-monitor", "bin", "ccm")
+
+RETRY_S = 15 * 60      # 发送未成功 / 读取额度记录失败 ⇒ 间隔这么久再试
+READ_WITHIN_S = 60     # 读取额度记录的等待时长（由发起方决定）
+SEND_WITHIN_S = 150    # 发送的等待时长：后端单次发送自己的期限是 120 秒
+SLEEP_CHUNK_S = 600    # 长时间休眠分段：机器休眠恢复后按实际时刻重新计算
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def call(cmd, args, within_s):
+    """向本机后端守护进程发送一条帧命令 ⇒ 响应；失败 ⇒ RuntimeError（错误码：说明）。"""
+    p = subprocess.run(
+        # 不带 `--tz` ⇒ 响应中的时刻按本机时钟书写。
+        [CCM, "--", "--resident-call", "--stdin-line", "--within-ms", str(within_s * 1000)],
+        input=json.dumps({"cmd": cmd, "args": args}),
+        cwd=HOME, capture_output=True, text=True, timeout=within_s + 10,
+    )
+    if p.returncode != 0:
+        try:
+            e = json.loads(p.stderr.strip().splitlines()[-1])
+            raise RuntimeError(f"{e.get('code')}：{e.get('said')}")
+        except (ValueError, IndexError, AttributeError):
+            raise RuntimeError(f"退出码 {p.returncode}，响应无法解析") from None
+    return json.loads(p.stdout)
+
+
+def quota_read():
+    return call("quota-read", {}, READ_WITHIN_S)
+
+
+def entries(q):
+    return q.get("accounts", []) + q.get("unseen", [])
+
+
+def judge(q, key):
+    """一个账号 (agent, account) 此刻如何处理 ⇒ (动作, 唤醒时刻, 可读时刻, 说明)。判定在 cc-monitor 核心完成（quota-read 每个账号的 `warm`），这里原样使用。"""
+    agent, name = key
+    entry = next((a for a in entries(q) if a.get("agent") == agent and a.get("account") == name), None)
+    if entry is None:
+        return "skip", None, None, "本机账号库中没有该账号"
+    w = entry.get("warm") or {}
+    return w.get("act", "skip"), w.get("at"), w.get("atText"), w.get("text", "")
+
+
+def send(key):
+    """调用守护进程的 quota-warm 发送一条 ⇒ 结果说明。"""
+    agent, name = key
+    try:
+        d = call("quota-warm", {"agent": agent, "account": name}, SEND_WITHIN_S)
+    except subprocess.TimeoutExpired:
+        return "超时"
+    except Exception as e:  # noqa: BLE001 —— 发送失败只记一行，不让常驻运行的进程退出
+        return str(e) or "响应无法解析"
+    return "已发送" if d.get("sent") else "15 分钟内已发送过"
+
+
+def keys(q, accounts):
+    """要检查的账号，每项一个 (agent, account)：指定了 `--accounts` ⇒ 额度记录中名字相符的；未指定 ⇒ quota-read 的 `candidates`（核心选好），不另行扫描账号库。"""
+    rows = entries(q) if accounts else q.get("candidates", [])
+    out = []
+    for c in rows:
+        k = (c.get("agent"), c.get("account"))
+        if k[1] and (not accounts or k[1] in accounts) and k not in out:
+            out.append(k)
+    out += [(None, n) for n in accounts if all(k[1] != n for k in out)]
+    return out
+
+
+def label(key):
+    agent, name = key
+    return f"{agent}/{name}" if agent else name
+
+
+def one_pass(accounts, dry_run):
+    """运行一次，返回 (下次唤醒时刻, 可读时刻)；没有要检查的账号 ⇒ (None, None)。"""
+    try:
+        q = quota_read()
+    except Exception as e:  # noqa: BLE001 —— 读取失败就稍后重试，不让常驻运行的进程退出
+        log(f"读取额度记录失败：{e} ⇒ 15 分钟后重试")
+        return time.time() + RETRY_S, None
+    sent = []
+    for key in keys(q, accounts):
+        action, _, _, why = judge(q, key)
+        if action == "send" and not dry_run:
+            log(f"{label(key)}: {why} ⇒ {send(key)}")
+            sent.append(key)
+        elif action == "send":
+            log(f"{label(key)}: {why} ⇒ 需要发送（--dry-run，未发送）")
+        else:
+            log(f"{label(key)}: {why}" + ("" if action == "wait" else "，跳过"))
+    if sent:
+        try:
+            q = quota_read()
+        except Exception as e:  # noqa: BLE001
+            log(f"发送后重新读取额度记录失败：{e} ⇒ 15 分钟后重试")
+            return time.time() + RETRY_S, None
+    wakes = []
+    for key in keys(q, accounts):
+        action, at, at_text, why = judge(q, key)
+        if action == "wait" and at:
+            if key in sent:
+                log(f"{label(key)}: {why}")
+            wakes.append((at, at_text))
+        elif action == "send":
+            # 发送后仍为发送 ⇒ 未成功；--dry-run 只判定不发送 ⇒ 同样稍后再检查；重新读取时才变为发送的 ⇒ 立即再运行一次。
+            if key in sent:
+                log(f"{label(key)}: 仍未开始计时 ⇒ 未成功，15 分钟后重试")
+            wakes.append((time.time() + (RETRY_S if key in sent or dry_run else 0), None))
+    return min(wakes, key=lambda w: w[0]) if wakes else (None, None)
+
+
+def status(accounts):
+    try:
+        q = quota_read()
+    except Exception as e:  # noqa: BLE001 —— 读取失败只输出原因，不输出调用栈
+        sys.exit(f"读取额度记录失败：{e}")
+    for key in keys(q, accounts):
+        action, _, _, why = judge(q, key)
+        print(f"{label(key):16} {why}" + ("  ⇒ 需要发送" if action == "send" else ""))
+
+
+def hold_lock():
+    """同一时刻只运行一个实例：锁文件放在 `$XDG_RUNTIME_DIR`（不存在 ⇒ /tmp，按 uid 区分），不写入 cc-monitor 的数据目录。"""
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    path = os.path.join(run, "quota-warm.lock") if run else f"/tmp/quota-warm-{os.getuid()}.lock"
+    try:
+        # 不跟随符号链接（/tmp 下的文件名可被猜到）；取得锁之后才清空并写入 pid，不擦掉正在运行的实例写的内容。
+        f = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+")
+    except OSError as e:
+        sys.exit(f"无法打开锁文件（{path}）：{e}")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("另一个 quota-warm 正在运行（锁文件：%s）" % path)
+    f.truncate(0)
+    f.write(str(os.getpid()))
+    f.flush()
+    return f
+
+
+def main():
+    ap = argparse.ArgumentParser(description="让各账号的 5h 窗口尽早开始计时")
+    ap.add_argument("mode", choices=["status", "once", "run"])
+    ap.add_argument("--accounts", help="逗号分隔的账号名（不指定 ⇒ 额度记录的候选账号：有过读数的 ＋ 账号库中尚无读数的）")
+    ap.add_argument("--dry-run", action="store_true", help="只判定、不发送")
+    a = ap.parse_args()
+    accounts = [x for x in (a.accounts or "").split(",") if x]
+    if a.mode == "status":
+        status(accounts)
+        return
+    _lock = hold_lock()  # 保留引用：进程存活期间一直持有这把锁
+    log(f"开始（{a.mode}）：{', '.join(accounts) or '额度记录的候选账号'}")
+    while True:
+        wake, wake_text = one_pass(accounts, a.dry_run)
+        if a.mode == "once":
+            return
+        if wake is None:
+            log("没有要检查的账号，退出")
+            return
+        if wake < time.time() + 30:
+            wake, wake_text = time.time() + 30, None
+        log(f"下次 {wake_text}" if wake_text else f"下次 {int((wake - time.time()) // 60)} 分钟后")
+        while (left := wake - time.time()) > 0:
+            time.sleep(min(left, SLEEP_CHUNK_S))
+
+
+if __name__ == "__main__":
+    main()

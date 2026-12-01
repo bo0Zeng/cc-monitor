@@ -952,7 +952,7 @@ impl Workspace {
             .show_separator_line(false)
             .show(ui, |ui| self.pane_on_mut(f).toolbar_ui(ui));
         // 和那台断着 ⇒ 工具条下一条窗口级警告条：在重连 ⇒「devbox 断开 · 重新连接中…」；
-        //   一轮没连上 ⇒「devbox 离线 · 采样 13:40」＋［重新连接］（采样 ＝ 摆着的这一屏是什么时候列到的）；
+        //   一轮没连上 ⇒「devbox 离线 · 采样于 13:40」＋［重新连接］（采样于 ＝ 那台最后一次答列目录的时刻，后端写好的 `seen`）；
         //   和 monitor 断了 ⇒「与 cc-monitor 的连接已断开 …」＋［关闭窗口］。
         if let Some(seen) = self.gate.seen().filter(|_| self.gate.offline()) {
             let machine = self.pane_on(f).source.label();
@@ -971,21 +971,14 @@ impl Workspace {
                     Vec::new(),
                 ),
                 _ => {
-                    let at = self
-                        .pane_on(f)
-                        .listing
-                        .landed
-                        .load(std::sync::atomic::Ordering::SeqCst);
-                    let text = if at > 0 {
-                        copy_text(
-                            "rsFilewinChrome.link.offline",
-                            &[
-                                ("machine", &machine),
-                                ("time", &super::source::mtime_text(at).short),
-                            ],
-                        )
-                    } else {
-                        copy_core::offline(&machine)
+                    let seen = self.pane_on(f).listing.seen.lock().unwrap().clone();
+                    let text = match seen {
+                        Some(s) => copy_text(
+                            // 「{machine} 离线 · {seen}」与「文件与数据」页那一句同文，只住一个键。
+                            "dataPage.placed.stale",
+                            &[("machine", &machine), ("seen", &s.said.0)],
+                        ),
+                        None => copy_core::offline(&machine),
                     };
                     (text, vec![copy_text("history.list.reconnect", &[])])
                 }

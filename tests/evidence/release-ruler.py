@@ -130,6 +130,9 @@ except ImportError:                                     # pragma: no cover —�
     tomllib = None
 
 ROOT = Path(os.environ.get("RELEASE_RULER_ROOT") or Path(__file__).resolve().parents[2])
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import tree_facts  # noqa: E402  树况的读法只住那一份
 TARGET = Path(os.environ.get("RELEASE_WORKFLOW") or (ROOT / ".github" / "workflows" / "release.yml"))
 
 #: 🔴 **闭集只有这一个住址**：`release.yml` 里「发不发布」那个闸的字面，钉在这两个常量上。
@@ -878,7 +881,7 @@ MOBILE_JOB = "build-mobile"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 #: 签名材料只从这四个 GitHub secrets 来（`src/doc/RELEASING.md` §2.3）。
 SIGN_SECRETS = {"ANDROID_KEYSTORE_B64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"}
-#: 签名凭据那几样不许进仓：`.gitignore` 要挡住、`git ls-files` 里一份都不许有。
+#: 签名凭据那几样不许进仓：`.gitignore` 要挡住、树况的文件清单里一份都不许有。
 SIGN_FILES = ["src/mobile/keystore.properties", "src/mobile/release.jks", "src/mobile/release.keystore",
               "release.jks", "keystore.properties"]
 SIGN_FILE_RE = re.compile(r"(^|/)(keystore\.properties|[^/]*\.jks|[^/]*\.keystore)$")
@@ -1692,17 +1695,31 @@ def run_checks(emit):
     check(len(verify) == 1 and builds and verify[0] > builds[0],
           "⑱e打包之后核 APK：签名（印证书指纹）· versionName == package.json 的 version",
           "现打 %d 步" % len(verify))
-    # 签名凭据那几样不进仓：`.gitignore` 挡得住，`git ls-files` 里一份都没有。
+    # 签名凭据那几样不进仓：`.gitignore` 挡得住，树况的文件清单（跟踪的 ＋ 没跟踪又没忽略的）里一份都没有。
+    #   编译机上没有 `.git`：清单读树况 `.ccm-tree/files`（门禁 · 快检先在本机写好）；挡不挡得住照仓里各份 `.gitignore`
+    #   在一个空的临时 git 仓里问 `check-ignore --no-index`（只认仓里的规则，不认这台的全局 excludesFile）。
     try:
-        ign = subprocess.run(["git", "check-ignore", "--no-index", "--"] + SIGN_FILES, cwd=str(ROOT),
-                             capture_output=True, text=True, timeout=30)
+        files = tree_facts.files(ROOT)
+        tracked = [f for f in files if SIGN_FILE_RE.search(f)]
+        with tempfile.TemporaryDirectory() as scratch:
+            sub = Path(scratch)
+            for f in files:
+                if f == ".gitignore" or f.endswith("/.gitignore"):
+                    (sub / f).parent.mkdir(parents=True, exist_ok=True)
+                    (sub / f).write_bytes((ROOT / f).read_bytes())
+            git = ["git", "-c", "core.excludesFile=/dev/null", "-C", scratch]
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            subprocess.run(git + ["init", "-q", "--template="], capture_output=True, timeout=30, check=True, env=clean)
+            ign = subprocess.run(git + ["check-ignore", "--no-index", "--"] + SIGN_FILES, capture_output=True,
+                                 text=True, timeout=30, env=clean)
+        if ign.returncode not in (0, 1):  # 0 有挡住的 · 1 一份都没挡住；别的是 git 出错
+            raise subprocess.SubprocessError("check-ignore 退 %d：%s" % (ign.returncode, ign.stderr.strip()))
         ignored = set(ign.stdout.split())
-        tracked = [f for f in subprocess.run(["git", "ls-files"], cwd=str(ROOT), capture_output=True,
-                                             text=True, timeout=60).stdout.splitlines() if SIGN_FILE_RE.search(f)]
         check(ignored == set(SIGN_FILES) and not tracked, "⑱f签名凭据不进仓·`.gitignore` 挡住、仓里一份都没有",
               "没挡住 %s · 进了仓的 %s" % (sorted(set(SIGN_FILES) - ignored), tracked))
-    except (OSError, subprocess.TimeoutExpired) as e:
-        check(False, "⑱f签名凭据不进仓·`.gitignore` 挡住、仓里一份都没有", "git 跑不起来：%s —— 判不了，按红记" % e)
+    except (tree_facts.Missing, OSError, subprocess.SubprocessError) as e:
+        check(False, "⑱f签名凭据不进仓·`.gitignore` 挡住、仓里一份都没有",
+              "读不到树况或 git 跑不起来：%s —— 判不了，按红记" % e)
 
     return (1 if fails else 0), passes[0], fails
 

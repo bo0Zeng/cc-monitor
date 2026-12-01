@@ -2,14 +2,14 @@
 //!
 //! 核原文：`apikey-key-set` 节逐字「别的行与未知键一个不动」·「`bad_file`（现有文件解析不了 ⇒ **不覆盖**，人手编的内容不许被抹掉）」；
 //! 写者今天只剩一种 —— 每台机器那台后端的
-//! `accounts/upstream_select/file_face.rs`（本机也是；monitor 那侧的写口删了）—— 它用本模块的纯逻辑兑现这几句 —— 本族判的就是那份共用逻辑。手编 JSON 原样即用、模板自带字段名那几条守
+//! `accounts/relay/file_face.rs`（本机也是；monitor 那侧的写口删了）—— 它用本模块的纯逻辑兑现这几句 —— 本族判的就是那份共用逻辑。手编 JSON 原样即用、模板自带字段名那几条守
 //! 逐字「只放一个凭据文件、一次界面都不开，中转就能用那把 key」。
 //! ⚠ 落盘键序（按名 · 递归 · 数组保序）与 `auth_style` 往返那几条今天没有逐字原文。
 //! ⚠ `INVARIANTS §42` 的机检只核字段名落节、不核行为；契约里行为句不漂靠的是本族。
 
 use super::*;
 
-/// `KS9①`：格式是**明文 JSON**，不是二进制、不是密文块。
+/// 格式是**明文 JSON**，不是二进制、不是密文块。
 ///
 /// 量法：把一份带 key 的文档序列化出来，断言**用一个通用 JSON 解析器读得回来**，
 /// 且 key 的明文**逐字**出现在文本里（这一条正是「明文」的定义，不是缺陷）。
@@ -25,7 +25,7 @@ fn what_lands_on_disk_is_plain_json_a_human_can_read() {
     assert!(back.is_object());
 }
 
-/// `KS9③`：**导入** —— 把一份现成 JSON 放进去就算配好，不需要任何迁移步骤。
+/// **导入** —— 把一份现成 JSON 放进去就算配好，不需要任何迁移步骤。
 #[test]
 fn a_hand_authored_json_is_accepted_as_is_with_no_migration_step() {
     // 一份**人手写**的文件：有未知键、有注释性字段、键的顺序是人的顺序。
@@ -41,7 +41,7 @@ fn a_hand_authored_json_is_accepted_as_is_with_no_migration_step() {
     assert!(doc.get("_schema_version").is_none());
 }
 
-/// `KS9`：文件不存在时要给一份模板 —— 否则「导入」这条要靠猜。
+/// 文件不存在时要给一份模板 —— 否则「导入」这条要靠猜。
 #[test]
 fn the_template_is_itself_a_valid_store_and_names_the_field() {
     let doc = parse(&template()).expect("模板自己必须是合法的一份 store");
@@ -52,7 +52,7 @@ fn the_template_is_itself_a_valid_store_and_names_the_field() {
     assert!(doc.contains_key("_note"));
 }
 
-/// `KS10①`：保留未知键。**人加的字段不许被抹掉。**
+/// 保留未知键。**人加的字段不许被抹掉。**
 #[test]
 fn merging_a_key_never_swallows_anything_the_human_wrote() {
     let hand = parse(r#"{"_note":"别删我","api_key":"OLD","zzz_last":1,"aaa_first":[1,2]}"#)
@@ -66,11 +66,11 @@ fn merging_a_key_never_swallows_anything_the_human_wrote() {
     assert_eq!(merged.len(), 4, "键数变了 —— 有东西被吃掉或凭空多出来了");
 }
 
-/// ★★ `KS10②` 的**正主**：顺序按**名字**定，不按**到达先后**定。
+/// ★★ 落盘键序的**正主**：顺序按**名字**定，不按**到达先后**定。
 ///
 /// 它直接喂 `ordered_keys` 一个乱序序列 ⇒ 与 `serde_json::Map` 今天是
 /// `BTreeMap` 还是 `IndexMap` **无关**。
-/// 〔立项理由：`MU9` 实测把排序删掉，隔壁那条端到端判据 19 全绿 —— 详见 `ordered_keys` 头注。〕
+/// 落盘那几条判据走 `to_pretty_json`（排序是它自己做的，不经过 `ordered_keys`），`Map` 又是按键有序的 `BTreeMap`：删掉这里的排序它们照样绿，所以本条直接喂乱序给 `ordered_keys`。
 #[test]
 fn ordering_is_by_name_not_by_arrival() {
     let arrival: Vec<String> = ["zzz", "mmm", "aaa", "bbb"]
@@ -91,7 +91,7 @@ fn ordering_is_by_name_not_by_arrival() {
     );
 }
 
-/// `KS10②` 的**端到端那一半**（整份进、整份出）：落盘顺序由渲染时的排法定，不由 `Map` 的迭代顺序定。
+/// 落盘键序的**端到端那一半**（整份进、整份出）：落盘顺序由渲染时的排法定，不由 `Map` 的迭代顺序定。
 /// 注入倒序排法 ⇒ 输出跟着倒，证明顺序出自排法这一处（与 `Map` 是 `BTreeMap` 还是 `IndexMap` 无关）。
 #[test]
 fn the_field_order_does_not_depend_on_the_map_implementation() {
@@ -129,7 +129,7 @@ fn the_field_order_does_not_depend_on_the_map_implementation() {
     );
 }
 
-/// ★★ **`KS10` 的交错那一格**（PM 08-27 点名：别测成「写完能读回来」，那测不到覆盖）。
+/// ★★ **保留人手改动：读与写之间人改了别的键**（别测成「写完能读回来」，那测不到覆盖）。
 ///
 /// 场景逐字：**人改了 A，程序写 B，A 还在不在。**
 /// 这里模拟的是那条真实的时间线 ——
@@ -208,10 +208,10 @@ fn several_shapes_all_mean_not_configured() {
 
 // ================================================================ 多条
 
-/// ★★ **`KH5a`**：`KS9③`（导入）在**多条**形状下重验 —— 一份人手写的多账号 JSON
+/// ★★ **导入**在**多条**形状下重验 —— 一份人手写的多账号 JSON
 /// 放进去就算配好，**两层的未知键都还在**，不需要任何迁移步骤。
 ///
-/// ⚠ `KS9` 那几条原来只在**一条**的形状上验过（件计划 `§0c` 第 3 问逐字）。
+/// ⚠ `a_hand_authored_json_is_accepted_as_is_with_no_migration_step` 那几条单条导入判据只验一条的形状；这条补多条的形状。
 #[test]
 fn a_hand_authored_multi_account_file_is_read_as_a_table_with_both_layers_intact() {
     let hand = r#"{
@@ -301,7 +301,7 @@ fn the_legacy_top_level_key_becomes_one_named_row_not_a_default_row() {
 ///
 /// 这是存储那一层的那一半：**零条 ⇒ `/s/` 全部 404**（上游选择查不到行）。
 /// 只要这里凭空多出一条什么都没配的行，「查不到就用它」马上就写得出来了，
-/// 而那正是件计划逐字禁的**回落**。
+/// 而那正是这一层禁的**回落**。
 ///
 /// ⚠ 模板里 `accounts` 是**空对象**、`api_key` 是**空串** ——
 /// 例子写在 `_note_accounts` 那句**散文**里，不是一条活的行。
@@ -471,7 +471,7 @@ fn a_top_level_auth_style_on_its_own_does_not_conjure_a_row() {
     );
 }
 
-/// ★★★ **`KH5b` 的正主**〔件计划 `§0c` 第 3 问逐字点名的那个**新**形状〕：
+/// ★★★ **只改一条的正主**（多账号文件）：
 /// **程序只改其中一条，别的条不许被动。**
 ///
 /// # 量法：**B 那一条序列化出来的文本逐字节相等**
@@ -519,7 +519,7 @@ fn writing_one_account_leaves_every_other_account_byte_for_byte_untouched() {
     assert_eq!(merged_b["accounts"]["B"]["nested"]["z"], 1);
 }
 
-/// **`KH5b` 的第二半**：往一份**还没有 `accounts` 段**的文件里写一条账号，
+/// **只改一条的第二半**：往一份**还没有 `accounts` 段**的文件里写一条账号，
 /// 顶层原有的东西（含那把顶层 key）一个都不许被吃掉。
 #[test]
 fn adding_the_first_account_to_a_legacy_file_keeps_the_legacy_half() {
@@ -534,7 +534,7 @@ fn adding_the_first_account_to_a_legacy_file_keeps_the_legacy_half() {
     assert_eq!(ids, vec![LEGACY_ACCOUNT_ID, "newone"]);
 }
 
-/// **`KH5c`**：落盘文本在**深度 ≥2** 上也按键名排；注入倒序排法 ⇒ 深度 2 跟着倒，证明每一层都经过排法。
+/// 落盘文本在**深度 ≥2** 上也按键名排；注入倒序排法 ⇒ 深度 2 跟着倒，证明每一层都经过排法。
 #[test]
 fn nested_objects_are_also_ordered_by_name_in_what_lands_on_disk() {
     let doc = parse(r#"{"accounts":{"b":{"zzz":1,"aaa":2},"a":{"mmm":3}}}"#).expect("夹具");
@@ -642,14 +642,15 @@ fn the_template_notes_come_from_the_copy_table_and_the_error_names_the_file() {
         doc["_note_auth_style"],
         copy_core::copy_text("credsStore.template.noteAuthStyle", &[])
     );
-    // 例子里点的就是骨架里那两个字段名（名字只住常量一处）。
+    // 例子里点的是号表与端点那两个字段名（名字只住常量一处）；key 住每个号自己的号目录，例子不教人往表里写 key。
     let acc = doc["_note_accounts"].as_str().expect("说明是字符串");
     assert!(
         acc.contains(&format!(
-            "\"{ACCOUNTS_FIELD}\": {{ \"my-account\": {{ \"{KEY_FIELD}\""
+            "\"{ACCOUNTS_FIELD}\": {{ \"my-account\": {{ \"{BASE_URL_FIELD}\""
         )),
         "{acc}"
     );
+    assert!(!acc.contains(KEY_FIELD), "例子又教人往表里写 key：{acc}");
     assert_eq!(doc.len(), 5, "骨架多了 / 少了键：{t}");
     let said = StoreError::NotAnObject
         .said(std::path::Path::new("/h/c/apikey-credentials.json"))
@@ -680,4 +681,70 @@ fn removing_and_restoring_one_account_touches_only_that_account() {
     assert_eq!(back["accounts"]["a"], doc["accounts"]["a"]);
     assert_eq!(back["accounts"]["c"]["api_key"], "sk-c");
     assert_eq!(restore_account(&later, "nope", &doc), later);
+}
+
+/// 「不发鉴权头」那一行：写下 `none`、摘掉那一行的 key，别的格与别的行一个不动。
+#[test]
+fn setting_no_auth_writes_none_and_drops_that_rows_key_only() {
+    let cur = parse(
+        r#"{"accounts":{"a":{"api_key":"KEY-A","base_url":"http://127.0.0.1:18002","x":1},"b":{"api_key":"KEY-B"}}}"#,
+    )
+    .expect("夹具");
+    let out = merge_account_auth_style(&drop_account_key(&cur, "a"), "a", AuthStyle::NoAuth);
+    let a = &out[ACCOUNTS_FIELD]["a"];
+    assert_eq!(a[AUTH_STYLE_FIELD], "none");
+    assert!(a.get(KEY_FIELD).is_none(), "那一行的 key 没摘掉");
+    assert_eq!(a[BASE_URL_FIELD], "http://127.0.0.1:18002");
+    assert_eq!(a["x"], 1, "未知键被吃了");
+    assert_eq!(out[ACCOUNTS_FIELD]["b"][KEY_FIELD], "KEY-B", "别的行被动了");
+    let e = read_accounts(&out);
+    let a = e.iter().find(|e| e.id == "a").expect("a");
+    assert!(a.key.is_none());
+    assert_eq!(a.auth_style, AuthStyleSetting::Known(AuthStyle::NoAuth));
+}
+
+/// 模型名映射：读出三档（空串 · 不是串的当没写）；写只动给了的那几档，空串摘掉那一档，摘空了整格不留。
+#[test]
+fn model_names_read_and_merge_slot_by_slot() {
+    let cur = parse(
+        r#"{"accounts":{"a":{"api_key":"K","models":{"main":"m1","small":" ","subagent":3}}}}"#,
+    )
+    .expect("夹具");
+    let a = read_accounts(&cur).pop().expect("a");
+    assert_eq!(
+        a.models,
+        Models {
+            main: Some("m1".into()),
+            small: None,
+            subagent: None,
+        }
+    );
+    let out = merge_account_models(
+        &cur,
+        "a",
+        &Models {
+            main: None,
+            small: Some("s1".into()),
+            subagent: None,
+        },
+    );
+    assert_eq!(
+        out[ACCOUNTS_FIELD]["a"][MODELS_FIELD]["main"], "m1",
+        "没给的那一档被动了"
+    );
+    assert_eq!(out[ACCOUNTS_FIELD]["a"][MODELS_FIELD]["small"], "s1");
+    let cleared = merge_account_models(
+        &out,
+        "a",
+        &Models {
+            main: Some(String::new()),
+            small: Some(String::new()),
+            subagent: Some(String::new()),
+        },
+    );
+    assert!(
+        cleared[ACCOUNTS_FIELD]["a"].get(MODELS_FIELD).is_none(),
+        "三档都摘了还留着空格"
+    );
+    assert_eq!(cleared[ACCOUNTS_FIELD]["a"][KEY_FIELD], "K");
 }

@@ -12,7 +12,7 @@
  *   增量要不到 / 被重写 ⇒ 从 0 重要 · 老后端 ⇒ 灰掉说原因、此后不再要 · 关 tab 之后迟到的不回写；
  * - 跳：已建卡的滚过去 · 没建卡的标出来 · 🔴 上翻补批之后再点 ⇒ 撤标记（`不可跳 → 可跳` 的活体）。
  *
- * # 台子（🔴 渲染管线是**真的**，这是本文件与 `tabs.vitest.ts` 的关键差别）
+ * # 台子（🔴 渲染管线是**真的**，这是本文件与标签页那几份判据（`tabs-*.vitest.ts`）的关键差别）
  *
  * 只 mock 掉 IPC 与几个纯外部动作；`list_user_inputs` 由 `session-viewer-rig.ts` 的
  * `outlineBackend` 替身回答 —— 它**不判**，每条清单项由用例逐条写明（异源：不是拿前端算出来的去对前端）。
@@ -46,7 +46,7 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../../src/frontend/ui/behavior", () => ({
   getBehavior: vi.fn().mockResolvedValue({ resumeCommand: "cct" }),
 }));
@@ -61,15 +61,13 @@ import {
   withSession,
   outlineBackend,
   outlineEntry,
-  settleOutline,
   type RigPayload,
   type ViewerRigHandles,
 } from "../../../test-support/session-viewer-rig";
 import { REPO_ROOT } from "../../../test-support/repo-root";
-import { TabManager, type Tab } from "../../../../src/frontend/ui/tabs";
-import { MAX_TRANSIENT_FAILURES } from "../../../../src/frontend/ui/views/outline-source";
+import { TabManager, type Tab } from "../../../../src/frontend/ui/features/sessions/tabs";
+import { MAX_TRANSIENT_FAILURES } from "../../../../src/frontend/ui/features/sessions/record/views/outline-source";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import { UNTIL_CEILING } from "../../../test-support/wall-ceiling";
 import { nonEmpty } from "../../../test-support/non-empty.ts";
 
 /** 这一趟里发了哪些 `list_user_inputs`（只看参数）。 */
@@ -82,7 +80,7 @@ let streamRootEl: HTMLElement;
 
 /**
  * `onLine` 要的是生成物类型 `JsonlLinePayload`，而台子的 `message` 刻意是 `unknown`
- * （判据要造畸形记录）。**强转只此一处**，别再散开写（先例：`tabs.vitest.ts` 的 `as never`）。
+ * （判据要造畸形记录）。**强转只此一处**，别再散开写（先例：`tabs-render2.vitest.ts` 的 `as never`）。
  */
 const feed = (p: RigPayload): void => tm.onLine(p as never);
 
@@ -103,7 +101,20 @@ const toggleOf = (sid = "s1"): HTMLButtonElement => peek(sid).inputsPanel.toggle
 const cardOf = (uuid: string, sid = "s1"): HTMLElement | null =>
   peek(sid).streamEl.querySelector<HTMLElement>(`[data-id="${uuid}"]`);
 
+/**
+ * 整份照假时钟量（只假 `setTimeout` 一族；台子手动排的那一帧照旧手动）：每个 tab 起来就排了停留判定
+ * （`TabStreamView.STAY_MS`，150ms，到点补问瞬时失败过的索引、刷失败过的清单）。真时钟下它落在量之前还是之后
+ * 看机器忙不忙 ⇒ 歇着量只拨 0ms（[`settleNoStay`]，停留判定不响）；要它响的那几格明着拨过 150ms。
+ * 台子里同名意思的 `settleOutline` 用真 `setTimeout(0)`，在假时钟下会挂住，本文件不用它。
+ * 量停留判定界上两侧的那几下写字面量（149 · 1：常量被改了要红），只要「拨过去」的写 [`STAY`]。
+ */
+const STAY = 150;
+const settleNoStay = async (): Promise<void> => {
+  for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(0);
+};
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.mocked(invoke).mockClear();
   rig = installViewerRig();
   const barEl = document.createElement("div");
@@ -113,9 +124,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   indexStub.rows = null;
-  // 摘掉这一格的流：切进来之后排到后面的活（停留判定 · 下一帧那一脚）到点认「流还挂在页上」，不漏进下一格的计数
+  // 没响的假定时器随 `useRealTimers` 丢掉、手动排的那一帧随下一格新装的台子换新；这里只摘掉这一格的流
   document.body.replaceChildren();
 });
 
@@ -134,7 +146,7 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
 
   it("🔴 编号 = 对话顺序（后端的文件序），不是到达序 —— 旁路账本那个病的活体", async () => {
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["u1", "u100"]);
     expect(rowsOf().map((r) => r.textContent)).toEqual(["1. 很久以前那一句", "2. 最新那一句"]);
     expect(toggleOf().textContent).toBe(`${copyText("userInputPanel.outline.label")} · 2`);
@@ -145,7 +157,7 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
   it("🔴 前端不判：流上来的用户输入，后端没说就不列；后端说了、流上没来的也列（两向）", async () => {
     outlineBackend.entries = [outlineEntry("only-in-file")];
     feed(userLine(1, "u1", "流上来的一句"));
-    await settleOutline();
+    await settleNoStay();
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["only-in-file"]);
   });
 
@@ -153,16 +165,16 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
     // 第一条是「渲染时被剥空、没有卡」的那一形（后端列了它，流上没有它的卡）⇒ 点它必然标上
     outlineBackend.entries = [outlineEntry("gone", "剥空的那条"), outlineEntry("u100", "最新那一句")];
     feed(userLine(100, "u100", "最新那一句"));
-    await settleOutline();
+    await settleNoStay();
     const first = rowsOf()[0];
     first.click();
-    await settleOutline();
+    await settleNoStay();
     expect(first.dataset.unjumpable, "先得真的标上，不然「不碰」是空真").toBe("1");
     vi.mocked(invoke).mockClear();
 
     outlineBackend.entries.push(outlineEntry("u101", "刚说的"));
     feed(userLine(101, "u101", "刚说的"));
-    await settleOutline();
+    await settleNoStay();
 
     expect(outlineCalls()).toEqual([{ origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 2 }]);
     expect(rowsOf().map((r) => r.textContent)).toEqual([
@@ -176,36 +188,36 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
 
   it("在途时又来两句 ⇒ 合并成**补一趟**（不是每句一趟）", async () => {
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     vi.mocked(invoke).mockClear();
     outlineBackend.entries.push(outlineEntry("u101"), outlineEntry("u102"), outlineEntry("u103"));
     feed(userLine(101, "u101", "一"));
     feed(userLine(102, "u102", "二"));
     feed(userLine(103, "u103", "三"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().length).toBe(2);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["u1", "u100", "u101", "u102", "u103"]);
   });
 
   it("增量要不到（文件被截断/重写）⇒ 从 0 重要一份、整表换", async () => {
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     outlineBackend.entries = [outlineEntry("r1")]; // 文件变短：上次的 end=2 越过了 EOF
     vi.mocked(invoke).mockClear();
     feed(userLine(101, "r1", "重写之后"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().map((a) => (a as { fromOffset: number }).fromOffset)).toEqual([2, 0]);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["r1"]);
   });
 
   it("增量里冒出已有的 uuid（被重写但更长）⇒ 从 0 重要一份", async () => {
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     // 文件被重写、而且更长：上次的 end=2 之后那一截里冒出了已经列过的 u100
     outlineBackend.entries = [outlineEntry("x"), outlineEntry("u1"), outlineEntry("u100"), outlineEntry("y")];
     vi.mocked(invoke).mockClear();
     feed(userLine(101, "y", "重写之后"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().map((a) => (a as { fromOffset: number }).fromOffset)).toEqual([2, 0]);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["x", "u1", "u100", "y"]);
   });
@@ -214,7 +226,7 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
     outlineBackend.available = false;
     outlineBackend.reason = "这台机器上的后端版本旧";
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     expect(rowsOf().length).toBe(0);
     expect(toggleOf().disabled).toBe(true);
     expect(toggleOf().title, "原因是 monitor 写的那一句").toContain(UNSUPPORTED.said);
@@ -223,14 +235,14 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
     feed(userLine(101, "u101", "又说一句"));
     tm.onBatchStart();
     tm.onBatchEnd();
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls()).toEqual([]);
   });
 
   it("🔴 瞬时（transport）⇒ 灰着但**下一次触发再要**；要到了就恢复、计数清零", async () => {
     outlineBackend.failNext = 1; // ssh 抖一下
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().length).toBe(1);
     expect(rowsOf().length).toBe(0);
     expect(toggleOf().disabled).toBe(true);
@@ -238,7 +250,7 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
     // 下一次触发（真用户输入上屏）⇒ 再要一次，这次通了
     outlineBackend.entries.push(outlineEntry("u101", "刚说的"));
     feed(userLine(101, "u101", "刚说的"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().length, "瞬时失败之后下一次触发没再要").toBe(2);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["u1", "u100", "u101"]);
     expect(toggleOf().title).toBe(copyText("userInputPanel.outline.hint"));
@@ -246,19 +258,19 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
 
   it("瞬时失败时手上已有清单 ⇒ 不动它（行与续点都不动），下一次从原续点接着要", async () => {
     replayTailFirst();
-    await settleOutline();
+    await settleNoStay();
     const first = rowsOf()[0];
     vi.mocked(invoke).mockClear();
     outlineBackend.failNext = 2; // 增量那一趟 ＋ 从 0 重要那一趟都失败
     feed(userLine(101, "u101", "刚说的"));
-    await settleOutline();
+    await settleNoStay();
     expect(rowsOf()[0], "瞬时失败把已有清单抹了").toBe(first);
     expect(rowsOf().length).toBe(2);
     expect(toggleOf().disabled).toBe(false);
     vi.mocked(invoke).mockClear();
     outlineBackend.entries.push(outlineEntry("u102"));
     feed(userLine(102, "u102", "又一句"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().map((a) => (a as { fromOffset: number }).fromOffset)).toEqual([2]);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["u1", "u100", "u102"]);
   });
@@ -266,47 +278,47 @@ describe("SE1 清单问后端要：顺序是后端给的，前端不攒", () => 
   it("数的是**连续**：中间成功一次就清零（失败累计过上限但不连续 ⇒ 照样再要）", async () => {
     outlineBackend.failNext = MAX_TRANSIENT_FAILURES - 1;
     replayTailFirst(); // 失败
-    await settleOutline();
+    await settleNoStay();
     for (let i = 2; i < MAX_TRANSIENT_FAILURES; i++) {
       feed(userLine(100 + i, `x${i}`, "又一句")); // 失败……
-      await settleOutline();
+      await settleNoStay();
     }
     feed(userLine(150, "ok", "这次通了")); // 成功 ⇒ 清零
-    await settleOutline();
+    await settleNoStay();
     expect(rowsOf().length).toBe(2);
     outlineBackend.failNext = MAX_TRANSIENT_FAILURES - 1;
     for (let i = 0; i < MAX_TRANSIENT_FAILURES - 1; i++) {
       feed(userLine(160 + i, `y${i}`, "又一句"));
-      await settleOutline();
+      await settleNoStay();
     }
     vi.mocked(invoke).mockClear();
     outlineBackend.entries.push(outlineEntry("z"));
     feed(userLine(170, "z", "还在要吗"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().length, "累计而非连续地数 ⇒ 这里已经停了").toBe(1);
   });
 
   it(`🔴 连续瞬时失败到上限（${MAX_TRANSIENT_FAILURES} 次）⇒ 按结构性处理：此后不再要`, async () => {
     outlineBackend.failNext = 99;
     replayTailFirst(); // 第 1 次
-    await settleOutline();
+    await settleNoStay();
     for (let i = 2; i <= MAX_TRANSIENT_FAILURES + 2; i++) {
       feed(userLine(100 + i, `x${i}`, "又一句")); // 每句都是一次触发
-      await settleOutline();
+      await settleNoStay();
     }
     expect(outlineCalls().length, "到了上限还在要 / 没到上限就停了").toBe(MAX_TRANSIENT_FAILURES);
     // 切走再切回（有新行）也不要
     feed(withSession(userLine(1, "w1", "别的会话"), "s2"));
-    await settleOutline();
+    await settleNoStay();
     vi.mocked(invoke).mockClear();
     tm.switchTo("s1");
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls()).toEqual([]);
   });
 
   it("后端说一条都没有 ⇒ 开关禁用（不给一个点了没反应的入口）", async () => {
     feed(assistantLine(1, "a1", "只有回复"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls().length).toBe(1); // 真的问过了，不是没问
     expect(rowsOf().length).toBe(0);
     expect(toggleOf().disabled).toBe(true);
@@ -340,7 +352,7 @@ describe("SE2 首屏：索引顺带出大纲 ⇒ 同一份文件只读一遍", (
     // 反证台子：清单那条若从 0 被问到，会回一份**不同的**清单 —— 面板若长成它，就是没用上索引（从 end=101 接的那一截是空的）
     outlineBackend.entries = [outlineEntry("list-only", "只有清单那条才会给"), ...Array.from({ length: 100 }, (_, k) => outlineEntry(`pad${k}`))];
     replay();
-    await settleOutline();
+    await settleNoStay();
     expect(indexCalls(), "索引真的发了（从 0）").toEqual([
       { origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 0 },
     ]);
@@ -354,12 +366,12 @@ describe("SE2 首屏：索引顺带出大纲 ⇒ 同一份文件只读一遍", (
     indexStub.rows = indexWith(101, { 1: "a", 100: "b" });
     outlineBackend.entries = Array.from({ length: 101 }, (_, k) => outlineEntry(`z${k}`));
     replay();
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls(), "种上之后从索引的 end 接的那一截").toEqual([{ origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 101 }]);
     vi.mocked(invoke).mockClear();
     outlineBackend.entries = Array.from({ length: 102 }, (_, k) => outlineEntry(`z${k}`));
     feed(userLine(101, "u101", "刚说的"));
-    await settleOutline();
+    await settleNoStay();
     expect(outlineCalls()).toEqual([{ origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 101 }]);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["u1", "u100", "z101"]);
   });
@@ -368,18 +380,29 @@ describe("SE2 首屏：索引顺带出大纲 ⇒ 同一份文件只读一遍", (
     indexStub.rows = indexWith(101, {});
     outlineBackend.entries = [outlineEntry("u1"), outlineEntry("u100")];
     replay();
-    await settleOutline();
+    await settleNoStay();
     expect(indexCalls().length).toBe(1);
     expect(outlineCalls()).toEqual([{ origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 0 }]);
     expect(rowsOf().map((r) => r.dataset.inputUuid)).toEqual(["u1", "u100"]);
   });
 
-  it("索引要不到（回包不对 / 失败）⇒ 同上，从 0 要恰好一次", async () => {
+  // 索引瞬时失败过 ⇒ 停留判定到点照设计再要一次索引：拨到界上两侧各量一次（数照写字面量，常量被改了要红）。
+  it("索引要不到（回包不对 / 失败）⇒ 同上，从 0 要恰好一次；停留判定补问索引一次，清单不重要", async () => {
+    const fromZero = [{ origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 0 }];
     outlineBackend.entries = [outlineEntry("u1")];
     replay();
-    await settleOutline();
+    await vi.advanceTimersByTimeAsync(149);
     expect(indexCalls().length, "索引那一趟照发").toBe(1);
-    expect(outlineCalls()).toEqual([{ origin: "<local>", jsonlPath: "/p/s1.jsonl", fromOffset: 0 }]);
+    expect(outlineCalls()).toEqual(fromZero);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(indexCalls().length, "停住了：瞬时失败过的索引补问恰好一次").toBe(2);
+    expect(outlineCalls(), "清单已经要到了：补问的那一趟不再从 0 要").toEqual(fromZero);
+    // 再给一个触发点（批结束 ＋ 停留判定都过一遍）：补问过一次就不再问（有界）
+    tm.onBatchStart();
+    tm.onBatchEnd();
+    tm.switchTo("s1");
+    await vi.advanceTimersByTimeAsync(STAY);
+    expect(indexCalls().length, "补问过一次就不再问（有界）").toBe(2);
   });
 });
 
@@ -388,7 +411,7 @@ describe("KR45D2 跳：后端给的清单，点到哪一条", () => {
     outlineBackend.entries = [outlineEntry("u1", "很久以前那一句"), outlineEntry("u100", "最新那一句")];
     feed(userLine(100, "u100", "最新那一句"));
     feed(userLine(1, "u1", "很久以前那一句"));
-    await settleOutline();
+    await settleNoStay();
   }
 
   it("点已经建了卡的那一条 ⇒ 滚给了那张卡（跳转走的是与查看器同一份 revealCard）", async () => {
@@ -415,14 +438,14 @@ describe("KR45D2 跳：后端给的清单，点到哪一条", () => {
   it("🔴 前端哪里都没有的那一条 ⇒ 标出来；它后来到了再点 ⇒ 跳得过去，标记与提示都跟着撤掉", async () => {
     outlineBackend.entries = [outlineEntry("late", "后来才到的那句"), outlineEntry("u100", "最新那一句")];
     feed(userLine(100, "u100", "最新那一句"));
-    await settleOutline();
+    await settleNoStay();
     const row = rowsOf()[0];
     row.click();
-    await settleOutline();
+    await settleNoStay();
     expect(row.dataset.unjumpable, "先得真的标上，不然下面那半是空真").toBe("1");
 
     feed(userLine(101, "late", "后来才到的那句"));
-    await settleOutline();
+    await settleNoStay();
     expect(cardOf("late"), "夹具选错了记录：卡没建出来").not.toBeNull();
     rowsOf()[0].click();
 
@@ -439,7 +462,7 @@ describe("KR45D2 清单跟着 tab 走", () => {
     expect(overlayOf("s1").classList.contains("active")).toBe(true);
     // ⚠ 喂 s2 的这一条**会把 active 带走**（`onRealUserInput` → `userActive` 的 auto-follow）
     feed(withSession(userLine(2, "v1", "二号会话说的"), "s2"));
-    await settleOutline();
+    await settleNoStay();
     const paths = new Set(outlineCalls().map((a) => (a as { jsonlPath: string }).jsonlPath));
     expect(paths).toEqual(new Set(["/p/s1.jsonl", "/p/s2.jsonl"]));
     expect(overlayOf("s1").classList.contains("active")).toBe(false);
@@ -453,24 +476,28 @@ describe("KR45D2 清单跟着 tab 走", () => {
     outlineBackend.entries = [outlineEntry("e1")];
     feed(userLine(1, "u1", "一号"));
     feed(withSession(userLine(2, "v1", "二号"), "s2")); // active 被带到 s2
-    await settleOutline();
+    await settleNoStay();
     tm.switchTo("s1");
-    await settleOutline();
+    await vi.advanceTimersByTimeAsync(STAY); // 起头那几下的停留判定都过完，下面只量这之后的
+    await settleNoStay();
     vi.mocked(invoke).mockClear();
     tm.switchTo("s2");
     tm.switchTo("s1");
-    await settleOutline();
+    await vi.advanceTimersByTimeAsync(STAY); // 停住了：停留判定照问「有没有新行」
+    await settleNoStay();
     expect(outlineCalls(), "两边都没有新行 ⇒ 一趟都不该要").toEqual([]);
     tm.switchTo("s2");
     feed(assistantLine(3, "a3", "s1 在后台又长了一行")); // assistant 行：不带走 active、不触发真用户输入
-    await settleOutline();
+    await vi.advanceTimersByTimeAsync(STAY);
+    await settleNoStay();
     vi.mocked(invoke).mockClear();
     tm.switchTo("s1");
-    // 在眼前停住了才刷大纲（`TabStreamView.STAY_MS`：路过的 tab 不发这一问）⇒ 按条件等它发出去，不按墙钟歇。
-    await vi.waitFor(async () => {
-      await settleOutline();
-      expect(outlineCalls().map((a) => (a as { jsonlPath: string }).jsonlPath)).toContain("/p/s1.jsonl");
-    }, UNTIL_CEILING);
+    // 在眼前停住了才刷大纲（`TabStreamView.STAY_MS`：路过的 tab 不发这一问）⇒ 停够之前不要、拨过停留判定才要。
+    await vi.advanceTimersByTimeAsync(STAY - 1);
+    expect(outlineCalls(), "还没停够就要了").toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await settleNoStay();
+    expect(outlineCalls().map((a) => (a as { jsonlPath: string }).jsonlPath)).toContain("/p/s1.jsonl");
   });
 
   it("关掉 tab ⇒ 清单清空、查找面板摘掉；在途那趟回来也不许回写", async () => {
@@ -480,7 +507,7 @@ describe("KR45D2 清单跟着 tab 走", () => {
     expect(streamRootEl.contains(overlay)).toBe(true);
     tm.onFace("s1", goldenFace("ended")); // 只有 archived 的 tab 关得掉
     tm.closeTab("s1"); // 此刻 list_user_inputs 还在途
-    await settleOutline();
+    await settleNoStay();
     expect(streamRootEl.querySelectorAll(".session-find").length).toBe(0);
     expect(overlay.querySelectorAll(".user-input-row").length, "关掉之后迟到的清单回写了").toBe(0);
   });

@@ -4,7 +4,7 @@
 //! 一行进行差时过长的截到 [`DIFF_LINE_MAX`] 字（[`cell`]）。只算不写，不认那是谁的文件。
 
 use crate::common::cells::Words;
-use cmd_wire::record::{LineDiff, LineDiffKind, LineDiffRow};
+use cmd_wire::sessions::record::{LineDiff, LineDiffKind, LineDiffRow};
 
 /// 行差收着时先画几行（两端同一个数）。
 const DIFF_SHOWN: usize = 400;

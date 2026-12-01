@@ -1,14 +1,14 @@
-//! 「终端」视图那张名单的线上形（`terminals-board-here` 每台一份 · `terminals-board` 各台合成一份）：
-//! 名单与状态全在后端写好，出口照摆（按 `key` 认行 · 按 `tags` 筛 · 按 `find` 找）。
-//! 监控板那一对（`monitor-board-here` 每台一份 · `monitor-board` 各台合成）也住这里：分组 · 组内先后 · 组头 · 汇总那一句后端写好。
+//! 「终端」视图列表的线上格式（`terminals-board-here` 每台机器一份 · `terminals-board` 各机器合并为一份）：
+//! 列表与状态全部由后端生成，出口原样显示（按 `key` 识别行 · 按 `tags` 筛选 · 按 `find` 搜索）。
+//! 监控面板的两条命令（`monitor-board-here` 每台机器一份 · `monitor-board` 各机器合并）也定义在这里：分组 · 组内顺序 · 组标题 · 汇总文本均由后端生成。
 
 use crate::cells::Words;
 use crate::frame::SessionDot;
-use crate::session::Ability;
+use crate::sessions::session::Ability;
 use crate::Machine;
 use serde::{Deserialize, Serialize};
 
-/// 筛选那四格（闭集）：全部 · 有会话的 · 没有会话的 · 后台。
+/// 四个筛选项（闭集）：全部 · 有会话的 · 无会话的 · 后台。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -23,7 +23,7 @@ pub enum BoardTag {
     Background,
 }
 
-/// 名单里的一行（一个终端）。
+/// 列表中的一行（一个终端）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -31,39 +31,39 @@ pub enum BoardTag {
     ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))
 )]
 pub struct BoardRow {
-    /// 这一行在整张名单里的键（不透明、跨几次问稳定）：出口按它认行。
+    /// 该行在整个列表中的键（不透明、多次查询之间保持稳定）：出口按它识别行。
     pub key: String,
-    /// 终端句柄（`terminals-list` 那一格；抓屏 · 订画面 · 送字时交回）。
+    /// 终端句柄（`terminals-list` 的对应字段；截屏 · 订阅画面 · 发送文本时传回）。
     pub terminal: String,
-    /// 终端的名字（`terminals-list` 那一行的 `name`：tmux 是会话名，托管是 `ccm --attach <名>` 认的那个名）。
+    /// 终端名称（`terminals-list` 中该行的 `name`：tmux 为会话名，托管终端为 `ccm --attach <名称>` 识别的名称）。
     pub name: String,
-    /// 里面跑着的会话。
+    /// 其中运行的会话。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub sid: Option<String>,
     pub dot: SessionDot,
-    /// 点的名字（读屏 · 悬停）。
+    /// 状态点的名称（屏幕阅读器 · 悬停提示）。
     pub dot_name: Words,
     pub title: Words,
-    /// 单独终端窗口的系统标题（标题 · 终端 · 那台）：各台合成那一步写（那台叫什么合成时才知道），这台那一份是空的。
+    /// 独立终端窗口的系统标题（标题 · 终端 · 机器名）：在合并各机器结果时写入（合并时才知道机器名），单台机器的结果中为空。
     pub window_title: Words,
-    /// 标题照命令原文、等宽画（没有会话的终端）。
+    /// 标题为命令原文、以等宽字体显示（无会话的终端）。
     pub mono: bool,
-    /// 标题旁的徽标（在等人 ⇒ 那一态的短名）。
+    /// 标题旁的徽标（等待用户处理 ⇒ 该状态的短名称）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub badge: Option<Words>,
-    /// 第二行（号或「没有会话」· 目录）。
+    /// 第二行（账号或「无会话」· 目录）。
     pub meta: Words,
-    /// 第二行尾的小签（后台 · 终端窗口 ×n · 已退出）。
+    /// 第二行末尾的标签（后台 · 终端窗口 ×n · 已退出）。
     pub chips: Vec<Words>,
-    /// 行尾那一格（现在 · 1m · 2h）。
+    /// 行末字段（现在 · 1m · 2h）。
     pub at_text: Words,
-    /// 它算进哪几格筛选（不含 `all`）。
+    /// 该行属于哪些筛选项（不含 `all`）。
     pub tags: Vec<BoardTag>,
-    /// 找的时候比对的那一串（标题 · 目录 · 终端名，已小写）。
+    /// 搜索时用于匹配的字符串（标题 · 目录 · 终端名，已转小写）。
     pub find: String,
-    /// 能不能结束。
+    /// 是否可以结束。
     #[cfg_attr(
         any(test, feature = "ts"),
         ts(
@@ -73,7 +73,7 @@ pub struct BoardRow {
     pub can_end: Ability,
 }
 
-/// `terminals-board-here` 的回包：这台的那几行（排好了）。
+/// `terminals-board-here` 的响应：该机器的各行（已排序）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -82,11 +82,11 @@ pub struct BoardRow {
 )]
 pub struct BoardHere {
     pub rows: Vec<BoardRow>,
-    /// `false` ＝ 名单里有读不懂的行。
+    /// `false` ＝ 列表中有无法解析的行。
     pub complete: bool,
 }
 
-/// 一台没答：那一句（＋ 上次答的那份名单是几点的）。
+/// 某台机器无响应：说明文本（＋ 上次响应的列表的时间）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -97,7 +97,7 @@ pub struct BoardDown {
     pub said: Words,
 }
 
-/// 一台一组。
+/// 每台机器一组。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -107,18 +107,18 @@ pub struct BoardDown {
 pub struct BoardGroup {
     pub machine: Machine,
     pub name: Words,
-    /// 组头那一句（n 个终端 · m 个后台）。
+    /// 组标题（n 个终端 · m 个后台）。
     pub sub: Words,
-    /// 这台没答 ⇒ 那一句；`rows` 是上次答的那份（点一律 unknown）。
+    /// 该机器无响应 ⇒ 说明文本；`rows` 为上次响应的结果（状态点一律为 unknown）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub down: Option<BoardDown>,
-    /// `false` ＝ 那台名单里有读不懂的行。
+    /// `false` ＝ 该机器的列表中有无法解析的行。
     pub complete: bool,
     pub rows: Vec<BoardRow>,
 }
 
-/// 筛选的一格。
+/// 一个筛选项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -132,7 +132,7 @@ pub struct BoardFilter {
     pub count: u32,
 }
 
-/// `terminals-board` 的回包。
+/// `terminals-board` 的响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -144,7 +144,7 @@ pub struct TerminalsBoard {
     pub groups: Vec<BoardGroup>,
 }
 
-/// `monitor-board-here` 每台一行：这台那一条会话此刻的序 · 活不活 · 几个 agent 在跑。
+/// `monitor-board-here` 每台机器一行：该机器上该会话当前的排序 · 是否运行中 · 运行中的 agent 数。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -153,16 +153,16 @@ pub struct TerminalsBoard {
 )]
 pub struct MonitorHereRow {
     pub sid: String,
-    /// 这台发出去的那张脸上的序（`face.order`）。
+    /// 该机器发出的视图数据中的排序（`face.order`）。
     pub order: u8,
-    /// 那张脸的一生是「活」。
+    /// 该视图数据的生命周期状态为「运行中」。
     pub live: bool,
-    /// 这台运行簿里这条会话此刻在跑的子 agent 数。
+    /// 该机器运行记录中该会话当前运行中的子 agent 数。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub running: u32,
 }
 
-/// `monitor-board-here` 的回包：问到的那几条里这台认得的（不认得的不进）。
+/// `monitor-board-here` 的响应：所查询会话中该机器能识别的（无法识别的不包含在内）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -173,7 +173,7 @@ pub struct MonitorHere {
     pub rows: Vec<MonitorHereRow>,
 }
 
-/// 监控板的一组（一台）。
+/// 监控面板的一组（一台机器）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -182,17 +182,17 @@ pub struct MonitorHere {
 )]
 pub struct MonitorGroup {
     pub machine: Machine,
-    /// 组头那一句（那台的名字 ＋ 几条）。
+    /// 组标题（机器名 ＋ 会话数）。
     pub title: Words,
-    /// 组内的先后（排好了）。
+    /// 组内顺序（已排序）。
     pub sids: Vec<String>,
-    /// 这台没答 ⇒ 那台离线那一句（`sids` 照请求先后）。
+    /// 该机器无响应 ⇒ 离线说明文本（`sids` 按请求中的顺序）。
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub down: Option<Words>,
 }
 
-/// `monitor-board` 的回包：顶上那一句 ＋ 各台一组（排好了）。
+/// `monitor-board` 的响应：顶部汇总文本 ＋ 每台机器一组（已排序）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -200,12 +200,12 @@ pub struct MonitorGroup {
     ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/"))
 )]
 pub struct MonitorBoard {
-    /// 几台 · 几条活会话 · 几个 agent 在跑；一组都没有 ⇒ 空。
+    /// 机器数 · 运行中的会话数 · 运行中的 agent 数；没有任何组 ⇒ 空。
     pub summary: Words,
     pub groups: Vec<MonitorGroup>,
 }
 
-/// 「结束所选」那一批里的一项：哪台名单里的哪个终端（句柄）。
+/// 「结束所选」批量操作中的一项：哪台机器列表中的哪个终端（句柄）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -215,11 +215,11 @@ pub struct MonitorBoard {
 #[serde(deny_unknown_fields)]
 pub struct TerminalsEndItem {
     pub machine: Machine,
-    /// 名单里的那个句柄（`terminals-list` · 名单那一行的 `terminal`）。
+    /// 列表中的句柄（`terminals-list` · 列表行的 `terminal`）。
     pub terminal: String,
 }
 
-/// `terminals-end`：结束跨几台的一批终端（按名单句柄；有没有会话都一样）。
+/// `terminals-end`：批量结束跨多台机器的终端（按列表句柄；有无会话处理相同）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -228,15 +228,15 @@ pub struct TerminalsEndItem {
 )]
 #[serde(deny_unknown_fields)]
 pub struct TerminalsEndReq {
-    /// 那几项（1–64 个，照选中的先后）。
+    /// 各项（1–64 个，按选中顺序）。
     pub items: Vec<TerminalsEndItem>,
-    /// 自报的前端（「哪个前端的会话」那一维，同 `terminal-end`）。
-    #[serde(default)]
+    /// 请求方自报的前端（用于「哪个前端的会话」这一维度，同 `terminal-end`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub client: Option<String>,
 }
 
-/// 一个终端的结局上线那一形：每台那一跳与本机合好的回包同一形。可缺的格一律出 `null`，不省键。
+/// 单个终端结果的线上格式：每台机器的响应与本机合并后的响应格式相同。可选字段一律输出 `null`，不省略键。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(
@@ -245,21 +245,21 @@ pub struct TerminalsEndReq {
 )]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TerminalOutcome {
-    /// 哪台（每台那一跳答的是它自己 ⇒ 本机那一个；本机合好时换成那一项的那台）。
+    /// 目标机器（各机器响应中为其自身 ⇒ 本机；本机合并时替换为该项所属的机器）。
     pub machine: Machine,
     pub terminal: String,
-    pub outcome: crate::batch::SessionState,
-    /// 没成的原因码；做成了 ⇒ `null`。
+    pub outcome: crate::files::batch::SessionState,
+    /// 失败的原因码；成功 ⇒ `null`。
     pub why: Option<String>,
-    /// 那台写好的那一句；做成了 ⇒ `null`。
+    /// 该机器生成的说明文本；成功 ⇒ `null`。
     pub said: Option<String>,
-    /// 没成那一项的复制详情（码 ＋ 原话；别的 ⇒ 空串）。
+    /// 失败项的复制详情（错误码 ＋ 原始错误信息；其他 ⇒ 空串）。
     pub copy_detail: String,
-    /// 那台名单那一行的标题（远端的套机器名）。
+    /// 该机器列表行的标题（远程机器附加机器名）。
     pub title: String,
 }
 
-/// `terminals-end` 的回包：逐条结局与入参同序，汇总句 · 逐条行 · 复制详情都写好（同 `SessionsBatchReply` 那四格）。
+/// `terminals-end` 的响应：逐项结果与请求参数顺序一致，汇总文本 · 逐项文本 · 复制详情均已生成（同 `SessionsBatchReply` 的四个字段）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(

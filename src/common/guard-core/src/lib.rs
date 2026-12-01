@@ -319,7 +319,7 @@ fn test_module_ranges(src: &str) -> Vec<(usize, usize)> {
 
 /// [`production_source`] 的**补集**：只留测试段。
 ///
-/// 谁需要它：以「判据本身」为对象的元判据（裸遍历棘轮、匹配单位棘轮）——
+/// 谁需要它：以「判据本身」为对象的元判据（测试段不许裸遍历、匹配单位棘轮）——
 /// 它们要扫的恰恰是别人的 `#[cfg(test)]` 里写了什么。
 ///
 /// ⚠ 用它之前先想清楚**为什么不是整份文件**：拿整份文件扫，生产代码里的同形写法会混进来，
@@ -1594,7 +1594,48 @@ pub fn population_trees(root: &std::path::Path) -> Vec<(String, std::path::PathB
 ///
 /// 同一条理由的第二形：根是一个包（或它的 `src/`）而那个包的 manifest 明写了兄弟源码树（[`population_trees`]），
 /// 那几棵也算这棵根的人群 —— 代码从包里搬进只有它链的兄弟包（通道 · 宿主原语 · 文件窗口），「这个包的源码」这一问的人群不变。
+///
+/// 〔按问记一份〕仓里的根（[`addr::repo_root`] 底下、不在系统临时目录里）按 (根, 后缀) 在本进程里记一份，同一问再来不再读盘：
+/// 判据不往仓里写（夹具落系统临时目录），一个测试进程里仓树不变。仓外的根（判据自己造的夹具树）每回现走。
 pub fn walk_tree(root: &std::path::Path, exts: &[&str]) -> Vec<(std::path::PathBuf, String)> {
+    type Walked = std::sync::Arc<Vec<(std::path::PathBuf, String)>>;
+    type Key = (std::path::PathBuf, Vec<String>);
+    static WALKED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Key, Walked>>> =
+        std::sync::OnceLock::new();
+    let root_n = lexically_normalized(root);
+    let in_repo = root_n.starts_with(lexically_normalized(&addr::repo_root()))
+        && !root_n.starts_with(lexically_normalized(&std::env::temp_dir()));
+    if !in_repo {
+        return walk_tree_afresh(root, exts);
+    }
+    // 键用调用方写的那一份根（不归一）：答里的路径照它拼，调用方拿它 `strip_prefix`。
+    let key: Key = (
+        root.to_path_buf(),
+        exts.iter().map(|e| e.to_string()).collect(),
+    );
+    let table = WALKED.get_or_init(Default::default);
+    let hit = table
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned();
+    let walked = match hit {
+        Some(w) => w,
+        None => {
+            let w: Walked = std::sync::Arc::new(walk_tree_afresh(root, exts));
+            table
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(key)
+                .or_insert(w)
+                .clone()
+        }
+    };
+    walked.as_ref().clone()
+}
+
+/// [`walk_tree`] 那一趟真走盘的。
+fn walk_tree_afresh(root: &std::path::Path, exts: &[&str]) -> Vec<(std::path::PathBuf, String)> {
     let mut out = walk_dir(root, exts);
     for (_, tree) in population_trees(root) {
         out.extend(walk_dir(&tree, exts));
@@ -1755,8 +1796,16 @@ fn walk_dir_files(
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// 这条线程上 [`walk_dir`] 走过几趟盘（判「同一问不再读盘」的那条判据看它）。
+    static WALK_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// 一棵目录树按目录收（[`walk_tree`] 的目录那一半）。
 fn walk_dir(root: &std::path::Path, exts: &[&str]) -> Vec<(std::path::PathBuf, String)> {
+    #[cfg(test)]
+    WALK_READS.with(|n| n.set(n.get() + 1));
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -1774,11 +1823,10 @@ fn walk_dir(root: &std::path::Path, exts: &[&str]) -> Vec<(std::path::PathBuf, S
             }
             // ★ **空列表 = 不按扩展名筛**〔`PS1` 08-13 补的能力〕。
             //
-            // 为什么非补不可：`src/shared/cc-bus/` 那 17 个文件里，脚本（`cc-bus send` / `cc-bus recv` / …）
+            // 为什么非补不可：`src/shared/bus/` 那 17 个文件里，脚本（`cc-bus send` / `cc-bus recv` / …）
             // **没有扩展名**。原来空列表会退化成「一个都不要」——于是想扫那棵树的判据
-            // 只能自己 `read_dir`，而那正是 `scanning_guard_registry` 那条**递减棘轮**禁的，
-            // 且它逐字「**不许把上限调上去让今天好过**」。
-            // ⇒ 缺的是**原语的能力**，不是纪律的例外。补在这里，棘轮一格都不用动。
+            // 只能自己 `read_dir`，而那正是 `scanning_guard_registry` 零容忍禁的。
+            // ⇒ 缺的是**原语的能力**，不是纪律的例外。补在这里。
             //
             // ⚠ 语义刻意是「不筛」而不是「筛出无扩展名的」：调用方要的是**整棵树**。
             if !exts.is_empty() {
@@ -1904,6 +1952,8 @@ fn skipped_dir(path: &std::path::Path) -> bool {
         // 各路的编译产物 / 临时脚本目录（仓内不提交，`info/exclude` 挡着）：
         //   放一个 `.sh` 进去，`shell_lint_registry` 就红一条「没被 lint 也没登记」。
         ".scratch",
+        // 本机算好的树况（tests/scripts/tree-facts.sh）：git 的事实与分叉点旧版，不是源码
+        ".ccm-tree",
     ];
     path.join("CACHEDIR.TAG").is_file()
         || path
@@ -1970,7 +2020,7 @@ pub fn files_by_extension(root: &std::path::Path, ext: &str) -> Vec<String> {
 ///
 /// 判「是不是 shell 脚本」按**两种真实形态**取，不按后缀一种取：
 /// `*.sh`，**或**「没有扩展名 + 首行 shebang 里带 `sh`」。后者不是边角料 ——
-/// `tests/e2e/fake-claude`、`src/shared/cc-bus/scripts/` 里那些命令都是这一形，
+/// `tests/e2e/fake-claude`、`src/shared/bus/scripts/` 里那些命令都是这一形，
 /// 而 CI 的 shellcheck 列表里逐个手写着它们。
 pub fn shell_scripts(root: &std::path::Path) -> Vec<String> {
     walk_repo(root, &|path, name| {
@@ -1991,45 +2041,148 @@ pub fn shell_scripts(root: &std::path::Path) -> Vec<String> {
     })
 }
 
+/// 树况的一份（`<仓根>/.ccm-tree/<name>`）：判据要的 git 事实只从这里读，不问 git。
+/// 树况由 `tests/scripts/tree-facts.sh` 在本机写好、随源码送到编译机（那里的树没有 `.git`）；快检 · 门禁一开头都写它。
+/// 不在 ⇒ panic，说先跑哪一条（读不到人群不许当成零命中）。
+pub fn tree_fact(root: &std::path::Path, name: &str) -> Vec<u8> {
+    let p = root.join(".ccm-tree").join(name);
+    std::fs::read(&p).unwrap_or_else(|e| {
+        panic!(
+            "读不到树况 {}（{e}）—— 先在本机跑 `bash tests/scripts/tree-facts.sh`（快检 · 门禁会自己写）",
+            p.display()
+        )
+    })
+}
+
+/// 跟踪着的文件（树况的索引那一份，同 `git ls-files`）：仓根相对、正斜杠、照索引的先后、去重；工作树里已删的照列。
+pub fn tracked_files(root: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = tree_fact(root, "stage")
+        .split(|b| *b == 0)
+        .filter_map(|r| r.iter().position(|b| *b == b'\t').map(|i| &r[i + 1..]))
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
+    v.dedup();
+    v
+}
+
+/// 跟踪着的 ＋ 还没 `git add`、也没被忽略的（树况的 `files`，同 `git ls-files --cached --others --exclude-standard`）。
+pub fn listed_files(root: &std::path::Path) -> Vec<String> {
+    tree_fact(root, "files")
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect()
+}
+
+/// 分叉点那一份树况（`.ccm-tree/fork/`）：读不到基线 ⇒ `Err`（树况里写着为什么）。
+fn fork_facts(root: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let d = root.join(".ccm-tree").join("fork");
+    let base = std::fs::read_to_string(d.join("base")).map_err(|e| {
+        format!(
+            "读不到基线：没有树况 {}（{e}）—— 先在本机跑 `bash tests/scripts/tree-facts.sh`",
+            d.display()
+        )
+    })?;
+    if base.trim().is_empty() {
+        let why = std::fs::read_to_string(d.join("why")).unwrap_or_default();
+        return Err(format!("读不到基线：{}", why.trim()));
+    }
+    Ok(d)
+}
+
 /// 「只许变短」的名单对着基线判：`rel`（相对仓根 `root`）在基线上的正文。
 ///
-/// 基线 ＝ HEAD 与 main 的分叉点（`git merge-base HEAD main`，本地没有 `main` 就用 `origin/main`）。
+/// 基线 ＝ HEAD 与 main 的分叉点（本地没有 `main` 就用 `origin/main`）；读的是树况（`tree-facts.sh` 在本机算好）：
+/// 分叉点的文件名单（`fork/tree`）· 分叉点以来改过的文件的旧版（`fork/old-index` 指着的 `fork/old/<对象号>`）；没改过的就是工作树里那一份。
 /// 名单与上限住同一个改动面，同一次提交就能一起放大；对着分叉点判，放大的那一次在这条分支上一直红，提交了也不变绿。
-/// 读不到基线（没有 git · 没有 main · 浅克隆）⇒ `Err`，调用方当红报，不当成过。路径在基线上还没有 ⇒ `Ok(None)`。
+/// 读不到基线（没有树况 · 没有 main · 浅克隆）⇒ `Err`，调用方当红报，不当成过。路径在基线上还没有 ⇒ `Ok(None)`。
 /// 各张「只许变短」的名单（连 TS 那一侧的退出债名单）对基线都在本 crate 的测试里判，基线读法只此一份。
 pub fn baseline_text(root: &std::path::Path, rel: &str) -> Result<Option<String>, String> {
-    let git = |args: &[&str]| -> Result<Option<String>, String> {
-        let out = std::process::Command::new("git")
-            .current_dir(root)
-            .args(args)
-            .output()
-            .map_err(|e| format!("起不来 git：{e}"))?;
-        Ok(out
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
-    };
-    let mut base_ref = None;
-    for r in ["main", "origin/main"] {
-        if git(&["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")])?.is_some() {
-            base_ref = Some(r);
-            break;
-        }
-    }
-    let r = base_ref.ok_or_else(|| {
-        format!("读不到基线：{root:?} 里 main · origin/main 都不在（CI 的检出要 fetch-depth: 0）")
-    })?;
-    let base = git(&["merge-base", "HEAD", r])?
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("读不到基线：HEAD 与 {r} 找不到分叉点（浅克隆把历史截掉了？）"))?;
-    let spec = format!("{base}:{rel}");
-    if git(&["cat-file", "-e", &spec])?.is_none() {
+    let d = fork_facts(root)?;
+    let tree =
+        std::fs::read(d.join("tree")).map_err(|e| format!("读不到基线：fork/tree（{e}）"))?;
+    if !tree.split(|b| *b == 0).any(|p| p == rel.as_bytes()) {
         return Ok(None);
     }
-    git(&["show", &spec])?
+    // 改过 · 删掉的：old-index 里 `<对象号>\t<路径>` 那一条指着 old/<对象号>；没有那一条 ⇒ 没改过，读工作树那一份
+    let index = std::fs::read(d.join("old-index"))
+        .map_err(|e| format!("读不到基线：fork/old-index（{e}）"))?;
+    let old = index.split(|b| *b == 0).find_map(|r| {
+        let i = r.iter().position(|b| *b == b'\t')?;
+        (&r[i + 1..] == rel.as_bytes()).then(|| String::from_utf8_lossy(&r[..i]).into_owned())
+    });
+    let at = match old {
+        Some(id) => d.join("old").join(id),
+        None => root.join(rel),
+    };
+    std::fs::read_to_string(&at)
         .map(Some)
-        .ok_or_else(|| format!("读不到基线：git show {spec} 失败"))
+        .map_err(|e| format!("读不到基线：{}（{e}）", at.display()))
+}
+
+/// 分叉点以来挪了家的那几份（git 的改名识别，连工作树里还没提交的）：`(旧住址, 新住址)`，相对仓根。
+/// 先照分叉点到 HEAD 逐个提交的先后把改名串成链（挪了家又改名的串到最后那个住址），再接上工作树里还没提交的改名；
+/// 两头整段比认出、链上却没有的也并进来。逐个提交串：先原样挪家、后来又大改到两头不像的，两头比认不出，链上认得出。
+/// 三份改名记录（逐个提交 `fork/log` · 工作树对 HEAD `fork/diff-head` · 工作树对分叉点 `fork/diff-base`）由树况在本机记好。
+fn renames_since_fork(root: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+    let d = fork_facts(root)?;
+    let read = |name: &str| -> Result<String, String> {
+        std::fs::read(d.join(name))
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map_err(|e| format!("读不到基线：fork/{name}（{e}）"))
+    };
+    let commits = read("log")?;
+    let mut chain: Vec<(String, String)> = Vec::new();
+    for (old, new) in name_status_renames(&commits)
+        .into_iter()
+        .chain(name_status_renames(&read("diff-head")?))
+    {
+        match chain.iter_mut().find(|(_, now)| *now == old) {
+            Some(link) => link.1 = new,
+            None => chain.push((old, new)),
+        }
+    }
+    for (old, new) in name_status_renames(&read("diff-base")?) {
+        if !chain.iter().any(|(o, _)| *o == old) {
+            chain.push((old, new));
+        }
+    }
+    Ok(chain)
+}
+
+/// `--name-status -z` 的输出里的改名（`R…`）：`(旧住址, 新住址)`，照出现的先后。
+fn name_status_renames(out: &str) -> Vec<(String, String)> {
+    let mut tokens = out.split('\0').filter(|t| !t.is_empty());
+    let mut renames = Vec::new();
+    while let Some(status) = tokens.next() {
+        let two_paths = status.starts_with('R') || status.starts_with('C');
+        let first = tokens.next().unwrap_or_default();
+        if two_paths {
+            let second = tokens.next().unwrap_or_default();
+            if status.starts_with('R') {
+                renames.push((first.to_string(), second.to_string()));
+            }
+        }
+    }
+    renames
+}
+
+/// 「只许变短」的名单在基线上的那一版（[`baseline_text`] ＋ [`parse_stock_list`]），旧住址照分叉点以来的改名换成新住址：
+/// 一份文件挪了家、名单跟着换住址 ⇒ 不算新增（同一份新住址收了几份旧的 ⇒ 数相加）。基线上没有这份名单 ⇒ `Ok(None)`。
+pub fn baseline_stock_list(
+    root: &std::path::Path,
+    list: &str,
+) -> Result<Option<std::collections::BTreeMap<String, usize>>, String> {
+    let Some(text) = baseline_text(root, list)? else {
+        return Ok(None);
+    };
+    let mut base = parse_stock_list(list, &text);
+    for (old, new) in renames_since_fork(root)? {
+        if let Some(n) = base.remove(&old) {
+            *base.entry(new).or_default() += n;
+        }
+    }
+    Ok(Some(base))
 }
 
 /// 只许变短的存量名单：`路径<TAB>条数`，一份一行，记实数。`name` 只用在报错里。
@@ -2238,6 +2391,20 @@ pub fn call_reqs_named(op: &str) -> Vec<String> {
         .collect()
 }
 
+/// 搜索口径那一族助手的名字：两侧的判据取这一张表（后端 `history/search_rules_tests.rs` 判各在家里恰一份、搜索那一侧不重写；
+/// monitor 那条 `rules/search_kou_jing_guard.rs` 判 monitor 生产树里零处定义）。截断 · 压空白住 `copy-core`，不在这里。
+pub mod search_kou_jing {
+    /// 通用口径的助手：家在后端 `history/search_rules.rs`。
+    pub const RULE_HELPERS: &[&str] = &["make_snippet", "find_ci", "tail_chars", "truncate_plain"];
+    /// Claude 记录文本的助手：家在后端 `agents/claudecode/text.rs`。
+    pub const TEXT_HELPERS: &[&str] = &[
+        "extract_text_blocks",
+        "extract_tool_text",
+        "stringify_json",
+        "user_text",
+    ];
+}
+
 /// `word` 在 `hay` 里作为一个完整标识符出现几次（两侧都不是标识符字符）。
 pub fn word_count(hay: &str, word: &str) -> usize {
     let ident = |c: char| c.is_alphanumeric() || c == '_';
@@ -2357,7 +2524,7 @@ pub fn contains_word(hay: &str, needle: &str) -> bool {
 ///
 /// ⇒ 编辑器「注释掉这几行」的默认产物**整段穿过去**。所以先过
 /// [`strip_block_comments`]（带深度的真词法，等长抹空格 ⇒ **行数仍然不变**），
-/// 行前缀那一层留着（兜底触发时它还能接住 `*` 打头的续行）。与 [`production_code`] 一起改。
+/// 行前缀那一层只在兜底时接手，`*` 打头的行只在 `/*` 开着的那一块里当续行（块外 `*out = …` 是真代码）。与 [`production_code`] 一起改。
 ///
 /// # 🔴 **交进来的是什么单位，是调用方的责任**
 ///
@@ -2367,17 +2534,36 @@ pub fn contains_word(hay: &str, needle: &str) -> bool {
 /// ⇒ 这一格上的洞悄悄开着，而看门判据看的是别的单位。
 /// **纪律：先剥整份，再切块。** 理由与那一形的实测读数写在 [`test_attr_chunks`] 头注。
 pub fn strip_comment_lines(src: &str) -> String {
-    let src = &strip_block_comments(src);
+    // 词法收得了口 ⇒ 块注释已等长抹掉，行前缀那一层只剩 `//`：`*` 打头的行是真代码（`*out = …` · `*rc = …`），
+    // 已经过了 [`production_code`] 的文本再交进来也一样，不会再剥掉一行。
+    // 收不了口（兜底，原样回来）⇒ 行前缀那一层接手：`/*` 打头那一行开一块，`*` 续行只在开着、还没 `*/` 的那一块里认。
+    let (src, lexed) = match try_strip_block_comments(src) {
+        Some(s) => (s, true),
+        None => (src.to_string(), false),
+    };
+    let mut in_block = false;
     let blanked = src
         .lines()
         .map(|l| {
             let t = l.trim_start();
-            // `*` 与 `/*` 是块注释的续行与开头；不含 `*/`（那行通常已经是续行形态）。
-            if t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") {
-                ""
-            } else {
-                l
+            if t.starts_with("//") {
+                return "";
             }
+            if lexed {
+                return l;
+            }
+            if let Some(rest) = t.strip_prefix("/*") {
+                in_block = !rest.contains("*/");
+                return "";
+            }
+            if in_block && t.starts_with('*') {
+                in_block = !t.contains("*/");
+                return "";
+            }
+            if in_block && t.contains("*/") {
+                in_block = false;
+            }
+            l
         })
         .collect::<Vec<_>>()
         .join("\n");

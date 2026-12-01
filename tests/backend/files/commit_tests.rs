@@ -1,4 +1,4 @@
-//! `files/commit.rs` 的行为判据（挂在命令那一层 `stream/inbound/files_write_face.rs`） —— **上传的提交**。
+//! `files/commit.rs` 的行为判据（门住 `faces/files/files_write_face.rs`，判据挂在命令那一层 `stream/inbound/mod.rs`） —— **上传的提交**。
 //!
 //! 全部在本机临时目录上真跑（一个假的 `home` ＋ 一个目标根），不是源码扫描。
 //!
@@ -16,7 +16,7 @@
 
 use crate::files::commit::*;
 use crate::files::content_sha256;
-use crate::files::write::overwrite_text;
+use crate::files::write::test_support::overwrite_text;
 use crate::files::write::WriteRefusal;
 use crate::platform::fs::Face;
 use cmd_wire::files as wire;
@@ -313,12 +313,12 @@ fn a_bad_key_is_refused_before_anything_lands() {
     );
 }
 
-type Answer = crate::stream::inbound::files_write_face::write_tests::Answer;
-use crate::stream::inbound::files_write_face::write_tests::via;
+type Answer = crate::stream::inbound::write_tests::Answer;
+use crate::stream::inbound::write_tests::via;
 
 /// 照登记那一行的问法问一条（见 `write_tests::ask`）。
 fn answer_wire(_face: &Face, name: &str, args: &serde_json::Value) -> Answer {
-    crate::stream::inbound::files_write_face::write_tests::ask(name, args)
+    crate::stream::inbound::write_tests::ask(name, args)
 }
 /// 家由判据给的那三形（不改进程的 `HOME`）。
 fn answer_commit_at(face: &Face, home: &Path, args: &serde_json::Value) -> Answer {
@@ -351,9 +351,7 @@ fn the_wire_face_requires_an_explicit_digest_and_knows_only_its_command() {
     );
     assert!(diag.contains("expect"), "{}", e.said);
     // 上传提交这一面的每一条，分派都够得到（空参数 ⇒ 拒在参数那一关、码在它自己的登记里，不是「不认这条命令」那句）。
-    use crate::stream::inbound::files_write_face::{
-        SessionAttachmentCommit, SessionAttachmentDrop,
-    };
+    use crate::faces::files::files_write_face::{SessionAttachmentCommit, SessionAttachmentDrop};
     use crate::wire::typed::Command as _;
     for name in [
         <cmd_wire::files::FilesCommitUploadReq as cmd_wire::Call>::NAME,
@@ -366,9 +364,10 @@ fn the_wire_face_requires_an_explicit_digest_and_knows_only_its_command() {
         let code = cmd_wire::failed::Failed::code_or_fallback(e.code.clone());
         assert!(
             ["bad_args", "bad_path"].contains(&code.as_str())
-                && crate::stream::inbound::REGISTRY
-                    .iter()
-                    .any(|s| s.name == name && s.codes.contains(&code.as_str())),
+                && crate::stream::inbound::registry::commands_in(
+                    crate::stream::inbound::registry::FEATURES
+                )
+                .any(|s| s.name == name && s.codes.contains(&code.as_str())),
             "{name}：{e:?}"
         );
         assert!(
@@ -477,14 +476,18 @@ fn bare_rig(tag: &str) -> (PathBuf, PathBuf) {
     (home, root)
 }
 
-/// 经线上那一面送一块（`content` 走 `b16`：块里可以有任何字节）。
+/// 送一块（块是命令后面跟着的原样体：在进程里是入参的 `content`，可以有任何字节）。
 fn send_chunk(home: &Path, key: &str, seq: u64, bytes: &[u8]) -> Answer {
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    answer_stage_at(
+    stage_chunk_at(
         &Face::issue(),
         home,
-        &serde_json::json!({ "key": key, "seq": seq, "content": { "b16": hex } }),
+        cmd_wire::files::FilesStageChunkReq {
+            key: key.to_string(),
+            seq,
+            content: bytes.to_vec(),
+        },
     )
+    .map(|r| serde_json::to_value(r).expect("回包总能序列化"))
 }
 
 /// 经线上那一面提交。
@@ -810,19 +813,15 @@ fn the_chunk_commands_refuse_bad_arguments_before_touching_the_disk() {
     let e = answer_stage_at(
         &Face::issue(),
         &home,
-        &serde_json::json!({"key": KEY, "seq": 0, "content": ""}),
+        &serde_json::json!({"key": KEY, "seq": 0}),
     )
-    .expect_err("空块");
+    .expect_err("空块（没带体）");
     assert_eq!(
         cmd_wire::failed::Failed::code_or_fallback(e.code.clone()),
         "bad_args"
     );
-    let e = answer_stage_at(
-        &Face::issue(),
-        &home,
-        &serde_json::json!({"key": KEY, "content": "x"}),
-    )
-    .expect_err("缺块号");
+    let e = answer_stage_at(&Face::issue(), &home, &serde_json::json!({"key": KEY}))
+        .expect_err("缺块号");
     assert_eq!(
         cmd_wire::failed::Failed::code_or_fallback(e.code.clone()),
         "bad_args"
@@ -1020,7 +1019,7 @@ fn hx1_the_staging_dirs_are_born_private_and_an_existing_one_is_kept_private() {
     std::os::unix::fs::symlink(&elsewhere, home.join(".cc-monitor")).expect("链接");
     let got = stage_chunk(&Face::issue(), &home, key, 0, b"x");
     assert!(
-        matches!(&got, Err(WriteRefusal::Refused(s)) if copy_core::copy_matches("beOwnState.dir.link", s)),
+        matches!(&got, Err(WriteRefusal::Refused(s)) if copy_core::copy_matches("beOwnState.dir.link", &s.said)),
         "链接那一层没拒：{got:?}"
     );
     assert!(!elsewhere.join("staging").exists(), "链接那头被写了");
@@ -1122,7 +1121,7 @@ fn a_clash_is_asked_before_assembling_and_the_same_request_with_an_answer_lands(
                 (one.size, one.there_size_text.as_deref()),
                 (Some(11), Some(copy_core::size_text(4).as_str()))
             );
-            use cmd_wire::batch::Decide;
+            use cmd_wire::files::batch::Decide;
             assert_eq!(
                 one.answers,
                 vec![Decide::Overwrite, Decide::KeepBoth],
@@ -1207,4 +1206,30 @@ fn an_upload_name_goes_through_the_same_name_rules_as_create() {
     assert!(!root.join("sub/a.bin").exists());
     answer_commit_at(&Face::issue(), &home, &args("a.bin")).expect("一段名字该照落");
     assert_eq!(std::fs::read(root.join("a.bin")).expect("读落点"), b"x");
+}
+
+/// 暂存键形状不对（契约错）：拒的那一份装整份 `Said` —— 那一句只有「请求格式不对」，诊断进原话；
+/// 交成应答时（`Said::from`）码是 `refused`、原话照带进复制详情。
+#[test]
+fn a_bad_staging_key_is_refused_with_its_diagnostic_as_raw() {
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let got = staged_path(Path::new("/nowhere"), "not-a-key").unwrap_err();
+    let WriteRefusal::Refused(s) = &got else {
+        panic!("不是 refused：{got:?}")
+    };
+    assert_eq!(s.said, say);
+    assert!(
+        s.raw.as_deref().unwrap_or_default().contains("staging key"),
+        "{s:?}"
+    );
+    let wire = crate::common::said::Said::from(got);
+    assert_eq!(wire.code.as_deref(), Some("refused"));
+    assert_eq!(wire.said, say);
+    assert!(
+        wire.raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("staging key"),
+        "交成应答时原话丢了：{wire:?}"
+    );
 }

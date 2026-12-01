@@ -201,14 +201,23 @@ async fn deploy_and_transfer_writes_touch_only_staging_and_refuse_everything_els
         .await
         .expect("建暂存区");
     let bin = rig::corpus(100_000);
-    super::put_verified(
+    super::put_atomic(
         &s,
         &format!("{HOME}/.cc-monitor/staging/cc-monitor-backend"),
         &bin,
         0o700,
     )
     .await
-    .expect("读回逐字节应当相同");
+    .expect("放进暂存区");
+    assert_eq!(
+        super::read_all(
+            &s,
+            &format!("{HOME}/.cc-monitor/staging/cc-monitor-backend")
+        )
+        .await,
+        Some(bin.clone()),
+        "读回逐字节应当相同"
+    );
     assert_eq!(
         fs.lock()
             .unwrap()
@@ -609,74 +618,7 @@ fn sftp_failures_wrapped_in_io_errors_still_land_on_the_right_reason_word() {
     }
 }
 
-// ═══ 放 ＋ 读回（`put_verified`：读回不对当场删）══════════════════════════════════════════
-
-/// 读回逐字节相同 ⇒ 过；落点上是那一份。
-#[tokio::test]
-async fn a_verified_put_that_reads_back_the_same_bytes_passes() {
-    let fs = rig::home(false, true);
-    let s = rig::session_on(fs.clone()).await;
-    let bin = rig::corpus(70_000);
-    super::put_verified(&s, ".cc-monitor/staging/ccm", &bin, 0o700)
-        .await
-        .expect("读回相同该过");
-    assert_eq!(
-        fs.lock().unwrap().bytes(".cc-monitor/staging/ccm"),
-        Some(bin)
-    );
-}
-
-/// 要求：「读回不对就删」。等长、首字节翻了一位（只比长度查不出来）⇒ 失败那一句说清坏在哪 ＋ 已删掉；落点上不留那一份。
-#[tokio::test]
-async fn a_verified_put_that_reads_back_wrong_bytes_removes_what_it_put() {
-    let fs = rig::home(false, true);
-    fs.lock().unwrap().corrupt_reads = true;
-    let s = rig::session_on(fs.clone()).await;
-    let bin = rig::corpus(70_000);
-    let e = super::put_verified(&s, ".cc-monitor/staging/ccm", &bin, 0o700)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&e, Refusal::Io { said, .. } if copy_core::copy_matches("rsSftp.upload.badRemoved", said)
-            && said.contains(&copy_core::copy_text("rsSftp.verify.contentDiffers", &[
-                ("path", ".cc-monitor/staging/ccm"), ("expectedLen", &bin.len().to_string()), ("at", "0")]))),
-        "{e:?}"
-    );
-    assert_eq!(
-        fs.lock().unwrap().bytes(".cc-monitor/staging/ccm"),
-        None,
-        "传坏的那一份还在"
-    );
-    assert!(
-        fs.lock()
-            .unwrap()
-            .mutated
-            .iter()
-            .any(|(v, p)| v == "remove" && p == ".cc-monitor/staging/ccm"),
-        "没删落点那一份：{:?}",
-        fs.lock().unwrap().mutated
-    );
-}
-
-/// 读回不对、删也删不掉 ⇒ 那一句照实说「未删掉」，删那一步的原话进详情；不许说成「已删掉」。
-#[tokio::test]
-async fn a_bad_readback_that_cannot_be_removed_says_so() {
-    let fs = rig::home(false, true);
-    let s = rig::session_on(fs.clone()).await;
-    let bin = rig::corpus(5_000);
-    {
-        let mut g = fs.lock().unwrap();
-        g.corrupt_reads = true;
-        g.refuse_remove = true;
-    }
-    let e = super::put_verified(&s, ".cc-monitor/staging/ccm", &bin, 0o700)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&e, Refusal::Io { said, raw: Some(_) } if copy_core::copy_matches("rsSftp.upload.badKept", said)),
-        "{e:?}"
-    );
-}
+// ═══ 读回的判定（部署那一趟照它比，读回不对当场删由 `deploy/install_tests.rs` 判）══════════════════════
 
 /// 判读回的话（随判定从 monitor `sftp_tests` 搬来，期望不变）：等长一字节不同要指出位置；截短 · 读不回各一句；逐字节相同才过。
 #[test]

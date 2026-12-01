@@ -10,7 +10,7 @@
 use super::ext::ExtDone;
 use crate::agents::{Adapter, PluginCells, PluginListed};
 use crate::common::said::Said;
-use crate::platform::child::{Child, Deadline};
+use crate::platform::child::{Child, ChildFail, Deadline};
 use copy_core::copy_text;
 
 /// 跑完一行的结局：退出码（被信号停掉 ⇒ 缺）＋ 两条输出。
@@ -21,8 +21,8 @@ pub struct Ran {
     pub stderr: String,
 }
 
-/// 怎么跑一行（生产 = [`run_here`]；判据交记账的替身）。
-pub type Run<'a> = &'a dyn Fn(&[String]) -> Result<Ran, Said>;
+/// 怎么跑一行（生产 = [`run_here`]；判据交记账的替身）。起不来 · 超时交原始失败：这一层不知道是哪一家，句子由 [`run_ok`] 带家名拼。
+pub type Run<'a> = &'a dyn Fn(&[String]) -> Result<Ran, ChildFail>;
 
 /// 装 · 删那一趟的一行插件命令最多等多久：装要从市场拉，给足。
 const PLUGIN_COMMAND_DEADLINE: Deadline = Deadline::secs(300);
@@ -30,13 +30,13 @@ const PLUGIN_COMMAND_DEADLINE: Deadline = Deadline::secs(300);
 /// 扫资产目录那一趟只跑列表：扩展页 · 写备注 · 对端要目录都同步等它，给短的。
 const PLUGIN_LIST_DEADLINE: Deadline = Deadline::secs(30);
 
-/// 在这台起那一行、等它跑完（装 · 删那一趟，期限 [`PLUGIN_COMMAND_DEADLINE`]）。起不来 · 超时 ⇒ `io_failed` · `child_timed_out`。
-pub fn run_here(argv: &[String]) -> Result<Ran, Said> {
+/// 在这台起那一行、等它跑完（装 · 删那一趟，期限 [`PLUGIN_COMMAND_DEADLINE`]）。起不来 · 超时 ⇒ 原始失败（[`run_ok`] 说成 `io_failed` · `child_timed_out`）。
+pub fn run_here(argv: &[String]) -> Result<Ran, ChildFail> {
     run_within(argv, PLUGIN_COMMAND_DEADLINE)
 }
 
 /// 同 [`run_here`]，扫资产目录那一趟用（期限 [`PLUGIN_LIST_DEADLINE`]）。
-pub fn run_listing(argv: &[String]) -> Result<Ran, Said> {
+pub fn run_listing(argv: &[String]) -> Result<Ran, ChildFail> {
     run_within(argv, PLUGIN_LIST_DEADLINE)
 }
 
@@ -44,20 +44,14 @@ pub fn run_listing(argv: &[String]) -> Result<Ran, Said> {
     clippy::disallowed_methods,
     reason = "起那一家声明的插件装 · 删 · 列那一行（`AssetFace::plugin_cells` 给的 argv，不过 shell、stdin 空、有期限）：装 · 删由那一家自己的命令写它自己的目录，后端不写；不许加第二种用途"
 )]
-fn run_within(argv: &[String], within: Deadline) -> Result<Ran, Said> {
+fn run_within(argv: &[String], within: Deadline) -> Result<Ran, ChildFail> {
     let Some((program, args)) = argv.split_first() else {
-        return Err(crate::wire::spec::fail(
-            "io_failed",
-            crate::common::contract::malformed("empty plugin command"),
-        ));
+        return Err(ChildFail::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "empty plugin command",
+        )));
     };
-    let out = Child::new(program).args(args).run(within).map_err(|e| {
-        let line = argv.join(" ");
-        let (code, said) = e.into_cmd_said("io_failed", |why| {
-            copy_text("beExt.plugin.spawnFailed", &[("cmd", &line), ("why", why)])
-        });
-        said.coded(code)
-    })?;
+    let out = Child::new(program).args(args).run(within)?;
     Ok(Ran {
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -67,21 +61,37 @@ fn run_within(argv: &[String], within: Deadline) -> Result<Ran, Said> {
 
 /// 没声明插件那一格 ⇒ 拒（说为什么）。
 fn refused(registry: &[Adapter], agent: Option<&cmd_wire::AgentKind>) -> Said {
-    crate::wire::spec::fail(
+    crate::common::said::Said::new(
         "refused",
         super::ext::plugin_read_only_said(registry, agent),
     )
 }
 
+/// 那一家的插件那一格，连同那一家对人的叫法（没成的那几句带它）。
+struct Family {
+    cells: PluginCells,
+    said: String,
+}
+
 /// 那一家（`agent` 缺 ⇒ 默认那一家）的插件那一格：没声明 · 说不出是哪一家 ⇒ `refused`，认不出那一家 ⇒ `bad_args`。
 /// 「声明了没有」全文件只此一处判，往下照拿到的那一格跑。
+fn family_of(registry: &[Adapter], agent: Option<&cmd_wire::AgentKind>) -> Result<Family, Said> {
+    super::skill_install::family_among(registry, agent.map(|a| a.as_str()))?
+        .and_then(|kind| {
+            crate::agents::plugin_cells_among(registry, kind).map(|cells| Family {
+                cells,
+                said: crate::agents::family_said_among(registry, kind),
+            })
+        })
+        .ok_or_else(|| refused(registry, agent))
+}
+
+/// 同 [`family_of`]，只要那一格。
 fn cells_of(
     registry: &[Adapter],
     agent: Option<&cmd_wire::AgentKind>,
 ) -> Result<PluginCells, Said> {
-    super::skill_install::family_among(registry, agent.map(|a| a.as_str()))?
-        .and_then(|kind| crate::agents::plugin_cells_among(registry, kind))
-        .ok_or_else(|| refused(registry, agent))
+    family_of(registry, agent).map(|f| f.cells)
 }
 
 /// 声明了插件那一格（`agent` 缺 ⇒ 默认那一家）。
@@ -107,16 +117,28 @@ pub fn remove_line(
     Ok((cells_of(registry, agent)?.remove)(key).join(" "))
 }
 
-/// 跑一行、读退出码：非 0 · 被停下 ⇒ `io_failed`；退出码与那条命令自己的话进原话（复制详情），不进句子。
-fn run_ok(argv: &[String], run: Run) -> Result<Ran, Said> {
-    let r = run(argv)?;
+/// 跑一行、读退出码：起不来 · 非 0 · 被停下 ⇒ `io_failed`，句子说出是哪一家（`family`）；超时 ⇒ `child_timed_out`，
+/// 句子是原语那一句（不带家）。退出码与那条命令自己的话进原话（复制详情），不进句子。
+fn run_ok(argv: &[String], family: &str, run: Run) -> Result<Ran, Said> {
+    let line = argv.join(" ");
+    let r = run(argv).map_err(|e| {
+        let (code, said) = e.into_cmd_said("io_failed", |why| {
+            copy_text(
+                "beExt.plugin.spawnFailed",
+                &[("family", family), ("cmd", &line), ("why", why)],
+            )
+        });
+        said.coded(code)
+    })?;
     if r.code == Some(0) {
         return Ok(r);
     }
-    let line = argv.join(" ");
     let said = match r.code {
-        Some(_) => copy_text("beExt.plugin.failed", &[("cmd", &line)]),
-        None => copy_text("beExt.plugin.stopped", &[("cmd", &line)]),
+        Some(_) => copy_text("beExt.plugin.failed", &[("family", family), ("cmd", &line)]),
+        None => copy_text(
+            "beExt.plugin.stopped",
+            &[("family", family), ("cmd", &line)],
+        ),
     };
     let told = [r.stderr.trim(), r.stdout.trim()]
         .into_iter()
@@ -135,16 +157,35 @@ pub fn listed(
     agent: Option<&cmd_wire::AgentKind>,
     run: Run,
 ) -> Result<Vec<PluginListed>, Said> {
-    let cells = cells_of(registry, agent)?;
-    let argv = (cells.list)();
-    let r = run_ok(&argv, run)?;
-    (cells.read_list)(&r.stdout).ok_or_else(|| {
+    let f = family_of(registry, agent)?;
+    let argv = (f.cells.list)();
+    let r = run_ok(&argv, &f.said, run)?;
+    (f.cells.read_list)(&r.stdout).ok_or_else(|| {
         Said::new(
             "bad_file",
-            copy_text("beExt.plugin.listUnreadable", &[("cmd", &argv.join(" "))]),
+            copy_text(
+                "beExt.plugin.listUnreadable",
+                &[("family", &f.said), ("cmd", &argv.join(" "))],
+            ),
         )
         .and_raw(Some(r.stdout.trim()).filter(|s| !s.is_empty()))
     })
+}
+
+/// 写法头一个字是 ASCII 字母或数字才交给那一家（`-` 开头的会被那一家的插件命令当成选项；空串也不交）；
+/// 不是 ⇒ `bad_args`，一条都不跑。装 · 删都先过它（判只在这一处）。
+fn spelling_ok(key: &str, family: &str) -> Result<(), Said> {
+    if key
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+    {
+        return Ok(());
+    }
+    Err(Said::new(
+        "bad_args",
+        copy_text("beExt.plugin.badKey", &[("family", family), ("name", key)]),
+    ))
 }
 
 /// 装一个插件（`key` = 那一家的写法，原样交）：跑装那一行，成了再列一次；列里不见那个写法 · 列没成 ⇒ 做成了、另说一句。
@@ -154,8 +195,10 @@ pub fn install(
     key: &str,
     run: Run,
 ) -> Result<ExtDone, Said> {
-    let argv = (cells_of(registry, agent)?.install)(key);
-    run_ok(&argv, run)?;
+    let f = family_of(registry, agent)?;
+    spelling_ok(key, &f.said)?;
+    let argv = (f.cells.install)(key);
+    run_ok(&argv, &f.said, run)?;
     let note = match listed(registry, agent, run) {
         Ok(l) if l.iter().any(|p| p.key == key) => None,
         Ok(_) => Some(copy_text("beExt.plugin.notListed", &[("name", key)])),
@@ -175,8 +218,10 @@ pub fn remove(
     key: &str,
     run: Run,
 ) -> Result<ExtDone, Said> {
-    let argv = (cells_of(registry, agent)?.remove)(key);
-    run_ok(&argv, run)?;
+    let f = family_of(registry, agent)?;
+    spelling_ok(key, &f.said)?;
+    let argv = (f.cells.remove)(key);
+    run_ok(&argv, &f.said, run)?;
     let note = match listed(registry, agent, run) {
         Ok(l) if l.iter().any(|p| p.key == key) => {
             Some(copy_text("beExt.plugin.stillListed", &[("name", key)]))

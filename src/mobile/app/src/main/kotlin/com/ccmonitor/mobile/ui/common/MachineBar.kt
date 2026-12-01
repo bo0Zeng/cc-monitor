@@ -17,7 +17,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.ccmonitor.mobile.core.ui.button.SecondaryButton
 import com.ccmonitor.mobile.core.ui.feedback.ErrorLine
-import com.ccmonitor.mobile.core.ui.theme.LocalAppTokens
+import com.ccmonitor.mobile.core.ui.theme.ToneLevel
+import com.ccmonitor.mobile.core.ui.theme.ink
+import com.ccmonitor.mobile.core.ui.theme.level
 import com.ccmonitor.mobile.core.wire.gen.LinkLine
 import com.ccmonitor.mobile.core.wire.gen.MachineFix
 import com.ccmonitor.mobile.core.wire.gen.MachineFixButton
@@ -105,10 +107,11 @@ fun MachineBarView(
     Column(if (look.tone == Tone.OFFLINE) m.dashedFrame(line).padding(horizontal = 14.dp, vertical = 8.dp) else m) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                when (look.tone) {
-                    Tone.FAIL -> ErrorLine(look.text)
-                    Tone.WARN, Tone.NEED -> Text(look.text, style = MaterialTheme.typography.bodyMedium, color = LocalAppTokens.current.warn)
-                    Tone.PLAIN, Tone.NOW, Tone.BUSY, Tone.OFFLINE -> Text(look.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // 出错那一档是红块（ErrorLine 的块与字分工），别的照档上字色。
+                if (look.tone.level() == ToneLevel.FAIL) {
+                    ErrorLine(look.text)
+                } else {
+                    Text(look.text, style = MaterialTheme.typography.bodyMedium, color = look.tone.ink(MaterialTheme.colorScheme.onSurfaceVariant))
                 }
             }
             val fix = look.fix

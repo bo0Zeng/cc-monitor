@@ -17,7 +17,8 @@ vi.mock("../../../src/frontend/ui/config", async (orig) => {
   };
 });
 
-import { withResumePreset, getBehavior, RESUME_PRESET_CAP } from "../../../src/frontend/ui/behavior";
+import { withResumePreset, getBehavior, setBehavior, rememberResumePreset, RESUME_PRESET_CAP } from "../../../src/frontend/ui/behavior";
+import { loadConfig, patchConfig } from "../../../src/frontend/ui/config";
 
 describe("P6c withResumePreset：并入规则", () => {
   it("★ P6c-Y2：trim、空不收、重复上浮、上界从尾部丢", () => {
@@ -73,5 +74,30 @@ describe("P6c 盘上读回来：脏值不许进", () => {
   it("缺字段 ⇒ 空列表，不是 undefined（调用方直接遍历它）", async () => {
     const b = await getBehavior();
     expect(b.resumeCommandPresets).toEqual([]);
+  });
+});
+
+// 审计 03-B1：读不成不写；写只写交给它的那几个键（别把预设 · 另一个开关一起写回去）。
+describe("B1 行为设置：只写交给它的键 · 读不成不写", () => {
+  beforeEach(() => {
+    store.cfg = { resumeCommandPresets: ["ccm"], bringMonitorToFrontOnUserActive: true };
+    vi.mocked(patchConfig).mockReset();
+    vi.mocked(patchConfig).mockResolvedValue(undefined);
+  });
+
+  it("★ 拨一格只交那一格：setBehavior({ autoFollowUserActive }) 恰好一条补丁、只碰那个键", async () => {
+    await setBehavior({ autoFollowUserActive: false });
+    expect(vi.mocked(patchConfig).mock.calls).toEqual([[[{ op: "set", path: ["autoFollowUserActive"], value: false }]]]);
+  });
+
+  it("★ 并预设时读不成 ⇒ 一个字节不写、把读失败交给调用方（不拿空列表当盘上那份）", async () => {
+    vi.mocked(loadConfig).mockRejectedValueOnce(new Error("读坏了-xyz"));
+    await expect(rememberResumePreset("cct")).rejects.toThrow("读坏了-xyz");
+    expect(vi.mocked(patchConfig)).not.toHaveBeenCalled();
+  });
+
+  it("正控：读成了照常并进去，只写预设那一个键", async () => {
+    expect(await rememberResumePreset("cct")).toEqual(["cct", "ccm"]);
+    expect(vi.mocked(patchConfig).mock.calls).toEqual([[[{ op: "set", path: ["resumeCommandPresets"], value: ["cct", "ccm"] }]]]);
   });
 });

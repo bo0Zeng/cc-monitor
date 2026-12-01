@@ -151,10 +151,44 @@ val stageMathFonts =
         fonts.from(rootProject.fileTree("../shared/fonts/katex") { include("*.ttf") })
     }
 
+// 屏幕一格的查看器 noVNC 进 assets（`novnc/core` · `novnc/vendor` · `novnc/LICENSE.txt`）：取仓根 `node_modules/@novnc/novnc`
+// （桌面那一份 npm 包，`package.json` 钉版本，仓里不放第二份）。那一处不在 ⇒ 构建失败、说先 `npm ci`（没有查看器的包画不出画面）。
+abstract class StageNoVnc : DefaultTask() {
+    /** 包的根（`node_modules/@novnc/novnc`）。 */
+    @get:Input
+    abstract val root: Property<String>
+
+    /** 铺进去的那几份（输入核对用）。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val files: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val from = File(root.get())
+        if (!from.resolve("core/rfb.js").isFile) throw GradleException("缺 ${from.path}（屏幕一格的查看器）：先在仓根跑 `npm ci`")
+        val dest = outDir.get().asFile.resolve("novnc")
+        outDir.get().asFile.deleteRecursively()
+        listOf("core", "vendor").forEach { from.resolve(it).copyRecursively(dest.resolve(it), overwrite = true) }
+        from.resolve("LICENSE.txt").copyTo(dest.resolve("LICENSE.txt"), overwrite = true)
+    }
+}
+
+val stageNoVnc =
+    tasks.register<StageNoVnc>("stageNoVnc") {
+        val pkg = rootProject.file("../../node_modules/@novnc/novnc")
+        root.set(pkg.path)
+        files.from(rootProject.fileTree(pkg) { include("core/**", "vendor/**", "LICENSE.txt") })
+    }
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(stageBackends, StageBackends::outDir)
         variant.sources.assets?.addGeneratedSourceDirectory(stageMathFonts, StageMathFonts::outDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(stageNoVnc, StageNoVnc::outDir)
     }
 }
 
@@ -250,6 +284,8 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.navigation.compose)
+    // 屏幕一格：WebView 与页之间的 WebMessagePort（字节按 ArrayBuffer 过）。
+    implementation(libs.androidx.webkit)
     implementation(libs.google.material)
     implementation(libs.kotlinx.coroutines.android)
 

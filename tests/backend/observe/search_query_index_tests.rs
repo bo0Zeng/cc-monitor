@@ -714,7 +714,7 @@ fn facts_of(e: &FileEntry) -> String {
         format!(
             "cwd={:?} bg={} title={:?} excerpt={:?} recs={recs:?}",
             x.session.cwd(),
-            x.session.bg(),
+            x.session.own().bg,
             x.session.title(),
             x.session.excerpt()
         )
@@ -787,7 +787,7 @@ fn reading_in_blocks_gives_the_same_entry_as_one_block() {
     e.take(None, &mut Blocks::new(&good[..], 7))
         .expect("读得动");
     assert!(
-        e.done.session.bg(),
+        e.done.session.own().bg,
         "`sessionKind:\"bg\"` 在一整行里，并段之后丢了"
     );
     // 正控：坏的那一句的位置按整段算。

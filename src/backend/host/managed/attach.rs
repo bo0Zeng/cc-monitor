@@ -276,7 +276,7 @@ pub(crate) async fn session(
             &e,
         )
     })?;
-    let (mut rd, mut wr) = tokio::io::split(stream);
+    let (rd, mut wr) = tokio::io::split(stream);
     let in_tmux = outer.in_tmux;
     let mut c = Client::new(outer, first);
     let size = c.pty_size();
@@ -295,24 +295,8 @@ pub(crate) async fn session(
     )
     .await
     .map_err(|e| Said::with_raw(copy_text("beHost.attach.lost", &[]), &e))?;
-    let (ftx, mut frx) = tokio::sync::mpsc::unbounded_channel::<Option<Frame>>();
-    let reader = tokio::spawn(async move {
-        loop {
-            match wire::read_frame(&mut rd).await {
-                Ok(Some(f)) => {
-                    if ftx.send(Some(f)).is_err() {
-                        return;
-                    }
-                }
-                Ok(None) | Err(_) => {
-                    if ftx.send(None).is_err() {
-                        tracing::debug!("瘦客户端：托管口断了，这一趟已经在收尾");
-                    }
-                    return;
-                }
-            }
-        }
-    });
+    let (ftx, mut frx) = frame_queue();
+    let reader = tokio::spawn(pump(rd, ftx));
     let mut told_tmux = !in_tmux;
     // 时刻那一格按分钟走：模板里有要分钟拍的那一格才看这个拍子（`Template::ticks`）；第一拍对齐到下一个整分。
     let into_minute = crate::common::time::now_secs() % 60;
@@ -380,6 +364,39 @@ pub(crate) async fn session(
         put(&mut *c.outer.out, format!("{line}\r\n").as_bytes());
     }
     Ok(left)
+}
+
+/// 托管口读来的帧排的那一队能排几帧：画屏跟不上就排满，读那一头停读，背压经 socket 交回托管那一端。
+pub(crate) const FRAME_QUEUE: usize = 8;
+
+/// 托管口读来的帧排的那一队（有界，[`FRAME_QUEUE`]）。
+pub(crate) fn frame_queue() -> (
+    tokio::sync::mpsc::Sender<Option<Frame>>,
+    tokio::sync::mpsc::Receiver<Option<Frame>>,
+) {
+    tokio::sync::mpsc::channel::<Option<Frame>>(FRAME_QUEUE)
+}
+
+/// 读托管口那一头：一帧一帧读、排进 [`frame_queue`]（排满了就等，不再读 socket）；断了 ⇒ 排一个 `None`。
+pub(crate) async fn pump<R: tokio::io::AsyncRead + Unpin>(
+    mut rd: R,
+    ftx: tokio::sync::mpsc::Sender<Option<Frame>>,
+) {
+    loop {
+        match wire::read_frame(&mut rd).await {
+            Ok(Some(f)) => {
+                if ftx.send(Some(f)).await.is_err() {
+                    return;
+                }
+            }
+            Ok(None) | Err(_) => {
+                if ftx.send(None).await.is_err() {
+                    tracing::debug!("瘦客户端：托管口断了，这一趟已经在收尾");
+                }
+                return;
+            }
+        }
+    }
 }
 
 /// 不持有时的提示那一句：名单那一句（[`holder_said`]）＋「 · 回车接管」。
@@ -1382,7 +1399,7 @@ pub(crate) fn stdio_outer(prefix: u8) -> Result<(Outer, crate::platform::term::R
     ))
 }
 
-/// 状态行的耳朵：盯 `id` 那个托管终端那几格与偏好里的模板，起来那一下先说一次、之后变了就说（后端入口装 `faces::status_line_face::ears`）。
+/// 状态行的耳朵：盯 `id` 那个托管终端那几格与偏好里的模板，起来那一下先说一次、之后变了就说（后端入口装 `faces::sessions::terminals::status_line_face::ears`）。
 pub type StatusEars = fn(
     &crate::platform::fs::Own,
     &str,

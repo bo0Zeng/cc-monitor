@@ -381,20 +381,18 @@ pub(crate) fn names_arg(v: Option<&Value>, key: &str) -> Result<Option<BTreeSet<
             .iter()
             .map(|x| {
                 x.as_str().map(str::to_string).ok_or_else(|| {
-                    Said::new(
-                        "bad_args",
-                        crate::common::contract::malformed(&format!(
-                            "`{key}` accepts strings only"
-                        )),
-                    )
+                    crate::common::contract::malformed_said(&format!(
+                        "`{key}` accepts strings only"
+                    ))
+                    .coded("bad_args")
                 })
             })
             .collect::<Result<BTreeSet<_>, _>>()
             .map(Some),
-        Some(_) => Err(Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!("`{key}` must be an array of strings")),
-        )),
+        Some(_) => Err(crate::common::contract::malformed_said(&format!(
+            "`{key}` must be an array of strings"
+        ))
+        .coded("bad_args")),
     }
 }
 

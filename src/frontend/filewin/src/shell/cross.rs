@@ -77,13 +77,13 @@ impl FileWindow {
                 Some(copy_text("rsFilewinCrossCopy.dir.notAbsolute", &[("dir", &p.dir)]).into());
             return false;
         }
-        // 一组一条寻址本机的 `transfer-copy`（这一台 → 落点那台）：在本机后端里做 ⇒ 发 · 撤 · 断开都认本机。
+        // 一组 `transfer-copy`（这一台 → 落点那台）交本机后端跑：标题 · 撤 · 断开都在那里。
         let req = crate::transfer::copy_req(
             &self.source.origin(),
             &crate::source::Origin::named(p.machine.clone()),
             p.srcs
                 .iter()
-                .map(|s| cmd_wire::transfer::CopyFrom {
+                .map(|s| cmd_wire::files::transfer::CopyFrom {
                     path: cmd_wire::files::WirePath(s.bytes()),
                     name: None,
                 })
@@ -91,19 +91,13 @@ impl FileWindow {
             cmd_wire::files::WirePath::from(p.dir.as_str()),
             None,
         );
-        let plan = crate::transfer::plan(
-            batch_core::Verb::Copy,
-            &req,
-            p.names.clone(),
-            format!(
-                "{}:{}",
-                copy_core::machine_word(&cmd_wire::Machine::named(p.machine.as_str())),
-                p.dir
-            ),
-            self.source.label(),
-        );
-        let home = crate::source::Origin::local();
-        if !self.start_batch(plan, home, egui_phosphor::regular::ARROWS_LEFT_RIGHT, ctx) {
+        let job = crate::transfer::job(&self.source.origin(), req);
+        if !self.start_batch(
+            job,
+            crate::batch::Kind::Copy,
+            egui_phosphor::regular::ARROWS_LEFT_RIGHT,
+            ctx,
+        ) {
             return false;
         }
         self.cross_prompt = None;

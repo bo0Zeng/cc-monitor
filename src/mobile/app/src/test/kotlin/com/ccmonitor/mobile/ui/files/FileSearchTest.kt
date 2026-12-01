@@ -3,7 +3,7 @@ package com.ccmonitor.mobile.ui.files
 import com.ccmonitor.mobile.core.claude.link.RemotePath
 import com.ccmonitor.mobile.core.claude.link.Reply
 import com.ccmonitor.mobile.core.copy.copyText
-import com.ccmonitor.mobile.ui.chat.FakeCoreLink
+import com.ccmonitor.mobile.ui.sessions.record.FakeCoreLink
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -27,6 +27,7 @@ class FileSearchTest {
         "path" to path,
         "kind" to kind,
         "class" to if (kind == "dir") "folder" else "text",
+        "hidden" to false,
         "location" to location,
         "size" to 3L,
         "mtime_secs" to null,
@@ -44,7 +45,6 @@ class FileSearchTest {
                 "total_hits" to hits.size.toLong(),
                 "truncated" to false,
                 "scanned" to 10L,
-                "index_age_secs" to 0L,
                 "index_missing" to false,
                 "stale" to false,
                 "index_root" to "/w",
@@ -52,6 +52,8 @@ class FileSearchTest {
                 "cover_root" to null,
                 "seq" to null,
                 "offset" to 0L,
+                "scope_text" to "合成·范围那一句",
+                "fresh_text" to "合成·新旧那一句",
             ),
         )
 

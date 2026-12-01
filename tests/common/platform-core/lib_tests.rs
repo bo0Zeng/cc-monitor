@@ -41,6 +41,21 @@ fn private_dir_all_builds_every_missing_level_owner_only() {
     std::fs::remove_dir_all(&base).ok();
 }
 
+/// 那条路上是一份普通文件（就是它本身 · 缺的某一层）⇒ 两个口都回错，不当「已在」。
+#[test]
+fn a_file_in_the_way_is_an_error_not_an_existing_dir() {
+    let base = test_home::scratch("file-in-way");
+    let file = base.join("f");
+    std::fs::write(&file, b"x").expect("预置");
+    assert!(private_dir(&file).is_err(), "那条路本身是文件");
+    assert!(private_dir_all(&file).is_err(), "那条路本身是文件");
+    assert!(
+        private_dir_all(&file.join("below")).is_err(),
+        "缺的那一层是文件"
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
 /// 拿着锁的时候，另开一次同一个目录抢（不等）抢不到；放了就抢得到 —— 与后端 · 壳各开一次进内核同一张表。
 #[cfg(unix)]
 #[test]

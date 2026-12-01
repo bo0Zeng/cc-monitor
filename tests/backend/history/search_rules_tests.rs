@@ -224,8 +224,8 @@ fn heard_takes_agent_titles_and_the_first_said_only() {
         by,
     };
     let said = |text: &str| Body::Said {
-        who: cmd_wire::record::UserText {
-            speaker: cmd_wire::record::Speaker::Human,
+        who: cmd_wire::sessions::record::UserText {
+            speaker: cmd_wire::sessions::record::Speaker::Human,
             text: text.into(),
             parts: Vec::new(),
         },
@@ -251,18 +251,10 @@ fn heard_takes_agent_titles_and_the_first_said_only() {
 //
 // 要求：「一个判定只有一个家」。家分两份：通用口径 = 本文件的被测
 // `history/search_rules.rs`，Claude 记录文本 = 适配层 `agents/claudecode/text.rs`；搜索那一侧（`observe/search_query.rs`）不许自己再有一份，
-// 且必须真的调到家里那一份。monitor 那一侧零处（③）仍住 `tests/frontend/shell/search_kou_jing_guard.rs`。
+// 且必须真的调到家里那一份。monitor 那一侧零处（③）住 `tests/common/guard-core/rules/search_kou_jing_guard.rs`。
+// 助手名两侧取同一张表（`guard_core::search_kou_jing`；截断 · 压空白住 `copy-core`，由 `tests/backend/common/text_home_guard.rs` 钉）。
 
-/// 通用口径的助手（截断 · 压空白本身住 `copy-core`，由 `tests/backend/common/text_home_guard.rs` 钉）。
-const RULE_HELPERS: &[&str] = &["make_snippet", "find_ci", "tail_chars", "truncate_plain"];
-
-/// Claude 记录文本的助手。
-const TEXT_HELPERS: &[&str] = &[
-    "extract_text_blocks",
-    "extract_tool_text",
-    "stringify_json",
-    "user_text",
-];
+use guard_core::search_kou_jing::{RULE_HELPERS, TEXT_HELPERS};
 
 /// 口径常量 —— **它们就是口径本身**，任何一处再写一遍就是第二份口径。
 const CONSTS: &[&str] = &[
@@ -320,11 +312,12 @@ fn the_search_kou_jing_has_exactly_one_home() {
         "snippet 预算（含「预算用完」vs「单会话满」这一拆）必须住口径的家"
     );
     // 预算顺序（最近优先）与几台合一份的展示顺序是同一个函数：住共享核心（`face_core::column`，手机核心合几台也调它），
-    // 线上形那一份（`cmd_wire::search`）只留类型、合结果头那一份（`face_core::search`）不另写，口径的家只转出它。
+    // 线上形那一份（`cmd_wire::sessions::history::search`）只留类型、合结果头那一份（`face_core::search`）不另写，口径的家只转出它。
     let home =
         guard_core::production_code(include_str!("../../../src/common/face-core/src/column.rs"));
-    let wire =
-        guard_core::production_code(include_str!("../../../src/common/cmd-wire/src/search.rs"));
+    let wire = guard_core::production_code(include_str!(
+        "../../../src/common/cmd-wire/src/sessions/history/search.rs"
+    ));
     let merged =
         guard_core::production_code(include_str!("../../../src/common/face-core/src/search.rs"));
     assert_eq!(
@@ -436,7 +429,7 @@ fn contains_lc_agrees_with_lowercasing_and_allocates_nothing() {
 }
 
 /// 项目名只一种切法（`plain_path_core::last_segment`）：Windows 目录的会话，清单行的 `projectName` 与整行标题里的项目
-/// 都是它切出来的那一段（Linux 上的后端也切得开 `\`）。搜索行那一半在 `faces/facts_shown_tests.rs`（搜索住 observe，本包链不到）。
+/// 都是它切出来的那一段（Linux 上的后端也切得开 `\`）。搜索行那一半在 `faces/sessions/history/facts_shown_tests.rs`（搜索住 observe，本包链不到）。
 #[test]
 fn a_windows_project_dir_names_the_project_by_the_one_cut() {
     let cwd = r"C:\w\proj\";

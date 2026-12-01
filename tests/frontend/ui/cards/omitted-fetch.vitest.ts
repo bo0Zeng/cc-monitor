@@ -1,10 +1,10 @@
 // 出口省掉的正文（工具入参 · 结果正文）展开那一下按记录的行号与 id 取回（`RenderContext.fullRecord`）：
 // 取回还没落、又收起再展开（或一次点开来了两个 toggle）⇒ 不再发第二问、不画两份；取失败 ⇒ 下次展开再取。
 import { describe, it, expect, vi } from "vitest";
-import { renderMessage } from "../../../../src/frontend/ui/cards/index";
+import { renderMessage } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
-import type { RecordAt } from "../../../../src/frontend/ui/cards/index";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
+import type { RecordAt } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 
 const folded = {
   agent: "claude",

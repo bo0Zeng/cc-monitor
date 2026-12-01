@@ -28,9 +28,9 @@ pub fn install(own: &crate::platform::fs::Own) {
     INSTALLED.get_or_init(|| Writer(own.clone()));
 }
 
-/// 指着某个写句柄的家的那一只（帧命令递来的写句柄 · 判据；不装）。
-pub fn writer_at(own: &crate::platform::fs::Own) -> Writer {
-    Writer(own.clone())
+/// 指着某个家的那一只：只收本端写句柄（`host-keys-forget` 递来的那一只，只由能力 `needs::End` 交出 ⇒ 别台转来的连接上拿不到）；不装。
+pub fn writer_at(end: &crate::wire::spec::EndOwn) -> Writer {
+    Writer(end.own().clone())
 }
 
 /// 装了的那一只（没装 ⇒ `None`：一次性子命令 · 判据，照读、不记）。

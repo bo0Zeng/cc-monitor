@@ -1,8 +1,8 @@
 //! 账号库清单契约的**唯一定义**（清单常量 · 全仓唯一的号表类型 [`AccountBook`]），外加平台无关的名字安全判据。账号库那几条帧命令的线上形状住 `cmd-wire::accounts`。
 //!
 //! 今天的消费者：
-//! - 后端：`accounts/manage/`（写账号库）· `accounts/manage/library.rs`（读清单）· `accounts/upstream_select/file_face.rs` ·
-//!   `accounts/upstream_select/endpoint.rs` · `control/ccm/plan.rs`；号表由 `accounts/manage` 读清单时填，`accounts/upstream_select/rotate.rs`（换号）· `control/ccm/plan.rs`（起会话）· `accounts/manage/library.rs`（账号清单）读；
+//! - 后端：`accounts/manage/`（写账号库）· `accounts/manage/library.rs`（读清单）· `accounts/relay/file_face.rs` ·
+//!   `accounts/relay/endpoint.rs` · `control/sessions/launch/ccm/plan.rs`；号表由 `accounts/manage` 读清单时填，`accounts/relay/rotate.rs`（换号）· `control/sessions/launch/ccm/plan.rs`（起会话）· `accounts/manage/library.rs`（账号清单）读；
 //! - 界面只经**生成物**用它：`tests/frontend/shell/payload_judgment_rules.rs` 从 [`AUTH_KINDS`] 现生成
 //!   `src/frontend/ui/generated/judgment-rules.ts`。
 //!
@@ -18,13 +18,11 @@
 /// 这台本来那一份登录（不设配置目录的状态）的号名：账号库清单里写它的名字、`/t/` 路由第 2 段写它的账号段、号名的字认它，都是这一个。
 /// 起会话时没说是哪个号（路由段 `_`）用的也是这一份登录 —— 两个段写给人看的是同一个名字。
 pub const BARE_ACCOUNT: &str = "0";
-/// 本仓支持的 manifest schema 版本。**不支持的版本不是错误**，是「未启用多账号」。
-///
-/// 加 `authKind` 这一维**没有 bump**：它是可选键，读侧一律 `#[serde(default)]` ＋ 忽略未知键 ⇒ 新旧清单双向都读得动；
-/// bump 反而会让盘上所有 `version: 1` 的清单被读成「没启用多账号」，整张账号列表消失。
-pub const SUPPORTED_SCHEMA: u64 = 1;
 
 // ---------------------------------------------------------------- 鉴权方式
+//
+// 清单加 `authKind` 这一维没有抬版本（清单的版本只住声明表那一行 `relay_route_core::ACCOUNTS_MANIFEST_FILE`）：它是可选键，读侧一律
+// `#[serde(default)]` ＋ 忽略未知键 ⇒ 新旧清单双向都读得动；抬版本反而让盘上所有旧版清单被读成「没启用多账号」，整张账号列表消失。
 
 /// 鉴权方式 = 订阅登录（就绪 == 那一家的凭据文件在）。
 pub const AUTH_KIND_SUBSCRIPTION: &str = "subscription";
@@ -47,14 +45,11 @@ pub fn auth_kind_from_manifest(raw: Option<&str>) -> &'static str {
     }
 }
 
-/// 分类的第二个输入：这台机器的 apikey 表里有没有这个号的一行。有 ⇒ [`AUTH_KIND_API_KEY`]；没有 ⇒ 原样回 `manifest_kind`。
-/// 清单里 `authKind` 缺席、key 后配进 apikey 表的号，按上面那条会落订阅而选不中 —— 这一格兜住。「这个号是什么种类」只许有一个家：
-/// 界面各处照读 `authKind`，可选性也经 [`auth_ready`] 跟着对上。喂第二个输入的是那台机器自己的后端（`accounts-list` 出成品时读它自己那份 apikey 表）。
-pub fn auth_kind_with_apikey_table(
-    manifest_kind: &'static str,
-    in_apikey_table: bool,
-) -> &'static str {
-    if in_apikey_table {
+/// 分类的第二个输入 `has_key`：这个号在这台有没有 key（调用方并好交，本函数不认它从哪来）。有 ⇒ [`AUTH_KIND_API_KEY`]；没有 ⇒ 原样回 `manifest_kind`。
+/// 清单里 `authKind` 缺席、key 后才配上的号，按上面那条会落订阅而选不中 —— 这一格兜住。「这个号是什么种类」只许有一个家：
+/// 界面各处照读 `authKind`，可选性也经 [`auth_ready`] 跟着对上。喂第二个输入的是那台机器自己的后端。
+pub fn auth_kind_with_apikey_table(manifest_kind: &'static str, has_key: bool) -> &'static str {
+    if has_key {
         AUTH_KIND_API_KEY
     } else {
         manifest_kind
@@ -71,17 +66,9 @@ pub fn apikey_account_id_of_dir(config_dir: &str) -> Option<String> {
 }
 
 /// 给一批 configDir 与这台机器 apikey 表里的 id，答「哪几个号在表里有行」。这是这条规则的唯一住址。
-/// 「有行」说的是 (agent, 账号) 这一对：凭据文件里的行只属于 `table_agent` 那一家（后端传 key 表那几行挂的那一家，`accounts::upstream_select::file_face::RoutedRows::agent`）⇒ `agent` 不是那一家 ⇒ 空集。
+/// 「有行」照号的 id 问：id 是号目录末段，一台上只认一个号（那一行归哪一家照账号库认，只中转装表那一侧要）。
 /// 它答的是「表里有没有这一行」，不是「这个 key 能不能用」，也不是「这次拉起会不会真的注入」（那还要过「中转在不在跑」那一格）。
-pub fn apikey_routed_subset(
-    config_dirs: &[String],
-    rows: &[String],
-    agent: &str,
-    table_agent: &str,
-) -> Vec<String> {
-    if agent != table_agent {
-        return Vec::new();
-    }
+pub fn apikey_routed_subset(config_dirs: &[String], rows: &[String]) -> Vec<String> {
     config_dirs
         .iter()
         .filter(|d| apikey_account_id_of_dir(d).is_some_and(|id| rows.iter().any(|r| *r == id)))
@@ -103,7 +90,7 @@ pub fn auth_ready(auth_kind: &str, credentials_present: bool) -> bool {
 // ---------------------------------------------------------------- 能不能选 · 默认号是谁
 
 /// 「这个号能拿来起会话、能被选为默认」。这是这条判定的唯一住址：清单成品逐号写 `selectable`（后端 `accounts/manage/library.rs`），
-/// 起会话的判定（`control/launch_account.rs`）与界面都只读那一格。
+/// 起会话的判定（`control/sessions/launch/launch_account.rs`）与界面都只读那一格。
 /// 四条都要：隔离模式（`in-place` 是逃生口、账号 0 是 `bare`）· 鉴权那一维就绪（[`auth_ready`]）· 号目录在 · 清单里写了号目录（账号 0 不经选号）。
 /// 跨三处的金样：`tests/__fixtures__/account-default.golden.json`。
 pub fn account_selectable(
@@ -116,7 +103,7 @@ pub fn account_selectable(
 }
 
 /// **这台的默认号**：清单里标了默认（`isDefault`）的第一个；一个都没标 ⇒ 清单里第一个；清单空 ⇒ 没有。
-/// 这是这条判定的唯一住址：清单成品的 `meta.effectiveDefault`（起会话跟随读它）· 命令行不带 `--account` 时（`control/ccm/plan.rs`）都调它；
+/// 这是这条判定的唯一住址：清单成品的 `meta.effectiveDefault`（起会话跟随读它）· 命令行不带 `--account` 时（`control/sessions/launch/ccm/plan.rs`）都调它；
 /// 界面只读 `meta.effectiveDefault`。只说「默认号是谁」，不说它能不能用（那一格是 [`account_selectable`]）。
 pub fn effective_default<T>(accounts: &[T], is_default: impl Fn(&T) -> bool) -> Option<&T> {
     accounts

@@ -54,7 +54,10 @@ fn the_terminal_line_the_shell_reads_keeps_its_wire_bytes() {
 }
 
 /// 走登记表跑一条（同分派那一层）：阻塞档直接跑，异步档在一个当场起的运行时上等它。
-fn run_any(cmd: &str, args: serde_json::Value) -> super::spec::Outcome {
+fn run_any(
+    cmd: &str,
+    args: serde_json::Value,
+) -> Result<Option<serde_json::Value>, crate::common::said::Said> {
     use super::spec::{invoke, Prepared};
     let spec = super::lookup(cmd).unwrap_or_else(|| panic!("`{cmd}` 不在登记表里"));
     let req = crate::wire::Request {
@@ -75,6 +78,7 @@ fn run_any(cmd: &str, args: serde_json::Value) -> super::spec::Outcome {
             .block_on(f(req)),
         None => panic!("`{cmd}` 是内建档"),
     }
+    .map(|a| a.data)
 }
 
 /// 机器那一族的入参按类型收：多一格 · 一格类型不对 ⇒ `bad_args`，在解入参那一步就回（碰盘 · 拨号 · 起进程之前）。
@@ -186,12 +190,13 @@ fn the_machine_family_refuses_what_its_request_types_do_not_have() {
 /// 壳读的部署那几条（`deploy-install` · `place-verdict` · `exit-policy-read` · `ccm-probe`）：回包字节照钉的字面量。
 #[test]
 fn the_deploy_replies_the_shell_reads_keep_their_wire_bytes() {
-    use crate::control::deploy_plan as dp;
+    use crate::control::machines::deploy_plan as dp;
     let plan = |action| dp::Plan {
         key: deploy_contract::key_of("Linux", "x86_64").unwrap(),
         expected: "p9a-mine".into(),
         action,
         leftovers: vec![],
+        skills: None,
     };
     assert_eq!(
         wire_of(&dp::installed_of(&plan(
@@ -211,10 +216,10 @@ fn the_deploy_replies_the_shell_reads_keep_their_wire_bytes() {
         json!({ "dest": "/nonexistent-ccm-dest/ccm", "machine": copy_core::local_machine() }),
     )
     .unwrap();
-    assert_eq!(wire_of(&got), r#"{"action":"place","why":"该机无后端"}"#);
+    assert_eq!(wire_of(&got), r#"{"action":"place","why":"该机器无后端"}"#);
     // 退出行为：沙箱家目录里没那份文件 ⇒ `absent`。
     let got = run_any("exit-policy-read", json!({})).unwrap();
-    let path = crate::control::exit_policy::policy_path()
+    let path = crate::control::sessions::launch::exit_policy::policy_path()
         .unwrap()
         .display()
         .to_string();

@@ -3,20 +3,19 @@
 use super::locate::validate_session_path;
 use crate::platform::fs::Ro;
 
-/// 尾段那张图：扫描图留着且没变 ⇒ 从它切；否则现数一遍行（只数行、不解析，比等整遍扫描快得多 —— 冷开时界面最先要它）。
+/// 尾段那张图（冷开时界面最先要它）：扫描图那一层出（图留着 ⇒ 从图上切；冷开数过行 ⇒ 照行起点表；都没有 ⇒ 现数一遍行，不解析），
+/// 不等整份那一遍扫描（[`super::super::record_scan::RecordScans::tail`]）。
 pub fn tail_now(
     agent_home: impl crate::agents::IntoHomes,
     jsonl_path: &str,
     n: usize,
-) -> Result<Tail, String> {
+) -> Result<Tail, crate::common::said::Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     let target = validate_session_path(agent_home, jsonl_path)?;
-    if let Some(map) = super::super::record_scan::global().peek(&target) {
-        return Ok(map.tail(n));
-    }
-    let f = Ro::open(&target).map_err(|e| format!("open failed: {e}"))?;
-    tail_plan_of(std::io::BufReader::new(f), n).map_err(|e| format!("scan failed: {e}"))
+    super::super::record_scan::global()
+        .tail(&target, n)
+        .map_err(super::locate::unreadable(&target, "scan"))
 }
 
 /// 记号（`history-tail` 的 `held.mark`）：`[start, end)` 那一段原始字节的位置与摘要。
@@ -27,24 +26,23 @@ pub fn mark_at(
     start: u64,
     end: u64,
     cap: usize,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, crate::common::said::Said> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;
     use std::io::{Read, Seek, SeekFrom};
     let target = validate_session_path(agent_home, jsonl_path)?;
-    let mut f = Ro::open(&target).map_err(|e| format!("open failed: {e}"))?;
-    let len = f.metadata().map_err(|e| format!("stat failed: {e}"))?.len();
+    let failed = |step| super::locate::unreadable(&target, step);
+    let mut f = Ro::open(&target).map_err(failed("open"))?;
+    let len = f.metadata().map_err(failed("stat"))?.len();
     if end > len || start > end {
         return Ok(None);
     }
     if end - start > cap as u64 {
         return Ok(Some(String::new()));
     }
-    f.seek(SeekFrom::Start(start))
-        .map_err(|e| format!("seek failed: {e}"))?;
+    f.seek(SeekFrom::Start(start)).map_err(failed("seek"))?;
     let mut bytes = vec![0; (end - start) as usize];
-    f.read_exact(&mut bytes)
-        .map_err(|e| format!("read failed: {e}"))?;
+    f.read_exact(&mut bytes).map_err(failed("read"))?;
     Ok(Some(format!(
         "{start}-{end}-{:016x}",
         super::body::line_hash(&bytes)
@@ -61,42 +59,10 @@ pub fn mark_span(mark: &str) -> Option<(u64, u64)> {
 }
 
 /// 尾段那一趟扫描的结果：线上形住 `cmd-wire::session`（`history-tail` 的回包里那一块）。
-pub use cmd_wire::session::TailPlan;
+pub use cmd_wire::sessions::session::TailPlan;
 
 /// 尾段那张图 ＋ 最后一个可计行的起点：住读行那一层（扫描图也出它，扫描图在查询之下）。
 pub(crate) use super::super::lines::Tail;
-
-/// 尾段那张图的扫描本体：读 `reader`（从字节 0 起）出 [`Tail`]。**纯 I/O 泛型**。
-///
-/// 流式单遍（环形缓冲只存最近 N 个可计行的字节偏移，O(N) 内存）：整文件读进内存在 Pi 级设备上对数百 MB 会话有 OOM 风险。
-pub(crate) fn tail_plan_of<R: std::io::BufRead>(reader: R, n: usize) -> std::io::Result<Tail> {
-    let mut recent: std::collections::VecDeque<u64> = std::collections::VecDeque::new();
-    let keep = n.max(1);
-    let mut total: u64 = 0;
-    let mut lines = super::super::lines::Lines::new(reader, 0);
-    while let Some(row) = lines.next()? {
-        if !super::super::lines::counts(row.body()) {
-            continue; // 空行不计（与实时跟读同一个判定：`lines::counts`）
-        }
-        total += 1;
-        recent.push_back(row.at);
-        if recent.len() > keep {
-            recent.pop_front();
-        }
-    }
-    let complete_end = lines.end();
-    let tail_from = total - recent.len() as u64;
-    let split_at = recent.front().copied().unwrap_or(complete_end);
-    Ok(Tail {
-        plan: TailPlan {
-            total,
-            tail_from,
-            split_at,
-            end: complete_end,
-        },
-        last: recent.back().copied(),
-    })
-}
 
 /// 纯函数：把文件字节按"最新 N 可计行优先"切成 (meta 行, 尾段, 头段)。
 /// 只处理到最后一个 `\n`（torn 残尾不进任何段——F14 口径）。

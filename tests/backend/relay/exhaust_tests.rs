@@ -4,8 +4,10 @@
 use super::observe_retry_tests::{
     shoot, spawn_judging_upstream, spawn_relay_over, sse_200, upstreams_at,
 };
-use crate::accounts::upstream_select::{table::RoutingTable, Accounts};
-use crate::relay::test_support::INFLIGHT_CONNECTIONS;
+use crate::accounts::relay::{table::RoutingTable, Accounts};
+
+/// 顶满那一条判据交给接受循环的在途上界。
+const CAP: usize = 8;
 
 const CHILD_MARK: &str = "CCM_RELAY_EXHAUST_CHILD";
 const TARGET: &str = "/t/claude-code/q/v1/messages";
@@ -166,11 +168,12 @@ fn as_child_over_the_cap() {
     ));
     let listener = crate::relay::test_support::listen(0).expect("listen");
     let addr = listener.local_addr().expect("addr");
-    let inflight = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(
-        crate::relay::test_support::INFLIGHT_CONNECTIONS,
-    ));
+    let inflight = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(CAP));
     let counted = std::sync::Arc::clone(&inflight);
-    std::thread::spawn(move || crate::relay::test_support::serve(listener, relay, counted));
+    // 上界是交进接受循环的那一个（生产照线程额度取），不是常量：拿一个远小于 `INFLIGHT_CONNECTIONS` 的数顶它。
+    std::thread::spawn(move || {
+        crate::relay::test_support::serve_capped(listener, relay, counted, CAP)
+    });
     let status = |resp: &str| resp.lines().next().unwrap_or("（没有回包）").to_string();
     let shot = |step: &str| {
         println!(
@@ -183,18 +186,18 @@ fn as_child_over_the_cap() {
         shot(step);
     }
     // 顶在上限边上来回（放进一条 · 又顶满）：还是同一阵，不再说一遍。
-    inflight.store(INFLIGHT_CONNECTIONS - 1, SeqCst);
+    inflight.store(CAP - 1, SeqCst);
     shot("edge");
     // 那一条的连接线程收工时减一次：等它减完再顶满，不然那一减落在顶满之后。
     let until = std::time::Instant::now() + guard_core::wall::CEILING;
-    while inflight.load(SeqCst) != INFLIGHT_CONNECTIONS - 1 {
+    while inflight.load(SeqCst) != CAP - 1 {
         assert!(
             std::time::Instant::now() < until,
             "边上那一条的连接线程没收工"
         );
         std::thread::yield_now();
     }
-    inflight.store(INFLIGHT_CONNECTIONS, SeqCst);
+    inflight.store(CAP, SeqCst);
     shot("full-4");
     inflight.store(0, SeqCst);
     println!(

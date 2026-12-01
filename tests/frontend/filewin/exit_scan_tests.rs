@@ -1,6 +1,8 @@
-//! **出口零判定零格式化**的扫描判据，Rust 那一半（壳 · 文件窗口）：与 `tests/frontend/ui/exit-rules.ts` 同样的两句，再加 Rust 独有的一句——
-//! - `key`：出口取的文案键（`copy_text("…", …)`）只许骨架那几档（文案表 `kind` 的 title · control · action · aria · body；
+//! **出口零判定零格式化**的扫描判据，Rust 那一半（壳 · 文件窗口）：与 `tests/frontend/ui/exit-rules.ts` 同样的两形，再加 Rust 独有的一形——
+//! - `key`：出口取的文案键（`copy_text("…", …)`；前面带 `.` 的方法调用 `ctx.copy_text(…)` 是 egui 剪贴板、不算）只许骨架那几档（文案表 `kind` 的 title · control · action · aria · body；
 //!   error 是结局、由后端交成品），且那一条不带插值（没登 `args`）；键不是字面量、表里没有这把键，也算一处。
+//!   壳出自己那一侧失败的口 `Said::of("…", …)`（壳 `detail::Shell`）同样是取文、照这一形判；只有一处豁免：它取的键种类是 error
+//!   ⇒ 不算（自己那一侧的失败由出口自己印字，带不带插值一样，插值的值从哪来扫描分不出）。`copy_text` 取 error 键照算。
 //! - `branch`：条件读了线上值的分支里不许取文。「读了线上值」＝ 条件拿一个值去比字面的码：`x == "dup"` 一类的比较、
 //!   `matches!(x, "a" | …)`、`CODES.contains(…)`（`CODES` 是本文件里一组字面码的 `const` / `static`），
 //!   或者 `match` 的臂里有字面码（那个 `match` 的每一臂都算）。管到的是 `if` / `else` 的块与 `match` 的臂；进到 `fn` 里就不算，
@@ -12,7 +14,8 @@
 //!   `use deploy_contract::…` 收，函数体里的 `use` 也收）或 `cmd_wire::…::变体` 全路径，`== cmd_wire::LOCAL` 也算。
 //!
 //! 扫哪几棵：欠账名单 `tests/frontend/ui/exit-debt.json` 里 `lang: "rs"` 的 `roots`；生产段照 `guard_core::production_code` 剥。
-//! 名单是三门语言共用的一份：这里只核 Rust 那几格，名单自身与合计由 `exit-judgment-scan.vitest.ts` 核。
+//! 名单是三门语言共用的一份：格分在 `tests/frontend/ui/exit-debt/` 底下各份，读它们的并；这里只核 Rust 那几格，
+//! 名单自身、分份与合计由 `exit-judgment-scan.vitest.ts` 核。
 //!
 //! 买不到：比的码不是字面量就认不出；`&&` / `||` 右侧取文不算分支；不经读口手写的格式化（自己拼年月日 · `format!` 百分比）认不出；
 //! `if let 类型::变体 = …` 那种拿契约变体解构的条件认不出；契约值是对整段条件算的（条件里有一个契约值、又有一个比较就算，宁多不漏）；
@@ -355,7 +358,12 @@ fn match_on_code(t: &[Tok], open: usize, types: &BTreeSet<String>) -> bool {
     false
 }
 
-/// 一份 Rust 生产代码里两句各命中几处。
+/// 下标 `i` 是壳出自己那一侧失败的口 `Said::of`（壳 `detail::Shell`）里的 `of`。
+fn own_failure(t: &[Tok], i: usize) -> bool {
+    is_id(t.get(i), "of") && i >= 2 && is_p(t.get(i - 1), "::") && is_id(t.get(i - 2), "Said")
+}
+
+/// 一份 Rust 生产代码里两形各命中几处。
 fn scan_rs(code: &str, table: &serde_json::Map<String, Value>) -> Hits {
     let t = lex(code);
     let lists = code_lists(&t);
@@ -419,20 +427,29 @@ fn scan_rs(code: &str, table: &serde_json::Map<String, Value>) -> Hits {
                     hits.fmt += 1;
                 }
             }
-            Tok::Ident(n) if n == "copy_text" && is_p(t.get(i + 1), "(") => {
+            // 前面带 `.` 的是方法调用（egui 剪贴板 `ctx.copy_text(…)`），不是取文。
+            Tok::Ident(n)
+                if is_p(t.get(i + 1), "(")
+                    && ((n == "copy_text"
+                        && !is_p(i.checked_sub(1).and_then(|p| t.get(p)), "."))
+                        || own_failure(&t, i)) =>
+            {
                 let key = match (t.get(i + 2), t.get(i + 3)) {
                     (Some(Tok::Str(k)), Some(Tok::Punct(",")) | Some(Tok::Punct(")"))) => {
                         Some(k.as_str())
                     }
                     _ => None,
                 };
-                let skeleton = key.and_then(|k| table.get(k)).is_some_and(|e| {
-                    SKELETON.contains(&e["kind"].as_str().unwrap_or(""))
+                let entry = key.and_then(|k| table.get(k));
+                let kind = entry.and_then(|e| e["kind"].as_str()).unwrap_or("");
+                let skeleton = entry.is_some_and(|e| {
+                    SKELETON.contains(&kind)
                         && e.get("args")
                             .and_then(Value::as_array)
                             .is_none_or(|a| a.is_empty())
                 });
-                if !skeleton {
+                let own_error = n != "copy_text" && kind == "error";
+                if !skeleton && !own_error {
                     hits.key += 1;
                 }
                 if stack
@@ -458,15 +475,25 @@ fn read_json(rel: &str) -> Value {
     .unwrap_or_else(|e| panic!("{rel} 不是 JSON：{e}"))
 }
 
+/// 欠账名单的格按功能分在这一层（`<功能>.json` · `common.json`）；头 `exit-debt.json` 带说明 · roots · ceiling · 各 kind 凭什么，不带格。
+const DEBT_PARTS: &str = "tests/frontend/ui/exit-debt";
+
+/// `exit-debt/` 底下各份（照文件名排）。
+fn debt_parts() -> Vec<Value> {
+    let dir = guard_core::addr::repo_root().join(DEBT_PARTS);
+    guard_core::files_by_extension(&dir, "json")
+        .iter()
+        .map(|n| read_json(&format!("{DEBT_PARTS}/{n}")))
+        .collect()
+}
+
 fn copy_table() -> serde_json::Map<String, Value> {
-    read_json("src/shared/copy/table.json")["entries"]
-        .as_object()
-        .expect("文案表没有 entries")
-        .clone()
+    // 各份的并（`src/shared/copy/table/` 底下），取文口取的就是它。
+    copy_core::table().clone()
 }
 
 fn sample_table() -> serde_json::Map<String, Value> {
-    serde_json::from_str(r#"{"s.k.x":{"kind":"action"},"p.k.x":{"kind":"body"},"b.k.x":{"kind":"error"},"a.k.x":{"kind":"title","args":["n"]}}"#).unwrap()
+    serde_json::from_str(r#"{"s.k.x":{"kind":"action"},"p.k.x":{"kind":"body"},"b.k.x":{"kind":"error"},"e.k.x":{"kind":"error","args":["path"]},"a.k.x":{"kind":"title","args":["n"]}}"#).unwrap()
 }
 
 #[test]
@@ -508,11 +535,16 @@ fn every_rust_exit_cell_equals_the_debt_ledger() {
             }
         }
     }
-    // 名单按 kind 分组，一格是 `[文件, 句, 命中数]`。
-    let want: BTreeMap<String, usize> = debt["groups"]
-        .as_array()
-        .expect("groups")
+    // 格 ＝ `exit-debt/` 底下各份的并；一份按 kind 分组，一格是 `[文件, 形, 命中数]`。
+    let parts = debt_parts();
+    assert!(
+        parts.len() > 1,
+        "{DEBT_PARTS} 底下只读到 {} 份",
+        parts.len()
+    );
+    let want: BTreeMap<String, usize> = parts
         .iter()
+        .flat_map(|p| p["groups"].as_array().expect("groups").iter())
         .flat_map(|g| g["cells"].as_array().expect("cells").iter())
         .filter_map(|c| {
             let (file, rule, n) = (c[0].as_str()?, c[1].as_str()?, c[2].as_u64()?);
@@ -613,6 +645,40 @@ fn the_three_rules_hit_exactly_their_samples() {
                 fmt: 0,
             },
         ),
+        // 壳出自己那一侧失败的口 `Said::of` 同样取文：error 键豁免（带不带插值），别的照骨架判；比码的分支里照算 branch。
+        (
+            r#"fn f() { let a = h.ok_or_else(|| Said::of("b.k.x", &[]))?; let b = Said::of("e.k.x", &[("path", &p)]); }"#,
+            Hits {
+                key: 0,
+                branch: 0,
+                fmt: 0,
+            },
+        ),
+        (
+            r#"fn f() { let a = Said::of("a.k.x", &[("n", &n)]); let b = Said::of("no.such.key", &[]); let c = Said::of(k, &[]); }"#,
+            Hits {
+                key: 3,
+                branch: 0,
+                fmt: 0,
+            },
+        ),
+        (
+            r#"fn f(x: X) { if x.why == "ended" { return Err(Said::of("b.k.x", &[])); } }"#,
+            Hits {
+                key: 0,
+                branch: 1,
+                fmt: 0,
+            },
+        ),
+        // 只认 `Said::of`：别的类型的 `of`、方法 `.of(` 不算。
+        (
+            r#"fn f() { let a = Shelf::of("b.k.x", &[]); let b = book.of("b.k.x"); }"#,
+            Hits {
+                key: 0,
+                branch: 0,
+                fmt: 0,
+            },
+        ),
         // 契约枚举的臂（类型从函数体里的 `use` 收）· 别名 · 比契约值 · `matches!` 契约值 · 全路径 · `== cmd_wire::LOCAL`。
         (
             r#"fn f(r: R) { use cmd_wire::attach::Relation; match r { Relation::Older => copy_text("s.k.x", &[]), Relation::Newer | Relation::Same => copy_text("s.k.x", &[]), _ => String::new() } }"#,
@@ -675,6 +741,15 @@ fn the_three_rules_hit_exactly_their_samples() {
         // fmt 阴性：字段 · 本地名 · 方法调用 · 定义都不算。
         (
             r#"fn f(r: R) { let size_text = r.size_text.clone(); let x = r.count_text(); } fn size_text(n: u64) {}"#,
+            Hits {
+                key: 0,
+                branch: 0,
+                fmt: 0,
+            },
+        ),
+        // 阴性：方法调用 `x.copy_text(…)`（egui 剪贴板）不是取文，比码的分支里也不算。
+        (
+            r#"fn f(x: X) { ui.ctx().copy_text(body.to_string()); if x.why == "a" { ctx.copy_text(p); } }"#,
             Hits {
                 key: 0,
                 branch: 0,

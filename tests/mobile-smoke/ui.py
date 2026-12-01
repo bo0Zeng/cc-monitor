@@ -22,6 +22,12 @@ def within(secs):
     return time.time() + secs * patience()
 
 
+def pause(secs, exact=False):
+    """按不了条件的固定等待（滑动停下 · 返回键之后 · 断网要断着的那一段）的唯一入口：睡 [secs] 秒，按此刻的忙闲放宽；
+    [exact]：秒数本身是要量的那一项（「断 15 秒」），不放宽。处数登记在 README；轮询圈里的间隔不走这里。"""
+    time.sleep(secs if exact else secs * patience())
+
+
 # 读屏时撞见的「应用无响应」框：(时刻, 框上的字)。冒烟照实记、关掉接着走，有一条就不算绿。
 anrs = []
 
@@ -45,7 +51,7 @@ def _anr(ns):
         return False
     anrs.append((time.strftime("%T"), " ".join(n.get("text") for n in ns if n.get("text"))))
     adb("shell", "input", "tap", *map(str, center(key)))
-    time.sleep(1)
+    pause(1)
     return True
 
 

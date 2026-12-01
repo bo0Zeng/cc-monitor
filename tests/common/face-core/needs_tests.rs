@@ -13,8 +13,8 @@
 
 use super::*;
 use cmd_wire::cells::Words;
-use cmd_wire::needs::{NeedsAt, NeedsDown, NeedsItem, NeedsList, NeedsMerged};
 use cmd_wire::phone::CallEnd;
+use cmd_wire::sessions::asks::needs::{NeedsAt, NeedsDown, NeedsItem, NeedsList, NeedsMerged};
 use cmd_wire::Machine;
 use serde_json::json;
 
@@ -55,6 +55,7 @@ fn split(rows: &[(&str, &str, u64)]) -> Vec<(Machine, NeedsList)> {
                     items: vec![it],
                     ended: vec![],
                     manual_unreadable: None,
+                    sent_at: None,
                 },
             )),
         }
@@ -229,6 +230,7 @@ fn the_window_title_names_the_nonzero_columns_asks_first() {
                 items,
                 ended: vec![],
                 manual_unreadable: None,
+                sent_at: None,
             },
         )]
     };
@@ -259,6 +261,7 @@ fn only_answerable_sessions_go_to_the_asks_column() {
                 items: vec![session("可答", 4, true), item("计划项", 7)],
                 ended: vec![],
                 manual_unreadable: None,
+                sent_at: None,
             },
         ),
         (
@@ -267,11 +270,12 @@ fn only_answerable_sessions_go_to_the_asks_column() {
                 items: vec![session("不可答", 2, false), outside("会外", 9)],
                 ended: vec![],
                 manual_unreadable: None,
+                sent_at: None,
             },
         ),
     ];
     let got = merge_needs(answered, vec![], false, label);
-    let col = |c: &cmd_wire::needs::NeedsColumn| -> Vec<(String, String)> {
+    let col = |c: &cmd_wire::sessions::asks::needs::NeedsColumn| -> Vec<(String, String)> {
         c.items
             .iter()
             .map(|x| (x.origin.to_string(), any_name(x)))
@@ -291,7 +295,7 @@ fn only_answerable_sessions_go_to_the_asks_column() {
 
 /// 一条在等人的会话：`answerable` ⇒ 挂着界面答得了的请求（`ask` 在），否则那一句摆在答的位置上（`ask` 缺）。两格只经两个写口改。
 fn session(sid: &str, rank: u64, answerable: bool) -> NeedsItem {
-    use cmd_wire::needs::{Ask, AskKind, Needs, NeedsKind, NeedsRow};
+    use cmd_wire::sessions::asks::needs::{Ask, AskKind, Needs, NeedsKind, NeedsRow};
     let mut needs = Needs {
         kind: NeedsKind::Approve,
         tool: Some("Bash".into()),
@@ -303,7 +307,9 @@ fn session(sid: &str, rank: u64, answerable: bool) -> NeedsItem {
         rank,
         waited_ms: None,
         since_ms: None,
-        reply: cmd_wire::needs::NeedsReply::Manual(Words("核心·只能在终端里答".into())),
+        reply: cmd_wire::sessions::asks::needs::NeedsReply::Manual(Words(
+            "核心·只能在终端里答".into(),
+        )),
     };
     if answerable {
         needs.answer_with(
@@ -339,7 +345,7 @@ fn session(sid: &str, rank: u64, answerable: bool) -> NeedsItem {
 fn outside(said: &str, rank: u64) -> NeedsItem {
     NeedsItem::Manual {
         rank,
-        manual: cmd_wire::needs::ManualItem::SecretFile {
+        manual: cmd_wire::sessions::asks::needs::ManualItem::SecretFile {
             said: said.into(),
             fix: None,
             why: None,
@@ -353,7 +359,7 @@ fn any_name(x: &NeedsAt) -> String {
         NeedsItem::Session { session, .. } => session.sid.clone(),
         NeedsItem::Plan { slice, .. } => slice.clone(),
         NeedsItem::Manual {
-            manual: cmd_wire::needs::ManualItem::SecretFile { said, .. },
+            manual: cmd_wire::sessions::asks::needs::ManualItem::SecretFile { said, .. },
             ..
         } => said.clone(),
         other => panic!("夹具里没有这一种：{other:?}"),
@@ -434,12 +440,34 @@ fn an_answered_machine_passes_its_list_through() {
         items: vec![item("a", 1)],
         ended: vec![],
         manual_unreadable: None,
+        sent_at: None,
     };
     let got = end_of(CallEnd::Ok {
         call: 1,
         data: serde_json::to_value(&list).unwrap(),
     });
     assert_eq!(got, Ok(list));
+}
+
+/// 合一份时每一项带上它那台答出那一刻（`sentAt`），两台各带各的（出口照它与 `needs.sinceMs` 算已等，不跨机器减）。
+#[test]
+fn each_merged_item_carries_its_machines_sent_moment() {
+    let mut answered = split(&[("<local>", "a", 1), ("devbox", "b", 2)]);
+    answered[0].1.sent_at = Some(1_000);
+    answered[1].1.sent_at = Some(3_601_000);
+    let got = merge_needs(answered, vec![], false, label);
+    let at: Vec<(String, Option<u64>)> = got
+        .manual
+        .items
+        .iter()
+        .map(|x| (name(x), x.sent_at))
+        .collect();
+    assert_eq!(
+        at,
+        vec![("a".into(), Some(1_000)), ("b".into(), Some(3_601_000))]
+    );
+    let text = serde_json::to_value(&got.manual.items[1]).unwrap();
+    assert_eq!(text["sentAt"], 3_601_000);
 }
 
 #[test]

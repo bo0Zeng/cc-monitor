@@ -1,5 +1,5 @@
 //! skill「装到这台」与「卸」的写那一半：帧面 `skill-install-apply`；卸由 `ext-uninstall-apply` 调 [`answer_uninstall`]。
-//! 判（`skill_install::answer_plan_with` · `answer_uninstall_plan_at`）、写（本进程文件管理面 [`Door`]）、记（装记录 [`skill_ledger::answer_record`]，
+//! 判（`skill_install::answer_plan_with` · `answer_uninstall_plan_at`）、写（本进程文件管理面 [`Door`]）、记（装记录 `control::machines::skill_ledger::record_at`，
 //! 写口由 `stream/inbound/` 递进来 —— 写自家状态的 `Own` 只经那一扇门递进来）都在被写的这一台。
 //! 写不重读重算：用户确认的是他看到的那份差异；看过之后变了 ⇒ `stale` 就停，说清前面写了 / 删了哪几个。
 
@@ -13,28 +13,24 @@ use serde_json::{json, Map, Value};
 
 type Answer = Result<Value, crate::common::said::Said>;
 
-pub(crate) use super::skill_ledger::Record;
-use super::skill_ledger::{RecordReq, Recorded};
+pub(crate) use crate::control::machines::public::Record;
+use crate::control::machines::public::{RecordReq, Recorded};
 
 fn texts_by_path(
     v: Option<&Value>,
     key: &str,
 ) -> Result<Map<String, Value>, crate::common::said::Said> {
     let arr = v.and_then(Value::as_array).ok_or_else(|| {
-        crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!(
-                "missing `{key}` (an array of {{path, text}})"
-            )),
-        )
+        crate::common::contract::malformed_said(&format!(
+            "missing `{key}` (an array of {{path, text}})"
+        ))
+        .coded("bad_args")
     })?;
     let mut out = Map::new();
     for f in arr {
         let p = f.get("path").and_then(Value::as_str).ok_or_else(|| {
-            crate::common::said::Said::new(
-                "bad_args",
-                crate::common::contract::malformed(&format!("`{key}[].path` must be a string")),
-            )
+            crate::common::contract::malformed_said(&format!("`{key}[].path` must be a string"))
+                .coded("bad_args")
         })?;
         out.insert(p.to_string(), f.clone());
     }
@@ -176,7 +172,7 @@ pub(crate) fn answer_install(
             None => why,
             Some(r) => format!("{why}{r}"),
         };
-        return Err(crate::wire::spec::fail("stale", why));
+        return Err(crate::common::said::Said::new("stale", why));
     }
     Ok(SkillApplied {
         dir: plan.dir,
@@ -195,10 +191,7 @@ pub(crate) fn answer_uninstall(
     args: &Value,
 ) -> Answer {
     let dir = args.get("dir").and_then(Value::as_str).ok_or_else(|| {
-        crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed("missing `dir`"),
-        )
+        crate::common::contract::malformed_said("missing `dir`").coded("bad_args")
     })?;
     let seen = texts_by_path(args.get("seen"), "seen")?;
     let ask = json!({ "dir": dir, "take": args.get("take"), "confirm": args.get("confirm") });
@@ -250,7 +243,7 @@ pub(crate) fn answer_uninstall(
             None => why,
             Some(r) => format!("{why}{r}"),
         };
-        return Err(crate::wire::spec::fail("stale", why));
+        return Err(crate::common::said::Said::new("stale", why));
     }
     let (dir_removed, dir_failed) = remove_emptied_dirs(d, dir, &recorded);
     Ok(

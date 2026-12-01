@@ -264,7 +264,7 @@ fn the_literal_census_sees_planted_syntax_and_ignores_comments() {
     let planted = base.replace("String::new()", "format!(\"export X={}; \", 1)");
     assert_ne!(planted, base, "正控的锚没落在靶上");
     assert_eq!(census_of(&planted), BTreeMap::from([("export ", 1)]));
-    let real = include_str!("../../../src/backend/control/launch_render/mod.rs");
+    let real = include_str!("../../../src/backend/control/sessions/launch/launch_render/mod.rs");
     let planted_real =
         format!("{real}\nfn planted() -> String {{ String::from(\"Get-Alias x; [char]9\") }}\n");
     assert_eq!(
@@ -280,9 +280,9 @@ const SQ_NEEDLES: &[&str] = &["'{", "''"];
 /// 唯一出口 `dialect::ps_literal` 之外允许的命中（都不是 PowerShell 字面量，逐条说清）。
 const SQ_ELSEWHERE: &[(&str, &str, usize)] = &[
     // 别名表单那一格文本的写法（界面输入框里给人看、再由它自己切回去），不进任何 shell。
-    ("assets/aliases/form.rs", "'{", 1),
+    ("control/sessions/launch/aliases/form.rs", "'{", 1),
     // 报错句里「起不来的是哪个程序」那个主语，不进 shell。
-    ("control/ccm/mod.rs", "'{", 1),
+    ("control/sessions/launch/ccm/mod.rs", "'{", 1),
     // POSIX：tmux 的 `-F` 格式串是常量。
     ("host/tmux.rs", "'{", 1),
 ];
@@ -429,7 +429,7 @@ fn the_data_home_is_derived_in_one_place() {
         BTreeMap::from([
             ("platform/paths.rs".to_string(), 1),
             // 装别名块那一跳按交进来的家推：`fn monitor_data_dir(home)` 的定义与 `plan_install` 里那一处调用，转调 `data_home_from`。
-            ("assets/aliases/block.rs".to_string(), 2),
+            ("control/sessions/launch/aliases/block.rs".to_string(), 2),
         ]),
         "后端又有一处自己推数据目录 ⇒ 改调 `platform::paths::data_home` / `data_home_from`"
     );

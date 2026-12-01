@@ -5,9 +5,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REPO_ROOT } from "../../../test-support/repo-root";
-import { renderMessage, type RenderContext } from "../../../../src/frontend/ui/cards/index";
+import { renderMessage, type RenderContext } from "../../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
-import type { LineRecord } from "../../../../src/frontend/ui/generated/LineRecord";
+import type { LineRecord } from "../../../../src/frontend/ui/generated/sessions/LineRecord";
 
 const golden = readFileSync(resolve(REPO_ROOT, "tests/__fixtures__/record-codex.golden.jsonl"), "utf8")
   .split("\n")

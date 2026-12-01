@@ -17,24 +17,25 @@ impl Progress {
     }
 }
 
-/// 一组搬到另一台（上传 · 下载）：`n` 项，看板交出去（判据照它摆进度与结局）。
-fn moving(verb: batch_core::Verb, n: usize) -> (Trip, crate::batch::BatchBoard) {
+/// 一组搬到另一台（上传 · 下载）：`n` 项，看板交出去（判据照它摆进度与结局；标题是判据替本机后端写的）。
+fn moving(kind: crate::batch::Kind, n: usize) -> (Trip, crate::batch::BatchBoard) {
     let here = crate::source::Origin::named("devbox");
     let paths: Vec<String> = (0..n).map(|k| format!("/tmp/f{k}.bin")).collect();
-    let plan = match verb {
-        batch_core::Verb::Upload => {
-            crate::transfer::upload_plan(&here, "devbox".into(), &paths, "/srv/data", None).unwrap()
+    let job = match kind {
+        crate::batch::Kind::Upload => {
+            crate::transfer::upload_job(&here, &paths, "/srv/data", None).unwrap()
         }
-        _ => crate::download::many_plan(
+        _ => crate::download::many_job(
             &here,
             paths
                 .iter()
-                .map(|p| (cmd_wire::files::WirePath::from(p.as_str()), p.clone()))
+                .map(|p| cmd_wire::files::WirePath::from(p.as_str()))
                 .collect(),
             "/tmp",
         ),
     };
-    let board = crate::batch::BatchBoard::new(plan);
+    let board = crate::batch::BatchBoard::new(job, kind);
+    crate::transfer::tests::dressed(&board, &format!("合成·搬 {n} 项"));
     (
         Trip::Batch {
             board: board.clone(),
@@ -44,14 +45,38 @@ fn moving(verb: batch_core::Verb, n: usize) -> (Trip, crate::batch::BatchBoard) 
     )
 }
 
-fn all_done(n: usize) -> batch_core::Phase {
-    use cmd_wire::batch::{BatchOutcome, BatchReply, ItemState};
-    batch_core::Phase::Ended(BatchReply {
-        outcomes: (0..n)
+/// 一组的结局（判据替本机后端写的字）：`outcomes` 逐项 · `said` 那一句 · `retry` 重试那一组。
+fn ended(
+    outcomes: Vec<cmd_wire::files::batch::BatchOutcome>,
+    said: &str,
+    retry: Option<cmd_wire::files::batch::BatchJob>,
+) -> crate::batch::Phase {
+    use cmd_wire::files::batch::{BatchEnd, BatchReply, BatchRun};
+    crate::batch::Phase::Ended(BatchRun {
+        end: BatchEnd::Done {
+            reply: BatchReply {
+                outcomes,
+                said: "那台的原话".into(),
+            },
+        },
+        title: "合成·一组".into(),
+        said: said.into(),
+        lines: Vec::new(),
+        copy: None,
+        retry,
+        undo: Vec::new(),
+    })
+}
+
+fn all_done(n: usize) -> crate::batch::Phase {
+    use cmd_wire::files::batch::{BatchOutcome, ItemState};
+    ended(
+        (0..n)
             .map(|i| BatchOutcome::bare(i.to_string(), ItemState::Done))
             .collect(),
-        said: format!("已复制 {n} 项"),
-    })
+        &format!("合成·已搬 {n} 项"),
+        None,
+    )
 }
 
 /// 两组上传、一组下载同时在表里：各是各的一行，一组落地不碰另两行；在跑的个数与合计进度只算在跑的；
@@ -59,20 +84,13 @@ fn all_done(n: usize) -> batch_core::Phase {
 #[test]
 fn each_trip_is_its_own_row_and_one_landing_leaves_the_others_running() {
     let p = Progress::default();
-    let (ta, a) = moving(batch_core::Verb::Upload, 2);
-    let (tb, _b) = moving(batch_core::Verb::Upload, 1);
-    let (td, d) = moving(batch_core::Verb::Download, 1);
+    let (ta, a) = moving(crate::batch::Kind::Upload, 2);
+    let (tb, _b) = moving(crate::batch::Kind::Upload, 1);
+    let (td, d) = moving(crate::batch::Kind::Download, 1);
     p.add(ta, Some("/srv/data".into()), None);
     p.add(tb, Some("/srv/data".into()), None);
     p.add(td, None, None);
-    d.progress(
-        batch_core::Tick {
-            done: 0,
-            total: 1,
-            bytes: Some((25, 100)),
-        },
-        Some("约 1 分钟".into()),
-    );
+    crate::transfer::tests::moved(&d, (0, 1), (25, 100), Some("约 1 分钟"));
     assert_eq!(p.running(), 3);
     assert_eq!(
         p.jobs()[2].view().nums,
@@ -99,27 +117,24 @@ fn each_trip_is_its_own_row_and_one_landing_leaves_the_others_running() {
     assert_eq!(states, vec![State::Done, State::Running, State::Running]);
     assert_eq!(p.running(), 2);
     assert_eq!(p.overall(), Some(0.25), "合计进度没只算在跑的那几趟");
-    assert_eq!(p.jobs()[0].view().title, "已复制 2 项");
+    assert_eq!(
+        p.jobs()[0].view().title,
+        "合成·已搬 2 项",
+        "落地那一行的字不是回包那一句"
+    );
     // 「清除已完成」只拿掉落了地的那一行。
     p.clear_finished();
     assert_eq!(p.jobs().len(), 2);
 }
 
-/// 一组的结局里有没成的 ⇒ 那一行带「重试失败的」：交出的那一组**只含没成的那几项**（同一台上的那几条照原样的根与参数），
-/// 寻址同一台另起一组（窗口那一级照它新起一块看板 ⇒ 新铸一张票）；全成了 ⇒ 不带按钮。
+/// 一组的结局里有没成的 ⇒ 那一行带「重试失败的」：交出的是回包里现成的那一组（本机后端只放没成的那几项），
+/// 寻址同一台另起一组（窗口那一级照它新起一块看板 ⇒ 新铸一张票）；回包没带 ⇒ 不带按钮。
 #[test]
 fn a_partly_failed_group_offers_to_retry_only_the_failed_items_under_a_new_ticket() {
-    use cmd_wire::batch::{BatchOutcome, BatchReply, ItemState};
+    use cmd_wire::files::batch::{BatchOutcome, ItemState};
     let p = Progress::default();
-    let b = crate::batch::BatchBoard::new(batch_core::Plan {
-        verb: batch_core::Verb::Copy,
-        cmd: "files-copy",
-        args: serde_json::json!({"root": "/srv", "items": [
-            {"from": "a", "to": "b/a"}, {"from": "c", "to": "b/c"}, {"from": "d", "to": "b/d"}]}),
-        names: vec!["a".into(), "c".into(), "d".into()],
-        into: Some("/srv/b".into()),
-        machine: "devbox".into(),
-    });
+    let b = delete_board();
+    b.set_at(crate::source::Origin::named("devbox"));
     p.add(
         Trip::Batch {
             board: b.clone(),
@@ -128,50 +143,32 @@ fn a_partly_failed_group_offers_to_retry_only_the_failed_items_under_a_new_ticke
         Some("/srv/b".into()),
         None,
     );
-    b.set(batch_core::Phase::Ended(BatchReply {
-        outcomes: vec![
+    let mut retry = b.job();
+    retry.machine = cmd_wire::Machine::named("合成·重试那一组");
+    b.set(ended(
+        vec![
             BatchOutcome::bare("0", ItemState::Done),
-            BatchOutcome {
-                reason: Some(copy_text("reason.io.denied", &[])),
-                ..BatchOutcome::bare("1", ItemState::Failed)
-            },
-            BatchOutcome::bare("2", ItemState::Skipped),
+            BatchOutcome::bare("1", ItemState::Failed),
         ],
-        said: "复制 3 项 · 完成 1 · 跳过 1 · 失败 ×1".into(),
-    }));
-    let (at, home) = (
-        crate::source::Origin::named("devbox"),
-        crate::source::Origin::named("devbox"),
-    );
-    b.set_route(at.clone(), home.clone());
+        "合成·删 2 项 · 失败 1",
+        Some(retry.clone()),
+    ));
     p.settle(0);
     let v = p.jobs()[0].view();
-    let Some((
-        label,
-        Ok(Act::RetryBatch {
-            plan,
-            at: a,
-            home: h,
-            ..
-        }),
-    )) = v.button
-    else {
+    let Some((label, Ok(Act::RetryBatch { job, kind, at, .. }))) = v.button else {
         panic!("部分失败那一行没有「重试失败的」：{:?}", v.button);
     };
     assert_eq!(label, copy_text("rsFilewinBatch.btn.retry", &[]));
-    assert_eq!(plan.names, vec!["c".to_string()]);
+    assert_eq!(job, retry, "交出的不是回包里那一组");
+    assert_eq!(kind, crate::batch::Kind::Delete);
     assert_eq!(
-        plan.args,
-        serde_json::json!({"root": "/srv", "items": [{"from": "c", "to": "b/c"}]}),
-        "只含没成的那一项、不带原来那张票"
-    );
-    assert_eq!((a, h), (at, home), "另起的那一组寻址同一台");
-    // 全成了 ⇒ 不带按钮。
-    let ok = crate::batch::BatchBoard::new(b.plan());
-    ok.set_route(
+        at,
         crate::source::Origin::named("devbox"),
-        crate::source::Origin::named("devbox"),
+        "另起的那一组寻址同一台"
     );
+    // 回包没带重试那一组 ⇒ 不带按钮。
+    let ok = delete_board();
+    ok.set_at(crate::source::Origin::named("devbox"));
     p.add(
         Trip::Batch {
             board: ok.clone(),
@@ -180,24 +177,30 @@ fn a_partly_failed_group_offers_to_retry_only_the_failed_items_under_a_new_ticke
         None,
         None,
     );
-    ok.set(batch_core::Phase::Ended(BatchReply {
-        outcomes: (0..3)
-            .map(|i| BatchOutcome::bare(i.to_string(), ItemState::Done))
-            .collect(),
-        said: "已复制 3 项 → /srv/b".into(),
-    }));
+    ok.set(all_done(1));
     assert_eq!(p.jobs()[1].view().button, None);
 }
 
 fn delete_board() -> crate::batch::BatchBoard {
-    crate::batch::BatchBoard::new(batch_core::Plan {
-        verb: batch_core::Verb::Delete,
-        cmd: "files-delete",
-        args: serde_json::json!({"root": "/srv", "items": [{"rel": "node_modules", "recursive": true}]}),
-        names: vec!["node_modules".into()],
-        into: None,
-        machine: "devbox".into(),
-    })
+    let b = crate::batch::BatchBoard::new(
+        cmd_wire::files::batch::BatchJob {
+            machine: cmd_wire::Machine::named("devbox"),
+            order: cmd_wire::files::batch::BatchOrder::FilesDelete(
+                cmd_wire::files::FilesDeleteReq {
+                    root: cmd_wire::files::WirePath::from("/srv"),
+                    items: vec![cmd_wire::files::DeleteItem {
+                        rel: "node_modules".into(),
+                        recursive: Some(true),
+                        expect: None,
+                    }],
+                    ticket: None,
+                },
+            ),
+        },
+        crate::batch::Kind::Delete,
+    );
+    crate::transfer::tests::dressed(&b, "合成·删 node_modules");
+    b
 }
 
 /// 删一整棵树那一行带票：「停」按得下去，发的是那一组的 `files-batch-stop`（撤的那一手由起跑那一侧装）；
@@ -208,7 +211,7 @@ fn a_tree_delete_row_stops_through_its_ticket() {
     let b = delete_board();
     let hit = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let h2 = hit.clone();
-    b.set_stopper(std::sync::Arc::new(move || {
+    b.set_stopper(std::sync::Arc::new(move |()| {
         h2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }));
     let id = p.add(
@@ -221,14 +224,8 @@ fn a_tree_delete_row_stops_through_its_ticket() {
     );
     let v = p.jobs()[0].view();
     assert_eq!(
-        v.title,
-        copy_text(
-            "beFiles.batch.head",
-            &[
-                ("action", &copy_text("rsFilewinWriteops.label.delete", &[])),
-                ("n", "1")
-            ]
-        )
+        v.title, "合成·删 node_modules",
+        "那一行的标题不是帧里那一句"
     );
     assert!(
         matches!(v.button, Some((_, Ok(Act::Stop(x)))) if x == id),
@@ -257,8 +254,8 @@ fn a_tree_delete_row_stops_through_its_ticket() {
 }
 
 /// 冲突框摆着时还不算开跑（表里不画）；人答了「取消」⇒ 那一行整个拿掉（没开过）。
-#[tokio::test]
-async fn a_batch_the_user_cancelled_never_shows_up() {
+#[test]
+fn a_batch_the_user_cancelled_never_shows_up() {
     let p = Progress::default();
     let b = delete_board();
     p.add(
@@ -269,32 +266,36 @@ async fn a_batch_the_user_cancelled_never_shows_up() {
         Some("/srv".into()),
         None,
     );
-    let b2 = b.clone();
-    let task = tokio::spawn(async move {
-        batch_core::run(
-            &b2,
-            |_| async {
-                Err(batch_core::Rebuff {
-                    failed: crate::source::Failed {
-                        code: "exists".into(),
-                        data: Some(serde_json::json!({"conflicts": [
-                        {"key": "0", "name": "x", "kind": "file", "there": "file", "answers": ["overwrite", "skip", "keep_both"]}
-                        ]})),
-                        ..Default::default()
-                    },
-                    cut: false,
-                })
-            },
-            || async {},
-        )
-        .await
+    let mut ask = crate::transfer::tests::said_ask();
+    ask.title = "合成·有同名".into();
+    b.frame(cmd_wire::frame::FilesBatch {
+        ticket: b.ticket(),
+        done: 0,
+        total: 1,
+        current: None,
+        bytes_done: None,
+        bytes_total: None,
+        left_text: None,
+        dress: Some(cmd_wire::files::batch::BatchDress {
+            title: "合成·删 node_modules".into(),
+            cut: None,
+            ask: Some(ask),
+        }),
     });
-    while !b.is_asking() {
-        tokio::task::yield_now().await;
-    }
+    assert!(b.is_asking());
     assert!(p.is_empty(), "那一问还摆着，表里就有了一行");
     b.answer(None, false);
-    task.await.unwrap();
+    b.set(crate::batch::Phase::Ended(
+        cmd_wire::files::batch::BatchRun {
+            end: cmd_wire::files::batch::BatchEnd::Dropped,
+            title: "合成·删 node_modules".into(),
+            said: String::new(),
+            lines: Vec::new(),
+            copy: None,
+            retry: None,
+            undo: Vec::new(),
+        },
+    ));
     p.settle(0);
     assert!(p.jobs().is_empty(), "答了取消的那一组留在了表里");
 }
@@ -303,11 +304,11 @@ async fn a_batch_the_user_cancelled_never_shows_up() {
 #[test]
 fn only_the_last_fifty_finished_rows_are_kept() {
     let p = Progress::default();
-    let (live, _keep) = moving(batch_core::Verb::Download, 1);
+    let (live, _keep) = moving(crate::batch::Kind::Download, 1);
     p.add(live, None, None);
     let mut boards = Vec::new();
     for k in 0..57 {
-        let (t, b) = moving(batch_core::Verb::Download, 1);
+        let (t, b) = moving(crate::batch::Kind::Download, 1);
         p.add(t, None, None);
         b.set(all_done(1));
         p.settle(k as u64);

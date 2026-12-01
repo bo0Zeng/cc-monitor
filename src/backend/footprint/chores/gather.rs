@@ -2,9 +2,9 @@
 //! 只读（读用户的启动文件与设置文件、stat）；判定在 [`super::chores`]。
 
 use super::{Clash, DeadLines, Facts, HookTrustTodo, Hooks, Relay, SelfPaste, StaleCcm};
-use crate::assets::aliases;
 use crate::common::door::Door;
 use crate::platform::shell::dialect::Shell;
+use backend_control::sessions::public::aliases;
 use cap_core::{Cap, Over};
 use std::path::Path;
 
@@ -213,7 +213,8 @@ fn command_line(argv: &[String]) -> String {
         .join(" ")
 }
 
-/// 终端里敲 `ccm` 走到的不是 cc-monitor 放的那一份 ⇒ 那一份（判法只住 `platform::shell::reach`）。
+/// 终端里敲 `ccm` 走到的不是落点那一份 ⇒ 那一份（判法只住 `platform::shell::reach`）：带不带身份戳（[`stamped`]）·
+/// 要不要 root（[`dir_writable`]，不看在不在家目录底下：家目录里也有 root 的目录，家目录外也有这个用户写得了的）。
 pub(crate) fn stale_ccm(home: &Path, path: Option<&str>, windows: bool) -> Option<StaleCcm> {
     let ours = crate::platform::paths::ccm_entry_under(home, windows);
     let crate::platform::shell::Reach::Other(first) =
@@ -222,9 +223,47 @@ pub(crate) fn stale_ccm(home: &Path, path: Option<&str>, windows: bool) -> Optio
         return None;
     };
     Some(StaleCcm {
-        needs_root: !first.starts_with(home),
+        needs_root: !windows && !dir_writable(&first),
+        ours: stamped(&first),
         path: first.display().to_string(),
     })
+}
+
+/// 那份字节里有恰好一个 cc-monitor 的身份戳（同部署那一趟认落点的读法：`deploy_contract::identity_of_bytes`）。
+/// 读不了 · 超上限 · 没戳 · 戳不唯一 ⇒ 不是（不给删的命令）。
+fn stamped(file: &Path) -> bool {
+    const CAP: Cap = Cap {
+        bytes: deploy_contract::BACKEND_BYTES_MAX,
+        over: Over::Reject,
+    };
+    let marks = deploy_contract::Marks {
+        open: deploy_contract::STAMP_OPEN,
+        close: deploy_contract::STAMP_CLOSE,
+    };
+    crate::platform::fs::Ro::read_capped(file, CAP).is_ok_and(|b| {
+        matches!(
+            deploy_contract::identity_of_bytes(&b, marks),
+            deploy_contract::RemoteIdentity::Stamp(_)
+        )
+    })
+}
+
+/// 删 `file` 要它所在的目录写得了：照那个目录的属主与权限位判这个用户（root 什么都写得了）。
+/// 只属组可写的目录判不清这个用户在不在那一组 ⇒ 当写不了（多给一个 `sudo` 不坏事，少给就删不掉）。
+/// 问不到（读不出元数据 · 这一形没有属主与权限位，平台层给 `None`）⇒ 写不了；调用方在 Windows 上本来就不问它。
+fn dir_writable(file: &Path) -> bool {
+    use crate::platform::fs::Ro;
+    let Some(dir) = file.parent() else {
+        return false;
+    };
+    let Ok(m) = Ro::metadata(dir) else {
+        return false;
+    };
+    let (Some(mode), Some(owner)) = (Ro::mode(&m), Ro::uid(&m)) else {
+        return false;
+    };
+    let uid = crate::platform::paths::current_uid();
+    uid == 0 || mode & 0o002 != 0 || (owner == uid && mode & 0o200 != 0)
 }
 
 /// 直接敲的 agent 也走中转：声明了这一形的每一家各一件（`endpoint::optin_report` 那一份 ＋ 那份设置文件现在的内容）。
@@ -232,11 +271,12 @@ fn relay(registry: &[crate::agents::Adapter]) -> Vec<Relay> {
     let Some(home) = crate::platform::paths::home_dir() else {
         return Vec::new();
     };
-    let up = crate::accounts::upstream_select::Upstreams::from_env(&|k| std::env::var(k).ok());
+    let up =
+        crate::accounts::relay::Upstreams::from_env_among(registry, &|k| std::env::var(k).ok());
     relay_at(
         registry,
         &home,
-        &crate::accounts::upstream_select::file_face::machine_rows(),
+        &crate::accounts::relay::file_face::machine_rows(),
         &|agent| up.as_ref().is_some_and(|u| u.has(agent)),
         &live_projects(registry),
     )
@@ -267,18 +307,18 @@ fn live_projects(registry: &[crate::agents::Adapter]) -> Vec<String> {
 pub(crate) fn relay_at(
     registry: &[crate::agents::Adapter],
     home: &Path,
-    routed: &crate::accounts::upstream_select::file_face::RoutedRows,
+    routed: &crate::accounts::relay::file_face::RoutedRows,
     registered: &dyn Fn(&str) -> bool,
     projects: &[String],
 ) -> Vec<Relay> {
     crate::agents::settings_env_families(registry)
         .into_iter()
         .map(|(agent, name, face)| {
-            let r = crate::accounts::upstream_select::endpoint::optin_report_at(
+            let r = crate::accounts::relay::endpoint::optin_report_at(
                 home,
                 agent,
                 &face,
-                routed.of(agent),
+                &routed.ids,
                 registered(agent),
             );
             let path = r.source.display().to_string();
@@ -304,13 +344,13 @@ pub(crate) fn relay_at(
 
 /// cc-bus 自动收信：`hooks-diag` 每一家那一份 ＋ 那份钩子文件（声明了信任的再加信任那份）现在的内容。这台跑不了 cc-bus ⇒ 一件不出。
 fn hooks(registry: &[crate::agents::Adapter]) -> Vec<Hooks> {
-    hooks_from(registry, crate::assets::cc_bus_hooks::answer_in(registry))
+    hooks_from(registry, backend_control::bus::public::answer_in(registry))
 }
 
 /// [`hooks`] 的本体：诊断那一份是参数（判据拿替身家造一份喂它）；信任那一件照 `registry` 里那一家的 `merge` 并。
 pub(crate) fn hooks_from(
     registry: &[crate::agents::Adapter],
-    r: crate::assets::cc_bus_hooks::HooksReport,
+    r: backend_control::bus::public::HooksReport,
 ) -> Vec<Hooks> {
     if !r.supported {
         return Vec::new();
@@ -322,7 +362,7 @@ pub(crate) fn hooks_from(
             let items = fam
                 .snippet
                 .as_deref()
-                .map(crate::assets::cc_bus_hooks::slots_of)
+                .map(backend_control::bus::public::slots_of)
                 .unwrap_or_default();
             // 信任那一件：记上之后的整份由那一家的 `merge` 并（键与值是诊断照它的算法算好的）。
             let merge = crate::agents::footprint_face_among(registry, &fam.kind)

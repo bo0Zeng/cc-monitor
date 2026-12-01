@@ -10,6 +10,7 @@
 use crate::record::OrUnread;
 use cmd_wire::frame::Frame;
 use cmd_wire::phone::{CallEnd, LinkLine};
+use cmd_wire::sessions::record::watch::BranchHeld;
 use deploy::machine::{fold, product, Entry, Fact};
 use face_core::book::SessionBook;
 use face_core::live::{Board, LiveCards};
@@ -54,10 +55,8 @@ impl PhoneLink {
             r.insert("stages".into(), false.into());
         }
         serde_json::from_value(req).map_err(|e| {
-            Problem::new(
-                ssh_dial::malformed(&format!("dial request: {e}")),
-                e.to_string(),
-            )
+            let s = ssh_dial::malformed_said(&format!("dial request: {e}"));
+            Problem::new(s.said, s.raw.unwrap_or_default())
         })
     }
 }
@@ -111,7 +110,7 @@ impl Transport for PhoneLink {
 
 /// 拨号核心没开成的那一份 ⇒ 那一句（空 ⇒ 链路断了那一句）＋ 复制详情 ＋ 原因码与那台出示的 · 库里记下的指纹。
 fn problem_of(f: ssh_dial::DialFail) -> Problem {
-    Problem::new(
+    Problem::written(
         if f.said.is_empty() {
             copy_core::copy_text("reason.link.lost", &[])
         } else {
@@ -139,6 +138,15 @@ fn bases() -> &'static Mutex<HashMap<i64, serde_json::Value>> {
 fn unavailables() -> &'static Mutex<HashMap<i64, Vec<String>>> {
     static U: OnceLock<Mutex<HashMap<i64, Vec<String>>>> = OnceLock::new();
     U.get_or_init(Default::default)
+}
+
+/// 接上那一刻交 Kotlin 的 `features`：hello 说的每个插件此刻开没开（`FeatureState` 数组原样）；解不开 ⇒ `[]`（没把握 ⇒ 当都没开）。
+pub fn features_of(hello: &str) -> String {
+    let features = resident_client::attach::Hello::parse(hello)
+        .and_then(|h| h.frame)
+        .map(|h| h.features)
+        .unwrap_or_default();
+    serde_json::to_string(&features).unwrap_or_else(|_| "[]".into())
 }
 
 /// 此刻那一台的样子（文件页「能做什么」那一张要它）：断没断着 · 那台说做不到的那几条命令。这台不在 ⇒ 断着。
@@ -187,16 +195,74 @@ pub fn event_of(e: &Event) -> Option<(&'static str, String)> {
 pub struct Folds {
     book: SessionBook,
     board: Board,
+    /// 每条会话手上那份主线外清单读到哪儿：流上接得上的帧或冷读交回的（报名单时交回，[`branch_held`]）。
+    held: Held,
+    /// 折到过接不上的那一帧、还没叫名单台重报（[`Folds::take_torn`]）。
+    torn: bool,
 }
 
+/// 一台每条会话手上那份主线外清单读到哪儿（会话 id ⇒ 那一格），折帧时写、报名单时读。
+type Held = Arc<Mutex<HashMap<String, BranchHeld>>>;
+
 impl Folds {
+    /// 记读到哪儿的那一份（同一台的名单台读它）。
+    fn held(&self) -> Held {
+        Arc::clone(&self.held)
+    }
+
+    /// 流上一帧 `session_branch`：接得上（从 0 起 · 同一份记录、起点不越过手上已有的条数）⇒ 那条会话手上那份读到 `at + off` 条，
+    /// 摘要是帧里那一格；接不上（中间缺过一截 · 换了一份记录却不从 0 起）⇒ 手上那份作废，记成 `at: 0`（还要清单），
+    /// 记下要重报（宿主照 [`Folds::take_torn`] 叫名单台，名单不变时那台才会整份发）。
+    fn note_branch(&mut self, b: &cmd_wire::frame::SessionBranch) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let joins = b.at == 0
+            || held
+                .get(&b.sid)
+                .is_some_and(|h| h.path.as_deref() == Some(b.path.as_str()) && b.at <= h.at);
+        if !joins {
+            held.insert(
+                b.sid.clone(),
+                BranchHeld {
+                    sid: b.sid.clone(),
+                    ..Default::default()
+                },
+            );
+            self.torn = true;
+            return;
+        }
+        held.insert(
+            b.sid.clone(),
+            BranchHeld {
+                sid: b.sid.clone(),
+                path: Some(b.path.clone()),
+                at: b.at + b.off.len() as u64,
+                sum: Some(b.sum.clone()),
+            },
+        );
+    }
+
+    /// 折到过接不上的那一帧、该叫名单台重报了 ⇒ `true`（叫一次就清）。
+    fn take_torn(&mut self) -> bool {
+        std::mem::take(&mut self.torn)
+    }
+
     /// 流上一帧 ⇒ 交 Kotlin 的那几件：会话帧折进簿、交整份（`book`，[`SessionBook`]）；活卡折进板、交变了的那一处整份
     /// （`live`，[`LiveCards`]；没变 ⇒ 不交。进程内一行、不过 IPC ⇒ 板交尾巴时这里也交整份，Kotlin 不折；
     /// 正文前面没变的块由界面按块作键跳过重画）；别的帧照 [`event_of`] 那样按类型写一行（`frame`）· 解不开 ⇒ `unread`。
     pub fn frame(&mut self, line: &str) -> Vec<(&'static str, String)> {
+        self.frame_at(line, wall_ms())
+    }
+
+    /// [`Folds::frame`] 的本体，收到那一刻 `now` 由调用方给（判据造钟）：解开就换成本机起点（`Frame::received_at`，同本机后端收别台的那一口），
+    /// 折进簿的 · 交 Kotlin 的都是换过的，Kotlin 只算「此刻 − from」。
+    fn frame_at(&mut self, line: &str, now: u64) -> Vec<(&'static str, String)> {
         let Ok(f) = cmd_wire::frame::decode::<OrUnread>(line) else {
             return vec![("unread", line.to_string())];
         };
+        let f = f.received_at(now);
+        if let Frame::SessionBranch(b) = &f {
+            self.note_branch(b);
+        }
         if let Frame::LiveCard(c) = &f {
             return self
                 .board
@@ -243,6 +309,13 @@ impl Folds {
         out.push(("book", book_line(&self.book)));
         out
     }
+}
+
+/// 墙钟此刻（毫秒）：收下那台的东西换成本机起点用它（Kotlin 填字的「此刻」取同一只钟，`System.currentTimeMillis`）。
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// 簿的整份写成一行（类型住端核心，Kotlin 照生成的类读）。
@@ -417,18 +490,25 @@ pub fn open(machine: String, mine: Option<String>, tz: String, on_event: OnEvent
     };
     // 名单从空开始：一条会话都还没人看 ⇒ 那台一条都不发（屏上开了哪条再经 [`watch`] 报）。
     let rows_to = Arc::clone(&on_event);
-    let desk = Desk::new(branch_held, move |rows| {
-        rows_to(
-            id,
-            "watch_from",
-            serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()),
-        );
-    });
+    let folds = Folds::default();
+    let held = folds.held();
+    let held_too = folds.held();
+    let desk = Desk::new(
+        move |sids| branch_held(&held, sids),
+        move |rows| {
+            rows_to(
+                id,
+                "watch_from",
+                serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()),
+            );
+        },
+    );
     let mine = Arc::new(Mutex::new(Facts {
         id,
         ..Facts::named(&name)
     }));
-    let folds = Mutex::new(Folds::default());
+    let folds = Mutex::new(folds);
+    let torn_desk = Arc::clone(&desk);
     facts()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -452,6 +532,7 @@ pub fn open(machine: String, mine: Option<String>, tz: String, on_event: OnEvent
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .insert(id, ops);
+                on_event(id, "features", features_of(hello));
             }
             let got = match &e {
                 Event::State(s) => {
@@ -466,10 +547,14 @@ pub fn open(machine: String, mine: Option<String>, tz: String, on_event: OnEvent
                     out
                 }
                 Event::Frame(line) => {
-                    let (mut out, listed) = {
+                    let (mut out, listed, torn) = {
                         let mut folds = folds.lock().unwrap_or_else(|e| e.into_inner());
-                        (folds.frame(line), folds.listed())
+                        (folds.frame(line), folds.listed(), folds.take_torn())
                     };
+                    // 主线外清单那一帧接不上手上的 ⇒ 当场重报名单（那一格已记成 0，名单没变那台也照它整份发）。
+                    if torn {
+                        torn_desk.held_moved();
+                    }
                     // 簿里「清单报完了」刚翻真 ⇒ 记进那台的事实，首屏那一句跟着换。
                     if listed
                         && !mine
@@ -499,7 +584,7 @@ pub fn open(machine: String, mine: Option<String>, tz: String, on_event: OnEvent
     watching()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id, (desk, Watched::default()));
+        .insert(id, (desk, Watched::default(), held_too));
     id
 }
 
@@ -572,7 +657,8 @@ async fn ask_on(
     let deadline = tokio::time::Instant::now() + within;
     let got = match f.client_by(deadline).await {
         Some(c) => c.call_until(cmd, args, deadline).await,
-        None => Err(CallError::Disconnected),
+        // 等到期限还没接上：这一问没交出去 ⇒ 断着（不是不知道）。
+        None => return CallEnd::Down { call: id },
     };
     end_of(id, f.machine(), cmd, got)
 }
@@ -662,7 +748,10 @@ pub async fn ask_one(
 /// **几台的需手动问一圈、合成一份**（`face_core::needs::merge_needs`，本机后端 `sessions-needs-merge` 同一份合法）：
 /// 每台 `sessions-needs` 那一问的结局只经 `face_core::needs::needs_reply` 判（答了 · 没答上那一句，照称呼叫出那台），没答上的进 `down`。
 /// 问一次就是整圈：什么时候再问 · 退避 · 留上一份归出口（ARCHITECTURE §3.9）。
-pub async fn needs_all<F, Fut>(hosts: Vec<Host>, one: F) -> cmd_wire::needs::NeedsMerged
+pub async fn needs_all<F, Fut>(
+    hosts: Vec<Host>,
+    one: F,
+) -> cmd_wire::sessions::asks::needs::NeedsMerged
 where
     F: Fn(i64, &'static str, serde_json::Value) -> Fut,
     Fut: std::future::Future<Output = CallEnd> + Send + 'static,
@@ -672,7 +761,13 @@ where
         "sessions-needs",
         serde_json::json!({}),
         one,
-        face_core::needs::needs_reply,
+        // 那台那一份收下这一刻换成本机起点（`received_needs`）：合好的不带那台的 `sentAt`，Kotlin 只算「此刻 − from」。
+        |origin, label, end| {
+            face_core::needs::needs_reply(origin, label, end).map(|mut list| {
+                cmd_wire::frame::received_needs(&mut list, wall_ms());
+                list
+            })
+        },
     )
     .await;
     // 一圈都问完才合 ⇒ 合的那一刻没有还在读的台。
@@ -681,7 +776,11 @@ where
 
 /// **几台搜内容问一圈、合成一份**（`face_core::search::merge`，本机后端扇出完调的同一份）：每台的结局只经 `search_reply` 判；
 /// 合好的每行删除确认那一句照那台的称呼重写（`face_core::history_asks::delete_ask_named`：手机这一端没有自己的记录，每行都点名）。
-pub async fn search_all<F, Fut>(q: &str, hosts: Vec<Host>, one: F) -> cmd_wire::search::Merged
+pub async fn search_all<F, Fut>(
+    q: &str,
+    hosts: Vec<Host>,
+    one: F,
+) -> cmd_wire::sessions::history::search::Merged
 where
     F: Fn(i64, &'static str, serde_json::Value) -> Fut,
     Fut: std::future::Future<Output = CallEnd> + Send + 'static,
@@ -714,18 +813,35 @@ fn label_of(labels: &[(cmd_wire::Machine, String)], m: &cmd_wire::Machine) -> St
 /// 多一处 / 少一处在看这条会话。名单变了 ⇒ 交那台的名单台（整份）。
 pub fn watch(h: i64, sid: &str, holding: bool) {
     let mut t = watching().lock().unwrap_or_else(|e| e.into_inner());
-    let Some((desk, w)) = t.get_mut(&h) else {
+    let Some((desk, w, held)) = t.get_mut(&h) else {
         return;
     };
-    let moved = if holding { w.hold(sid) } else { w.release(sid) };
-    if moved {
+    if look(w, held, sid, holding) {
         desk.set(w.sids(), Default::default());
     }
 }
 
+/// 多一处 / 少一处在看（[`Watched`]）；回名单变没变。离开名单（最后一处放手）那一下丢掉它那一格读到哪儿（[`branch_held`] 只记名单里的）：
+/// 名单外那台不发它的帧，手上那份可能落下了；再进名单先交 `at: 0`，聊天屏冷读交回（[`branch_read`]）之后交那一份。
+fn look(
+    w: &mut Watched,
+    held: &Mutex<HashMap<String, BranchHeld>>,
+    sid: &str,
+    holding: bool,
+) -> bool {
+    if holding {
+        return w.hold(sid);
+    }
+    let left = w.release(sid);
+    if left {
+        held.lock().unwrap_or_else(|e| e.into_inner()).remove(sid);
+    }
+    left
+}
+
 /// 每台的名单台与「几处在看」的计数（[`open`] 起、[`close`] 摘）。
-fn watching() -> &'static Mutex<HashMap<i64, (Arc<Desk>, Watched)>> {
-    static W: OnceLock<Mutex<HashMap<i64, (Arc<Desk>, Watched)>>> = OnceLock::new();
+fn watching() -> &'static Mutex<HashMap<i64, (Arc<Desk>, Watched, Held)>> {
+    static W: OnceLock<Mutex<HashMap<i64, (Arc<Desk>, Watched, Held)>>> = OnceLock::new();
     W.get_or_init(Default::default)
 }
 
@@ -815,6 +931,8 @@ fn end_of(
         Ok(data) => {
             let mut data = data.unwrap_or(serde_json::Value::Null);
             crate::record::mend_records(cmd, &mut data);
+            // 那台答出那一刻盖了 `sentAt` 的 `history-turns`：收下这一刻换成本机起点（别的形状原样）。
+            cmd_wire::frame::received_turns(&mut data, wall_ms());
             CallEnd::Ok { call, data }
         }
         Err(CallError::Remote(f)) => CallEnd::Failed {
@@ -832,7 +950,11 @@ fn end_of(
             let (said, detail) = cut(machine, &e);
             CallEnd::Cancelled { call, said, detail }
         }
-        Err(CallError::Disconnected) => CallEnd::Down { call },
+        // 问的路上断了（写出去之后 · 等回话时）：不知道那台做没做 ⇒ 照通道那一份说「结果未知」。
+        Err(e @ CallError::Disconnected) => {
+            let (said, detail) = cut(machine, &e);
+            CallEnd::Unsure { call, said, detail }
+        }
         Err(e) => {
             let said = route_call_error(&e, machine, |_code, said| said.to_string());
             CallEnd::Failed {
@@ -857,15 +979,39 @@ pub(crate) fn cut(machine: &str, e: &CallError) -> (String, String) {
     (said, e.to_string())
 }
 
-/// 报名单时每条在看的会话手上那份主线外清单有什么：手机不留那一份、每条都交 `at: 0` ⇒ 那台每次报名单都从头发整份
-/// （流上 `session_branch`），Kotlin 那一侧照 `at` 接（`BranchFolds.put`）。
-fn branch_held(sids: &BTreeSet<String>) -> Vec<cmd_wire::watch::BranchHeld> {
+/// 报名单时每条在看的会话手上那份主线外清单读到哪儿：流上收过 `session_branch` 的交最近那一帧读到的、冷读完交回过的交那一份（`path` · 条数 · `sum`），
+/// 那台照 `sum` 对上了只发那之后变的；两样都没有的交 `{sid, at: 0}`（手上什么都没有，那台从头整份发；同桌面 `session_book.rs`）。Kotlin 那一侧照帧里的 `at` 接（`BranchList.put`）。
+/// 离开名单那一下就丢了那一格（[`look`]），再进名单先交 `at: 0`，冷读交回之后交那一份。
+fn branch_held(
+    held: &Mutex<HashMap<String, BranchHeld>>,
+    sids: &BTreeSet<String>,
+) -> Vec<BranchHeld> {
+    let held = held.lock().unwrap_or_else(|e| e.into_inner());
     sids.iter()
-        .map(|sid| cmd_wire::watch::BranchHeld {
-            sid: sid.clone(),
-            ..Default::default()
+        .map(|sid| {
+            held.get(sid).cloned().unwrap_or_else(|| BranchHeld {
+                sid: sid.clone(),
+                ..Default::default()
+            })
         })
         .collect()
+}
+
+/// 冷读完一份主线外清单交回的读到哪儿：照样记下（之后流上接得上的帧从它往后接）。
+fn note_read(held: &Mutex<HashMap<String, BranchHeld>>, read: BranchHeld) {
+    held.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(read.sid.clone(), read);
+}
+
+/// `Core.residentBranchRead`：这台上 [`BranchHeld::sid`] 那条会话冷读完了，读到哪儿记下（[`note_read`]），叫名单台重报一次。
+pub fn branch_read(h: i64, read: BranchHeld) {
+    let t = watching().lock().unwrap_or_else(|e| e.into_inner());
+    let Some((desk, _, held)) = t.get(&h) else {
+        return;
+    };
+    note_read(held, read);
+    desk.held_moved();
 }
 
 #[cfg(test)]
@@ -912,7 +1058,7 @@ mod tests {
     async fn needs_all_merges_the_answer_and_puts_the_dead_one_in_down() {
         use serde_json::json;
         let a = json!({"items": [plan("a1", 5)],
-            "ended": [{"sid": "s1", "end": {"said": "已有人答过", "stays": false}}]});
+            "ended": [{"sid": "s1", "end": {"id": "ask-1", "said": "已有人答过", "stays": false}}]});
         let (one, asked) = fake(vec![
             json!({"end": "ok", "call": 1, "data": a}),
             json!({"end": "down", "call": 2}),
@@ -974,6 +1120,21 @@ mod tests {
         assert_eq!(got.down.len(), 1, "{got:?}");
         assert_eq!(got.down[0].said, copy_core::offline("断着那台"));
         assert!(took < Duration::from_secs(1), "等了 {took:?}");
+    }
+
+    /// ★ 问的路上断了（写出去之后 · 等回话时）⇒ 不知道（`Unsure`），那一句是通道那一份「连接断开 · 结果未知」，不说成离线。
+    #[test]
+    fn a_call_cut_midway_ends_unsure_not_down() {
+        let end = end_of(9, "box", "rotation-temp", Err(CallError::Disconnected));
+        let CallEnd::Unsure { call, said, detail } = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(call, 9);
+        assert_eq!(
+            said,
+            copy_core::copy_text("rsChanSaid.hop.dropped", &[("machine", "box")])
+        );
+        assert_eq!(detail, CallError::Disconnected.to_string());
     }
 
     /// ★ 生产上问一台那一下：这台的流不在 ⇒ 断着（不等、不冒充答了）。
@@ -1163,11 +1324,11 @@ mod tests {
                 ),
             ],
             vec![
-                cmd_wire::search::SearchDown {
+                cmd_wire::sessions::history::search::SearchDown {
                     origin: cmd_wire::Machine::named("phone-c"),
                     said: copy_core::reply_unreadable("丙"),
                 },
-                cmd_wire::search::SearchDown {
+                cmd_wire::sessions::history::search::SearchDown {
                     origin: cmd_wire::Machine::named("phone-d"),
                     said: copy_core::offline("丁"),
                 },
@@ -1207,23 +1368,150 @@ mod tests {
         );
     }
 
-    /// ★ 报名单时每条在看的会话都要主线外清单（不交 ⇒ 那台一帧 `session_branch` 都不发，Esc 回退框只剩冷读那一半）：每条一格、手上什么都没有。
+    /// hello 带的 `features` 原样交 Kotlin（两端照它摆插件入口）；那一行解不开 ⇒ `[]`。
     #[test]
-    fn every_watched_session_asks_for_its_whole_branch_list() {
-        let sids: BTreeSet<String> = ["s1", "s2"].iter().map(|s| s.to_string()).collect();
-        let got = branch_held(&sids);
+    fn hello_features_go_to_kotlin_as_they_are() {
+        let hello = r#"{"kind":"hello","build_id":"夹具","host_arch":"x86_64","features":[{"name":"translate","tier":"optional","needs":["sessions"],"state":"on"},{"name":"plan","tier":"optional","needs":[],"state":"off"}]}"#;
+        let got: serde_json::Value = serde_json::from_str(&features_of(hello)).unwrap();
         assert_eq!(
             got,
+            serde_json::json!([
+                {"name": "translate", "tier": "optional", "needs": ["sessions"], "state": "on"},
+                {"name": "plan", "tier": "optional", "needs": [], "state": "off"},
+            ])
+        );
+        assert_eq!(features_of(r#"{"kind":"hello","build_id":"夹具"}"#), "[]");
+        assert_eq!(features_of("不是一行 JSON"), "[]");
+    }
+
+    /// ★ 流上收过一帧 `session_branch` 的会话，报名单交那一帧读到哪儿（`path` · `at + off` 条数 · `sum`，不是 0）；
+    /// 没收过也没交过冷读的交 `at: 0`（那台从头整份发，同桌面）；接不上的那一帧 ⇒ 手上那份作废、交 0、要重报；名单外的不交、留着，再进名单照交。
+    #[test]
+    fn a_watched_session_hands_back_how_far_its_branch_list_was_read() {
+        let mut folds = Folds::default();
+        let frame = serde_json::json!({"kind": "session_branch", "sid": "s1", "path": "/p/s1.jsonl", "at": 0,
+            "off": ["a", "b", "c", "d", "e"], "runs": [], "sum": "abc"});
+        let [(k, _)] = &folds.frame(&frame.to_string())[..] else {
+            panic!("一帧交一件")
+        };
+        assert_eq!(*k, "frame", "帧照交 Kotlin");
+        let other = serde_json::json!({"kind": "session_branch", "sid": "gone", "path": "/p/g.jsonl", "at": 0,
+            "off": ["x"], "runs": [], "sum": "g"});
+        folds.frame(&other.to_string());
+        let held = folds.held();
+        let sids: BTreeSet<String> = ["s1", "s2"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            branch_held(&held, &sids),
             vec![
-                cmd_wire::watch::BranchHeld {
+                cmd_wire::sessions::record::watch::BranchHeld {
                     sid: "s1".into(),
-                    ..Default::default()
+                    path: Some("/p/s1.jsonl".into()),
+                    at: 5,
+                    sum: Some("abc".into()),
                 },
-                cmd_wire::watch::BranchHeld {
+                cmd_wire::sessions::record::watch::BranchHeld {
                     sid: "s2".into(),
                     ..Default::default()
-                },
-            ]
+                }
+            ],
+            "s2 两样都没有 ⇒ 交 `at: 0`（手上什么都没有，那台从头整份发；同桌面）"
+        );
+        // 接着那一截（起点不越过手上的 5 条）⇒ 照新的；中间缺过一截（起在第 9 条）⇒ 手上那份作废、交 0。
+        let next = serde_json::json!({"kind": "session_branch", "sid": "s1", "path": "/p/s1.jsonl", "at": 4,
+            "off": ["e2", "f"], "runs": [], "sum": "abf"});
+        folds.frame(&next.to_string());
+        let one: BTreeSet<String> = ["s1"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            (
+                branch_held(&held, &one)[0].at,
+                branch_held(&held, &one)[0].sum.as_deref()
+            ),
+            (6, Some("abf"))
+        );
+        assert!(!folds.take_torn(), "接得上的不叫重报");
+        let gap = serde_json::json!({"kind": "session_branch", "sid": "s1", "path": "/p/s1.jsonl", "at": 9,
+            "off": ["z"], "runs": [], "sum": "gap"});
+        folds.frame(&gap.to_string());
+        assert!(
+            folds.take_torn(),
+            "接不上 ⇒ 要当场重报一次（名单不变时那台不会自己整份发）"
+        );
+        assert!(!folds.take_torn(), "叫过一次就清");
+        assert_eq!(
+            branch_held(&held, &one),
+            vec![cmd_wire::sessions::record::watch::BranchHeld {
+                sid: "s1".into(),
+                ..Default::default()
+            }],
+            "接不上 ⇒ 手上那份作废、交 0（还要清单）"
+        );
+        let back: BTreeSet<String> = ["gone"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            branch_held(&held, &back),
+            vec![cmd_wire::sessions::record::watch::BranchHeld {
+                sid: "gone".into(),
+                path: Some("/p/g.jsonl".into()),
+                at: 1,
+                sum: Some("g".into()),
+            }],
+            "没进过名单的那一格照留（只在离开名单那一下丢）"
+        );
+    }
+
+    /// ★ 一条会话离开名单（最后一处放手）那一下丢掉它那一格：再进名单交 `at: 0`；还有别处在看的放手一处不丢。
+    #[test]
+    fn leaving_the_list_drops_how_far_the_branch_list_was_read() {
+        let folds = Folds::default();
+        let held = folds.held();
+        let mut w = Watched::default();
+        let one: BTreeSet<String> = ["s1"].iter().map(|s| s.to_string()).collect();
+        let read = cmd_wire::sessions::record::watch::BranchHeld {
+            sid: "s1".into(),
+            path: Some("/p/s1.jsonl".into()),
+            at: 4,
+            sum: Some("cold".into()),
+        };
+        assert!(look(&mut w, &held, "s1", true), "头一处在看 ⇒ 名单变了");
+        assert!(!look(&mut w, &held, "s1", true), "第二处在看 ⇒ 名单没变");
+        note_read(&held, read.clone());
+        assert!(!look(&mut w, &held, "s1", false), "还有一处在看");
+        assert_eq!(branch_held(&held, &one), vec![read], "还在名单里 ⇒ 照留");
+        assert!(look(&mut w, &held, "s1", false), "最后一处放手 ⇒ 名单变了");
+        assert!(look(&mut w, &held, "s1", true), "再进名单");
+        assert_eq!(
+            branch_held(&held, &one),
+            vec![cmd_wire::sessions::record::watch::BranchHeld {
+                sid: "s1".into(),
+                ..Default::default()
+            }],
+            "离开名单那一下就丢了：再进名单交 `at: 0`"
+        );
+    }
+
+    /// ★ 冷读完交回的读到哪儿照样记下、报名单交它；之后流上接得上的那一帧照常往后接。
+    #[test]
+    fn a_cold_read_is_handed_back_as_how_far_the_branch_list_was_read() {
+        let mut folds = Folds::default();
+        let held = folds.held();
+        let read = cmd_wire::sessions::record::watch::BranchHeld {
+            sid: "s3".into(),
+            path: Some("/p/s3.jsonl".into()),
+            at: 4,
+            sum: Some("cold".into()),
+        };
+        note_read(&held, read.clone());
+        let one: BTreeSet<String> = ["s3"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(branch_held(&held, &one), vec![read]);
+        let next = serde_json::json!({"kind": "session_branch", "sid": "s3", "path": "/p/s3.jsonl", "at": 4,
+            "off": ["e"], "runs": [], "sum": "warm"});
+        folds.frame(&next.to_string());
+        assert_eq!(
+            (
+                branch_held(&held, &one)[0].at,
+                branch_held(&held, &one)[0].sum.as_deref()
+            ),
+            (5, Some("warm")),
+            "冷读那一份之后接得上的帧照往后接"
         );
     }
 
@@ -1244,11 +1532,14 @@ mod tests {
             .request(serde_json::json!({}))
             .unwrap_err();
         assert_ne!(p.said, copy_core::copy_text("reason.link.lost", &[]));
+        assert_eq!(
+            p.said,
+            copy_core::copy_text("beContract.malformed.say", &[])
+        );
         assert!(
-            p.said
-                .starts_with(&copy_core::copy_text("beContract.malformed.say", &[])),
-            "{}",
-            p.said
+            p.raw.starts_with("dial request: "),
+            "诊断没进原话：{}",
+            p.raw
         );
     }
 
@@ -1271,7 +1562,8 @@ mod tests {
         assert_eq!(failed["end"], "failed");
         assert_eq!(failed["code"], "no_tmux");
         assert_eq!(failed["data"], serde_json::json!({"x": 1}));
-        assert_eq!(j(Err(CallError::Disconnected))["end"], "down");
+        // 问的路上断了：不知道那台做没做（不是断着、没发出）。
+        assert_eq!(j(Err(CallError::Disconnected))["end"], "unsure");
         // 期限到 · 撤了：那一句是桌面通道同一份说的（不是手机另取的字），复制详情带上 `CallError` 那一句。
         let timed = j(Err(CallError::Timeout {
             after: Duration::from_secs(15),
@@ -1621,7 +1913,7 @@ mod tests {
             needs_hand: blocker.is_some(),
             blocker,
         };
-        let refused = Problem::new("连接失败 · 密钥被拒", "命令：dial\n原话：denied")
+        let refused = Problem::written("连接失败 · 密钥被拒", "命令：dial\n原话：denied")
             .because(Some(Why::Auth), (None, None));
         let cases: Vec<(&str, State)> = vec![
             ("正在连", State::Connecting),
@@ -1718,6 +2010,7 @@ mod tests {
             reason: Some(cmd_wire::machine::Why::HostKey),
             key_type: Some("ssh-ed25519".into()),
             expected_fingerprint: Some("SHA256:kept".into()),
+            maybe_sent: false,
         });
         assert_eq!((p.said.as_str(), p.detail.as_str()), ("指纹变了", "d"));
         assert_eq!(
@@ -1760,6 +2053,8 @@ mod tests {
             via_proxy,
             bytes_in: 4096,
             bytes_out: 300,
+            rate_in: 0,
+            rate_out: 0,
         };
         let base = serde_json::json!({
             "host": "box.test", "port": 22, "user": "u",
@@ -1771,6 +2066,7 @@ mod tests {
         let facts = LinkFacts {
             link: wire("box.test:22", false),
             jumps: vec![wire("edge.test:22", true)],
+            chans: vec![],
         };
         let snap = vec![
             (ssh_dial::pool::identity(&req), vec![facts]),
@@ -1779,6 +2075,7 @@ mod tests {
                 vec![LinkFacts {
                     link: wire("other.test:22", false),
                     jumps: vec![],
+                    chans: vec![],
                 }],
             ),
         ];
@@ -1888,6 +2185,135 @@ mod tests {
             fleet_of(&[&a, &b]).line,
             none,
             "a 又在连，报完的那一次没作废"
+        );
+    }
+
+    // ═══ 换成本机起点：收下那一刻照 `cmd_wire::frame` 换（同一组样例，`here_samples.json`）═════════════════
+
+    /// 换成本机起点的同一组样例（cmd-wire 的 `frame_tests` 读同一份）：`(名字, sentAt, from, receivedAt, local)`。
+    fn here_samples() -> Vec<(String, u64, u64, u64, u64)> {
+        let v: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/common/cmd-wire/here_samples.json"
+        ))
+        .unwrap();
+        let n = |c: &serde_json::Value, k: &str| c[k].as_u64().unwrap();
+        v["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["name"].as_str().unwrap().to_string(),
+                    n(c, "sentAt"),
+                    n(c, "from"),
+                    n(c, "receivedAt"),
+                    n(c, "local"),
+                )
+            })
+            .collect()
+    }
+
+    /// 会话流金样里头一行合 `pick` 的帧（一团 JSON）。
+    fn golden_frame(pick: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+        include_str!("../../../../tests/__fixtures__/session-stream.golden.jsonl")
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .find(|v| pick(v))
+            .expect("金样里有这一种")
+    }
+
+    /// ★ 流上带 `sentAt` 的会话帧 · 运行表折进簿之前换成本机起点：簿里那张脸的 `clock.from` · `needs.sinceMs`、运行表的起点都 ＝ 样例的本机起点，
+    /// 不带 `sentAt`（Kotlin 只算「此刻 − from」）。
+    #[test]
+    fn a_stream_frame_is_folded_onto_this_clock() {
+        let runs_line =
+            golden_frame(|v| v["kind"] == "session_runs" && v["runs"][0].get("needs").is_some());
+        let needs = runs_line["runs"][0]["needs"].clone();
+        for (name, sent, from, got, local) in here_samples() {
+            let mut added = golden_frame(|v| v["kind"] == "session_added");
+            added["face"]["clock"] = serde_json::json!({"text": "{dur}", "from": from});
+            added["face"]["needs"] = needs.clone();
+            added["face"]["needs"]["sinceMs"] = from.into();
+            added["face"]["sentAt"] = sent.into();
+            let sid = added["sid"].as_str().unwrap().to_string();
+            let mut runs = runs_line.clone();
+            runs["sid"] = sid.clone().into();
+            runs["sentAt"] = sent.into();
+            runs["runs"][0]["started_ms"] = from.into();
+            let mut folds = Folds::default();
+            folds.frame_at(&added.to_string(), got);
+            folds.frame_at(&runs.to_string(), got);
+            let face = folds.book.face(&sid).expect("簿里有它");
+            assert_eq!(face.sent_at, None, "{name}");
+            assert_eq!(face.clock.as_ref().map(|c| c.from), Some(local), "{name}");
+            assert_eq!(
+                face.needs.as_ref().and_then(|n| n.since_ms),
+                Some(local),
+                "{name}"
+            );
+            let r = &folds.book.runs[&sid];
+            assert_eq!(r.sent_at, None, "{name}");
+            assert_eq!(r.runs[0].started_ms, Some(local), "{name}");
+        }
+    }
+
+    /// ★ 一问一答成了的 `history-turns` 回包交 Kotlin 之前换成本机起点：那台的钟快 · 慢一小时，答出时那一截已走 12 s ⇒
+    /// 交出去的起点 ＝ 收到那一刻 − 12 s、不带 `sentAt`。
+    #[test]
+    fn a_turns_reply_is_handed_over_on_this_clock() {
+        for skew in [3_600_000_i64, -3_600_000] {
+            let before = wall_ms();
+            let sent = (before as i64 + skew) as u64;
+            let data = serde_json::json!({"turns": [{"at": 0, "folds": [
+                {"after": "u", "span": {"text": "{dur}", "from": sent - 12_000, "to": null}}]}], "sentAt": sent});
+            let line = reply_json(1, "m", "history-turns", Ok(Some(data)));
+            let after = wall_ms();
+            let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(v["data"].get("sentAt"), None, "{v}");
+            let from = v["data"]["turns"][0]["folds"][0]["span"]["from"]
+                .as_u64()
+                .unwrap();
+            assert!(
+                (before - 12_000..=after - 12_000).contains(&from),
+                "{skew}: {from}"
+            );
+        }
+    }
+
+    /// ★ 需手动逐台问回来的那一份合之前换成本机起点：在等的会话那一项不带 `sentAt`、起点 ＝ 收到那一刻 − 12 s。
+    #[tokio::test]
+    async fn needs_all_merges_on_this_clock() {
+        let golden: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/__fixtures__/wire-replies.golden.json"
+        ))
+        .unwrap();
+        let mut list: serde_json::Value =
+            serde_json::from_str(golden["cases"]["sessions-needs"]["rust"].as_str().unwrap())
+                .unwrap();
+        let before = wall_ms();
+        let sent = before + 3_600_000;
+        list["sentAt"] = sent.into();
+        list["items"][0]["session"]["needs"]["sinceMs"] = (sent - 12_000).into();
+        let (one, _) = fake(vec![
+            serde_json::json!({"end": "ok", "call": 1, "data": list}),
+        ]);
+        let got = needs_all(hosts(&["甲"]), one).await;
+        let after = wall_ms();
+        let item = got
+            .asks
+            .items
+            .iter()
+            .chain(&got.manual.items)
+            .next()
+            .expect("那一项在");
+        assert_eq!(item.sent_at, None, "{got:?}");
+        let cmd_wire::sessions::asks::needs::NeedsItem::Session { session, .. } = &item.item else {
+            panic!("{item:?}")
+        };
+        let since = session.needs.since_ms.unwrap();
+        assert!(
+            (before - 12_000..=after - 12_000).contains(&since),
+            "{since}"
         );
     }
 }

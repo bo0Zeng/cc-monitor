@@ -4,13 +4,12 @@
 use super::*;
 
 impl FileWindow {
-    /// 拖进来（选到）的那几个本机文件 ⇒ 一组上传到当前目录：一条寻址本机的 `transfer-copy`（[`crate::transfer::upload_plan`]），
+    /// 拖进来（选到）的那几个本机文件 ⇒ 一组上传到当前目录：一条寻址本机的 `transfer-copy`（[`crate::transfer::upload_job`]），
     /// 同名由本机后端在落点那台探、冲突框问一次。有损目录里也传（落点按目录的字节）。
     /// 一份能放的都没有（拿不到末段名）· 接不上（**没运行时** · 没通道）⇒ 不起、后者出声。
     pub fn start_drop(&mut self, local_paths: &[String], ctx: Option<egui::Context>) -> bool {
-        let Some(plan) = crate::transfer::upload_plan(
+        let Some(job) = crate::transfer::upload_job(
             &self.source.origin(),
-            self.source.label(),
             local_paths,
             &self.cwd,
             self.cwd_raw.as_deref(),
@@ -18,8 +17,8 @@ impl FileWindow {
             return false;
         };
         self.start_batch(
-            plan,
-            crate::source::Origin::local(),
+            job,
+            crate::batch::Kind::Upload,
             egui_phosphor::regular::UPLOAD_SIMPLE,
             ctx,
         )
@@ -139,7 +138,12 @@ impl FileWindow {
                 _ => return false,
             }
         };
-        let mut p = CopyPrompt::for_row(&self.cwd, &row);
+        // 缺省名照此刻这份选中的菜单成品（本机后端交的 `copy_as`；经 [`Self::perform`] 进来时它已到）。
+        let name = self
+            .menu_product()
+            .and_then(|m| m.copy_as)
+            .unwrap_or_default();
+        let mut p = CopyPrompt::for_row(&self.cwd, &row, name);
         // 〔有损名全寻址〕源与当前目录的字节跟着框走（合法 UTF-8 ⇒ 两格都是 `None`，与此前逐字节同）。
         p.from_raw = self.row_path(&row).raw;
         p.dir_raw = self.cwd_raw.clone();
@@ -158,7 +162,7 @@ impl FileWindow {
         let Some(p) = self.copy_prompt.clone() else {
             return false;
         };
-        if !self.start_copy_req(p.to_req(), vec![p.new_name.trim().to_string()], ctx) {
+        if !self.start_copy_req(p.to_req(), ctx) {
             return false;
         }
         self.copy_prompt = None;
@@ -176,33 +180,32 @@ impl FileWindow {
                 return false;
             }
         };
-        self.start_copy_req(req, jobs.iter().map(|j| j.name.clone()).collect(), ctx)
+        self.start_copy_req(req, ctx)
     }
 
     pub(super) fn start_copy_req(
         &mut self,
         req: cmd_wire::files::FilesCopyReq,
-        names: Vec<String>,
         ctx: Option<egui::Context>,
     ) -> bool {
-        let plan = batch_core::Plan {
-            verb: batch_core::Verb::Copy,
-            cmd: crate::copy::CMD_COPY,
-            args: serde_json::to_value(&req).unwrap_or_default(),
-            names,
-            into: Some(self.cwd.clone()),
-            machine: self.source.label(),
+        let job = cmd_wire::files::batch::BatchJob {
+            machine: cmd_wire::Machine::named(self.source.origin().to_string()),
+            order: cmd_wire::files::batch::BatchOrder::FilesCopy(req),
         };
-        let at = self.source.origin();
-        self.start_batch(plan, at, egui_phosphor::regular::COPY, ctx)
+        self.start_batch(
+            job,
+            crate::batch::Kind::Copy,
+            egui_phosphor::regular::COPY,
+            ctx,
+        )
     }
 
     /// 起一组（[`crate::batch::spawn`]）：「进度」表里一行（问的时候不画）、冲突框挂在这个标签页上、落地后重列目录。
-    /// `home` ＝ 那一组在哪台的后端里做（撤与断开都认它）。接不上（没运行时 · 没通道）⇒ 出声。
+    /// 一组交本机后端跑（撤与断开都在那里）。接不上（没运行时 · 没通道）⇒ 出声。
     pub fn start_batch(
         &mut self,
-        plan: batch_core::Plan,
-        home: crate::source::Origin,
+        job: cmd_wire::files::batch::BatchJob,
+        kind: crate::batch::Kind,
         icon: &'static str,
         ctx: Option<egui::Context>,
     ) -> bool {
@@ -215,8 +218,8 @@ impl FileWindow {
             return false;
         };
         // 落在这一台当前目录上的 ⇒ 落地后重列它；下载落在本机，这一栏不用重列。
-        let dir = (plan.verb != batch_core::Verb::Download).then(|| self.cwd.clone());
-        let board = crate::batch::BatchBoard::new(plan);
+        let dir = (kind != crate::batch::Kind::Download).then(|| self.cwd.clone());
+        let board = crate::batch::BatchBoard::new(job, kind);
         board.attach(ctx);
         self.adopt_trip(
             crate::progress::Trip::Batch {
@@ -226,7 +229,7 @@ impl FileWindow {
             dir,
             None,
         );
-        crate::batch::spawn(&h, line, self.source.origin(), home, board);
+        crate::batch::spawn(&h, line, self.source.origin(), board);
         true
     }
 
@@ -392,8 +395,8 @@ impl FileWindow {
         true
     }
 
-    /// 下载多项：先选一个本机目录（系统的选目录框），选好了一组一条（[`crate::download::many_plan`]）。
-    /// 只收文件：只经 [`Self::perform`] 进来，那里照 `files-menu` 成品判过了。
+    /// 下载一个目录 · 多项：先选一个本机目录（系统的选目录框），选好了一组一条（[`crate::download::many_job`]，目录整棵）。
+    /// 只经 [`Self::perform`] 进来，那里照 `files-menu` 成品判过了。
     pub fn begin_pull_many(&mut self, idx: &[usize]) -> bool {
         let rows: Vec<Listed> = {
             let all = self.listing.rows.lock().unwrap();
@@ -409,14 +412,12 @@ impl FileWindow {
     /// 选好了本机目录 ⇒ 起那一组（这一台 → 本机，同名问）。
     pub fn start_pull_many(&mut self, dir: &str, ctx: Option<egui::Context>) -> bool {
         let rows = std::mem::take(&mut self.pull_many);
-        let rows: Vec<(cmd_wire::files::WirePath, String)> = rows
-            .iter()
-            .map(|r| (self.row_path(r).path(), r.name.clone()))
-            .collect();
-        let plan = crate::download::many_plan(&self.source.origin(), rows, dir);
+        let paths: Vec<cmd_wire::files::WirePath> =
+            rows.iter().map(|r| self.row_path(r).path()).collect();
+        let job = crate::download::many_job(&self.source.origin(), paths, dir);
         self.start_batch(
-            plan,
-            crate::source::Origin::local(),
+            job,
+            crate::batch::Kind::Download,
             egui_phosphor::regular::DOWNLOAD_SIMPLE,
             ctx,
         )
@@ -445,7 +446,7 @@ impl FileWindow {
         dest: &str,
         ctx: Option<egui::Context>,
     ) -> bool {
-        let Some(plan) = crate::download::one_plan(
+        let Some(job) = crate::download::one_job(
             &self.source.origin(),
             cmd_wire::files::WirePath(src),
             shown,
@@ -455,8 +456,8 @@ impl FileWindow {
             return false;
         };
         self.start_batch(
-            plan,
-            crate::source::Origin::local(),
+            job,
+            crate::batch::Kind::Download,
             egui_phosphor::regular::DOWNLOAD_SIMPLE,
             ctx,
         )
@@ -534,7 +535,7 @@ impl FileWindow {
             for (path, name) in items {
                 board.begin(&name);
                 out.push(
-                    crate::size::size_remote(&line, &origin, &path, &name)
+                    crate::size::size_remote(&line, &origin, &path)
                         .await
                         .map_err(|e| (name, e)),
                 );

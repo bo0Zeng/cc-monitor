@@ -76,10 +76,12 @@ pub fn resident_lock() -> std::sync::MutexGuard<'static, ()> {
     // 中毒了也要能接着跑：一条判据 panic 不该让其余的全部变成「毒锁」红。
     let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(mut r) = super::RESIDENT.write() {
-        *r = None;
+        r.home = None;
+        r.away = None;
     }
     if let Ok(mut w) = crate::files::browse_watch::WATCHED.write() {
-        w.clear();
+        w.dirs.clear();
+        w.overlay = None;
     }
     g
 }

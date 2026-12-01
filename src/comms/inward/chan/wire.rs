@@ -1,4 +1,5 @@
-//! 通道 · **线上词汇与拆帧**：`call` / `subscribe` 两个动作要用到的全部类型，以及它们在一条字节流上的样子。
+//! 通道 · **线上词汇与拆帧**：`call` / `subscribe` / 流三个动作要用到的全部类型，以及它们在一条字节流上的样子；
+//! 流的一端在进程里的样子（[`StreamEnd`]）与把它接到介质上的那一份（[`Flows`]）也住这里（第八节）。
 //!
 //! # 线上长什么样
 //!
@@ -35,11 +36,14 @@
 
 use copy_core::copy_text;
 use copy_core::discard::{Discard, Why};
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch, Semaphore};
 
 pub use crate::origin::Origin;
 
@@ -345,7 +349,7 @@ pub enum By {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  四b、前端只有两个动作（`Comms` / `Sub`，参数名与顺序一字不改）
+//  四b、前端的三个动作（`Comms` / `Sub`；`call` · `subscribe` 参数名与顺序一字不改）
 // ════════════════════════════════════════════════════════════════════════════
 
 /// 前端对通信层的**全部**说法。
@@ -371,6 +375,17 @@ pub trait Comms: Send + Sync {
         from: Option<Cursor>,
         want: u32,
     ) -> impl Sub + use<Self>;
+
+    /// 开一条流（第八节）：`payload` 是开的参数，`cap` 是本端每个方向的缓冲字节数。
+    /// `budget` 只管开那一下；开成之后流不受它管，结束只在流里说（`Piece::End`）。
+    fn stream(
+        &self,
+        origin: &Origin,
+        op: &Op,
+        payload: Body,
+        cap: usize,
+        budget: Budget,
+    ) -> impl std::future::Future<Output = Result<StreamEnd, CallError>> + Send;
 }
 
 /// 一条订阅：一条 `Item` 流 ＋ 两个往回说的动作。
@@ -565,6 +580,31 @@ pub enum Head {
     OfferOf {
         id: u64,
         origin: Origin,
+    },
+    /// 开一条流（第八节）：目标是机器 ＋ `op`，体是开的参数；`credit` ＝ 开的一方此刻能收多少字节。
+    /// 开成 ＝ 路由器头一回回 `Credit`；开不成 ＝ 回 `Shut` 带原因。
+    Stream {
+        id: u64,
+        origin: Origin,
+        op: String,
+        left: Duration,
+        credit: u64,
+    },
+    // ── 流上两个方向都走 ──
+    /// 体是原样字节，不超过对端给的额度。
+    Bytes {
+        id: u64,
+    },
+    /// 收的一方还能再收这么多字节（累加）。
+    Credit {
+        id: u64,
+        bytes: u64,
+    },
+    /// 关这条流：`err` 缺 ＝ 好好关了；有 ⇒ `CallError` 的线上形，`Refused` 的体走帧体。
+    Shut {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        err: Option<WireErr>,
     },
     // ── 路由器 → 客户端 ──
     Done {
@@ -792,6 +832,492 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     out.extend_from_slice(body);
     w.write_all(&out).await?;
     w.flush().await
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  八、流：一条能长时间双向搬原样字节的流
+// ════════════════════════════════════════════════════════════════════════════
+//
+// 一端在进程里是一个 [`StreamEnd`]（[`pair`] 造一对有界的进程内字节管）；把一端接到某种介质上（回环那条的帧 ·
+// webview 的 Channel）只经 [`Flows`] 这一份：发出去时等对端给的额度、超了不发；收进来时额度只按本端那条管腾出来的空位给。
+// 一头关 ＝ 整条关：另一头恰好收一次 `End` 带原因。
+
+/// 流里收到的一格：原样字节，或恰好一次的结束（好好关了 ＝ `Ok`；别的照 `CallError` 三层说）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    Bytes(Body),
+    End(Result<(), CallError>),
+}
+
+/// 写不进：这条流已经关了（原因在收的那一半上，一次）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gone;
+
+/// 一个方向的写的一半。空位按字节算（读的一方读走多少还回多少），满了 `send` 就等。
+/// 丢掉它而没 `shut` ⇒ 读的一方收 `End(Err(Ours{Cancelled}))`。
+pub struct StreamTx {
+    room: Arc<Semaphore>,
+    q: mpsc::UnboundedSender<Piece>,
+    cap: usize,
+    shut: AtomicBool,
+}
+
+/// 一个方向的读的一半。丢掉它 ⇒ 写的一方当场写不进（`Gone`）。
+pub struct StreamRx {
+    room: Arc<Semaphore>,
+    q: mpsc::UnboundedReceiver<Piece>,
+    over: bool,
+}
+
+/// 一条流在进程里的一端：往对面写的那一半 ＋ 从对面读的那一半。
+pub struct StreamEnd {
+    pub tx: StreamTx,
+    pub rx: StreamRx,
+}
+
+impl std::fmt::Debug for StreamEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StreamEnd")
+    }
+}
+
+/// 一个方向的管：容量 `cap` 字节。
+fn lane(cap: usize) -> (StreamTx, StreamRx) {
+    let cap = cap.clamp(1, u32::MAX as usize);
+    let room = Arc::new(Semaphore::new(cap));
+    let (tx, rx) = mpsc::unbounded_channel();
+    (
+        StreamTx {
+            room: Arc::clone(&room),
+            q: tx,
+            cap,
+            shut: AtomicBool::new(false),
+        },
+        StreamRx {
+            room,
+            q: rx,
+            over: false,
+        },
+    )
+}
+
+/// 一对接好的进程内端：一头写的另一头读，每个方向各有 `cap` 字节的空位（至少 1）。
+pub fn pair(cap: usize) -> (StreamEnd, StreamEnd) {
+    let (a_tx, b_rx) = lane(cap);
+    let (b_tx, a_rx) = lane(cap);
+    (
+        StreamEnd { tx: a_tx, rx: a_rx },
+        StreamEnd { tx: b_tx, rx: b_rx },
+    )
+}
+
+impl StreamTx {
+    /// 写一段原样字节：按字节等空位（超过容量的切开写），整段进了管才回。流关了 ⇒ `Gone`。
+    pub async fn send(&self, body: Body) -> Result<(), Gone> {
+        if body.0.len() <= self.cap {
+            return self.send_one(body).await;
+        }
+        for c in body.0.chunks(self.cap) {
+            self.send_one(Body(c.to_vec())).await?;
+        }
+        Ok(())
+    }
+
+    /// 一段（不超过容量）。
+    async fn send_one(&self, body: Body) -> Result<(), Gone> {
+        if body.0.is_empty() {
+            return Ok(());
+        }
+        if self.shut.load(Ordering::Acquire) {
+            return Err(Gone);
+        }
+        let n = u32::try_from(body.0.len()).map_err(|_| Gone)?;
+        self.room.acquire_many(n).await.map_err(|_| Gone)?.forget();
+        self.q.send(Piece::Bytes(body)).map_err(|_| Gone)
+    }
+
+    /// 关这条流：读的一方收到这里之前写的全部，再恰好一次 `End(r)`。重复关只算头一次。
+    pub fn shut(&self, r: Result<(), CallError>) {
+        if !self.shut.swap(true, Ordering::AcqRel) {
+            // 读的一方已经没了：没人收这一句。
+            self.q.send(Piece::End(r)).discard(Why::PeerGone);
+        }
+        // 正等空位的写当场 `Gone`（不然它醒来照放，字节排在 `End` 后面、没人读，写的一方却拿到 `Ok`）。
+        self.room.close();
+    }
+
+    /// 接介质那一份用：等到至少 1 字节空位，把此刻的空位全数占下（之后经 [`StreamTx::put`] 放，不再等）。读的一方没了 ⇒ `None`。
+    async fn reserve(&self) -> Option<u64> {
+        self.room.acquire().await.ok()?.forget();
+        Some(1 + self.reserve_now())
+    }
+
+    /// 接介质那一份用（开成那一下头一回给对端的额度）：不等，此刻有多少空位占多少，之后经 [`Flows::attach`] 的 `granted` 记账。
+    pub fn reserve_now(&self) -> u64 {
+        let free = u32::try_from(self.room.available_permits()).unwrap_or(u32::MAX);
+        match self.room.try_acquire_many(free) {
+            Ok(p) if free > 0 => {
+                p.forget();
+                u64::from(free)
+            }
+            Ok(_) | Err(_) => 0,
+        }
+    }
+
+    /// 放进已经占好空位的一段（不等）。
+    fn put(&self, body: Body) {
+        if !self.shut.load(Ordering::Acquire) {
+            self.q.send(Piece::Bytes(body)).discard(Why::PeerGone);
+        }
+    }
+}
+
+impl Drop for StreamTx {
+    fn drop(&mut self) {
+        self.shut(Err(OursFault::Cancelled.into()));
+    }
+}
+
+impl StreamRx {
+    /// 下一格：原样字节，最后恰好一次 `End`，之后 `None`。
+    pub async fn recv(&mut self) -> Option<Piece> {
+        if self.over {
+            return None;
+        }
+        match self.q.recv().await {
+            Some(Piece::Bytes(b)) => {
+                self.room.add_permits(b.0.len());
+                Some(Piece::Bytes(b))
+            }
+            Some(Piece::End(r)) => {
+                self.over = true;
+                self.room.close();
+                Some(Piece::End(r))
+            }
+            // 写的一半丢掉时总会先说 `End`：到这里是写的一半连同这一句都没了，照「结束过了」答。
+            None => {
+                self.over = true;
+                None
+            }
+        }
+    }
+}
+
+impl Drop for StreamRx {
+    fn drop(&mut self) {
+        self.room.close();
+    }
+}
+
+/// 往介质上写的三样（一条流上）。
+#[derive(Debug)]
+pub enum Emit {
+    /// 原样字节（不超过对端给的额度，也不超过帧上限）。
+    Bytes(Body),
+    /// 本端还能再收这么多字节（累加）。
+    Credit(u64),
+    /// 关。
+    Shut(Result<(), CallError>),
+}
+
+/// 一种介质：把 [`Emit`] 写到对端去。回环那条是写帧的队列（客户端 · 路由器），webview 那一跳是 Tauri Channel。
+pub trait Link: Send + Sync + 'static {
+    /// 按序写出一样；`false` ＝ 介质已经没了（没了那一下由介质自己的读那一侧报 [`Flows::lost`]）。
+    fn emit(&self, id: u64, what: Emit) -> BoxFuture<'static, bool>;
+}
+
+/// 一条流挂在介质上时的账。
+struct Slot {
+    /// 介质来的字节放进这里（交给本端的用户）。
+    to_user: Arc<StreamTx>,
+    /// 用户往外写的那条管的空位：关掉 ⇒ 用户当场写不进。
+    from_room: Arc<Semaphore>,
+    /// 本端给出去、对端还没用掉的额度。
+    owed: u64,
+    /// 往外发的两个任务的收工信号。
+    done: CancelToken,
+}
+
+struct FlowsInner {
+    link: Arc<dyn Link>,
+    /// 一帧体的上限（宿主交进来的那个）。
+    chunk: usize,
+    map: Mutex<HashMap<u64, (Slot, Arc<Semaphore>)>>,
+    /// 介质没了那一句（[`Flows::lost`] 记下）：之后挂上来的当场照它关。
+    lost: Mutex<Option<CallError>>,
+}
+
+/// 一条介质上的全部流：把进程内的一端接到介质上的**唯一**那一份。克隆便宜。
+#[derive(Clone)]
+pub struct Flows(Arc<FlowsInner>);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Flows {
+    /// 一条介质：`chunk` 是一帧体的上限（宿主交进来的）。
+    pub fn new(link: Arc<dyn Link>, chunk: usize) -> Self {
+        Self(Arc::new(FlowsInner {
+            link,
+            chunk: chunk.max(1),
+            map: Mutex::new(HashMap::new()),
+            lost: Mutex::new(None),
+        }))
+    }
+
+    /// 把一端挂到介质上，编号 `id`：`credit` 是对端已经给的额度，`granted` 是本端已经给对端的（开那一下里说过的）。
+    /// 要在 tokio 运行时里调（起往外发与续额度两个任务）。
+    pub fn attach(&self, id: u64, end: StreamEnd, credit: u64, granted: u64) {
+        if let Some(p) = self.register(id, end, credit, granted) {
+            p.start();
+        }
+    }
+
+    /// 挂的头一半：先记账（之后对端来的字节 · 额度当场认得），往外发的两个任务等 [`Parked::start`] 再起。
+    /// 开成的一方要先回「开成了」那一句、再起任务时用：记账在回之前，早到的帧不丢；字节在回之后，不抢在「开成了」前头。
+    /// 介质已经没了（[`Flows::lost`] 之后）⇒ 当场照那一句关，`None`。
+    pub fn register(&self, id: u64, end: StreamEnd, credit: u64, granted: u64) -> Option<Parked> {
+        let StreamEnd { tx, rx } = end;
+        let to_user = Arc::new(tx);
+        let credit = Arc::new(Semaphore::new(
+            usize::try_from(credit)
+                .map_or(Semaphore::MAX_PERMITS, |c| c.min(Semaphore::MAX_PERMITS)),
+        ));
+        let done = CancelToken::new();
+        {
+            let mut map = lock(&self.0.map);
+            if let Some(why) = lock(&self.0.lost).clone() {
+                drop(map);
+                to_user.shut(Err(why));
+                return None;
+            }
+            map.insert(
+                id,
+                (
+                    Slot {
+                        to_user: Arc::clone(&to_user),
+                        from_room: Arc::clone(&rx.room),
+                        owed: granted,
+                        done: done.clone(),
+                    },
+                    Arc::clone(&credit),
+                ),
+            );
+        }
+        Some(Parked {
+            flows: self.clone(),
+            id,
+            rx,
+            to_user,
+            credit,
+            done,
+        })
+    }
+    /// 这个编号此刻挂着。
+    pub fn has(&self, id: u64) -> bool {
+        lock(&self.0.map).contains_key(&id)
+    }
+
+    /// 介质上来了这条流的一段字节。超了本端给的额度 ⇒ 两头都收 `Ours{Broken}`。不认得的编号（关了之后迟到的）不理。
+    pub fn bytes(&self, id: u64, body: Body) {
+        let n = body.0.len() as u64;
+        let over = {
+            let mut map = lock(&self.0.map);
+            let Some((slot, _)) = map.get_mut(&id) else {
+                return;
+            };
+            if n > slot.owed {
+                true
+            } else {
+                slot.owed -= n;
+                slot.to_user.put(body);
+                false
+            }
+        };
+        if over {
+            self.close_and_tell(id, Err(OursFault::Broken.into()));
+        }
+    }
+
+    /// 对端给了额度（累加）。
+    pub fn credit(&self, id: u64, more: u64) {
+        let sem = lock(&self.0.map).get(&id).map(|(_, c)| Arc::clone(c));
+        let Some(sem) = sem else { return };
+        match usize::try_from(more) {
+            Ok(m) if m <= Semaphore::MAX_PERMITS - sem.available_permits() => sem.add_permits(m),
+            Ok(_) | Err(_) => self.close_and_tell(id, Err(OursFault::Broken.into())),
+        }
+    }
+
+    /// 对端关了这条流。
+    pub fn shut(&self, id: u64, r: Result<(), CallError>) {
+        self.close(id, r);
+    }
+
+    /// 介质没了：每条流恰好收一次 `End(Err(why))`。
+    /// 之后才挂上来的（开成得晚的）当场照同一句关（[`Flows::register`]）。
+    pub fn lost(&self, why: &CallError) {
+        let ids: Vec<u64> = {
+            let map = lock(&self.0.map);
+            *lock(&self.0.lost) = Some(why.clone());
+            map.keys().copied().collect()
+        };
+        for id in ids {
+            self.close(id, Err(why.clone()));
+        }
+    }
+
+    /// 本端这一侧收尾：摘账、两个任务收工、用户写不进、用户收一次 `End(r)`。已经摘过 ⇒ `false`。
+    fn close(&self, id: u64, r: Result<(), CallError>) -> bool {
+        let Some((slot, _)) = lock(&self.0.map).remove(&id) else {
+            return false;
+        };
+        slot.done.cancel();
+        slot.from_room.close();
+        slot.to_user.shut(r);
+        true
+    }
+
+    /// 同上，再告诉对端（另起一个任务写，调用处可以不在异步里）。
+    fn close_and_tell(&self, id: u64, r: Result<(), CallError>) {
+        if self.close(id, r.clone()) {
+            let link = Arc::clone(&self.0.link);
+            tokio::spawn(async move { link.emit(id, Emit::Shut(r)).await });
+        }
+    }
+
+    /// 往外发：用户写进来的字节按对端的额度切帧写出去；用户关了 ⇒ 告诉对端。
+    async fn outward(
+        self,
+        id: u64,
+        mut from_user: StreamRx,
+        credit: Arc<Semaphore>,
+        done: CancelToken,
+    ) {
+        let link = Arc::clone(&self.0.link);
+        loop {
+            let piece = tokio::select! {
+                p = from_user.recv() => p,
+                () = done.cancelled() => return,
+            };
+            match piece {
+                Some(Piece::Bytes(b)) => {
+                    let mut rest: &[u8] = &b.0;
+                    while !rest.is_empty() {
+                        tokio::select! {
+                            p = credit.acquire() => match p {
+                                Ok(p) => p.forget(),
+                                // 信号量只在被关时出错，本文件从不关它。
+                                Err(_closed) => return,
+                            },
+                            () = done.cancelled() => return,
+                        }
+                        let want = rest.len().min(self.0.chunk) - 1;
+                        let extra =
+                            u32::try_from(credit.available_permits().min(want)).unwrap_or(0);
+                        let extra = match credit.try_acquire_many(extra) {
+                            Ok(p) => {
+                                p.forget();
+                                extra as usize
+                            }
+                            Err(_) => 0,
+                        };
+                        let (now, later) = rest.split_at(1 + extra);
+                        if !link.emit(id, Emit::Bytes(Body(now.to_vec()))).await {
+                            return;
+                        }
+                        rest = later;
+                    }
+                }
+                Some(Piece::End(r)) => {
+                    if self.close(id, r.clone()) {
+                        link.emit(id, Emit::Shut(r)).await;
+                    }
+                    return;
+                }
+                None => return,
+            }
+        }
+    }
+
+    /// 续额度：用户读走多少，本端那条管就腾出多少，照数告诉对端；用户不读了（丢了读的一半）⇒ 关。
+    async fn regrant(self, id: u64, to_user: Arc<StreamTx>, done: CancelToken) {
+        let link = Arc::clone(&self.0.link);
+        loop {
+            let got = tokio::select! {
+                k = to_user.reserve() => k,
+                () = done.cancelled() => return,
+            };
+            // 用户丢了读的那一半：本端不再收，只是不再续额度（对端已给的照记账、到了丢掉）。
+            // 整条什么时候关只由往外那一半说（读到 `End`）：不然先 `shut` 再丢端，还压着的尾巴与原因会被截掉。
+            let Some(k) = got else { return };
+            match lock(&self.0.map).get_mut(&id) {
+                Some((slot, _)) => slot.owed += k,
+                None => return,
+            }
+            if !link.emit(id, Emit::Credit(k)).await {
+                return;
+            }
+        }
+    }
+}
+
+/// 记了账、往外发的任务还没起的一条流（[`Flows::register`]）。丢掉它不起任务：照旧在账上，由对端的 `Shut` 或介质没了收掉。
+pub struct Parked {
+    flows: Flows,
+    id: u64,
+    rx: StreamRx,
+    to_user: Arc<StreamTx>,
+    credit: Arc<Semaphore>,
+    done: CancelToken,
+}
+
+impl Parked {
+    /// 起往外发与续额度两个任务。要在 tokio 运行时里调。
+    pub fn start(self) {
+        let Parked {
+            flows,
+            id,
+            rx,
+            to_user,
+            credit,
+            done,
+        } = self;
+        tokio::spawn(flows.clone().outward(id, rx, credit, done.clone()));
+        tokio::spawn(flows.regrant(id, to_user, done));
+    }
+}
+
+/// 关的原因 ⇒ `Shut` 头里那一格 ＋ 帧体（`Refused` 的体）。
+pub fn shut_to_wire(r: Result<(), CallError>) -> (Option<WireErr>, Vec<u8>) {
+    match r {
+        Ok(()) => (None, Vec::new()),
+        Err(e) => {
+            let (w, body) = err_to_wire(e);
+            (Some(w), body)
+        }
+    }
+}
+
+/// `Shut` 头里那一格 ＋ 帧体 ⇒ 关的原因。
+pub fn shut_from_wire(err: Option<WireErr>, body: Vec<u8>) -> Result<(), CallError> {
+    match err {
+        None => Ok(()),
+        Some(w) => Err(err_from_wire(w, body)),
+    }
+}
+
+/// 一样 [`Emit`] 在回环那条上的帧。
+pub fn emit_to_wire(id: u64, what: Emit) -> (Head, Vec<u8>) {
+    match what {
+        Emit::Bytes(b) => (Head::Bytes { id }, b.0),
+        Emit::Credit(bytes) => (Head::Credit { id, bytes }, Vec::new()),
+        Emit::Shut(r) => {
+            let (err, body) = shut_to_wire(r);
+            (Head::Shut { id, err }, body)
+        }
+    }
 }
 
 #[cfg(test)]

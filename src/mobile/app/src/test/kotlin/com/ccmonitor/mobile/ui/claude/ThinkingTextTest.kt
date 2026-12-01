@@ -5,9 +5,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
 import com.ccmonitor.mobile.core.claude.link.Reply
-import com.ccmonitor.mobile.ui.chat.ChatSession
-import com.ccmonitor.mobile.ui.chat.ChatTarget
-import com.ccmonitor.mobile.ui.chat.FakeCoreLink
+import com.ccmonitor.mobile.ui.sessions.record.ChatSession
+import com.ccmonitor.mobile.ui.sessions.record.ChatTarget
+import com.ccmonitor.mobile.ui.sessions.record.FakeCoreLink
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

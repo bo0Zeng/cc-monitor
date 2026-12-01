@@ -237,10 +237,10 @@ pub(crate) fn command_for_cwd(cwd: &Value) -> Result<String, Said> {
 fn cwd_bytes(cwd: &Value) -> Result<Vec<u8>, Said> {
     match serde_json::from_value(cwd.clone()) {
         Ok(cmd_wire::files::WirePath(bytes)) => Ok(bytes),
-        Err(_) => Err(crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed("`cwd` must be a string or {\"b16\": \"<hex>\"}"),
-        )),
+        Err(_) => Err(crate::common::contract::malformed_said(
+            "`cwd` must be a string or {\"b16\": \"<hex>\"}",
+        )
+        .coded("bad_args")),
     }
 }
 
@@ -253,7 +253,7 @@ fn bad_cwd(shown: &str) -> Said {
 }
 
 /// `terminal-ssh` 的入参与回包住 cmd-wire（壳经 `ask` 照同一份问）。
-pub(crate) use cmd_wire::terminal::{SshCommand, TerminalSshReq};
+pub(crate) use cmd_wire::sessions::terminals::terminal::{SshCommand, TerminalSshReq};
 
 crate::wire::typed::codes! {
     /// `terminal-ssh` 的码：跳板查无 / 成环 · 哪一格过不了白名单 · 这台没装 ssh 客户端 · 查的时候出了错（判不了）。
@@ -311,18 +311,16 @@ pub fn answer_with(
     opened: Option<&std::path::Path>,
 ) -> Result<SshCommand, Said> {
     if req.sid.is_some() && req.command.is_none() {
-        return Err(crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed("`sid` only goes with `command`"),
-        ));
+        return Err(
+            crate::common::contract::malformed_said("`sid` only goes with `command`")
+                .coded("bad_args"),
+        );
     }
     if req.command.is_some() && req.cwd.is_some() {
-        return Err(crate::common::said::Said::new(
-            "bad_args",
-            crate::common::contract::malformed(
-                "at most one of `command` (a string) or `cwd` (a path)",
-            ),
-        ));
+        return Err(crate::common::contract::malformed_said(
+            "at most one of `command` (a string) or `cwd` (a path)",
+        )
+        .coded("bad_args"));
     }
     if req.machine.is_local() {
         return local_line(req, powershell).map(plain);

@@ -768,3 +768,231 @@ async fn output_arriving_while_a_frame_is_being_written_waits_for_the_next_windo
     writer.await.expect("写那一半收了");
     reader.await.expect("读那一半收了");
 }
+
+/// 收连接一直出错（fd 用尽这一类会一直报的）不空转：假的 accept 每回都报错 ⇒ 让出几百回也只试了一回；
+/// 有一端走了（`gone`）⇒ 当场再试一回。
+/// 钟停着（`start_paused`）：兜底那一下（[`AcceptPause::retry`]）只在钟走到才到点，让出几百回不走钟 ⇒ 重负载下也不会被兜底多试一回。
+#[tokio::test(start_paused = true)]
+async fn accepting_that_keeps_failing_waits_for_an_end_to_leave() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let tries = Arc::new(AtomicUsize::new(0));
+    let gone = Arc::new(tokio::sync::Notify::new());
+    let task = {
+        let (tries, gone) = (Arc::clone(&tries), Arc::clone(&gone));
+        tokio::spawn(async move {
+            accept_loop(
+                || {
+                    let tries = Arc::clone(&tries);
+                    async move {
+                        tries.fetch_add(1, SeqCst);
+                        tokio::task::yield_now().await;
+                        Err::<Option<()>, _>(std::io::Error::other("fd 用尽"))
+                    }
+                },
+                &gone,
+                |()| {},
+            )
+            .await;
+        })
+    };
+    for _ in 0..500 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(tries.load(SeqCst), 1, "收连接出错之后没停收，一直在试");
+    gone.notify_one();
+    for _ in 0..500 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(tries.load(SeqCst), 2, "有一端走了，该当场再试一回");
+    task.abort();
+}
+
+/// 收连接出错这一阵只说一次、说的带错的种类；接上一条那一阵算过去（再出错再说）；停收之后由 `resume` 放开。
+#[test]
+fn an_accept_failure_streak_is_said_once() {
+    let mut p = AcceptPause::default();
+    assert!(!p.paused());
+    let e = std::io::Error::from(std::io::ErrorKind::OutOfMemory);
+    let said = p.failed(&e).expect("这一阵头一次要说");
+    assert!(said.contains("OutOfMemory"), "说的没带错的种类：{said}");
+    assert!(p.paused());
+    assert_eq!(p.failed(&e), None, "同一阵不再说");
+    p.resume();
+    assert!(!p.paused());
+    assert!(p.accepted(), "接上一条：这一阵说过 ⇒ 说一次缓过来了");
+    assert!(!p.accepted(), "没出过错的接上不说");
+    assert!(p.failed(&e).is_some(), "新的一阵再说");
+}
+
+// ── 常驻口那一圈的停收（`AcceptGate`）：假的收连接 · 假的钟，不拿墙钟 ──
+
+/// 假的钟上的一刻（毫秒，测试拨）。
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+struct FakeAt(u128);
+
+impl std::ops::Add<std::time::Duration> for FakeAt {
+    type Output = FakeAt;
+    fn add(self, d: std::time::Duration) -> FakeAt {
+        FakeAt(self.0 + d.as_millis())
+    }
+}
+
+/// 假的收连接：照脚本一条条交（交完了 ⇒ 一直没人来）；记被收了几回（poll 一次算一回）。
+/// 假的钟：测试拨此刻；睡到点 ＝ 此刻拨到了那一刻。
+#[derive(Default)]
+struct FakePort {
+    script: std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<std::io::Result<u32>>>>,
+    polls: std::rc::Rc<std::cell::Cell<usize>>,
+    now: std::rc::Rc<std::cell::Cell<u128>>,
+    said: std::cell::RefCell<Vec<AcceptNews>>,
+}
+
+impl FakePort {
+    fn with(script: Vec<std::io::Result<u32>>) -> Self {
+        let p = Self::default();
+        p.script.borrow_mut().extend(script);
+        p
+    }
+
+    /// 让那一圈收一下：不靠睡地 poll 一次 `next`（假的几样都当场就绪或一直不就绪），交这一下收到的那一条。
+    fn drive(&self, gate: &mut AcceptGate<FakeAt>) -> Option<u32> {
+        let (script, polls) = (self.script.clone(), self.polls.clone());
+        let accept = move || {
+            let (script, polls) = (script.clone(), polls.clone());
+            std::future::poll_fn(move |_| {
+                polls.set(polls.get() + 1);
+                match script.borrow_mut().pop_front() {
+                    Some(r) => std::task::Poll::Ready(r),
+                    None => std::task::Poll::Pending,
+                }
+            })
+        };
+        let now = self.now.clone();
+        let clock = move || FakeAt(now.get());
+        let now = self.now.clone();
+        let nap = move |at: FakeAt| {
+            let now = now.clone();
+            std::future::poll_fn(move |_| {
+                if now.get() >= at.0 {
+                    std::task::Poll::Ready(())
+                } else {
+                    std::task::Poll::Pending
+                }
+            })
+        };
+        let fut = gate.next(accept, clock, nap, |n| self.said.borrow_mut().push(n));
+        let mut fut = std::pin::pin!(fut);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match std::future::Future::poll(fut.as_mut(), &mut cx) {
+            std::task::Poll::Ready(s) => Some(s),
+            std::task::Poll::Pending => None,
+        }
+    }
+
+    fn failures_said(&self) -> usize {
+        self.said
+            .borrow()
+            .iter()
+            .filter(|n| matches!(n, AcceptNews::Failed(_)))
+            .count()
+    }
+}
+
+fn fd_exhausted() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::OutOfMemory)
+}
+
+/// accept 连着出错 ⇒ 停收（停着时不再去收）且这一阵只说一次（带错的种类）；接上一条 ⇒ 说一次缓过来了。
+#[test]
+fn accept_gate_stops_on_failure_and_says_the_streak_once() {
+    let port = FakePort::with(vec![Err(fd_exhausted()), Err(fd_exhausted()), Ok(7)]);
+    let mut gate = AcceptGate::<FakeAt>::default();
+    assert_eq!(port.drive(&mut gate), None);
+    assert_eq!(port.polls.get(), 1, "出错之后该停收，却接着收了");
+    assert!(gate.paused());
+    assert_eq!(port.drive(&mut gate), None);
+    assert_eq!(port.polls.get(), 1, "停着时又去收了");
+    // 兜底到点 ⇒ 再收一回，又错：同一阵不再说。
+    port.now.set(u128::from(ACCEPT_RETRY_MS));
+    assert_eq!(port.drive(&mut gate), None);
+    assert_eq!(port.polls.get(), 2, "兜底到点该再收一回");
+    assert_eq!(
+        port.failures_said(),
+        1,
+        "同一阵说了不止一次：{:?}",
+        port.said.borrow()
+    );
+    match &port.said.borrow()[0] {
+        AcceptNews::Failed(line) => {
+            assert!(line.contains("OutOfMemory"), "说的没带错的种类：{line}")
+        }
+        n => panic!("头一句不是出错那一句：{n:?}"),
+    }
+    gate.stream_left();
+    assert_eq!(port.drive(&mut gate), Some(7));
+    assert_eq!(
+        port.said.borrow().last(),
+        Some(&AcceptNews::Recovered),
+        "接上一条没说缓过来了"
+    );
+    assert_eq!(port.failures_said(), 1);
+    assert!(!gate.paused());
+}
+
+/// 停着收时有一条流走了 ⇒ 当场再收（钟一下没拨）。
+#[test]
+fn accept_gate_resumes_when_a_stream_leaves() {
+    let port = FakePort::with(vec![Err(fd_exhausted()), Ok(1)]);
+    let mut gate = AcceptGate::<FakeAt>::default();
+    assert_eq!(port.drive(&mut gate), None);
+    assert_eq!(port.drive(&mut gate), None);
+    assert_eq!(port.polls.get(), 1, "停着时又去收了");
+    gate.stream_left();
+    assert!(!gate.paused());
+    assert_eq!(port.drive(&mut gate), Some(1), "有一条流走了该当场再收");
+    assert_eq!(port.polls.get(), 2);
+}
+
+/// 停着收时兜底到点 ⇒ 再收；差一毫秒没到点 ⇒ 不收。
+#[test]
+fn accept_gate_resumes_when_the_fallback_is_due() {
+    let port = FakePort::with(vec![Err(fd_exhausted()), Ok(2)]);
+    port.now.set(5);
+    let mut gate = AcceptGate::<FakeAt>::default();
+    assert_eq!(port.drive(&mut gate), None);
+    port.now.set(5 + u128::from(ACCEPT_RETRY_MS) - 1);
+    assert_eq!(port.drive(&mut gate), None);
+    assert_eq!(port.polls.get(), 1, "兜底还没到点就又去收了");
+    port.now.set(5 + u128::from(ACCEPT_RETRY_MS));
+    assert_eq!(port.drive(&mut gate), Some(2), "兜底到点该再收");
+    assert!(!gate.paused());
+}
+
+/// 连接的表随连接收：读写两个任务都完了 ⇒ 表里一项不剩；还没完的留着。
+#[tokio::test]
+async fn the_connection_table_drops_what_has_ended() {
+    let conns: Arc<Mutex<Conns>> = Arc::default();
+    let (stay_tx, stay_rx) = tokio::sync::oneshot::channel::<()>();
+    Conns::open(&conns, 1, async {}, async {});
+    Conns::open(
+        &conns,
+        2,
+        async move {
+            let _ = stay_rx.await;
+        },
+        async {},
+    );
+    for _ in 0..100 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        locked(&conns).live(),
+        (vec![2], vec![]),
+        "完了的任务还留在表里"
+    );
+    drop(stay_tx);
+    for _ in 0..100 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(locked(&conns).live(), (vec![], vec![]));
+}

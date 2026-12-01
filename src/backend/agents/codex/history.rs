@@ -68,7 +68,7 @@ pub(crate) fn find_session_in(
     if !shell_quote_core::session_id_ok(sid) {
         return None;
     }
-    walkdir::WalkDir::new(dir)
+    crate::platform::fs::walk(dir)
         .max_depth(depth)
         .sort_by_file_name()
         .into_iter()
@@ -106,9 +106,9 @@ pub(crate) fn sessions_under(codex_home: &Path) -> Vec<crate::agents::SynthSessi
     }
     let shelf = parse::archived_root(codex_home);
     let mut out = Vec::new();
-    for ent in walkdir::WalkDir::new(&root)
+    for ent in crate::platform::fs::walk(&root)
         .into_iter()
-        .chain(walkdir::WalkDir::new(&shelf).max_depth(1))
+        .chain(crate::platform::fs::walk(&shelf).max_depth(1))
         .filter_map(Result::ok)
     {
         let p = ent.path();
@@ -128,15 +128,73 @@ pub(crate) fn sessions_under(codex_home: &Path) -> Vec<crate::agents::SynthSessi
         out.push(crate::agents::SynthSession {
             sid,
             path: p.to_path_buf(),
-            cwd: project_dir(p).unwrap_or_default(),
+            cwd: remembered(p, |m| &mut m.cwd, || project_dir(p).unwrap_or_default()),
             mtime_ms: crate::platform::fs::Ro::mtime_ms(p),
         });
     }
     out
 }
 
+/// 一份 rollout 取过的那两样（工作目录 · 第一句），连同取的时候它的（修改时刻, 长度）。
+#[derive(Default)]
+struct Memo {
+    seen: (Option<std::time::SystemTime>, u64),
+    cwd: Option<String>,
+    first: Option<String>,
+}
+
+/// 历史清单每问都过这台全部 rollout：取过的照（路径, 修改时刻, 长度）记住，没变不再打开文件。
+static MEMO: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Memo>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// [`MEMO`] 的上限（份）：超了整张清掉重来。
+const MEMO_CAP: usize = 50_000;
+
+/// 照 `pick` 那一格取：这一份没变且取过 ⇒ 记着的；否则 `read` 现读、记下（取不到元数据 ⇒ 现读、不记）。
+fn remembered(
+    p: &Path,
+    pick: fn(&mut Memo) -> &mut Option<String>,
+    read: impl FnOnce() -> String,
+) -> String {
+    let Ok(meta) = Ro::metadata(p) else {
+        return read();
+    };
+    let seen = (meta.modified().ok(), meta.len());
+    {
+        let mut t = MEMO.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = t.get_mut(p).filter(|m| m.seen == seen && seen.0.is_some()) {
+            if let Some(v) = pick(m) {
+                return v.clone();
+            }
+        }
+    }
+    #[cfg(test)]
+    tests::tally_read(p);
+    let v = read();
+    if seen.0.is_some() {
+        let mut t = MEMO.lock().unwrap_or_else(|e| e.into_inner());
+        if t.len() >= MEMO_CAP {
+            t.clear();
+        }
+        let m = t.entry(p.to_path_buf()).or_default();
+        if m.seen != seen {
+            *m = Memo {
+                seen,
+                ..Memo::default()
+            };
+        }
+        *pick(m) = Some(v.clone());
+    }
+    v
+}
+
 /// 一份 Codex 会话的首条真用户话原文（截 · 压空白是核心的事，`history::search_rules::excerpt_of`）。前 200 行里找；找不到 ⇒ 空串。
+/// 照（路径, 修改时刻, 长度）记住（[`remembered`]）。
 pub(crate) fn first_user_excerpt(path: &Path) -> String {
+    remembered(path, |m| &mut m.first, || read_first_user_excerpt(path))
+}
+
+fn read_first_user_excerpt(path: &Path) -> String {
     let Ok(f) = Ro::open(path) else {
         return String::new();
     };

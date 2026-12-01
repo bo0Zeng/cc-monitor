@@ -2,6 +2,6 @@
 import type { MachineFix } from "./MachineFix";
 
 /**
- * 一颗修法按钮：做什么 ＋ 按钮上的字。
+ * 一个修复按钮：操作 ＋ 按钮文案。
  */
 export type MachineFixButton = { fix: MachineFix, label: string, };

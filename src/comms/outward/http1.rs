@@ -73,7 +73,12 @@ pub fn read_head<R: Read>(r: &mut R, cap: usize) -> std::io::Result<Option<Vec<u
     let mut buf = Vec::with_capacity(1024);
     let mut one = [0u8; 1];
     while buf.len() < cap {
-        let n = r.read(&mut one)?;
+        // 带读期限的 socket 读被信号打断回 `EINTR`（不管 `SA_RESTART`）：接着读，同 `pump`。
+        let n = match r.read(&mut one) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
         if n == 0 {
             return Ok(None);
         }

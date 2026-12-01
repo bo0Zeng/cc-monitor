@@ -1,0 +1,56 @@
+{
+  "groups": [
+    {
+      "kind": "首登",
+      "cells": [
+        ["src/frontend/filewin/src/bigfile.rs", "fmt", 1],
+        ["src/frontend/filewin/src/bigfile.rs", "key", 4],
+        ["src/frontend/filewin/src/chrome.rs", "key", 14],
+        ["src/frontend/filewin/src/editor.rs", "key", 6],
+        ["src/frontend/filewin/src/extract.rs", "key", 4],
+        ["src/frontend/filewin/src/find.rs", "fmt", 1],
+        ["src/frontend/filewin/src/find.rs", "key", 3],
+        ["src/frontend/filewin/src/grep.rs", "key", 10],
+        ["src/frontend/filewin/src/imgview.rs", "fmt", 2],
+        ["src/frontend/filewin/src/imgview.rs", "key", 8],
+        ["src/frontend/filewin/src/picture.rs", "key", 2],
+        ["src/frontend/filewin/src/plan.rs", "key", 2],
+        ["src/frontend/filewin/src/preview.rs", "key", 10],
+        ["src/frontend/filewin/src/proc.rs", "key", 2],
+        ["src/frontend/filewin/src/progress.rs", "fmt", 2],
+        ["src/frontend/filewin/src/progress.rs", "key", 8],
+        ["src/frontend/filewin/src/props.rs", "key", 2],
+        ["src/frontend/filewin/src/rows.rs", "key", 2],
+        ["src/frontend/filewin/src/shell.rs", "key", 8],
+        ["src/frontend/filewin/src/shell/cross.rs", "key", 7],
+        ["src/frontend/filewin/src/shell/edit.rs", "branch", 2],
+        ["src/frontend/filewin/src/shell/edit.rs", "key", 19],
+        ["src/frontend/filewin/src/shell/frame.rs", "key", 3],
+        ["src/frontend/filewin/src/shell/keys.rs", "key", 4],
+        ["src/frontend/filewin/src/shell/search.rs", "key", 2],
+        ["src/frontend/filewin/src/shell/trips.rs", "key", 8],
+        ["src/frontend/filewin/src/shell/window.rs", "key", 2],
+        ["src/frontend/filewin/src/shell/writes.rs", "key", 4],
+        ["src/frontend/filewin/src/size.rs", "key", 1],
+        ["src/frontend/filewin/src/source.rs", "key", 11],
+        ["src/frontend/filewin/src/workspace.rs", "key", 9],
+        ["src/frontend/filewin/src/writeops.rs", "branch", 1],
+        ["src/frontend/filewin/src/writeops.rs", "key", 18],
+        ["src/frontend/shell/src/filewin/entry.rs", "key", 4],
+        ["src/frontend/shell/src/filewin/proc.rs", "key", 14],
+        ["src/frontend/ui/features/files/file-window.ts", "key", 1],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/files/FileOps.kt", "key", 1],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/files/FilesScreen.kt", "key", 5],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/files/FilesViewModel.kt", "key", 1],
+        ["src/mobile/app/src/main/kotlin/com/ccmonitor/mobile/ui/files/PickBar.kt", "key", 1]
+      ]
+    },
+    {
+      "kind": "留",
+      "cells": [
+        ["src/frontend/filewin/src/chrome.rs", "fmt", 1],
+        ["src/frontend/filewin/src/shell/edit.rs", "fmt", 3]
+      ]
+    }
+  ]
+}

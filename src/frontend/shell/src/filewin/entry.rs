@@ -34,7 +34,7 @@
 //! 窗口寻址那台的后端（本机就是 `<local>`），本机与远端同一条路、没有另一条可达路径。
 //!
 //! 🔴 `path` 传空串是**合法调用**，意思是「开在远端 home」（由窗口进程去问）——
-//! 顶栏那个入口（`src/frontend/ui/sftp-host-picker.ts`，0 台提示 / 1 台直开 / 多台选单）接过来时**不必先自己解一趟路径**。
+//! 顶栏那个入口（`src/frontend/ui/features/machines/sftp-host-picker.ts`，0 台提示 / 1 台直开 / 多台选单）接过来时**不必先自己解一趟路径**。
 //! 逐条理由住 [`open_file_window`] 的 `# 🔴` 那一节。
 
 use crate::detail::Shell as _;

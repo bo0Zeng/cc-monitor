@@ -964,6 +964,7 @@ fn linked_rows() -> Vec<Listed> {
         },
         type_text: String::new(),
         gates: None,
+        hidden: false,
     };
     vec![
         mk("to-elsewhere", false, true, Some((1_700_000_000, "07-01"))),

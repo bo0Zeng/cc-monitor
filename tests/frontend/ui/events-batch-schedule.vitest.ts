@@ -431,7 +431,7 @@ describe("bindEvents 的接线", () => {
 // > 读晚了就把用户记忆覆写成清单首个 sid（**F19 主路径在「本地有会话」的常见场景下
 // > 整体失效**）。骨架期同时抑制写回双保险。
 //
-// 而没人钉它：`tabs.vitest.ts` 钉的是**单元**（`switchTo` 写回 + `persistLastActive` 开关），
+// 而没人钉它：`tabs-lifecycle.vitest.ts` 钉的是**单元**（`switchTo` 写回 + `persistLastActive` 开关），
 // 而这件事是 `main.ts` 里的**接线顺序**；`main.ts` 又正好在 0% 覆盖那一族里
 //（`tests/scripts/assert-coverage-floors.mjs` 的 `ZERO_TODAY` 第一行就是它）。
 // ⇒ 把 `safeGet` 挪到建骨架之后、或删掉那句抑制写回：**tsc 绿、vitest 绿，而「恢复上次
@@ -441,7 +441,7 @@ describe("bindEvents 的接线", () => {
 //
 // 行为层要把整个 `main()` 启动路径跑起来（Tauri invoke + DOM + localStorage 全套）。
 // **如实说**：本条判的是「那三行的先后」，挡得住「有人把读记忆挪到骨架之后 / 删掉抑制」，
-// **挡不住**「`switchTo` 自己改了写回时机」——那半由 `tabs.vitest.ts` 那条单元判据看着。
+// **挡不住**「`switchTo` 自己改了写回时机」——那半由 `tabs-lifecycle.vitest.ts` 那条单元判据看着。
 //
 // ⚠⚠ **锚点第一版就踩了自己刚立的元判据**：我拿 `createSkeletonTab(` 当「建骨架」的锚，
 // 而它在 `main.ts` 里有 **3 处**，最早两处是**事件处理器体内**的（远端 `live` 格 那批，
@@ -451,9 +451,10 @@ describe("bindEvents 的接线", () => {
 // ⇒ 改锚**启动那一批**本身（生产段唯一一处，
 // 它下面那个 for 循环才是启动骨架）。三条纪律照旧：剥注释 · 不兜任意一处 · 每个锚点先核唯一性。
 describe("启动接线：记忆与骨架的先后", () => {
-  const code = (() => {
-    const src = productionTsFiles("src").find((f) => f.file.endsWith("src/frontend/ui/main.ts"));
-    if (!src) throw new Error("扫不到 src/frontend/ui/main.ts —— 遍历坏了，本条会零命中地绿");
+  // 主窗口是壳（`main.ts`）＋ 主区（`sessions-wiring.ts` 的 `body`）：读记忆在主区的 `started()` 里，`main.ts` 先调它、再发 frontend-ready。
+  const prod = (rel: string): string => {
+    const src = productionTsFiles("src").find((f) => f.file.endsWith(rel));
+    if (!src) throw new Error(`扫不到 ${rel} —— 遍历坏了，本条会零命中地绿`);
     return src.text
       .split("\n")
       .filter((l) => {
@@ -461,28 +462,34 @@ describe("启动接线：记忆与骨架的先后", () => {
         return !s.startsWith("//") && !s.startsWith("*") && !s.startsWith("/*");
       })
       .join("\n");
-  })();
+  };
+  const MAIN = "src/frontend/ui/main.ts";
+  const BODY = "src/frontend/ui/features/sessions/sessions-wiring.ts";
 
-  const at = (needle: string, want: number): number => {
+  const at = (rel: string, needle: string, want: number): number => {
+    const code = prod(rel);
     const n = code.split(needle).length - 1;
-    expect(n, `\`${needle}\` 在 main.ts 生产段出现 ${n} 次（08-08 实测 ${want}）—— 锚点漂了，先修锚点`).toBe(want);
+    expect(n, `\`${needle}\` 在 ${rel} 生产段出现 ${n} 次（应 ${want}）—— 锚点漂了，先修锚点`).toBe(want);
     return code.indexOf(needle);
   };
 
   // 本机骨架也挪进就绪点（会话流里的 `live` 成品）：「启动骨架批」这个锚没了，换成「就绪点」`frontend-ready`；
   //   抑制写回那一对随之删了（它罩的那批骨架不在这里建了）⇒ 那条判据换成「两处骨架入口都按 pending 补切」。
   it("读 last-active 记忆排在就绪点（骨架从那里才来）之前", () => {
-    const read = at("safeGet(LS_KEYS.lastActiveSid)", 1);
-    const ready = at("void emit(FRONTEND_READY", 1);
+    // 读记忆只在 `started()` 里一处。
+    expect(at(BODY, "safeGet(LS_KEYS.lastActiveSid)", 1), "读记忆不在 started() 里").toBeGreaterThan(at(BODY, "started: () => {", 1));
+    // `main.ts` 先调 `started()`（读记忆），再发就绪点。
+    const started = at(MAIN, "body.started()", 1);
+    const ready = at(MAIN, "void emit(FRONTEND_READY", 1);
     expect(
-      read < ready,
+      started < ready,
       "读记忆排到就绪点之后了 —— 骨架一到就可能经 switchTo 写回，记忆会被覆写成先到的那个 sid。",
     ).toBe(true);
   });
 
   // 补切交给 `startup-active.ts`（它自己的真值表住 `tests/frontend/ui/startup-active.vitest.ts`）：两处骨架入口各报一次「出现了」。
   it("本机与远端两处骨架入口都按 pending 补切上次所在 tab", () => {
-    at("startup?.onAppeared(sessionId);", 2);
+    at(BODY, "startup?.onAppeared(sessionId);", 2);
   });
 });
 

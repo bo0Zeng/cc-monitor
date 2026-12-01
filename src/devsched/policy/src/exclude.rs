@@ -2,8 +2,10 @@
 
 use std::path::{Component, Path};
 
-/// 删不掉的内置一组：私人目录与凭据类。项目配置只能往上加。
+/// 删不掉的内置一组：仓的 git 数据 · 私人目录与凭据类。项目配置只能往上加。
 const BUILTIN: &[&str] = &[
+    // 编译机上的树不带 git（要的是 git 程序）；不带结尾斜杠：工作树里的 `.git` 是一份文件
+    ".git",
     ".planned-build/",
     ".claude/",
     ".cc-monitor/",
@@ -17,19 +19,40 @@ const BUILTIN: &[&str] = &[
     "id_dsa*",
     "id_ecdsa*",
     "id_ed25519*",
-    "credentials*",
     "*.secret",
+    // 签名库与它的口令（安卓的 `keystore.properties` 常是 gitignored、在树里）
+    "*.jks",
+    "*.keystore",
+    "keystore.properties",
+    // 各家工具放凭据的文件 · 目录。不写 `.npmrc`：仓里那份常是构建要的源配置，带凭据的项目自己在 `exclude` 里加
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".aws/",
+    ".gnupg/",
 ];
+
+/// 内置里照大小写比的那几项：不分大小写会连源文件一起排掉（`CredentialsStore.kt`）。
+const BUILTIN_CASED: &[&str] = &["credentials*"];
 
 /// 一项模式：`/` 起头或中间带 `/` ⇒ 从树根逐段比；否则只比最后一段、哪一层都认。
 #[derive(Debug, Clone)]
 struct Pattern {
     anchored: bool,
     dir_only: bool,
+    /// 比名字不分大小写（内置那一组）
+    nocase: bool,
     segs: Vec<Vec<char>>,
 }
 
 impl Pattern {
+    /// 内置那一组：比名字不分大小写（`KEYSTORE.properties` · `release.JKS` 照样排掉）。
+    fn builtin(raw: &str) -> Pattern {
+        let mut p = Pattern::new(&raw.to_lowercase());
+        p.nocase = true;
+        p
+    }
+
     fn new(raw: &str) -> Pattern {
         let (anchored_prefix, s) = match raw.strip_prefix('/') {
             Some(rest) => (true, rest),
@@ -55,6 +78,7 @@ impl Pattern {
         Pattern {
             anchored: anchored_prefix || segs.len() > 1,
             dir_only,
+            nocase: false,
             segs,
         }
     }
@@ -67,10 +91,18 @@ impl Pattern {
         if self.dir_only && !is_dir {
             return false;
         }
+        let one = |p: &[char], c: &[char]| {
+            if self.nocase {
+                let low: Vec<char> = c.iter().flat_map(|x| x.to_lowercase()).collect();
+                glob(p, &low)
+            } else {
+                glob(p, c)
+            }
+        };
         if self.anchored {
-            comps.len() == self.segs.len() && self.segs.iter().zip(comps).all(|(p, c)| glob(p, c))
+            comps.len() == self.segs.len() && self.segs.iter().zip(comps).all(|(p, c)| one(p, c))
         } else {
-            comps.last().is_some_and(|c| glob(&self.segs[0], c))
+            comps.last().is_some_and(|c| one(&self.segs[0], c))
         }
     }
 }
@@ -108,9 +140,14 @@ impl ExcludeList {
     pub fn parse(spec: &str) -> ExcludeList {
         let patterns = BUILTIN
             .iter()
-            .copied()
-            .chain(spec.split_whitespace())
-            .map(Pattern::new)
+            .map(|b| Pattern::builtin(b))
+            .chain(
+                BUILTIN_CASED
+                    .iter()
+                    .copied()
+                    .chain(spec.split_whitespace())
+                    .map(Pattern::new),
+            )
             .collect();
         ExcludeList { patterns }
     }
@@ -149,6 +186,38 @@ mod tests {
 
     fn ex(spec: &str, rel: &str, is_dir: bool) -> bool {
         ExcludeList::parse(spec).is_excluded(Path::new(rel), is_dir)
+    }
+
+    /// 内置一组补齐了常见凭据，比名字不分大小写；项目配置写的照旧分大小写。
+    #[test]
+    fn builtin_covers_keystores_and_ignores_case() {
+        for p in [
+            "app/release.jks",
+            "app/release.JKS",
+            "x/debug.keystore",
+            "app/keystore.properties",
+            "KEYSTORE.properties",
+            ".netrc",
+            "sub/.git-credentials",
+            ".pypirc",
+            ".aws/config",
+            ".gnupg/pubring.kbx",
+            "deploy/ID_RSA",
+            "certs/Server.PEM",
+        ] {
+            assert!(ex("", p, false), "{p} 该排掉");
+        }
+        assert!(ex("", "credentials.json", false));
+        for p in [
+            "src/keystore.rs",
+            "app/build.gradle.kts",
+            ".npmrc",
+            "src/CredentialsStore.kt",
+        ] {
+            assert!(!ex("", p, false), "{p} 照送");
+        }
+        assert!(ex("Notes.md", "Notes.md", false));
+        assert!(!ex("Notes.md", "notes.md", false), "项目配置写的分大小写");
     }
 
     #[test]
@@ -209,6 +278,9 @@ mod tests {
         for spec in ["", "target", "!.env* !.planned-build/ !.ssh/"] {
             let list = ExcludeList::parse(spec);
             for (p, d) in [
+                (".git", true),
+                (".git", false),
+                ("sub/.git/config", false),
                 (".planned-build", true),
                 ("x/.claude", true),
                 (".cc-monitor/a", false),
@@ -224,10 +296,17 @@ mod tests {
             ] {
                 assert!(list.is_excluded(Path::new(p), d), "spec={spec:?} path={p}");
             }
-            assert!(
-                !list.is_excluded(Path::new("src/a.rs"), false),
-                "spec={spec:?}"
-            );
+            for p in [
+                "src/a.rs",
+                ".gitignore",
+                ".github/ci.yml",
+                "x/.gitattributes",
+            ] {
+                assert!(
+                    !list.is_excluded(Path::new(p), false),
+                    "spec={spec:?} path={p}"
+                );
+            }
         }
     }
 

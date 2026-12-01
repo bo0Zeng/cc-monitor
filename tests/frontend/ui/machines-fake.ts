@@ -3,7 +3,7 @@
  *
  * 机器表有自己的一块假盘（[`fakeMachines.disk`]：一张表 · 没有那份 · 读不懂的原文），不在 `config.json` 里。
  * 每一问的输入（命令 · 盘上那一份 · 补丁）到金样 `tests/__fixtures__/machines-replies.golden.json` 里找同一组，交它录好的
- * `reply`，或照 `refused`（码 · 那一句 · data）拒 —— 那一份由后端判据（`tests/backend/control/machines_replay_tests.rs`）跑真的
+ * `reply`，或照 `refused`（码 · 那一句 · data）拒 —— 那一份由后端判据（`tests/backend/control/machines/machines_replay_tests.rs`）跑真的
  * 读口 · 试算口 · 写口现打：补丁怎么落 · 名字怎么算 · 机器表那一道判哪一处 · 拒的那一句都是后端的，这里一处都不判。
  * `machines-set` 成了 ⇒ 盘换成回包里读回的那一张。金样里没有这一组 ⇒ 抛（这一组同时记进本树
  * `.build/golden-missing/machines-replies.jsonl`）：跑那条后端判据，它把这一组收进现打的那份，对过后 bless 拷回。
@@ -13,7 +13,7 @@ import path from "node:path";
 import { vi } from "vitest";
 import { ChanError } from "../../../src/comms/inward/chan";
 import type { Host } from "../../../src/frontend/ui/generated/Host";
-import type { MachineEdit } from "../../../src/frontend/ui/generated/MachineEdit";
+import type { MachineEdit } from "../../../src/frontend/ui/generated/machines/MachineEdit";
 import { REPO_ROOT } from "../../test-support/repo-root";
 
 /** 盘上那份机器表：那几台 · 读不懂的原文；`undefined` ⇒ 没有那份。 */

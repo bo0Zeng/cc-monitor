@@ -373,3 +373,216 @@ fn a_window_that_says_rejected_holds_the_refusal_until_its_own_reset() {
     .expect("被拒");
     assert_eq!(got.resets_at, Some(1_800_003_600));
 }
+
+/// ★ 有窗口那几格、限流器却没说话（没有 `-unified-status`）⇒ 什么都不读：不是用满，不凭窗口那几格猜。
+#[test]
+fn window_headers_without_the_limiter_status_say_nothing() {
+    let only_windows = h(&[
+        ("anthropic-ratelimit-unified-5h-utilization", "0.42"),
+        ("anthropic-ratelimit-unified-5h-reset", "1800003600"),
+    ]);
+    assert_eq!(read(200, &only_windows, NOW), None);
+    assert_eq!(read(429, &only_windows, NOW), None);
+}
+
+// ── 这一发的结局（`outcome`）：夹具回包照 Anthropic 回错的形状现编，正文不是真的 ──────────────
+
+fn err_body(kind: &str, message: &str) -> Vec<u8> {
+    serde_json::json!({"type": "error", "error": {"type": kind, "message": message}})
+        .to_string()
+        .into_bytes()
+}
+
+fn outcome_of_reply(
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> crate::agents::Outcome {
+    outcome_of_ask("POST", "/v1/messages", status, headers, body)
+}
+
+fn outcome_of_ask(
+    method: &str,
+    path: &str,
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> crate::agents::Outcome {
+    outcome(
+        &crate::agents::Reply {
+            method,
+            path,
+            status,
+            headers,
+            body,
+        },
+        NOW,
+    )
+}
+
+/// ★ 夹具回包逐条对表：余额 · 凭据不认 · 暂时（带回包给的时刻）· 不知道 · 答了。
+#[test]
+fn each_reply_reads_into_its_outcome() {
+    use crate::agents::{Outcome, Unusable};
+    let none: Vec<(String, String)> = Vec::new();
+    let credit = err_body(
+        "invalid_request_error",
+        "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+    );
+    let cases: Vec<(&str, u16, Vec<(String, String)>, Vec<u8>, Outcome)> = vec![
+        (
+            "200",
+            200,
+            none.clone(),
+            Vec::new(),
+            Outcome::Answered { charged: true },
+        ),
+        (
+            "400 credit balance",
+            400,
+            none.clone(),
+            credit,
+            Outcome::Unusable(Unusable::Billing),
+        ),
+        (
+            "402 没有体",
+            402,
+            none.clone(),
+            Vec::new(),
+            Outcome::Unusable(Unusable::Billing),
+        ),
+        (
+            "402 billing_error",
+            402,
+            none.clone(),
+            err_body("billing_error", "x"),
+            Outcome::Unusable(Unusable::Billing),
+        ),
+        (
+            "400 billing_error",
+            400,
+            none.clone(),
+            err_body("billing_error", "x"),
+            Outcome::Unusable(Unusable::Billing),
+        ),
+        (
+            "401",
+            401,
+            none.clone(),
+            err_body("authentication_error", "invalid x-api-key"),
+            Outcome::Unusable(Unusable::Credentials),
+        ),
+        (
+            "403 key 不认",
+            403,
+            none.clone(),
+            err_body("authentication_error", "x"),
+            Outcome::Unusable(Unusable::Credentials),
+        ),
+        (
+            "403 没权限用这一样（key 照样有效）",
+            403,
+            none.clone(),
+            err_body("permission_error", "x"),
+            Outcome::Unknown,
+        ),
+        (
+            "429 retry-after",
+            429,
+            h(&[("retry-after", "30")]),
+            err_body("rate_limit_error", "x"),
+            Outcome::Paused { until: NOW + 30 },
+        ),
+        (
+            "429 不说几时",
+            429,
+            none.clone(),
+            Vec::new(),
+            Outcome::Paused {
+                until: NOW + REFUSED_BRIEFLY,
+            },
+        ),
+        (
+            "429 带额度头（订阅号，照额度读数那一路）",
+            429,
+            h(&[
+                ("anthropic-ratelimit-unified-status", "rejected"),
+                ("retry-after", "30"),
+            ]),
+            Vec::new(),
+            Outcome::Unknown,
+        ),
+        (
+            "400 别的",
+            400,
+            none.clone(),
+            err_body("invalid_request_error", "prompt is too long"),
+            Outcome::Unknown,
+        ),
+        (
+            "400 体不是 JSON",
+            400,
+            none.clone(),
+            b"credit balance".to_vec(),
+            Outcome::Unknown,
+        ),
+        (
+            "404",
+            404,
+            none.clone(),
+            err_body("not_found_error", "x"),
+            Outcome::Unknown,
+        ),
+        ("500", 500, none.clone(), Vec::new(), Outcome::Unknown),
+        ("502", 502, none.clone(), Vec::new(), Outcome::Unknown),
+        ("503", 503, none.clone(), Vec::new(), Outcome::Unknown),
+        ("504", 504, none.clone(), Vec::new(), Outcome::Unknown),
+        (
+            "529",
+            529,
+            none.clone(),
+            err_body("overloaded_error", "Overloaded"),
+            Outcome::Unknown,
+        ),
+    ];
+    for (name, status, headers, body, want) in cases {
+        assert_eq!(outcome_of_reply(status, &headers, &body), want, "{name}");
+    }
+}
+
+/// ★ 答了的那一发扣没扣费：只有 `POST /v1/messages` 那一发算（发消息）；数 token · 批量 · 别的方法 · 说不出路径 ⇒ 不算。
+/// 不扣费的答了只证明 key 认得、不证明余额够（核心照它只清 key 不认、不清需充值）。
+#[test]
+fn only_a_post_to_messages_that_answered_was_charged() {
+    use crate::agents::{Outcome, Unusable};
+    let none: Vec<(String, String)> = Vec::new();
+    let cases: [(&str, &str, u16, bool); 9] = [
+        ("POST", "/v1/messages", 200, true),
+        ("POST", "/v1/messages", 201, true),
+        ("POST", "/v1/messages/count_tokens", 200, false),
+        ("POST", "/v1/messages/batches", 200, false),
+        ("POST", "/v1/messages/", 200, false),
+        ("GET", "/v1/messages", 200, false),
+        ("post", "/v1/messages", 200, false),
+        ("POST", "/v1/models", 200, false),
+        ("POST", "", 200, false),
+    ];
+    for (method, path, status, charged) in cases {
+        assert_eq!(
+            outcome_of_ask(method, path, status, &none, b""),
+            Outcome::Answered { charged },
+            "{method} {path}"
+        );
+    }
+    assert_eq!(
+        outcome_of_ask(
+            "POST",
+            "/v1/messages/count_tokens",
+            402,
+            &none,
+            &err_body("billing_error", "x")
+        ),
+        Outcome::Unusable(Unusable::Billing),
+        "回错照旧不看路径"
+    );
+}

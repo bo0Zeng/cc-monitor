@@ -11,7 +11,7 @@ vi.mock("../../../src/frontend/ui/copy-table", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve([])) }));
 // 这台没有别的机器（开页先问的那一下：本机后端各台的成品）。
 vi.mock("../../../src/frontend/ui/machine-feed", async (orig) => ({ ...(await orig<object>()), readMachineNames: vi.fn(() => Promise.resolve(["<local>"])) }));
-vi.mock("../../../src/frontend/ui/plan-reads", async (orig) => ({ ...(await orig<object>()), fetchPlanList: vi.fn(), fetchPlanRead: vi.fn() }));
+vi.mock("../../../src/frontend/ui/features/plan/plan-reads", async (orig) => ({ ...(await orig<object>()), fetchPlanList: vi.fn(), fetchPlanRead: vi.fn() }));
 vi.mock("../../../src/frontend/ui/kit/skeleton", () => ({
   skeletonRows: () => {
     const el = document.createElement("div");
@@ -20,11 +20,11 @@ vi.mock("../../../src/frontend/ui/kit/skeleton", () => ({
   },
 }));
 
-import { isFresh } from "../../../src/frontend/ui/views/plan-model.ts";
-import { freshPane } from "../../../src/frontend/ui/views/plan-bits.ts";
-import { handoffBox } from "../../../src/frontend/ui/views/plan-cell.ts";
-import { PlanView } from "../../../src/frontend/ui/views/plan.ts";
-import { fetchPlanList, fetchPlanRead, type PlanList, type PlanSlice } from "../../../src/frontend/ui/plan-reads.ts";
+import { isFresh } from "../../../src/frontend/ui/features/plan/views/plan-model.ts";
+import { freshPane } from "../../../src/frontend/ui/features/plan/views/plan-bits.ts";
+import { handoffBox } from "../../../src/frontend/ui/features/plan/views/plan-cell.ts";
+import { PlanView } from "../../../src/frontend/ui/features/plan/views/plan.ts";
+import { fetchPlanList, fetchPlanRead, type PlanList, type PlanSlice } from "../../../src/frontend/ui/features/plan/plan-reads.ts";
 import { LS_KEYS } from "../../../src/frontend/ui/local-storage.ts";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin.ts";
 

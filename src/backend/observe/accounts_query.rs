@@ -10,14 +10,14 @@
 
 use crate::history::live_table::LiveTable;
 use crate::platform::fs::Ro;
-pub use cmd_wire::needs::NeedsRow;
+pub use cmd_wire::sessions::asks::needs::NeedsRow;
 use std::path::{Path, PathBuf};
 
 /// 路径是否可安全地交给下游。规则是 `acct_core::config_dir_ok`（全仓唯一一份，认 Windows 形：`\` 是那边的路径分隔符）；
 /// 拼进 POSIX 命令之前另要过 `acct-core` 的 posix 那一条（它拒 `\`）—— 分层校验。
 /// 允许普通空格与常规非 ASCII（如中文），拒绝引号 / 命令替换 / 重定向 / 通配 / 控制字符 + 视觉欺骗类 Unicode。
 pub(crate) fn is_safe_config_dir(p: &str) -> bool {
-    // 规则住共享 crate（`acct_core::config_dir_ok`）：后端 `control/ccm` 起会话也要这张全表，而 `control → observe` 是禁止方向。
+    // 规则住共享 crate（`acct_core::config_dir_ok`）：后端 `control/sessions/launch/ccm` 起会话也要这张全表，而 `control → observe` 是禁止方向。
     acct_core::config_dir_ok(p)
 }
 
@@ -228,7 +228,7 @@ pub fn live_needs(
         Option<super::recognize::facts::Needs>,
         &str,
     ) -> Option<super::recognize::facts::Needs>,
-    hidden: &dyn Fn(&str, bool) -> Option<cmd_wire::session::Hidden>,
+    hidden: &dyn Fn(&str, bool) -> Option<cmd_wire::sessions::session::Hidden>,
 ) -> Vec<NeedsRow> {
     let agent_home_v = crate::agents::IntoHomes::into_homes(agent_home);
     let agent_home: &[crate::agents::AgentHome] = &agent_home_v;

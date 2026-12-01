@@ -1,6 +1,6 @@
 /**
  * 配置文件那一页的盘上原文（`~/.cc-monitor/profiles.toml` 与它旁边那两份记录）：一台典型机器的清单（cc · cct 两条根，各号基于它们），
- * 按样子换（写错一段 · TOML 写坏 · 没有配置文件 · 手改过）。读法与成品全在真后端（`assets/aliases/`），这里只写原文。
+ * 按样子换（写错一段 · TOML 写坏 · 没有配置文件 · 手改过）。读法与成品全在真后端（`control/sessions/launch/aliases/`），这里只写原文。
  */
 import { putAccounts, type MachineDisk } from "./index";
 

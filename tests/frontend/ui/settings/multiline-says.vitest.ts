@@ -10,10 +10,10 @@ import postcss, { type Rule } from "postcss";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: () => new Promise(() => {}) }));
 
-import { choreRow } from "../../../../src/frontend/ui/settings/chore-row";
+import { choreRow } from "../../../../src/frontend/ui/features/sessions/asks/settings/chore-row";
 import { buildConfigPage } from "../../../../src/frontend/ui/settings/config-page";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import type { Chore } from "../../../../src/frontend/ui/settings/data-reads";
+import type { Chore } from "../../../../src/frontend/ui/features/machines/footprint/settings/data-reads";
 
 const CSS = resolve(__dirname, "../../../../src/frontend/ui/styles/settings.css");
 

@@ -44,19 +44,23 @@ import com.ccmonitor.mobile.core.ui.icon.Ph
 import com.ccmonitor.mobile.core.ui.icon.PhIcon
 import com.ccmonitor.mobile.core.ui.theme.LocalAppTokens
 import com.ccmonitor.mobile.core.ui.theme.Touch
+import com.ccmonitor.mobile.core.ui.theme.ink
 import com.ccmonitor.mobile.core.wire.gen.FileState
 import com.ccmonitor.mobile.core.wire.gen.LinkLine
 import com.ccmonitor.mobile.core.wire.gen.Tab
 import com.ccmonitor.mobile.core.wire.gen.Tone
 import com.ccmonitor.mobile.link.HostBackends
-import com.ccmonitor.mobile.ui.chat.newsession.AccountBadge
-import com.ccmonitor.mobile.ui.chat.newsession.DefaultTag
+import com.ccmonitor.mobile.ui.MOBILE_FEATURES
+import com.ccmonitor.mobile.ui.common.AccountBadge
 import com.ccmonitor.mobile.ui.common.CopyDetailButton
+import com.ccmonitor.mobile.ui.common.DefaultTag
 import com.ccmonitor.mobile.ui.common.MachineBar
 import com.ccmonitor.mobile.ui.common.StatusDot
 import com.ccmonitor.mobile.ui.common.barOf
+import com.ccmonitor.mobile.ui.common.hostRowLook
 import com.ccmonitor.mobile.ui.common.rememberHostLink
-import com.ccmonitor.mobile.ui.host.hostRowLook
+import com.ccmonitor.mobile.ui.nav.MachineRowAt
+import com.ccmonitor.mobile.ui.nav.machineBlocksOn
 import com.ccmonitor.mobile.ui.nav.settingsGroupScreenInsets
 import org.koin.compose.koinInject
 
@@ -84,7 +88,7 @@ fun SettingsScreen(
                 Text(copyText("rsLib.settings.windowTitle"), style = MaterialTheme.typography.titleLarge)
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (here == null) Body(null, null, null, onNavigate) else MachineBody(here, onNavigate, onUsage)
+                if (here == null) Body(null, null, null, null, onNavigate) else MachineBody(here, onNavigate, onUsage)
             }
         }
     }
@@ -103,7 +107,8 @@ private fun MachineBody(
     val board = remember(here.hostId) { MachineSettings(feed, here.machine, feed.changed, scope) }
     val link by feed.state.collectAsState()
     AccountCard(here, board, link, onOpen = onUsage)
-    Body(here, board, readable(link), onNavigate)
+    val rowAt = remember(here.hostId) { MachineRowAt(feed, here.hostId, here.machine, feed.features) }
+    Body(here, board, readable(link), rowAt, onNavigate)
 }
 
 /** 读那台的几行此刻能不能读：离线 · 要装 / 要更新 · 正在连 / 装（成品条那一格是忙）⇒ 不能（灰着、不画旧值）。 */
@@ -114,11 +119,15 @@ private fun Body(
     here: Here?,
     board: MachineSettings?,
     readable: Boolean?,
+    /** 机器页的块交给插件的那一份；没有当前那台 ⇒ `null`。 */
+    rowAt: MachineRowAt?,
     onNavigate: (String) -> Unit,
 ) {
     val keys by koinInject<IdentityRepository>().observeAll().collectAsState(initial = emptyList())
     SectionHead(copyText("mobSettings.section.machine"))
-    settingsEntries().forEach { e ->
+    // 属于可选插件的那几行照当前那台 hello 的插件开关摆（没有当前那台 · 还没接上过 ⇒ 全列）。
+    val features = rowAt?.features?.collectAsState()?.value
+    settingsEntries(features).forEach { e ->
         if (e.readsMachine && here == null) return@forEach
         val n =
             when (e.count) {
@@ -127,7 +136,7 @@ private fun Body(
             }
         NavRow(e.icon, e.title, n?.toString(), enabled = !e.readsMachine || readable == true) { onNavigate(e.route) }
     }
-    if (here != null && board != null) Prefs(here, board, readable == true)
+    if (here != null && board != null && rowAt != null) Prefs(here, board, readable == true, rowAt)
     SectionHead(copyText("settingsPanel.nav.appearance"))
     val context = LocalContext.current
     NavRow(Ph.GearSix, copyText("mobSettings.entry.fontSize"), copyText("mobSettings.entry.fontSystem")) {
@@ -199,28 +208,25 @@ internal fun UsageText(
     text: String,
     tone: Tone,
 ) {
-    val tokens = LocalAppTokens.current
-    val color =
-        when (tone) {
-            Tone.FAIL -> tokens.errorText
-            Tone.WARN, Tone.NEED -> tokens.warn
-            Tone.PLAIN, Tone.NOW, Tone.BUSY, Tone.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-        }
-    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = tone.ink(MaterialTheme.colorScheme.onSurfaceVariant))
 }
 
 /**
  * 「{machine} 上的偏好」：子会话 · 分身会话两行分段，拨了马上存（[MachineSettings.setTab]）。
  * 读不懂那份文件 ⇒ 段顶一条红条（那一句 ＋ 复制详情），两行照那台照答的值画、照常能改。读不了那台 ⇒ 灰着、不画选中。
+ * `internal`：机器页那几块的设备测（`TranslateShotTest`）直接画这一节，核插件那一行摆在节末。
  */
 @Composable
-private fun Prefs(
+internal fun Prefs(
     here: Here,
     board: MachineSettings,
     readable: Boolean,
+    rowAt: MachineRowAt,
 ) {
     val ui by board.state.collectAsState()
     SectionHead(copyText("mobSettings.section.prefs", "machine" to here.machine))
+    // 机器页的块：照登记处各行的 `machineBlocks` 摆在这一节末尾，只摆那台说开着的（[machineBlocksOn]）。
+    val on by rowAt.features.collectAsState()
     val p = ui.prefs?.takeIf { readable }
     if (p?.state == FileState.UNREADABLE) {
         val text = listOfNotNull(copyText("machinePrefs.read.failed"), p.reason).joinToString(copyText("kit.text.sep"))
@@ -239,6 +245,7 @@ private fun Prefs(
     TabKind.entries.forEach { kind ->
         TabRow(kind, if (readable) ui.shown(kind) else null, ui.notSaved[kind]?.takeIf { readable }, enabled = readable && ui.prefs != null) { board.setTab(kind, it) }
     }
+    machineBlocksOn(MOBILE_FEATURES, on).forEach { it(rowAt) }
 }
 
 @Composable
@@ -310,5 +317,5 @@ internal fun NavRow(
 object SettingsTags {
     const val CARD = "settings-card"
 
-    fun tab(kind: TabKind): String = "settings-tab-" + kind.wire
+    fun tab(kind: TabKind): String = "settings-tab-" + kind.name.lowercase()
 }

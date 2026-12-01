@@ -28,8 +28,11 @@ class LocalCache(
 
     fun batches(hostId: String): KeptBatches = RoomKeptBatches(hand, hostId)
 
+    /** 那台名下草稿表的每一格（格名 ⇒ 字），原样。 */
+    suspend fun drafts(hostId: String): Map<String, String> = hand.drafts(hostId).associate { it.sid to it.text }
+
     /** 这台名下该再交的待发（有会话 · 还没回执 · 没被拒），照落库的先后；那台一接上就照原编号重交（`PendingResend`）。 */
-    suspend fun due(hostId: String): List<Pending> = hand.duePending(hostId).map { Pending(it.id, it.sid, it.text, it.outcome, it.attempts, it.refusedSaid) }
+    suspend fun due(hostId: String): List<Pending> = hand.duePending(hostId).map { Pending(it.id, it.sid, it.text, it.outcome, it.attempts, it.refusedSaid, it.mintedAt) }
 
     /** 记回一句交的结局（同 [ChatCache.settle]）。 */
     suspend fun settle(
@@ -79,7 +82,8 @@ private class RoomChatCache(
     private fun Anchor.row(sid: String) = SyncAnchor(hostId, sid, path, offset, seq, mark)
 
     override suspend fun load(sid: String): CachedRecords? {
-        val pages = dao.pages(hostId, sid).map { it.raw() ?: return null }
+        // 只上最后几页（库里每条也只留这么多）：更早的往上翻照那台读。
+        val pages = dao.lastPages(hostId, sid, CacheDao.RECORD_CACHE_PAGES).map { it.raw() ?: return null }
         if (pages.isEmpty()) return null
         return CachedRecords(pages, dao.anchor(hostId, sid)?.let { Anchor(it.path, it.offset, it.seq, it.mark) })
     }
@@ -102,11 +106,12 @@ private class RoomChatCache(
         rows: List<Any?>,
         anchor: Anchor?,
     ) {
-        val last = dao.pages(hostId, sid).lastOrNull()?.raw()
+        // 只读末页（接行只要它），不整份读这一条的页。
+        val last = dao.lastPage(hostId, sid)?.raw()
         dao.putPages(hostId, sid, appendRows(last, rows, anchor?.offset).map { it.row(sid) }, anchor?.row(sid))
     }
 
-    override suspend fun pending(sid: String): List<Pending> = hand.pending(hostId, sid).map { Pending(it.id, it.sid, it.text, it.outcome, it.attempts, it.refusedSaid) }
+    override suspend fun pending(sid: String): List<Pending> = hand.pending(hostId, sid).map { Pending(it.id, it.sid, it.text, it.outcome, it.attempts, it.refusedSaid, it.mintedAt) }
 
     override suspend fun promote(
         draftSid: String,

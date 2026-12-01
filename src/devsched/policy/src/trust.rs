@@ -20,9 +20,9 @@ impl Trust {
     }
 }
 
-/// 这一趟派不派得到这台：要 own 的只派可信机器。
-pub fn may_dispatch(trust: Trust, need_own: bool) -> bool {
-    !need_own || trust == Trust::Own
+/// 这一趟派不派得到这台：申请带 `own` 的只派可信机器。
+pub fn may_dispatch(trust: Trust, own: bool) -> bool {
+    !own || trust == Trust::Own
 }
 
 #[cfg(test)]
@@ -52,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn need_own_only_goes_to_own() {
+    fn own_requests_only_go_to_own_hosts() {
         assert!(may_dispatch(Trust::Own, true));
         assert!(may_dispatch(Trust::Own, false));
         assert!(may_dispatch(Trust::Untrusted, false));

@@ -2,14 +2,24 @@ package com.ccmonitor.mobile.core.claude.link
 
 import com.ccmonitor.mobile.core.wire.gen.ArriveAsk
 import com.ccmonitor.mobile.core.wire.gen.ArriveBy
+import com.ccmonitor.mobile.core.wire.gen.BookmarksEditReqOp
 import com.ccmonitor.mobile.core.wire.gen.Commands
 import com.ccmonitor.mobile.core.wire.gen.Held
-import com.ccmonitor.mobile.core.wire.gen.Hide
+import com.ccmonitor.mobile.core.wire.gen.HereGroup
 import com.ccmonitor.mobile.core.wire.gen.HlCode
 import com.ccmonitor.mobile.core.wire.gen.LoginStartReq
 import com.ccmonitor.mobile.core.wire.gen.Rewind
 import com.ccmonitor.mobile.core.wire.gen.RewindHow
 import com.ccmonitor.mobile.core.wire.gen.RewindWhen
+import com.ccmonitor.mobile.core.wire.gen.RotEdit
+import com.ccmonitor.mobile.core.wire.gen.RotEditAddValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditMoveValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditPruneValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditRemoveValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditResetValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditSameValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditSegValue
+import com.ccmonitor.mobile.core.wire.gen.RotSeg
 import com.ccmonitor.mobile.core.wire.gen.Tab
 import com.ccmonitor.mobile.core.wire.gen.TerminalHost
 import org.junit.Assert.assertEquals
@@ -32,7 +42,12 @@ class SentRequestsTest {
             AccountsList.COMMAND to listOf(AccountsList.args("claude"), AccountsList.args("")),
             AccountsSetDefault.COMMAND to listOf(AccountsSetDefault.args("a")),
             Bookmarks.READ to listOf(emptyMap()),
-            Bookmarks.EDIT to listOf(Bookmarks.edit("toggle", listOf("/w")), Bookmarks.edit("remove", listOf("/w")), Bookmarks.edit("add", listOf("/w", "/v"))),
+            Bookmarks.EDIT to
+                listOf(
+                    Bookmarks.edit(BookmarksEditReqOp.TOGGLE, listOf("/w")),
+                    Bookmarks.edit(BookmarksEditReqOp.REMOVE, listOf("/w")),
+                    Bookmarks.edit(BookmarksEditReqOp.ADD, listOf("/w", "/v")),
+                ),
             FilesCreate.COMMAND to listOf(FilesCreate.args(dir, "a.txt")),
             FilesDeleteSession.COMMAND to listOf(FilesDeleteSession.args("s")),
             FilesFind.COMMAND to listOf(FilesFind.args(dir, "main")),
@@ -51,15 +66,13 @@ class SentRequestsTest {
             HistoryImage.COMMAND to listOf(HistoryImage.args("/p/s.jsonl", 120L, 0, "u-a")),
             HistoryAnnotate.COMMAND to
                 listOf(
-                    HistoryAnnotate.hide("s", Hide.ON),
-                    HistoryAnnotate.hide("s", Hide.OFF),
-                    HistoryAnnotate.hide("s", null),
                     HistoryAnnotate.star("s", true),
                     HistoryAnnotate.rename("s", "t"),
                     HistoryAnnotate.rename("s", "  "),
                     HistoryAnnotate.autoAnswer("s", 5),
                     HistoryAnnotate.autoAnswer("s", 0),
                 ),
+            HiddenMove.COMMAND to listOf(HiddenMove.args("s", true, HIDDEN), HiddenMove.args("s", false, HIDDEN)),
             InSessionFind.COMMAND to listOf(InSessionFind.args("/p/s.jsonl", "q"), InSessionFind.args("/p/s.jsonl", "q", user = true)),
             SaidList.COMMAND to listOf(SaidList.args("/p/s.jsonl")),
             SessionAccount.COMMAND to listOf(SessionAccount.args("s")),
@@ -100,22 +113,22 @@ class SentRequestsTest {
                     MachinePrefs.model("work", "opus"),
                     MachinePrefs.model("work", null),
                 ),
-            Rotation.FOR_NEW to listOf(Rotation.forNew("s1"), Rotation.forNew(null)),
-            Rotation.RELOAD to listOf(Rotation.reload("x")),
+            Rotation.PLAN to listOf(Rotation.plan("s1"), Rotation.plan(null)),
+            Rotation.JOIN to listOf(Rotation.join("s", null)),
             Rotation.SETTINGS to
                 listOf(
-                    Rotation.settings("x", RotEdit.set("k", null, 1L), "r"),
-                    Rotation.settings("x", RotEdit.set("k", 0, null), "r"),
-                    Rotation.settings("x", RotEdit.seg("caps", 1, "5h", 0, RotSegment("0:00", "10:00", 50.0)), "r"),
-                    Rotation.settings("x", RotEdit.seg("caps", null, "5h", 1, null), "r"),
-                    Rotation.settings("x", RotEdit.seg("caps", 0, "5h", null, RotSegment("2000", "23", 0.0)), "r"),
-                    Rotation.settings("x", RotEdit.same("caps", 0, "7d", true), "r"),
-                    Rotation.settings("x", RotEdit.move(0, 2), "r"),
-                    Rotation.settings("x", RotEdit.add("a"), "r"),
-                    Rotation.settings("x", RotEdit.remove(1), "r"),
-                    Rotation.settings("x", RotEdit.reset("close", null), "r"),
-                    Rotation.settings("x", RotEdit.reset("delay", 2), "r"),
-                    Rotation.settings("x", RotEdit.prune(), "r"),
+                    Rotation.settings("x", Rotation.set("k", null, 1L), "r"),
+                    Rotation.settings("x", Rotation.set("k", 0, null), "r"),
+                    Rotation.settings("x", RotEdit.Seg(RotEditSegValue("caps", 1L, "5h", 0L, RotSeg("0:00", "10:00", 50.0))), "r"),
+                    Rotation.settings("x", RotEdit.Seg(RotEditSegValue("caps", null, "5h", 1L, null)), "r"),
+                    Rotation.settings("x", RotEdit.Seg(RotEditSegValue("caps", 0L, "5h", null, RotSeg("2000", "23", 0.0))), "r"),
+                    Rotation.settings("x", RotEdit.Same(RotEditSameValue("caps", 0L, "7d", true)), "r"),
+                    Rotation.settings("x", RotEdit.Move(RotEditMoveValue(0L, 2L)), "r"),
+                    Rotation.settings("x", RotEdit.Add(RotEditAddValue("a")), "r"),
+                    Rotation.settings("x", RotEdit.Remove(RotEditRemoveValue(1L)), "r"),
+                    Rotation.settings("x", RotEdit.Reset(RotEditResetValue("close")), "r"),
+                    Rotation.settings("x", RotEdit.Reset(RotEditResetValue("delay", 2L)), "r"),
+                    Rotation.settings("x", RotEdit.Prune(RotEditPruneValue), "r"),
                 ),
             Rotation.STRATEGIES to listOf(emptyMap()),
             Rotation.ADD to listOf(Rotation.add("x", "n"), Rotation.add(null, "n")),
@@ -123,8 +136,8 @@ class SentRequestsTest {
             Rotation.DELETE to listOf(Rotation.delete("x")),
             Rotation.RENAME to listOf(Rotation.rename("x", "n", "r")),
             Rotation.TZ to listOf(Rotation.tz("x", "Asia/Shanghai", "r")),
+            Rotation.REWRITE to listOf(Rotation.rewrite("x", "r")),
             Rotation.TEMP to listOf(Rotation.move("s", "b", 1), Rotation.clearTemp("s"), Rotation.off("s", "a", true)),
-            Rotation.USE to listOf(Rotation.use("s", "x"), Rotation.use("s", null)),
             Rotation.USE_NOW to listOf(Rotation.useNow("s", "a")),
             Rotation.VIEW to
                 listOf(
@@ -137,14 +150,14 @@ class SentRequestsTest {
                     SessionArrive.args(ArriveAsk(ArriveBy.Sid("s"), 3L, null, null)),
                 ),
             SessionCommandList.COMMAND to listOf(SessionCommandList.args("s")),
-            SessionModel.COMMAND to listOf(SessionModel.args("s", "opus")),
+            ComposeHintAsk.COMMAND to listOf(ComposeHintAsk.args("s", "/c", 2, true)),
+            SessionModel.COMMAND to listOf(SessionModel.args("s", "opus", null)),
             SessionOpenDir.COMMAND to listOf(SessionOpenDir.args("/w")),
             SessionOpenFacts.COMMAND to listOf(emptyMap()),
             SessionOpen.COMMAND to
                 listOf(
                     SessionOpen.newIn("/w", "t", "claude", "hi"),
-                    SessionOpen.newIn("/w", "t", "claude", "hi", account = "a", rotation = SessionOpen.Rotation("x")),
-                    SessionOpen.newIn("/w", "t", "claude", "hi", rotation = SessionOpen.Rotation(null)),
+                    SessionOpen.newIn("/w", "t", "claude", "hi", account = "a", noRotation = true),
                     SessionOpen.resume("s"),
                     SessionOpen.look("demo"),
                     SessionOpen.shell("main", "~/w"),
@@ -154,9 +167,9 @@ class SentRequestsTest {
             SessionQueueCancel.COMMAND to listOf(SessionQueueCancel.args("s", "m")),
             SessionQueuePut.COMMAND to
                 listOf(
-                    SessionQueuePut.args("s", "m", "hi", 1L),
-                    SessionQueuePut.args("s", "m", "hi", 1L, listOf("i")),
-                    SessionQueuePut.args("s", "m", "hi", 1L, rewind = Rewind("u", RewindHow.CODE_AND_CONVERSATION, RewindWhen.NOW)),
+                    SessionQueuePut.args("s", "m", "hi"),
+                    SessionQueuePut.args("s", "m", "hi", listOf("i")),
+                    SessionQueuePut.args("s", "m", "hi", rewind = Rewind("u", RewindHow.CODE_AND_CONVERSATION, RewindWhen.NOW)),
                 ),
             SessionQueueRead.COMMAND to listOf(SessionQueueRead.args("s")),
             SessionRewindOptions.COMMAND to listOf(SessionRewindOptions.args("s", "u")),
@@ -185,29 +198,19 @@ class SentRequestsTest {
         val asks =
             listOf(
                 SessionOpen.newIn("/w", "t", "claude", "hi"),
-                SessionOpen.newIn("/w", "t", "claude", "hi", account = "a", rotation = SessionOpen.Rotation("x")),
+                SessionOpen.newIn("/w", "t", "claude", "hi", account = "a", noRotation = true),
                 SessionOpen.resume("s"),
             )
         for (a in asks) assertTrue("这一份交了 run：${Json.args(a)}", "run" !in a)
     }
 
-    /** 表与 `link/` 里的命令名（取生成的 `Commands.<命令>.NAME` · 写着的）两向相等；写着 `COMMAND` 的那几处必是后端命令表里有的命令。 */
+    /** 表与 `link/` 里取的命令名（生成的 `Commands.<命令>.NAME`，手写的字面不认，由 `CommandNameLiteralsTest` 拦）两向相等。 */
     @Test
     fun theTableCoversEveryCommandTheLinkNames() {
-        val typed =
-            Regex("""^\s*"([a-z0-9-]+)": \{ req: """, RegexOption.MULTILINE)
-                .findAll(File(Fixtures.repoRoot, "src/frontend/ui/generated/TypedCommands.ts").readText())
-                .map { it.groupValues[1] }
-                .toSet()
         val sources = LINK.listFiles { f -> f.extension == "kt" }!!.map { it.readText() }
-        val decl = Regex("""const val (\w+)(?:: String)? = "([a-z0-9-]+)"""")
-        val named = sources.flatMap { s -> decl.findAll(s).map { it.groupValues[1] to it.groupValues[2] } }
-        val unknown = named.filter { (k, v) -> k == "COMMAND" && v !in typed }.map { it.second }
-        assertEquals("这几个 COMMAND 不在后端命令表里", emptyList<String>(), unknown)
         val byObject = Commands.ALL.values.associateBy { it::class.java.simpleName }
         val taken = Regex("""Commands\.(\w+)\.NAME""")
-        val generated = sources.flatMap { s -> taken.findAll(s).map { byObject.getValue(it.groupValues[1]).name } }
-        val commands = (named.map { it.second }.filter { it in typed } + generated).toSortedSet()
+        val commands = sources.flatMap { s -> taken.findAll(s).map { byObject.getValue(it.groupValues[1]).name } }.toSortedSet()
         assertTrue("link/ 里一条命令名都没认出来 —— 本条在空转", commands.size > 20)
         assertEquals(commands, sent.keys.toSortedSet())
     }
@@ -215,6 +218,9 @@ class SentRequestsTest {
     private companion object {
         const val GOLDEN = "mobile-requests.golden.json"
         val SHA = "ab".repeat(32)
+
+        /** 隐藏组那份记录（那台 groups-here 带的那一形）。 */
+        val HIDDEN = HereGroup("hidden", "hidden", 0L, 0L)
 
         val LINK = File(Fixtures.repoRoot, "src/mobile/core-claude/src/main/kotlin/com/ccmonitor/mobile/core/claude/link")
     }

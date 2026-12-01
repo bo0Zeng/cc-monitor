@@ -51,7 +51,7 @@ function isSymbolChar(ch: string): boolean {
 }
 
 /** 栏顶那一排按钮都经 `tab-bar-head.ts` 的 `iconButton(…)` 建（入口清单 `global-dests.ts` 每一项给一个图标名）。 */
-const HEAD_SRC = "src/frontend/ui/tab-bar-head.ts";
+const HEAD_SRC = "src/frontend/ui/features/sessions/tab-bar-head.ts";
 
 describe("F09 顶栏图标不依赖字体", () => {
   it("栏顶那一排不许用字符当图标：建按钮那一处不写 `textContent`", () => {

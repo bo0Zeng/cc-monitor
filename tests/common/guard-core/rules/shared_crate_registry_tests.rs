@@ -171,18 +171,17 @@ fn every_path_dependency_is_actually_committed() {
         paths.iter().any(|p| p.trim_end_matches('/').ends_with("common/guard-core")),
         "从 Cargo.toml 抽到的 path 依赖里没有 `common/guard-core` —— 抽取坏了，本条会零命中地绿：{paths:?}"
     );
+    // 跟踪着的读树况（`guard_core::tracked_files`，树况不在就 panic、不静默绿），不问 git
+    let tracked = guard_core::tracked_files(&guard_core::addr::repo_root());
     let mut untracked = Vec::new();
     for rel in &paths {
-        let manifest = format!("src/frontend/shell/{rel}/Cargo.toml");
-        let out = std::process::Command::new("git")
-            .args(["ls-files", "--error-unmatch", "--", &manifest])
-            .current_dir(guard_core::addr::repo_root())
-            .output();
-        match out {
-            Ok(o) if o.status.success() => {}
-            Ok(_) => untracked.push(manifest),
-            // git 不在 / 不是仓 ⇒ 本条无从判断。**不许静默绿**，直接说出来。
-            Err(e) => panic!("跑不了 git（{e}）—— 本条无从判断，别把它读成绿"),
+        let manifest = guard_core::lexically_normalized(std::path::Path::new(&format!(
+            "src/frontend/shell/{rel}/Cargo.toml"
+        )))
+        .to_string_lossy()
+        .into_owned();
+        if !tracked.iter().any(|t| *t == manifest) {
+            untracked.push(manifest);
         }
     }
     assert!(
@@ -263,8 +262,8 @@ fn the_only_windows_signal_still_runs_on_a_windows_runner() {
 /// 跨进程整链 e2e（130 行，驱 gray-light 生命周期、断言 `[e2e] tab-state` 序列），
 /// 而 **CI 一次都不跑它** —— CI 跑的是名字很像的另一个 `graylight-backend-frames.sh`。
 /// 它的前置逐字写着「Xvfb 上跑着 `npx tauri dev`」⇒ 结构上确实进不了 CI，这没问题；
-/// **问题是 `src/doc/RELEASING.md` 里零处提到它**：`test:f40` 好歹进了发版手测清单，它没有。
-/// ⇒ 于是这套件的唯一触发条件是「有人想起来」。
+/// 它当时的问题是 `src/doc/RELEASING.md` 里零处提到它 ⇒ 唯一触发条件是「有人想起来」；
+/// 现在两套 GUI 套件都写在 RELEASING § 1「需要人手跑的 e2e 套件」里（哪种改动要跑 · 经台架怎么跑）。
 ///
 /// ⚠ 顺带澄清一处容易误读的历史：最后改它的提交叫「G-C：三族 e2e 进 CI」，
 /// 查过那次 diff —— 进 CI 的是 `graylight-frames` 等五条，**不含本套件**，提交没说假话。
@@ -274,20 +273,16 @@ fn every_test_script_is_either_run_by_ci_or_registered_as_manual() {
     const MANUAL: &[(&str, &str)] = &[
         (
             "test:f40",
-            "需 Xvfb 上跑着 `npx tauri dev`（真 WebView）⇒ 结构上进不了 CI；\
-                 发版清单不列它、今天没有人跑它（理由是下面那条）。\
-                 ★ **08-06 实测补一条更硬的理由**：它 `PROJ_DIR=\"$HOME/.claude/projects/-tmp-e2e-fork\"`、\
-                 `PIDFILE=\"$HOME/.claude/sessions/…\"` —— **固有地往 `~/.claude/` 写**，\
-                 而本区红线是「`~/.claude/` 只读」⇒ **本机绝不能跑它，带不带 tmux 桩都不行**。\
-                 （实测那次它建了 fixture 目录、随后被自己的 trap 清掉，无残留；但那一瞬是真写。）",
+            "需 Xvfb 上跑着 `npx tauri dev`（真 WebView）⇒ 结构上进不了 CI。\
+                 它往 `$HOME/.claude/` 落 fixture ⇒ 只在沙箱 HOME 里跑：经台架的 `run`（`tests/e2e/README.md`「全链套件的台架」；HOME 换成台架的 `h/`），\
+                 套件开头判 HOME 是这个账号的真家就退 2（`the_f40_suite_refuses_to_run_in_the_real_home` 钉着）。\
+                 谁跑：发版前动过滚动 / 渲染管线时照 `src/doc/RELEASING.md` § 1「需要人手跑的 e2e 套件」跑。",
         ),
         (
             "test:graylight",
-            "同 f40 契约（脚本头注逐字「前置同 tests/e2e/f40-suite.sh」）⇒ 同样进不了 CI。\
-                 ⚠ 但**发版清单里此前没有它** —— 这条例外就是那笔欠账的落点：\
-                 谁要删这条例外，得先说清楚它改由谁来跑。\
-                 ★ 08-06 实测：带 tmux 桩跑，**第一次碰 tmux 就被拒（exit 99）** ⇒ 它要真 tmux；\
-                 但它的 claude_dir 在 `/tmp` 下，**不碰 `~/.claude/`**（与 f40 的红线情形不同）",
+            "同 f40 契约（Xvfb 上跑着的 dev 实例）⇒ 同样进不了 CI；它要真 tmux（带 tmux 桩跑第一次碰 tmux 就被拒）。\
+                 经台架的 `run` 与 f40 一起跑（两头的家与 tmux 都是台架私起的）。\
+                 谁跑：发版前动过会话生命周期时照 `src/doc/RELEASING.md` § 1「需要人手跑的 e2e 套件」跑。",
         ),
     ];
 
@@ -358,21 +353,6 @@ fn every_test_script_is_either_run_by_ci_or_registered_as_manual() {
         );
     }
 
-    // ★ 前提触发器：f40 那条例外的**硬理由**是「它往 `~/.claude/` 写」。
-    // 哪天它改用临时目录，这条理由就消失、它可能变成本机跑得动的 —— 必须回来重判。
-    {
-        let f40 =
-            std::fs::read_to_string(guard_core::addr::repo_root().join("tests/e2e/f40-suite.sh"))
-                .expect("读不到 tests/e2e/f40-suite.sh");
-        assert!(
-            f40.lines()
-                .any(|l| !l.trim_start().starts_with('#') && l.contains("$HOME/.claude/")),
-            "`tests/e2e/f40-suite.sh` 不再往 `$HOME/.claude/` 写了 —— \n\
-                 那么「它撞红线所以本机绝不能跑」这个理由就没了，请重新判它能不能进本地门禁\n\
-                 （另一半理由「需 Xvfb + 跑着的 tauri dev」要单独核，别一起默认还成立）。"
-        );
-    }
-
     let orphan: Vec<String> = scripts
         .iter()
         .filter(|(n, c)| !run_by_ci(n, c) && !MANUAL.iter().any(|(m, _)| m == n))
@@ -386,6 +366,138 @@ fn every_test_script_is_either_run_by_ci_or_registered_as_manual() {
              「为什么 CI 跑不了」+「那谁来跑」。",
         orphan.join("\n")
     );
+}
+
+/// **`f40-suite` 只在沙箱 HOME 里跑**：它往 `$HOME/.claude/` 落 fixture（宿主 pidfile · 一条 fork 会话），
+/// `HOME` 是这个账号的真家（`getent passwd` 那一格）⇒ 开头就退 2、一个字节不写；跑法是 `tests/e2e/tier2-rig.sh run`（HOME 换成台架的 `h/`）。
+/// PATH 只给几样工具与一份假 `getent`（报的家由本条定），不碰真家目录。
+/// 正控：假 `getent` 报的是别处 ⇒ 过了这一道、往下死在「日志不存在」（退 1），同样什么都没写
+/// （否则「退 2」可以靠「这脚本永远拒」绿）。
+#[cfg(unix)]
+#[test]
+fn the_f40_suite_refuses_to_run_in_the_real_home() {
+    let d = test_home::scratch("f40-home-guard");
+    let home = d.join("home");
+    let elsewhere = d.join("elsewhere");
+    let bin = d.join("bin");
+    for dir in [&home, &elsewhere, &bin] {
+        std::fs::create_dir_all(dir).expect("建临时目录");
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for tool in ["bash", "id", "cut", "dirname", "ls", "head"] {
+        let found = std::env::split_paths(&path)
+            .map(|p| p.join(tool))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| panic!("这台机器上没有 {tool}"));
+        std::os::unix::fs::symlink(found, bin.join(tool)).expect("链工具");
+    }
+    let script = guard_core::addr::repo_root().join("tests/e2e/f40-suite.sh");
+    let run = |passwd_home: &std::path::Path| {
+        test_home::write_exe(
+            &bin.join("getent"),
+            &format!(
+                "#!{}\necho \"someone:x:1000:1000::{}:/bin/sh\"\n",
+                bin.join("bash").display(),
+                passwd_home.display()
+            ),
+        );
+        std::process::Command::new(bin.join("bash"))
+            .arg(&script)
+            .env_clear()
+            .env("PATH", &bin)
+            .env("HOME", &home)
+            // 日志点名一份不在的：过了 HOME 那一道就死在「日志不存在」（退 1、说一句），不靠 `ls` 在 pipefail 下的退码。
+            .env("E2E_LOG", d.join("no-such.log"))
+            .output()
+            .expect("起 bash")
+    };
+
+    // ① HOME 就是这个账号的真家 ⇒ 退 2，说要经台架跑；家里一样东西都没落。
+    let out = run(&home);
+    let said = said_of(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "HOME 是真家时 f40-suite 没有当场退 2：{said}"
+    );
+    assert!(
+        said.contains("全链套件的台架"),
+        "拒跑那一句没指到台架怎么搭（tests/e2e/README.md「全链套件的台架」）：{said}"
+    );
+    assert_eq!(
+        test_home::list(&home),
+        Vec::<String>::new(),
+        "拒跑之前往家里写了东西"
+    );
+
+    // ② 正控：真家在别处 ⇒ 过了这一道，往下死在找不到 monitor 日志（退 1），照样一个字节不写。
+    let out = run(&elsewhere);
+    let said = said_of(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "沙箱 HOME 也被拒了（或者没走到找日志那一步）：{said}"
+    );
+    let reached = said.contains("日志不存在");
+    assert!(reached, "正控没走到找日志：{said}");
+    assert_eq!(test_home::list(&home), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 子进程说的话（stderr 在前、stdout 在后）。
+#[cfg(unix)]
+fn said_of(out: &std::process::Output) -> String {
+    let err = String::from_utf8_lossy(&out.stderr);
+    let std = String::from_utf8_lossy(&out.stdout);
+    format!("{err}{std}")
+}
+
+/// **WebDriver 那几份 spec（`tests/e2e/**/*.spec.mjs`）也要么有人跑、要么登记成手测**：
+/// 它们不是 `package.json` 里的 `test*` 脚本，上一条数不到；门禁与 CI 结构上跑不了（要真 Windows + WebView2 的交互会话）。
+/// 登记表两向保鲜：盘上有、表里没有 ⇒ 红；表里有、盘上没了 ⇒ 红。
+#[test]
+fn every_webdriver_spec_is_registered_as_manual() {
+    const MANUAL_SPECS: &[(&str, &str)] = &[(
+        "tests/e2e/tier2/test/shell-smoke.spec.mjs",
+        "要真 Windows + WebView2，且只在虚拟机已登录的交互会话（session 1）里起得来 ⇒ 门禁与 CI 结构上跑不了。\
+         谁跑：`PLAN-WIN11: 要` 的版本发版前照 `src/doc/RELEASING.md` § 1 与 `tests/e2e/tier2/README.md` 手跑。",
+    )];
+
+    let e2e = guard_core::addr::repo_root().join("tests/e2e");
+    let on_disk: Vec<String> = guard_core::scan_tree!(&e2e, &["mjs", "ts"])
+        .into_iter()
+        .filter_map(|(p, _)| {
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            (name.ends_with(".spec.mjs") || name.ends_with(".spec.ts")).then(|| {
+                p.strip_prefix(guard_core::addr::repo_root())
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+        })
+        .collect();
+    // ★ 抽取器自检：Windows 冒烟那一份必在（剥法坏了 ⇒ 下面零命中地绿）。
+    assert!(
+        on_disk
+            .iter()
+            .any(|p| p == "tests/e2e/tier2/test/shell-smoke.spec.mjs"),
+        "在 tests/e2e 底下没扫到 tier2/test/shell-smoke.spec.mjs —— 扫法坏了：{on_disk:?}"
+    );
+    let unregistered: Vec<&String> = on_disk
+        .iter()
+        .filter(|p| !MANUAL_SPECS.iter().any(|(m, _)| m == p))
+        .collect();
+    assert!(
+        unregistered.is_empty(),
+        "这几份 WebDriver spec 没有任何人会去跑（门禁 · CI 都不跑，也没登记成手测）：{unregistered:?}\n\
+         登记进本条的 `MANUAL_SPECS` 并写清「为什么门禁跑不了」＋「那谁来跑、什么时候跑」。"
+    );
+    for (name, why) in MANUAL_SPECS {
+        assert!(
+            on_disk.iter().any(|p| p == name),
+            "登记成手测的 `{name}` 盘上已经没有了 —— 删掉这一行。（当初的理由：{why}）"
+        );
+    }
 }
 
 /// **跨 target（Windows）编译信号今天只覆盖后端，不覆盖 monitor
@@ -863,17 +975,17 @@ fn every_job_that_installs_apt_packages_restores_the_deb_cache_first() {
     );
 }
 
-/// **候选分支 `next`：推 main 之前 CI 先在它上面跑同一套，绿了 main 才快进过去**。
+/// **候选分支 `next`：推 main 之前 CI 在它上面跑，绿了 main 才快进过去；main 上不再重跑同一个提交**。
 ///
-/// 推送脚本（仓外）把合并好的分支强推到 `origin/next`、等这一趟 CI 全绿才 `merge --ff-only` 并推 main；
+/// 推送脚本把合并好的分支强推到 `origin/next`、等这一趟 CI 全绿才 `merge --ff-only` 并推 main；
 /// main 于是只收 CI 绿过的提交。这条钉住那条路在仓里的一半：
-/// ① `ci.yml` 的 push 触发同时认 `main` 与 `next`（少了 `next` ⇒ 推候选分支什么都不跑，脚本等到超时）；
-/// ② `ci.yml` 里没有一条按分支 / 事件分叉的条件（`if:` · `github.ref` · `github.event_name` …）——
-///    有了它，`next` 上跑的就不再是 main 上那一套，「候选绿 ⇒ main 绿」不成立；
+/// ① `ci.yml` 的分支 push 触发只认 `next`（少了它 ⇒ 推候选分支什么都不跑，脚本等到超时；多了 `main` ⇒ 同一个提交白跑第二遍）；
+/// ② `ci.yml` 里没有一条按分支 / 事件分叉的条件（`github.ref` · `github.event_name` …）——
+///    有了它，`next` 上跑的就不再是 PR · 标签上那一套；
 /// ③ 候选分支上不打标签、不发版：`ci.yml` 不写仓（没有 `contents: write` · `git tag` · `git push` · `gh release`），
 ///    `release.yml` 的 push 触发只认标签、不认任何分支。
 #[test]
-fn ci_runs_the_same_jobs_on_the_candidate_branch_and_never_releases_from_it() {
+fn ci_runs_on_the_candidate_branch_only_and_never_releases_from_it() {
     let ci = ci_yaml::live_lines();
     let trigger: Vec<&str> = ci.lines().take_while(|l| l.trim_end() != "jobs:").collect();
     let push_branches: Vec<String> = trigger
@@ -891,15 +1003,24 @@ fn ci_runs_the_same_jobs_on_the_candidate_branch_and_never_releases_from_it() {
                 .collect::<Vec<_>>()
         })
         .collect();
-    for want in ["main", "next"] {
-        assert!(
-            push_branches.iter().any(|b| b == want),
-            "`ci.yml` 的 `on.push.branches` 里没有 `{want}`（抽到 {push_branches:?}）—— \
-             候选分支 `next` 是推 main 之前让 CI 先跑的那一趟；少了它，推送脚本等不到任何 run"
-        );
-    }
+    assert_eq!(
+        push_branches,
+        ["next"],
+        "`ci.yml` 的 `on.push.branches` 要恰是 `[next]` —— 候选分支 `next` 是推 main 之前让 CI 跑的那一趟（少了它推送脚本等不到 run）；\
+         main 只收 next 上绿过的提交，再认 main 就是同一个提交白跑一遍"
+    );
+    let push_tags = trigger
+        .iter()
+        .skip_while(|l| l.trim_end() != "  push:")
+        .skip(1)
+        .take_while(|l| l.len() - l.trim_start().len() >= 4)
+        .any(|l| l.trim().starts_with("tags:"));
+    assert!(
+        !push_tags,
+        "`ci.yml` 的 `on.push` 底下有 `tags:` —— 标签打在 main 上那个已在 next 绿过的提交上，\
+         release.yml 的 ci-gate 照 head_sha 认 next 那一趟；标签再起一趟就是同一个提交跑第二遍"
+    );
     for needle in [
-        "if:",
         "github.ref",
         "github.event_name",
         "github.head_ref",
@@ -907,8 +1028,15 @@ fn ci_runs_the_same_jobs_on_the_candidate_branch_and_never_releases_from_it() {
     ] {
         assert!(
             !guard_core::contains_word(&ci, needle),
-            "`ci.yml` 里出现了（未注释的）`{needle}` —— 按分支 / 事件分叉之后，`next` 上跑的就不是 main 上那一套，\
+            "`ci.yml` 里出现了（未注释的）`{needle}` —— 按分支 / 事件分叉之后，`next` 上跑的就不是 PR · 标签上那一套，\
              「候选分支绿了才快进 main」那条路失去意义"
+        );
+    }
+    // `if:` 只许照改到的路径起 job（读最前那个 `changes` job 的输出），不许按别的分叉
+    for l in ci.lines().filter(|l| l.trim_start().starts_with("if:")) {
+        assert!(
+            l.contains("needs.changes.outputs."),
+            "`ci.yml` 里这一条 `if:` 不是照改到的路径起 job：{l}"
         );
     }
     for needle in [

@@ -9,10 +9,12 @@
 
 use crate::resident::{self, OnEvent};
 use chunk_core::{Ask, Sink, Watch};
-use cmd_wire::files::{HexBytes, WirePath};
+use cmd_wire::files::transfer::{Pulled, Staged};
+use cmd_wire::files::WirePath;
 use cmd_wire::phone::{CallEnd, Moved};
-use cmd_wire::transfer::{Pulled, Staged};
 use cmd_wire::Call;
+use comms_inward::chan::wire::{pair, Body, OursFault, StreamTx};
+use comms_inward::origin::Origin;
 use resident_client::client::CallError;
 use std::collections::HashMap;
 use std::fs::File;
@@ -35,32 +37,42 @@ pub fn over(h: i64, id: i64, within: Duration) -> Over {
 
 impl Ask for Over {
     type Err = String;
-    async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
+    async fn ask_body<C: Call + Sync>(
+        &self,
+        req: &C,
+        body: Option<Vec<u8>>,
+    ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
         let Some(f) = resident::feed(self.h) else {
             return Err(cancelled(self.id));
         };
         let deadline = tokio::time::Instant::now() + self.within;
         let got = match f.client_by(deadline).await {
-            Some(c) => c.ask(None, req, None, deadline).await,
+            Some(c) => c.ask_body(None, req, body, None, deadline).await,
             None => Err(CallError::Disconnected),
         };
         typed::<C>(self.id, f.machine(), got)
     }
+    fn misread(&self, cmd: &'static str, why: &str) -> String {
+        unreadable(self.id, cmd, why)
+    }
 }
 
-/// 照类型问的结局（`InboundClient::ask`）⇒ 那条命令的回包；没成 · 形状对不上 ⇒ 交 Kotlin 的那一行。
+/// `cmd` 那一问的回包读不懂（`why` 进详情）：交 Kotlin 的那一行。
+fn unreadable(id: i64, cmd: &str, why: &str) -> String {
+    line(&CallEnd::Unreadable {
+        call: id,
+        detail: format!("{cmd}: {why}"),
+    })
+}
+
+/// 照类型问的结局（`InboundClient::ask_body`）⇒ 那条命令的回包（连应答后面跟着的体）；没成 · 形状对不上 ⇒ 交 Kotlin 的那一行。
 pub fn typed<C: Call>(
     id: i64,
     machine: &str,
-    got: Result<Result<C::Reply, serde_json::Error>, CallError>,
-) -> Result<C::Reply, String> {
+    got: Result<Result<(C::Reply, Option<Vec<u8>>), serde_json::Error>, CallError>,
+) -> Result<(C::Reply, Option<Vec<u8>>), String> {
     match got {
-        Ok(r) => r.map_err(|e| {
-            line(&CallEnd::Unreadable {
-                call: id,
-                detail: format!("{}: {e}", C::NAME),
-            })
-        }),
+        Ok(r) => r.map_err(|e| unreadable(id, C::NAME, &e.to_string())),
         Err(e) => Err(resident::reply_json(id, machine, C::NAME, Err(e))),
     }
 }
@@ -105,7 +117,14 @@ pub struct Halting<A> {
 
 impl<A: Ask<Err = String>> Ask for Halting<A> {
     type Err = String;
-    async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
+    fn misread(&self, cmd: &'static str, why: &str) -> String {
+        self.ask.misread(cmd, why)
+    }
+    async fn ask_body<C: Call + Sync>(
+        &self,
+        req: &C,
+        body: Option<Vec<u8>>,
+    ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
         let now = self.halt.now.notified();
         tokio::pin!(now);
         now.as_mut().enable();
@@ -114,7 +133,7 @@ impl<A: Ask<Err = String>> Ask for Halting<A> {
         }
         let got = tokio::select! {
             biased;
-            got = self.ask.ask(req) => got,
+            got = self.ask.ask_body(req, body) => got,
             () = now => return Err(cancelled(self.id)),
         };
         if self.halt.is() {
@@ -272,56 +291,87 @@ pub async fn pull_with<A: Ask<Err = String>>(
     }
 }
 
-/// 攒过了门给的上限那一行（同桌面文件窗口读图那一句）。
+/// 攒过了门给的上限那一行：码与那一句是 `TooLarge` 带的（本机后端代窗口拉图同一份）。
 fn too_large(id: i64, t: chunk_core::TooLarge) -> String {
-    let limit = copy_core::size_text(t.cap);
     line(&CallEnd::Failed {
         call: id,
-        code: "too_large".into(),
-        said: copy_core::copy_text("rsFilewinPicture.read.grew", &[("limit", &limit)]),
+        code: chunk_core::TooLarge::CODE.into(),
+        said: t.said(),
         detail: format!("read {} > cap {}", t.read, t.cap),
         data: None,
     })
 }
 
-/// 拉进内存那一半（文件屏预览一张图）：`path` 经 [`chunk_core::pull_capped`] 逐块读回，过 `cap` 就停 ⇒
-/// `{call, ok, data: {bytes, content, undecodable}}`（`content` 是线上 `HexBytes` 那一形；`undecodable` 是本机解不开时屏上那一句，
-/// 同桌面读图那一句）或没成那一行。
+/// 读回来的一块写进那一条原样字节流（按 Kotlin 给的额度等）；上限由包它的 `chunk_core::Capped` 管。
+struct ToStream<'a> {
+    tx: &'a StreamTx,
+    id: i64,
+}
+
+impl Sink for ToStream<'_> {
+    type Err = String;
+    async fn put(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        // Kotlin 那头不收了 ⇒ 当撤了。
+        self.tx
+            .send(Body(bytes))
+            .await
+            .map_err(|_| cancelled(self.id))
+    }
+}
+
+/// 拉进内存那一半（文件屏预览一张图）：`path` 逐块读回、原样写进 `into`（交给 Kotlin 的那一条流，`stream.rs`），过 `cap` 就停 ⇒
+/// 读完那一条流好好关、结局 `{call, ok, data: {bytes, undecodable}}`（`undecodable` 是本机解不开时屏上那一句，同桌面读图那一句）；
+/// 没成 ⇒ 那一条流带撤了关、结局是没成那一行。字节只走流，不进结局。
 pub async fn read_with<A: Ask<Err = String>>(
     ask: &A,
     id: i64,
     path: WirePath,
     cap: u64,
     watch: &mut impl Watch,
+    into: &StreamTx,
 ) -> String {
-    let pulled = chunk_core::pull_capped(
-        ask,
-        path,
-        cap,
-        watch,
-        || cancelled(id),
-        |t| too_large(id, t),
-    );
-    match pulled.await {
-        Ok(bytes) => line(&CallEnd::Ok {
-            call: id,
-            data: serde_json::json!({
-                "bytes": bytes.len() as u64,
-                "content": HexBytes(bytes),
-                "undecodable": copy_core::copy_text("rsFilewinPicture.decode.undecodable", &[]),
-            }),
-        }),
-        Err(line) => line,
+    let mut sink = chunk_core::Capped::new(ToStream { tx: into, id }, cap, |t| too_large(id, t));
+    match chunk_core::pull(ask, path, &mut sink, watch, || cancelled(id)).await {
+        Ok(n) => {
+            into.shut(Ok(()));
+            line(&CallEnd::Ok {
+                call: id,
+                data: serde_json::json!({
+                    "bytes": n,
+                    "undecodable": copy_core::copy_text("rsFilewinPicture.decode.undecodable", &[]),
+                }),
+            })
+        }
+        Err(line) => {
+            into.shut(Err(OursFault::Cancelled.into()));
+            line
+        }
     }
 }
 
-/// 起一趟拉进内存：回问答编号，进度与结局经 `on_event` 交；这台不在 ⇒ 0。
-pub fn read(h: i64, path: WirePath, cap: u64, within_ms: u64, on_event: OnEvent) -> i64 {
+/// 起一趟拉进内存：读回的字节经编号 `stream` 那一条流交 Kotlin（Kotlin 先占好、登记好那个号；头一回额度是核心这一侧的一段 `stream::ROOM`）；
+/// 回问答编号，进度与结局经 `on_event` 交；这台不在 ⇒ 0（那一条流 Kotlin 自己关）。
+pub fn read(
+    h: i64,
+    path: WirePath,
+    cap: u64,
+    within_ms: u64,
+    stream: i64,
+    on_event: OnEvent,
+) -> i64 {
     if resident::feed(h).is_none() {
         return 0;
     }
+    let (mine, theirs) = pair(crate::stream::ROOM);
+    crate::stream::attach(
+        stream,
+        theirs,
+        Origin::named(""),
+        crate::stream::ROOM as u64,
+        crate::stream::to_kotlin(),
+    );
     launch(h, within_ms, on_event, move |ask, mut moves| async move {
-        read_with(&ask, ask.id, path, cap, &mut moves).await
+        read_with(&ask, ask.id, path, cap, &mut moves, &mine.tx).await
     })
 }
 
@@ -364,9 +414,7 @@ fn launch<F: std::future::Future<Output = String> + Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cmd_wire::files::{
-        FilesStageChunkReply, FilesStageChunkReq, HexBytes, ReadChunkReply, ReadChunkReq,
-    };
+    use cmd_wire::files::{FilesStageChunkReply, FilesStageChunkReq, ReadChunkReply, ReadChunkReq};
     use std::sync::Mutex;
 
     /// 替身那台：收下送来的块；读回从 `file` 里切；`refuse` ⇒ 每一问都回那一句失败（码 `refused`）。
@@ -379,7 +427,14 @@ mod tests {
 
     impl Ask for Box {
         type Err = String;
-        async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
+        fn misread(&self, cmd: &'static str, why: &str) -> String {
+            unreadable(7, cmd, why)
+        }
+        async fn ask_body<C: Call + Sync>(
+            &self,
+            req: &C,
+            body: Option<Vec<u8>>,
+        ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
             if self.refuse {
                 return typed::<C>(
                     7,
@@ -393,28 +448,34 @@ mod tests {
                 );
             }
             let v = serde_json::to_value(req).unwrap();
-            let reply = if C::NAME == "files-stage-chunk" {
+            let (reply, back) = if C::NAME == "files-stage-chunk" {
                 let r: FilesStageChunkReq = serde_json::from_value(v).unwrap();
-                let n = r.content.bytes().len() as u64;
-                self.staged
-                    .lock()
-                    .unwrap()
-                    .push((r.seq, r.content.bytes().to_vec()));
-                serde_json::to_value(FilesStageChunkReply { bytes: n }).unwrap()
+                let block = body.expect("送块那一问带体");
+                let n = block.len() as u64;
+                self.staged.lock().unwrap().push((r.seq, block));
+                (
+                    serde_json::to_value(FilesStageChunkReply { bytes: n }).unwrap(),
+                    None,
+                )
             } else {
                 let r: ReadChunkReq = serde_json::from_value(v).unwrap();
                 let a = (r.offset as usize).min(self.file.len());
                 let b = (a + r.len as usize).min(self.file.len());
-                serde_json::to_value(ReadChunkReply {
+                let reply = serde_json::to_value(ReadChunkReply {
                     path: r.path,
                     offset: r.offset,
                     size: self.file.len() as u64,
                     eof: b == self.file.len(),
-                    content: HexBytes(self.file[a..b].to_vec()),
+                    content: Vec::new(),
                 })
-                .unwrap()
+                .unwrap();
+                (reply, Some(self.file[a..b].to_vec()))
             };
-            typed::<C>(7, "box", Ok(serde_json::from_value(reply)))
+            typed::<C>(
+                7,
+                "box",
+                Ok(serde_json::from_value(reply).map(|r| (r, back))),
+            )
         }
     }
 
@@ -593,7 +654,33 @@ mod tests {
         );
     }
 
-    /// 拉进内存：三块读回拼成原样交回（`content` 同线上 `HexBytes` 那一形），结局带总字节；走到哪照报。
+    /// 读进来的那一条流里此刻有的：原样字节拼起来 ＋ 结束（没结束 ⇒ `None`）。
+    fn drained(
+        rx: &mut comms_inward::chan::wire::StreamRx,
+    ) -> (
+        Vec<u8>,
+        Option<Result<(), comms_inward::chan::wire::CallError>>,
+    ) {
+        use comms_inward::chan::wire::Piece;
+        let mut got = Vec::new();
+        loop {
+            // 只拿此刻已经在管里的：没有 ⇒ 当没结束（不等）。
+            let now = run(async {
+                tokio::select! {
+                    biased;
+                    p = rx.recv() => p,
+                    () = std::future::ready(()) => None,
+                }
+            });
+            match now {
+                Some(Piece::Bytes(b)) => got.extend(b.0),
+                Some(Piece::End(r)) => return (got, Some(r)),
+                None => return (got, None),
+            }
+        }
+    }
+
+    /// 拉进内存：三块读回原样写进那一条流、读完好好关；结局只带总字节与解不开那一句，不带字节本身；走到哪照报。
     #[test]
     fn a_read_into_memory_hands_back_the_bytes_as_they_are() {
         let file: Vec<u8> = (0..chunk_core::CHUNK * 2 + 17)
@@ -604,12 +691,14 @@ mod tests {
             ..Box::default()
         };
         let mut seen = Seen::default();
+        let (mine, mut far) = comms_inward::chan::wire::pair(file.len() + 1);
         let v = json(&run(read_with(
             &there,
             9,
             WirePath(b"/w/p.png".to_vec()),
             file.len() as u64,
             &mut seen,
+            &mine.tx,
         )));
         assert_eq!(
             (v["call"].as_i64(), v["end"].as_str()),
@@ -617,9 +706,10 @@ mod tests {
             "{v}"
         );
         assert_eq!(v["data"]["bytes"].as_u64(), Some(file.len() as u64));
-        let back: cmd_wire::files::HexBytes =
-            serde_json::from_value(v["data"]["content"].clone()).unwrap();
-        assert_eq!(back.0, file);
+        assert!(v["data"].get("content").is_none(), "字节不进结局：{v}");
+        let (back, end) = drained(&mut far.rx);
+        assert_eq!(back, file);
+        assert_eq!(end, Some(Ok(())), "读完要好好关那一条流");
         assert_eq!(
             v["data"]["undecodable"],
             copy_core::copy_text("rsFilewinPicture.decode.undecodable", &[])
@@ -637,13 +727,20 @@ mod tests {
         };
         let cap = chunk_core::CHUNK as u64 + 1;
         let mut seen = Seen::default();
+        let (mine, mut far) = comms_inward::chan::wire::pair(chunk_core::CHUNK * 3);
         let v = json(&run(read_with(
             &there,
             10,
             WirePath(b"/w/big.png".to_vec()),
             cap,
             &mut seen,
+            &mine.tx,
         )));
+        let (_, end) = drained(&mut far.rx);
+        assert!(
+            matches!(end, Some(Err(_))),
+            "没读成，那一条流不能当好好关了：{end:?}"
+        );
         assert_eq!(
             (v["call"].as_i64(), v["end"].as_str()),
             (Some(10), Some("failed"))
@@ -672,7 +769,14 @@ mod tests {
 
     impl Ask for Slow {
         type Err = String;
-        async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, String> {
+        fn misread(&self, cmd: &'static str, why: &str) -> String {
+            self.there.misread(cmd, why)
+        }
+        async fn ask_body<C: Call + Sync>(
+            &self,
+            req: &C,
+            body: Option<Vec<u8>>,
+        ) -> Result<(C::Reply, Option<Vec<u8>>), String> {
             let off = serde_json::to_value(req).unwrap()["offset"]
                 .as_u64()
                 .unwrap();
@@ -682,7 +786,7 @@ mod tests {
                     Second::Late => self.halt.set(),
                 }
             }
-            self.there.ask(req).await
+            self.there.ask_body(req, body).await
         }
     }
 

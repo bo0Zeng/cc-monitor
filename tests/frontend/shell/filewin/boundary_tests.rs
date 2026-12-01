@@ -345,9 +345,8 @@ const WINDOW_SIDE: &[(&str, Kind)] = &[
     ("copy_core::write_refused", Kind::Copy),
     // 天数 ⇒ 公历：与取文口同住 copy-core（「复制详情」的时刻要它，后端也链，宿主原语那一家后端不许链）。纯函数。
     ("copy_core::civil_from_days", Kind::Copy),
-    // 时长的两种写法（「约多久」「多久前」走短时长，冷启动预计走长时长）：与取文口同住 copy-core。纯函数。
+    // 冷启动预计那一句的长时长写法：与取文口同住 copy-core。纯函数。
     ("copy_core::format_duration", Kind::Copy),
-    ("copy_core::short_duration", Kind::Copy),
     // 「复制详情」那几行的排法（项名闭集 · 一项一行 · 原话截断）：与取文口同住 copy-core，三端写详情只经这一份。纯函数。
     ("copy_core::detail::Detail::new", Kind::Copy),
     ("copy_core::detail::Label::Path", Kind::Copy),
@@ -359,6 +358,9 @@ const WINDOW_SIDE: &[(&str, Kind)] = &[
     ("copy_core::said::Said", Kind::Copy),
     ("copy_core::detail::channel", Kind::Copy),
     ("copy_core::detail::stamp", Kind::Copy),
+    // 一项 · 几项那一份「复制详情」的整段（一组的结局回包里一项 / 几项的那几行，三端同一份排法）。
+    ("copy_core::detail::one", Kind::Copy),
+    ("copy_core::detail::many", Kind::Copy),
     // 丢一个结果带上为什么可以丢（`Discard` · 理由闭集 `Why`）：与 `Said` 同住 copy-core 的一对，丢的那一下什么也不做。
     ("copy_core::Discard", Kind::Copy),
     ("copy_core::Why", Kind::Copy),

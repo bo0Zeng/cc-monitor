@@ -12,12 +12,12 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 
-use cmd_wire::batch::{
+use cmd_wire::failed::Failed;
+use cmd_wire::files::batch::{
     BatchOutcome, BatchReply, ClashChoice, Conflict, Conflicts, Decide, ItemState,
 };
-use cmd_wire::failed::Failed;
 use cmd_wire::files::{
-    ChmodItem, CopyItem, DeleteItem, FilesChmodReq, FilesCopyReq, FilesDeleteReq, WirePath,
+    ChmodItem, DeleteItem, FilesChmodReq, FilesCopyReq, FilesDeleteReq, WirePath,
 };
 use cmd_wire::Call;
 use copy_core::copy_text;
@@ -37,31 +37,13 @@ pub fn split_ext(name: &str) -> (&str, &str) {
 pub const BATCH_BUDGET: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// 撤一组那一条（后端 `files-batch-stop`）。
-pub const CMD_STOP: &str = <cmd_wire::batch::FilesBatchStopReq as Call>::NAME;
+pub const CMD_STOP: &str = <cmd_wire::files::batch::FilesBatchStopReq as Call>::NAME;
 
 /// 后端「有同名、还没答」那个码（`data` 是同名清单）。
 pub const EXISTS: &str = "exists";
 
 /// 断了再问最多几次（每次都先等那台连回来）。
-pub const CUTS_MAX: usize = 8;
-
-/// 一行汇总底下几件各自的失败 ⇒ 复制出去的整段：首行是那一行，每件一段（「名字：那一句」＋ 它的详情），
-/// 段间空一行；没有一件带详情 ⇒ `None`（不出按钮）。排法住 `copy_core::detail::many`。
-pub fn copy_many(head: &str, items: &[(String, Failed)]) -> Option<String> {
-    let segs: Vec<(String, String)> = items
-        .iter()
-        .map(|(name, f)| {
-            (
-                copy_text(
-                    "rsFilewinProgress.detail.failedOne",
-                    &[("name", name), ("why", &f.said)],
-                ),
-                f.detail.clone(),
-            )
-        })
-        .collect();
-    copy_core::detail::many(head, &segs)
-}
+const CUTS_MAX: usize = 8;
 
 /// 屏上那一句 `shown`（可能套了别的字）＋ 详情 ⇒ 复制出去的整段；没详情 ⇒ `None`（不出按钮）。
 pub fn copy_body(shown: &str, detail: &str) -> Option<String> {
@@ -386,7 +368,7 @@ pub fn title_of(p: &Plan) -> String {
 }
 
 /// 一项的键 ⇒ 给人看的名字（目录里那几格是 `序号/相对段`）。
-pub fn name_of(p: &Plan, key: &str) -> String {
+fn name_of(p: &Plan, key: &str) -> String {
     let (head, rest) = match key.split_once('/') {
         Some((h, r)) => (h, Some(r)),
         None => (key, None),
@@ -492,7 +474,7 @@ pub fn retry_plan(p: &Plan, r: &BatchReply) -> Option<Plan> {
 
 /// 改权限的撤销：做成的那几项（序号 · 改之前的权限位）按改之前那一值并组 ⇒ `{八进制串: [序号…]}`。
 /// 有一项做成了却读不到改之前那一值（或不是权限位）⇒ `None`：撤不全就不给撤销，不猜；一项都没做成 ⇒ `None`。
-pub fn undo_groups(done: &[(usize, Option<u32>)]) -> Option<BTreeMap<String, Vec<usize>>> {
+fn undo_groups(done: &[(usize, Option<u32>)]) -> Option<BTreeMap<String, Vec<usize>>> {
     let mut out: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for &(i, before) in done {
         let m = before.filter(|m| *m <= 0o7777)?;
@@ -501,7 +483,7 @@ pub fn undo_groups(done: &[(usize, Option<u32>)]) -> Option<BTreeMap<String, Vec
     (!out.is_empty()).then_some(out)
 }
 
-/// 改权限那一组的撤销 ⇒ 几组（每个改之前的值一组，同一个根）；撤不全 ⇒ `None`（见 [`undo_groups`]）。
+/// 改权限那一组的撤销 ⇒ 几组（每个改之前的值一组，同一个根）；撤不全 ⇒ `None`（见 `undo_groups`）。
 pub fn undo_plan(p: &Plan, r: &BatchReply) -> Option<Vec<Plan>> {
     if p.verb != Verb::Chmod {
         return None;
@@ -615,51 +597,16 @@ pub fn said_of(verb: &str, outcomes: &[BatchOutcome], into: Option<&str>) -> Str
     parts.join(&copy_text("kit.text.sep", &[]))
 }
 
-/// 复制一组 → 一条 `files-copy`：根 ＝ 所有源与目标的公共上级（[`WirePath::parent`] · [`WirePath::common_dir`]），
-/// 各项 `from` / `to` 是根底下的相对段。
-/// 同名缺省问（后端先探整组，有同名回 `exists` 带同名清单）。某一条不在根底下 ⇒ 那一句（不发）。
+/// 复制一组 → 一条 `files-copy`（拼法住契约 [`FilesCopyReq::of_pairs`]）；某一条不在根底下 ⇒ 那一句（不发）。
 pub fn copy_req(pairs: &[(Vec<u8>, Vec<u8>)]) -> Result<FilesCopyReq, String> {
-    let mut root: Option<Vec<u8>> = None;
-    for (f, t) in pairs {
-        for p in [f, t] {
-            let up = WirePath::parent(p).0;
-            root = Some(match root {
-                None => up,
-                Some(r) => WirePath::common_dir(&r, &up).0,
-            });
-        }
-    }
-    let root = root.unwrap_or_else(|| b"/".to_vec());
-    let rel = |b: &[u8]| -> Result<WirePath, String> {
-        let cut = if root == b"/" { 1 } else { root.len() + 1 };
-        (b.starts_with(&root)
-            && b.len() > cut
-            && (root == b"/" || b.get(root.len()) == Some(&b'/')))
-        .then(|| WirePath(b[cut..].to_vec()))
-        .ok_or_else(|| {
-            copy_text(
-                "rsFilewinWorkspace.acrossArgs.notUnder",
-                &[
-                    ("path", &String::from_utf8_lossy(b)),
-                    ("root", &String::from_utf8_lossy(&root)),
-                ],
-            )
-        })
-    };
-    let mut items = Vec::with_capacity(pairs.len());
-    for (f, t) in pairs {
-        items.push(CopyItem {
-            from: rel(f)?,
-            to: rel(t)?,
-        });
-    }
-    Ok(FilesCopyReq {
-        root: WirePath(root.clone()),
-        items,
-        on_exists: None,
-        decide: None,
-        ticket: None,
-        single: None,
+    FilesCopyReq::of_pairs(pairs).map_err(|e| {
+        copy_text(
+            "rsFilewinWorkspace.acrossArgs.notUnder",
+            &[
+                ("path", &String::from_utf8_lossy(&e.path.0)),
+                ("root", &String::from_utf8_lossy(&e.root.0)),
+            ],
+        )
     })
 }
 

@@ -12,13 +12,13 @@
 //!
 //! # 不承诺的
 //!
-//! - 它不是门那一探的替代品：`control/gate.rs::probe_with` 取的是 `#{session_id}` 句柄（关 TOCTOU 窗口）；本模块交出来的是名字，
+//! - 它不是门那一探的替代品：`control/sessions/terminals/gate.rs::probe_with` 取的是 `#{session_id}` 句柄（关 TOCTOU 窗口）；本模块交出来的是名字，
 //!   名字会被重新绑定 ⇒ 不许拿它去下破坏性命令。
 //! - 不带 `#{session_id}`：两个消费者（`cc_bus::join_identity` 与 `ccm` 的铸名避让）都不问那一列；格式串里有它（会话账本要），快照这一行不收。切行住探测器那一侧（`host::tmux::session_rows`）。
 
 use std::sync::Mutex;
 
-/// 命令级错误：`(code, message)`。与 `control::gate` 同型。
+/// 命令级错误：`(code, message)`。与 `control::sessions::terminals::gate` 同型。
 use crate::common::said::Said;
 
 /// 快照里的一行：**只有名字与 `@ccm_sid`**（为什么不带 `session_id` 见模块头注）。

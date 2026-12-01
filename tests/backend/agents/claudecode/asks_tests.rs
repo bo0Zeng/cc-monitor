@@ -148,7 +148,7 @@ fn a_background_agents_approval_says_who_asks_and_what_the_command_does() {
         "ask-1",
         &a,
         FACE.stop_on_deny,
-        FACE.answers_on_screen(&a),
+        FACE.screen_for(&a),
         label.as_deref(),
     );
     let run = ask.run.as_ref().expect("子 agent 发的带 run");
@@ -433,7 +433,7 @@ fn the_products_match_the_cross_language_golden() {
             id,
             &a,
             FACE.stop_on_deny,
-            FACE.answers_on_screen(&a),
+            FACE.screen_for(&a),
             None,
         ))
         .unwrap()
@@ -535,7 +535,7 @@ fn ask_and_plan_tool_literals_live_only_in_asks() {
 
 // ── 读屏认框：挡着终端的那一条（后台子 agent 的 Bash 批准框）在屏上是不是正显示着 ──────────────────
 // 屏是真屏夹具（夹具 claude-ask-box-* `.screen.txt`）：替身 `fake-claude-ask-box.sh` 照 11-12 实测的排法在私有 tmux 里画框、
-// 照生产抓屏那一条 argv 截下；每趟重截来比的那一条住读屏驱动的判据（`control::screen_drive` 的
+// 照生产抓屏那一条 argv 截下；每趟重截来比的那一条住读屏驱动的判据（`control::sessions::terminals::screen_drive` 的
 // `the_ask_box_fixtures_match_what_the_stand_in_draws`，那里有抓屏的 argv）。命令与说明都是编的。
 
 /// 一份夹具那一屏（照文件名去掉 `.screen.txt` 那一截点；每一份照字面 `include_str!`，夹具守卫认得出谁在用）。
@@ -585,6 +585,21 @@ macro_rules! screen {
             "../../../__fixtures__/claude-ask-box-short-80x11.screen.txt"
         ))
     };
+    ("reason-160") => {
+        lines(include_str!(
+            "../../../__fixtures__/claude-ask-box-reason-160.screen.txt"
+        ))
+    };
+    ("no-yes-160") => {
+        lines(include_str!(
+            "../../../__fixtures__/claude-ask-box-no-yes-160.screen.txt"
+        ))
+    };
+    ("no-yes-down-160") => {
+        lines(include_str!(
+            "../../../__fixtures__/claude-ask-box-no-yes-down-160.screen.txt"
+        ))
+    };
 }
 
 /// 要批的那一条：`agent_type` 给了 ⇒ 后台子 agent 发的。
@@ -602,6 +617,20 @@ fn lines(s: &str) -> Vec<String> {
     s.lines().map(str::to_string).collect()
 }
 
+/// 这一屏认得出是这一条的框。
+fn seen(s: &[String], a: &AskIn) -> bool {
+    (SCREEN.read)(s, a).is_some()
+}
+
+/// 一项：意思 · 编号（Claude 的框不画快捷键）。
+fn opt(meaning: crate::agents::Meaning, number: Option<u32>) -> crate::agents::BoxOption {
+    crate::agents::BoxOption {
+        meaning,
+        number,
+        shortcut: None,
+    }
+}
+
 const GP: Option<&str> = Some("general-purpose");
 const LONG_CMD: &str = "touch ./a_very_long_file_name_number_one.txt ./a_very_long_file_name_number_two.txt ./a_very_long_file_name_number_three.txt";
 
@@ -610,54 +639,62 @@ fn the_box_of_this_request_is_seen_in_a_wide_a_narrow_and_a_split_window() {
     let a = sub_ask("touch ./plum.txt", GP);
     assert!((SCREEN.covers)(&a), "Bash 批准认得");
     assert!(!(SCREEN.covers)(&read(&auq_req()).unwrap()), "提问框不认");
-    assert!((SCREEN.seen)(&screen!("wide-160"), &a), "宽 160");
+    assert!(seen(&screen!("wide-160"), &a), "宽 160");
     assert!(
-        (SCREEN.seen)(&screen!("queue-first"), &sub_ask("touch ./pear.txt", GP)),
+        seen(&screen!("queue-first"), &sub_ask("touch ./pear.txt", GP)),
         "右边带 k of n"
     );
     assert!(
-        (SCREEN.seen)(&screen!("queue-next"), &a),
+        seen(&screen!("queue-next"), &a),
         "答掉一条后顶上来的那一条（2 of 2）"
     );
     let long = sub_ask(LONG_CMD, GP);
+    assert!(seen(&screen!("wrap-60"), &long), "60 宽按词折行、前面加 │");
+    assert!(seen(&screen!("split-40"), &long), "40 宽拆栏 · 硬折");
     assert!(
-        (SCREEN.seen)(&screen!("wrap-60"), &long),
-        "60 宽按词折行、前面加 │"
-    );
-    assert!(
-        (SCREEN.seen)(&screen!("split-40"), &long),
-        "40 宽拆栏 · 硬折"
-    );
-    assert!(
-        (SCREEN.seen)(&screen!("main-160"), &sub_ask("touch ./plum.txt", None)),
+        seen(&screen!("main-160"), &sub_ask("touch ./plum.txt", None)),
         "主会话的框"
     );
+    use crate::agents::{Keystroke, Meaning};
     assert_eq!(
-        SCREEN.allow,
-        crate::agents::Keystroke::Char("1"),
-        "允许按 1（头一项恒是 Yes）"
+        (SCREEN.read)(&screen!("wide-160"), &a),
+        Some(crate::agents::ChoiceBox {
+            options: vec![
+                opt(Meaning::Allow, Some(1)),
+                opt(Meaning::Other, Some(2)),
+                opt(Meaning::Other, Some(3)),
+                opt(Meaning::Deny, Some(4)),
+            ],
+            cursor: Some(0),
+        }),
+        "编号排法：头一项 Yes 带编号 1、末一项 No"
     );
     assert_eq!(
-        SCREEN.deny,
-        crate::agents::Keystroke::Key("esc"),
-        "拒绝按 Esc（只拒这一条）"
+        SCREEN.keys,
+        crate::agents::BoxKeys {
+            confirm: Keystroke::Key("enter"),
+            cancel: Keystroke::Key("esc"),
+            up: Keystroke::Key("up"),
+            down: Keystroke::Key("down"),
+        }
     );
+    assert!(!SCREEN.deny_stops, "拒绝只拒这一条、这一轮不停");
 }
 
 #[test]
 fn a_box_that_is_not_this_request_is_not_seen() {
     let a = sub_ask("touch ./plum.txt", GP);
-    let no = |screen: &[String], why: &str| assert!(!(SCREEN.seen)(screen, &a), "{why}");
+    let no = |screen: &[String], why: &str| assert!(!seen(screen, &a), "{why}");
     no(&screen!("main-160"), "主会话的框（不带 from）");
     assert!(
-        !(SCREEN.seen)(
+        !seen(
             &screen!("wide-160"),
             &sub_ask("touch ./plum.txt", Some("scout"))
         ),
         "别的 agent"
     );
     assert!(
-        !(SCREEN.seen)(&screen!("wide-160"), &sub_ask("touch ./pear.txt", GP)),
+        !seen(&screen!("wide-160"), &sub_ask("touch ./pear.txt", GP)),
         "别的命令"
     );
     no(&screen!("queue-first"), "1 of 2：正显示的是排着的另一条");
@@ -668,10 +705,7 @@ fn a_box_that_is_not_this_request_is_not_seen() {
         short.first().is_some_and(|l| l.starts_with('╌')),
         "矮窗夹具从虚线起"
     );
-    assert!(
-        !(SCREEN.seen)(&short, &sub_ask(LONG_CMD, GP)),
-        "矮窗：看不见标题"
-    );
+    assert!(!seen(&short, &sub_ask(LONG_CMD, GP)), "矮窗：看不见标题");
     // 问句下面没有 N. Yes … N. No。
     let mut bare = screen!("wide-160");
     bare.retain(|l| !l.trim_start().starts_with("❯ 1.") && !l.trim_start().starts_with("4. No"));
@@ -680,7 +714,7 @@ fn a_box_that_is_not_this_request_is_not_seen() {
     // 主会话那一条（不带 agent_type）对上的是不带 from 的那一形。
     let main = sub_ask("touch ./plum.txt", None);
     assert!(
-        !(SCREEN.seen)(&screen!("wide-160"), &main),
+        !seen(&screen!("wide-160"), &main),
         "主会话那条不认子 agent 的框"
     );
 }
@@ -690,13 +724,10 @@ fn a_box_that_is_not_this_request_is_not_seen() {
 fn a_command_that_differs_only_in_spaces_or_an_agent_without_a_kind_is_not_seen() {
     let wide = screen!("wide-160");
     assert!(
-        !(SCREEN.seen)(&wide, &sub_ask("touch  ./plum.txt", GP)),
+        !seen(&wide, &sub_ask("touch  ./plum.txt", GP)),
         "多一个空格"
     );
-    assert!(
-        !(SCREEN.seen)(&wide, &sub_ask("touch./plum.txt", GP)),
-        "少一个空格"
-    );
+    assert!(!seen(&wide, &sub_ask("touch./plum.txt", GP)), "少一个空格");
     let wrap = screen!("wrap-60");
     assert!(
         wrap.iter()
@@ -704,7 +735,7 @@ fn a_command_that_differs_only_in_spaces_or_an_agent_without_a_kind_is_not_seen(
         "60 宽夹具按词折了行"
     );
     assert!(
-        (SCREEN.seen)(&wrap, &sub_ask(LONG_CMD, GP)),
+        seen(&wrap, &sub_ask(LONG_CMD, GP)),
         "按词折行处丢掉的那个空格不算差"
     );
     let mut v = bash_req();
@@ -712,7 +743,7 @@ fn a_command_that_differs_only_in_spaces_or_an_agent_without_a_kind_is_not_seen(
     v["agent_id"] = json!("a-9");
     let kindless = read(&v).unwrap();
     assert!(kindless.blocks_terminal);
-    assert!(!(SCREEN.seen)(&screen!("main-160"), &kindless), "没带种类");
+    assert!(!seen(&screen!("main-160"), &kindless), "没带种类");
 }
 
 /// ★ 选项折行：续行照缩进认（比编号那一格更靠右），不照开头数字 —— 续行恰好以「3. 」打头也不算一项。
@@ -724,10 +755,7 @@ fn an_option_wrapped_onto_a_line_that_starts_with_a_number_is_still_one_option()
         .position(|l| l.trim() == "project")
         .expect("60 宽夹具里选项折了行");
     s[at] = s[at].replace("project", "3. project");
-    assert!(
-        (SCREEN.seen)(&s, &sub_ask(LONG_CMD, GP)),
-        "续行被当成了一项"
-    );
+    assert!(seen(&s, &sub_ask(LONG_CMD, GP)), "续行被当成了一项");
 }
 
 /// ★ 屏上说还排着几条（连正显示的这一条）：`k of n` ⇒ n − k + 1；不画（只一条 · 窄窗）⇒ 不知道。
@@ -739,10 +767,210 @@ fn the_box_says_how_many_are_still_queued() {
     assert_eq!((SCREEN.queued)(&screen!("queue-done")), None);
 }
 
+const CAT_CMD: &str = "cat /cfg/projects/p/tool-results/b1.txt";
+const LANE: Option<&str> = Some("lane");
+
+/// ★ 第二道虚线与问句之间多一行理由（敏感文件 · 读被挡着那几种）不碍认框：编号排法读成四项。
+#[test]
+fn a_box_with_a_reason_line_reads_as_the_numbered_box() {
+    use crate::agents::Meaning;
+    let s = screen!("reason-160");
+    assert!(s
+        .iter()
+        .any(|l| l.trim_start().starts_with("│ Claude requested")));
+    let b = (SCREEN.read)(&s, &sub_ask(CAT_CMD, LANE)).expect("认得出");
+    assert_eq!(
+        b.options,
+        [
+            opt(Meaning::Allow, Some(1)),
+            opt(Meaning::Other, Some(2)),
+            opt(Meaning::Other, Some(3)),
+            opt(Meaning::Deny, Some(4)),
+        ]
+    );
+    assert_eq!(b.cursor, Some(0));
+}
+
+/// ★ auto mode 自己要人批的那一形（无编号两项、否在前）读成 `[Deny, Allow]`、不带编号，光标照 `❯`；
+/// 不是这一条的命令 · agent 照旧不认。
+#[test]
+fn the_default_no_box_reads_as_deny_then_allow_with_its_cursor() {
+    use crate::agents::{ChoiceBox, Meaning};
+    let a = sub_ask(CAT_CMD, LANE);
+    let no = screen!("no-yes-160");
+    let yes = screen!("no-yes-down-160");
+    let two = vec![opt(Meaning::Deny, None), opt(Meaning::Allow, None)];
+    assert_eq!(
+        (SCREEN.read)(&no, &a),
+        Some(ChoiceBox {
+            options: two.clone(),
+            cursor: Some(0)
+        }),
+        "光标在 No"
+    );
+    assert_eq!(
+        (SCREEN.read)(&yes, &a),
+        Some(ChoiceBox {
+            options: two,
+            cursor: Some(1)
+        }),
+        "光标在 Yes"
+    );
+    assert!(!seen(&no, &sub_ask("cat /other.txt", LANE)), "别的命令");
+    assert!(!seen(&no, &sub_ask(CAT_CMD, GP)), "别的 agent");
+    assert_eq!((SCREEN.queued)(&no), None);
+}
+
+/// ★ 无编号两项那一段差一点都读不出：没有光标行 · 两个光标 · 多出一项 · 次序反了。
+#[test]
+fn a_default_no_box_that_is_off_by_one_detail_is_not_seen() {
+    let a = sub_ask(CAT_CMD, LANE);
+    let edit = |f: &dyn Fn(&mut Vec<String>)| {
+        let mut s = screen!("no-yes-160");
+        f(&mut s);
+        s
+    };
+    let at = |s: &Vec<String>, t: &str| {
+        s.iter()
+            .position(|l| l.trim_start().trim_start_matches('❯').trim() == t)
+            .unwrap()
+    };
+    let no_cursor = edit(&|s| {
+        let i = at(s, "No");
+        s[i] = "   No".to_string();
+    });
+    let two_cursors = edit(&|s| {
+        let i = at(s, "Yes");
+        s[i] = " ❯ Yes".to_string();
+    });
+    let three = edit(&|s| {
+        let i = at(s, "Yes");
+        s.insert(i + 1, "   Maybe".to_string());
+    });
+    let swapped = edit(&|s| {
+        let (i, j) = (at(s, "No"), at(s, "Yes"));
+        s.swap(i, j);
+    });
+    for (s, why) in [
+        (no_cursor, "没有光标行"),
+        (two_cursors, "两个光标"),
+        (three, "多出一项"),
+        (swapped, "Yes 在前"),
+    ] {
+        assert!(!seen(&s, &a), "{why}");
+    }
+}
+
 /// ★ 排着几条只读正显示的这个框的标题：40 列拆栏（标题不以 `Bash command` 起头）时，回滚区里更早那个框的 `k of n` 不算。
 #[test]
 fn the_queue_count_is_read_only_from_the_box_now_shown() {
     let mut s = screen!("queue-first");
     s.extend(screen!("split-40"));
     assert_eq!((SCREEN.queued)(&s), None);
+}
+
+/// 手造的一份会话记录（编的路径）：`lines` 逐行写进系统临时目录；回它的路径（调用方删）。
+fn record_with(tag: &str, lines: &[Value]) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("cc-unhooked-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join("s-1.jsonl");
+    let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(&p, body).unwrap();
+    p
+}
+
+fn tool_use(id: &str, command: &str, sidechain: bool) -> Value {
+    tool_use_in("msg_0", id, command, sidechain)
+}
+
+/// 同一次应答（`msg`）里的一个 `tool_use`（并行发几个时一个一行、`message.id` 相同）。
+fn tool_use_in(msg: &str, id: &str, command: &str, sidechain: bool) -> Value {
+    json!({
+        "type": "assistant", "isSidechain": sidechain, "sessionId": "s-1",
+        "message": {"id": msg, "role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": "Bash",
+             "input": {"command": command, "description": "Read audit section"}}
+        ]}
+    })
+}
+
+fn tool_result(id: &str) -> Value {
+    json!({
+        "type": "user", "isSidechain": false, "sessionId": "s-1",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": "ok"}
+        ]}
+    })
+}
+
+/// ★ 没 hook 的那一种（主会话 auto mode 判不了、交给人批）：记录尾最后一步是主会话链上、还没结果的 `tool_use` ⇒
+/// 交回那一步的 id ＋ 补出的那一条（工具 · 参数原样 · 挡着终端 · 子 agent 两格空），认框认得出主会话那一形的无编号框；
+/// 那一步有了结果 · 最后一步在子 agent 链上 ⇒ 不补。
+#[test]
+fn an_unhooked_main_session_step_is_lifted_from_the_record() {
+    let unhooked = SCREEN.unhooked.expect("Claude 补得出没 hook 的那一种");
+    let p = record_with(
+        "open",
+        &[tool_result("toolu_0"), tool_use("toolu_1", CAT_CMD, false)],
+    );
+    let (id, a) = unhooked(&p, "s-1").expect("补得出");
+    assert_eq!(id, "toolu_1");
+    assert_eq!(
+        (a.sid.as_str(), a.kind, a.tool.as_str()),
+        ("s-1", AskKind::Approve, "Bash")
+    );
+    assert_eq!(a.input["command"], json!(CAT_CMD));
+    assert!(a.blocks_terminal);
+    assert_eq!((a.agent_id.clone(), a.agent_type.clone()), (None, None));
+    let main_box: Vec<String> = screen!("no-yes-160")
+        .into_iter()
+        .map(|l| l.replace("Bash command · from the lane agent", "Bash command"))
+        .collect();
+    assert!(seen(&main_box, &a), "主会话那一形的无编号框认得出");
+    let _ = std::fs::remove_dir_all(p.parent().unwrap());
+
+    let done = record_with(
+        "done",
+        &[tool_use("toolu_1", CAT_CMD, false), tool_result("toolu_1")],
+    );
+    assert_eq!(unhooked(&done, "s-1").map(|x| x.0), None, "那一步有了结果");
+    let _ = std::fs::remove_dir_all(done.parent().unwrap());
+    let side = record_with(
+        "side",
+        &[
+            tool_use_in("msg_1", "toolu_1", CAT_CMD, false),
+            tool_result("toolu_1"),
+            tool_use_in("msg_2", "toolu_2", CAT_CMD, true),
+        ],
+    );
+    assert_eq!(
+        unhooked(&side, "s-1").map(|x| x.0),
+        None,
+        "没结果的只在子 agent 链上"
+    );
+    let _ = std::fs::remove_dir_all(side.parent().unwrap());
+
+    // 一次应答并行发了两个：框先弹头一个 ⇒ 补头一个；头一个有了结果 ⇒ 补第二个。
+    let two = |tag, first_done: bool| {
+        let mut lines = vec![
+            tool_use_in("msg_3", "toolu_a", CAT_CMD, false),
+            tool_use_in("msg_3", "toolu_b", "ls /cfg", false),
+        ];
+        if first_done {
+            lines.push(tool_result("toolu_a"));
+        }
+        record_with(tag, &lines)
+    };
+    let both = two("both", false);
+    assert_eq!(
+        unhooked(&both, "s-1").map(|x| x.0).as_deref(),
+        Some("toolu_a")
+    );
+    let _ = std::fs::remove_dir_all(both.parent().unwrap());
+    let next = two("next", true);
+    assert_eq!(
+        unhooked(&next, "s-1").map(|x| x.0).as_deref(),
+        Some("toolu_b")
+    );
+    let _ = std::fs::remove_dir_all(next.parent().unwrap());
 }

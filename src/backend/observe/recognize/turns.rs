@@ -27,7 +27,7 @@ pub(crate) const REPLY_LINES: usize = 3;
 /// 一轮。键名全称。
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(rename_all = "camelCase")]
 pub struct TurnRow {
     /// 这一轮开头那一行（你说的那句）的字节位置 ⇒ 下次从这里接着取；这一轮的范围到下一轮的 `at`（最后一轮到文件尾）。
@@ -82,7 +82,7 @@ pub struct TurnRow {
 /// 一段过程（一行）。
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "FoldSegment"))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Fold {
@@ -96,7 +96,8 @@ pub(crate) struct Fold {
     /// 那一行右端那一截。
     pub(crate) span: Span,
     /// 这一段管到哪一条为止（不含）：段后面紧跟的那一条 —— 这一轮下一条露着的，或下一轮你那句（那一轮在不在主线上都一样：
-    /// 回退掉的那一轮不归上一轮的段）。只有最后一轮的尾巴那一段没有（到记录尾）：别的段都有，两端只照 `after` → `until` 收段、不另找边界。
+    /// 回退掉的那一轮不归上一轮的段）。只有最后一轮的尾巴那一段没有（到记录尾）。哪张卡归哪段两端照 `ids` 查；
+    /// 两头的行号（`after_line` · `until_line`）给骨架账本取这一段收着的那几行。
     pub(crate) until: Option<String>,
     /// `until` 那一条的行号（没有 ⇒ 没有）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number | null"))]
@@ -105,6 +106,11 @@ pub(crate) struct Fold {
     pub(crate) phase: Phase,
     /// 这一段里第一处失败落在哪（「跳到第一处失败」照它走，界面不自己找）；这一段没有失败 ⇒ 没有。
     pub(crate) first_fail: Option<FailAt>,
+    /// 这一段收着的那几条记录画成的卡上的 id（文件序；露着的两头不在里面；没有自己 id 的记录照记录页按起点合成，
+    /// [`crate::agents::line_id`]）：哪张卡归哪一段只在这里算一次，
+    /// 两端照它查表（卡的记录 id 在哪一段里就归哪一段），不顺着流走 `after` → `until`。主线外的记录不在任何一段里：
+    /// 回退从你那一句起，那一句开的那几轮整轮不出（冷扫按主线外清单滤），上一轮的段停在它之前（`until`）。
+    pub(crate) ids: Vec<String>,
     /// 这一段第一条 / 最后一条记录的时刻（右端那一截按它写，不出帧）。
     #[serde(skip)]
     start: String,
@@ -119,7 +125,7 @@ pub(crate) struct Fold {
 /// 收场通知说失败 ⇒ 那条通知自己（`tool` 没有）。
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "FoldFail"))]
 pub(crate) struct FailAt {
     pub(crate) uuid: String,
@@ -132,7 +138,7 @@ pub(crate) struct FailAt {
 /// 一轮 / 一段此刻的样子。
 #[derive(Debug, Default, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "TurnPhase"))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Phase {
@@ -145,7 +151,7 @@ pub(crate) enum Phase {
 /// 过程行的一段字。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "TurnPart"))]
 pub(crate) struct Part {
     pub(crate) text: String,
@@ -158,7 +164,7 @@ pub(crate) use crate::common::cells::Tone;
 /// 右端那一截：字里若有 `{dur}`，界面填 `to − from`（`to` 缺 ⇒ 现在 − `from`，毫秒）的用时；别的照抄。
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[cfg_attr(any(test, feature = "ts"), ts(rename = "TurnSpan"))]
 pub(crate) struct Span {
     pub(crate) text: String,
@@ -175,6 +181,8 @@ const DUR_SLOT: &str = "{dur}";
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Item {
     uuid: Option<String>,
+    /// 它画成的卡上的那个 id（同记录页：有自己的 id 就是它，没有 ⇒ 按起点字节合成，[`crate::agents::line_id`]）：段的成员写它。
+    card: String,
     /// 行号（划段时段的两头按它给）。
     line: u64,
     ts: String,
@@ -361,13 +369,13 @@ impl Open {
         r.reply = reply_head(&self.reply_text);
         // 划段：露着的那一条把过程隔开；一段从「你那句 / 露着的某一条」之后起，到下一条露着的为止。
         let mut after = (r.uuid.clone(), r.line);
-        let mut seg: Option<(Tally, String, String)> = None;
+        let mut seg: Option<(Tally, String, String, Vec<String>)> = None;
         let mut folds = Vec::new();
-        let flush = |seg: &mut Option<(Tally, String, String)>,
+        let flush = |seg: &mut Option<(Tally, String, String, Vec<String>)>,
                      after: &(String, u64),
                      until: Option<(&str, u64)>,
                      folds: &mut Vec<Fold>| {
-            if let Some((tally, start, end)) = seg.take() {
+            if let Some((tally, start, end, ids)) = seg.take() {
                 if let Some(parts) = tally.parts() {
                     folds.push(Fold {
                         after: after.0.clone(),
@@ -378,6 +386,7 @@ impl Open {
                         until_line: until.map(|(_, l)| l),
                         phase: Phase::Idle,
                         first_fail: tally.first_fail,
+                        ids,
                         start,
                         end,
                         start_text: String::new(),
@@ -392,8 +401,9 @@ impl Open {
                 after = (u.clone(), it.line);
                 continue;
             }
-            let (tally, start, end) = seg.get_or_insert_with(Default::default);
+            let (tally, start, end, ids) = seg.get_or_insert_with(Default::default);
             tally.add(it, &self.agent_runs);
+            ids.push(it.card.clone());
             if !it.ts.is_empty() {
                 if start.is_empty() {
                     *start = it.ts.clone();
@@ -571,11 +581,12 @@ fn fail_of_call(items: &[Item], of: Option<&str>, uuid: Option<&str>, line: u64)
 }
 
 /// 一条主线记录（`kind` 那一家的，`beat` 是它的一拍）喂进开着的那一轮。
-fn feed(kind: &str, t: &mut Open, v: &Value, beat: &Beat, line: u64) {
+fn feed(kind: &str, t: &mut Open, v: &Value, beat: &Beat, at: u64, line: u64) {
     let ts = beat.at.as_deref().unwrap_or("");
     let uuid = beat.id.as_deref().filter(|u| !u.is_empty());
     let mut it = Item {
         uuid: uuid.map(str::to_string),
+        card: uuid.map_or_else(|| crate::agents::line_id(at), str::to_string),
         line,
         ts: ts.to_string(),
         ..Item::default()
@@ -673,7 +684,7 @@ fn feed(kind: &str, t: &mut Open, v: &Value, beat: &Beat, line: u64) {
                 use crate::agents::Speaker;
                 match &said.speaker {
                     Speaker::TaskNotification { task_id, end, .. } => {
-                        let failed = *end == Some(cmd_wire::record::TaskEnd::Failed);
+                        let failed = *end == Some(cmd_wire::sessions::record::TaskEnd::Failed);
                         if failed && it.fail.is_none() {
                             it.fail = it.uuid.clone().map(|uuid| FailAt {
                                 uuid,
@@ -837,7 +848,7 @@ impl TurnScan {
             return None;
         }
         if let Some(t) = self.open.as_mut() {
-            feed(kind, t, v, beat, line);
+            feed(kind, t, v, beat, at, line);
         }
         None
     }

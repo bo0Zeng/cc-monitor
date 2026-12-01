@@ -1,5 +1,5 @@
 //! ★ 额度的**显示态**（纯函数）：一个号此刻该画成什么样的那一判 —— 态 · 卡人的那一格 · 每个语义位的数与用满。
-//! 写成什么字、什么语气不在这里（`faces/quota_rows.rs` 照这里判好的写）。
+//! 写成什么字、什么语气不在这里（`faces/accounts/quota/quota_rows.rs` 照这里判好的写）。
 //!
 //! | 态 | 判 |
 //! |---|---|
@@ -13,17 +13,17 @@
 //! 每个语义位另带一格 `full`（用满：照 `rules::standing::used_up` 那一处判）。
 //! 语义位取哪个窗口照事实那一处的挑法（`facts::pick`）。「此刻发不发得出去」不在这里判（`rules::standing`）。
 //!
-//! 另叠一格 `stale`：最后一次看到距今超过 [`STALE_AFTER`]。各窗口照原名的那几格（[`windows_of`]）由调用方按额度账那一条补上；
+//! 另叠一格 `stale`：有一窗陈了（只问 [`facts::stale`]，窗长照那一家的窗口键读）。各窗口照原名的那几格（[`windows_of`]）由调用方按额度账那一条补上；
 //! 一个窗口这里只判 `full` · `near`（不上线）；它的 `tone` 由出口照这两格写（用满 ⇒ fail · 快满 ⇒ warn），线上类型里没有另一格。
 
 use super::facts::{self, Kind};
-use super::rules::standing;
 use crate::agents::{QuotaReading, QuotaStatus};
 use crate::common::cells::{Tone, Words};
-use cmd_wire::quota::Source;
-pub use cmd_wire::quota::{LoginState, QuotaState, Usage};
+use crate::rotation::rules::standing;
+use cmd_wire::accounts::quota::Source;
+pub use cmd_wire::accounts::quota::{LoginState, QuotaState, Usage};
 
-/// 一个语义位那一格（后端的行：线上 [`cmd_wire::quota::SlotShow`] 那几格 ＋ 只给后端看的 `window`）。
+/// 一个语义位那一格（后端的行：线上 [`cmd_wire::accounts::quota::SlotShow`] 那几格 ＋ 只给后端看的 `window`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotShow {
     pub slot: String,
@@ -42,11 +42,54 @@ pub struct SlotShow {
 pub enum Lapsed {
     /// 那一家查得了用量：到点那一下后端已在重读（`accounts/quota/reread.rs`），读回来之前写「读取中」。
     Reading,
-    /// 那一家查不了用量，或这一刻重读没成（账上记着）：只说已重置，不编数。
-    Reset,
+    /// 那一家查不了用量，或这一刻重读没成（账上记着）：只说没读到，不编数、不说「已重置」（只有真读到才有新数）。
+    NotRead,
 }
 
-/// 一个窗口那一格（后端的行：线上 [`cmd_wire::quota::WindowShow`] 那几格 ＋ 只给后端看的 `resets_at_text` · `resets_at_rel_text` · `seen_at` · `lapsed`）。
+/// 读数没跟上的那一句的料（[`unread`]）：这号最后一次读到的时刻 · 为什么没读到（说不出 ⇒ 缺）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lagging {
+    pub since: u64,
+    pub why: Option<super::ledger::RereadWhy>,
+}
+
+/// ★ 这号的读数没跟上（唯一判法）：有一窗陈了（[`QuotaShow::stale`]）或有窗重置后没读到（[`Lapsed::NotRead`]）⇒
+/// 号级「看到之后已重置过」照 [`QuotaShow::settle_lapsed`] 补成没读到的那一窗也算（同那一窗那一行的判法）。
+/// 多久没读到从没跟上的那几窗里最早一次读到算（[`super::ledger::Observed::window_seen`]；说不出是哪几窗 ⇒ 这号最后一次读到）；
+/// 为什么：号需登录 ⇒ 需登录；否则照额度账那一记（`reread_miss`）；没记 ⇒ 缺。各窗口（[`windows_of`]）补上之后才作数。
+pub fn unread(o: &super::ledger::Observed, sh: &QuotaShow, now: u64) -> Option<Lagging> {
+    let mut settled = sh.clone();
+    let account_level = settled.settle_lapsed();
+    let span = super::ledger::family_span(&o.agent);
+    let behind: Vec<&str> = o
+        .reading
+        .windows
+        .iter()
+        .filter(|w| {
+            span(&w.name).is_some_and(|s| facts::stale(o, w, s, now))
+                || settled
+                    .windows
+                    .iter()
+                    .any(|x| x.name == w.name && x.lapsed == Some(Lapsed::NotRead))
+        })
+        .map(|w| w.name.as_str())
+        .collect();
+    let lapsed = account_level == Some(Lapsed::NotRead);
+    (sh.stale || lapsed || !behind.is_empty()).then(|| Lagging {
+        since: behind
+            .iter()
+            .map(|n| o.window_seen(n).at)
+            .min()
+            .unwrap_or(o.seen_at),
+        why: if sh.login == LoginState::NeedsLogin {
+            Some(super::ledger::RereadWhy::Login)
+        } else {
+            o.reread_miss.map(|m| m.why)
+        },
+    })
+}
+
+/// 一个窗口那一格（后端的行：线上 [`cmd_wire::accounts::quota::WindowShow`] 那几格 ＋ 只给后端看的 `resets_at_text` · `resets_at_rel_text` · `seen_at` · `lapsed`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowShow {
     pub name: String,
@@ -62,19 +105,19 @@ pub struct WindowShow {
     pub from: Source,
     pub tokens_per_pct: Option<u64>,
     pub per_pct_text: Option<Words>,
-    /// 重置时刻已过、之后没再读到 ⇒ 读取中 / 已重置（[`Lapsed`]）；没过 ⇒ 缺。写行读它，不上线。
+    /// 重置时刻已过、之后没再读到 ⇒ 读取中 / 未读到（[`Lapsed`]）；没过 ⇒ 缺。写行读它，不上线。
     pub lapsed: Option<Lapsed>,
     /// 用满（`standing::used_up` 那一处判）。写语气读它，不上线。
     pub full: bool,
     /// 快满（用到 [`NEAR_DEFAULT`]）。写语气读它，不上线。
     pub near: bool,
-    /// 语气：这里不判、留常规，由出口照 `full` · `near` 写（`faces/quota_rows.rs` 的 `written`）。
+    /// 语气：这里不判、留常规，由出口照 `full` · `near` 写（`faces/accounts/quota/quota_rows.rs` 的 `written`）。
     pub tone: Tone,
-    /// 这一窗在这个号那几行里是第几行：这里不判、留空，由出口写行时记（`faces/quota_rows.rs` 的 `seen_block`）。
+    /// 这一窗在这个号那几行里是第几行：这里不判、留空，由出口写行时记（`faces/accounts/quota/quota_rows.rs` 的 `seen_block`）。
     pub row: Option<u32>,
 }
 
-/// 一个号的显示态（后端的行：线上 [`cmd_wire::quota::QuotaShow`] 那几格 ＋ 只给后端看的 `limiting`）。
+/// 一个号的显示态（后端的行：线上 [`cmd_wire::accounts::quota::QuotaShow`] 那几格 ＋ 只给后端看的 `limiting`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotaShow {
     pub kind: Kind,
@@ -86,11 +129,13 @@ pub struct QuotaShow {
     pub login: LoginState,
     pub windows: Vec<WindowShow>,
     pub usage: Usage,
+    /// 读数没跟上的那一句的料（[`unread`]；调用方补上各窗口之后填）。写行读它，不上线。
+    pub unread: Option<Lagging>,
 }
 
 impl SlotShow {
     /// 出口那一下：造线上那一格（只给后端看的几格留下）。
-    pub fn wire(self) -> cmd_wire::quota::SlotShow {
+    pub fn wire(self) -> cmd_wire::accounts::quota::SlotShow {
         let SlotShow {
             slot,
             pct,
@@ -101,7 +146,7 @@ impl SlotShow {
             per_pct_text,
             window: _,
         } = self;
-        cmd_wire::quota::SlotShow {
+        cmd_wire::accounts::quota::SlotShow {
             slot,
             pct,
             resets_at,
@@ -115,7 +160,7 @@ impl SlotShow {
 
 impl WindowShow {
     /// 出口那一下：造线上那一格（只给后端看的几格留下）。
-    pub fn wire(self) -> cmd_wire::quota::WindowShow {
+    pub fn wire(self) -> cmd_wire::accounts::quota::WindowShow {
         let WindowShow {
             name,
             key,
@@ -133,7 +178,7 @@ impl WindowShow {
             tone,
             row,
         } = self;
-        cmd_wire::quota::WindowShow {
+        cmd_wire::accounts::quota::WindowShow {
             name,
             key,
             pct,
@@ -148,8 +193,8 @@ impl WindowShow {
 }
 
 impl QuotaShow {
-    /// ★ 号级「已重置」（[`QuotaState::ResetSinceSeen`]）与窗口级是一个判法（唯一一处）：卡着的那一格取的那一窗过了重置 ⇒ 照那一窗（读取中 / 已重置）；
-    /// 那一窗自己没过（过了的是回包那一刻 · 超额那一刻）⇒ 那一窗也记成已重置（没有哪一窗在到点重读），行 · 语义位 · 计量条都照它。
+    /// ★ 号级「看到之后已重置过」（[`QuotaState::ResetSinceSeen`]）与窗口级是一个判法（唯一一处）：卡着的那一格取的那一窗过了重置 ⇒ 照那一窗（读取中 / 未读到）；
+    /// 那一窗自己没过（过了的是回包那一刻 · 超额那一刻）⇒ 那一窗也记成未读到（没有哪一窗在到点重读），行 · 语义位 · 计量条都照它。
     /// 交回号级那一句；不是这一态 ⇒ 缺。各窗口（[`windows_of`]）补上之后才作数。
     pub fn settle_lapsed(&mut self) -> Option<Lapsed> {
         if self.state != QuotaState::ResetSinceSeen {
@@ -162,24 +207,25 @@ impl QuotaShow {
             .map(|s| s.window.clone());
         let w = window.and_then(|n| self.windows.iter_mut().find(|w| w.name == n));
         Some(match w {
-            Some(w) => *w.lapsed.get_or_insert(Lapsed::Reset),
-            None => Lapsed::Reset,
+            Some(w) => *w.lapsed.get_or_insert(Lapsed::NotRead),
+            None => Lapsed::NotRead,
         })
     }
 
     /// 出口那一下：造线上的显示态（只给后端看的那一格留下）。
-    pub fn wire(self) -> cmd_wire::quota::QuotaShow {
+    pub fn wire(self) -> cmd_wire::accounts::quota::QuotaShow {
         let QuotaShow {
             kind,
             state,
             stale,
             limiting: _,
+            unread: _,
             slots,
             login,
             windows,
             usage,
         } = self;
-        cmd_wire::quota::QuotaShow {
+        cmd_wire::accounts::quota::QuotaShow {
             kind,
             state,
             stale,
@@ -194,11 +240,11 @@ impl QuotaShow {
 /// 「快满」的门槛（%）。
 pub(crate) const NEAR_DEFAULT: u8 = 80;
 
-/// 最后一次看到距今超过这么多秒 ⇒ 数旧。
-pub(crate) const STALE_AFTER: u64 = 30 * 60;
-
 /// 画出来的语义位，按这个次序出。
-const SLOTS: [&str; 2] = [cmd_wire::quota::SLOT_5H, cmd_wire::quota::SLOT_7D];
+const SLOTS: [&str; 2] = [
+    cmd_wire::accounts::quota::SLOT_5H,
+    cmd_wire::accounts::quota::SLOT_7D,
+];
 
 /// 额度账上一条的各窗口（照原名、照出现的次序）：数 · 重置 · 哪来的 · 1% ≈ 多少 · 用满 / 快满那一判（语气留给出口写）。
 /// 这个号会不会到点重读照那一处判（[`super::reread::rereadable`]）。
@@ -226,7 +272,7 @@ pub fn windows_of_with(
                 if can && !o.reread_failed_for(&w.name, w.resets_at) {
                     Lapsed::Reading
                 } else {
-                    Lapsed::Reset
+                    Lapsed::NotRead
                 }
             });
             let pct = pct_now(w, now);
@@ -300,14 +346,14 @@ fn slots_of(
         .collect()
 }
 
-/// ★ 判一个号的显示态。`seen` ＝ 额度账上那一条（快照 ＋ 看到的时刻）。字与语气（每格的 `text` · `tone` · `usage`）留空，由出口写。
+/// ★ 判一个号的显示态。`seen` ＝ 额度账上那一条（快照 ＋ 每窗看到的时刻）。字与语气（每格的 `text` · `tone` · `usage`）留空，由出口写。
 pub fn show(
-    seen: Option<(&QuotaReading, u64)>,
+    seen: Option<&super::ledger::Observed>,
     facts: Facts,
     now: u64,
     slot: &dyn Fn(&str) -> Option<&'static str>,
 ) -> QuotaShow {
-    let Some((r, seen_at)) = seen else {
+    let Some(o) = seen else {
         return QuotaShow {
             kind: facts.kind,
             state: QuotaState::Unseen,
@@ -317,8 +363,10 @@ pub fn show(
             login: facts.login,
             windows: Vec::new(),
             usage: Usage::default(),
+            unread: None,
         };
     };
+    let r = &o.reading;
     let slots = slots_of(r, now, slot);
     let limiting = r
         .limiting
@@ -359,9 +407,14 @@ pub fn show(
     };
     QuotaShow {
         usage: Usage::default(),
+        unread: None,
         kind: facts.kind,
         state,
-        stale: now.saturating_sub(seen_at) > STALE_AFTER,
+        // 有一窗陈了（[`facts::stale`]，窗长照那一家窗口键读出的）。
+        stale: r.windows.iter().any(|w| {
+            super::ledger::family_span(&o.agent)(&w.name)
+                .is_some_and(|s| facts::stale(o, w, s, now))
+        }),
         limiting,
         slots,
         login: facts.login,

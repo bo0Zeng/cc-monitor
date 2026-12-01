@@ -15,7 +15,7 @@
 //! - 读环境只抠写死的那几个键（`TMUX` · `TMUX_PANE` · `SSH_CONNECTION` · `LC_CCM_WINDOW`），不回整份环境。
 //! - `LC_CCM_WINDOW` 是本机那个终端窗口的标签（PowerShell 接入块设、经 ssh 送过来），这里只原样回显，认窗口归本机。
 //! - 零定时器：只在被问时答。读不了别人的进程 ⇒ 照实说 `unreadable`。
-//! - 问它的是别台的本机后端（`--resident-call`，`faces/session_window_face.rs`）；本机会话那一问在同一进程里走 [`here_by`]（连进程号一起交）。
+//! - 问它的是别台的本机后端（`--resident-call`，`faces/sessions/session_window_face.rs`）；本机会话那一问在同一进程里走 [`here_by`]（连进程号一起交）。
 
 use crate::common::said::Said;
 use serde::{Deserialize, Serialize};
@@ -53,7 +53,7 @@ pub(crate) enum Shown {
 /// `session-terminals` 的入参。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields)]
 pub struct SidReq {
     /// 会话 id。
@@ -70,12 +70,10 @@ pub fn answer_at(home: impl crate::agents::IntoHomes, req: &SidReq) -> Result<Sh
         .first()
         .copied()
         .ok_or_else(|| {
-            Said::new(
-                "no_such_session",
-                crate::common::contract::malformed(
-                    "no running session with that `sid` on this machine",
-                ),
+            crate::common::contract::malformed_said(
+                "no running session with that `sid` on this machine",
             )
+            .coded("no_such_session")
         })?;
     Ok(product(&shown_by(pid)?))
 }
@@ -84,7 +82,7 @@ pub fn answer_at(home: impl crate::agents::IntoHomes, req: &SidReq) -> Result<Sh
 /// 问它的那台本机后端（`session-window`）照同一个类型解回来。
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct Showing {
     /// 此刻显示它的终端，最近动静在前，最多 16 个。
     pub terminals: Vec<Terminal>,
@@ -100,7 +98,7 @@ pub struct Showing {
 /// 一个终端都没有的原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(rename_all = "kebab-case")]
 pub enum ShownWhy {
     /// 在 tmux 或托管终端里、没终端连着（能接回去：本机照它给［在终端里打开］）。

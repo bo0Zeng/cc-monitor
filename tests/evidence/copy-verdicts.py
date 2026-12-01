@@ -132,10 +132,6 @@ def probe_control(census=None, body: str = PROBE_BODY) -> tuple[bool, list[str]]
     return got == [PROBE_BAND], got
 
 
-def census_table() -> dict:
-    return json.loads((REPO / "src" / "shared" / "copy" / "table.json").read_text(encoding="utf-8")).get("entries", {})
-
-
 def load_census():
     spec = importlib.util.spec_from_file_location("k_t68_census", CENSUS_PATH)
     mod = importlib.util.module_from_spec(spec)
@@ -305,7 +301,8 @@ def run_check(band, ledger_path: Path, as_json: bool, probe: tuple[bool, list[st
     for r in rows:
         v = r["verdict"]
         vc[next(p for p in VERDICT_PREFIXES if v.startswith(p)) if v.startswith(VERDICT_PREFIXES) else "?"] += 1
-    aria = aria_kind_check(LAST_MAIN, all_copy_refs(census or load_census()), census_table())
+    census = census or load_census()
+    aria = aria_kind_check(LAST_MAIN, all_copy_refs(census), census.load_copy_table())
     if not aria["ok"]:
         problems += [f"只进 aria-label 的键 kind 不是 aria：{k}" for k in aria["untagged"]]
         problems += [f"kind 是 aria、却不是只进 aria-label：{k}" for k in aria["stray"]]

@@ -20,7 +20,7 @@ const { remoteRefresh, dataRefresh, boom, behaviorStub } = vi.hoisted(() => ({
 // —— 重子分区 stub 成 { element }，聚焦分组结构本身 —— //
 // 注：vi.mock 工厂被提升到文件顶部、不能引用顶层变量，故每个工厂内联一个占位类。
 // **可控抛**：`shouldThrow` 打开时构造抛，用来验"一块坏、别的块还在"。
-vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/settings/remote-section", () => ({
   // S4b-2：stub 必须**履行它替身的那份契约** —— 真 RemoteSection 在 refresh 时会调
   // `pages.addMachinePage` 注册本机页，panel 靠那一刻把 per-machine 分节安顿下来。
   // stub 不调的话，那几块就永远游离在文档之外，测试会以为它们「消失了」。
@@ -57,7 +57,7 @@ vi.mock("../../../../src/frontend/ui/settings/remote-section", () => ({
     }
   },
 }));
-vi.mock("../../../../src/frontend/ui/settings/data-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/footprint/settings/data-section", () => ({
   DataSection: class {
     element = document.createElement("div");
     refresh = dataRefresh;
@@ -70,7 +70,7 @@ vi.mock("../../../../src/frontend/ui/settings/diagnostics-section", () => ({
   },
 }));
 // `cc_integration.ts` 并进了 `machine-aliases.ts`（终端集成成了「别名」那一块 PowerShell 那一侧），它的替身随之删掉。
-vi.mock("../../../../src/frontend/ui/settings/ext-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/assets/settings/ext-section", () => ({
   ExtSection: class {
     element = document.createElement("div");
     constructor() {
@@ -80,7 +80,7 @@ vi.mock("../../../../src/frontend/ui/settings/ext-section", () => ({
   },
 }));
 // A3：账号组子分区 stub，给个可识别的 class 供断言（原「远端」空占位已被本组取代）。
-vi.mock("../../../../src/frontend/ui/settings/accounts-section", () => ({
+vi.mock("../../../../src/frontend/ui/features/accounts/settings/accounts-section", () => ({
   AccountsSection: class {
     element = (() => {
       const d = document.createElement("div");
@@ -135,6 +135,11 @@ vi.mock("../../../../src/frontend/ui/behavior", () => ({
     return [v, ...list.filter((x) => x !== v)].slice(0, 12);
   },
 }));
+// 读 config 照壳那一口的成品答：一份读成了的（空 ⇒ 外观照缺省，行为照上面那份桩）。读不成那一支在 panel-config-read 里钉。
+vi.mock("../../../../src/frontend/ui/config", async (orig) => ({
+  ...(await orig<typeof import("../../../../src/frontend/ui/config")>()),
+  loadConfig: vi.fn(async () => ({})),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({
@@ -142,7 +147,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 import { SettingsPanel } from "../../../../src/frontend/ui/settings/panel";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 import { setBehavior } from "../../../../src/frontend/ui/behavior";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { beforeEach, afterEach } from "vitest";
@@ -194,8 +199,8 @@ describe("T07 分区块隔离（真行为）", () => {
     // 而「一块坏不影响其余」这条性质现在体现在**页面结构完整**上。
     const pages = [...document.querySelectorAll(".settings-page")];
     // S6 后顶层是 3 页（cc-bus 已移出设置）；「改动足迹」并进机器页、「应用」下挂三个子页
-    // ⇒ 应用 ＋ 外观 / 日志 / 数据位置 ＋ 机器 = 5 页；顶层多一页「扩展」⇒ 6 页。
-    expect(pages.length, "六页都该在").toBe(6);
+    // ⇒ 应用 ＋ 外观 / 日志 / 数据位置 ＋ 机器 = 5 页；顶层多一页「扩展」、一页「插件」⇒ 7 页。
+    expect(pages.length, "七页都该在").toBe(7);
     expect(
       document.querySelector(".accounts-section-stub"),
       "账号块不受影响",
@@ -306,6 +311,7 @@ describe("通用页 · 行为与恢复", () => {
     await p.open();
     vi.mocked(setBehavior).mockRejectedValueOnce(new Error("盘满了-xyz"));
     const { thumb, row } = sw(copyText("settingsPanel.behavior.autoFollow"));
+    expect(thumb.getAttribute("aria-disabled"), "前提：config 读成了、开关放开（读不成会一直禁用）").toBe("false");
     thumb.click();
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));

@@ -3,8 +3,8 @@
  * 展开那一下经它取回那一行全文；不带 ⇒ 主窗口里展开一律「无法取回全文」（查看器那一路带着，主窗口这一路漏了）。
  */
 import { describe, expect, it } from "vitest";
-import { tabRenderContext } from "../../../src/frontend/ui/tab-stream-view";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { tabRenderContext } from "../../../src/frontend/ui/features/sessions/tab-stream-view";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 
 describe("主窗口 tab 建卡的上下文", () => {
   it("带着这个 tab 的「按记录 id 取回全文」", () => {

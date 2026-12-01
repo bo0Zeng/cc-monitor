@@ -46,7 +46,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { ChanError, chan, decodeFail, decodeItem, remaining, type CallError, type Item } from "../../../src/comms/inward/chan";
+import { ChanError, chan, decodeFail, decodeItem, remaining, type CallError, type Item, type Piece } from "../../../src/comms/inward/chan";
 import { budgetWithin } from "../../../src/frontend/ui/ipc/chan-caller";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { REPO_ROOT } from "../../test-support/repo-root";
@@ -333,5 +333,127 @@ describe("〔CF2〕webview 通道客户端 · subscribe", () => {
     const sub = await chan.subscribe("<local>", "session-lines", null, 5, (items) => got.push(items));
     expect(got).toEqual([[{ t: "closed", by: { ours: "Broken" } }]]);
     expect(typeof sub.want).toBe("function");
+  });
+});
+
+/**
+ * 「流」那一半（`chan.stream`）：一条流一条 Channel（`chan_stream` 的 `on`）。往这边来的：字节原样（`ArrayBuffer`）· 额度 `{credit}` ·
+ * 结束 `{end: null | Fail}`（`chan/webview.rs` 那一段）；往那边说的三条命令各恰好一次。
+ */
+describe("〔A111-2〕webview 通道客户端 · stream", () => {
+  /** 最近一次 `chan_stream` 交出去的那一格（带 `on` 那条 Channel）。 */
+  function opened(): { id: number; on: { onmessage: ((v: unknown) => void) | null } } {
+    const call = invokeMock.mock.calls.filter((c) => c[0] === "chan_stream").at(-1);
+    if (call === undefined) throw new Error("没开流");
+    return call[1] as { id: number; on: { onmessage: ((v: unknown) => void) | null } };
+  }
+  function push(v: unknown): void {
+    const on = opened().on.onmessage;
+    if (on === null) throw new Error("Channel 没人听");
+    on(v);
+  }
+  const bytesOf = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer as ArrayBuffer;
+  const calls = (cmd: string) => invokeMock.mock.calls.filter((c) => c[0] === cmd).map((c) => c[1]);
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("★ 开：`chan_stream` 带入参 · 期限 · 一开始能收多少 · 编号与那条 Channel", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    await chan.stream("devbox", "screen-view", new TextEncoder().encode('{"screen":"s1"}'), budgetWithin(5000), () => {});
+    const a = opened() as unknown as Record<string, unknown>;
+    expect(a.origin).toBe("devbox");
+    expect(a.op).toBe("screen-view");
+    expect(a.payload).toEqual(Array.from(new TextEncoder().encode('{"screen":"s1"}')));
+    expect(typeof a.leftMs).toBe("number");
+    expect(a.credit).toBeGreaterThan(0);
+  });
+
+  it("★ 收：字节原样交给调用方、当场还同样多的额度；好好关了 ⇒ 恰好一次结束", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const got: Piece[] = [];
+    await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), (p) => got.push(p));
+    const { id } = opened();
+    push(bytesOf("RFB"));
+    push({ end: null });
+    push(bytesOf("late"));
+    push({ end: null });
+    expect(got).toEqual([
+      { t: "bytes", bytes: new TextEncoder().encode("RFB") },
+      { t: "end", error: null, said: "", detail: "" },
+    ]);
+    expect(calls("chan_stream_credit")).toEqual([{ id, more: 3 }]);
+  });
+
+  it("★ 写：额度用完就等，来了额度才接着发；一段超了额度切开发", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const s = await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), () => {});
+    const { id } = opened();
+    const sent = s.send(new TextEncoder().encode("abcdef"));
+    await tick();
+    expect(calls("chan_stream_bytes"), "还没额度一个字节都不发").toEqual([]);
+    push({ credit: 4 });
+    await tick();
+    expect(calls("chan_stream_bytes")).toEqual([{ id, body: Array.from(new TextEncoder().encode("abcd")) }]);
+    push({ credit: 10 });
+    await sent;
+    expect(calls("chan_stream_bytes")).toEqual([
+      { id, body: Array.from(new TextEncoder().encode("abcd")) },
+      { id, body: Array.from(new TextEncoder().encode("ef")) },
+    ]);
+  });
+
+  it("★ 几次 `send` 同时：排成一条、字节不交错；都在等额度时都叫得醒", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const s = await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), () => {});
+    const { id } = opened();
+    const a = s.send(new TextEncoder().encode("aaaa"));
+    const b = s.send(new TextEncoder().encode("bb"));
+    await tick();
+    push({ credit: 3 });
+    await tick();
+    push({ credit: 3 });
+    await Promise.all([a, b]);
+    expect(calls("chan_stream_bytes")).toEqual([
+      { id, body: Array.from(new TextEncoder().encode("aaa")) },
+      { id, body: Array.from(new TextEncoder().encode("a")) },
+      { id, body: Array.from(new TextEncoder().encode("bb")) },
+    ]);
+    const c = s.send(new Uint8Array([1]));
+    const d = s.send(new Uint8Array([2]));
+    s.close();
+    await expect(c).rejects.toBeInstanceOf(ChanError);
+    await expect(d).rejects.toBeInstanceOf(ChanError);
+  });
+
+  it("★ 带原因关：解回三层，带那一句与复制详情；关之后 `send` 抛", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const got: Piece[] = [];
+    const s = await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), (p) => got.push(p));
+    push({ end: { err: { Ours: "Broken" }, body: [], said: "坏了", detail: "d" } });
+    expect(got).toEqual([{ t: "end", error: { layer: "ours", why: "Broken" }, said: "坏了", detail: "d" }]);
+    await expect(s.send(new Uint8Array([1]))).rejects.toBeInstanceOf(ChanError);
+  });
+
+  it("★ 本端关：`chan_stream_shut` 恰好一次；认不出的一条 ⇒ 当坏了收、告诉那边", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    const s = await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), () => {});
+    const { id } = opened();
+    s.close();
+    s.close();
+    expect(calls("chan_stream_shut")).toEqual([{ id, ok: true }]);
+
+    const got: Piece[] = [];
+    await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), (p) => got.push(p));
+    const second = opened().id;
+    push({ what: 1 });
+    expect(got).toEqual([{ t: "end", error: { layer: "ours", why: "Broken" }, said: "", detail: "" }]);
+    expect(calls("chan_stream_shut").at(-1)).toEqual({ id: second, ok: false });
+  });
+
+  it("★ 开不成：抛 `ChanError`（三层 · 那一句），同 `call`", async () => {
+    invokeMock.mockRejectedValue({ err: "Refused", body: [123, 125], said: "屏不在", detail: "" });
+    const e = await chan.stream("<local>", "screen-view", new Uint8Array(), budgetWithin(5000), () => {}).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ChanError);
+    expect((e as ChanError).error).toEqual({ layer: "peer", why: "refused", body: new Uint8Array([123, 125]) });
+    expect((e as ChanError).message).toBe("屏不在");
   });
 });

@@ -34,13 +34,17 @@ fn 关了转发_报那一行与改好的那一行() {
     assert_eq!(got.path, MAIN);
     assert_eq!(got.line, 3);
     assert_eq!(got.text, "  allowtcpforwarding   no");
-    assert_eq!(got.fix, "AllowTcpForwarding yes");
+    // 原来是 `no`：只放开本地转发那一步（`local`），不顺手把远端转发也打开。
+    assert_eq!(got.fix, "AllowTcpForwarding local");
 }
 
 #[test]
 fn 只许反向_也算关了本地转发() {
     let got = judge(&[(MAIN, "AllowTcpForwarding=remote\n")]).expect("该报");
+    // 原来远端转发就开着：两样都许（`yes`）才不把它关掉。
     assert_eq!(got.fix, "AllowTcpForwarding yes");
+    let got = judge(&[(MAIN, "AllowTcpForwarding \"NO\"\n")]).expect("该报");
+    assert_eq!(got.fix, "AllowTcpForwarding local");
 }
 
 #[test]

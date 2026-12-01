@@ -82,11 +82,7 @@ pub(crate) fn of_refusal_body(body: &[u8]) -> String {
 /// 那几项的取法住通信层（`HopFacts`），排法住 `copy_core::detail::channel`（文件窗口进程同一份）。
 pub(crate) fn of_channel(origin: &crate::origin::Origin, op: &str, e: &w::CallError) -> String {
     let f = e.hop_facts();
-    let name = if origin.is_local() {
-        copy_text("detail.label.local", &[])
-    } else {
-        origin.to_string()
-    };
+    let name = copy_core::machine_word(origin);
     let local = (!origin.is_local()).then(local_line);
     copy_core::detail::channel(
         &now(),

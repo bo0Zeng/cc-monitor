@@ -12,11 +12,11 @@ vi.mock("../../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().m
 vi.mock("../../../../src/frontend/ui/events", () => ({
   followSession: vi.fn(async () => ({ stop: () => {} })),
 }));
-vi.mock("../../../../src/frontend/ui/new-session", () => ({ openNewSession: vi.fn() }));
+vi.mock("../../../../src/frontend/ui/features/sessions/launch/new-session", () => ({ openNewSession: vi.fn() }));
 
 import { installViewerRig, userLine, viewerRig } from "../../../test-support/session-viewer-rig";
-import { SessionViewer } from "../../../../src/frontend/ui/views/session-viewer";
-import { openNewSession } from "../../../../src/frontend/ui/new-session";
+import { SessionViewer } from "../../../../src/frontend/ui/features/sessions/record/views/session-viewer";
+import { openNewSession } from "../../../../src/frontend/ui/features/sessions/launch/new-session";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 
 const SID = "0199a3b2-7c1d-7e00-8a11-1234567890ab";

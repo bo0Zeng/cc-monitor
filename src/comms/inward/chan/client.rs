@@ -33,10 +33,12 @@
 //! - **不买「对面真的停了」**：撤单那一帧只是尽力。
 
 use super::wire::{
-    err_from_wire, item_from_wire, read_frame, write_frame, Body, Budget, By, CallError, Comms,
-    Cursor, Head, HopFault, HopId, Item, Kind, Offer, Op, Origin, OursFault, Reach, Sub, Withdraw,
+    emit_to_wire, err_from_wire, item_from_wire, pair, read_frame, shut_from_wire, write_frame,
+    Body, Budget, By, CallError, Comms, Cursor, Emit, Flows, Head, HopFault, HopId, Item, Kind,
+    Link, Offer, Op, Origin, OursFault, Reach, StreamEnd, Sub, Withdraw,
 };
 use copy_core::discard::{Discard, Why};
+use futures::future::BoxFuture;
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -87,6 +89,36 @@ struct Shared {
     taps: Mutex<HashMap<u64, Arc<Mutex<Tap>>>>,
     /// 问过的那几台的能力事实（[`Client::offer`] 填）：本地撤单时据此说「那台可能还在跑」。
     offers: Mutex<HashMap<Origin, Offer>>,
+    /// 还在开的流：路由器头一回给额度（开成）或回 `Shut`（开不成）之前住这里。登记只在 `calls` 那把锁里做（同一条理由）。
+    opening: Mutex<HashMap<u64, Opening>>,
+    /// 开成了的流（接在这条连接上）。
+    flows: Flows,
+}
+
+/// 一条还在开的流：接介质那一端 ＋ 已经给路由器的额度 ＋ 开成没有的回信口。
+struct Opening {
+    end: StreamEnd,
+    granted: u64,
+    answer: oneshot::Sender<Result<(), CallError>>,
+}
+
+/// 回环那条的介质（客户端这一侧）：流要写的三样换成帧、进写队列。
+struct Wire(mpsc::Sender<Job>);
+
+impl Link for Wire {
+    fn emit(&self, id: u64, what: Emit) -> BoxFuture<'static, bool> {
+        let tx = self.0.clone();
+        let (head, body) = emit_to_wire(id, what);
+        Box::pin(async move {
+            tx.send(Job {
+                head,
+                body,
+                written: None,
+            })
+            .await
+            .is_ok()
+        })
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -113,6 +145,24 @@ fn withdrawn(runs_on: bool) -> CallError {
     }
 }
 
+/// 一问在等答时登记在哪：回信口 · 不等了怎么摘 · 已发出之后撤掉补发哪一帧。
+struct Wait<T, F: Fn()> {
+    answer: oneshot::Receiver<Result<T, CallError>>,
+    forget: F,
+    withdraw: Head,
+}
+
+/// 发之前就答得出的两格：已经撤了 · 期限已过。
+fn precheck(budget: &Budget) -> Result<(), CallError> {
+    if budget.cancel().is_cancelled() {
+        return Err(cancelled());
+    }
+    if budget.remaining().is_zero() {
+        return Err(hop(0, "write", Reach::NotSent, HopFault::Overrun));
+    }
+    Ok(())
+}
+
 /// 外部前端手里的通道客户端。克隆便宜（共享同一条连接）。
 #[derive(Clone)]
 pub struct Client {
@@ -131,11 +181,13 @@ impl Client {
     {
         let (tx, mut rx) = mpsc::channel::<Job>(16);
         let shared = Arc::new(Shared {
+            flows: Flows::new(Arc::new(Wire(tx.clone())), frame),
             tx,
             next: AtomicU64::new(1),
             calls: Mutex::new(Some(HashMap::new())),
             taps: Mutex::new(HashMap::new()),
             offers: Mutex::new(HashMap::new()),
+            opening: Mutex::new(HashMap::new()),
         });
         // 写任务：只有它碰写半边 ⇒ 帧不交错。写不出去就收工（读任务会看到断线并通知各方）。
         tokio::spawn(async move {
@@ -245,13 +297,7 @@ impl Client {
         budget: Budget,
         runs_on: bool,
     ) -> Result<Body, CallError> {
-        if budget.cancel().is_cancelled() {
-            return Err(cancelled());
-        }
-        let left = budget.remaining();
-        if left.is_zero() {
-            return Err(hop(0, "write", Reach::NotSent, HopFault::Overrun));
-        }
+        precheck(&budget)?;
         let id = self.shared.next.fetch_add(1, Ordering::Relaxed);
         let (answer_tx, answer_rx) = oneshot::channel();
         match lock(&self.shared.calls).as_mut() {
@@ -260,9 +306,32 @@ impl Client {
             }
             None => return Err(hop(0, "open", Reach::NotSent, HopFault::Dropped)),
         }
+        let wait = Wait {
+            answer: answer_rx,
+            forget: || self.forget(id),
+            withdraw: Head::Cancel { id },
+        };
+        self.three_stages(head(id), payload, budget, runs_on, wait)
+            .await?
+    }
+
+    /// 一问一答的三段（见头注那张表），`call` 与开流同用：`wait` 说这一问登记在哪、撤的时候补发哪一帧。
+    async fn three_stages<T>(
+        &self,
+        head: Head,
+        payload: Body,
+        budget: Budget,
+        runs_on: bool,
+        wait: Wait<T, impl Fn()>,
+    ) -> Result<Result<T, CallError>, CallError> {
+        let Wait {
+            answer: answer_rx,
+            forget,
+            withdraw,
+        } = wait;
         let (written_tx, written_rx) = oneshot::channel();
         let job = Job {
-            head: head(id),
+            head,
             body: payload.0,
             written: Some(written_tx),
         };
@@ -272,18 +341,18 @@ impl Client {
         let queued = tokio::select! {
             r = tokio::time::timeout_at(wake, self.shared.tx.send(job)) => r,
             () = budget.cancel().cancelled() => {
-                self.forget(id);
+                forget();
                 return Err(cancelled());
             }
         };
         match queued {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
-                self.forget(id);
+                forget();
                 return Err(hop(0, "write", Reach::NotSent, HopFault::Dropped));
             }
             Err(_elapsed) => {
-                self.forget(id);
+                forget();
                 return Err(hop(0, "write", Reach::NotSent, HopFault::Overrun));
             }
         }
@@ -292,20 +361,20 @@ impl Client {
         let written = tokio::select! {
             r = tokio::time::timeout_at(wake, written_rx) => r,
             () = budget.cancel().cancelled() => {
-                self.forget(id);
-                self.post(Head::Cancel { id });
+                forget();
+                self.post(withdraw);
                 return Err(withdrawn(runs_on));
             }
         };
         match written {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
-                self.forget(id);
+                forget();
                 return Err(hop(0, "write", Reach::Unknown, HopFault::Dropped));
             }
             Err(_elapsed) => {
-                self.forget(id);
-                self.post(Head::Cancel { id });
+                forget();
+                self.post(withdraw);
                 return Err(hop(0, "write", Reach::Unknown, HopFault::Overrun));
             }
         }
@@ -314,21 +383,71 @@ impl Client {
         let answer = tokio::select! {
             r = tokio::time::timeout_at(wake, answer_rx) => r,
             () = budget.cancel().cancelled() => {
-                self.forget(id);
-                self.post(Head::Cancel { id });
+                forget();
+                self.post(withdraw);
                 return Err(withdrawn(runs_on));
             }
         };
         match answer {
-            Ok(Ok(r)) => r,
+            Ok(Ok(r)) => Ok(r),
             // 回信口被丢了而没说话 —— 只有读任务收工时会这样，而它收工前会先说话；到这里是不变量破了。
             Ok(Err(_)) => Err(OursFault::Broken.into()),
             Err(_elapsed) => {
-                self.forget(id);
-                self.post(Head::Cancel { id });
+                forget();
+                self.post(withdraw);
                 Err(hop(0, "wait", Reach::Sent, HopFault::Overrun))
             }
         }
+    }
+
+    async fn stream_inner(
+        &self,
+        origin: &Origin,
+        op: &Op,
+        payload: Body,
+        cap: usize,
+        budget: Budget,
+    ) -> Result<StreamEnd, CallError> {
+        precheck(&budget)?;
+        let (user, end) = pair(cap);
+        let granted = end.tx.reserve_now();
+        let id = self.shared.next.fetch_add(1, Ordering::Relaxed);
+        let (answer_tx, answer_rx) = oneshot::channel();
+        {
+            let calls = lock(&self.shared.calls);
+            if calls.is_none() {
+                return Err(hop(0, "open", Reach::NotSent, HopFault::Dropped));
+            }
+            lock(&self.shared.opening).insert(
+                id,
+                Opening {
+                    end,
+                    granted,
+                    answer: answer_tx,
+                },
+            );
+        }
+        let shared = Arc::clone(&self.shared);
+        let wait = Wait {
+            answer: answer_rx,
+            forget: move || {
+                lock(&shared.opening).remove(&id);
+            },
+            withdraw: Head::Shut {
+                id,
+                err: Some(super::wire::WireErr::Ours(OursFault::Cancelled)),
+            },
+        };
+        let head = Head::Stream {
+            id,
+            origin: origin.clone(),
+            op: op.0.clone(),
+            left: budget.remaining(),
+            credit: granted,
+        };
+        self.three_stages(head, payload, budget, false, wait)
+            .await??;
+        Ok(user)
     }
 
     fn subscribe_inner(
@@ -391,6 +510,17 @@ impl Comms for Client {
     ) -> impl Sub + use<> {
         self.subscribe_inner(origin, kind, from, want)
     }
+
+    fn stream(
+        &self,
+        origin: &Origin,
+        op: &Op,
+        payload: Body,
+        cap: usize,
+        budget: Budget,
+    ) -> impl std::future::Future<Output = Result<StreamEnd, CallError>> + Send {
+        self.stream_inner(origin, op, payload, cap, budget)
+    }
 }
 
 /// 读任务：把路由器说的每一帧分给对应的调用方 / 订阅。
@@ -425,16 +555,63 @@ async fn read_loop<R: AsyncRead + Unpin>(mut rd: R, frame: usize, shared: Arc<Sh
                     lock(&shared.taps).remove(&id);
                 }
             }
+            Head::Credit { id, bytes } => {
+                let opened = lock(&shared.opening).remove(&id);
+                match opened {
+                    // 头一回额度 ＝ 开成了：接到连接上，再告诉等着的那一问。
+                    Some(o) => {
+                        shared.flows.attach(id, o.end, bytes, o.granted);
+                        o.answer.send(Ok(())).discard(Why::PeerGone);
+                    }
+                    None if shared.flows.has(id) => shared.flows.credit(id, bytes),
+                    // 本侧已经不等了（期限 · 撤单）它才开成：补一句关，那一头不挂成孤儿（关过的编号再收一句，对端不理）。
+                    None => {
+                        let tx = shared.tx.clone();
+                        let (head, body) =
+                            emit_to_wire(id, Emit::Shut(Err(OursFault::Cancelled.into())));
+                        tokio::spawn(async move {
+                            tx.send(Job {
+                                head,
+                                body,
+                                written: None,
+                            })
+                            .await
+                            .discard(Why::PeerGone)
+                        });
+                    }
+                }
+            }
+            Head::Bytes { id } => shared.flows.bytes(id, Body(body)),
+            Head::Shut { id, err } => {
+                let r = shut_from_wire(err, body);
+                let opened = lock(&shared.opening).remove(&id);
+                match opened {
+                    // 开成之前就关：开不成，原因原样（「好好关了」在这里说不通 ⇒ 对面没按协议说话）。
+                    Some(o) => o
+                        .answer
+                        .send(Err(r.err().unwrap_or_else(|| OursFault::Broken.into())))
+                        .discard(Why::PeerGone),
+                    None => shared.flows.shut(id, r),
+                }
+            }
             Head::Call { .. }
             | Head::Cancel { .. }
             | Head::Subscribe { .. }
             | Head::Want { .. }
             | Head::Stop { .. }
-            | Head::OfferOf { .. } => break,
+            | Head::OfferOf { .. }
+            | Head::Stream { .. } => break,
         }
     }
     // 断了：在飞的 `call` 一律答「断在读那一跳，发没发到拿不准」；订阅原位出「看不见」。
     let pending = lock(&shared.calls).take().unwrap_or_default();
+    // 流：还在开的答同一句（登记在 `calls` 那把锁里做，上一行摘掉之后不会再有新登记），开成了的每条恰好收一次同一句。
+    let dropped = hop(0, "read", Reach::Unknown, HopFault::Dropped);
+    let opening: Vec<Opening> = lock(&shared.opening).drain().map(|(_, o)| o).collect();
+    for o in opening {
+        o.answer.send(Err(dropped.clone())).discard(Why::PeerGone);
+    }
+    shared.flows.lost(&dropped);
     for (_, tx) in pending {
         tx.send(Err(hop(0, "read", Reach::Unknown, HopFault::Dropped)))
             .discard(Why::PeerGone);

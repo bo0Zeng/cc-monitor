@@ -1,17 +1,17 @@
 /**
- * 正文排版器（`src/frontend/ui/md-view.ts`）：树取自 md-core 的金样（`tests/__fixtures__/md-core.golden.json`，
+ * 正文排版器（`src/frontend/ui/features/sessions/record/md-view.ts`）：树取自 md-core 的金样（`tests/__fixtures__/md-core.golden.json`，
  * 后端 `md_core::parse` 与高亮逐例对过的那一份），这里只判「照树排出来的 DOM 对不对」。
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REPO_ROOT } from "../../test-support/repo-root.ts";
-import { buildBlocks, mountDoc, paint, refSlots, segRange, type DocView } from "../../../src/frontend/ui/md-view";
+import { buildBlocks, mountDoc, paint, refSlots, segRange, type DocView } from "../../../src/frontend/ui/features/sessions/record/md-view";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import s from "../../../src/frontend/ui/md-view.module.css";
-import type { Doc } from "../../../src/frontend/ui/generated/Doc";
-import type { MdBlock } from "../../../src/frontend/ui/generated/MdBlock";
-import type { HlCode } from "../../../src/frontend/ui/generated/HlCode";
+import s from "../../../src/frontend/ui/features/sessions/record/md-view.module.css";
+import type { Doc } from "../../../src/frontend/ui/generated/sessions/Doc";
+import type { MdBlock } from "../../../src/frontend/ui/generated/sessions/MdBlock";
+import type { HlCode } from "../../../src/frontend/ui/generated/sessions/HlCode";
 
 interface Case {
   name: string;
@@ -326,7 +326,7 @@ describe("md-view：分段", () => {
 
 describe("md-view：源码", () => {
   it("排版器里没有 innerHTML / insertAdjacentHTML（字只经文本节点落）", () => {
-    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/md-view.ts"), "utf8");
+    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/record/md-view.ts"), "utf8");
     expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
   });
 });

@@ -56,9 +56,9 @@ fn 改过你的文件只算装口放的且今天在的且不在自己家里的()
                 SurfaceState::Absent,
             ),
             row(
-                "cc-bus",
+                "ccm-skill",
                 EnvTier::AppInstalls,
-                "~/.claude/skills/cc-bus",
+                "~/.claude/skills/ccm*",
                 present(),
             ),
             row("project-mcp", EnvTier::AppInstalls, ".mcp.json", present()),
@@ -72,7 +72,7 @@ fn 改过你的文件只算装口放的且今天在的且不在自己家里的()
         .iter()
         .map(|c| c["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, vec!["~/.bashrc", "~/.claude/skills/cc-bus"]);
+    assert_eq!(paths, vec!["~/.bashrc", "~/.claude/skills/ccm*"]);
     assert_eq!(
         got["changedFiles"][0]["undo"],
         json!({"page": "machine", "tab": "config", "anchor": "connect-terminal"}),
@@ -226,6 +226,35 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// ★ 退役名单：盘上还在的那一样多一行（删了不丢、那一句取文案表）；不在的不列。
+#[test]
+fn 旧版留下的那几样只在盘上还在时列一行() {
+    let h = Home::new("retired");
+    let own = h.0.join(".cc-monitor");
+    std::fs::create_dir_all(&own).unwrap();
+    let ids = |rows: &[Value]| -> Vec<String> {
+        rows.iter()
+            .filter_map(|r| r["id"].as_str())
+            .filter(|id| id.starts_with("retired"))
+            .map(String::from)
+            .collect()
+    };
+    assert!(ids(&own_rows(&h.0)).is_empty(), "盘上没有也列了");
+    std::fs::write(own.join("rotation-uses.json"), b"{}").unwrap();
+    let rows = own_rows(&h.0);
+    assert_eq!(ids(&rows), ["retiredRotationUses"]);
+    let r = rows
+        .iter()
+        .find(|r| r["id"] == json!("retiredRotationUses"))
+        .unwrap();
+    assert_eq!(r["path"], json!("~/.cc-monitor/rotation-uses.json"));
+    assert_eq!(
+        r["what"],
+        json!(copy_core::copy_text("rsDataPaths.backend.retired", &[]))
+    );
+    assert!(own.join("rotation-uses.json").exists(), "列它的时候删了");
 }
 
 #[test]
@@ -612,38 +641,82 @@ fn 用户级_path_那一段算改过你的_撤回在机器设置配置栏() {
     );
 }
 
-/// cc-monitor 改过的项目级 MCP 配置（装记录 `touched` 那一格）：一份一行接在足迹那几行后面，路径是那份的绝对路径；没有 ⇒ 不多。
+/// cc-monitor 改过的项目级 MCP 配置：一份一行接在足迹那几行后面，路径是那份的绝对路径；没有 ⇒ 不多。
+/// 撤回怎样照那一份带来的（判在装记录那一层）定那几颗按钮；撤不回的那一行 `what` 后面接上那一句（界面照抄）。
 #[test]
-fn 改过的项目_mcp_配置一份一行_接在足迹那几行后面() {
+fn 改过的项目_mcp_配置一份一行_撤不回的那一行说为什么() {
+    use backend_control::machines::skill_ledger::{ProjectRevert, TouchedNow};
     let base = report(vec![row(
         "ccm",
         EnvTier::AppInstalls,
         "~/.bashrc",
         present(),
     )]);
-    let none = with_touched(shape(&base, vec![], None, vec![]), &Default::default());
+    let none = with_touched(shape(&base, vec![], None, vec![]), vec![]);
     assert_eq!(none.changed_files.len(), 1, "正控：足迹那一行");
-    let t = |names: &[&str]| crate::assets::skill_ledger::Touched {
-        before: None,
-        after: "0000000000000001".into(),
-        names: names.iter().map(|n| n.to_string()).collect(),
-        installed: Default::default(),
+    let t = |file: &str, revert| TouchedNow {
+        file: file.into(),
+        names: vec!["x".into(), "y".into()],
+        revert,
     };
-    let touched = [
-        ("/p/a/.mcp.json".to_string(), t(&["x"])),
-        ("/p/b/.mcp.json".to_string(), t(&["y", "z"])),
-    ]
-    .into_iter()
-    .collect();
-    let got = with_touched(shape(&base, vec![], None, vec![]), &touched);
-    let paths: Vec<&str> = got.changed_files.iter().map(|c| &*c.path).collect();
-    assert_eq!(paths, ["~/.bashrc", "/p/a/.mcp.json", "/p/b/.mcp.json"]);
-    // 撤回在那一行上（帧命令 `mcp-project-revert {file: path}`）：项目 MCP 那几行带，足迹那一行不带、线上也不出那一格。
+    let got = with_touched(
+        shape(&base, vec![], None, vec![]),
+        vec![
+            t("/p/a/.mcp.json", ProjectRevert::Restore),
+            t("/p/b/.mcp.json", ProjectRevert::Delete),
+            t("/p/c/.mcp.json", ProjectRevert::ChangedSince),
+        ],
+    );
     let wire = serde_json::to_value(&got).unwrap();
     let rows = wire["changedFiles"].as_array().unwrap();
-    assert_eq!(rows[0].get("revert"), None, "{wire}");
-    assert_eq!(rows[1]["revert"], json!(true));
-    assert_eq!(rows[2]["revert"], json!(true));
+    let paths: Vec<&Value> = rows.iter().map(|r| &r["path"]).collect();
+    assert_eq!(
+        paths,
+        [
+            &json!("~/.bashrc"),
+            &json!("/p/a/.mcp.json"),
+            &json!("/p/b/.mcp.json"),
+            &json!("/p/c/.mcp.json")
+        ]
+    );
+    assert_eq!(rows[0].get("acts"), None, "足迹那一行不出那一格：{wire}");
+    // 按钮与问的那一句都写好：撤得回 ⇒［撤回］（整份换回 · 删整份各说各的）；撤不回 ⇒［打开］·［不再列出］。
+    let t = |k: &str| copy_core::copy_text(k, &[]);
+    let ask = |title: &str, path: &str, action: &str, body: &str| json!({ "title": copy_core::copy_text(title, &[("path", path)]), "action": t(action), "body": t(body) });
+    let revert = |path: &str, body: &str| {
+        json!([{ "does": "revert", "label": t("kit.act.revert"),
+                 "ask": ask("dataPage.revert.title", path, "kit.act.revert", body) }])
+    };
+    assert_eq!(
+        rows[1]["acts"],
+        revert("/p/a/.mcp.json", "dataPage.revert.restoreBody")
+    );
+    assert_eq!(
+        rows[2]["acts"],
+        revert("/p/b/.mcp.json", "dataPage.revert.deleteBody")
+    );
+    assert_eq!(
+        rows[3]["acts"],
+        json!([
+            { "does": "reveal", "label": t("data.item.reveal"), "ask": null },
+            { "does": "forget", "label": t("dataPage.changed.forget"),
+              "ask": ask("dataPage.forget.title", "/p/c/.mcp.json", "dataPage.changed.forget", "dataPage.forget.body") },
+        ])
+    );
+    let sep = copy_core::copy_text("kit.text.sep", &[]);
+    let what = copy_core::copy_text(
+        "dataPage.changed.projectMcp",
+        &[("names", &format!("x{sep}y"))],
+    );
+    assert_eq!(rows[1]["what"], json!(what));
+    assert_eq!(rows[2]["what"], json!(what));
+    assert_eq!(
+        rows[3]["what"],
+        json!(format!(
+            "{what}{sep}{}",
+            copy_core::copy_text("dataPage.changed.changedSince", &[])
+        ))
+    );
 }
 
 /// 落盘声明表里故意不在「文件与数据」那一页列的：`(声明的落点, 为什么)`。
@@ -652,7 +725,7 @@ const NOT_LISTED: &[(&str, &str)] = &[(
     "住每个号自己的配置目录（落点随号）· 不在 cc-monitor 的家里 · 号由账号页管",
 )];
 
-/// 落盘声明表（`relay_route_core` 的 `OWN_FILES`，只在那个 crate 的测试档里有）每一行的落点：读那份源码原文，
+/// 落盘声明表（`relay_route_core` 的 `OWN_FILES`，私有常量、本包够不着）每一行的落点：读那份源码原文，
 /// 照 `OWN_FILES` 列的名字找各自的 `Decl` 声明，取第一个参数（字面量，或 `&str` 常量 ⇒ 再取那个常量的字面量）。
 fn declared_rels(src: &str) -> Vec<String> {
     // 常量写成字面量，或由布局宏给（`pub const X: &str = x_rel!();` ⇒ 到 `macro_rules! x_rel` 里取那一个字面量）。

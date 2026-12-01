@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use devsched_node::{limits, procs};
+use devsched_node::procs;
 use devsched_wire::conn::{Conn, Recv, StreamConn};
 use devsched_wire::{Frame, StopReason, WALL_CEILING};
 
@@ -26,14 +26,41 @@ impl TestRoot {
             if std::fs::create_dir(&p).is_ok() {
                 std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
                 std::fs::create_dir_all(p.join("projects/p/w")).unwrap();
-                return TestRoot(p);
+                let r = TestRoot(p);
+                // 上回崩掉留下的同名内存盘目录（没有这个根的标记、又不空，节点就不用它）
+                let _ = std::fs::remove_dir_all(r.rd());
+                return r;
             }
         }
+    }
+
+    /// 内存盘那几条的内存盘目录：`/var/tmp/<测试根末段>-rd`（随测试根一起删）。不放测试根所在的 `/tmp`：
+    /// tmpfs 上照例有按用户配额，账号在那里别的占用一多，生效上限照实算成 0，判的就不是主机表上限了。
+    fn rd(&self) -> PathBuf {
+        let name = self.0.file_name().expect("测试根有末段").to_string_lossy();
+        PathBuf::from(format!("/var/tmp/{name}-rd"))
+    }
+}
+
+impl TestRoot {
+    /// 测试自己放东西的地方（`/tmp/<测试根末段>-x`，随测试根一起删）：不放进根里——根只给节点用，里面有别的东西节点就不用它。
+    fn aside(&self) -> PathBuf {
+        let name = self.0.file_name().expect("测试根有末段").to_string_lossy();
+        let p = PathBuf::from(format!("/tmp/{name}-x"));
+        std::fs::create_dir_all(&p).unwrap();
+        // 只给自己：经链接给的根落在它底下，组可写的上级查根不过（umask 002）
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
+        p
     }
 }
 
 impl Drop for TestRoot {
     fn drop(&mut self) {
+        let name = self.0.file_name().expect("测试根有末段").to_string_lossy();
+        let _ = std::fs::remove_dir_all(format!("/tmp/{name}-x"));
+        // 先删内存盘目录、再删测试根：根名一直占到内存盘目录删完，别的一份抢不到同名的根、也就不会被这里删掉它的内存盘目录
+        let _ = std::fs::remove_dir_all(self.rd());
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
@@ -49,7 +76,11 @@ fn line_test_lock() -> std::fs::File {
         .append(true)
         .open("/tmp/devsched-line-test.lock")
         .expect("开得了线程线测试的锁文件");
-    assert_eq!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) }, 0, "拿不到锁");
+    assert_eq!(
+        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) },
+        0,
+        "拿不到锁"
+    );
     f
 }
 
@@ -71,11 +102,7 @@ fn assert_job_hit_the_line(started: usize, tried: usize) {
 #[allow(dead_code)] // node 那份不用
 fn assert_line_tests_judgeable() {
     let map = std::fs::read_to_string("/proc/self/uid_map").unwrap_or_default();
-    let initial = map
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .as_slice()
-        == ["0", "0", "4294967295"];
+    let initial = map.split_whitespace().collect::<Vec<_>>().as_slice() == ["0", "0", "4294967295"];
     assert!(
         initial,
         "判不了：跑在用户命名空间里（uid_map {}），内核按命名空间记线程数、跟 /proc 数出来的不是一回事，这条只在命名空间外判",
@@ -149,7 +176,9 @@ impl Node {
     }
 
     fn job(&mut self, id: u64, script: &str) {
-        self.conn.send(&Frame::Job(job_frame(id, script))).unwrap();
+        self.conn
+            .send(&Frame::Job(Box::new(job_frame(id, script))))
+            .unwrap();
     }
 
     /// 收这一趟的输出直到退出帧：(标准输出, 退出帧)。
@@ -221,8 +250,11 @@ fn job_frame(id: u64, script: &str) -> devsched_wire::Job {
         rel: String::new(),
         argv: vec!["sh".into(), "-c".into(), script.into()],
         env: BTreeMap::new(),
-        stop: Default::default(),
         nice: None,
+        path: vec![],
+        services: vec![],
+        ramdisk: None,
+        sandbox: None,
     }
 }
 

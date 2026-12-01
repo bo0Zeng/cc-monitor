@@ -1,6 +1,6 @@
 /**
  * 「Claude 已退出 · tmux 会话还在」那一跳的前端一段：会话流里去向那一帧（带整份脸）→ `bindEvents` → `onSessionFace` →
- * `tabs.onFace`。脸落到 tab 上怎么画由 `tabs.vitest.ts` 钉；这里钉听见了、接对了、与行同队保序
+ * `tabs.onFace`。脸落到 tab 上怎么画由 `tabs-lifecycle.vitest.ts` · `tabs-facts.vitest.ts` 钉；这里钉听见了、接对了、与行同队保序
  * （去向必须落在该会话最后一行之后，反过来就是「闪一下又亮了」）。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -56,9 +56,9 @@ describe("#60 最后一跳：会话流里的去向那一帧真的走到 onSessio
     // 证明不了 tab 真的画成了灰（那要真机 DOM）；只钉那行接线还在、接的是 `onFace`。整行钉，不做裸子串匹配。
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
-    const src = readFileSync(resolve(srcDirOf(__dirname), "main.ts"), "utf8");
+    const src = readFileSync(resolve(srcDirOf(__dirname), "features/sessions/sessions-wiring.ts"), "utf8"); // 主窗口的主区（会话流那几格的处理）
     const lines = src.split("\n").map((l) => l.trim());
-    expect(lines.filter((l) => l === "tabs.onFace(sessionId, face);").length, "main.ts 主窗少了那行 `tabs.onFace(sessionId, face);`").toBe(1);
+    expect(lines.filter((l) => l === "tabs.onFace(sessionId, face);").length, "主窗口主区（sessions-wiring.ts）少了那行 `tabs.onFace(sessionId, face);`").toBe(1);
     // 独立查看窗不建标签页：起停走它自己那一条订阅（`followSession` 的 `live`），它不接脸。
     const viewer = readFileSync(resolve(srcDirOf(__dirname), "entry-viewer.ts"), "utf8");
     expect(viewer.includes("onFace"), "独立查看窗又接了脸 —— 它不建标签页，接了也没有点可画").toBe(false);

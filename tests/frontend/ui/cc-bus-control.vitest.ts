@@ -1,5 +1,5 @@
 /**
- * 界面直接说的 cc-bus 那几条帧命令（`src/frontend/ui/cc-bus-control.ts`）的判据。界面只读：名单 · 查在线 · 收件箱，不发信。
+ * 界面直接说的 cc-bus 那几条帧命令（`src/frontend/ui/features/bus/cc-bus-control.ts`）的判据。界面只读：名单 · 查在线 · 收件箱，不发信。
  *
  * 守的要求：「正路是**把解释挪进后端、直接出成品**：后端帧命令的应答就是界面要的那个形状，
  * 前端经 `chan.call` 直接问、按形状收（不解释）」·「成品的两侧对拍：线上形状由一份跨语言金样钉住」；
@@ -23,7 +23,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
-import { agentOnline, readInbox } from "../../../src/frontend/ui/cc-bus-control";
+import { agentOnline, readInbox } from "../../../src/frontend/ui/features/bus/cc-bus-control";
 import { detailOf as errDetail, writtenSaid } from "../../../src/frontend/ui/kit/detail";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, refusedReply, NO_CHANNEL, type ChanCallArgs } from "../../test-support/chan-fake";

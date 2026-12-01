@@ -28,6 +28,10 @@ pub fn unseen(offline: Words) -> SessionFace {
         tone: Tone::Plain,
         order: 3,
         account: None,
+        needs: None,
+        ask_end: None,
+        sent_at: None,
+        machine: None,
         clock: None,
         peek: None,
         can: SessionCan {

@@ -10,6 +10,7 @@ fn line(sid: &str, seq: u64) -> JsonlLine {
         end: None,
         rid: None,
         catch_up: false,
+        cells: Vec::new(),
     }
 }
 

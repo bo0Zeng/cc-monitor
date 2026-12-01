@@ -179,9 +179,11 @@ impl FileWindow {
             }
             Ok(None) => {}
         }
-        let idx = {
+        let (idx, one_dir) = {
             let rows = self.listing.rows.lock().unwrap();
-            self.selection.picked_indices(&rows)
+            let idx = self.selection.picked_indices(&rows);
+            let one_dir = matches!(idx.as_slice(), [i] if rows.get(*i).is_some_and(|r| r.is_dir));
+            (idx, one_dir)
         };
         match (a, idx.as_slice()) {
             (Action::Delete, _) => self.delete_picked(&idx, ctx),
@@ -189,8 +191,9 @@ impl FileWindow {
             (Action::Edit, [i]) => self.begin_edit(*i, ctx),
             (Action::View, [i]) => self.begin_view(*i),
             (Action::Copy, [i]) => self.begin_copy(*i),
-            (Action::Download, [i]) => self.begin_pull(*i),
-            // 多项：选一个本机目录，一组一条寻址本机的 `transfer-copy`。
+            // 一份文件：存盘框给落点。
+            (Action::Download, [i]) if !one_dir => self.begin_pull(*i),
+            // 一个目录 · 多项：选一个本机目录，一组一条寻址本机的 `transfer-copy`（目录整棵落进去）。
             (Action::Download, _) => self.begin_pull_many(&idx),
             // 两栏的事归窗口那一级（`Workspace::copy_to_other`）。
             (Action::Across, _) => {

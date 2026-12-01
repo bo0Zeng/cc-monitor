@@ -153,7 +153,8 @@ class HostConnectorGatewayTest {
         )
         // 前提自检：凡是叫得出 `HostConnector` 的生产文件（网关自己除外），都得真的扫到至少一次调用 ——
         //   否则就是「接收者改名了 ⇒ 这条静默漏」。
-        val namesGateway = code.filterValues { it.contains(GATEWAY_TYPE) }.keys.toSortedSet()
+        //   只引进来、造一个（`single { HostConnector(…) }` 那种定义处）的不算叫得出：去掉这两样之后还提它的才算。
+        val namesGateway = code.filterValues { GATEWAY_DEFINED_RE.replace(it, "").contains(GATEWAY_TYPE) }.keys.toSortedSet()
         val calledSomething = byFn.values.flatten().toSortedSet()
         assertEquals(
             "有文件叫得出 `HostConnector` 却一次调用都没扫到 —— 接收者多半改名了（本判据按 `*onnector.` 扫）。",
@@ -173,8 +174,9 @@ class HostConnectorGatewayTest {
      */
     @Test
     fun diLayerNamesOnlyTheGatewayNotTheManager() {
-        val code = productionCode().filterKeys { it.startsWith(DI_DIR) }
-        assertTrue("`$DI_DIR` 下一个源文件都没扫到 ⇒ 扫描面写错了，这条会恒绿。", code.isNotEmpty())
+        val code = productionCode().filterKeys { it.startsWith(DI_DIR) || FEATURE_MODULE_RE.matches(it) }
+        assertTrue("`$DI_DIR` 下一个源文件都没扫到 ⇒ 扫描面写错了，这条会恒绿。", code.keys.any { it.startsWith(DI_DIR) })
+        assertTrue("各功能的注入表（`ui/<f>/*Module.kt`）一份都没扫到 ⇒ 扫描面写错了。", code.keys.any { FEATURE_MODULE_RE.matches(it) })
         assertEquals(
             "DI 这一层又自己去拿了一份 `SshConnectionManager`。连接的生与死都经 `HostConnector`，" +
                 "DI 只许把 manager 交给网关（`single { HostConnector(get(), …) }` 那种按类型推断的 `get()`），" +
@@ -274,8 +276,14 @@ class HostConnectorGatewayTest {
         private const val GATEWAY = "app/src/main/kotlin/com/ccmonitor/mobile/ssh/HostConnector.kt"
         private const val DI_DIR = "app/src/main/kotlin/com/ccmonitor/mobile/di/"
 
-        private const val APP_MODULE = "app/src/main/kotlin/com/ccmonitor/mobile/di/AppModule.kt"
-        private const val SESSION_VM = "app/src/main/kotlin/com/ccmonitor/mobile/ui/session/SessionViewModel.kt"
+        /** 各功能的注入表：`ui/<功能>/<名>Module.kt`（DI 这一层的另一半，各功能登自己那一份）。 */
+        private val FEATURE_MODULE_RE = Regex("""app/src/main/kotlin/com/ccmonitor/mobile/ui/[^/]+/[A-Za-z]+Module\.kt""")
+
+        /** 引进网关那一行 · 造一个网关（`HostConnector(`）：定义处只有这两样。 */
+        private val GATEWAY_DEFINED_RE = Regex("""import\s+[\w.]+\.HostConnector\b|\bHostConnector\(""")
+
+        private const val SESSIONS_MODULE = "app/src/main/kotlin/com/ccmonitor/mobile/ui/sessions/SessionsModule.kt"
+        private const val SESSION_VM = "app/src/main/kotlin/com/ccmonitor/mobile/ui/sessions/terminals/SessionViewModel.kt"
         private const val FILES_VM = "app/src/main/kotlin/com/ccmonitor/mobile/ui/files/FilesViewModel.kt"
         private const val HOST_LINK = "app/src/main/kotlin/com/ccmonitor/mobile/ui/common/HostLink.kt"
         private const val KEEP_ALIVE = "app/src/main/kotlin/com/ccmonitor/mobile/service/SshKeepAliveService.kt"
@@ -297,8 +305,8 @@ class HostConnectorGatewayTest {
          * | 函数 | 谁在用 |
          * |---|---|
          * | `connect` | `SessionViewModel` · `FilesViewModel` · `HostLink` |
-         * | `retain` | `AppModule`（`ChatController` 的 `ConnectionHolder` 端口）+ 三个屏 |
-         * | `release` | `AppModule`（同上）+ 两个 VM + `HostLink` |
+         * | `retain` | `SessionsModule`（`ChatController` 的 `ConnectionHolder` 端口）+ 三个屏 |
+         * | `release` | `SessionsModule`（同上）+ 两个 VM + `HostLink` |
          * | `connection` | `SessionViewModel` · `FilesViewModel` · `HostLink` |
          * | `disconnectAll` | `SshKeepAliveService.onTaskRemoved` |
          * | `statusOf` | `HostLink`（接不上之后 SSH 那层跟着共用循环接上了 ⇒ 放行） |
@@ -310,8 +318,8 @@ class HostConnectorGatewayTest {
         private val PINNED_GATEWAY_CALLERS =
             linkedMapOf(
                 "connect" to setOf(SESSION_VM, FILES_VM, HOST_LINK),
-                "retain" to setOf(APP_MODULE, SESSION_VM, FILES_VM, HOST_LINK),
-                "release" to setOf(APP_MODULE, SESSION_VM, FILES_VM, HOST_LINK),
+                "retain" to setOf(SESSIONS_MODULE, SESSION_VM, FILES_VM, HOST_LINK),
+                "release" to setOf(SESSIONS_MODULE, SESSION_VM, FILES_VM, HOST_LINK),
                 "connection" to setOf(SESSION_VM, FILES_VM, HOST_LINK),
                 "disconnectAll" to setOf(KEEP_ALIVE),
                 "dialOf" to setOf(HOST_BACKENDS),
@@ -328,7 +336,7 @@ class HostConnectorGatewayTest {
          * | `core-ssh/…/di/SshModule.kt` | 它的 Koin 定义处（`single { SshConnectionManager(get()) }`） |
          * | `app/…/ssh/HostConnector.kt` | 网关 |
          * | `app/…/service/KeepAliveWork.kt` | `sessions` / `activeCount`（保活的存活判据） |
-         * | `app/…/ui/session/SessionViewModel.kt` | `sessions` / `reachedOf` |
+         * | `app/…/ui/sessions/terminals/SessionViewModel.kt` | `sessions` / `reachedOf` |
          *
          * 没有一条在拿「连接的生死与句柄」。
          */

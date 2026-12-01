@@ -13,14 +13,14 @@
 //!   而有界那一格把背压挡在通道上，到不了 inotify 读者。
 
 use crate::common::id::{BUILD_ID, VERSION};
-use crate::faces::read_face;
+use crate::faces::sessions::record::read_face;
 use crate::stream::claim::claim_then_log;
 use crate::stream::inbound::unavailable_here;
 use crate::stream::inbound::views::StreamWants;
 use crate::stream::writer::writer_task;
 use crate::stream::{cli, inbound, oneshot, tap, topic_body};
 use crate::wire::{self, drain, listen, topic_hook, Frame};
-use crate::{accounts, agents, assets, control, dial, faces, history, observe, stderr_log};
+use crate::{accounts, agents, control, dial, faces, history, observe, stderr_log};
 use comms_inward::line::{read_capped_line, CappedLine};
 use copy_core::discard::{Discard, Why};
 
@@ -28,24 +28,61 @@ use tokio::io::BufWriter;
 
 /// watcher 看见、别处去做 / 去判的那几件事（观测侧不改世界、不认识账号库，只在那一刻报一声或问一声；两处起 watcher 都接这一份）。
 const WATCH_REACTIONS: observe::watcher::Reactions = observe::watcher::Reactions {
-    tmux_server_up: control::tmux_hook::install_for_this_process,
-    session_seen: control::launch_account::adopt_seen,
-    tag: control::identity_tag::tag_seen,
+    tmux_server_up: control::sessions::terminals::tmux_hook::install_for_this_process,
+    session_seen: control::sessions::launch::launch_account::adopt_seen,
+    tag: control::sessions::terminals::identity_tag::tag_seen,
     account_of: crate::accounts::manage::library::account_of_process_here,
     quota_said: crate::accounts::manage::library::quota_said_here,
+    record_cells: crate::faces::sessions::record::record_cells::live,
 };
 
-/// `ccm -- <词>` 里那个词归不归后端：一次性子命令（闸门 [`cli::is_subcommand`]）∪ 流模式旗标。交给 `control::ccm::route` 那一问就是它。
+/// `ccm -- <词>` 里那个词归不归后端：一次性子命令（闸门 [`cli::is_subcommand`]）∪ 流模式旗标。交给 `control::sessions::launch::ccm::route` 那一问就是它。
 pub(crate) fn is_backend_word(w: &str) -> bool {
     cli::is_subcommand(w) || crate::wire::cli_words::STREAM_FLAGS.contains(&w)
 }
 
+/// 二进制入口的头一问：这一趟是不是某个功能的托管进程那一形（照编进来的 `FEATURES`，[`wire::spec::form_of`]）。
+/// 照全集认：托管进程只由插件自己的命令起，起它的那个常驻已经照它那一份开着的名单判过；这里再照盘上的名单判，
+/// 改了 `features.json` 还没重启时会把常驻照旧起的托管进程落回后端那一形。
+/// 是 ⇒ 交给它跑（它自己的单线程运行时，不起后端那个按核数开工作线程的运行时），交回进程退出码；不是 ⇒ `None`，走后端那一形 [`run`]。
+/// 两个功能认同一串参数（登记处写错了）⇒ 一形都不跑，说出是哪两个，以 2 退。
+pub fn hosted(argv: &[String]) -> Option<i32> {
+    match wire::spec::form_of(inbound::registry::FEATURES, argv) {
+        wire::spec::Form::Backend => None,
+        wire::spec::Form::Hosted { run, rest, .. } => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "托管进程那一形写自家状态（数据目录底下它那一种的家）的句柄：只在这个入口造一次、递下去"
+            )]
+            let own = crate::platform::Own::issue();
+            // 起子进程之前：各家「我是哪个会话」的变量一律不往下传（同后端那一形；托管的子进程不许认错父）。
+            agents::install_child_env_filter();
+            // 远端 musl 版的分配器放回来的空页当场还给系统（托管进程那几形只在这里做一次，各形自己的入口不再做）。
+            crate::platform::return_freed_pages_at_once();
+            Some(run(rest, &own))
+        }
+        wire::spec::Form::Clash(a, b) => {
+            crate::platform::child::say_not_up(&format!("ccm: {a} · {b}"));
+            Some(2)
+        }
+    }
+}
+
 /// 后端进程的整个身子：装配 → 分流（`ccm` · 一次性子命令 · 流模式）→ 起载体。每条路都在自己的收场处 `exit`。
-pub async fn run() {
+/// `process_argv` ＝ 这个进程的整条 argv（`main.rs` 取一次交进来；本库不自己读 `std::env::args`）。
+pub async fn run(process_argv: Vec<String>) {
     // 远端 musl 版的分配器放回来的空页当场还给系统（不等下一次分配；别的版本什么都不做）。
     crate::platform::return_freed_pages_at_once();
     // 帧里的小成品（`changed.body`）照主题表现算：装进发端调的那一层（理由住 `stream/topic_body.rs` 头注）。
     topic_hook::install(topic_body::body_now);
+    // 这台关了哪几个插件：登记处头一次拼命令表（CLI 面认子命令就是头一次）之前接上读那份文件的那一手。
+    inbound::registry::on_read_off(|home| {
+        control::machines::features::read_off(home)
+            .and_then(|o| crate::common::own_state::Read::Present(o.off))
+    })
+    .discard(Why::SetOnce);
+    // 这台的插件名单：同上，登记处头一次拼运行时全集之前接上读那份文件的那一手。
+    inbound::registry::on_read_list(control::machines::plugins::read_list).discard(Why::SetOnce);
     // 拨号核心（`ssh-dial`，手机同一份）装上本后端那一套：钥匙文件 · known_hosts · 本机 agent · 详情事实 · 部署那一处写根。
     dial::host();
     // 出网口装上这台的出网描述：照本后端起来那一刻的环境（`egress::PROXY_NAMES` · `NO_PROXY_NAMES` 那几个名字）。
@@ -64,43 +101,63 @@ pub async fn run() {
     //   ② 排在 `split_stream_flags` 之前 —— 那一步会把 `--stream` / `--tz`
     //      从 argv **任意位置**剥掉，而 `ccm --tz x` 里那个要原样透传给 agent；
     //   ③ 排在解析各家家目录（`agents::local_homes`）之前 —— 一次性模式不必去解析 agent 家目录。
-    // 分流只经 `control::ccm::route`：当后端用时，后端认的 argv 是它交回来的那一串（去掉了打头的 `--`）。
-    // argv 只在这里取一次：分流看 `[1..]`，ccm 那一趟要的「我被怎么叫的」由这里交（`ccm::run` 的 `process_argv`）。
+    // 分流只经 `control::sessions::launch::ccm::route`：当后端用时，后端认的 argv 是它交回来的那一串（去掉了打头的 `--`）。
+    // argv 由 `main.rs` 取一次交进来：分流看 `[1..]`，ccm 那一趟要的「我被怎么叫的」由这里交（`ccm::run` 的 `process_argv`）。
     // 起第一个子进程之前：各家「我是哪个会话」的变量一律不往下传（常驻后端若在某个会话里起，它起的会话不许认错父）。
     agents::install_child_env_filter();
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "进程 argv 只在这里取一次，要它的模块由调用方交"
-    )]
-    let process_argv: Vec<String> = std::env::args().collect();
     #[expect(
         clippy::disallowed_methods,
         reason = "写后端自家状态（数据目录底下）的句柄：只在启动入口造一次，顺着各入口递下去"
     )]
     let own = crate::platform::Own::issue();
+    // 存储层计量表记时刻照后端那一只钟（平台层不取墙钟，由这里接上）。
+    crate::platform::fs::meter::on_clock(crate::common::time::now_ms);
     // 握手认下的主机钥匙记进 cc-monitor 那份 known_hosts：哪条拨号路上都可能发生 ⇒ 这里装一次那只只会记钥匙的手。
     dial::install_known_hosts(&own);
     // 冷开扫描图（全进程一份）的骨架落在数据目录底下：这里装一次那个家（实时跟读起步也照它）。
     observe::skeleton::install(&own);
     // 历史清单缓存落在数据目录底下：这里装一次那个家（重启照它接着认，不整台重扫）。
     history::listing::install(&own);
+    // 扩展点 `record_cells`：读记录出成品前，照开着的插件（登记处的先后）给每一行附一格；插件读这台的家用这一个 `own`。
+    let cells_own = own.clone();
+    faces::sessions::record::record_cells::install(Box::new(move |ask| {
+        inbound::registry::record_cells_in(inbound::registry::on(), &cells_own, ask)
+    }))
+    .discard(Why::SetOnce);
+    // 扩展点 `need_items`：拼需手动清单时问开着的插件（登记处的先后）这台计划里要人看的条目。
+    faces::sessions::history::need_items::install(Box::new(|tz| {
+        inbound::registry::need_items_in(inbound::registry::on(), tz)
+    }))
+    .discard(Why::SetOnce);
+    // 扩展点 `relay_tap`：各台常驻流上每一格 `relayed` 交开着的插件登的那几只看（登记处的先后）；关掉的插件不登。
+    let taps_own = own.clone();
+    crate::wire::relay_tap::install(Box::new(move |r| {
+        for (_, tap) in inbound::registry::relay_taps_in(inbound::registry::on()) {
+            tap(&taps_own, r);
+        }
+    }))
+    .discard(Why::SetOnce);
     // 托管终端状态行那几格的值住上层（会话事实 · 额度账 · 队）：瘦客户端（`host`）不引上层 ⇒ 这里装一次那只耳朵（`ccm --attach` 那一趟用）。
-    crate::host::managed::attach::install_status(faces::status_line_face::ears);
+    crate::host::managed::attach::install_status(
+        faces::sessions::terminals::status_line_face::ears,
+    );
     let backend_args: Vec<String> = {
         let rest: Vec<String> = process_argv.iter().skip(1).cloned().collect();
-        match control::ccm::route(
+        match control::sessions::launch::ccm::route(
             process_argv.first().map_or("", String::as_str),
             &rest,
             is_backend_word,
         ) {
             // 选号判「能不能用」用账号清单成品（它在观测层算，control 不引用 observe ⇒ 由入口注入）。
-            control::ccm::Entry::Ccm(ccm_args) => std::process::exit(control::ccm::run(
-                &ccm_args,
-                &process_argv,
-                &own,
-                faces::launch_account_face::list_at,
-            )),
-            control::ccm::Entry::Backend(a) => a,
+            control::sessions::launch::ccm::Entry::Ccm(ccm_args) => {
+                std::process::exit(control::sessions::launch::ccm::run(
+                    &ccm_args,
+                    &process_argv,
+                    &own,
+                    faces::accounts::launch_account_face::list_at,
+                ))
+            }
+            control::sessions::launch::ccm::Entry::Backend(a) => a,
         }
     };
 
@@ -116,11 +173,25 @@ pub async fn run() {
         Err(why) => (Vec::new(), StreamWants::default(), Some(why)),
     };
     init_tracing(cli::is_query_mode(&args) || bad_view.is_some());
+    // 装整套 ccm skill 的那一套（常驻那一份 ＋ 各功能单开的）由登记处交（控制面不引登记处，由这里接上）；一次性那一形也要（扩展页那几条命令上 CLI 面 · 部署那一趟的 `--place-self`），
+    //   所以接在分岔之前。
+    control::machines::ccm_skill::on_skills(inbound::registry::skills).discard(Why::SetOnce);
+    // 插件开关那两条命令（`features-set` · `features-matrix`）与 `plugins-add` 要的编进来的清单 · 取运行时全集的那一手 · 本机那一份状态 ·
+    //   读不懂那一句，同由登记处交（control 包够不着它）。
+    control::machines::features::on_features(control::machines::features::FeatureHook {
+        built_in: inbound::registry::FEATURES,
+        all: inbound::registry::all,
+        states: inbound::registry::states,
+        unreadable: inbound::registry::unreadable,
+    })
+    .discard(Why::SetOnce);
+    // `plugins-add` 问那个程序要插件清单的那一手住登记处的插件流（control 包够不着它）。
+    control::machines::plugins::on_ask(inbound::registry::manifest_of).discard(Why::SetOnce);
 
     if cli::is_query_mode(&args) || bad_view.is_some() {
         // 看的那一台的时区（`--tz`，剥流旗标那一步剥出来的）：一次性回包里的「几点」按它写。
         let z = &wants.tz;
-        // 一次性查询模式：查手写的那张表（`stream::oneshot::ONESHOTS`）→ 从帧命令派生的 CLI 面 → 别的一律「不认识」
+        // 一次性查询模式：查手写的那几条（`stream::oneshot::all()`）→ 从帧命令派生的 CLI 面 → 别的一律「不认识」
         // （含删掉的那几条带着裸参数敲：stderr 一行 `unknown_command` 失败信封、退出 2）。
         let first = args.first().map(String::as_str).unwrap_or_default();
         let code = if bad_view.is_some() {
@@ -130,6 +201,7 @@ pub async fn run() {
                 args: &args,
                 tz: z,
                 own: &own,
+                files: &inbound::LocalFiles,
             })
             .await
         } else if cli::handles(first) {
@@ -164,7 +236,7 @@ pub async fn run() {
     let (listening, installed) = match claim_then_log(
         &own,
         &env,
-        control::resident::account_home().as_deref(),
+        control::machines::resident::account_home().as_deref(),
         || stderr_log::install_from_env(issue_diag, &env),
     )
     .await
@@ -189,7 +261,7 @@ pub async fn run() {
     //   —— 理由与形状住 `relay::listen::host` 的头注。中转线程随本进程生、随本进程死。
     tracing::info!(
         "{}",
-        faces::rotation_face::host_relay(tap::port(), own.clone())
+        faces::accounts::rotation::rotation_face::host_relay(tap::port(), own.clone())
     );
     // 占着常驻的那一个（常驻监听口在本进程）：账号库补号色只由它写。
     let resident = listening.is_some();
@@ -197,37 +269,23 @@ pub async fn run() {
     if resident {
         accounts::manage::wire::colors_here(&inbound::LocalFiles);
         accounts::manage::wire::align_here(&inbound::LocalFiles);
-        // 自家状态里读得懂的旧版（偏好 · skill 装记录）写回成这一版一次（读口不写盘，升级只此一处；原文留 `.v<N>`）。
-        if let Err(e) = crate::common::machine_prefs::bring_forward(&own) {
-            tracing::warn!("这台偏好旧版没能写回成新版：{}", e.said);
-        }
-        if let Err(e) = crate::assets::skill_ledger::bring_forward(&own) {
-            tracing::warn!("skill 装记录旧版没能写回成新版：{}", e.said);
-        }
     }
     // 历史清单的缓存起来就后台热（低优先级的一次性线程）：第一次打开历史页 / 按 sid 开查看窗不再现扫整台。
     history::listing::warm_listing_in_background(agent_home.clone());
     // 照这台的配置文件 `profiles.toml` 把别名文件与链接对齐一次（写法变了的那一份当场换）。
     //   经本进程自己的文件管理面，写经 `inbound::LocalFiles`（与帧命令同一扇门）。
-    assets::aliases::align_here(&inbound::LocalFiles);
-    // 桌面附件草稿那一圈（`control/attach_upload.rs`）会话就在本机时问这台自己那几条：经入方向那一扇门（`inbound::AttachHere`，只放那几条）。
-    control::attach_upload::install_here(std::sync::Arc::new(inbound::AttachHere));
-    // 各台常驻流上每一行先过资产同步用的写句柄（见下面那一段）。
-    let sync_own = own.clone();
-    if resident {
-        // 各台的常驻流归常驻这一位（机器表里要连的那几台各起一条，`control/feeds.rs`）；那台流上的事交每一份 watcher，
-        //   投给连着这一位的每条流连接（控制面与观测面互不引用，由这里接上）。
-        //   每一行先过资产同步：那台这一条连接的第一行（hello）⇒ 认得资产目录就后台同步一趟（`assets/asset_sync.rs::on_relayed`）。
-        control::feeds::start(std::sync::Arc::new(move |f: Frame| {
-            if let Frame::Relayed(r) = &f {
-                crate::assets::asset_sync::on_relayed(r, &sync_own);
-            }
-            observe::watcher::relay(f);
-        }));
-        // 一条连接挤丢过那台一格 ⇒ 补 `gap` 时紧跟那台此刻的整本（取整本的口交给 watcher）。
-        observe::watcher::relayed_wholes(control::feeds::whole_now);
-    }
-
+    control::sessions::launch::aliases::align_here(&inbound::LocalFiles);
+    // 桌面附件草稿那一圈（`control/sessions/record/attach_upload.rs`）会话就在本机时问这台自己那几条：经入方向那一扇门（`inbound::AttachHere`，只放那几条）。
+    control::sessions::record::attach_upload::install_here(std::sync::Arc::new(
+        inbound::AttachHere,
+    ));
+    // 桌面那一端的待发（`control/sessions/record/outbox_desk.rs`）交 · 撤 · 读输入队：经那三条命令自己的处理器（跨台那一跳在它们里面）。
+    control::sessions::record::outbox_desk::install_door(std::sync::Arc::new(QueueDoor {
+        own: own.clone(),
+    }));
+    // 本机后端代窗口跑一组 · 存大文本与拉图（`control/files/batch_run.rs` · `text_relay.rs`）在这台自己做的那一跳：同上，各一扇只放那几条的门。
+    control::files::batch_run::install_here(std::sync::Arc::new(inbound::BatchHere));
+    control::files::text_relay::install_here(std::sync::Arc::new(inbound::TextHere));
     // ★★ **同一个流模式，两种载体**。
     //
     // 「脱离宿主」本身不难（`launch.rs` 里三份现成的范例）；难的是**脱离之后还怎么跟它对话**
@@ -246,29 +304,53 @@ pub async fn run() {
 
     // 别的进程（命令行 · quota-warm · AI 照 skill 调）写了这台的轮换 ⇒ 这一路也推 `changed {rotation}`（广播通道是进程内的）。
     //   盯这台的 `rotation.json` · 策略目录 · `quota.json` · 账号库（别的进程写了也发节点、推 `changed`）。
-    accounts::quota::setup::uses::watch_here(&own);
-    accounts::quota::nodes::watch_logins_here(faces::rotation_face::account_dirs());
+    accounts::rotation::setup::uses::watch_here(&own);
+    accounts::rotation::nodes::watch_logins_here(
+        faces::accounts::rotation::rotation_face::account_dirs(),
+    );
     // 额度账上一窗的重置时刻一过，用那个号的用量查询重读一次（不发消息、不开窗）；只这一处。
-    accounts::quota::reread::watch_here(own.clone(), faces::rotation_face::books());
+    accounts::quota::reread::watch_here(
+        own.clone(),
+        faces::accounts::rotation::rotation_face::books(),
+        // 按量号照这台 key 表认（同 `rotation_face::Ctx::row` 的读法：表里有没有这个号那一行；号 id 一台只认一个号，不看哪一家；每问现读，表改了不用重启）。
+        std::sync::Arc::new(|_route: &str, account: &str| {
+            accounts::relay::file_face::machine_rows().has(account)
+        }),
+        // 没读成的号要不要重新登录：只照 `Hop::needs_relogin`（额度这一块不认识上游选择，由这里接上）。
+        std::sync::Arc::new(|route: &str, account: &str| {
+            faces::accounts::rotation::rotation_face::relogin_at(None)(
+                agents::kind_of_route(route).as_str(),
+                account,
+            )
+        }),
+    );
     // 各家各号的记录根（根表：认家 · 围栏 · 清单 · 删与归档）：适配层不读账号库，由这里把「那一家各号的家」接给它。
     agents::on_account_homes(accounts::manage::library::account_homes_here).discard(Why::SetOnce);
     // 只在没有活会话用这个号时才续的那一家：续之前问账号库这个号此刻有没有会话（服务那一块不引账号库，由这里接上）。
     accounts::oauth::on_dir_in_use(accounts::manage::library::dir_in_use_here)
         .discard(Why::SetOnce);
     // 不从环境变量读中转地址的那一家：会话归号认「经本机中转」问起会话时留的上游描述（账号库不引上游选择，由这里接上）。
-    accounts::manage::library::on_launched_relay(
-        accounts::upstream_select::session_upstream::relayed_here,
-    )
-    .discard(Why::SetOnce);
+    accounts::manage::library::on_launched_relay(accounts::relay::session_upstream::relayed_here)
+        .discard(Why::SetOnce);
+    // 流模式（常驻 · stdio）开写回器：缓存照声明去抖落盘，正常退出的收场冲刷（一次性 · ccm 那两趟早已分出去，不开）。
+    own.arm_write_back();
     match listening {
         None => run_over_stdio(hello, agent_home, wants, own).await,
         Some((listener, held)) => {
-            // 这台账号库里各号共用的用户级 MCP：常驻那条载体上盯各号的配置文件，一有动静同步一趟（一次性的 stdio 那条不起）。
-            //   配置文件与共享集合写经 `inbound::LocalFiles`（与帧命令同一扇门）；凭据文件经 `own` 铸的窄句柄写。
-            accounts::manage::mcp_share_watch::start(&inbound::LocalFiles, own.clone());
-            // 会话输入队的投递线程：只在占着常驻的这一个进程里起（一台只有一个投递的，同一条不会被两个进程各送一次）；
-            //   终端没了恢复那一支预标信任经 `inbound::LocalFiles`。
-            faces::session_queue_deliver::start(own.clone(), &inbound::LocalFiles);
+            // 开着的插件登的起来时跑的，照登记的先后逐个跑（只在占着常驻的这一个进程里；一次性 · stdio 那一形不跑）。
+            inbound::registry::start_all(&own);
+            // 各台的常驻流归常驻这一位（机器表里要连的那几台各起一条，`control/feeds.rs`）；那台流上的事交每一份 watcher，
+            //   投给连着这一位的每条流连接（控制面与观测面互不引用，由这里接上）。排在起来时跑的之后：挂在流上的那几只先挂好。
+            control::feeds::start(std::sync::Arc::new(observe::watcher::relay));
+            // 清理器（照声明的保留格删过期的自家文件）：只在占着常驻的这一个进程里；活会话表头一回发布与有会话离开活的那一声上跑，不开定时器。
+            crate::common::own_sweep::arm(&own);
+            history::live_table::on_left(crate::common::own_sweep::left).discard(Why::SetOnce);
+            // 会话新进在等批准、那一家却没跑 hook（auto mode 判不了、交给人批的那种）⇒ 待答登记表照记录补记成「终端里有框」
+            //   （活会话表不引登记表，由这里接上；只在占着常驻的这一个进程里）。
+            history::live_table::on_waiting(control::sessions::asks::note_unhooked)
+                .discard(Why::SetOnce);
+            // 一条连接挤丢过那台一格 ⇒ 补 `gap` 时紧跟那台此刻的整本（取整本的口交给 watcher）。
+            observe::watcher::relayed_wholes(control::feeds::whole_now);
             // 停机信号只挂**一次**（不在 accept 循环里每轮重装一个 SIGTERM 处理器）。
             // 收到之后监听口随 `serve_listening` 一起丢（不再接新连接）；已接上的那条流是独立任务，
             //   排空期间照常写应答，新来的阻塞命令回 `shutting_down`（`drain::exit_after_drain`）。
@@ -292,9 +374,9 @@ pub async fn run() {
     // ★ **必须显式 exit，不能让 runtime 自然 drop。**那一下今天住 `drain::exit_after_drain`
     //   （三个退出口共用）；下面这段理由原样留着，它说的是那一下为什么必须是 `exit`。
     //
-    // `tokio::io::stdin()` 走的是**阻塞线程池**。`inbound_task.abort()` 只取消那个 async
-    // task，**阻塞中的 `read(0)` 不受影响**；而 `#[tokio::main]` 展开出来的 runtime 在 drop
-    // 时会等所有 blocking 任务结束 ⇒ 只要对端还开着 stdin，进程就永远停在这一行。
+    // 读 stdin 那一条（`read_on_own_thread`，它自己的线程）阻塞在 `read(0)` 上，`inbound_task.abort()` 只取消收管道的那个 async
+    // task，**阻塞中的 `read(0)` 不受影响**；阻塞池里还有在跑的阻塞命令时，运行时 drop 会等它们 ⇒ 不显式 exit 就可能停在这一行。
+    // 下面那段实测是 stdin 还走阻塞池时量的（那时运行时 drop 等的正是它）。
     //
     // 实测（有了入方向 reader 就会出的**回归**）：
     // stdin 接一条开着但没数据的 FIFO，发 SIGTERM ⇒ 3/3 复现「5s 后仍未退出」，
@@ -305,7 +387,7 @@ pub async fn run() {
     // 远端手工 kill 一个卡住的后端、部署脚本替换在跑的二进制，今天都会失效。
     //
     // 🪦原话「为什么 exit 是安全的：**流模式后端没有任何待落盘状态** —— 它只读；
-    // 唯一的写盘入口 `control/fork_write.rs` 在一次性查询模式，那条路早就 exit 了」—— RW1 / FW5 / F9c 之后**已假**：
+    // 唯一的写盘入口 `control/sessions/launch/fork_write.rs` 在一次性查询模式，那条路早就 exit 了」—— RW1 / FW5 / F9c 之后**已假**：
     // `files-*` 写面、`files-commit-*`、`exit-policy-set`、资产目录、`apikey-key-set`、`history-annotate` 全在流模式里跑，
     // 当场 `exit` 会把正在写的那一条连线程带走（E §E2）。⇒ 今天 exit 之前先排空停不下来的那一档（`drain::exit_after_drain`）。
     // stdout 不欠 flush 那半仍成立：`writer_task` 三路一排空就 flush（一直排着时每 `WRITE_FLUSH_BYTES` 一次）。
@@ -325,7 +407,7 @@ fn build_hello() -> Frame {
             .map(str::to_string)
             .collect(),
         // ★★〔NET2 真填〕握手帧第四条面「我做得到什么」：这台机器上接得下却做不到的命令（tmux · unix 权限位两维，
-        // 表从 `inbound::REGISTRY` 的 `codes` 派生）。是**提示不是闸门**（读数是握手那一刻的，`wire.rs` 那个字段头注口径③）。
+        // 表从这台开着的命令 `inbound::live` 的 `codes` 派生）。是**提示不是闸门**（读数是握手那一刻的，`wire.rs` 那个字段头注口径③）。
         // 每项带置灰那一句，按本机的名字写好（`inbound::gap_here`）；本机后端转别台的 hello 时换成那台的名字（`control/feeds.rs`）。
         // 手机端不读这个字段（`src/mobile/core-claude/src/main/kotlin/com/ccmonitor/mobile/core/claude/transport/DaemonTransport.kt::parseHello`，未知字段忽略）；有 tmux 的 unix 机器上恒空 ⇒ 字节不变。
         // 钉它的：`main_fourth_face_tests::production_hello_fills_unavailable_from_this_machine`。
@@ -342,7 +424,39 @@ fn build_hello() -> Frame {
             .iter()
             .map(|(k, h)| (k.to_string(), h.to_string()))
             .collect(),
+        // 编进来的每个插件此刻开没开（开着的照 `features.json`，托管那一形起不来 ⇒ `gap`）：两端照它摆入口。
+        features: inbound::registry::states(),
     })
+}
+
+/// 读 stdin 那一路：读在它自己的一条线程上（读 stdin 是一直不还的长占，不放进 tokio 的阻塞池），读到的经进程内一对管道交出去；
+/// 读到头 · 读错 · 收的那一头走了 ⇒ 这条线程收掉、管道关（收的那一头读到 EOF）。要在 tokio 运行时里调（写管道借它的反应堆）。
+pub(crate) fn read_on_own_thread<R: std::io::Read + Send + 'static>(
+    mut src: R,
+) -> tokio::io::DuplexStream {
+    use tokio::io::AsyncWriteExt as _;
+    const CHUNK: usize = 64 * 1024;
+    let (ours, mut theirs) = tokio::io::duplex(CHUNK);
+    let rt = tokio::runtime::Handle::current();
+    let spawned = std::thread::Builder::new()
+        .name("stdin".into())
+        .spawn(move || {
+            let mut buf = vec![0u8; CHUNK];
+            loop {
+                let n = match src.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                if rt.block_on(theirs.write_all(&buf[..n])).is_err() {
+                    break;
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        // 起不了线程（资源耗尽）：管道随即关，入方向读到 EOF、照「对端关了写半边」那一条走。
+        tracing::warn!("读 stdin 的线程起不来（{e}）");
+    }
+    ours
 }
 
 /// 今天那条路：**stdin/stdout 一对管道**。宿主一退读端就断，backend 153ms 内自己走。
@@ -389,10 +503,13 @@ async fn run_over_stdio(
     // 这条流连接最低优先那一路（活卡的发件箱 ＋ 几种推送）；名单与 watcher 那份同拍交给它。
     let tap_rx = tap::attach(tz.clone(), None, false);
     let mut inbound_task = inbound::spawn(
-        tokio::io::stdin(),
+        // stdin 在它自己的线程上读（不占阻塞池）。
+        read_on_own_thread(std::io::stdin()),
         reply_tx.clone(),
         watch_desk(&attached, &tap_rx),
         own,
+        // stdio 载体：起它的是这台家里的宿主，不经小中继。
+        false,
         hello_flushed,
     );
 
@@ -417,7 +534,15 @@ async fn run_over_stdio(
     //   入方向 reader 也留着 —— 新来的阻塞命令要有人回它一句 `shutting_down`。
     let stop = drain::shutdown_listener();
     let writer = async move {
-        writer_task(stdout, rx, reply_rx, tap_rx, tz, view).await;
+        writer_task(
+            listen::Down::new(stdout, false),
+            rx,
+            reply_rx,
+            tap_rx,
+            tz,
+            view,
+        )
+        .await;
     };
     tokio::pin!(writer, stop);
     // P5：写者停了 ⇒ **显式告诉 reader 停** —— 删掉 8s ticker 之后，reader 那边的
@@ -520,10 +645,10 @@ fn spawn_sigusr1_task() -> tokio::task::JoinHandle<()> {
         let mut sigusr1 = match signal(SignalKind::user_defined1()) {
             Ok(s) => s,
             Err(e) => {
-                // ★★ 说出来，而且**说真话**：这里**没有定时探测的退路** —— 本进程零定时器，
-                // 每一拍都靠事件（`no_timer_guard` 钉着它）。
+                // ★★ 说出来，而且**说真话**：这里**没有定时探测的退路** —— 判活零定时器，
+                // 每一下都靠事件（`no_timer_guard` 钉着它；到点自己醒的那几处逐处登在 `SELF_WAKE`，没有一处是探 tmux）。
                 // 「不可用但有兜底」与「不可用而且没兜底」是两件完全不同的事。
-                // ⇒ 说清**什么事会变得发现不了**（`control/tmux_hook.rs` 头注逐字：
+                // ⇒ 说清**什么事会变得发现不了**（`control/sessions/terminals/tmux_hook.rs` 头注逐字：
                 //   「多个 tmux 会话里杀掉其中一个」是**唯一**没有内核事件源的场景）
                 //   与**下一步能做什么**。
                 tracing::warn!(
@@ -531,7 +656,7 @@ fn spawn_sigusr1_task() -> tokio::task::JoinHandle<()> {
                      「多个 tmux 会话里杀掉其中一个」是唯一没有内核事件源的场景\
                      （pidfd 只看 server 进程、socket inotify 只看 server 生死），\
                      它会一直显示成还在，直到 tmux server 自己起停或别的事件把本进程推醒；\
-                     P5 删掉 8s ticker 之后本进程零定时器，没有任何东西会自己醒过来。\
+                     判活零定时器，没有任何东西会为它自己醒过来。\
                      下一步：把本机后端停掉再起一次（monitor 的「停」「起」），仍装不上就重开 monitor"
                 );
                 return;
@@ -554,17 +679,19 @@ fn spawn_sigusr1_task() -> tokio::task::JoinHandle<()> {
 /// 三样一起交出去不是为了打包好看：`HelloFlushed` 是**类型级见证**，
 /// 它只能由 `write_and_flush_hello` 产出，而握手那一步就发生在这条连接自己身上
 /// ⇒ 「hello 先于 reader」这条时序在换了载体之后**逐字保留**，仍然编译期不可表示。
-struct Attached {
+pub(crate) struct Attached {
     reader: tokio::io::BufReader<tokio::io::ReadHalf<own_chan::Stream>>,
     /// 回话那一行之后的写半边：客户端要了 deflate ⇒ 整条压（`listen::Down`）。
     writer: listen::Down<BufWriter<tokio::io::WriteHalf<own_chan::Stream>>>,
     hello_flushed: wire::HelloFlushed,
     /// 看的这一台的时区（attach 行里的 `tz`）。
     tz: crate::common::time::Tz,
-    /// attach 行带的在看名单（没带 ⇒ 全发，等 `stream-watch`）。
+    /// attach 行带的在看名单，只有 `sids`（没带 ⇒ 全发，等 `stream-watch`；主线外清单 · 留着的由客户端接上之后经 `stream-watch` 报）。
     watch: Option<crate::wire::WatchAsk>,
     /// attach 行要了折好的成品（桌面壳）：这条连接的会话帧后紧跟 `session_seats`、活卡交 `live_now`。
     folded: bool,
+    /// 这条连接经小中继进来（别台）：入方向照它拒只收本端的命令。
+    via_attach: bool,
 }
 
 /// 一条连接的**握手**：先写 hello，再读一行 attach 请求，然后分档。
@@ -580,6 +707,32 @@ async fn handshake_one(
     sock: own_chan::Stream,
     hello: Frame,
     attached: tokio::sync::mpsc::Sender<Attached>,
+    own: crate::platform::Own,
+    // 收场触发里 `refuse` 那一条此刻成立 ⇒ 那一条的写法（接受那一下现问的）：要流的连接出声地拒，只读 hello 的照答。
+    refuse: Option<String>,
+) {
+    handshake_within(sock, hello, attached, own, refuse, ATTACH_WITHIN).await;
+}
+
+/// 常驻写完 hello 之后等第一行（attach 行 · 流那一行 · 只问新旧）多久：到点没读到一整行 ⇒ 关连接、留一行日志（同超长那一结局）。
+#[expect(
+    clippy::disallowed_methods,
+    reason = "握手读第一行的期限：只写了 hello 之后一直不发换行的连接不许一直占着一个握手任务（不是醒来做事的定时器）"
+)]
+pub(crate) const ATTACH_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// [`handshake_one`] 的本体：读第一行的期限 `within` 由调用方给（判据交短的）。
+#[expect(
+    clippy::disallowed_methods,
+    reason = "握手读第一行的期限（`ATTACH_WITHIN`）：有界等待，到点关这条连接"
+)]
+pub(crate) async fn handshake_within(
+    sock: own_chan::Stream,
+    hello: Frame,
+    attached: tokio::sync::mpsc::Sender<Attached>,
+    own: crate::platform::Own,
+    refuse: Option<String>,
+    within: std::time::Duration,
 ) {
     let (r, w) = tokio::io::split(sock);
     let mut w = BufWriter::new(w);
@@ -594,7 +747,16 @@ async fn handshake_one(
     // ⚠ **有上限地读** —— 对端完全可以一直发字节不发换行，
     // 而无界读就是无界堆分配（backend 侧为同一形栽过一次实测，见 `stream/inbound/` 头注）。
     let mut buf = Vec::new();
-    let line = match read_capped_line(&mut r, &mut buf, listen::ATTACH_LINE).await {
+    let Ok(read) = tokio::time::timeout(
+        within,
+        read_capped_line(&mut r, &mut buf, listen::ATTACH_LINE),
+    )
+    .await
+    else {
+        tracing::warn!("写完 hello 之后 {within:?} 内没读到一整行 ⇒ 关连接");
+        return;
+    };
+    let line = match read {
         Ok(CappedLine::Line) => String::from_utf8_lossy(&buf).into_owned(),
         Ok(CappedLine::Eof) => {
             // 「只读 hello 就走」那一档：对端读完就关，是**正常**结局，不出声。
@@ -618,12 +780,34 @@ async fn handshake_one(
                 .discard(Why::DeadLink);
             tracing::warn!("拒绝一条 attach 请求：{reason}");
         }
+        // 只问新旧：写回那一行就关（随这个任务结束）。不交 `attached` ⇒ 不进客户数、不推闲多久退的计时；拒新流时也照答。
+        listen::Admit::Probe(reply) => {
+            listen::write_line(&mut w, &reply.line())
+                .await
+                .discard(Why::DeadLink);
+        }
+        // 第三档：一条流一条连接（`stream::flow`）。这条连接已经在它自己的任务上，就地搬到它走。
+        listen::Admit::Flow(flow) => {
+            crate::stream::flow::serve(flow, r, w.into_inner(), own).await;
+        }
         listen::Admit::Stream {
             tz,
             reply,
             watch,
             folded,
+            via_attach,
         } => {
+            if let Some(reason) = refuse {
+                let line = cmd_wire::attach::AttachReply::Refused {
+                    reason: reason.clone(),
+                }
+                .line();
+                listen::write_line(&mut w, &line)
+                    .await
+                    .discard(Why::DeadLink);
+                tracing::warn!("拒绝一条 attach 请求：收场触发 {reason} 此刻成立");
+                return;
+            }
             if listen::write_line(&mut w, &reply.line()).await.is_err() {
                 return;
             }
@@ -641,6 +825,7 @@ async fn handshake_one(
                     tz,
                     watch,
                     folded,
+                    via_attach,
                 })
                 .await
                 .discard(Why::PeerGone);
@@ -693,30 +878,65 @@ async fn serve_listening(
     // 此刻连着几条流（归零才按退出行为办）。
     let mut clients = listen::Clients::default();
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "退的触发：没有哪个事件能报「太久没人连」⇒ 常驻后端到点自己醒的这一处（闲到点 · 配了量事实的种类时每一拍；收连接出错停收的兜底也借这一对口，只在出错之后等一次）；取此刻与睡到点的两个口只在这里拿"
+    )]
+    let (clock, nap): (
+        fn() -> tokio::time::Instant,
+        fn(tokio::time::Instant) -> tokio::time::Sleep,
+    ) = (tokio::time::Instant::now, tokio::time::sleep_until);
+    // 闲多久退：喂连接数 · 这台在管的会话数（watcher 那一本变了就推）· 此刻；到点醒一回判一回。
+    let mut sessions = observe::watcher::sessions_here();
+    let mut wind = control::sessions::launch::exit_policy::WindDown::resident(clock());
+    wind.feed(0, *sessions.borrow_and_update(), clock());
+    // 收连接出错（fd 用尽这一类一直报）⇒ 停收、这一阵只说一次；有一条流走了（③）或兜底到点再收（`AcceptGate`）。
+    let mut gate = crate::host::managed::run::AcceptGate::<tokio::time::Instant>::default();
+
     loop {
-        tokio::select! {
-            // ① 有连接进来。**每条连接一个 task** —— 握手不许挡住 accept，
+        let wake = wind.wake();
+        // 这一圈判到要退 ⇒ 那一句（下面排空再退）：闲到点的触发 · 最后一个客户走了且退出行为是「结束」。
+        let quit: Option<String> = tokio::select! {
+            // ⓪ 闲到点（或配了量事实的种类、到了一拍）⇒ 现读触发、量一回、判一回。
+            () = async {
+                match wake {
+                    Some(at) => nap(at).await,
+                    None => std::future::pending().await,
+                }
+            } => wind.beat(clock()),
+            // 这台在管的会话数变了 ⇒ 喂（闲起点随之重设）。
+            Ok(()) = sessions.changed() => {
+                wind.feed(clients.count(), *sessions.borrow_and_update(), clock());
+                None
+            }
+            // ① 有连接进来（停收时不收，停着时在里面睡到兜底那一刻）。**每条连接一个 task** —— 握手不许挡住 accept，
             //    否则一条只想读 hello 的连接会把整条监听线堵住。
-            accepted = listener.accept() => {
+            accepted = gate.next(|| listener.accept(), clock, nap, |news| match news {
+                crate::host::managed::run::AcceptNews::Failed(line) => tracing::warn!("常驻口：{line}"),
+                crate::host::managed::run::AcceptNews::Recovered => tracing::info!("常驻口：收连接缓过来了"),
+            }) => {
                 match accepted {
-                    Ok(own_chan::Accepted::Ours(sock)) => {
+                    own_chan::Accepted::Ours(sock) => {
                         tokio::spawn(handshake_one(
                             sock,
                             hello.clone(),
                             attached_tx.clone(),
+                            own.clone(),
+                            wind.refusal(clock()),
                         ));
                     }
                     // 门在这里：别的 uid 连进来 ⇒ 关掉、出声，hello 都不给。
-                    Ok(own_chan::Accepted::Foreign(uid)) => {
+                    own_chan::Accepted::Foreign(uid) => {
                         tracing::warn!("一条连接不是本账号的（对端 uid {uid:?}）⇒ 关掉");
                     }
-                    Err(e) => tracing::warn!("accept 失败（{e}）；继续听"),
                 }
+                None
             }
             // ② 有人认证通过 ⇒ 接上这台那份 watcher（先收一份此刻的样子），起流。
             Some(att) = attached_rx.recv() => {
                 let id = clients.join();
-                let Attached { reader, writer, hello_flushed, tz, watch, folded } = att;
+                wind.feed(clients.count(), *sessions.borrow(), clock());
+                let Attached { reader, writer, hello_flushed, tz, watch, folded, via_attach } = att;
                 // 名单在接上那一刻就定（watcher 那份与活卡同拍）：这条流从第一帧起只发名单里的。
                 let (rx, poke) = watcher.attach(&tz, watch.clone(), folded);
                 // 应答走**独立通道**：出方向丢一条内容帧可恢复，丢一条应答会让客户端永远等下去。
@@ -733,7 +953,7 @@ async fn serve_listening(
                 // 这条流连接最低优先那一路（活卡的发件箱：整台一份活卡、每条连接按名单一个发件箱）。
                 let tap_rx = tap::attach(tz.clone(), watch.as_ref().map(|w| &w.sids[..]), folded);
                 let inbound_task =
-                    inbound::spawn(reader, reply_tx.clone(), watch_desk(&poke, &tap_rx), own.clone(), hello_flushed);
+                    inbound::spawn(reader, reply_tx.clone(), watch_desk(&poke, &tap_rx), own.clone(), via_attach, hello_flushed);
                 let done = done_tx.clone();
                 tracing::info!("一条流已接上（此刻 {} 条）", clients.count());
                 tokio::spawn(async move {
@@ -748,31 +968,33 @@ async fn serve_listening(
                     drop(poke);
                     done.send(id).await.discard(Why::Signal);
                 });
+                None
             }
             // ③ 一条流结束 ⇒ 计数减一；归零才回到空转（或按退出行为退）。
             Some(id) = done_rx.recv() => {
+                // 有一条流走了（放出了它的 fd）⇒ 停着收的放开再收。
+                gate.stream_left();
                 let left = clients.leave(id);
-                if left > 0 {
-                    tracing::info!("一条流结束 ⇒ 还连着 {left} 条");
-                    continue;
-                }
+                wind.feed(left, *sessions.borrow(), clock());
                 // **最后一个客户走了 ⇒ 现读这台机器的值，照它办。**
                 //   不是「起我的那个 monitor 退了」—— 谁起的它不重要，重要的是此刻还有没有人连着。
                 //   ⚠ 这里**现读**（`exit_policy::last_client_left` 每次真去读盘）：用户可能刚在
-                //   **另一台** monitor 上改过它，不需要任何推送 / 同步协议。
-                //   ⚠ `§3.3b ⑦` 的 `lingerMs`（归零后等一下再决定）**没做**：那是一个会自己醒来的构件，
-                //   后端零定时器铁律（P6）不放行，理由整段在 `control/exit_policy.rs` 头注，待定。
-                if control::exit_policy::last_client_left() {
-                    // 不再当场 `exit`：刚走的那个客户可能还有停不下来的写在跑 ⇒ 先排空再退。
-                    //   排空期间 accept 循环停着（新连接排在 backlog 里，退了之后被 RST，monitor 那头按「断开 ⇒ 起一个」走）。
-                    drain::exit_after_drain(
-                        "流结束 ⇒ 这台机器的退出策略是「结束」",
-                        None::<std::future::Ready<()>>,
-                    )
-                    .await
+                //   **另一台** monitor 上改过它，不需要任何推送 / 同步协议。闲多久再退归 ⓪ 那一臂。
+                if left > 0 {
+                    tracing::info!("一条流结束 ⇒ 还连着 {left} 条");
+                    None
+                } else if control::sessions::launch::exit_policy::last_client_left() {
+                    Some("流结束 ⇒ 这台机器的退出策略是「结束」".to_string())
+                } else {
+                    tracing::info!("流结束 ⇒ 回到空转：口仍在听，sessions/ 仍在看（同一份 watcher）");
+                    None
                 }
-                tracing::info!("流结束 ⇒ 回到空转：口仍在听，sessions/ 仍在看（同一份 watcher）");
             }
+        };
+        // 不当场 `exit`：刚走的那个客户可能还有停不下来的写在跑 ⇒ 先排空再退。
+        //   排空期间 accept 循环停着（新连接排在 backlog 里，退了之后被 RST，monitor 那头按「断开 ⇒ 起一个」走）。
+        if let Some(why) = quit {
+            drain::exit_after_drain(&why, None::<std::future::Ready<()>>).await
         }
     }
 }
@@ -835,6 +1057,82 @@ pub(crate) async fn stream_ends(
     }
 }
 
+/// 桌面那一端的待发问输入队那三条的门：原样调那三条命令的处理器（本机就地 · 别台经它的常驻，码与那一句原样交回）。
+/// 期限：投一句照生成的 `PUT_WAIT_MS`，撤与读照界面问它们时那一份（10 秒）。
+struct QueueDoor {
+    own: crate::platform::fs::Own,
+}
+
+impl QueueDoor {
+    fn cx(&self, ms: u64) -> crate::wire::typed::Cx<crate::wire::typed::needs::Own> {
+        crate::wire::typed::Cx {
+            tz: crate::common::time::Tz::here(),
+            called: None,
+            until: crate::platform::child::Until::after(crate::platform::child::Deadline::millis(
+                ms,
+            )),
+            needs: self.own.clone(),
+        }
+    }
+}
+
+/// 撤 · 读输入队等那台答复多久（同界面问它们时那一份）。
+const QUEUE_ASK_MS: u64 = 10_000;
+
+impl control::sessions::record::outbox_desk::Door for QueueDoor {
+    fn put(
+        &self,
+        req: cmd_wire::sessions::record::queue::SessionQueuePutReq,
+    ) -> control::sessions::record::outbox_desk::Fut<
+        'static,
+        Result<cmd_wire::sessions::record::queue::QueuePut, crate::common::said::Said>,
+    > {
+        use crate::wire::typed::{Codes as _, Handle as _};
+        let ms = u64::try_from(cmd_wire::sessions::record::queue::PUT_WAIT_MS).unwrap_or(0);
+        let run =
+            faces::sessions::record::session_queue_face::SessionQueuePutCmd::run(req, self.cx(ms));
+        Box::pin(async move { run.await.map_err(|e| e.into_said()) })
+    }
+
+    fn cancel(
+        &self,
+        req: cmd_wire::sessions::record::queue::SessionQueueCancelReq,
+    ) -> control::sessions::record::outbox_desk::Fut<
+        'static,
+        Result<cmd_wire::sessions::record::queue::QueueCancelled, crate::common::said::Said>,
+    > {
+        use crate::wire::typed::{Codes as _, Handle as _};
+        let run = faces::sessions::record::session_queue_face::SessionQueueCancelCmd::run(
+            req,
+            self.cx(QUEUE_ASK_MS),
+        );
+        Box::pin(async move { run.await.map_err(|e| e.into_said()) })
+    }
+
+    fn read(
+        &self,
+        req: cmd_wire::sessions::record::queue::SessionQueueReadReq,
+    ) -> control::sessions::record::outbox_desk::Fut<
+        'static,
+        Result<cmd_wire::sessions::record::queue::QueueList, crate::common::said::Said>,
+    > {
+        use crate::wire::typed::{Codes as _, Handle as _};
+        let run = faces::sessions::record::session_queue_face::SessionQueueReadCmd::run(
+            req,
+            self.cx(QUEUE_ASK_MS),
+        );
+        Box::pin(async move { run.await.map_err(|e| e.into_said()) })
+    }
+}
+
 #[cfg(test)]
 #[path = "../../../tests/backend/main_startup_tests.rs"]
 mod startup_tests; // 起来那一下：机器表不用装就读得到 · 常驻起来那一段不调换形
+
+#[cfg(test)]
+#[path = "../../../tests/backend/host/entry_tests.rs"]
+mod hosted_entry_tests; // 托管进程入口照登记处分岔：落到哪一形 · 两个功能认同一串当场拒
+
+#[cfg(test)]
+#[path = "../../../tests/backend/wire/probe_entry_tests.rs"]
+mod probe_entry_tests; // 只问新旧那一档：回完就关，不进客户数、不推闲计时

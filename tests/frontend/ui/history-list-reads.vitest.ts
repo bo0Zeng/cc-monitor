@@ -1,5 +1,5 @@
 /**
- * `src/frontend/ui/history-list-reads.ts` 的判据：会话清单经通道问本机常驻后端，按类型收。
+ * `src/frontend/ui/features/sessions/history/history-list-reads.ts` 的判据：会话清单经通道问本机常驻后端，按类型收。
  *
  * 守的要求：一份跨项目的平铺清单，每行带「能做什么」；判定在后端，界面照类型读。
  *
@@ -20,8 +20,8 @@ import { join } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { fetchBrowse, fetchList, type HistoryList } from "../../../src/frontend/ui/history-list-reads";
-import type { HistoryBrowseReq } from "../../../src/frontend/ui/generated/HistoryBrowseReq";
+import { fetchBrowse, fetchList, type HistoryList } from "../../../src/frontend/ui/features/sessions/history/history-list-reads";
+import type { HistoryBrowseReq } from "../../../src/frontend/ui/generated/sessions/HistoryBrowseReq";
 import { ReplyUnreadable } from "../../../src/frontend/ui/ipc/chan-caller";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { chanArgsJson, chanReply, refusedReply, type ChanCallArgs } from "../../test-support/chan-fake";

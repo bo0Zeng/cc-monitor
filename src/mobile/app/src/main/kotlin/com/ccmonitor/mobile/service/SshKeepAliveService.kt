@@ -19,7 +19,6 @@ import androidx.core.app.ServiceCompat
 import com.ccmonitor.mobile.MainActivity
 import com.ccmonitor.mobile.core.copy.copyText
 import com.ccmonitor.mobile.ssh.HostConnector
-import com.ccmonitor.mobile.ui.chat.ChatController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,15 +28,16 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
 /**
- * SSH 保活前台服务。「有活」那一下由应用起（[KeepAliveWork.startOnWork]），挂一条常驻通知降低后台被杀的概率（部分 ROM 仍会杀，靠重连兜底）。
- * 没活（没有活动会话 · 没有在飞轮次 · 核心里没有在传的）时自停。网回来 · 网变了的回调不在这里（App 一起来就挂上，见 `CcMonitorApp`）。
+ * SSH 保活前台服务。「有活」那一下由应用起（[KeepAliveWork.startOnWork]），挂一条常驻通知降低后台被杀的概率
+ * （部分 ROM 仍会杀：进程没了，回到前台那一下 App 再把每台交给核心重接）。
+ * 没活（没有在等它回来的连接 · 没有在飞轮次 · 核心里没有在传的）时自停；断网重连那一段连接照样算在等，服务不停，共用那条重连循环才跑得动。网回来 · 网变了的回调不在这里（App 一起来就挂上，见 `CcMonitorApp`）。
  */
 class SshKeepAliveService : Service() {
     /** 断连接经网关：[onTaskRemoved] 走 [HostConnector.disconnectAll]。 */
     private val connector: HostConnector by inject()
 
-    /** [onTaskRemoved] 收掉全部对话。 */
-    private val chatController: ChatController by inject()
+    /** [onTaskRemoved] 收掉全部对话（会话那一侧登的口）。 */
+    private val chats: ChatsAlive by inject()
 
     /** 存活判据（会话 · 在飞轮次 · 核心里在传的），见 [onCreate]。 */
     private val work: KeepAliveWork by inject()
@@ -48,11 +48,11 @@ class SshKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     // 从最近任务里划走 = 用完了：断开全部连接、收掉全部对话、停服务，免得划走后还常驻耗电。
-    // 只有划走触发；普通返回和退到后台仍按活动会话保活。
+    // 只有划走触发；普通返回和退到后台仍照有没有活保活。
     override fun onTaskRemoved(rootIntent: Intent?) {
         runCatching { connector.disconnectAll() }
         // 对话是应用级的，不随屏幕消失，得有人收；没有这里，对话只会攒到上限被逐出。
-        runCatching { chatController.releaseAll() }
+        runCatching { chats.releaseAll() }
         stopFor(KeepAliveStopReason.TaskRemoved)
         super.onTaskRemoved(rootIntent)
     }
@@ -61,7 +61,7 @@ class SshKeepAliveService : Service() {
         super.onCreate()
         createChannel()
         scope.launch {
-            // 存活判据是「有活动会话 · 有在飞轮次 · 核心里有在传的」。连接是惰性的，活动会话为 0 是常态（重连那一段也是 0）；只看会话数的话
+            // 存活判据是「有在等它回来的连接 · 有在飞轮次 · 核心里有在传的」。连接是惰性的，一台都没连着是常态；只看连接的话
             // 离开 app 等回复 · 下一组文件 · 附件还在传时服务会当场自停、进程跟着可能被收走。
             work.work.collectLatest { w ->
                 // 判决在 [KeepAlivePolicy]，和 [onTimeout] 走同一道闸。
@@ -70,7 +70,7 @@ class SshKeepAliveService : Service() {
                     // startForeground 之后才许自停，否则会 "did not call startForeground" 崩溃。
                     if (started) stopFor(reason)
                 } else {
-                    notify(w.sessions)
+                    notify(work.connected())
                 }
             }
         }
@@ -89,7 +89,7 @@ class SshKeepAliveService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        val notification = buildNotification(work.now().sessions.coerceAtLeast(1))
+        val notification = buildNotification(work.connected())
         try {
             ServiceCompat.startForeground(
                 this,
@@ -187,7 +187,7 @@ class SshKeepAliveService : Service() {
  * 顺序有意义：前两档是我们自己决定停的，后两档是系统逼停的。
  */
 enum class KeepAliveStopReason {
-    /** 没有活动会话 · 没有在飞轮次 · 核心里没有在传的（[KeepAlivePolicy.hasWork]）。 */
+    /** 没有在等它回来的连接 · 没有在飞轮次 · 核心里没有在传的（[KeepAlivePolicy.hasWork]）。 */
     NoWork,
 
     /** 任务从最近任务里被划走了。 */
@@ -227,7 +227,7 @@ object KeepAliveStopFact {
  */
 internal object KeepAlivePolicy {
     /**
-     * 有没有活：有活动会话 · 有在飞轮次 · 核心里有在传的（一组删 / 复制 / 下到本机 · 一趟分块传：切到后台时那一趟不该跟着进程没了）。
+     * 有没有活：有在等它回来的连接 · 有在飞轮次 · 核心里有在传的（一组删 / 复制 / 下到本机 · 一趟分块传：切到后台时那一趟不该跟着进程没了）。
      */
     fun hasWork(
         sessions: Int,

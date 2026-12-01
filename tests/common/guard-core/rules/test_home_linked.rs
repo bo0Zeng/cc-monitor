@@ -101,7 +101,7 @@ fn has_tests(repo: &Repo, dir: &str, nested: &[&str]) -> bool {
         .filter(|f| !nested.iter().any(|n| f.rel.starts_with(&format!("{n}/"))))
         .any(|f| {
             let code = crate::strip_comment_lines(f.text());
-            code.contains("#[test]")
+            crate::contains_word(&code, "#[test]")
                 || code
                     .lines()
                     .filter_map(crate::path_attr)

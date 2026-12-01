@@ -1,12 +1,13 @@
 //! **手机会话屏那一列**：勾上的那几台各一列 ⇒ 并成一列、分叉挂父、按段头切段（[`column`]）。
-//! 怎么并（[`merge_by`]）· 分叉怎么挂（[`nest`]）是本机后端并历史页那一列同一份（`face_core::column`），这里只切手机那一屏的段：
-//! 段头是那台写好的字，换了字就起新的一段；挂在父下的分叉跟着父，不另起段。形状导给 Kotlin（`ColumnFace`）。
+//! 怎么并（[`merge_by`]）· 分叉怎么挂（[`nest`]）· 怎么切段（`face_core::column::sections`：段头是那台写好的字，换了字就起新的一段，
+//! 挂在父下的分叉跟着父）· 「分叉 N」那一句（[`forks_text`]）都是本机后端并历史页那一列同一份（`face_core::column`），
+//! 这里只把手机那一屏的形状摆出来，导给 Kotlin（`ColumnFace`）。
 
 use std::collections::BTreeSet;
 
 use cmd_wire::cells::Words;
-use cmd_wire::listing::CanDelete;
-use face_core::column::{merge_by, nest};
+use cmd_wire::sessions::history::listing::CanDelete;
+use face_core::column::{forks_text, merge_by, nest, sections as cut, Nest};
 use serde::{Deserialize, Serialize};
 
 /// 手机会话屏交来的：勾上的那几台，照机器表先后。
@@ -175,31 +176,32 @@ pub fn column(ask: &ChatsColumnAsk) -> ChatsColumn {
         .filter(|(_, r)| !r.placed)
         .collect();
     let open: BTreeSet<(u32, String)> = ask.forks.iter().map(|f| (f.host, f.sid.clone())).collect();
-    let mut sections: Vec<ColumnSection> = Vec::new();
-    for ((at, r), n) in nest(
+    let nested = nest(
         &merged,
         |(at, r)| (at.host, r.sid.clone()),
         |(at, r)| r.parent.clone().map(|p| (at.host, p)),
         &open,
-    ) {
-        let line = ColumnLine {
-            host: at.host,
-            at: at.at,
-            child: n.child,
-            forks: n.forks,
-            forks_open: n.forks_open,
-            orphan: n.orphan,
-            forks_text: (n.forks > 0)
-                .then(|| copy_core::copy_text("history.row.forks", &[("n", &n.forks.to_string())])),
-        };
-        match sections.last_mut() {
-            Some(s) if n.child || s.title == r.section => s.rows.push(line),
-            _ => sections.push(ColumnSection {
-                title: r.section.clone(),
-                rows: vec![line],
-            }),
-        }
-    }
+    );
+    let line = |(at, _): &(ColumnAt, &ColumnRow), n: &Nest| ColumnLine {
+        host: at.host,
+        at: at.at,
+        child: n.child,
+        forks: n.forks,
+        forks_open: n.forks_open,
+        orphan: n.orphan,
+        forks_text: forks_text(n),
+    };
+    // 段照 `face_core::column::sections` 切（段头是那台写的字）：每段从它起的那一行到下一段起的那一行之前。
+    let starts = cut(&nested, |(_, r)| r.section.clone());
+    let ends = starts.iter().skip(1).map(|(i, _)| *i).chain([nested.len()]);
+    let sections: Vec<ColumnSection> = starts
+        .iter()
+        .zip(ends)
+        .map(|((from, title), to)| ColumnSection {
+            title: title.clone(),
+            rows: nested[*from..to].iter().map(|(x, n)| line(x, n)).collect(),
+        })
+        .collect();
     let groups = placed_in(ask.hosts.iter().map(|h| h.groups.as_slice()));
     let group_lists: Vec<&[(ColumnAt, &i64)]> = groups.iter().map(Vec::as_slice).collect();
     ChatsColumn {

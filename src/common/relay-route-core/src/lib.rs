@@ -11,8 +11,8 @@
 //!   退出行为设置 · 两份别名文件 · skill 装记录 · 资产目录 · 账号库 [`ACCOUNTS_DIR_REL`] 与它的清单。
 //!   后端各写者引它们落盘；后端「文件与数据」那一份成品（`footprint/data.rs::own_rows`，经 [`OWN_HOME_ENTRIES`]）按它们列出，界面照抄；判据两向对着这一族。
 //! - **声明表**：每份落盘文件一个 [`Decl`] 常量（`*_FILE`：落点 · 主人类 ①–⑤〔⑤ 即缓存〕· 谁写 · 格式与版本 · 读上限），
-//!   客户端那一侧的落点（手机 Room · 界面存储）登在 `CLIENT_SPOTS`（同 `OWN_FILES` 只有判据读）；后端读写口
-//!   `common/own_state.rs` 的 `Doc::of` 与 monitor 读写 `config.json`（[`CONFIG_FILE`]）从它取；家里那几样有声明的，「删了会丢」照声明。排成一张的 `OWN_FILES` 今天只有判据读（测试档）。
+//!   客户端那一侧的落点（手机 Room · 界面存储）登在 `CLIENT_SPOTS`（只有判据读，测试档）；后端读写口
+//!   `common/own_state.rs` 的 `Doc::of` 与 monitor 读写 `config.json`（[`CONFIG_FILE`]）从它取；家里那几样有声明的，「删了会丢」照声明。排成一张的 `OWN_FILES` 由判据读、家里那几样的目录行照它推「删了会丢」（[`dir_of`]）。
 //! - **读上限**：声明表每一行带一道 `cap_core::Cap`（字节数与超了怎么办）；有上限读本身住 `cap-core`，这里不转出。
 //! - crate 名还是「relay-route」—— 它最早只装中转门牌。
 //!
@@ -32,14 +32,14 @@
 //!
 //! - 中转：`outward/route.rs::parse`（[`parse_target`] · [`segment_is_safe`]）· 门 `outward/door.rs`（钥匙的形状 [`key_shape_ok`]）。
 //! - 后端：钥匙 `relay/key.rs`（落点 [`KEY_FILE_REL`] · 带钥匙的地址 [`keyed_base_url`] · 中转地址的 fail-closed 校验 [`base_url_shape_ok`]）·
-//!   上游选择 `accounts/upstream_select/endpoint.rs`（[`base_url`]：起会话那一发注入哪个地址，**只有它拼**；[`base_url_shape_ok`] 是它的逆）·
-//!   起会话 `control/ccm/plan.rs`（钥匙段渲成 `$(cat ~/<钥匙>)` 的 [`KEY_FILE_REL`] · 起会话身份 token 的字符集 [`segment_is_safe`]）·
-//!   中转在不在听（[`PORT`]，`faces/read_face.rs` · `faces/launch_account_face.rs`）。
+//!   上游选择 `accounts/relay/endpoint.rs`（[`base_url`]：起会话那一发注入哪个地址，**只有它拼**；[`base_url_shape_ok`] 是它的逆）·
+//!   起会话 `control/sessions/launch/ccm/plan.rs`（起会话身份 token 的字符集 [`segment_is_safe`]；钥匙段照字面插派生的那一把，经 `relay/key.rs`）·
+//!   中转在不在听（[`PORT`]，`faces/sessions/record/read_face.rs` · `faces/accounts/launch_account_face.rs`）。
 //! - monitor：起本机后端时交的端口（[`PORT`]）· 常驻后端的套接字（[`listen_socket_for`]）· 后端落点（[`BACKEND_LANDING_REL`]）。
 //!   家那一族由后端列（[`OWN_HOME_ENTRIES`]），monitor 不另列。
 //! - 后端按家那一族落盘：`control/exit_policy` · `files/commit` · `control/resident` ·
-//!   `assets/skill_ledger` · `assets/asset_catalog` · `platform/shell/dialect`（两份别名文件）·
-//!   `accounts/manage`（账号库）；读账号库清单的还有 `control/ccm`。
+//!   `control/machines/skill_ledger` · `assets/asset_catalog` · `platform/shell/dialect`（两份别名文件）·
+//!   `accounts/manage`（账号库）；读账号库清单的还有 `control/sessions/launch/ccm`。
 
 use cap_core::{Cap, Over};
 
@@ -115,7 +115,7 @@ pub fn listen_socket_for(data_home: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// 「这是一次沙箱跑」的标记（值 `1`）：测试 / 台架起后端时在白名单环境里带上。带着它的常驻后端若要占的家落在本账号真家目录的
-/// `.cc-monitor` 下 ⇒ 拒绝起（后端 `control/resident.rs::sandbox_refusal`）。仓里起沙箱后端的每个入口都带它（判据钉）。
+/// `.cc-monitor` 下 ⇒ 拒绝起（后端 `control/machines/resident.rs::sandbox_refusal`）。仓里起沙箱后端的每个入口都带它（判据钉）。
 pub const SANDBOX_ENV: &str = "CCM_SANDBOX";
 
 /// [`BACKEND_LANDING_REL`] 那一段字面量只写在这里（宏：足迹申报要 `concat!` 出带 `~/` 的那一形，`concat!` 只认字面量）。
@@ -131,12 +131,23 @@ macro_rules! backend_landing_rel {
 pub const BACKEND_LANDING_REL: &str = backend_landing_rel!();
 
 /// 换版本时被盖掉的那几份落点住的那一层的名字：在落点那层 `bin` 底下（[`BACKEND_LANDING_REL`] 的父目录；同一块盘），
-/// 里面一份一个 `ccm-<那一份自报的身份>`。后端 `control/place_self.rs` 在盖落点那一下之前留，有上限、过期删；
+/// 里面一份一个 `ccm-<那一份自报的身份>`。后端 `control/sessions/launch/place_self.rs` 在盖落点那一下之前留，有上限、过期删；
 /// 数据页同落点一样由 `bin` 那一行代表。
 pub const BACKEND_KEPT_DIR_NAME: &str = "kept";
 
 /// 同一个落点在远端 POSIX shell 里的写法（远端今天只承诺 POSIX）：`$HOME` 在那台上展开，其余字节都是安全字符。
 pub const BACKEND_LANDING_SHELL: &str = "\"$HOME\"/.cc-monitor/bin/ccm";
+
+/// 那台后端的一条子命令在远端 POSIX shell 里的那一行：`<落点> -- <argv…>`（打头的 `--` 让那台的 `ccm` 当后端用；每个词单引号包起来）。
+/// 往那台开远端屏那一跳的两端（手机核心 · 本机后端问远端那一跳）都照它拼。
+pub fn backend_line(argv: &[&str]) -> String {
+    let mut s = format!("{BACKEND_LANDING_SHELL} --");
+    for a in argv {
+        s.push(' ');
+        s.push_str(&shell_quote_core::posix_quote(a));
+    }
+    s
+}
 
 /// 常驻后端那三条子命令的词（落点 `ccm -- <词>`）：后端照它们分流（`stream/oneshot.rs`），连常驻那一层（`resident-client`）与本机宿主照它们叫，同一份。
 /// 接常驻流（小中继）。
@@ -156,7 +167,7 @@ pub fn home_shell(rel: &str) -> String {
 pub const PORT: u16 = 8788;
 
 /// 中转钥匙文件相对家目录的路径（`INVARIANTS §48.1a`）：**中转所在那台机器**上 `0600`，中转绑上口之后自己读回或铸。
-/// 注入的 URL 不带钥匙本身，渲染成 `$(cat ~/<本常量>)` 在那台机器的 pane shell 里展开（RK1）。
+/// 文件里是根钥匙；注入的 URL 不带它，`ccm` exec 那一刻（或经 shell 那一行照字面）插从它派生的那一把（`relay/key.rs`，RK1）。
 pub const KEY_FILE_REL: &str = ".cc-monitor/relay-key";
 
 /// 〔「一台机器一个家」〕后端的**暂存区**（相对家目录）：两台之间复制的 SFTP 腿往这里写 `<key>.part`（上传件与下载半成品都放这里），
@@ -167,14 +178,20 @@ pub const STAGING_DIR_REL: &str = ".cc-monitor/staging";
 /// 住 monitor 的数据目录（默认就是 `~/.cc-monitor/`），不在家里那几样（[`OWN_HOME_ENTRIES`]）里。
 pub const CONFIG_REL: &str = ".cc-monitor/config.json";
 
-/// 〔「家里的都进唯一枚举」〕这台机器上后端的**退出行为设置**（只有后端写，`control/exit_policy.rs`）。
+/// 〔「家里的都进唯一枚举」〕这台机器上后端的**退出行为设置**（只有后端写，`control/sessions/launch/exit_policy.rs`）。
 pub const BACKEND_POLICY_REL: &str = ".cc-monitor/backend.json";
 
 /// 〔同上〕这台的偏好：每一家的启动命令 · 恢复进不进 tmux · 每个号的模型 · 上下文上限表（只有后端写，`control/machine_prefs.rs`）。
 pub const PREFS_REL: &str = ".cc-monitor/prefs.json";
 
+/// 〔同上〕这台关了哪几个插件（只记关了的；没有这份 ⇒ 全开；只有后端写，`control/machines/features.rs`）。
+pub const FEATURES_REL: &str = ".cc-monitor/features.json";
+
+/// 〔同上〕这台的插件名单：独立进程的插件一行一个（名字 · 程序的绝对路径；只有后端写，`control/machines/plugins.rs`）。
+pub const PLUGINS_REL: &str = ".cc-monitor/plugins.json";
+
 /// 〔同上〕这一端连各台用的机器表：每台的名字 · 地址 · 端口 · 用户 · 钥匙路径 · 备用地址 · 跳板 · 连不连
-/// （只有本机后端写，`control/machines.rs`；读法在 `dial/machines.rs`；桌面的 monitor 只经 `machines-read` 读）。
+/// （只有本机后端写，`control/machines/mod.rs`；读法在 `dial/machines.rs`；桌面的 monitor 只经 `machines-read` 读）。
 pub const MACHINES_REL: &str = ".cc-monitor/machines.json";
 
 /// 握手目录名（相对数据目录）：本机 bash / zsh 接入块（`src/shared/ccm-aliases.sh`，后端填进去）在这里留终端记录，monitor `bind.rs` 读 ⇒ **不许改值**。
@@ -246,13 +263,13 @@ pub const PLAN_REVIEW_REL: &str = ".cc-monitor/plan-review.json";
 /// 〔同上〕离线那台的上次值：本机后端替界面记下每台最近一次读成的账号清单与「文件与数据」那一份（后端 `footprint/last_seen.rs` 写；断开时照它画、跨重启还在）。
 pub const LAST_SEEN_REL: &str = ".cc-monitor/cache/last-seen.json";
 
-/// 〔同上〕这台的书签：文件窗口与手机收藏的这台上的目录（后端 `control/bookmarks.rs` 写；`bookmarks-read` / `-edit` 读写，本机与远端同形）。
+/// 〔同上〕这台的书签：文件窗口与手机收藏的这台上的目录（后端 `control/files/bookmarks.rs` 写；`bookmarks-read` / `-edit` 读写，本机与远端同形）。
 pub const BOOKMARKS_REL: &str = ".cc-monitor/bookmarks.json";
 
 /// 〔同上〕历史注解（后端 `history/history_annotations.rs` 写；星标 · 改名 · 隐藏 · 组）。
 pub const HISTORY_ANNOTATIONS_REL: &str = ".cc-monitor/history-metadata.json";
 
-/// 〔同上〕API key 表（后端账号域 `accounts/upstream_select/file_face.rs` 写，人手改也认）。
+/// 〔同上〕API key 表（后端账号域 `accounts/relay/file_face.rs` 写，人手改也认）。
 pub const APIKEY_CREDENTIALS_REL: &str = ".cc-monitor/apikey-credentials.json";
 
 /// [`SKILL_LEDGER_REL`] 那一段字面量只写在这里（宏：足迹申报要 `concat!` 出带 `~/` 的那一形，`concat!` 只认字面量）。
@@ -263,7 +280,7 @@ macro_rules! skill_ledger_rel {
     };
 }
 
-/// 〔同上〕skill 装记录（后端 `assets/skill_ledger.rs` 写；卸的时候按它删）。
+/// 〔同上〕skill 装记录（后端 `control/machines/skill_ledger.rs` 写；卸的时候按它删）。
 pub const SKILL_LEDGER_REL: &str = skill_ledger_rel!();
 
 /// 〔同上〕资产目录（后端 `assets/asset_catalog.rs` 写；各台机器之间自动对上）。
@@ -310,12 +327,18 @@ macro_rules! rotation_rel {
     };
 }
 
-/// 〔同上〕**账号轮换**（后端账号域写）：每个会话此刻在用哪个号 · 它载入的那份策略副本 · 拖出来的先后 · 策略交的 memo 与叫醒 ·
-/// 换号记录 · 新会话默认用哪份策略（`forNew`）。
+/// 〔同上〕**账号轮换的底本**（后端账号域写）：这台载入的那份策略副本（`plan`）· 每家池子跨判记的（memo）·
+/// 每个会话此刻在用哪个号 · 进哪个池子（不轮换 · 本机池 · 自己一份） · 拖出来的先后 · 换号记录 · 底本第几代。
 pub const ROTATION_REL: &str = rotation_rel!();
+
+/// 〔同上〕**账号轮换的追加日志**（后端账号域写）：底本之后的改动，一次一行（带底本的代），压实时并进底本、删掉。
+pub const ROTATION_JOURNAL_REL: &str = ".cc-monitor/rotation.journal";
 
 /// 〔同上〕**会话血缘**（后端 `lineage.rs` 写，唯一写者是中转那一路）：谁起的谁 ＋ 起会话地址里每个来处绑给了哪个会话。
 pub const LINEAGE_REL: &str = ".cc-monitor/lineage.json";
+
+/// 〔同上〕**会话血缘的追加日志**（后端 `lineage.rs` 写）：底本之后的改动，一次一行（带底本的指纹），压实时并进底本、删掉。
+pub const LINEAGE_JOURNAL_REL: &str = ".cc-monitor/lineage.journal";
 
 /// [`LAUNCH_ACCOUNTS_REL`] 那一段字面量只写在这里（宏：足迹申报要 `concat!` 出带 `~/` 的那一形，`concat!` 只认字面量）。
 #[macro_export]
@@ -331,8 +354,11 @@ pub const LAUNCH_ACCOUNTS_REL: &str = launch_accounts_rel!();
 /// 〔同上〕**会话输入队**（后端 `history/session_queue.rs` 写）：一条会话一份 `<sid>.json`，还没送进会话的那几句与序号。
 pub const SESSION_QUEUE_DIR_REL: &str = ".cc-monitor/session-queue";
 
-/// 〔同上〕**cc-bus 的收件箱与状态**（后端 `control/cc_bus/store.rs` 写）：一条会话一份收件箱 `<sid>.jsonl` ＋ 一份 `state.json`（已读位置 · 发信规矩的账）。
+/// 〔同上〕**cc-bus 的收件箱与状态**（后端 `control/bus/store.rs` 写）：一条会话一份收件箱 `<sid>.jsonl` ＋ 一份 `state.json`（已读位置 · 发信规矩的账）。
 pub const CC_BUS_DIR_REL: &str = ".cc-monitor/cc-bus";
+
+/// 〔同上〕**结局簿**（后端 `wire/outcome` 写）：带键的写命令按（命令名，编号）记的结局，一个编号一格 `<cmd>/<key>/entry.json`。
+pub const OUTCOMES_DIR_REL: &str = ".cc-monitor/outcomes";
 
 /// 〔同上〕**主机钥匙**（后端拨号侧写，OpenSSH 格式）：拨号认它、鉴权过了的首见钥匙记进它；开终端那一行经 [`SSH_CONFIG_REL`] 交给 `ssh`。
 pub const KNOWN_HOSTS_REL: &str = ".cc-monitor/known_hosts";
@@ -356,14 +382,21 @@ pub const SKELETON_DIR_REL: &str = ".cc-monitor/cache/skeleton";
 pub const LISTING_CACHE_REL: &str = ".cc-monitor/cache/listing.json";
 /// 远端那几台的会话清单副本（本机后端在数据目录底下落的缓存：一台一份 `<机器>.json`，重启后头一问带它的记号；删了照那台再问一次整份；`history/remote_listing.rs`）。
 pub const REMOTE_LISTING_DIR_REL: &str = ".cc-monitor/cache/remote-listing";
-/// 补足会话为各组名建的那一组（组名 ⇒ 组 id；`control/session_set.rs`，声明 [`SET_GROUPS_FILE`]）。
+/// 补足会话为各组名建的那一组（组名 ⇒ 组 id；`control/sessions/session_set.rs`，声明 [`SET_GROUPS_FILE`]）。
 pub const SET_GROUPS_REL: &str = ".cc-monitor/set-groups.json";
 /// 组的待补：改名 · 解散没送到别台的那几句（`history/groups_owed.rs`，声明 [`GROUPS_OWED_FILE`]）。
 pub const GROUPS_OWED_REL: &str = ".cc-monitor/groups-owed.json";
+/// 桌面那一端的待发：说出去、会话那台还没回执的那几句（`control/sessions/record/outbox_desk.rs`，声明 [`OUTBOX_FILE`]）。
+pub const OUTBOX_REL: &str = ".cc-monitor/outbox.json";
 /// 轮换策略的源码（一份一个 `.rhai`，用户自己的；声明 [`STRATEGY_SOURCE_FILE`]）。
 pub const STRATEGIES_DIR_REL: &str = ".cc-monitor/strategies";
-/// 托管终端那一层：每个一个目录（事实 · 连接入口），按版本的程序副本在 `.bin/` 底下（声明 [`HOST_FACTS_FILE`] · [`HOST_PROGRAM_FILE`]）。
+/// 托管终端那一层：每个一个目录（事实 · 连接入口），按版本的程序副本在 `.bin/` 底下（声明 [`HOST_FACTS_FILE`] · [`HOSTED_PROGRAM_FILE`]）。
 pub const HOSTS_DIR_REL: &str = ".cc-monitor/hosts";
+/// 屏那一层：每块屏一个目录（事实 · `vnc.sock` · 截图），声明 [`SCREEN_FACTS_FILE`]（`backend-screens` 的 `home.rs`）。
+pub const SCREENS_DIR_REL: &str = ".cc-monitor/screens";
+/// 翻译插件那一层：各会话存着的译文（[`TRANSLATE_ALTS_FILE`]）· 哪几条开着「译」（[`TRANSLATE_ON_FILE`]）· 目标语言（[`TRANSLATE_LANG_FILE`]），
+/// 写者 `control/translate/`；插件在盘上只占这一个目录。
+pub const TRANSLATE_DIR_REL: &str = ".cc-monitor/translate";
 
 /// [`ANSWER_PLUGIN_DIR_REL`] 那一段字面量只写在这里（宏：足迹申报要 `concat!` 出带 `~/` 的那一形，`concat!` 只认字面量）。
 #[macro_export]
@@ -390,7 +423,7 @@ macro_rules! accounts_dir_rel {
 pub const ACCOUNTS_DIR_REL: &str = accounts_dir_rel!();
 
 /// 账号库清单在 [`ACCOUNTS_DIR_REL`] 下的文件名（后端写；ccm 起会话 · 账号查询 · 账号之间同步 MCP 都读它）。
-pub const ACCOUNTS_MANIFEST_NAME: &str = "accounts.json";
+pub const ACCOUNTS_MANIFEST_NAME: &str = file_name_of(ACCOUNTS_MANIFEST_FILE.row.rel);
 
 /// 相对家目录的一段 ⇒ 最后一截（文件名）。给各写者定自己那个 `FILE_NAME`（临时件的名字从它拼），名字仍只住上面那一处。
 pub const fn file_name_of(rel: &'static str) -> &'static str {
@@ -411,8 +444,8 @@ pub fn key_shape_ok(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// 一条**已经把钥匙段展开进去**的中转地址（`http://127.0.0.1:<口>/<钥匙>/<前缀>/…`，pane shell 展开
-/// `$(cat ~/<KEY_FILE_REL>)` 之后 agent 进程环境里的那一形）切成「钥匙之前」「钥匙之后」两半：
+/// 一条**已经把钥匙段展开进去**的中转地址（`http://127.0.0.1:<口>/<钥匙>/<前缀>/…`，插上派生钥匙之后
+/// agent 进程环境里的那一形）切成「钥匙之前」「钥匙之后」两半：
 /// `("http://127.0.0.1:<口>/", "/<前缀>/<seg1>/<seg2>")`。
 ///
 /// 认的条件全在这里一处：钥匙段过 [`key_shape_ok`] · 两半拼回去（去掉钥匙段）过 [`base_url_shape_ok`]。
@@ -622,6 +655,10 @@ pub fn parse_target(target: &str) -> Option<Parsed<'_>> {
 #[path = "../../../../tests/common/relay-route-core/lib_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "../../../../tests/common/relay-route-core/translate_decl_tests.rs"]
+mod translate_decl_tests;
+
 /// 一份落盘文件丢了怎么办：状态（丢了就没了）读不出来 ⇒ 不覆盖、照实说；缓存（照别的东西能重建）读不出来 ⇒ 当没有。
 /// 由主人类推出（[`Owner::kind`]）：⑤ 是缓存，别的是状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -672,7 +709,7 @@ pub enum Place {
 }
 
 /// 一处落点：在哪 · 叫什么（后端那几份是相对家目录的路径；客户端那几处 `room:<表名>` · `storage:<键>` · `phone-file:<名字>`）·
-/// 主人类 · 等迁的旧行在哪一版删（`X.Y.Z`；不是等迁的 ⇒ 没有）。同 [`OWN_FILES`] 只有判据读（测试档）。
+/// 主人类 · 等迁的旧行在哪一版删（`X.Y.Z`；不是等迁的 ⇒ 没有）。只有判据读（测试档）。
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spot {
@@ -768,6 +805,7 @@ pub enum Format {
 /// 声明表的一行：落点（家目录底下 `.cc-monitor/` 那一层起）· 主人类（①–⑤，[`Owner`]）· 谁写（[`Place`]：本机后端 · 壳）·
 /// 格式 · 读上限（字节与超了怎么办，见 [`Cap`]）·
 /// 下限抬于哪一版（`X.Y.Z`；下限低于版本的行必写：`package.json` 的 version 到了那一版，删升级步、下限抬成版本）。
+/// 另有三格，存储层与数据层只认它们、不认模块：写法 [`Shape`] · 落盘时机 [`Timing`] · 保留 [`Retain`]。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Row {
     pub rel: &'static str,
@@ -776,6 +814,71 @@ pub struct Row {
     pub format: Format,
     pub cap: Cap,
     pub floor_raised_in: Option<&'static str>,
+    pub shape: Shape,
+    pub timing: Timing,
+    pub retain: Retain,
+}
+
+/// 一份落盘文件怎么写（存储层 · 数据层照它挑写口）：快照（整份换）· 账本（底本 ＋ 追加日志）· 纯日志（一行一条、只往后加）·
+/// 缓存（内存为主，写回器落）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Snapshot,
+    Ledger,
+    Journal,
+    Cached,
+}
+
+/// 什么时候落盘：写穿（改了就写）· 去抖（至多每 `ms` 毫秒落一次，没落的脏等下一次改或正常退出冲刷；只有缓存）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Timing {
+    Through,
+    Debounce { ms: u64 },
+}
+
+/// 在盘上留多久：
+/// - `None`：存储层不清；
+/// - `EntryAge`：文件里一条多久没用到就清（写它的那一模块取这一格的数）；
+/// - `SessionEnded`：一条会话一份的（落点带 `<sid>`），会话不在活会话表里、最后一次写早于 `ms` ⇒ 清理器删；
+/// - `Total`：一类多份的份数与总字节上限（写它的那一模块取这一格的数）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retain {
+    None,
+    EntryAge { ms: u64 },
+    SessionEnded { ms: u64 },
+    Total { bytes: u64, files: usize },
+}
+
+/// 一天多少毫秒。
+pub const DAY_MS: u64 = 86_400_000;
+/// 缓存去抖多久（清单缓存 · 远端清单副本 · 上次值）。
+pub const CACHE_DEBOUNCE_MS: u64 = 180_000;
+/// 一条会话一份的那几样，会话结束后留多久。
+pub const SESSION_FILES_KEPT_MS: u64 = 14 * DAY_MS;
+/// 血缘里一条多久没用到就清。
+pub const LINEAGE_KEPT_MS: u64 = 30 * DAY_MS;
+/// 轮换账本里一条会话多久没被看见就清。
+pub const ROTATION_KEPT_MS: u64 = 7 * DAY_MS;
+/// 只差「看见时刻」的软改动（轮换账本 · 额度账）只记内存，攒满这么久的下一次看见才落，另在正常退出时落一次（状态文件不去抖）。
+pub const SEEN_FLUSH_MS: u64 = 6 * 3_600_000;
+/// 盖旧版之前留的原文（`<名>.v<N>`）留多久；盘上那一版已低于下限的不等它。
+pub const KEPT_OLDER_MS: u64 = 30 * DAY_MS;
+
+/// `rel` 里有没有 `<sid>` 那一段。
+const fn has_sid(rel: &str) -> bool {
+    let (r, n) = (rel.as_bytes(), b"<sid>");
+    let mut i = 0;
+    while i + n.len() <= r.len() {
+        let mut j = 0;
+        while j < n.len() && r[i + j] == n[j] {
+            j += 1;
+        }
+        if j == n.len() {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 impl Row {
@@ -857,9 +960,39 @@ impl<K: Class> Decl<K> {
                 format,
                 cap,
                 floor_raised_in: None,
+                shape: match K::KIND {
+                    Kind::State => Shape::Snapshot,
+                    Kind::Cache => Shape::Cached,
+                },
+                timing: Timing::Through,
+                retain: Retain::None,
             },
             of: core::marker::PhantomData,
         }
+    }
+
+    /// 写法不是默认那一种（状态默认快照、缓存默认缓存）。缓存写法只给缓存；去抖的行只能是缓存写法。
+    pub const fn shaped(mut self, shape: Shape) -> Self {
+        assert!(
+            !matches!((K::KIND, shape), (Kind::State, Shape::Cached)),
+            "缓存写法只给缓存（状态一律写穿）"
+        );
+        assert!(
+            matches!(self.row.timing, Timing::Through) || matches!(shape, Shape::Cached),
+            "去抖的行只能是缓存写法"
+        );
+        self.row.shape = shape;
+        self
+    }
+
+    /// 在盘上留多久（默认不清）。按会话的那一种，落点要带 `<sid>`。
+    pub const fn retained(mut self, retain: Retain) -> Self {
+        assert!(
+            !matches!(retain, Retain::SessionEnded { .. }) || has_sid(self.row.rel),
+            "按会话清的那一行，落点要带 `<sid>`"
+        );
+        self.row.retain = retain;
+        self
     }
 
     /// 删了会丢（家里那几样那一格）。
@@ -919,6 +1052,17 @@ impl Decl<Cache> {
     pub const fn foreign(rel: &'static str, cap: Cap) -> Self {
         Self::new(rel, Owner::Cache, Format::Foreign, cap)
     }
+
+    /// 去抖落盘：至多每 `ms` 毫秒落一次（写回器管，没落的脏等下一次改或正常退出冲刷）。只长在缓存上：状态的行写它编不过。
+    pub const fn debounced(mut self, ms: u64) -> Self {
+        assert!(
+            matches!(self.row.shape, Shape::Cached),
+            "去抖的行只能是缓存写法"
+        );
+        assert!(ms > 0, "去抖要有个时长");
+        self.row.timing = Timing::Debounce { ms };
+        self
+    }
 }
 
 /// 升级步挂得上的那一份（只收 [`Upgradable`]，即状态）。后端 `own_state::upgrade!` 经它。
@@ -944,9 +1088,25 @@ const PREFS_MAX_BYTES: Cap = Cap {
     bytes: 256 * 1024,
     over: Over::Reject,
 };
-/// 这台的偏好（第 2 版：恢复那一格从开关 `resumeInTmux` 换成三选 `resumeWhere`；第 1 版经一步升级读，常驻起来时写回成第 2 版）。
+/// 这台的偏好（第 2 版：恢复那一格从开关 `resumeInTmux` 换成三选 `resumeWhere`；第 1 版比下限老）。
 pub const PREFS_FILE: Decl<State> =
-    Decl::<State>::json(PREFS_REL, Owner::Machine, 2, 1, PREFS_MAX_BYTES).floor_raised_in("5.1.6");
+    Decl::<State>::json(PREFS_REL, Owner::Machine, 2, 2, PREFS_MAX_BYTES);
+/// 插件开关那一份的读上限（一张名字表）。
+const FEATURES_MAX_BYTES: Cap = Cap {
+    bytes: 64 * 1024,
+    over: Over::Reject,
+};
+/// 这台关了哪几个插件（`{"off": [名]}`）。
+pub const FEATURES_FILE: Decl<State> =
+    Decl::<State>::json(FEATURES_REL, Owner::Machine, 1, 1, FEATURES_MAX_BYTES);
+/// 插件名单那一份的读上限（一张名字 · 路径表）。
+const PLUGINS_MAX_BYTES: Cap = Cap {
+    bytes: 64 * 1024,
+    over: Over::Reject,
+};
+/// 这台的插件名单（`{"plugins": [{name, path}]}`）。
+pub const PLUGINS_FILE: Decl<State> =
+    Decl::<State>::json(PLUGINS_REL, Owner::Machine, 1, 1, PLUGINS_MAX_BYTES);
 /// 机器表那一份的读上限（至多 256 台）。
 const MACHINES_MAX_BYTES: Cap = Cap {
     bytes: 1024 * 1024,
@@ -991,7 +1151,8 @@ const LAST_SEEN_MAX_BYTES: Cap = Cap {
     over: Over::SkipAndSay,
 };
 /// 离线那台的上次值（第 2 版：各台住 `origins` 底下，不和顶层 `version` 同一层）。
-pub const LAST_SEEN_FILE: Decl<Cache> = Decl::<Cache>::json(LAST_SEEN_REL, 2, LAST_SEEN_MAX_BYTES);
+pub const LAST_SEEN_FILE: Decl<Cache> =
+    Decl::<Cache>::json(LAST_SEEN_REL, 2, LAST_SEEN_MAX_BYTES).debounced(CACHE_DEBOUNCE_MS);
 /// 书签那一份的读上限。
 const BOOKMARKS_MAX_BYTES: Cap = Cap {
     bytes: 256 * 1024,
@@ -1001,15 +1162,14 @@ const BOOKMARKS_MAX_BYTES: Cap = Cap {
 pub const BOOKMARKS_FILE: Decl<State> =
     Decl::<State>::json(BOOKMARKS_REL, Owner::Machine, 1, 1, BOOKMARKS_MAX_BYTES);
 /// skill 装记录（第 2 版：版本从 `"v"` 挪到顶层 `version`；第 3 版：多一格 `touched`，缺 ⇒ 空）。
-/// 第 1 · 2 版经升级步读，常驻起来时写回成第 3 版。
+/// 第 1 · 2 版比下限老：当读不懂。
 pub const SKILL_LEDGER_FILE: Decl<State> = Decl::<State>::json(
     SKILL_LEDGER_REL,
     Owner::Machine,
     3,
-    1,
+    3,
     SKILL_LEDGER_MAX_BYTES,
-)
-.floor_raised_in("5.1.6");
+);
 /// skill 装记录那一份的读上限（超了当读不懂：不覆盖、`ledger_unreadable`）。
 const SKILL_LEDGER_MAX_BYTES: Cap = Cap {
     bytes: 4 * 1024 * 1024,
@@ -1041,9 +1201,18 @@ const ROTATION_MAX_BYTES: Cap = Cap {
     bytes: 16 << 20,
     over: Over::Reject,
 };
-/// 账号轮换（第 4 版；第 3 版及更早当没有）。
+/// 账号轮换的底本（第 7 版；第 4 · 5 · 6 版照升级步读、常驻起来时写回一次，下限抬于写回已发出去之后的那一版；第 3 版及更早读不懂、照实说格式太老，不当没有：读口照上一份读懂的、写口一律拒，原文不动）。
 pub const ROTATION_FILE: Decl<State> =
-    Decl::<State>::json(ROTATION_REL, Owner::Machine, 4, 4, ROTATION_MAX_BYTES);
+    Decl::<State>::json(ROTATION_REL, Owner::Machine, 7, 4, ROTATION_MAX_BYTES)
+        .floor_raised_in("5.4.0")
+        .shaped(Shape::Ledger)
+        .retained(Retain::EntryAge {
+            ms: ROTATION_KEPT_MS,
+        });
+/// 账号轮换的追加日志（一行一个 JSON，不另带版本；读上限同底本）。
+pub const ROTATION_JOURNAL_FILE: Decl<State> =
+    Decl::<State>::foreign(ROTATION_JOURNAL_REL, Owner::Machine, ROTATION_MAX_BYTES)
+        .shaped(Shape::Journal);
 /// 历史注解那一份的读上限：一条约 150 字节 ⇒ 四十万条；真撞上说明那份文件不对劲，不拿截断的当完整的用。
 const HISTORY_ANNOTATIONS_MAX_BYTES: Cap = Cap {
     bytes: 64 * 1024 * 1024,
@@ -1058,14 +1227,23 @@ pub const HISTORY_ANNOTATIONS_FILE: Decl<State> = Decl::<State>::json(
     1,
     HISTORY_ANNOTATIONS_MAX_BYTES,
 );
-/// 血缘那一份的读上限（90 天清一次，远到不了）。
+/// 血缘那一份的读上限（30 天清一次，远到不了）。
 const LINEAGE_MAX_BYTES: Cap = Cap {
     bytes: 16 << 20,
     over: Over::Reject,
 };
 /// 会话血缘。
 pub const LINEAGE_FILE: Decl<State> =
-    Decl::<State>::json(LINEAGE_REL, Owner::Session, 1, 1, LINEAGE_MAX_BYTES);
+    Decl::<State>::json(LINEAGE_REL, Owner::Session, 2, 1, LINEAGE_MAX_BYTES)
+        .floor_raised_in("5.4.0")
+        .shaped(Shape::Ledger)
+        .retained(Retain::EntryAge {
+            ms: LINEAGE_KEPT_MS,
+        });
+/// 会话血缘的追加日志（一行一个 JSON，带底本的指纹，不另带版本；读上限同底本）。
+pub const LINEAGE_JOURNAL_FILE: Decl<State> =
+    Decl::<State>::foreign(LINEAGE_JOURNAL_REL, Owner::Session, LINEAGE_MAX_BYTES)
+        .shaped(Shape::Journal);
 /// 起会话用的号。
 pub const LAUNCH_ACCOUNTS_FILE: Decl<State> = Decl::<State>::json(
     LAUNCH_ACCOUNTS_REL,
@@ -1077,6 +1255,47 @@ pub const LAUNCH_ACCOUNTS_FILE: Decl<State> = Decl::<State>::json(
 /// 起会话用的号那一份的读上限（读不出来就不覆盖）。
 const LAUNCH_ACCOUNTS_MAX_BYTES: Cap = Cap {
     bytes: 16 << 20,
+    over: Over::Reject,
+};
+/// 要重新登录的号（后端账号域 `oauth::missed` 写：上游说令牌不认 · 续令牌被拒的号，连那一刻凭据文件的戳；住账号库目录里，
+/// 重启不忘，凭据文件一动那一条就作废）。
+pub const LOGIN_REFUSED_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/accounts/login-refused.json",
+    Owner::Machine,
+    1,
+    1,
+    LOGIN_REFUSED_MAX_BYTES,
+);
+/// 要重新登录的号那一份的读上限（一号一行，远到不了）。
+const LOGIN_REFUSED_MAX_BYTES: Cap = Cap {
+    bytes: 1 << 20,
+    over: Over::Reject,
+};
+/// 账号库清单（[`ACCOUNTS_DIR_REL`] 底下的 [`ACCOUNTS_MANIFEST_NAME`]；后端 `accounts/manage` 写，ccm 起会话 · 账号查询 · 各号同步读）。
+/// 认不得的格原样留（人手改过的那一份照读）；版本对不上 ⇒ 当没启用多账号，不盖。
+pub const ACCOUNTS_MANIFEST_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/accounts/accounts.json",
+    Owner::Machine,
+    1,
+    1,
+    ACCOUNTS_MANIFEST_MAX_BYTES,
+);
+/// 账号库清单的读上限（账号数有限，几 MB 足矣）：读的是这台自己的账号库，超了就读不动、如实报。
+const ACCOUNTS_MANIFEST_MAX_BYTES: Cap = Cap {
+    bytes: 8 * 1024 * 1024,
+    over: Over::Reject,
+};
+/// 各号共用的用户级 MCP（[`ACCOUNTS_MCP_REL`]：共享集合 ＋ 上次同步时各号的样子 ＋ 登录那一半的底；后端 `accounts/manage/mcp_share_exec.rs` 写）。
+pub const ACCOUNTS_MCP_FILE: Decl<State> = Decl::<State>::json(
+    ACCOUNTS_MCP_REL,
+    Owner::Machine,
+    1,
+    1,
+    ACCOUNTS_MCP_MAX_BYTES,
+);
+/// 共用 MCP 那一份的读上限：超了这一趟同步整个失败，照实回错。
+const ACCOUNTS_MCP_MAX_BYTES: Cap = Cap {
+    bytes: 8 * 1024 * 1024,
     over: Over::Reject,
 };
 /// 主机钥匙（OpenSSH 格式）：这一端认的各台指纹（本机后端替桌面那一端存）。
@@ -1112,15 +1331,20 @@ const LISTING_CACHE_MAX_BYTES: Cap = Cap {
 };
 /// 历史清单缓存。
 pub const LISTING_CACHE_FILE: Decl<Cache> =
-    Decl::<Cache>::json(LISTING_CACHE_REL, 3, LISTING_CACHE_MAX_BYTES);
-/// 一条会话的消息队（[`SESSION_QUEUE_DIR_REL`] 底下一条会话一份）。
+    Decl::<Cache>::json(LISTING_CACHE_REL, 4, LISTING_CACHE_MAX_BYTES).debounced(CACHE_DEBOUNCE_MS);
+/// 一条会话的消息队（[`SESSION_QUEUE_DIR_REL`] 底下一条会话一份）。版本 2：条目不带发件端的几点、见过 · 撤过的 id 带记下那一刻；
+/// 读下限 1（升级步住写它的那一份 `history/session_queue.rs`；投递线程起来时写回一次，下限抬于写回已发出去之后的那一版）。
 pub const SESSION_QUEUE_FILE: Decl<State> = Decl::<State>::json(
     ".cc-monitor/session-queue/<sid>.json",
     Owner::Session,
-    1,
+    2,
     1,
     SESSION_QUEUE_MAX_BYTES,
-);
+)
+.floor_raised_in("5.4.0")
+.retained(Retain::SessionEnded {
+    ms: SESSION_FILES_KEPT_MS,
+});
 /// 一条会话那一份消息队的读上限（满队 × 最长一句，留余量）。
 const SESSION_QUEUE_MAX_BYTES: Cap = Cap {
     bytes: 24 << 20,
@@ -1140,19 +1364,25 @@ const LAUNCH_NOTE_MAX_BYTES: Cap = Cap {
 /// 一份记录的骨架（[`SKELETON_DIR_REL`] 底下一份记录一份；能照记录重扫）。
 pub const SKELETON_FILE: Decl<Cache> = Decl::<Cache>::json(
     ".cc-monitor/cache/skeleton/<digest>.json",
-    10,
+    11,
     SKELETON_MAX_BYTES,
-);
+)
+.retained(Retain::Total {
+    bytes: 512 << 20,
+    files: 256,
+});
 /// 一份骨架的读上限。
 const SKELETON_MAX_BYTES: Cap = Cap {
     bytes: 1 << 30,
     over: Over::SkipAndSay,
 };
-/// 远端那台的清单副本（[`REMOTE_LISTING_DIR_REL`] 底下一台一份；原样是那台交来的字节）。
-pub const REMOTE_LISTING_FILE: Decl<Cache> = Decl::<Cache>::foreign(
+/// 远端那台的清单副本（[`REMOTE_LISTING_DIR_REL`] 底下一台一份；我们的 JSON：手上那份 ＋ 落下的那一刻，版本对不上 ⇒ 当没有）。
+pub const REMOTE_LISTING_FILE: Decl<Cache> = Decl::<Cache>::json(
     ".cc-monitor/cache/remote-listing/<machine>.json",
+    1,
     REMOTE_LISTING_MAX_BYTES,
-);
+)
+.debounced(CACHE_DEBOUNCE_MS);
 /// 一台远端清单副本的读上限。
 const REMOTE_LISTING_MAX_BYTES: Cap = Cap {
     bytes: 64 << 20,
@@ -1203,13 +1433,135 @@ pub const HOST_FACTS_FILE: Decl<State> = Decl::<State>::json(
     1,
     HOST_FACTS_MAX_BYTES,
 );
+/// 一条会话存着的译文（会话注解，住会话那一台）。
+pub const TRANSLATE_ALTS_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/translate/<sid>.json",
+    Owner::Session,
+    1,
+    1,
+    Cap {
+        bytes: 8 * 1024 * 1024,
+        over: Over::Reject,
+    },
+)
+.retained(Retain::SessionEnded {
+    ms: SESSION_FILES_KEPT_MS,
+});
+/// 这台哪几条会话开着「译」。
+pub const TRANSLATE_ON_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/translate/on.json",
+    Owner::Machine,
+    1,
+    1,
+    Cap {
+        bytes: 64 * 1024,
+        over: Over::Reject,
+    },
+);
+/// 这台的目标语言。
+pub const TRANSLATE_LANG_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/translate/lang.json",
+    Owner::Machine,
+    1,
+    1,
+    Cap {
+        bytes: 4 * 1024,
+        over: Over::Reject,
+    },
+);
+/// 一块屏一份的事实（屏进程起好之后写一次）。
+pub const SCREEN_FACTS_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/screens/<id>/facts.json",
+    Owner::Machine,
+    1,
+    1,
+    HOST_FACTS_MAX_BYTES,
+);
+/// 一块屏的 Xauthority（屏进程写，X 与连屏的程序读；后端不读它）。
+pub const SCREEN_XAUTH_FILE: Decl<State> = Decl::<State>::foreign(
+    ".cc-monitor/screens/<id>/xauth",
+    Owner::Machine,
+    SCREEN_NOT_READ,
+);
+/// 一块屏接手门的记号（拿到 · 放掉持有那一下各改写一次、内容是空的；只为让盯屏那一层的耳朵听见，后端不读它）。
+pub const SCREEN_HOLD_MARK_FILE: Decl<State> = Decl::<State>::foreign(
+    ".cc-monitor/screens/<id>/hold/held",
+    Owner::Machine,
+    SCREEN_NOT_READ,
+);
+/// 一块屏的截图（后端写成 PNG、只交路径；后端不读它）。
+pub const SCREEN_SHOT_FILE: Decl<State> = Decl::<State>::foreign(
+    ".cc-monitor/screens/<id>/shots/<ms>.png",
+    Owner::Machine,
+    SCREEN_NOT_READ,
+);
+/// 人在一块屏上录下的一份（`backend-screens` 的 `hands/`）：一步一步 · 参数 · 投给谁了；回放 · 列录制时后端读回。
+pub const SCREEN_HANDS_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/screens/<id>/hands/<n>/steps.json",
+    Owner::Machine,
+    1,
+    1,
+    SCREEN_HANDS_MAX,
+);
+/// 同一份录制写成的说明（给 agent 读；后端不读它）。
+pub const SCREEN_SOP_FILE: Decl<State> = Decl::<State>::foreign(
+    ".cc-monitor/screens/<id>/hands/<n>/sop.md",
+    Owner::Machine,
+    SCREEN_NOT_READ,
+);
+/// 录制里的图：点击处的模板（回放时后端读回来找）· 关键截图。
+pub const SCREEN_HANDS_IMAGE_FILE: Decl<State> = Decl::<State>::foreign(
+    ".cc-monitor/screens/<id>/hands/<n>/<name>.png",
+    Owner::Machine,
+    SCREEN_HANDS_MAX,
+);
+/// 上一次 `screen-look` 的控件清单编号 → 框（`screen-act` 给 `#编号` 时后端读回）。
+pub const SCREEN_LOOK_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/screens/<id>/hands/look.json",
+    Owner::Machine,
+    1,
+    1,
+    SCREEN_HANDS_MAX,
+);
+/// 屏的操作者是哪一条会话（`backend-control` 的 `screens/task.rs`；起了操作者才有，收了就删）。
+pub const SCREEN_OPERATOR_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/screens/<id>/tasks/operator.json",
+    Owner::Machine,
+    1,
+    1,
+    HOST_FACTS_MAX_BYTES,
+);
+/// 派给屏的操作者的一件（同上）：号 · 目标 · 参数 · 期限 · 谁派的，报了再多 `done` 一节；报回时后端读回。
+pub const SCREEN_TASK_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/screens/<id>/tasks/<n>/task.json",
+    Owner::Machine,
+    1,
+    1,
+    SCREEN_HANDS_MAX,
+);
+/// 同一件报回来写成的说明（给发起的会话读；后端不读它）。
+pub const SCREEN_TASK_REPORT_FILE: Decl<State> = Decl::<State>::foreign(
+    ".cc-monitor/screens/<id>/tasks/<n>/report.md",
+    Owner::Machine,
+    SCREEN_NOT_READ,
+);
+/// 录制那几份 · 派活那一件的读上限（几千步的录制 · 一张整屏 PNG 都在这以内）。
+const SCREEN_HANDS_MAX: Cap = Cap {
+    bytes: 16 << 20,
+    over: Over::Reject,
+};
+/// 屏家里后端不读的那几份：上限是 0，真有一处去读，读口照状态那一档拒收、回错。
+const SCREEN_NOT_READ: Cap = Cap {
+    bytes: 0,
+    over: Over::Reject,
+};
 /// 事实文件的读上限（几百字节的东西，大了就不是我们写的）。
 const HOST_FACTS_MAX_BYTES: Cap = Cap {
     bytes: 64 * 1024,
     over: Over::Reject,
 };
-/// 托管进程跑的那份按版本的程序副本（后端不读它，只交给系统去跑；没有 · 坏了照自己再复制一份）。
-pub const HOST_PROGRAM_FILE: Decl<Cache> = Decl::<Cache>::foreign(
+/// 托管进程跑的那份按版本的程序副本（后端不读它，只交给系统去跑；没有 · 坏了照自己再复制一份）。落在托管终端那一层：屏只在 Linux 开，不用副本。
+pub const HOSTED_PROGRAM_FILE: Decl<Cache> = Decl::<Cache>::foreign(
     ".cc-monitor/hosts/.bin/<version>/ccm.exe",
     HOST_PROGRAM_NOT_READ,
 );
@@ -1236,10 +1588,24 @@ pub const CC_BUS_INBOX_FILE: Decl<State> = Decl::<State>::foreign(
     ".cc-monitor/cc-bus/<sid>.jsonl",
     Owner::Session,
     CC_BUS_INBOX_MAX_BYTES,
-);
+)
+.shaped(Shape::Journal);
 /// 一份 cc-bus 收件箱的读上限：一封最多千来字节，64 MiB 装得下几万封。
 const CC_BUS_INBOX_MAX_BYTES: Cap = Cap {
     bytes: 64 << 20,
+    over: Over::Reject,
+};
+/// 结局簿的一格（[`OUTCOMES_DIR_REL`] 底下一个编号一份：编号 · 记下那一刻 · 回包；没有回包 ＝ 在做）。
+pub const OUTCOME_FILE: Decl<State> = Decl::<State>::json(
+    ".cc-monitor/outcomes/<cmd>/<key>/entry.json",
+    Owner::Machine,
+    1,
+    1,
+    OUTCOME_MAX_BYTES,
+);
+/// 结局簿一格的读上限（一份回包，留余量）。
+const OUTCOME_MAX_BYTES: Cap = Cap {
+    bytes: 1 << 20,
     over: Over::Reject,
 };
 /// 答题插件的一份文件（[`ANSWER_PLUGIN_DIR_REL`] 底下；照这一版现写，读回只为比内容一样不一样）。
@@ -1258,17 +1624,28 @@ const SET_GROUPS_MAX_BYTES: Cap = Cap {
     bytes: 1 << 20,
     over: Over::Reject,
 };
-/// 组的待补：改名 · 解散发给各片时没送到的那几台，这一端欠它们的那几句（本机后端替这一端记，`history/groups_owed.rs`；
-/// 那台再答 `groups-here` 时补发、补成了消掉）。
+/// 组的待补：改名 · 解散 · 嵌套发给各片、栏上拖动 · 关掉按台发时没送到的那几台，这一端欠它们的那几句（本机后端替这一端记，`history/groups_owed.rs`；
+/// 那台再答 `groups-here` 时补发、补成了消掉）。第 2 版（加嵌套 · 摆放 · 关掉三种）；第 1 版是它的子集，照恒等升级步读、常驻起来时写回一次，
+/// 下限抬于写回已发出去之后的那一版。
 pub const GROUPS_OWED_FILE: Decl<State> = Decl::<State>::json(
     GROUPS_OWED_REL,
     Owner::End(End::Desktop),
-    1,
+    2,
     1,
     GROUPS_OWED_MAX_BYTES,
-);
+)
+.floor_raised_in("5.4.0");
 /// 待补那一份的读上限（一条几十字节，台数 × 组数封顶）。
 const GROUPS_OWED_MAX_BYTES: Cap = Cap {
+    bytes: 1 << 20,
+    over: Over::Reject,
+};
+/// 桌面那一端的待发（本机后端替界面管：交 · 撤 · 那台接上照原编号重交，`control/sessions/record/outbox_desk.rs`）：
+/// 每一句的编号 · 那台 · 会话 · 字 · 附件编号 · 回退 · 铸那一刻 · 拒了 / 撤着 / 说不清那几格。第 1 版。
+pub const OUTBOX_FILE: Decl<State> =
+    Decl::<State>::json(OUTBOX_REL, Owner::End(End::Desktop), 1, 1, OUTBOX_MAX_BYTES);
+/// 待发那一份的读上限（一句至多几 KiB，挂着的不多）。
+const OUTBOX_MAX_BYTES: Cap = Cap {
     bytes: 1 << 20,
     over: Over::Reject,
 };
@@ -1284,12 +1661,14 @@ const STRATEGY_SOURCE_MAX_BYTES: Cap = Cap {
     over: Over::Reject,
 };
 
-/// 〔「一份落盘文件一行」〕上面那几份排成一张（判据逐行查自洽、查家里那几样与声明对得上 · 壳那一侧读这一段原文查「文件与数据」那一页列全了它）。
-#[cfg(test)]
+/// 〔「一份落盘文件一行」〕上面那几份排成一张（判据逐行查自洽、查家里那几样与声明对得上 · 壳那一侧读这一段原文查「文件与数据」那一页列全了它；
+/// 家里那几样的目录行照它推「删了会丢」，见 [`dir_of`]）。
 const OWN_FILES: &[Row] = &[
     BACKEND_POLICY_FILE.row,
     PREFS_FILE.row,
     MACHINES_FILE.row,
+    FEATURES_FILE.row,
+    PLUGINS_FILE.row,
     CHORES_FILE.row,
     PLAN_REVIEW_FILE.row,
     LAST_SEEN_FILE.row,
@@ -1298,9 +1677,14 @@ const OWN_FILES: &[Row] = &[
     ASSET_CATALOG_FILE.row,
     QUOTA_FILE.row,
     ROTATION_FILE.row,
+    ROTATION_JOURNAL_FILE.row,
     HISTORY_ANNOTATIONS_FILE.row,
     LINEAGE_FILE.row,
+    LINEAGE_JOURNAL_FILE.row,
     LAUNCH_ACCOUNTS_FILE.row,
+    LOGIN_REFUSED_FILE.row,
+    ACCOUNTS_MANIFEST_FILE.row,
+    ACCOUNTS_MCP_FILE.row,
     KNOWN_HOSTS_FILE.row,
     SSH_CONFIG_FILE.row,
     KEY_FILE.row,
@@ -1314,13 +1698,46 @@ const OWN_FILES: &[Row] = &[
     ACCOUNT_CREDS_FILE.row,
     SESSION_UPSTREAM_FILE.row,
     HOST_FACTS_FILE.row,
-    HOST_PROGRAM_FILE.row,
+    HOSTED_PROGRAM_FILE.row,
+    SCREEN_FACTS_FILE.row,
+    TRANSLATE_ALTS_FILE.row,
+    TRANSLATE_ON_FILE.row,
+    TRANSLATE_LANG_FILE.row,
+    SCREEN_XAUTH_FILE.row,
+    SCREEN_HOLD_MARK_FILE.row,
+    SCREEN_SHOT_FILE.row,
+    SCREEN_HANDS_FILE.row,
+    SCREEN_SOP_FILE.row,
+    SCREEN_HANDS_IMAGE_FILE.row,
+    SCREEN_LOOK_FILE.row,
+    SCREEN_OPERATOR_FILE.row,
+    SCREEN_TASK_FILE.row,
+    SCREEN_TASK_REPORT_FILE.row,
     CC_BUS_STATE_FILE.row,
     CC_BUS_INBOX_FILE.row,
+    OUTCOME_FILE.row,
     ANSWER_PLUGIN_FILE.row,
     SET_GROUPS_FILE.row,
     GROUPS_OWED_FILE.row,
+    OUTBOX_FILE.row,
     STRATEGY_SOURCE_FILE.row,
+];
+
+/// 声明表整张（清理器逐行照保留格看）。
+pub const fn own_files() -> &'static [Row] {
+    OWN_FILES
+}
+
+/// 〔「旧版留下的只标出」〕更早的版本在家里放过、这一版不再认的那几样：`(名字, 相对家目录, 是目录)`。不删：「文件与数据」页
+/// 盘上有的才列一行（删了不丢）。名字不与 [`OWN_HOME_ENTRIES`] 重。
+pub const RETIRED_HOME_ENTRIES: &[(&str, &str, bool)] = &[
+    (
+        "retiredRotationUses",
+        ".cc-monitor/rotation-uses.json",
+        false,
+    ),
+    ("retiredRelayPassKey", ".cc-monitor/relay-pass-key", false),
+    ("retiredAutostart", ".cc-monitor/autostart", true),
 ];
 
 /// 家里那几样的一格，照声明取落点与「删了会丢」。
@@ -1331,17 +1748,64 @@ const fn declared<K: Class>(
     (id, d.row.rel, false, d.kept())
 }
 
+/// `rel` 底下（`rel/` 打头）的声明里：有一份是状态 ⇒ `Some(true)`；都是缓存 ⇒ `Some(false)`；一份都没有 ⇒ `None`。
+const fn kept_under(rel: &str) -> Option<bool> {
+    let dir = rel.as_bytes();
+    let mut found = None;
+    let mut i = 0;
+    while i < OWN_FILES.len() {
+        let r = OWN_FILES[i].rel.as_bytes();
+        if r.len() > dir.len() && r[dir.len()] == b'/' {
+            let mut j = 0;
+            while j < dir.len() && r[j] == dir[j] {
+                j += 1;
+            }
+            if j == dir.len() {
+                let state = matches!(OWN_FILES[i].owner.kind(), Kind::State);
+                found = Some(state || matches!(found, Some(true)));
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+/// 家里那几样的一格，目录、底下有声明：「删了会丢」照底下的声明推（有一份是状态就丢，同 [`declared`] 不另写）。
+/// 底下一份声明都没有 ⇒ 编不过（那就写 [`bare_dir`]）。
+const fn dir_of(id: &'static str, rel: &'static str) -> (&'static str, &'static str, bool, bool) {
+    match kept_under(rel) {
+        Some(kept) => (id, rel, true, kept),
+        None => panic!("目录底下没有声明：用 bare_dir 写明删了会不会丢"),
+    }
+}
+
+/// 家里那几样的一格，目录、底下没有声明：「删了会丢」照写。底下有声明 ⇒ 编不过（那就写 [`dir_of`]，照声明推）。
+const fn bare_dir(
+    id: &'static str,
+    rel: &'static str,
+    kept: bool,
+) -> (&'static str, &'static str, bool, bool) {
+    assert!(
+        kept_under(rel).is_none(),
+        "目录底下有声明：用 dir_of 照声明推"
+    );
+    (id, rel, true, kept)
+}
+
 /// 〔「家里的都进这一份」〕后端在这台自己家里放的每一样：`(名字, 相对家目录, 是目录, 删了会丢)`。名字是闭集（界面按它取说法）；
 /// 后端落点由它所在的 `bin` 那一行代表；只住 monitor 那一侧的（设置 · 后端错误输出）不在这里。
-/// 有声明（[`OWN_FILES`]）的那几份经 `declared` 照声明取，「删了会丢」不另写。
+/// 有声明（[`OWN_FILES`]）的那几份经 `declared` 照声明取，底下有声明的目录经 [`dir_of`] 照底下推，「删了会丢」都不另写；
+/// 只有底下没有声明的目录（[`bare_dir`]）与没声明的文件照写。
 /// 后端「文件与数据」那一份成品逐样 stat 它（`footprint/data.rs::own_rows`）。
 pub const OWN_HOME_ENTRIES: &[(&str, &str, bool, bool)] = &[
-    ("bin", ".cc-monitor/bin", true, false),
-    ("staging", STAGING_DIR_REL, true, false),
+    bare_dir("bin", ".cc-monitor/bin", false),
+    bare_dir("staging", STAGING_DIR_REL, false),
     declared("relayKey", &KEY_FILE),
-    ("listenDir", LISTEN_DIR_REL, true, true),
+    bare_dir("listenDir", LISTEN_DIR_REL, true),
     declared("policy", &BACKEND_POLICY_FILE),
     declared("prefs", &PREFS_FILE),
+    declared("features", &FEATURES_FILE),
+    declared("plugins", &PLUGINS_FILE),
     declared("machines", &MACHINES_FILE),
     ("profiles", PROFILES_REL, false, true),
     ("profilesWritten", PROFILES_WRITTEN_REL, false, false),
@@ -1355,26 +1819,32 @@ pub const OWN_HOME_ENTRIES: &[(&str, &str, bool, bool)] = &[
     declared("assetCatalog", &ASSET_CATALOG_FILE),
     declared("quota", &QUOTA_FILE),
     declared("rotation", &ROTATION_FILE),
+    declared("rotationJournal", &ROTATION_JOURNAL_FILE),
     declared("lineage", &LINEAGE_FILE),
+    declared("lineageJournal", &LINEAGE_JOURNAL_FILE),
     declared("launchAccounts", &LAUNCH_ACCOUNTS_FILE),
     declared("historyMetadata", &HISTORY_ANNOTATIONS_FILE),
     declared("apikey", &APIKEY_CREDENTIALS_FILE),
-    ("sessionQueue", SESSION_QUEUE_DIR_REL, true, true),
-    ("ccBus", CC_BUS_DIR_REL, true, true),
-    ("launchNotes", LAUNCH_NOTES_DIR_REL, true, false),
-    ("answerPlugin", ANSWER_PLUGIN_DIR_REL, true, false),
+    dir_of("sessionQueue", SESSION_QUEUE_DIR_REL),
+    dir_of("ccBus", CC_BUS_DIR_REL),
+    dir_of("outcomes", OUTCOMES_DIR_REL),
+    dir_of("launchNotes", LAUNCH_NOTES_DIR_REL),
+    dir_of("answerPlugin", ANSWER_PLUGIN_DIR_REL),
     declared("knownHosts", &KNOWN_HOSTS_FILE),
     declared("sshConfig", &SSH_CONFIG_FILE),
-    ("accounts", ACCOUNTS_DIR_REL, true, true),
-    ("accountsMcp", ACCOUNTS_MCP_REL, false, true),
-    ("extBackups", EXT_BACKUPS_DIR_REL, true, true),
-    ("skeleton", SKELETON_DIR_REL, true, false),
+    dir_of("accounts", ACCOUNTS_DIR_REL),
+    declared("accountsMcp", &ACCOUNTS_MCP_FILE),
+    bare_dir("extBackups", EXT_BACKUPS_DIR_REL, true),
+    dir_of("skeleton", SKELETON_DIR_REL),
     declared("listingCache", &LISTING_CACHE_FILE),
-    ("remoteListing", REMOTE_LISTING_DIR_REL, true, false),
+    dir_of("remoteListing", REMOTE_LISTING_DIR_REL),
     declared("setGroups", &SET_GROUPS_FILE),
     declared("groupsOwed", &GROUPS_OWED_FILE),
-    ("strategies", STRATEGIES_DIR_REL, true, true),
-    ("hosts", HOSTS_DIR_REL, true, true),
+    declared("outbox", &OUTBOX_FILE),
+    dir_of("strategies", STRATEGIES_DIR_REL),
+    dir_of("hosts", HOSTS_DIR_REL),
+    dir_of("screens", SCREENS_DIR_REL),
+    dir_of("translate", TRANSLATE_DIR_REL),
 ];
 
 // 测试档的家一开始就是沙箱（`src/common/test-home`）：这一行让链接器把它的启动段带进本 crate 的测试二进制。

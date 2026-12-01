@@ -418,19 +418,21 @@ fn find_window_by_marker_substr(marker: &str) -> Option<MarkerHit> {
 
 // ↗ 一次窗口那一跳的结局（`FrontOutcome`）与它的两种原因是壳自己的判断；浮层那一张由本机后端照结局码写好、随 `session-window` 的回包来
 // （[`told`] 照码挑一张，壳不写字）。分不清的原因由 [`several_why`] 判，标签页没切成的原因由 [`pick_tab`] · [`tab_step`] 判。
-use cmd_wire::front::{FrontCode, FrontTold};
+/// 属主名下的一个可见顶层窗口（句柄 ＋ 标题，读法住 `platform::hwnd`）。
+pub use crate::platform::hwnd::TopWindow;
+use cmd_wire::front::{FrontCode, FrontTold, FrontWindow};
 
-/// 窗口那一跳一次的结局（闭集）。分不清是哪个窗口时**不挑一个切**：照实说拉不了、带候选个数和原因。
+/// 窗口那一跳一次的结局（闭集）。分不清是哪个窗口时**不挑一个切**：交出候选窗口与原因，界面列出来让人挑。
 /// 不上线（线上只过 [`FrontOutcome::code`]）；诊断子命令 `--ccm-pick` 照它印一行 JSON。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum FrontOutcome {
     /// 窗口到前面了（核过前台），要切的标签页也选中了（或窗口里只有一个标签 / 没有标签这回事）。
     Switched,
-    /// 链上哪一级都认不出显示在哪个窗口，终端程序又开着几个窗口 ⇒ 分不清；`count` 是候选窗口个数，`why` 是为什么认不出。
+    /// 链上哪一级都认不出显示在哪个窗口，终端程序又开着几个窗口 ⇒ 分不清；`windows` 是候选窗口（交界面列出来挑），`why` 是为什么认不出。
     Several {
         program: String,
-        count: usize,
+        windows: Vec<FrontWindow>,
         why: SeveralWhy,
     },
     /// 窗口到前面了，标签页没切成（原因见 `why`）：前面显示的可能是同一窗口里别的标签。
@@ -480,7 +482,7 @@ pub enum TabMiss {
 }
 
 impl FrontOutcome {
-    /// 结局 ⇒ 线上的结局码（切过去了 ⇒ `None`）。候选个数 · 程序名 · 桌面名只进诊断，不上线。
+    /// 结局 ⇒ 线上的结局码（切过去了 ⇒ `None`）。程序名 · 桌面名只进诊断，不上线；候选窗口由 [`told`] 另交。
     pub fn code(&self) -> Option<FrontCode> {
         use FrontCode as C;
         Some(match self {
@@ -509,9 +511,9 @@ impl FrontOutcome {
 }
 
 /// 本机后端答的那一份 ＋ 窗口那一跳的结局 ⇒ 交给界面的：切过去了 ⇒ 切过去了；没成 ⇒ 回包里那个结局码的那一张；
-/// 标签没对上、链又空（`hop` 空）⇒ 回包的 `face`。回包里缺那一张 ⇒ `None`（回包认不出）。
+/// 标签没对上、链又空（`hop` 空）⇒ 回包的 `face`；分不清 ⇒ 那一张连候选窗口（[`FrontTold::Pick`]）。回包里缺那一张 ⇒ `None`（回包认不出）。
 pub(crate) fn told(
-    window: &cmd_wire::session::SessionWindow,
+    window: &cmd_wire::sessions::session::SessionWindow,
     hop: Option<FrontOutcome>,
 ) -> Option<FrontTold> {
     let face = match hop.as_ref().map(FrontOutcome::code) {
@@ -523,7 +525,35 @@ pub(crate) fn told(
             .map(|m| m.face.clone()),
         None => window.face.clone(),
     }?;
-    Some(FrontTold::Said(face))
+    Some(match hop {
+        Some(FrontOutcome::Several { windows, .. }) => FrontTold::Pick { face, windows },
+        _ => FrontTold::Said(face),
+    })
+}
+
+/// 挑回来的那个候选 ⇒ 校验用的那一份指纹。属主不在这条会话此刻的进程链（`chain`）上 ⇒ `None`（只拉这条会话的候选）；
+/// 起始时刻不是十进制数 ⇒ `None`；`"0"` 是拿不到，起始时刻那一格照旧跳过（与沿链认出的同一口径）。
+pub(crate) fn found_of(w: &FrontWindow, chain: &[ChainLink]) -> Option<FoundWindow> {
+    if !chain.iter().any(|l| l.pid == w.pid) {
+        return None;
+    }
+    Some(FoundWindow {
+        hwnd: isize::try_from(w.hwnd).ok()?,
+        owner_pid: w.pid,
+        owner_proc_start: w.start.parse().ok()?,
+    })
+}
+
+/// 界面挑回来的那个窗口 ⇒ 照它带的指纹核过、拉前、读回验（与沿链认出的同一段）；这台切不了 ⇒ 照实说；
+/// 指纹认不出 · 属主不在 `chain` 上 ⇒ 认不准。
+pub fn bring_picked(w: &FrontWindow, chain: &[ChainLink]) -> FrontOutcome {
+    if let Some(o) = front_refusal() {
+        return o;
+    }
+    match found_of(w, chain) {
+        Some(f) => bring_found_window(&f),
+        None => FrontOutcome::Unclear,
+    }
 }
 
 /// 这一种桌面会话上 ↗ 走不走得通：Windows · X11 ⇒ 走（`None`）；Wayland ⇒ 照实说切不了；别的 ⇒ 不支持。
@@ -565,10 +595,28 @@ impl VerifyMiss {
 /// 找到的那个窗口还是不是它：句柄还在 · 属主 pid 没换 · 属主起始时刻没换（三样事实由 `platform::{hwnd, pid}` 读，三格比对留在这里）。
 fn verify_window(hwnd_v: isize, owner_pid: u32, owner_proc_start: u64) -> Result<(), VerifyMiss> {
     use crate::platform::hwnd;
-    if !hwnd::exists(hwnd_v) {
+    fingerprint_holds(
+        hwnd::exists(hwnd_v),
+        || hwnd::owner_pid(hwnd_v),
+        crate::platform::pid::start_stamp,
+        owner_pid,
+        owner_proc_start,
+    )
+}
+
+/// 三格比对本身（读法是参数，判据喂替身）：句柄还在（`exists`）· 此刻属主（`owner_now`）== 绑的那个 ·
+/// 属主起始时刻（`start_of`）与绑的一样；任一边起始时刻拿不到（0 / 读不到）⇒ 这一格跳过。
+fn fingerprint_holds(
+    exists: bool,
+    owner_now: impl FnOnce() -> u32,
+    start_of: impl FnOnce(u32) -> Option<u64>,
+    owner_pid: u32,
+    owner_proc_start: u64,
+) -> Result<(), VerifyMiss> {
+    if !exists {
         return Err(VerifyMiss::Gone);
     }
-    let cur_owner = hwnd::owner_pid(hwnd_v);
+    let cur_owner = owner_now();
     if cur_owner != owner_pid {
         return Err(VerifyMiss::Reused(format!(
             "window handle reused: owner now {cur_owner}, bound {owner_pid}"
@@ -576,7 +624,7 @@ fn verify_window(hwnd_v: isize, owner_pid: u32, owner_proc_start: u64) -> Result
     }
     if owner_proc_start != 0 {
         // 两边都是这台的起始时刻戳（同一个口径，`platform::pid::start_stamp`）→ 直接比
-        let cur_proc_start = crate::platform::pid::start_stamp(cur_owner).unwrap_or(0);
+        let cur_proc_start = start_of(cur_owner).unwrap_or(0);
         if cur_proc_start != 0 && cur_proc_start != owner_proc_start {
             return Err(VerifyMiss::Reused(
                 "owner pid reused: start time differs".into(),
@@ -656,7 +704,7 @@ pub(crate) fn marked_tab(names: &[String], marker: &str) -> Option<usize> {
 /// 再读至多 `tries` 次（标签名跟上控制台标题要几十到两百多毫秒），带记号的那个 ⇒ 选中（选不了 ⇒ 读不到标签页）；
 /// 读满了也没有 ⇒ 标签名不随程序标题变化；时候到了（读得太慢：真机上刚开的窗口头几次读要几秒）⇒ 读不到标签页，
 /// 挂记号之前时候就到了 ⇒ 不挂。挂上了就一定写回原标题（不论找没找到）。
-pub(crate) fn pick_tab(r: &mut impl TabReader, marker: &str, tries: usize) -> TabPick {
+pub(crate) fn pick_tab<R: TabReader + ?Sized>(r: &mut R, marker: &str, tries: usize) -> TabPick {
     match r.names() {
         None => return TabPick::Miss(TabMiss::NoUia),
         Some(n) if n.len() <= 1 => return TabPick::Single,
@@ -689,6 +737,12 @@ pub(crate) fn pick_tab(r: &mut impl TabReader, marker: &str, tries: usize) -> Ta
     };
     r.restore(&old);
     picked
+}
+
+/// 交给控制台小助手的那条规则（`platform::console::helper_main` 收它）：现铸一个记号（[`front_marker`]）、照 [`pick_tab`] 挑，
+/// 读几次（`tries`）由小助手照它的时间预算给。
+pub(crate) fn tab_rule(r: &mut dyn TabReader, tries: usize) -> TabPick {
+    pick_tab(r, &front_marker(), tries)
 }
 
 /// 拉前之前那一步：要不要试切标签页。
@@ -752,7 +806,7 @@ fn bring_pick(p: &Pick) -> FrontOutcome {
     }) {
         TabStep::Skip => None,
         TabStep::Miss(why) => Some(why),
-        TabStep::Try(pid) => match crate::platform::console::pick_tab(pid, w.hwnd) {
+        TabStep::Try(pid) => match crate::platform::console::ask_tab(pid, w.hwnd) {
             TabPick::Miss(why) => Some(why),
             TabPick::Selected | TabPick::Single => None,
         },
@@ -760,8 +814,8 @@ fn bring_pick(p: &Pick) -> FrontOutcome {
     with_tab(activate(w.hwnd), tab)
 }
 
-/// 本机后端回的进程链的一级（开着那条连接的进程在前；线上形住 `cmd_wire::session`）。`start` 那一格本进程不用（属主起始时刻自己现读）。
-pub use cmd_wire::session::ChainLink;
+/// 本机后端回的进程链的一级（开着那条连接的进程在前；线上形住 `cmd_wire::sessions::session`）。`start` 那一格本进程不用（属主起始时刻自己现读）。
+pub use cmd_wire::sessions::session::ChainLink;
 
 /// 握手表里这一条还作不作数：登记的那个 shell 就是此刻这个进程（起始时刻 `start_now` 与登记时对得上；读不到也不算）·
 /// 它登记的窗口还在且属主没换（`window_ok`）。读法是参数（判据喂替身）。
@@ -822,7 +876,7 @@ enum ChainHit<'a> {
     /// 走到终端窗口之前，有一级（`pid`）认得出它显示在哪个窗口 ⇒ 那个窗口。
     Known(u32, FoundWindow),
     /// 先走到一个有可见顶层窗口的进程（终端本身）⇒ 它和它的窗口们（一个或好几个）；`looks` 是它下面那几级读到的样子。
-    Owner(&'a ChainLink, Vec<isize>, Vec<Look>),
+    Owner(&'a ChainLink, Vec<TopWindow>, Vec<Look>),
     /// 整条链都没有。
     Nothing,
 }
@@ -833,7 +887,7 @@ enum ChainHit<'a> {
 fn walk_chain<'a>(
     chain: &'a [ChainLink],
     look: impl Fn(u32) -> Look,
-    windows_of: impl Fn(u32) -> Vec<isize>,
+    windows_of: impl Fn(u32) -> Vec<TopWindow>,
 ) -> ChainHit<'a> {
     let mut looks = Vec::new();
     for l in chain {
@@ -864,12 +918,12 @@ pub(crate) fn several_why(looks: &[Look], owner_elevated: bool) -> SeveralWhy {
 }
 
 /// 进程链 ⇒ 要拉的那个窗口：链上有一级认得出 ⇒ 那个窗口（精确到窗口）；否则终端窗口的属主恰好一个窗口 ⇒ 它；
-/// 好几个 ⇒ 分不清（不挑，交出候选个数与原因）；整条链都没有 ⇒ 没有窗口（说开着连接的那个程序）。
+/// 好几个 ⇒ 分不清（不挑，交出候选窗口与原因）；整条链都没有 ⇒ 没有窗口（说开着连接的那个程序）。
 /// `start_of` 读属主的起始时刻，`elevated_of` 读终端那一级是不是提权的（只问那一级）。
 pub(crate) fn pick_chain_window(
     chain: &[ChainLink],
     look: impl Fn(u32) -> Look,
-    windows_of: impl Fn(u32) -> Vec<isize>,
+    windows_of: impl Fn(u32) -> Vec<TopWindow>,
     start_of: impl Fn(u32) -> u64,
     elevated_of: impl Fn(u32) -> bool,
 ) -> Result<Pick, FrontOutcome> {
@@ -880,18 +934,28 @@ pub(crate) fn pick_chain_window(
         }),
         ChainHit::Owner(l, wins, looks) => {
             let elevated = elevated_of(l.pid);
+            let start = start_of(l.pid);
             match wins.as_slice() {
-                [h] => Ok(Pick {
+                [w] => Ok(Pick {
                     window: FoundWindow {
-                        hwnd: *h,
+                        hwnd: w.hwnd,
                         owner_pid: l.pid,
-                        owner_proc_start: start_of(l.pid),
+                        owner_proc_start: start,
                     },
                     via: Via::Owner { elevated },
                 }),
                 _ => Err(FrontOutcome::Several {
                     program: l.name.clone(),
-                    count: wins.len(),
+                    windows: wins
+                        .into_iter()
+                        .map(|w| FrontWindow {
+                            title: w.title,
+                            program: l.name.clone(),
+                            hwnd: w.hwnd as i64,
+                            pid: l.pid,
+                            start: start.to_string(),
+                        })
+                        .collect(),
                     why: several_why(&looks, elevated),
                 }),
             }

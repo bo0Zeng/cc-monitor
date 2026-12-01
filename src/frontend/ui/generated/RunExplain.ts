@@ -3,18 +3,18 @@ import type { RunLine } from "./RunLine";
 import type { Words } from "./Words";
 
 /**
- * 说明那一块（[`RunInfo::explain`]）：为什么是这个样子。
+ * 说明区块（[`RunInfo::explain`]）：解释当前状态的原因。
  */
 export type RunExplain = { 
 /**
- * 打头那一格（状态不明那一种单独写状态字）；别的 ⇒ 不上线。
+ * 开头字段（状态未知时单独写出状态文本）；其他 ⇒ 不上线。
  */
 lead?: Words, line: RunLine, 
 /**
- * 小一号的补一句。
+ * 字号较小的补充说明。
  */
 note?: Words, 
 /**
- * 带［刷新］（状态不明）。
+ * 显示［刷新］按钮（状态未知时）。
  */
 refresh?: boolean, };

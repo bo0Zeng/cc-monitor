@@ -599,8 +599,8 @@ async fn the_production_handle_says_unreachable_and_no_such_stream_out_loud() {
 /// 通道里没有监听口：壳里 `chan/` ＋ 通信层 crate 的 `chan/` 两棵，生产段零处绑口、零处拨号（谁连得上由父子管道给）。
 ///
 /// 通道分住两处：壳里 `chan/`（monitor 自己的宿主那几份）＋ 通信层 crate `comms-inward` 的 `chan/`（线上词汇 · 客户端 · 路由器）。
-#[test]
-fn nothing_in_the_channel_listens() {
+/// 两棵 `chan/` 此刻的每一份 `.rs`（现扫目录，不写死名单）：`(<哪棵>:<文件名>, 内容)`。
+fn channel_files() -> Vec<(String, String)> {
     let root = guard_core::addr::repo_root();
     let mut files = Vec::new();
     for (dir, who) in [
@@ -612,30 +612,56 @@ fn nothing_in_the_channel_listens() {
             files.push((format!("{who}:{name}"), text));
         }
     }
-    let mut sorted: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
-    sorted.sort();
-    assert_eq!(
-        sorted,
-        vec![
-            "comms-inward:client.rs",
-            "comms-inward:router.rs",
-            "comms-inward:said.rs",
-            "comms-inward:wire.rs",
-            "壳:host.rs",
-            "壳:mod.rs",
-            "壳:webview.rs",
-        ],
-        "通道目录的份数变了 —— 回来重读本条与 `chan/mod.rs` 那张表"
-    );
-    for (name, text) in &files {
+    files
+}
+
+/// 生产段里绑口 · 直接开 TCP / 管道的那几个词，命中的 `(文件, 词)`。
+fn listening(files: &[(String, String)]) -> Vec<(String, &'static str)> {
+    let mut hits = Vec::new();
+    for (name, text) in files {
         let prod = guard_core::production_code(text);
         for word in ["TcpListener", "TcpStream", "UnixListener", "NamedPipe"] {
-            assert!(
-                !guard_core::contains_word(&prod, word),
-                "`{name}` 里又有 `{word}` —— 通道是父子管道，不监听、不拨号"
-            );
+            if guard_core::contains_word(&prod, word) {
+                hits.push((name.clone(), word));
+            }
         }
     }
+    hits
+}
+
+#[test]
+fn nothing_in_the_channel_listens() {
+    let files = channel_files();
+    // 语料不空：两棵各扫到了（宿主那一份 · 路由器那一份都在），不是对着空目录绿。
+    let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(
+        names.contains(&"壳:host.rs") && names.contains(&"comms-inward:router.rs"),
+        "两棵 chan/ 没扫到：{names:?}"
+    );
+    assert_eq!(
+        listening(&files),
+        Vec::<(String, &str)>::new(),
+        "通道里又有绑口 · 直接开 TCP / 管道的 —— 通道不监听；连本机后端只经 `own_chan`"
+    );
+}
+
+/// 认法自检：造的一份监听的假文件（生产段写着 `UnixListener`）被认出来；同一个词只在注释里不算。
+#[test]
+fn the_listening_check_catches_a_listener() {
+    let fake = vec![
+        (
+            "壳:fake.rs".to_string(),
+            "fn serve() { let l = tokio::net::UnixListener::bind(\"x\"); }".to_string(),
+        ),
+        (
+            "壳:quiet.rs".to_string(),
+            "// UnixListener 只在注释里\nfn quiet() {}".to_string(),
+        ),
+    ];
+    assert_eq!(
+        listening(&fake),
+        vec![("壳:fake.rs".to_string(), "UnixListener")]
+    );
 }
 
 /// 线上形状：每一种错误、每一种 `Item` 过一趟线都原样回来；认不出的跳号标签 ⇒ 协议坏了。

@@ -10,15 +10,14 @@
 //!
 //! SFTP 也在拨号核心（`ssh_dial::sftp`）：在池里那条连接上开 sftp 子系统；本后端装的规矩是远端写只许暂存区一处（`~/.cc-monitor/staging/`）。
 //! 界面拿不到原始 SFTP 字节（`use:"subsystem"` 回 `unsupported_use`）：装 · 卸走帧命令 `deploy-install` · `deploy-uninstall`，
-//! 两台之间复制走入方向命令 `transfer-copy`（SFTP 腿是 `control/transfer.rs`）。边界见 `INVARIANTS §41.6` 与 `readonly_guard::remote_write_layer`。
+//! 两台之间复制走入方向命令 `transfer-copy`（SFTP 腿是 `control/files/transfer.rs`）。边界见 `INVARIANTS §41.6` 与 `readonly_guard::remote_write_layer`。
 //!
 //! # 边界
 //!
-//! - 竞速不错开起拨：本 crate 不许有「睡到点自己醒」的构件（`no_timer_guard`），RFC 8305 那 250 ms 的阶梯做不了 ⇒
-//!   所有地址同时起拨，首个握手成功者胜、其余立即丢弃；界面给的顺序（last-good 排首）只决定同时完成时谁先被看到。
+//! - 竞速怎么起拨、拨 SSH 那一跳的 TCP 怎么开，住拨号核心（`ssh_dial` 头注「边界」那一节）；界面给的顺序（last-good 排首）只决定同时完成时谁先被看到。
 //! - ssh-agent 的 Windows 那一半（OpenSSH 命名管道）只在交叉编译上编得过，零真机读数。
 //!
-//! 独立的包 `backend-dial`（只引 `wire` · `common` · `platform`）：引了上层就编不过。上层只够得到这里的 `pub` 项。
+//! 独立的包 `backend-dial`（引哪几层只看本包 `Cargo.toml`）：引了上层就编不过。上层只够得到这里的 `pub` 项。
 
 // 测试段可以直接问系统钟（量具、夹具的时刻）；生产段只许纯工具那一层的 `time::now`（`clippy.toml`）。
 // 测试段收尾时丢结果不写理由；生产段丢一个 `Result` 写 `.discard(Why::…)`。
@@ -57,7 +56,7 @@ pub use ssh_dial::{Captured, DialRequest};
 pub mod forwards; // 端口转发的账（起 · 停 · 列三条帧命令）
 pub mod known_hosts; // cc-monitor 自己那份 known_hosts（握手认下的钥匙；开终端那一行交给 ssh）
 pub mod links; // 每一跳可观测：池里的连接读数归到那一台（机器状态成品的 `links`）
-pub mod machines; // 这一端的机器表怎么读（唯一一份读法；写的那一半住 `control/machines.rs`）
+pub mod machines; // 这一端的机器表怎么读（唯一一份读法；写的那一半住 `control/machines/mod.rs`）
 pub use machines::machines_now;
 pub mod opened_windows; // ↗ 的本机记录：开终端那一刻那个 shell 写下的窗口标签
 pub use known_hosts::install as install_known_hosts;
@@ -210,18 +209,16 @@ pub fn named_both(
 }
 
 /// 传输那一趟的拨号（[`sftp::Dial`]）：按名字照表组（同 [`named_both`]）。
-pub fn sftp_named(hosts: &[Host], name: &str) -> Result<(serde_json::Value, sftp::Dial), String> {
-    let (v, req) = named_both(hosts, name, "capture", serde_json::json!({})).map_err(|f| f.said)?;
+pub fn sftp_named(hosts: &[Host], name: &str) -> Result<(serde_json::Value, sftp::Dial), Said> {
+    let (v, req) = named_both(hosts, name, "capture", serde_json::json!({}))?;
     Ok((v, sftp::Dial::of(req)))
 }
 
 /// 一份组好的拨号请求（[`request_named`] 那一形）⇒ 拨号请求。
 pub(crate) fn read_request(v: &serde_json::Value) -> Result<DialRequest, Said> {
     <DialRequest as serde::Deserialize>::deserialize(v).map_err(|e| {
-        Said::new(
-            "bad_args",
-            crate::common::contract::malformed(&format!("dial request unreadable: {e}")),
-        )
+        crate::common::contract::malformed_said(&format!("dial request unreadable: {e}"))
+            .coded("bad_args")
     })
 }
 

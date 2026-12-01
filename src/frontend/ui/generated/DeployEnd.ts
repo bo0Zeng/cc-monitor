@@ -2,6 +2,6 @@
 import type { Failed } from "./Failed";
 
 /**
- * `deploy` 那一件：装 / 换后端那一趟的结局（那一句由部署那一份写好）。
+ * `deploy` 事件：安装 / 替换后端的结果（说明文本由部署模块生成）。
  */
 export type DeployEnd = { "end": "done", text: string, } | { "end": "failed" } & Failed;

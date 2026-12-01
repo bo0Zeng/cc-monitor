@@ -68,6 +68,7 @@ enum class Ph(
     SignOut(0xE42A),
     Camera(0xE10E),
     Image(0xE2CA),
+    Monitor(0xE32E),
     ;
 
     val glyph: String get() = String(Character.toChars(codepoint))

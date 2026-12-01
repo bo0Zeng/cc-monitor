@@ -14,7 +14,8 @@ data class Host(
     @PrimaryKey val id: String,
     val label: String,
     val host: String,
-    val port: Int = 22,
+    // 端口；空 = 没写（表单空着），交拨号核心时不带这一键、照那里的缺省（缺省只住拨号核心）。
+    val port: Int? = null,
     val username: String,
     val authRef: String? = null, // FK → Identity.id（密钥认证）；它与 passwordEnc 都为 null 表示未绑身份
     // 备用地址（一行一条 `host` / `host:port` / `[v6]:port`，原样存）：怎么解析 · 怎么竞速都在拨号核心。
@@ -126,6 +127,9 @@ object PendingOutcome {
 
     /** 点了撤、那台还没答（撤那一问交出去之前就落下）：不再交；开屏照同一个编号接着问那台撤没撤成，照答复走。 */
     const val WITHDRAWING = "withdrawing"
+
+    /** 那台答投到一半断了（`cut`）、它的名单里也没有这一句：送没送进说不清，不再交；挂回来照说不清那一句画；撤它不问那台、本地拿掉。 */
+    const val UNCLEAR = "unclear"
 }
 
 /** 在做的一组：核心交的那一串原样（票 · 发出去的那一份入参 · 断开时的完成数）；开始时写、收场删，进程没了再开照它带票再问。 */

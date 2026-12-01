@@ -386,3 +386,111 @@ fn the_description_never_prints_the_proxy_password() {
 fn without_an_installed_description_it_is_direct() {
     assert_eq!(here().hop_for("api.anthropic.com"), Hop::Direct);
 }
+
+/// 红的时候别陪内核 SYN 超时挂两分钟：等这么久还没有结局就判没守住（只为收场，不是判据的时限）。
+fn watchdog() -> Duration {
+    Duration::from_secs(30)
+}
+
+/// ★ 对端不回 SYN：给了期限 ⇒ 连接那一步也受它管，交回的是连接那一步失败（`Stage::Connect` · 超时），不陪内核重发 SYN。
+#[test]
+fn a_silent_destination_fails_at_connect_within_the_deadline() {
+    let port = crate::refusing_port::silent_port();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let got = open(
+            &Egress::direct(),
+            "127.0.0.1",
+            port,
+            Some(Duration::from_millis(300)),
+        )
+        .map(|_| ())
+        .map_err(|f| (f.stage, f.io.kind()));
+        // 看门到点、测试那一头已经走了 ⇒ 这条线程跟着收场。
+        tx.send(got).expect("测试那一头还在等");
+    });
+    let got = rx
+        .recv_timeout(watchdog())
+        .expect("给了 300 ms 的期限，连接那一步却一直挂着");
+    assert_eq!(got, Err((Stage::Connect, io::ErrorKind::TimedOut)));
+}
+
+/// 一条工作线程 ＋ 一条阻塞线程的运行时：阻塞线程被占着就看得出来。
+fn one_blocking_thread() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .expect("建运行时")
+}
+
+/// ★ 异步那一口拨一个不回 SYN 的对端：外面 300 ms 丢掉那一拨 ⇒ 当场收；之后再交一件 `spawn_blocking` 的活，5 秒内做完
+/// （那一拨占着阻塞线程就要等到内核 SYN 超时，约 127 秒）。
+#[test]
+fn the_async_open_to_a_silent_destination_is_dropped_without_holding_a_blocking_thread() {
+    let port = crate::refusing_port::silent_port();
+    let rt = one_blocking_thread();
+    let (opened, after) = rt.block_on(async {
+        let direct = Egress::direct();
+        let opened = tokio::time::timeout(
+            Duration::from_millis(300),
+            open_async(&direct, "127.0.0.1", port, Duration::from_secs(10)),
+        )
+        .await
+        .is_ok();
+        let after =
+            tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ()))
+                .await
+                .is_ok();
+        (opened, after)
+    });
+    // 收运行时不等阻塞线程（改坏时那一条要挂到内核 SYN 超时）。
+    rt.shutdown_background();
+    assert!(!opened, "拨一个不回 SYN 的口居然有了结局");
+    assert!(after, "丢掉那一拨之后阻塞线程还被占着");
+}
+
+/// 异步那一口经假 HTTP 代理：照样开成、隧道两向带字节、`via_proxy` 为真；交回的已是异步那一形。
+#[test]
+fn the_async_open_goes_through_an_http_proxy() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (p, asks) = http_proxy("HTTP/1.1 200 Connection established\r\n\r\n");
+    let e = Egress::via(&format!("http://127.0.0.1:{}", p.port()), "");
+    let rt = one_blocking_thread();
+    let (via, back) = rt.block_on(async {
+        let mut o = open_async(&e, "api.anthropic.com", 443, Duration::from_secs(10))
+            .await
+            .expect("经代理开");
+        o.tcp.write_all(b"SSH-2.0-probe\r\n").await.expect("write");
+        let mut back = [0u8; 15];
+        o.tcp.read_exact(&mut back).await.expect("read back");
+        (o.via_proxy, back.to_vec())
+    });
+    let head = asks.recv().expect("代理收到一问");
+    assert!(
+        head.starts_with("CONNECT api.anthropic.com:443 HTTP/1.1\r\n"),
+        "{head:?}"
+    );
+    assert!(via);
+    assert_eq!(back, b"SSH-2.0-probe\r\n");
+}
+
+/// 异步那一口的回环目的地照样直连：设了代理也不经它。
+#[test]
+fn the_async_open_to_loopback_is_direct() {
+    let (p, asks) = http_proxy("HTTP/1.1 200 OK\r\n\r\n");
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = target.local_addr().unwrap().port();
+    let e = Egress::via(&format!("http://127.0.0.1:{}", p.port()), "");
+    let rt = one_blocking_thread();
+    let via = rt.block_on(async {
+        open_async(&e, "127.0.0.1", port, Duration::from_secs(10))
+            .await
+            .expect("直连回环")
+            .via_proxy
+    });
+    assert!(!via);
+    target.accept().expect("目的地自己接到");
+    assert!(asks.try_recv().is_err(), "代理不该收到一问");
+}

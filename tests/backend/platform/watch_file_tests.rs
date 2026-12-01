@@ -117,6 +117,61 @@ fn kick_runs_the_callback_once_without_paths() {
     );
 }
 
+/// 溢出（notify 交一条带 Rescan 标、paths 为空的事件）或 notify 报错：这一阵漏了什么说不清 ⇒ 各回调一次、不带路径，调用方全量重判。
+#[test]
+fn an_overflow_or_an_error_calls_back_once_without_paths() {
+    use notify::EventHandler as _;
+    let (tx, rx) = std::sync::mpsc::channel::<Option<PathBuf>>();
+    let mut hear = Hear {
+        concerns: |_: &Path| true,
+        events: tx,
+        armed: Armed::default(),
+    };
+    hear.handle_event(Ok(
+        notify::Event::new(notify::EventKind::Other).set_flag(notify::event::Flag::Rescan)
+    ));
+    assert_eq!(
+        rx.try_iter().collect::<Vec<_>>(),
+        vec![None],
+        "溢出那一下没让调用方重判"
+    );
+    hear.handle_event(Err(notify::Error::generic("队列读坏了")));
+    assert_eq!(
+        rx.try_iter().collect::<Vec<_>>(),
+        vec![None],
+        "notify 报错被吞了"
+    );
+}
+
+/// 挂着的目录删了又建回来（notify 那一格 watch 跟着旧 inode 没了）：`armed()` 照实掉下来，`rearm` 重挂，新目录里的动静照样回调。
+/// 只在 Linux 上跑：删掉被盯的目录本身那一下，别的平台的 notify 后端报不报说不准。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_watched_dir_deleted_and_made_again_is_armed_again() {
+    let d = test_home::scratch("again");
+    let (seen, cb) = recorder();
+    let mut w = watch(&[(d.clone(), false)], |_| true, "wf-again", cb).unwrap();
+    std::fs::remove_dir_all(&d).unwrap();
+    std::fs::create_dir(&d).unwrap();
+    assert!(
+        eventually(|| w.armed() == 0),
+        "挂着的目录删了，armed() 还报挂着"
+    );
+    let failed = w.rearm(&[(d.clone(), false)]);
+    assert!(failed.is_empty(), "挂不上：{failed:?}");
+    assert_eq!(w.armed(), 1);
+    std::fs::write(d.join("back"), "x").unwrap();
+    assert!(
+        eventually(|| seen
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .any(|p| p.ends_with("back"))),
+        "重建回来的目录有动静，回调没来"
+    );
+}
+
 /// 生产段里在 `notify` 上挂监听的文件 ＝ {本原语 · 会话流那一份}，两向。
 /// 会话流那一份（`observe/watcher.rs`）盯整棵记录树、按批读到尾、自己分派几十种事件，是流本身，不是「一个文件变了就重读」。
 #[test]

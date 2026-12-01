@@ -1,5 +1,11 @@
 package com.ccmonitor.mobile.ui.common
 
+import androidx.compose.ui.graphics.Color
+import com.ccmonitor.mobile.copy.MobileMainSources
+import com.ccmonitor.mobile.core.ui.theme.AppTokens
+import com.ccmonitor.mobile.core.ui.theme.ToneLevel
+import com.ccmonitor.mobile.core.ui.theme.ink
+import com.ccmonitor.mobile.core.ui.theme.level
 import com.ccmonitor.mobile.core.wire.gen.LinkLine
 import com.ccmonitor.mobile.core.wire.gen.MachineFix
 import com.ccmonitor.mobile.core.wire.gen.MachineFixButton
@@ -7,9 +13,9 @@ import com.ccmonitor.mobile.core.wire.gen.MachineStateKind
 import com.ccmonitor.mobile.core.wire.gen.MachineStripLine
 import com.ccmonitor.mobile.core.wire.gen.Tone
 import com.ccmonitor.mobile.testing.KotlinSourceScanner
-import com.ccmonitor.mobile.ui.chat.linkDown
-import com.ccmonitor.mobile.ui.chat.linkUp
-import com.ccmonitor.mobile.ui.chat.machineOf
+import com.ccmonitor.mobile.ui.sessions.record.linkDown
+import com.ccmonitor.mobile.ui.sessions.record.linkUp
+import com.ccmonitor.mobile.ui.sessions.record.machineOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -69,8 +75,8 @@ class MachineBarTest {
     fun `聊天屏（含空新会话）与用量屏摆的都是这一个组件，用量屏不再自己画离线那一条`() {
         val root = generateSequence(File(".").absoluteFile.normalize()) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
         val code = { rel: String -> KotlinSourceScanner.codeOnlyKeepingLiterals(File(root, "app/src/main/kotlin/com/ccmonitor/mobile/$rel").readText()) }
-        assertTrue(code("ui/chat/ChatRoute.kt").contains("MachineBar("))
-        val usage = code("ui/usage/UsageScreen.kt")
+        assertTrue(code("ui/sessions/record/ChatRoute.kt").contains("MachineBar("))
+        val usage = code("ui/accounts/quota/UsageScreen.kt")
         assertTrue(usage.contains("MachineBar("))
         assertTrue("用量屏离线那一条交给机器条", !usage.contains("history.list.reconnect"))
     }
@@ -83,15 +89,15 @@ class MachineBarTest {
         val bar = Regex("""\bMachineBar(View)?\(""")
         val screens =
             listOf(
-                "ui/chats/ChatsScreen.kt",
-                "ui/session/SessionScreen.kt",
+                "ui/sessions/history/ChatsScreen.kt",
+                "ui/sessions/terminals/SessionScreen.kt",
                 "ui/files/FilesScreen.kt",
-                "ui/rotation/RotationScreen.kt",
-                "ui/chat/ChatRoute.kt",
-                "ui/usage/UsageScreen.kt",
+                "ui/accounts/rotation/RotationScreen.kt",
+                "ui/sessions/record/ChatRoute.kt",
+                "ui/accounts/quota/UsageScreen.kt",
                 "ui/settings/SettingsScreen.kt",
-                "ui/settings/AccountsScreen.kt",
-                "ui/agents/AgentsScreen.kt",
+                "ui/accounts/AccountsScreen.kt",
+                "ui/sessions/record/agents/AgentsScreen.kt",
             )
         val missing = screens.filterNot { bar.containsMatchIn(code(it)) }
         assertEquals("这几屏读一台，却没摆机器条", emptyList<String>(), missing)
@@ -113,5 +119,54 @@ class MachineBarTest {
         assertEquals(listOf("useKey", "reconnect", "deploy"), hit)
         assertNull(fixAction(MachineFix.PUSH_KEY, acts))
         assertNull(fixAction(MachineFix.CONN_SETTINGS, acts))
+    }
+
+    @Test
+    fun `语气归三档、照档取色：出错红字 · 需手动与警告琥珀 · 其余与没给照调用方那一色`() {
+        val tokens = AppTokens()
+        val plain = Color(0xFF123456)
+        val want =
+            mapOf(
+                Tone.FAIL to ToneLevel.FAIL,
+                Tone.WARN to ToneLevel.WARN,
+                Tone.NEED to ToneLevel.WARN,
+                Tone.PLAIN to ToneLevel.PLAIN,
+                Tone.NOW to ToneLevel.PLAIN,
+                Tone.BUSY to ToneLevel.PLAIN,
+                Tone.OFFLINE to ToneLevel.PLAIN,
+            )
+        assertEquals("线上 Tone 每个值都要在这张表里", Tone.entries.toSet(), want.keys)
+        for ((t, l) in want) assertEquals("$t", l, t.level())
+        assertEquals(ToneLevel.PLAIN, (null as Tone?).level())
+        val color = mapOf(ToneLevel.FAIL to tokens.errorText, ToneLevel.WARN to tokens.warn, ToneLevel.PLAIN to plain)
+        for ((t, l) in want) assertEquals("$t", color.getValue(l), t.ink(tokens, plain))
+        assertEquals(plain, (null as Tone?).ink(tokens, plain))
+    }
+
+    @Test
+    fun `照语气分档只住 ToneInk 一处：别处按 FAIL · WARN · NEED 分支的与残余名单两向相等`() {
+        // 一臂：几个 `Tone.值` 并列到 `->`，其中有 FAIL · WARN · NEED 之一。
+        val arm = Regex("""\bTone\.\w+(\s*,\s*Tone\.\w+)*\s*->""")
+        val hot = Regex("""\bTone\.(FAIL|WARN|NEED)\b""")
+        val branches = { code: String -> arm.findAll(code).count { hot.containsMatchIn(it.value) } }
+        // 正控：when 分支认得出（单个 · 几个并列 · 排在后面），平档那一臂、比较与造值不算。
+        val sample = "when (t) {\n Tone.FAIL -> a\n Tone.PLAIN, Tone.WARN -> b\n Tone.NOW -> c\n}\nif (t == Tone.WARN) c\nBarLook(x, Tone.FAIL)"
+        assertEquals(2, branches(KotlinSourceScanner.codeOnlyDroppingLiterals(sample)))
+        val files = MobileMainSources.files()
+        assertTrue("找不到语气配色的家 ${MobileMainSources.TONE_INK}", files.any { it.first == MobileMainSources.TONE_INK })
+        val hits =
+            files
+                .filter { (path, text) -> path != MobileMainSources.TONE_INK && branches(KotlinSourceScanner.codeOnlyDroppingLiterals(text)) > 0 }
+                .map { it.first.substringAfterLast('/') }
+                .toSet()
+        assertEquals("照语气上色改调 core-ui 的 Tone?.ink / Tone?.level()（残余名单里的那份改了就从名单删）", TONE_RESIDUAL, hits)
+    }
+
+    private companion object {
+        /**
+         * 已知残余：`HostScreens.kt` 的状态字配色，改调 `Tone?.ink` 之后删这一条。
+         * 它那一份只有 `WARN` 琥珀、`NEED` 落在淡字；改调之后 `NEED` 也琥珀（机器条那一格不出 `NEED`，屏上看不出差别）。
+         */
+        val TONE_RESIDUAL = setOf("HostScreens.kt")
     }
 }

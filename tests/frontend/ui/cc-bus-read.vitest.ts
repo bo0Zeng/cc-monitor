@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { readInbox, readRoster } from "../../../src/frontend/ui/cc-bus-control";
+import { readInbox, readRoster } from "../../../src/frontend/ui/features/bus/cc-bus-control";
 import { ChanError } from "../../../src/comms/inward/chan";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, refusedReply, type ChanCallArgs } from "../../test-support/chan-fake";

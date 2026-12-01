@@ -16,6 +16,8 @@ fn row(name: &str, is_dir: bool, size: u64, mtime: u64) -> Listed {
         lossy_name: false,
     });
     l.mtime_secs = Some(mtime);
+    // 后端那一格（名字点开头算隐藏，同 `files/class.rs::hidden`）。
+    l.hidden = name.starts_with('.');
     l
 }
 

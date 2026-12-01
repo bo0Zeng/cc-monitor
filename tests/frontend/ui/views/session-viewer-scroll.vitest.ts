@@ -31,7 +31,7 @@ vi.mock("@tauri-apps/api/core", async () => {
 // 分叉那条路与跳转无关，且它会拉起 IPC / 弹窗链路 —— 挡在门外。
 vi.mock("../../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().mockResolvedValue(undefined) }));
 
-import { MessageStream } from "../../../../src/frontend/ui/stream";
+import { MessageStream } from "../../../../src/frontend/ui/features/sessions/record/stream";
 import {
   installViewerRig,
   expectLoaded,
@@ -42,7 +42,7 @@ import {
   type RigPayload,
   type ViewerRigHandles,
 } from "../../../test-support/session-viewer-rig";
-import { SessionViewer } from "../../../../src/frontend/ui/views/session-viewer";
+import { SessionViewer } from "../../../../src/frontend/ui/features/sessions/record/views/session-viewer";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 
 /** 一条 user 记录，`parentUuid` 串成链（本套件要 BranchFolder 看到一条正常主线）。 */
@@ -86,7 +86,7 @@ afterEach(() => {
 
 describe("KR45D0 SessionViewer.scrollToMessage —— 今天零判据的那个函数", () => {
   // ★ 台子自检：先证明「卡上真有 data-id」，再谈下面三条钉什么。
-  //   渲染管线哪天被 mock 空心化（`tabs.vitest.ts` 头注那族病），这一条先红，
+  //   渲染管线哪天被 mock 空心化（`tabs-rig-mocks.ts` 头注那族病），这一条先红，
   //   而不是让下面三条静默地「查不到卡 ⇒ 走 fallback ⇒ 照样绿」。
   it("台子自检：真渲染管线给每条 user 记录写了 data-id（不是 mock 出来的）", async () => {
     const v = await mount([chained(1, "u1", "第一句"), chained(2, "u2", "第二句")]);

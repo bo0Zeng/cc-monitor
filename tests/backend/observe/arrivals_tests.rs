@@ -56,10 +56,26 @@ fn hit_takes_only_what_arrived_after_since_by_sid_or_by_directory() {
     assert!(!hit(&by_cwd("/w/p"), 3, "x", 4, None), "说不出目录的不认");
 }
 
+/// 报到序号住这一本：报到一次，此刻的序号往上走（别的测试同时报到也只会更大）；已活着的重宣告不加。
+#[test]
+fn an_arrival_moves_the_mark_up() {
+    let mut a = Arrivals::default();
+    let before = mark();
+    a.on_frame(&added("mark-up", None));
+    assert!(mark() > before, "报到了，序号没走");
+    let n = a.live.get("mark-up").map(|(n, _)| *n);
+    a.on_frame(&added("mark-up", None));
+    assert_eq!(
+        a.live.get("mark-up").map(|(n, _)| *n),
+        n,
+        "已活着的重宣告不是新报到"
+    );
+}
+
 #[test]
 fn a_session_arriving_after_the_ask_is_handed_over() {
     let mut a = Arrivals::default();
-    let since = crate::common::arrival_seq::mark();
+    let since = mark();
     let (t, mut rx) = ear();
     a.expect(by_sid("s1"), since, t);
     a.on_frame(&added("s0", Some("/w")));
@@ -72,7 +88,7 @@ fn a_session_arriving_after_the_ask_is_handed_over() {
 fn by_directory_an_old_session_there_does_not_count_and_a_new_one_does() {
     let mut a = Arrivals::default();
     a.on_frame(&added("old", Some("/w/p")));
-    let since = crate::common::arrival_seq::mark();
+    let since = mark();
     let (t, mut rx) = ear();
     a.expect(by_cwd("/w/p"), since, t);
     assert!(rx.try_recv().is_err(), "起之前就在这个目录里的不算");
@@ -86,7 +102,7 @@ fn by_directory_an_old_session_there_does_not_count_and_a_new_one_does() {
 #[test]
 fn one_that_arrived_before_the_ask_but_after_since_is_handed_at_once() {
     let mut a = Arrivals::default();
-    let since = crate::common::arrival_seq::mark();
+    let since = mark();
     a.on_frame(&added("early", Some("/w/e")));
     let (t, mut rx) = ear();
     a.expect(by_cwd("/w/e"), since, t);
@@ -97,7 +113,7 @@ fn one_that_arrived_before_the_ask_but_after_since_is_handed_at_once() {
 fn a_session_that_left_and_came_back_arrives_anew() {
     let mut a = Arrivals::default();
     a.on_frame(&added("r", None));
-    let since = crate::common::arrival_seq::mark();
+    let since = mark();
     let (t, mut rx) = ear();
     a.expect(by_sid("r"), since, t);
     assert!(rx.try_recv().is_err());

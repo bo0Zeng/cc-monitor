@@ -37,9 +37,9 @@ vi.mock("../../../src/comms/inward/chan", () => ({
   },
 }));
 
-import { forgetSeen, recallSeen, rememberSeen } from "../../../src/frontend/ui/last-seen";
-import { fetchAccounts } from "../../../src/frontend/ui/account-reads";
-import type { DataReport } from "../../../src/frontend/ui/generated/DataReport";
+import { forgetSeen, recallSeen, rememberSeen } from "../../../src/frontend/ui/features/machines/footprint/last-seen";
+import { fetchAccounts } from "../../../src/frontend/ui/features/accounts/account-reads";
+import type { DataReport } from "../../../src/frontend/ui/generated/machines/DataReport";
 
 /** 记下的那一份只当不透明的一团搬（结构夹具，不是真的报告）。 */
 const report = (x: object): DataReport => x as unknown as DataReport;

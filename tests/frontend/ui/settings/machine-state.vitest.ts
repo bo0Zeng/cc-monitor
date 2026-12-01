@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import golden from "../../../__fixtures__/machine-state.golden.json";
-import { machineFace, paintProblem, type MachineState } from "../../../../src/frontend/ui/settings/machine-state";
+import { machineFace, paintProblem, type MachineState } from "../../../../src/frontend/ui/features/machines/settings/machine-state";
 import { localBackendFace } from "../../../../src/frontend/ui/local-backend-face";
 import type { LocalBackend } from "../../../../src/frontend/ui/generated/LocalBackend";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
@@ -28,7 +28,8 @@ describe("机器状态成品", () => {
     expect(machineFace(decoded("正在连"))).toMatchObject({ dot: "unknown", tone: "busy", bar: false });
     expect(machineFace(decoded("正在装"))).toMatchObject({ tone: "busy", bar: true });
     expect(machineFace(decoded("正在更新"))).toMatchObject({ tone: "busy", bar: true });
-    expect(machineFace(decoded("密钥被拒"))).toMatchObject({ dot: "failed", tone: "error" });
+    // 那一形条上的语气是「离线」：契约说离线不算出错（`kit/tone`）⇒ 问题行落成待办那一样，点照旧是失败那一档。
+    expect(machineFace(decoded("密钥被拒"))).toMatchObject({ dot: "failed", tone: "warn" });
     expect(machineFace(decoded("指纹变了"))).toMatchObject({ dot: "failed" });
     expect(machineFace(decoded("要更新"))).toMatchObject({ dot: "needs-you", tone: "warn" });
     expect(machineFace(decoded("版本不可比"))).toMatchObject({ dot: "up", problem: "" });
@@ -110,16 +111,13 @@ describe("机器状态成品", () => {
 
 describe("列表那一行右侧那一句：这一次没问到 ⇒ 画上次的", () => {
   it("★ 没问到而有上次的 ⇒ 照上次的说；也没有上次的 ⇒ 空着", async () => {
-    const { accountsSummary } = await import("../../../../src/frontend/ui/settings/remote-section");
-    const meta = { enabled: true, unsupported: false, effectiveDefault: "work" } as never;
+    const { accountsSummary } = await import("../../../../src/frontend/ui/features/machines/settings/remote-section");
+    // 那一句是那台写好的（`meta.summary`）：上次那一份带着它，没问到时照摆。
+    const said = copyText("machineList.summary.accounts", { n: 2, name: "work" });
+    const meta = { enabled: true, unsupported: null, effectiveDefault: "work", summary: said } as never;
     const acct = (name: string, isDefault: boolean) => ({ name, isDefault }) as never;
     const down = { origin: "gpu-01", available: false, error: "x", oldBackend: false, meta: null, accounts: [], notice: null };
-    expect(accountsSummary({ ...down, last: { meta, accounts: [acct("work", true), acct("b", false)], seen: { atMs: 1, said: "s" } } }, "Linux")).toBe(
-      copyText("machineList.summary.accounts", { n: 2, name: "work" }),
-    );
-    expect(accountsSummary({ ...down, last: null }, "Linux")).toBe("");
-    expect(accountsSummary({ ...down, last: { meta: { enabled: false, unsupported: true } as never, accounts: [], seen: { atMs: 1, said: "s" } } }, "Windows")).toBe(
-      copyText("machineList.summary.single", { os: "Windows" }),
-    );
+    expect(accountsSummary({ ...down, last: { meta, accounts: [acct("work", true), acct("b", false)], seen: { atMs: 1, said: "s" } } })).toBe(said);
+    expect(accountsSummary({ ...down, last: null })).toBe("");
   });
 });

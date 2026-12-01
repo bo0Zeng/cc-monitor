@@ -5,9 +5,17 @@ import com.ccmonitor.mobile.core.claude.link.CoreLink
 import com.ccmonitor.mobile.core.claude.link.Reply
 import com.ccmonitor.mobile.core.data.db.PendingOutcome
 import com.ccmonitor.mobile.core.wire.gen.Failed
-import com.ccmonitor.mobile.ui.chat.FakeCoreLink
-import com.ccmonitor.mobile.ui.chat.linkConnecting
-import com.ccmonitor.mobile.ui.chat.linkUp
+import com.ccmonitor.mobile.core.wire.gen.OutboxDue
+import com.ccmonitor.mobile.core.wire.gen.OutboxItem
+import com.ccmonitor.mobile.core.wire.gen.Rewind
+import com.ccmonitor.mobile.core.wire.gen.RewindHow
+import com.ccmonitor.mobile.core.wire.gen.RewindWhen
+import com.ccmonitor.mobile.core.wire.gen.SEEN_KEEP_MS
+import com.ccmonitor.mobile.ui.sessions.record.EditDraft
+import com.ccmonitor.mobile.ui.sessions.record.EditDrafts
+import com.ccmonitor.mobile.ui.sessions.record.FakeCoreLink
+import com.ccmonitor.mobile.ui.sessions.record.linkConnecting
+import com.ccmonitor.mobile.ui.sessions.record.linkUp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
@@ -43,9 +51,46 @@ class PendingResendTest {
         }
 
         override fun attachments(id: String) = if (id == "p2") listOf("att-1") else emptyList()
+
+        /** 编辑草稿里该重交的那几句 · 回执到了记下的（会话 to 待发编号）。 */
+        var edits: List<OutboxItem> = emptyList()
+        val landed = mutableListOf<Pair<String, String>>()
+
+        override suspend fun sentEdits() = edits
+
+        override suspend fun editLanded(
+            sid: String,
+            id: String,
+        ) {
+            landed += sid to id
+        }
+
+        /** 编辑那一句被拒时记下的（会话 · 待发编号 · 那台那一句）。 */
+        val refusedEdits = mutableListOf<Triple<String, String, String>>()
+
+        override suspend fun editRefused(
+            sid: String,
+            id: String,
+            said: String,
+        ) {
+            refusedEdits += Triple(sid, id, said)
+        }
+
+        override suspend fun editUnclear(
+            sid: String,
+            id: String,
+        ) = Unit
     }
 
     private val receipt = Reply.Ok(mapOf("outcome" to "queued", "seq" to 1L, "said" to "q-1"))
+
+    /** 编辑草稿里确认过的一句，摆成核心那一句（交过、没撤着、没拒过）。 */
+    private fun edit(
+        sid: String,
+        id: String,
+        text: String,
+        rewind: Rewind,
+    ) = OutboxItem(id, sid, text, rewind, null, null, withdrawing = false, unclear = false, handed = true, opening = false, flying = false, asking = false)
 
     @Test
     fun `两条会话各有一条待发、哪条都没打开、那台接上 ⇒ 两条都照原编号重交、回执记回去`() =
@@ -88,6 +133,26 @@ class PendingResendTest {
         }
 
     @Test
+    fun `★ 挂过 SEEN_KEEP_MS 的待发 ⇒ 那台接上不照原编号重交、结局不动；没挂过的照交`() =
+        runTest {
+            val link = FakeCoreLink().apply { state.value = linkConnecting() }
+            link.answer = { cmd, _ -> if (cmd == "session-queue-put") receipt else Reply.LinkDown }
+            val now = System.currentTimeMillis()
+            val box =
+                Box(
+                    listOf(
+                        Pending("p-old", "s1", "t-1", PendingOutcome.PENDING, 1, mintedAt = now - SEEN_KEEP_MS - 1),
+                        Pending("p-new", "s2", "t-2", PendingOutcome.PENDING, 1, mintedAt = now - SEEN_KEEP_MS + 3_600_000),
+                    ),
+                )
+            PendingResend(MutableStateFlow(mapOf<String, CoreLink>("h" to link)), { box }, backgroundScope)
+            link.state.value = linkUp()
+            runCurrent()
+            assertEquals(listOf("p-new"), link.calls("session-queue-put").map { it?.get("id") })
+            assertEquals("挂过寿命的结局不动（留着照说不清画）", mapOf("p-new" to PendingOutcome.DELIVERED), box.settled)
+        }
+
+    @Test
     fun `那条会话开着 ⇒ 它的待发归它自己交，这里不交；没开的照交`() =
         runTest {
             val link = FakeCoreLink().apply { state.value = linkConnecting() }
@@ -99,4 +164,92 @@ class PendingResendTest {
             assertEquals(listOf("p2"), link.calls("session-queue-put").map { it?.get("id") })
             assertEquals(mapOf("p2" to PendingOutcome.DELIVERED), box.settled)
         }
+
+    @Test
+    fun `★ 编辑已发那一句没回执、那条会话没开，那台接上 ⇒ 带 rewind 照原编号交，回执到了编辑草稿删掉那一句；开着的会话不交`() =
+        runTest {
+            val link = FakeCoreLink().apply { state.value = linkConnecting() }
+            link.answer = { cmd, _ -> if (cmd == "session-queue-put") receipt else Reply.LinkDown }
+            val box = Box(emptyList())
+            box.edits =
+                listOf(
+                    edit("s1", "e1", "t-edited", Rewind("u2", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN)),
+                    edit("s2", "e2", "t-open", Rewind("u9", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN)),
+                )
+            PendingResend(MutableStateFlow(mapOf<String, CoreLink>("h" to link)), { box }, backgroundScope) { setOf("s2") }
+            link.state.value = linkUp()
+            runCurrent()
+            val put = link.calls("session-queue-put").single()!!
+            assertEquals("e1" to "s1", put["id"] to put["sid"])
+            assertEquals("t-edited", put["text"])
+            assertEquals(mapOf("to" to "u2", "how" to "conversation", "when" to "after_turn"), put["rewind"])
+            assertEquals("按待发编号删", listOf("s1" to "e1"), box.landed)
+        }
+
+    @Test
+    fun `编辑那一句交出去、回执回来之前那条会话开了 ⇒ 草稿归它的会话管，这里不删；交之前就开了 ⇒ 不交`() =
+        runTest {
+            val opened = mutableSetOf<String>()
+            val link = FakeCoreLink().apply { state.value = linkConnecting() }
+            link.answer = { cmd, args ->
+                if (cmd == "session-queue-put") {
+                    // 交 s1 那一句的途中 s1 与 s2 都开了。
+                    if (args?.get("sid") == "s1") opened += listOf("s1", "s2")
+                    receipt
+                } else {
+                    Reply.LinkDown
+                }
+            }
+            val box = Box(emptyList())
+            val r = Rewind("u2", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN)
+            box.edits = listOf(edit("s1", "e1", "a", r), edit("s2", "e2", "b", r))
+            PendingResend(MutableStateFlow(mapOf<String, CoreLink>("h" to link)), { box }, backgroundScope) { opened.toSet() }
+            link.state.value = linkUp()
+            runCurrent()
+            assertEquals(listOf("e1"), link.calls("session-queue-put").map { it?.get("id") })
+            assertEquals(emptyList<Pair<String, String>>(), box.landed)
+        }
+
+    @Test
+    fun `★ 编辑那一句那台拒了 ⇒ 那一句记成被拒连那台那一句；没回执 ⇒ 草稿不动`() =
+        runTest {
+            val link = FakeCoreLink().apply { state.value = linkConnecting() }
+            val replies = ArrayDeque(listOf<Reply>(Reply.Failed(Failed("too_long", "s-refused", "")), Reply.TimedOut("t-said", "")))
+            link.answer = { cmd, _ -> if (cmd == "session-queue-put") replies.removeFirst() else Reply.LinkDown }
+            val box = Box(emptyList())
+            val r = Rewind("u2", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN)
+            box.edits = listOf(edit("s1", "e1", "a", r), edit("s2", "e2", "b", r))
+            PendingResend(MutableStateFlow(mapOf<String, CoreLink>("h" to link)), { box }, backgroundScope)
+            link.state.value = linkUp()
+            runCurrent()
+            assertEquals(2, link.calls("session-queue-put").size)
+            assertEquals(emptyList<Pair<String, String>>(), box.landed)
+            assertEquals(listOf(Triple("s1", "e1", "s-refused")), box.refusedEdits)
+        }
+
+    @Test
+    fun `编辑草稿那一格解出确认过的那几句（撤着 · 拒过照带上），接上只重交核心说重交的；格名认得出会话`() {
+        val cell =
+            EditDrafts.encode(
+                listOf(
+                    EditDraft("u1", "只改了字"),
+                    EditDraft("u2", "确认过", EditDraft.Sent("e2", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN)),
+                    EditDraft("u3", "撤着", EditDraft.Sent("e3", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN, withdrawing = true)),
+                    EditDraft("u4", "拒过", EditDraft.Sent("e4", RewindHow.CONVERSATION, RewindWhen.AFTER_TURN, refused = "s-refused")),
+                ),
+            )
+        val r = { u: String -> Rewind(u, RewindHow.CONVERSATION, RewindWhen.AFTER_TURN) }
+        val sent = EditDrafts.sent("s1", cell)
+        assertEquals(
+            listOf(
+                edit("s1", "e2", "确认过", r("u2")),
+                edit("s1", "e3", "撤着", r("u3")).copy(withdrawing = true),
+                edit("s1", "e4", "拒过", r("u4")).copy(refused = "s-refused"),
+            ),
+            sent,
+        )
+        assertEquals(listOf(OutboxDue.RESEND, OutboxDue.ASK_WITHDRAW, OutboxDue.LEAVE), CoreOutbox.due(sent, 0))
+        assertEquals("s1", EditDrafts.sidOf(EditDrafts.key("s1")))
+        assertEquals("输入框那一格不是编辑草稿", null, EditDrafts.sidOf("s1"))
+    }
 }

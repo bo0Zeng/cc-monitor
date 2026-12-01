@@ -411,7 +411,7 @@ async fn picture_pane(tag: &str) -> (crate::find::testing::Wired, FileWindow, st
     crate::find::testing::synth_fs::write(base.join("a.png"), png(1600, 1000));
     crate::find::testing::synth_fs::write(base.join("b.png"), png(40, 30));
     let be = FakeBackend::new(
-        &["files-ls", "files-read-chunk", "files-stat"],
+        &["files-ls", "files-pull", "files-pull-part", "files-stat"],
         Declared::default(),
     );
     let wired = wire_up(tag, be).await;

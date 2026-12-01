@@ -110,6 +110,8 @@ struct Fake {
     pings: AtomicUsize,
     /// 置位 ⇒ 应答缺 `ok` 那一格（两端契约对不上）。
     reply_without_ok: std::sync::atomic::AtomicBool,
+    /// 置位 ⇒ 应答带一份超过 `BODY_CAP` 的体。
+    reply_body_over: std::sync::atomic::AtomicBool,
     /// 有 ⇒ 下一条 attach 行收到之后、回话之前等它放行一次（握手中改名单）。
     reply_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// 置位 ⇒ 这一跳近（回环 · 局域网：拨号核心的判准答不压）。
@@ -169,7 +171,8 @@ impl Transport for T {
         let f = Arc::clone(&self.0);
         Box::pin(async move {
             assert!(
-                command.contains(&format!("-- {}", relay_route_core::RESIDENT_ENSURE)),
+                command.contains(&format!("-- {}", relay_route_core::RESIDENT_ENSURE))
+                    || command.ends_with(&format!("-- {}", relay_route_core::RESIDENT_STOP)),
                 "{command}"
             );
             f.ensured.fetch_add(1, Ordering::SeqCst);
@@ -404,6 +407,12 @@ async fn serve(peer: Peer, s: tokio::io::DuplexStream, f: Arc<Fake>) {
         if f.reply_without_ok.load(Ordering::SeqCst) {
             reply.as_object_mut().unwrap().remove("ok");
         }
+        if f.reply_body_over.load(Ordering::SeqCst) {
+            let over = vec![b'z'; crate::line::BODY_CAP.bytes as usize + 1];
+            let bytes = crate::line::frame_bytes(&reply.to_string(), Some(&over));
+            let _ = r.get_mut().write_all(&bytes).await;
+            continue;
+        }
         let _ = r.get_mut().write_all(format!("{reply}\n").as_bytes()).await;
     }
 }
@@ -480,7 +489,7 @@ fn desk() -> Arc<Desk> {
 /// 那台收到的第 `i` 条 attach 行里的名单。
 fn carried(f: &Fake, i: usize) -> serde_json::Value {
     let l = f.attach_lines.lock().unwrap()[i].clone();
-    serde_json::from_str::<serde_json::Value>(&l).unwrap()["watch"]["sids"].clone()
+    serde_json::from_str::<serde_json::Value>(&l).unwrap()["watch"].clone()
 }
 
 /// 虚拟时钟下等一个条件（封顶那个兜底的数：本组全在 `start_paused` 下跑，墙钟上不费时）。
@@ -579,7 +588,7 @@ async fn the_relation_comes_back_in_the_attach_reply_and_the_phone_attaches_eith
         assert_eq!(
             *f.attach_lines.lock().unwrap(),
             [format!(
-                r#"{{"attach":true,"tz":"Asia/Shanghai","mine":"{MINE}","deflate":true,"watch":{{"sids":[],"branch":[]}}}}"#
+                r#"{{"attach":true,"tz":"Asia/Shanghai","mine":"{MINE}","deflate":true,"watch":[]}}"#
             )],
             "attach 行带手上这一版、要那台压（名单从空开始）"
         );
@@ -645,7 +654,7 @@ async fn without_its_own_build_the_relation_is_incomparable() {
     ));
     assert_eq!(
         *f.attach_lines.lock().unwrap(),
-        [r#"{"attach":true,"tz":"Asia/Shanghai","deflate":true,"watch":{"sids":[],"branch":[]}}"#]
+        [r#"{"attach":true,"tz":"Asia/Shanghai","deflate":true,"watch":[]}"#]
     );
 }
 
@@ -803,12 +812,22 @@ async fn a_backend_that_dies_right_after_hello_backs_off_and_does_not_hammer() {
     let (_feed, _seen) = start(&f);
     until("接了 6 回", || f.attach_at.lock().unwrap().len() >= 6).await;
     let at = f.attach_at.lock().unwrap().clone();
-    let gaps: Vec<u64> = at.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
-    assert_eq!(
-        gaps,
-        vec![2, 4, 8, 16, 30],
-        "发完 hello 就死：退避照样涨（每轮都握上手也不清零）"
-    );
+    // 真睡的带抖动（`spread`）：名义数在下界 ⇒ [下界, 下界 × 1.5)；以上几档 ⇒ [名义 × 0.5, 名义)。暂停的钟上量到的上端闭
+    // （计时器把期限往上取到整毫秒，挑到离上端不到 1 毫秒的数时量到的正好是上端；同 [`floor_tier_after`]）。
+    let gaps: Vec<Duration> = at.windows(2).map(|w| w[1] - w[0]).collect();
+    let nominal = [2u64, 4, 8, 16, 30].map(Duration::from_secs);
+    assert_eq!(gaps.len(), nominal.len(), "接了几回：{gaps:?}");
+    for (gap, n) in gaps.iter().zip(nominal) {
+        let fits = if n == RECONNECT_MIN {
+            floor_tier_after(Duration::ZERO, *gap)
+        } else {
+            *gap >= n / 2 && *gap <= n
+        };
+        assert!(
+            fits,
+            "发完 hello 就死：退避照样涨（每轮都握上手也不清零）：名义 {n:?} 那一轮隔了 {gap:?}"
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1099,7 +1118,7 @@ async fn a_remote_that_is_not_unix_waits_for_a_hand() {
                     problem.said,
                     copy_core::copy_text("rsRemoteResident.ensure.unsupported", &[])
                 );
-                assert!(problem.detail.contains("setsid"), "{}", problem.detail);
+                assert!(problem.raw.contains("setsid"), "{problem:?}");
             }
             _ => unreachable!(),
         }
@@ -1192,12 +1211,12 @@ async fn a_wake_while_dialing_skips_one_wait_and_is_void_once_up() {
         f.attach_at.lock().unwrap().len() >= 3 && up(&feed)
     })
     .await;
-    let at = f.attach_at.lock().unwrap().clone();
-    let gaps: Vec<u64> = at.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
-    assert_eq!(
-        gaps,
-        vec![0, 2],
-        "在拨时按的那一下：第一轮没成不睡（0）；第二轮接上了 ⇒ 那一下作废，断了照退避等（2）"
+    let spans = spans_of(&f);
+    assert!(
+        spans.len() == 2
+            && spans[0] < Duration::from_secs(1)
+            && floor_tier_after(Duration::ZERO, spans[1]),
+        "在拨时按的那一下：第一轮没成不睡（不到 1 秒）；第二轮接上了 ⇒ 那一下作废，断了照退避等（下界那一档）：{spans:?}"
     );
 }
 
@@ -1324,10 +1343,10 @@ fn the_ensure_answer_is_read_the_same_on_both_ends() {
         p.said,
         copy_text("rsRemoteResident.ensure.unsupported", &[])
     );
-    assert!(
-        p.detail.contains("不是 unix") && p.detail.contains("resident-ensure"),
-        "{}",
-        p.detail
+    assert_eq!(
+        (p.raw.as_str(), p.detail.as_str()),
+        ("不是 unix", "命令: resident-ensure"),
+        "那台那一句进原话、它写的详情进详情，各占一格"
     );
     let (p, k) = fail(exec(
         "",
@@ -1335,13 +1354,20 @@ fn the_ensure_answer_is_read_the_same_on_both_ends() {
         Some(2),
     ));
     assert_eq!(
-        (p.said.as_str(), p.detail.as_str(), k),
+        (p.said.as_str(), p.raw.as_str(), p.detail.as_str(), k),
         (
             "x",
+            "",
             "Permission denied (os error 13)",
             FailKind::Blocked(Blocker::NoBackend)
         )
     );
+    let (p, _) = fail(exec("", "sh: ccm: not found", Some(127)));
+    assert!(
+        p.raw.contains("ccm: not found"),
+        "本机看到的原话进原话：{p:?}"
+    );
+    assert_eq!(p.detail, "", "这边没有那台写好的详情");
     let (p, _) = fail(exec("", "garbage", Some(1)));
     assert_eq!(p.said, copy_text("rsRemoteResident.ensure.noReason", &[]));
 }
@@ -1390,7 +1416,7 @@ fn an_ensure_hop_that_drops_by_itself_is_a_connection_failure() {
 }
 
 /// ensure 说起好了（那台等口绑好才回）、中继却还说「没人在听」：ensure 之后只再接一回，断在「后端没在运行」、不要人动手；
-/// 下一轮照退避下界再来 —— ensure 之后不另轮询。
+/// 下一轮隔退避下界那一档再来 —— ensure 之后不另轮询。
 #[tokio::test(start_paused = true)]
 async fn a_relay_still_absent_after_ensure_is_one_transient_failure() {
     let f = Arc::new(Fake::default());
@@ -1410,22 +1436,48 @@ async fn a_relay_still_absent_after_ensure_is_one_transient_failure() {
         f.attach_at.lock().unwrap().len() >= 3
     })
     .await;
-    assert_eq!(
-        gaps_of(&f)[..2],
-        [0, RECONNECT_MIN.as_secs()],
-        "ensure 之后当场接那一回；没接上 ⇒ 隔退避下界再来"
+    let spans = spans_of(&f);
+    assert_eq!(spans[0], Duration::ZERO, "ensure 之后当场接那一回");
+    assert!(
+        floor_tier_after(Duration::ZERO, spans[1]),
+        "没接上 ⇒ 隔退避下界那一档再来：{spans:?}"
     );
 }
 
 /// 隔一段一段的时刻（秒，虚拟时钟）。
 fn gaps_of(f: &Fake) -> Vec<u64> {
-    let at = f.attach_at.lock().unwrap().clone();
-    at.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect()
+    spans_of(f).iter().map(Duration::as_secs).collect()
 }
 
-/// **拨出去没人回话**（静默断网：网卡还在、包全丢，SYN 石沉大海）：这一拨到 [`DIAL_WITHIN`] 就放弃、隔下界再拨，
-/// 一直没人回话也不往上涨（够不着那台，没有一次登录落到它身上，涨退避护不了谁）——网回来之后至多
-/// 「拨号期限 ＋ 下界」就有一拨赶上。拨不通 ⇒ 不去 ensure（ensure 走的是同一条拨不通的路）。
+/// 隔一段一段的时长（虚拟时钟，不截断）。
+fn spans_of(f: &Fake) -> Vec<Duration> {
+    let at = f.attach_at.lock().unwrap().clone();
+    at.windows(2).map(|w| w[1] - w[0]).collect()
+}
+
+/// 先等定数 `base`、再隔退避下界那一档：暂停的钟上量到 [下界, 下界 × 1.5]（下界那一档只往上抖，`spread` 挑的数 < 下界 × 1.5；
+/// 上端闭：tokio 计时器把期限往上取到整毫秒，挑到离 1.5 倍不到 1 毫秒的那几个数，量到的正好是下界 × 1.5——它本身是整毫秒，不会更多）。
+fn floor_tier_after(base: Duration, gap: Duration) -> bool {
+    gap >= base + RECONNECT_MIN && gap <= base + RECONNECT_MIN * 3 / 2
+}
+
+/// 下界那一档挑到最大的那个数（离 1.5 倍不到 1 毫秒）真睡下去，暂停的钟上量出来的那一段仍是判据认的那一档：
+/// 计时器把期限往上取到整毫秒，量到的可以正好是下界 × 1.5（[`floor_tier_after`] 上端闭的来由）。
+#[tokio::test(start_paused = true)]
+async fn a_floor_tier_sleep_measured_on_the_paused_clock_is_within_the_judged_tier() {
+    let top = super::spread(RECONNECT_MIN, u64::MAX);
+    let t0 = tokio::time::Instant::now();
+    tokio::time::sleep(top).await;
+    let slept = t0.elapsed();
+    assert!(
+        floor_tier_after(Duration::ZERO, slept),
+        "挑到最大那个数真睡 {slept:?}，判据不认"
+    );
+}
+
+/// **拨出去没人回话**（静默断网：网卡还在、包全丢，SYN 石沉大海）：这一拨到 [`DIAL_WITHIN`] 就放弃、隔下界那一档再拨，
+/// 一直没人回话也不往上涨（够不着那台，没有一次登录落到它身上，涨退避护不了谁）——网回来之后不到
+/// 「拨号期限 ＋ 下界 × 1.5」就有一拨赶上。拨不通 ⇒ 不去 ensure（ensure 走的是同一条拨不通的路）。
 #[tokio::test(start_paused = true)]
 async fn a_dial_nobody_answers_is_dropped_in_time_and_retried_without_climbing() {
     let f = Arc::new(Fake::default());
@@ -1449,11 +1501,11 @@ async fn a_dial_nobody_answers_is_dropped_in_time_and_retried_without_climbing()
     );
     until("网回来那一拨接上了", || up(&feed)).await;
     assert!(feed.ssh_reached());
-    let every = (DIAL_WITHIN + RECONNECT_MIN).as_secs();
-    assert_eq!(
-        gaps_of(&f),
-        vec![every; 8],
-        "没人回话的每一拨：到期限放弃、隔下界再拨，不涨"
+    let spans = spans_of(&f);
+    assert_eq!(spans.len(), 8, "拨了几拨：{spans:?}");
+    assert!(
+        spans.iter().all(|g| floor_tier_after(DIAL_WITHIN, *g)),
+        "没人回话的每一拨：到期限放弃、隔下界那一档再拨，不涨：{spans:?}"
     );
     assert_eq!(f.ensured.load(Ordering::SeqCst), 0, "拨不通 ⇒ 不 ensure");
     // 回过话的失败照旧涨：发完 hello 就死的那一形见 `a_backend_that_dies_right_after_hello_backs_off_and_does_not_hammer`。
@@ -1480,7 +1532,7 @@ async fn a_slow_dial_that_keeps_moving_is_not_dropped() {
     assert!(t0.elapsed() >= Duration::from_secs(5 * step));
 }
 
-/// 动过几步、然后**一步都不动了**（拨到一半网断了）：从最后一步起 [`DIAL_WITHIN`] 丢下、隔下界再拨，同样不涨退避。
+/// 动过几步、然后**一步都不动了**（拨到一半网断了）：从最后一步起 [`DIAL_WITHIN`] 丢下、隔下界那一档再拨，同样不涨退避。
 #[tokio::test(start_paused = true)]
 async fn a_dial_that_stops_moving_is_dropped_its_window_after_the_last_step() {
     let f = Arc::new(Fake::default());
@@ -1494,10 +1546,10 @@ async fn a_dial_that_stops_moving_is_dropped_its_window_after_the_last_step() {
     }
     let (feed, _) = start(&f);
     until("再拨接上了", || up(&feed)).await;
-    assert_eq!(
-        gaps_of(&f),
-        vec![12 + (DIAL_WITHIN + RECONNECT_MIN).as_secs()],
-        "最后一步之后 {DIAL_WITHIN:?} 才丢、隔下界再拨"
+    let spans = spans_of(&f);
+    assert!(
+        spans.len() == 1 && floor_tier_after(Duration::from_secs(12) + DIAL_WITHIN, spans[0]),
+        "最后一步之后 {DIAL_WITHIN:?} 才丢、隔下界那一档再拨：{spans:?}"
     );
 }
 
@@ -1546,11 +1598,10 @@ async fn a_link_gone_silent_is_judged_dead_by_its_own_heartbeat() {
         f.attach_at.lock().unwrap().len() == 2 && up(&feed)
     })
     .await;
-    let gap = gaps_of(&f)[0];
-    assert_eq!(
-        gap,
-        (HEARTBEAT_IDLE + PING_WITHIN * PING_MISSES + RECONNECT_MIN).as_secs(),
-        "静了 {HEARTBEAT_IDLE:?} 问活、{PING_MISSES} 问各 {PING_WITHIN:?} 没回话判死、隔下界重接"
+    let gap = spans_of(&f)[0];
+    assert!(
+        floor_tier_after(HEARTBEAT_IDLE + PING_WITHIN * PING_MISSES, gap),
+        "静了 {HEARTBEAT_IDLE:?} 问活、{PING_MISSES} 问各 {PING_WITHIN:?} 没回话判死、隔下界那一档重接：{gap:?}"
     );
     // 第二条照答：空闲十分钟不断，问活照问。
     tokio::time::sleep(Duration::from_secs(600)).await;
@@ -1611,9 +1662,11 @@ async fn a_wake_while_up_asks_at_once() {
         f.attach_at.lock().unwrap().len() == 2 && up(&feed)
     })
     .await;
-    assert_eq!(
-        gaps_of(&f)[0],
-        (Duration::from_secs(1) + PING_WITHIN * PING_MISSES + RECONNECT_MIN).as_secs(),
+    assert!(
+        floor_tier_after(
+            Duration::from_secs(1) + PING_WITHIN * PING_MISSES,
+            spans_of(&f)[0]
+        ),
         "叫醒那一刻就问活"
     );
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1740,6 +1793,44 @@ async fn replacing_the_resident_runs_ensure_replace_then_reconnects() {
     assert_eq!(none.theirs(), None);
 }
 
+/// 重启那台的常驻（手机插件页「重启」）：在此刻那条 SSH 上跑一次 `--resident-stop`、成了整份重接（没人在听 ⇒ ensure 起新的）；
+/// 停没成 ⇒ 那台写好的那一句、不重接；没有 SSH ⇒ 不跑、说离线。
+#[tokio::test(start_paused = true)]
+async fn restarting_the_resident_runs_stop_then_reconnects() {
+    let f = Arc::new(Fake::default());
+    f.attaches.lock().unwrap().push_back(upp("p9z-before"));
+    let (feed, _) = start(&f);
+    until("接上", || up(&feed)).await;
+    f.attaches.lock().unwrap().push_back(upp(MINE));
+    f.ensures.lock().unwrap().push_back(Captured {
+        ended: CaptureEnd::Exited { code: 0 },
+        stdout: r#"{"stopped":"graceful","pid":7,"said":"已停"}"#.into(),
+        stderr: String::new(),
+    });
+    feed.restart().await.expect("停那一趟该成");
+    assert_eq!(
+        *f.captured.lock().unwrap(),
+        vec![backend_command(&[relay_route_core::RESIDENT_STOP])],
+        "只跑一次停"
+    );
+    until("接上新的", || feed.theirs().as_deref() == Some(MINE)).await;
+
+    let before = f.attach_at.lock().unwrap().len();
+    f.ensures.lock().unwrap().push_back(Captured {
+        ended: CaptureEnd::Exited { code: 1 },
+        stdout: String::new(),
+        stderr: "夹具·停不下".into(),
+    });
+    assert!(feed.restart().await.is_err(), "停没成 ⇒ 回那一句");
+    assert_eq!(f.attach_at.lock().unwrap().len(), before, "停没成不重接");
+    assert!(up(&feed));
+
+    let none: Arc<Feed<T>> = Feed::start(cfg(), None, desk(), sink(|_| {}));
+    let e = none.restart().await.unwrap_err();
+    assert_eq!(e.said, copy_core::offline("box"));
+    feed.close();
+}
+
 fn frames_seen(seen: &Seen) -> Vec<String> {
     seen.lock()
         .unwrap()
@@ -1802,10 +1893,68 @@ async fn an_answer_that_does_not_parse_comes_back_as_unreadable() {
     }
 }
 
-/// 那一句的格与 `Said` · `Failed` 同名：`said`；构造口两参不变，其余几格空着。
+/// 应答后面跟着的体超过 `BODY_CAP`：读循环把那一问当场判失败（码 `BODY_TOO_LARGE`），不等到期限，也不交 `Gap`（归到了那一问）。
+#[tokio::test(start_paused = true)]
+async fn an_answer_whose_body_is_over_the_cap_fails_its_call_at_once() {
+    let f = Arc::new(Fake::default());
+    f.attaches.lock().unwrap().push_back(upp(MINE));
+    f.reply_body_over.store(true, Ordering::SeqCst);
+    let (feed, seen) = start(&f);
+    until("接上", || up(&feed)).await;
+    let asked = tokio::time::Instant::now();
+    let within = guard_core::wall::CEILING;
+    match ask(&feed, "ping", within).await {
+        Err(CallError::Remote(f)) => assert_eq!(f.code, cmd_wire::BODY_TOO_LARGE),
+        other => panic!("体超限的应答该当场交失败：{other:?}"),
+    }
+    assert!(asked.elapsed() < within, "等到了期限");
+    assert!(
+        !seen.lock().unwrap().iter().any(|e| matches!(e, Event::Gap)),
+        "归到了那一问，不算丢帧"
+    );
+    feed.close();
+}
+
+/// 那一句的格与 `Said` · `Failed` 同名：`said`；`new` 第二参进原话、`written` 第二参进写好的详情，其余几格空着。
 #[test]
 fn problem_said_is_the_first_argument() {
-    let p = Problem::new("x", "d");
-    assert_eq!((p.said.as_str(), p.detail.as_str()), ("x", "d"));
+    let p = Problem::new("x", "r");
+    assert_eq!(
+        (p.said.as_str(), p.raw.as_str(), p.detail.as_str()),
+        ("x", "r", "")
+    );
     assert_eq!((p.why, p.seen_key, p.expected_key), (None, None, None));
+    let p = Problem::written("x", "d");
+    assert_eq!(
+        (p.said.as_str(), p.raw.as_str(), p.detail.as_str()),
+        ("x", "", "d")
+    );
+}
+
+/// 交出去的复制详情：没有写好的 ⇒ 没有（读的那一端照原话自己排）；有 ⇒ 照抄，原话补进它的「原话」项（它已有原话 ⇒ 不补）。
+#[test]
+fn the_copy_detail_keeps_the_written_one_and_adds_the_raw_line() {
+    assert_eq!(Problem::new("x", "r").copy_detail(), None);
+    assert_eq!(
+        Problem::written("x", "命令：resident-ensure")
+            .copy_detail()
+            .as_deref(),
+        Some("命令：resident-ensure")
+    );
+    let raw = copy_core::copy_text("detail.label.raw", &[]);
+    assert_eq!(
+        Problem::new("x", "setsid: not supported")
+            .with_detail("命令：resident-ensure")
+            .copy_detail(),
+        Some(format!(
+            "命令：resident-ensure\n{raw}：setsid: not supported"
+        ))
+    );
+    let has = format!("命令：resident-ensure\n{raw}：EPERM");
+    assert_eq!(
+        Problem::new("x", "setsid")
+            .with_detail(has.clone())
+            .copy_detail(),
+        Some(has)
+    );
 }

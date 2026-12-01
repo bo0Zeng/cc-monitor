@@ -1,4 +1,4 @@
-//! **合成 SFTP 服务端**（台架）：`ssh-dial/sftp.rs` 与 `control/transfer.rs` 两族判据共用。
+//! **合成 SFTP 服务端**（台架）：`ssh-dial/sftp.rs` 与 `control/files/transfer.rs` 两族判据共用。
 //!
 //! 来历：monitor 那一侧 `tests/frontend/shell/sftp_staging_tests.rs`（F7c）那台「逐条记改动路径」的服务端，
 //! SFTP 客户端搬进本机后端时一起搬过来，再补三样本仓那台没有的：

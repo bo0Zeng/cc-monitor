@@ -30,7 +30,7 @@ fn raw_is_cut_at_the_cap_on_a_char_boundary() {
 
 #[test]
 fn a_written_detail_is_kept_whole_and_more_items_follow_it() {
-    // 对端写好的一整份（原样一块）后面再接一项：本机壳给远端那份补「本机」那一行。
+    // 对端写好的一整份（原样一块）后面再接一项：本机壳给远程那份补「本机」那一行。
     let d = Detail::new()
         .block("码：x")
         .item(Label::Local, "cc-monitor 1");
@@ -80,6 +80,25 @@ fn inserting_an_item_goes_by_label_order_not_by_parsing_lines() {
             .render(),
         "时刻：t"
     );
+}
+
+/// 别台写好的那份补「原话」那一项：它已有原话 ⇒ 照它（不再补一行）；没有 ⇒ 按项名次序插进去；原话空 ⇒ 原样。
+#[test]
+fn a_written_detail_gets_the_raw_only_when_it_has_none() {
+    let written = Detail::new()
+        .item(Label::At, "t")
+        .item(Label::Code, "stale")
+        .render();
+    assert_eq!(
+        Detail::parse(&written).or_raw("mine").render(),
+        "时刻：t\n码：stale\n原话：mine"
+    );
+    let had = Detail::new()
+        .item(Label::Code, "stale")
+        .item(Label::Raw, "theirs")
+        .render();
+    assert_eq!(Detail::parse(&had).or_raw("mine").render(), had);
+    assert_eq!(Detail::parse(&written).or_raw(" ").render(), written);
 }
 
 /// 通道这一跳断了那一份：时刻 · 机器（没够着那台标「未连接」）· 本机（可缺）· 命令 · 断在（可缺）· 码 —— 壳与文件窗口同一份。
@@ -153,7 +172,7 @@ fn copy_core_day(t: i64) -> String {
 
 #[test]
 fn labels_are_a_closed_set_equal_to_the_copy_table() {
-    let table: serde_json::Value = serde_json::from_str(crate::TABLE_JSON).unwrap();
+    let table: serde_json::Value = serde_json::json!({ "entries": crate::table() });
     let mut in_table: Vec<String> = table["entries"]
         .as_object()
         .unwrap()

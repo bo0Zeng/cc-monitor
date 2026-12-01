@@ -3,7 +3,7 @@
 use super::{rewind, AGENT_KIND};
 use crate::agents::{
     Adapter, AttachRef, AttachRefer, Choice, ListedModel, ModeSwitch, ModelList, ModelSwitch,
-    PermissionFace, PermissionMode, Refer, TaskFace, TaskText,
+    PermissionFace, PermissionMode, Refer,
 };
 
 /// 能力 10：默认启动器。
@@ -74,7 +74,7 @@ pub const LAUNCH: crate::agents::LaunchFace = crate::agents::LaunchFace {
     launcher_alias: None,
     resume_token: RESUME_TOKEN,
     resume_short: None,
-    preset_sid: None,
+    continue_flags: &[],
     // 夹具家同两家：起的时候就交。
     first_prompt_arg: true,
     permission: Some(PermissionFace {
@@ -112,18 +112,7 @@ pub const LAUNCH: crate::agents::LaunchFace = crate::agents::LaunchFace {
         confirm: None,
     }),
     rewind: Some(rewind::FACE),
-    task: Some(TaskFace {
-        args: task_args,
-        text: TaskText::File,
-    }),
 };
-
-/// 一次性跑一件活：`fakeagent chore --into <结果文件> -- <说明>`（子命令 · 旗标与两家都不同形）；结果文本从结果文件读。
-fn task_args(say: &str, out: &str) -> Vec<String> {
-    ["chore", "--into", out, "--", say]
-        .map(str::to_string)
-        .to_vec()
-}
 
 /// 通用表之外这一家还认的图片扩展名：通用表里没有的那一种。
 const IMAGES_EXTRA: &[&str] = &["bmp"];

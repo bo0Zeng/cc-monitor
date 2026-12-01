@@ -1,5 +1,5 @@
 /**
- * 答题块（`src/frontend/ui/answer-block.ts`）：会话在等批准 / 回答 / 批计划时，消息流末尾展开的那一块。
+ * 答题块（`src/frontend/ui/features/sessions/asks/answer-block.ts`）：会话在等批准 / 回答 / 批计划时，消息流末尾展开的那一块。
  *
  * - 只排版：选项的字、样子（`look`）、段（`row`）、带不带每题的答（`picks`）、要不要附话、题目，全照核心那一份 `needs.ask`（跨语言金样 `needs-ask.golden.json`，Rust 造）；
  * - 分段照 `row`：批准是允许一族 · 拒绝一族两行，批计划 · 有题的提问一行；红字照 `look: danger`（今天只有「拒绝并停下」）· 幽灵样式照 `look: ghost`；
@@ -14,31 +14,42 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AnswerBlock, type AnswerHost, type AnswerOutcome } from "../../../src/frontend/ui/answer-block";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import type { Ask, Needs } from "../../../src/frontend/ui/session-reads";
+import { AnswerBlock, type AnswerHost, type AnswerOutcome } from "../../../src/frontend/ui/features/sessions/asks/answer-block";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import type { Ask, Needs } from "../../../src/frontend/ui/features/sessions/session-reads";
 import { liveFace } from "../../test-support/session-faces";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { waitedNow } from "../../../src/frontend/ui/duration-format";
+import { fmtDur } from "../../../src/frontend/ui/duration-format";
 import { nonEmpty } from "../../test-support/non-empty";
+import { productionTsFiles } from "../../test-support/production-sources";
+import { stripComments } from "../../test-support/strip-comments";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
+
+// Esc 只经层栈那一处（补充说明那一格开着时那一层）：起派发（同主窗口启动时）。
+dispatcher.applyOverrides({});
+dispatcher.start();
 
 const ASKS = JSON.parse(readFileSync(resolve(__dirname, "../../__fixtures__/needs-ask.golden.json"), "utf8")) as Record<"approve" | "subAgent" | "plan" | "question", Ask>;
 const NOW = Date.parse("2026-10-11T12:00:00Z");
-/** 在等人：脸 ＋ 同一刻的会话事实那一句（需手动那一份只在两份同一刻时作数）。 */
-const waiting = { face: liveFace("needs_you") };
+/** 脸上会走的那一截从几时起（已等多久只照它）。 */
+const FROM = NOW - 12_000;
+const WAITED = fmtDur(12);
 
+/** 脸上带的那一份（定格的：不带已等多久）。 */
 function needs(ask: Ask | null, over: Partial<Needs> = {}): Needs {
-  return { kind: "approve", tool: "Bash", call: "toolu_1", what: "w", text: "核心·等批准", head: "核心·等批准 · Bash", headCode: null, tone: "need", rank: 1, waitedMs: 12_000, ask, manualText: ask ? null : "核心·只能在终端里答", receivedAt: NOW, ...over };
+  return { kind: "approve", tool: "Bash", call: "toolu_1", what: "w", text: "核心·等批准", head: "核心·等批准 · Bash", headCode: null, tone: "need", rank: 1, sinceMs: null, ask, manualText: ask ? null : "核心·只能在终端里答", ...over };
 }
 
+/** 在等人 ⇒ 脸带那一份 ＋ 会走的那一截；不在等 ⇒ 在跑那一张脸。会话事实里没有在等的那一份。 */
 function tab(n: Needs | null, sid = "s1"): Tab {
-  return { sessionId: sid, origin: LOCAL, ...(n ? waiting : { face: liveFace("working") }), needs: n } as unknown as Tab;
+  const face = n ? { ...liveFace("needs_you"), needs: n, clock: { text: "核心·等 · {dur}", from: FROM } } : liveFace("working");
+  return { sessionId: sid, origin: LOCAL, face } as unknown as Tab;
 }
 
-/** 会话事实里上一条请求收场的那一格（后端写好的那一句 · 留不留着）。 */
-function ended(t: Tab, said: string, stays: boolean): Tab {
-  return { ...t, askEnd: { said, stays } } as Tab;
+/** 脸上上一条请求收场的那一格（`face.askEnd`：后端写好的那一句 · 留不留着 · 收的是哪一条请求，缺省是批准那一条）。 */
+function ended(t: Tab, said: string, stays: boolean, id: string = ASKS.approve.id): Tab {
+  return { ...t, face: { ...t.face!, askEnd: { id, said, stays } } } as unknown as Tab;
 }
 
 function rig(t: Tab | null, outcome: AnswerOutcome = { kind: "answered" }) {
@@ -75,7 +86,7 @@ describe("甲1 批准一步", () => {
     const { b } = rig(tab(needs(ASKS.approve)));
     expect(b.el.hidden).toBe(false);
     expect(b.el.querySelector("[data-part=head]")!.textContent).toContain("核心·等批准 · Bash");
-    expect(b.el.querySelector("[data-part=since]")!.textContent).toBe(copyText("askBlock.head.since", { waited: waitedNow(needs(ASKS.approve), NOW)! }));
+    expect(b.el.querySelector("[data-part=since]")!.textContent).toBe(copyText("askBlock.head.since", { waited: WAITED }));
     expect(b.el.querySelector("pre")!.textContent).toBe(ASKS.approve.detail);
     const c = ASKS.approve.choices.map((x) => x.text);
     expect(rows(b)).toEqual([
@@ -163,7 +174,7 @@ describe("甲2 拒绝并说明（note: required）", () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await flush();
     expect(answers, "必附话的空着不交").toEqual([]);
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
     expect(b.el.querySelector("input[data-note]")).toBeNull();
     expect(b.el.querySelector("[data-row=main]")).not.toBeNull();
     btn(b, copyText("askBlock.choice.more", { label: ASKS.approve.choices[4].text })).click();
@@ -258,28 +269,32 @@ describe("甲4 批计划 · 甲5 子 agent", () => {
   });
 });
 
-describe("又在等、手上的事实还是上一轮的", () => {
-  /** 脸：在等、这一轮从 `from` 起等（会走的那一句的起点）。 */
-  const waitingFrom = (from: number) => ({ ...liveFace("needs_you"), clock: { text: "核心·等批准 · {dur}", from } });
-  it("★ 事实那份开始等的时刻对不上脸这一轮 ⇒ 不画上一轮那份（不给答的按钮），只写「读取中」；这一轮的事实到了 ⇒ 照它画", () => {
-    const T1 = 1_780_000_000_000;
-    const T2 = T1 + 60_000;
-    const old = { ...tab(needs(ASKS.approve, { sinceMs: T1 })), face: waitingFrom(T2) } as unknown as Tab;
-    const r = rig(old);
-    expect(r.b.el.querySelectorAll("button").length, "上一轮那条请求已经过去了").toBe(0);
-    expect([r.b.el.hidden, r.b.el.querySelector("[data-part=reading]")?.textContent]).toEqual([false, copyText("kit.state.reading")]);
-    r.set({ ...tab(needs(ASKS.plan, { kind: "plan", sinceMs: T2 })), face: waitingFrom(T2) } as unknown as Tab);
+describe("在等的那一份只从脸上读", () => {
+  it("★ 脸带那一份 ⇒ 照它画（会话事实里没有也照画）；脸换成另一份 ⇒ 当场换上来", () => {
+    const r = rig(tab(needs(ASKS.approve)));
+    expect(r.b.el.querySelectorAll("button[data-choice]").length).toBe(ASKS.approve.choices.length);
+    r.set(tab(needs(ASKS.plan, { kind: "plan" })));
     r.b.render(NOW);
-    expect(r.b.el.querySelector("[data-part=reading]")).toBeNull();
     expect(r.b.el.querySelectorAll("button[data-choice]").length).toBe(ASKS.plan.choices.length);
   });
 
-  it("★ 两边有一边说不出几时起等 ⇒ 判不了是不是同一轮，照事实画、不猜", () => {
-    const r = rig({ ...tab(needs(ASKS.approve)), face: waitingFrom(1) } as unknown as Tab);
-    expect(r.b.el.querySelectorAll("button[data-choice]").length).toBe(ASKS.approve.choices.length);
-    r.set(tab(needs(ASKS.approve, { sinceMs: 5 })));
-    r.b.render(NOW);
-    expect(r.b.el.querySelectorAll("button[data-choice]").length, "脸没带起点").toBe(ASKS.approve.choices.length);
+  it("★ 脸说在等却不带那一份 ⇒ 不画（手上别处留着的旧的一份不作数）", () => {
+    const stale = { sessionId: "s1", origin: LOCAL, face: liveFace("needs_you"), needs: needs(ASKS.approve) } as unknown as Tab;
+    const r = rig(stale);
+    expect([r.b.el.hidden, r.b.el.querySelectorAll("button").length]).toEqual([true, 0]);
+  });
+
+  it("★ 已等多久只照脸上会走的那一截的起点（那一份定格、不带已等）", () => {
+    const r = rig(tab(needs(ASKS.approve)));
+    r.b.render(NOW + 60_000);
+    expect(r.b.el.querySelector("[data-part=since]")!.textContent).toBe(copyText("askBlock.head.since", { waited: fmtDur(72) }));
+  });
+
+  it("★ 前端生产源码里只有需手动那本账那一行读 `sinceMs`（脸这一侧的起点只住会走的那一截；注释里提到不算读）", () => {
+    const hits = productionTsFiles("src/frontend/ui")
+      .filter((s) => !s.file.includes("/generated/") && /\bsinceMs\b/.test(stripComments(s.text, "ts")))
+      .map((s) => s.file.replace(/^.*src\/frontend\/ui\//, ""));
+    expect(hits).toEqual(["features/sessions/asks/needs-panel.ts"]);
   });
 });
 
@@ -325,17 +340,38 @@ describe("甲6 只能在终端里答 · 甲7 别处先答了", () => {
     expect([r.b.el.hidden, r.b.el.childElementCount], "切到别的会话 ⇒ 不留").toEqual([true, 0]);
   });
 
-  it("★ 脸先说不在等、会话事实还挂着那一条（状态流与事实各走各的，先后不定）⇒ 不算收场；事实带着收场那一句到了 ⇒ 留那一行", () => {
-    // 上一条请求早收过场：旧事实里那一格是上一条的那一句。
-    const prev = { said: "核心·上一条那一句", stays: false };
-    const r = rig({ ...tab(needs(ASKS.approve)), askEnd: prev } as Tab);
-    // 终端那边答了、那一家马上转忙：脸那一帧先到；需手动那一份只跟事实走，重读的事实还在路上（手上仍是挂着这一条、askEnd 是上一条的那一份）。
-    r.set({ ...tab(needs(ASKS.approve)), askEnd: prev, face: liveFace("working") } as unknown as Tab);
+  it("★ 脸先说不在等、收场那份事实还在路上（手上还是上一条的那一句）⇒ 不拿上一条的；这一条的那一句到了 ⇒ 留那一行", () => {
+    // 上一条请求早收过场：手上那份事实里那一格是上一条的那一句。
+    const prev = { said: "核心·上一条那一句", stays: false, id: "ask-prev" };
+    const r = rig(ended(tab(needs(ASKS.approve)), prev.said, prev.stays, prev.id));
+    // 终端那边答了、那一家马上转忙：脸那一帧先到，重读的事实还在路上。
+    r.set(ended(tab(null), prev.said, prev.stays, prev.id));
     r.b.render(NOW);
-    expect(r.b.el.hidden, "脸说不在等 ⇒ 块照脸收起").toBe(true);
+    expect([r.b.el.hidden, r.b.el.childElementCount], "块照脸收起、不拿上一条的那一句").toEqual([true, 0]);
     r.set(ended(tab(null), "核心·已有人答过", false));
     r.b.render(NOW);
-    expect(r.b.el.querySelector("[data-part=gone]")?.textContent, "事实先后不定也照这一条收场的那一句留下，不拿上一条的").toBe("核心·已有人答过");
+    expect(r.b.el.querySelector("[data-part=gone]")?.textContent).toBe("核心·已有人答过");
+  });
+
+  it("★ 收场那一格照它收的是哪一条认：跟上一条一字不差、中间没见过空的，是这一条的就照留", () => {
+    const said = "核心·已有人答过";
+    const r = rig(ended(tab(needs(ASKS.approve)), said, false, "ask-prev"));
+    r.set(tab(null));
+    r.b.render(NOW);
+    expect(r.b.el.hidden, "那一句还在路上 ⇒ 先不画").toBe(true);
+    r.set(ended(tab(null), said, false));
+    r.b.render(NOW);
+    expect(r.b.el.querySelector("[data-part=gone]")?.textContent).toBe(said);
+  });
+
+  it("★ 画上这一条时事实里还没有收场那一格，之后读到的是上一条的（id 不是这一条）⇒ 不拿它当这一条的", () => {
+    const r = rig(tab(needs(ASKS.approve)));
+    r.set(ended(tab(null), "核心·上一条那一句", false, "ask-prev"));
+    r.b.render(NOW);
+    expect([r.b.el.hidden, r.b.el.childElementCount], "上一条的那一句不画").toEqual([true, 0]);
+    r.set(ended(tab(null), "核心·已有人答过", false));
+    r.b.render(NOW);
+    expect(r.b.el.querySelector("[data-part=gone]")?.textContent).toBe("核心·已有人答过");
   });
 
   it("★ 等收场那份事实的当口下一条请求先来了 ⇒ 照常换上来；它再被别处答掉 ⇒ 留它的那一句", () => {
@@ -345,14 +381,14 @@ describe("甲6 只能在终端里答 · 甲7 别处先答了", () => {
     r.set(tab(needs(ASKS.plan, { kind: "plan" })));
     r.b.render(NOW);
     expect(r.b.el.querySelectorAll("button[data-choice]").length).toBe(ASKS.plan.choices.length);
-    r.set(ended(tab(null), "核心·计划那一条已有人答过", false));
+    r.set(ended(tab(null), "核心·计划那一条已有人答过", false, ASKS.plan.id));
     r.b.render(NOW);
     expect(r.b.el.querySelector("[data-part=gone]")?.textContent).toBe("核心·计划那一条已有人答过");
   });
 
   it("★ 没人答、那台替人答了 ⇒ 留的那一行是核心那一句（不是「已在别处答过」）；切走再回来还在；下一条请求来了才换掉", () => {
     const said = "核心·10m 无人答 · 已自动答：继续";
-    const auto = (n: Needs | null, sid = "s1"): Tab => (n ? tab(n, sid) : ended(tab(n, sid), said, true));
+    const auto = (n: Needs | null, sid = "s1"): Tab => (n ? tab(n, sid) : ended(tab(n, sid), said, true, ASKS.question.id));
     const r = rig(auto(needs(ASKS.question, { kind: "answer" })));
     r.set(auto(null));
     r.b.render(NOW);
@@ -367,6 +403,20 @@ describe("甲6 只能在终端里答 · 甲7 别处先答了", () => {
     r.set(auto(needs(ASKS.plan, { kind: "plan" })));
     r.b.render(NOW);
     expect(r.b.el.querySelector("[data-part=gone]")).toBeNull();
+  });
+
+  it("★ 替人答了的那一行只照脸上那一格：这一端没画过那条请求也照画；挂上 B 那一下脸上那一格清掉、B 在这里答掉 ⇒ 不画 A 那一句", async () => {
+    const said = "核心·10m 无人答 · 已自动答：继续";
+    const r = rig(ended(tab(null), said, true, ASKS.question.id));
+    expect(r.b.el.querySelector("[data-part=gone]")?.textContent, "A 那一句留着（这一端没画过 A 也照画）").toBe(said);
+    // 挂上 B：那台挂上那一下清掉收场那一格，脸上不带。
+    r.set(tab(needs(ASKS.approve)));
+    r.b.render(NOW);
+    btn(r.b, ASKS.approve.choices[0].text).click();
+    await flush();
+    r.set(ended(tab(null), "核心·已有人答过", false));
+    r.b.render(NOW);
+    expect([r.b.el.hidden, r.b.el.childElementCount], "B 是这里答掉的，不拿 A 的那一句").toEqual([true, 0]);
   });
 
   it("★ 自己答出去的那一条被收了 ⇒ 块收起、不留那一行（会话事实里那一句是给别的出口的，不留着）", async () => {
@@ -429,7 +479,7 @@ describe("入口：跳到等批准的会话 ⇒ 焦点进块", () => {
 
 describe("每一种需手动都有地方出（钉条删了以后）", () => {
   it("★ 核心能出的每一种 needs.kind（读 Rust 那份枚举）在桌面都画成块：头一行 ＋ 那一句（没有按钮）", () => {
-    const src = readFileSync(resolve(__dirname, "../../../src/common/cmd-wire/src/needs.rs"), "utf8");
+    const src = readFileSync(resolve(__dirname, "../../../src/common/cmd-wire/src/sessions/asks/needs.rs"), "utf8");
     const body = src.slice(src.indexOf("pub enum NeedsKind {"));
     const variants = [...body.slice(0, body.indexOf("}")).matchAll(/^\s*([A-Z][A-Za-z]*),/gm)].map((m) => m[1][0].toLowerCase() + m[1].slice(1));
     nonEmpty(variants);
@@ -443,17 +493,13 @@ describe("每一种需手动都有地方出（钉条删了以后）", () => {
     }
   });
 
-  it("★ 会话事实还没到（只有脸说在等）⇒ 不出：种类判不出，不猜", () => {
-    const t = { sessionId: "s1", origin: LOCAL, face: liveFace("needs_you"), needs: null } as unknown as Tab;
-    const { b } = rig(t);
-    expect(b.el.hidden).toBe(true);
-  });
-
   it("★ 能不能去终端都一样：远端在 tmux 里 · 本机拉得了窗 · 都不行 ⇒ 块里都不放终端那颗（去终端只有会话头「终端」那一颗）", () => {
-    const remote = { ...tab(needs(null)), origin: "devbox", face: liveFace("working", true) } as unknown as Tab;
-    expect(rig(remote).b.el.querySelectorAll("button").length).toBe(0);
+    const inTmux = (t: Tab): Tab => ({ ...t, face: { ...t.face!, can: liveFace("needs_you", true).can } }) as Tab;
+    const remote = { ...inTmux(tab(needs(null))), origin: "devbox" } as unknown as Tab;
+    const drawn = rig(remote).b;
+    expect([drawn.el.hidden, drawn.el.querySelectorAll("button").length]).toEqual([false, 0]);
     document.body.innerHTML = "";
-    expect(rig({ ...tab(needs(null)), face: liveFace("working", true) } as unknown as Tab).b.el.querySelectorAll("button").length).toBe(0);
+    expect(rig(inTmux(tab(needs(null)))).b.el.querySelectorAll("button").length).toBe(0);
   });
 });
 
@@ -473,7 +519,7 @@ describe("甲8 收起：头一行常驻", () => {
     expect(folded(r.b)).toBe(true);
     expect(label(foldBtn(r.b))).toBe(copyText("askBlock.fold.expand"));
     expect(r.b.el.querySelector("[data-part=head]")!.textContent, "头一行仍是核心那一句 ＋ 已等").toContain("核心·等批准 · Bash");
-    expect(r.b.el.querySelector("[data-part=since]")!.textContent).toBe(copyText("askBlock.head.since", { waited: waitedNow(needs(ASKS.approve), NOW)! }));
+    expect(r.b.el.querySelector("[data-part=since]")!.textContent).toBe(copyText("askBlock.head.since", { waited: WAITED }));
     expect(r.host.room).toHaveBeenLastCalledWith(40);
     foldBtn(r.b).click();
     expect(folded(r.b)).toBe(false);

@@ -128,6 +128,29 @@ fn a_machine_that_does_not_hold_is_not_dialed() {
     );
 }
 
+/// 组不成请求的契约错交整份：那一句只有「请求格式不对」，英文诊断（哪一台 · 哪一格）进原话，复制详情里看得到。
+#[test]
+fn a_request_that_cannot_be_built_keeps_its_diagnostic_as_raw() {
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let t = [m(json!({"host": "h", "user": " "}))];
+    let missing = request(&t, "nobody", None, "stream", json!({})).unwrap_err();
+    assert_eq!(missing.said, say);
+    assert!(
+        missing
+            .raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("nobody"),
+        "诊断没进原话：{missing:?}"
+    );
+    let broken = request(&t, "h", None, "stream", json!({})).unwrap_err();
+    assert_eq!(broken.said, say);
+    assert!(
+        broken.raw.as_deref().unwrap_or_default().contains("NoUser"),
+        "诊断没进原话：{broken:?}"
+    );
+}
+
 #[test]
 fn jumps_are_followed_through_the_table_hop_by_hop() {
     let t = [

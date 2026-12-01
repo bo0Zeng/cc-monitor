@@ -5,7 +5,7 @@
 import { test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import * as cards from "../../../../src/frontend/ui/cards/api-error.ts";
+import * as cards from "../../../../src/frontend/ui/features/sessions/record/cards/api-error.ts";
 import { REPO_ROOT } from "../../../test-support/repo-root.ts";
 
 test("界面不留原因一词的映射、不留并条时自己拼字的那一处", () => {
@@ -14,7 +14,7 @@ test("界面不留原因一词的映射、不留并条时自己拼字的那一�
 });
 
 test("★ 事实先到、卡后画：卡落进消息流那一下照手上那一份事实摆（批量建卡 · 实时一条都摆）", () => {
-  const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/tab-stream-view.ts"), "utf8");
+  const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/tab-stream-view.ts"), "utf8");
   const batch = src.slice(src.indexOf("tab.stream.batchInsert("));
   expect(batch.slice(0, batch.indexOf("\n  }\n")), "批量建卡之后").toContain("applyRetries(tab.streamEl, tab.retries)");
   const live = src.slice(src.indexOf("renderContentRecord(payload, ctx, sink);"));

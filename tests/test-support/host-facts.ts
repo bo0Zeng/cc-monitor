@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { UNKNOWN_HOST, type HostFacts, type HostOs } from "../../src/frontend/ui/settings/host-os";
+import { UNKNOWN_HOST, type HostFacts, type HostOs } from "../../src/frontend/ui/features/machines/settings/host-os";
 import { REPO_ROOT } from "./repo-root";
 
 const GOLDEN = JSON.parse(readFileSync(resolve(REPO_ROOT, "tests/__fixtures__/host-facts.golden.json"), "utf8")) as Record<string, HostFacts>;

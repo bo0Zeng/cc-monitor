@@ -10,6 +10,14 @@
 use acct_core::BARE_ACCOUNT;
 use serde_json::{Map, Value};
 
+/// 这份清单的声明（落点 · 读上限 · 版本只住声明表那一行 `relay_route_core::ACCOUNTS_MANIFEST_FILE`）：
+/// 版本闸与写回的 `version` 都是它的版本（读的上限 `scan` 照同一行取）。
+const MANIFEST_DOC: crate::common::own_state::Doc<Value> =
+    crate::common::own_state::Doc::of(&relay_route_core::ACCOUNTS_MANIFEST_FILE);
+
+/// 读得懂、也照写的那一版（不认的版本不是错误，是「这份清单不归本模块改」）。
+const SCHEMA: u64 = MANIFEST_DOC.version() as u64;
+
 /// 一个具名的号。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {
@@ -171,7 +179,7 @@ impl Manifest {
             return Err(copy_core::copy_text("beAcctModel.parse.notObject", &[]));
         };
         match obj.get("version").and_then(Value::as_u64) {
-            Some(v) if v == acct_core::SUPPORTED_SCHEMA => {}
+            Some(v) if v == SCHEMA => {}
             Some(v) => {
                 return Err(copy_core::copy_text(
                     "beAccountsQuery.loadManifest.badVersion",
@@ -215,7 +223,7 @@ impl Manifest {
     /// 写回去的全文。`zero_email` = 账号 0 此刻的登录邮箱（`$HOME/.claude.json` 里读的；没有就空串）。
     pub(crate) fn render(&self, shared_store: &str, zero_email: &str, updated_at: &str) -> String {
         let mut top: Vec<(String, Value)> = vec![
-            ("version".into(), Value::from(acct_core::SUPPORTED_SCHEMA)),
+            ("version".into(), Value::from(SCHEMA)),
             ("updatedAt".into(), Value::from(updated_at)),
             ("sharedStore".into(), Value::from(shared_store)),
         ];

@@ -6,7 +6,7 @@
 //! | [`download_opens_the_save_box_with_the_rows_name_and_starts_the_pull_there`] | 「下载」⇒ 选择框被问「存」、建议名 ＝ 那一行的名字；选到落点 ⇒ 那一趟下载起在那个落点；没选 ⇒ 什么都不起 | 同上 |
 //! | [`a_pick_that_lands_before_the_next_frame_is_taken_by_that_frame`] | 结局先落下（敲了窗口）⇒ 下一帧生产那一处把它接上、看板清空 | 「落下」认生产那一下 `request_repaint` |
 //!
-//! ⚠ 买不到：真弹框（本机无图形会话；测试构建里缺省的选择框一律答「没选」）· 真 Windows。
+//! ⚠ 买不到：真弹框（本机无图形会话；建窗缺省的选择框 `picker::none()` 一律答「没选」，真框只在开窗那一处交）· 真 Windows。
 
 use super::*;
 use crate::find::testing::{window_on, wire_up, Declared, FakeBackend};
@@ -42,21 +42,22 @@ async fn settle(w: &mut crate::shell::FileWindow) {
     panic!("到兜底上限选择框的结局还没落下");
 }
 
-fn of_verb(w: &crate::shell::FileWindow, verb: batch_core::Verb) -> Vec<batch_core::Plan> {
+fn of_kind(
+    w: &crate::shell::FileWindow,
+    kind: crate::batch::Kind,
+) -> Vec<cmd_wire::files::batch::BatchJob> {
     w.progress
         .jobs()
         .iter()
         .filter_map(|j| match &j.trip {
-            crate::progress::Trip::Batch { board, .. } if board.plan().verb == verb => {
-                Some(board.plan())
-            }
+            crate::progress::Trip::Batch { board, .. } if board.kind() == kind => Some(board.job()),
             _ => None,
         })
         .collect()
 }
 
 fn uploads(w: &crate::shell::FileWindow) -> usize {
-    of_verb(w, batch_core::Verb::Upload).len()
+    of_kind(w, crate::batch::Kind::Upload).len()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -139,9 +140,9 @@ async fn download_opens_the_save_box_with_the_rows_name_and_starts_the_pull_ther
             suggested_name: "report.pdf".into()
         }]
     );
-    let dests: Vec<serde_json::Value> = of_verb(&w, batch_core::Verb::Download)
+    let dests: Vec<serde_json::Value> = of_kind(&w, crate::batch::Kind::Download)
         .into_iter()
-        .map(|p| p.args["to_dir"].clone())
+        .map(|j| serde_json::to_value(&j.order).unwrap()["args"]["to_dir"].clone())
         .collect();
     assert_eq!(
         dests,

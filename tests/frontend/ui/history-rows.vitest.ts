@@ -1,5 +1,5 @@
 /**
- * `src/frontend/ui/views/history-rows.ts` 的判据：行尾的恢复那一项只照那台判好的 `can.resume` 画，不另判。
+ * `src/frontend/ui/features/sessions/history/views/history-rows.ts` 的判据：行尾的恢复那一项只照那台判好的 `can.resume` 画，不另判。
  *
  * 判据：
  * 1. **认不出是哪一家的那一行**（线上不带 `agent`，`can.resume` 是 `no`、`can.resumeWhy` 是那台写好的那一句）：恢复那一颗灰着，照摆那一句，
@@ -12,8 +12,8 @@ import { join } from "node:path";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import { rowBadges, sessionRow, type RowHooks } from "../../../src/frontend/ui/views/history-rows";
-import type { HistoryRow } from "../../../src/frontend/ui/history-list-reads";
+import { rowBadges, sessionRow, type RowHooks } from "../../../src/frontend/ui/features/sessions/history/views/history-rows";
+import type { HistoryRow } from "../../../src/frontend/ui/features/sessions/history/history-list-reads";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 
 const golden = JSON.parse(

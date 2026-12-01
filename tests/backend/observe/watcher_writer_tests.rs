@@ -308,7 +308,7 @@ fn the_startup_scan_finds_a_session_already_being_written() {
 }
 
 /// 造好的 Codex 样本（宣告 · 之后两轮各：一轮开始 ＋ 一句话 ＋ 一轮结束；此刻在干什么跟着翻）真走一遍 watcher，线上那几行就是这份金样
-/// （路径里的临时目录换成 `/r`，宣告上写者的 pid 换成 0）。壳（`event_replay_tests`）与界面（`tabs.vitest.ts`）读同一份。
+/// （路径里的临时目录换成 `/r`，宣告上写者的 pid 换成 0）。壳（`event_replay_tests`）与界面（`tabs-stream-watch.vitest.ts`）读同一份。
 /// 重打是显式动作：`REGOLD_CODEX_STREAM=1` 跑本条写盘；不设就只比。钟面（`timeText`）在推出去那一下才按看的那一台写（`Frame::stamp`），这里拿到的帧没有它。
 pub(crate) const CODEX_STREAM_GOLDEN: &str = "tests/__fixtures__/codex-session-stream.golden.jsonl";
 

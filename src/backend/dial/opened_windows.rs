@@ -4,7 +4,7 @@
 //!   那个 shell 先把 `<自己的进程号>-<起始时刻>`（与接入块设的 `LC_CCM_WINDOW` 同一个键）和那台的名字写进 `<数据目录>/opened-windows/<sid>`，
 //!   跑那一行（ssh），ssh 一退就删掉它。记录在 ＝ 开窗那条 ssh 还开着。
 //!   目录由后端渲那一行时建好（[`dir`]）；写不成不挡开终端（前奏吞掉错误）。
-//! - 读：`session-window`（`faces/session_window_face.rs`）问远端会话时先读这一份（[`Records`]），
+//! - 读：`session-window`（`faces/sessions/session_window_face.rs`）问远端会话时先读这一份（[`Records`]），
 //!   标签那个 shell 在这台还活着、它自己或底下开着 ssh ⇒ 从那个 ssh 往上数链（`dial/terminal_processes.rs::opened_chain`），不问那台；
 //!   shell 没了 ⇒ 删这一份。
 //! - 扫：每回建那一层目录（开新终端）时删掉 shell 已经不在的那几份（[`sweep`]），从没被 ↗ 问过的也不留。

@@ -16,11 +16,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cmd_wire::cells::Words;
-use cmd_wire::listing::{HistoryGroup, HistoryHead, HistoryMachineRead as Read, HistoryRow};
+use cmd_wire::sessions::history::listing::{
+    HistoryGroup, HistoryHead, HistoryMachineRead as Read, HistoryRow,
+};
 use cmd_wire::sync::{Patch, Range};
 use cmd_wire::Machine;
 // 几台并一列 · 分叉挂父：手机会话屏同一份（共享核心）。
-use face_core::column::{merge_by, nest, Nest};
+use face_core::column::{forks_text, merge_by, nest, sections, Nest};
 use serde::{Deserialize, Serialize};
 
 use super::history_list::{answer_from, blocking, filters, listing_annotations, Sort};
@@ -44,7 +46,7 @@ static VIEWS: std::sync::LazyLock<Views> = std::sync::LazyLock::new(|| Views::ne
     ts(
         export,
         rename = "HistoryBy",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 #[serde(rename_all = "lowercase")]
@@ -62,7 +64,7 @@ pub(crate) enum By {
     ts(
         export,
         rename = "HistoryGroupId",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 #[serde(deny_unknown_fields)]
@@ -80,7 +82,7 @@ pub(crate) struct GroupId {
     ts(
         export,
         rename = "HistoryRowId",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 #[serde(deny_unknown_fields)]
@@ -98,7 +100,7 @@ pub(crate) struct RowId {
     ts(
         export,
         rename = "HistoryFold",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 #[serde(deny_unknown_fields)]
@@ -110,7 +112,7 @@ pub(crate) struct Fold {
 /// `history-browse` 的入参。
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields)]
 pub struct HistoryBrowseReq {
     /// 带不带这台。
@@ -152,7 +154,7 @@ pub struct HistoryBrowseReq {
     ts(
         export,
         rename = "HistoryMachine",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 pub(crate) struct MachineHead {
@@ -176,7 +178,7 @@ pub(crate) struct MachineHead {
     ts(
         export,
         rename = "HistorySection",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 pub(crate) struct Section {
@@ -188,7 +190,7 @@ pub(crate) struct Section {
 /// 这一列的头。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct HistoryBrowseHead {
     /// 问到的每台（先后同入参：这台在前）。
     pub(crate) machines: Vec<MachineHead>,
@@ -204,7 +206,7 @@ pub struct HistoryBrowseHead {
 /// 这一列的一项。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(
     tag = "kind",
     rename_all = "lowercase",
@@ -263,15 +265,15 @@ impl crate::wire::typed::Handle for HistoryBrowseCmd {
 // ───────────────────────── 问各台 ─────────────────────────
 
 fn bad(what: &str) -> Said {
-    Said::new("bad_args", crate::common::contract::malformed(what))
+    crate::common::contract::malformed_said(what).coded("bad_args")
 }
 
 /// 一台读到的那一份，或读不到 / 没读过。
 pub(crate) enum Got {
-    Listing(cmd_wire::listing::Listing),
+    Listing(cmd_wire::sessions::history::listing::Listing),
     /// 读不到、照上一次的副本出（副本 · 为什么 · 副本落下那一刻）。
     Stale {
-        listing: cmd_wire::listing::Listing,
+        listing: cmd_wire::sessions::history::listing::Listing,
         why: String,
         at_ms: i64,
     },
@@ -457,7 +459,7 @@ pub(crate) fn per_machine(
 
 /// 一台的清单 ⇒ 它的成品（并它自己带来的注解 · 筛 · 排）。
 fn product(
-    l: &cmd_wire::listing::Listing,
+    l: &cmd_wire::sessions::history::listing::Listing,
     origin: &Machine,
     ask: &super::history_list::Ask,
     now_ms: i64,
@@ -539,8 +541,7 @@ pub(crate) fn lay(answered: &[Answered], shape: &Shape) -> Laid {
         forks: n.forks,
         forks_open: n.forks_open,
         orphan: n.orphan,
-        forks_text: (n.forks > 0)
-            .then(|| copy_core::copy_text("history.row.forks", &[("n", &n.forks.to_string())])),
+        forks_text: forks_text(&n),
     };
     let mut laid = Laid {
         lines: Vec::new(),
@@ -550,18 +551,15 @@ pub(crate) fn lay(answered: &[Answered], shape: &Shape) -> Laid {
     };
     match shape.by {
         By::Time => {
-            let mut sec = String::new();
-            for &(r, n) in &nested {
-                // 分段头是那台写好的字：换了字就起新的一段（挂在父下的跟着父）。
-                if !n.child && r.section_text.0 != sec {
-                    sec = r.section_text.0.clone();
-                    laid.sections.push(Section {
-                        at: u32::try_from(laid.lines.len()).unwrap_or(u32::MAX),
-                        text: r.section_text.clone(),
-                    });
-                }
-                laid.lines.push(line(r, n));
-            }
+            // 分段头是那台写好的字，照 `column::sections` 切（换了字就起新的一段，挂在父下的跟着父）；这一形一行一条，段起在第几行就是第几条。
+            laid.sections = sections(&nested, |r| r.section_text.clone())
+                .into_iter()
+                .map(|(at, text)| Section {
+                    at: u32::try_from(at).unwrap_or(u32::MAX),
+                    text,
+                })
+                .collect();
+            laid.lines = nested.iter().map(|&(r, n)| line(r, n)).collect();
         }
         By::Project => {
             let group_lists: Vec<&[HistoryGroup]> =

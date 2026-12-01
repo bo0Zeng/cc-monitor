@@ -194,11 +194,11 @@ fn monitor_production_corpus() -> (usize, String) {
 
 /// ★★**monitor 里没有杀会话的第二条路**（零命中 ＋ 正控）。
 ///
-/// 守的要求：`INVARIANTS §34`（破坏性动作过三道门，门只住后端 `control/gate.rs`）与定框 `C5`
+/// 守的要求：`INVARIANTS §34`（破坏性动作过三道门，门只住后端 `control/sessions/terminals/gate.rs`）与定框 `C5`
 /// 「任何改状态的 tmux 命令一律归 `control/`」—— 杀会话今天只剩一条路：界面 · 手机经通道说后端的 `terminal-end`，
 /// 后端先 `admit_destructive` 拿**句柄**再杀。monitor 里再长出一处自己拼 `kill-session` 的 shell 串，
 /// 就是对**名字**下手的回落回来了（TOCTOU 窗口）。
-/// 正控：同一识别器在后端 `control/kill.rs` 的生产段上认得出那个动词。
+/// 正控：同一识别器在后端 `control/sessions/terminals/kill.rs` 的生产段上认得出那个动词。
 #[test]
 fn the_monitor_has_no_second_path_that_kills_a_session() {
     let (files, corpus) = monitor_production_corpus();
@@ -207,19 +207,21 @@ fn the_monitor_has_no_second_path_that_kills_a_session() {
     assert!(
         !guard_core::contains_word(&corpus, &verb),
         "monitor 生产段里又出现了 `{verb}` —— 杀会话在 monitor 里长回了一条自己拼 shell 串的路。\n\
-         杀会话只许走后端的 `terminal-end`（先过身份门 ＋ 窗口门、对句柄下手）；界面经 `src/frontend/ui/terminal-reads.ts::endTerminals` 交本机后端 `terminals-end`，各台照 `terminal-end` 的本体做。"
+         杀会话只许走后端的 `terminal-end`（先过身份门 ＋ 窗口门、对句柄下手）；界面经 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts::endTerminals` 交本机后端 `terminals-end`，各台照 `terminal-end` 的本体做。"
     );
     let kill_rs = guard_core::production_code(
-        &fs::read_to_string(guard_core::addr::backend_src_root().join("control/kill.rs"))
-            .expect("读后端 control/kill.rs"),
+        &fs::read_to_string(
+            guard_core::addr::backend_src_root().join("control/sessions/terminals/kill.rs"),
+        )
+        .expect("读后端 control/sessions/terminals/kill.rs"),
     );
     assert!(
         guard_core::contains_word(&kill_rs, &verb),
-        "正控失败：后端 `control/kill.rs` 的生产段里认不出 `{verb}` —— 识别器瞎了，上面那个零命中不可信"
+        "正控失败：后端 `control/sessions/terminals/kill.rs` 的生产段里认不出 `{verb}` —— 识别器瞎了，上面那个零命中不可信"
     );
 }
 
-/// ★★**界面说结束只经一处**：`terminals-end` 的 `callTyped` 只住 `src/frontend/ui/terminal-reads.ts`（交本机后端，它按台分组、合那一句）；
+/// ★★**界面说结束只经一处**：`terminals-end` 的 `callTyped` 只住 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts`（交本机后端，它按台分组、合那一句）；
 /// 界面直接问某台的 `terminal-end`、以及 `launch` · `kill` 两条 ⇒ 全界面零处。
 ///
 /// 守的要求：「业务解释只有一个家」—— 结束被拒怎么说、几台的结局怎么合，只在后端那一份里；
@@ -254,7 +256,7 @@ fn the_front_end_ends_terminals_only_through_one_module() {
             let c = prod.matches(n).count();
             if c > 0 {
                 homes.entry(n.to_string()).or_default().push(rel.clone());
-                if rel == "src/frontend/ui/terminal-reads.ts" {
+                if rel == "src/frontend/ui/features/sessions/terminals/terminal-reads.ts" {
                     *counts.entry(n).or_default() += c;
                 }
             }
@@ -264,8 +266,8 @@ fn the_front_end_ends_terminals_only_through_one_module() {
     for n in needles {
         assert_eq!(
             homes.get(n).cloned().unwrap_or_default(),
-            vec!["src/frontend/ui/terminal-reads.ts".to_string()],
-            "`{n}` 出现在 `src/frontend/ui/terminal-reads.ts` 之外（或那一份里没有了）—— 界面说结束的家不止一个"
+            vec!["src/frontend/ui/features/sessions/terminals/terminal-reads.ts".to_string()],
+            "`{n}` 出现在 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts` 之外（或那一份里没有了）—— 界面说结束的家不止一个"
         );
     }
     assert!(
@@ -276,14 +278,14 @@ fn the_front_end_ends_terminals_only_through_one_module() {
     assert_eq!(
         counts.into_iter().collect::<Vec<_>>(),
         vec![("callTyped(LOCAL, \"terminals-end\"", 1)],
-        "`src/frontend/ui/terminal-reads.ts` 里这一条的处数变了 —— 多一处是长出了第二个调用点，少一处是那条路没了"
+        "`src/frontend/ui/features/sessions/terminals/terminal-reads.ts` 里这一条的处数变了 —— 多一处是长出了第二个调用点，少一处是那条路没了"
     );
 }
 
 /// ★★**monitor 里抓屏一条路都不剩**（零命中 ＋ 正控）。
 ///
 /// 守的要求：「迁到通道之后，业务解释是不是**只有一个家**」——
-/// 抓屏的解释只住 `src/frontend/ui/terminal-reads.ts`（`terminal-preview`）；monitor 里再长出一条拼 shell 串抓屏的路，就是同一件事的第二份实现。
+/// 抓屏的解释只住 `src/frontend/ui/features/sessions/terminals/terminal-reads.ts`（`terminal-preview`）；monitor 里再长出一条拼 shell 串抓屏的路，就是同一件事的第二份实现。
 /// 正控：同一份语料里认得出 monitor 那个唯一的起子进程口（原来认的是 `tmux.rs` 的转调壳，那份文件删了）。
 #[test]
 fn the_monitor_has_no_capture_path_any_more() {
@@ -299,7 +301,7 @@ fn the_monitor_has_no_capture_path_any_more() {
         assert!(
             !corpus.contains(shape.as_str()),
             "monitor 生产段里又出现了 `{shape}` —— 抓屏在 monitor 里长回了一条路；\
-             它只许住界面一处（`src/frontend/ui/terminal-reads.ts::previewShot`）"
+             它只许住界面一处（`src/frontend/ui/features/sessions/terminals/terminal-reads.ts::previewShot`）"
         );
     }
     assert!(
@@ -443,7 +445,7 @@ fn only_at_home(needle: &str, home: &str, pending: &[&str]) {
     );
 }
 
-/// ★ 挂着 sid 的窗格挑哪个只住宿主口：门（`control/gate.rs`）生产段不再自己列窗格。
+/// ★ 挂着 sid 的窗格挑哪个只住宿主口：门（`control/sessions/terminals/gate.rs`）生产段不再自己列窗格。
 #[test]
 fn the_gate_does_not_list_panes_itself() {
     only_at_home("\"list-panes\"", "host/tmux.rs", &[]);

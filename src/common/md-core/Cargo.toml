@@ -7,7 +7,7 @@ description = "助手正文的 Markdown 解析 ＋ 代码高亮 ＋ 长正文分
 
 # 判定类（正文怎么解析、高亮成哪一类是裁决）：只后端链。同 cmd-wire 的约束：后端是静态 musl ⇒ 这里不许长出平台相关的东西。
 [dependencies]
-# 块树的线上形（`cmd_wire::md`）：形状只住那一份，这里只出值。
+# 块树的线上形（`cmd_wire::sessions::record::md`）：形状只住那一份，这里只出值。
 cmd-wire = { path = "../cmd-wire" }
 # 解析：GFM 表格 · 删除线 · 自动链接 · 任务列表 · 脚注 · 提示块 · `$` 与 `\(` `\[` 公式 · 中文旁的强调都现成（BSD-2-Clause）。
 #   不开缺省特性：命令行那一套与 onig 正则（C 库）都不要。

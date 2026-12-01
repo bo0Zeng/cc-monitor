@@ -271,7 +271,7 @@ fn no_new_raw_string_origin_parameters() {
             .join("../../..")
             .join(root);
         // 🔴 **这里不许手写遍历。** `scanning_guard_registry::tests::\
-        //   no_new_guard_walks_the_tree_without_excluding_itself` 是一条**结构性**判据：
+        //   test_sections_never_walk_dirs_bare` 是一条**结构性**判据：
         //   扫描型判据一律走 `guard_core::scan_tree!`，因为它**按构造**摘除调用者自己那份。
         //   我第一版就是手写的 while-stack ⇒ 当场被那条判据逮住。
         //   ⚠ 如实说清它今天买到了什么：本条的两棵树（`src/frontend/shell/src` · `src/backend`）

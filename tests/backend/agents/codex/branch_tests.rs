@@ -83,3 +83,18 @@ fn the_registry_forks_codex_itself_and_a_missing_session_fails() {
     assert_eq!(own(&f), Err(crate::agents::ForkFail::Failed));
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// ★ 问 app-server 没成的两臂照搬：请求发出去了没等到回包 ⇒ `ForkFail::Unsure`（那一边可能已经写好了新会话，不说成失败）；
+/// 确定没办成 ⇒ `ForkFail::Failed`。
+#[test]
+fn an_unanswered_fork_is_unsure_and_a_refused_one_failed() {
+    use super::super::app_server::AskFail;
+    assert_eq!(
+        fork_fail_of(&AskFail::Unsure("no reply within 30s".into())),
+        crate::agents::ForkFail::Unsure
+    );
+    assert_eq!(
+        fork_fail_of(&AskFail::Failed("turn is in progress".into())),
+        crate::agents::ForkFail::Failed
+    );
+}

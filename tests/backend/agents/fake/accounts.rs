@@ -35,6 +35,7 @@ pub(super) fn accounts_face(account_env: &'static str) -> crate::agents::Account
         shared_root: |h| h.join("shared"),
         email_in: |_| None,
         login: Some(LOGIN),
+        api_key: None,
         sign_in: None,
         session_env: crate::agents::SessionEnvKeys {
             config_dir: account_env,

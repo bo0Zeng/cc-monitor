@@ -171,7 +171,7 @@ fn r1_one_pass_equals_each_scan_on_its_own() {
     );
 
     for n in [0usize, 1, 2, 5, 1000] {
-        let want = crate::observe::query::tail::tail_plan_of(bytes, n).unwrap();
+        let want = tail_plan_from(bytes, 0, 0, n).unwrap();
         assert_eq!(map.tail(n), want, "尾段 n={n}");
     }
 }
@@ -1249,5 +1249,113 @@ fn an_oversized_map_seeks_lines_by_its_marks_without_rebuilding() {
         n * crate::observe::skeleton::WITNESS,
         "追加之后表在手上还重建了图"
     );
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// 冷开尾段先出（数字节不看墙钟）：一份没骨架的大记录，先只数行 —— 读整份恰一遍、一个字节都不解析，
+/// 交出的游标 · 行数 · 见证与整份扫出的那张图相同；之后尾段照行起点表切（逐个与整份扫的那张图相等），
+/// 每问只读尾段附近那一截；数完行还算冷（事实那一格整份才定：问事实照整份扫，不拿数行那一份冒充）。
+#[test]
+fn a_cold_count_reads_the_record_once_and_parses_none_of_it() {
+    let (d, own) = crate::observe::skeleton::tests::sandbox("scan-r17");
+    let big = d.join("big.jsonl");
+    std::fs::write(&big, branched(3000)).unwrap();
+    let len = std::fs::metadata(&big).unwrap().len();
+    let map = RecordScans::new(4, usize::MAX)
+        .get(&big, fam(&big))
+        .unwrap();
+    let home = Skeletons::at(own, 0);
+    let scans = RecordScans::new(4, 64 << 20).with_skeletons(home.clone());
+    assert!(scans.cold(&big), "没骨架 · 没图 ⇒ 冷");
+
+    // 解析也记在读的账上 ⇒ 数行读整份恰一遍 ＝ 一个字节都没解析。
+    let c = scans.count(&big, fam(&big)).unwrap();
+    assert_eq!(scans.bytes_read(), len, "数行不止读了一遍（或解析了记录）");
+    assert_eq!(
+        (c.end, c.seen, c.lines, c.witness.as_slice()),
+        (map.end, len, map.lines(), map.witness()),
+        "数行交的跟整份扫的不一样"
+    );
+    assert_eq!(c.said, None, "这一家的记录不说此刻在干什么");
+
+    let before = scans.bytes_read();
+    for n in [1usize, 3, 160, MARK_EVERY as usize + 5] {
+        assert_eq!(scans.tail(&big, n).unwrap(), map.tail(n), "尾段 n={n}");
+    }
+    assert!(
+        scans.bytes_read() - before < len / 4,
+        "照行起点表切尾段还读了 {} 字节（整份 {len}）",
+        scans.bytes_read() - before
+    );
+    // 要的比一共几行还多 ⇒ 整份都是尾段（从第 0 行起）。
+    let n = map.lines() as usize + 10;
+    assert_eq!(scans.tail(&big, n).unwrap(), map.tail(n), "尾段 n={n}");
+    assert!(scans.cold(&big), "数完行 · 切完尾段还没解析，仍算冷");
+
+    let limits = crate::observe::recognize::facts::ContextLimits::default();
+    let at = scans.bytes_read();
+    let facts = scans.facts(&big, fam(&big), &limits, None).unwrap();
+    let mut want = map.facts.clone();
+    crate::observe::recognize::facts::settle_limit(&mut want, &limits, None);
+    assert_eq!(facts, want, "事实拿数行那一份冒充了");
+    assert_eq!(scans.bytes_read() - at, len, "事实那一问没有整份解析恰一遍");
+    assert!(!scans.cold(&big), "图留着 ⇒ 不再冷");
+    scans.flush();
+    let again = RecordScans::new(4, 64 << 20).with_skeletons(home);
+    assert!(!again.cold(&big), "骨架落了 ⇒ 重启后不冷");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// 数行那一趟交的「此刻在干什么」只取尾部一截里最后说的那一件（子运行的不算），与整份扫的相同；尾部那一截里没说 ⇒ 不交（整份读完再定）。
+/// 解析的只有那一截。
+#[test]
+fn a_cold_count_takes_what_the_tail_says_and_nothing_when_it_says_nothing() {
+    let (d, own) = crate::observe::skeleton::tests::sandbox("scan-r18");
+    let fam = Some(Family {
+        kind: crate::agents::codex::AGENT_KIND,
+        face: crate::agents::codex::RECORDS,
+    });
+    let said = |kind: &str| {
+        format!("{{\"timestamp\":\"2026-10-10T00:00:02.000Z\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"{kind}\",\"turn_id\":\"t1\"}}}}\n")
+    };
+    let pad = |n: usize| {
+        (0..n)
+            .map(|i| format!("{{\"timestamp\":\"2026-10-10T00:00:01.000Z\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{{\"type\":\"output_text\",\"text\":\"{}\"}}]}},\"n\":{i}}}\n", "占".repeat(200)))
+            .collect::<String>()
+    };
+    let window = crate::common::append_read::READ_BLOCK as u64;
+    let p = d.join("near.jsonl");
+    std::fs::write(&p, pad(6000) + &said("task_started") + &pad(10)).unwrap();
+    let len = std::fs::metadata(&p).unwrap().len();
+    assert!(len > 3 * window, "夹具不够长");
+    let scans = RecordScans::new(4, 64 << 20).with_skeletons(Skeletons::at(own.clone(), 0));
+    let c = scans.count(&p, fam).unwrap();
+    let whole = RecordScans::new(4, usize::MAX).get(&p, fam).unwrap();
+    assert_eq!(c.said, whole.activity(), "尾部那一截说的跟整份扫的不一样");
+    assert_eq!(c.said, Some(crate::agents::SessionActivity::Working));
+    // 数行读整份恰一遍，多读的就是解析的那一截。
+    let parsed = scans.bytes_read() - len;
+    assert!(parsed <= window + 1, "解析了 {parsed} 字节，不止尾部那一截");
+
+    // 说的那一行恰好从尾部那一截的起点开始：它是整行，照算。
+    let edge = d.join("edge.jsonl");
+    let s = said("task_started");
+    let rest = window as usize - s.len();
+    let filler = format!("{{\"n\":\"{}\"}}\n", "x".repeat(rest - 9));
+    assert_eq!(s.len() + filler.len(), window as usize);
+    std::fs::write(&edge, pad(10) + &s + &filler).unwrap();
+    let scans = RecordScans::new(4, 64 << 20).with_skeletons(Skeletons::at(own.clone(), 0));
+    let c = scans.count(&edge, fam).unwrap();
+    assert_eq!(
+        c.said,
+        Some(crate::agents::SessionActivity::Working),
+        "起点恰在行首的那一行被当成半行丢了"
+    );
+
+    let far = d.join("far.jsonl");
+    std::fs::write(&far, said("task_complete") + &pad(8000)).unwrap();
+    let scans = RecordScans::new(4, 64 << 20).with_skeletons(Skeletons::at(own, 0));
+    let c = scans.count(&far, fam).unwrap();
+    assert_eq!(c.said, None, "尾部那一截没说也交了一态");
     std::fs::remove_dir_all(&d).ok();
 }

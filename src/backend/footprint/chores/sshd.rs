@@ -63,10 +63,12 @@ pub(crate) fn forwarding_off(
     if let Some(d) = w.disable.as_ref().filter(|d| d.value == "yes") {
         return Some(off(d, "DisableForwarding no"));
     }
-    w.allow
-        .as_ref()
-        .filter(|a| matches!(a.value.as_str(), "no" | "remote"))
-        .map(|a| off(a, "AllowTcpForwarding yes"))
+    // 只放开本地转发要的那一步：原来 `no` ⇒ `local`（远端转发照旧关着）；原来 `remote` ⇒ `yes`（远端转发本来就开着，两样都许）。
+    w.allow.as_ref().and_then(|a| match a.value.as_str() {
+        "no" => Some(off(a, "AllowTcpForwarding local")),
+        "remote" => Some(off(a, "AllowTcpForwarding yes")),
+        _ => None,
+    })
 }
 
 fn walk(

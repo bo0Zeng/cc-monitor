@@ -1,13 +1,18 @@
 /**
  * 计划那一族的盘上输入：一个装在插件缓存里的 pb 替身（真后端照常找名字是 planned-build 的插件、起 `python3 <入口> <动词>`）＋
- * 工作区里 pb 原样那一份 dump（pb 0.7.2 · 形状 8，键名照 pb：`current_repo` · `repos[]` · `nodes[]` · `state` · `file_check` ·
- * `scopes[].handoff` · `pending_sets` …；每个节点另存一段 `agent_view`，替身的 `dump` 摘掉它、`dump --node` 才给，同 0.7）。
+ * 工作区里 pb 原样那一份 dump（pb 0.8.1 · 形状 9，键名照 pb：`current_repo` · `repos[]` · `nodes[]` · `state` · `file_check` ·
+ * `scopes[].handoff` · `pending_sets` …；块的 id 是划出它的排期节点、带 `title` · `items`；每个节点另存一段 `agent_view`，
+ * 替身的 `dump` 摘掉它、`dump --node` 才给，同 pb）。
  * 替身只吐那一份、照几条命令改那一份、演 pb 的退出码（判据 `tests/shots/pb-stand-in.vitest.ts`）；数 · 排 · 短词一律是真后端算的。
  */
 import type { MachineDisk } from "./index";
 
+/** 替身演的 pb 版本与 dump 形状（计划世界那一份 dump 也照它写）。 */
+export const PB_VERSION = "0.8.1";
+export const PB_SHAPE = 9;
+
 /** 插件根（相对家目录）：配置根 `.claude` 底下插件缓存里的一个版本。 */
-export const PB_ROOT = ".claude/plugins/cache/shots/planned-build/0.7.2";
+export const PB_ROOT = `.claude/plugins/cache/shots/planned-build/${PB_VERSION}`;
 /** 入口脚本（相对家目录）。 */
 export const PB_ENTRY = `${PB_ROOT}/skills/planned-build/tools/entry.py`;
 
@@ -37,7 +42,7 @@ while not os.path.isdir(os.path.join(d, ".planned-build")):
     up = os.path.dirname(d)
     if up == d:
         if domains:
-            sys.stdout.write(json.dumps({"pb": "0.7.2", "shape": 8, "workspace": None, "domains": cfg.get("domains", [])}, ensure_ascii=False)); sys.exit(0)
+            sys.stdout.write(json.dumps({"pb": "${PB_VERSION}", "shape": ${PB_SHAPE}, "workspace": None, "domains": cfg.get("domains", [])}, ensure_ascii=False)); sys.exit(0)
         sys.stderr.write("读不成：这里不是一个 pb 工作区\n"); sys.exit(3)
     d = up
 f = os.path.join(d, ".planned-build", "dump.json")
@@ -86,7 +91,7 @@ sys.stderr.write("用法：认不得 %s\n" % verb); sys.exit(4)
 
 /** 装上 pb 替身。 */
 export function putPb(d: MachineDisk, cfg: PbStandIn = {}): void {
-  d.files[`${PB_ROOT}/.claude-plugin/plugin.json`] = JSON.stringify({ name: "planned-build", version: "0.7.2" }) + "\n";
+  d.files[`${PB_ROOT}/.claude-plugin/plugin.json`] = JSON.stringify({ name: "planned-build", version: PB_VERSION }) + "\n";
   d.files[PB_ENTRY] = ENTRY_PY;
   d.files[`${PB_ROOT}/stand-in.json`] = JSON.stringify(cfg) + "\n";
 }

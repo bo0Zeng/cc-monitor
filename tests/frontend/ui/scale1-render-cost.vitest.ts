@@ -8,7 +8,7 @@
  *     按 `<2K/2-8K/8-32K/32-128K/>128K` 分桶（对齐 §1 的实测分位）输出 n/p50/p90/max」
  *   验的声称：**§2.1 §2.4 §2.5 §2.6 §2.8 全部声称「长尾桶被 O(len) 操作主导」**。
  *
- * 采集端在 `src/frontend/ui/render-stream-record.ts`（`enableRenderCostProbe` 那一段），
+ * 采集端在 `src/frontend/ui/features/sessions/record/render-stream-record.ts`（`enableRenderCostProbe` 那一段），
  * 本文件是**驱动 + 判据 + 报表**。
  *
  * # 语料
@@ -61,8 +61,8 @@ globalThis.ResizeObserver = class {
   disconnect(): void {}
 } as unknown as typeof ResizeObserver;
 
-import { MessageStream } from "../../../src/frontend/ui/stream";
-import { RecordTimeline } from "../../../src/frontend/ui/record-timeline";
+import { MessageStream } from "../../../src/frontend/ui/features/sessions/record/stream";
+import { RecordTimeline } from "../../../src/frontend/ui/features/sessions/record/record-timeline";
 import {
   renderContentRecord,
   enableRenderCostProbe,
@@ -71,9 +71,9 @@ import {
   RENDER_COST_RING_CAP,
   type RenderCostSample,
   type StreamSink,
-} from "../../../src/frontend/ui/render-stream-record";
+} from "../../../src/frontend/ui/features/sessions/record/render-stream-record";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/events";
-import type { LineRecord, RenderContext } from "../../../src/frontend/ui/cards/index";
+import type { LineRecord, RenderContext } from "../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
 // `__dirname` 在 vitest 里指向 `tests/`

@@ -25,10 +25,16 @@
 import { ACTIONS, findAction, type ActionId, type Scope } from "./actions";
 import { copyText } from "../copy-table";
 import { imeComposing } from "./ime";
+import { hideTooltips } from "../kit/tooltip";
 
 export interface OverlayHandle {
-  /** 栈顶时按 Esc 调用。返回 true 表示"已处理"，false 表示让 dispatcher 继续 pop */
-  handleEsc(): boolean | void;
+  /** 轮到这一层收 Esc 时调（退一层：这一层自己分几步退，归它自己）。 */
+  handleEsc(): void;
+  /**
+   * 只在焦点在它里头时收 Esc（就地表单 · 抬起的一行 · 补充说明那一格）：焦点不在里头 ⇒ 这一下轮到它下面那一层。缺省 ⇒ 开着就收。
+   */
+  readonly within?: HTMLElement;
+  // 它不在页上了（那一块被重画掉）⇒ 层栈下一回退层时自己摘掉，不用各处记着 pop。
   /** 模态（确认框 · 命令面板）：开着时只放行 Esc（与 `passes`）。 */
   readonly modal?: boolean;
   /**
@@ -62,6 +68,14 @@ export class KeybindingDispatcher {
    * 多个弹层共存（如设置上面又开了快捷键编辑器）按 LIFO 关。
    */
   private overlayStack: OverlayHandle[] = [];
+  /**
+   * 谁更晚进来：每一层压栈那一下、每个不属于任何一层的输入框得到焦点那一下各记一个序号。
+   * Esc 时两边比一比，更晚的那一个先退。
+   */
+  private tick = 0;
+  private readonly entered = new WeakMap<object, number>();
+  /** 不属于任何一层的输入框 ⇒ 离开它那一下（焦点回它的家，例如会话输入框回消息流）。 */
+  private readonly homes = new Map<HTMLElement, () => void>();
   private started = false;
   /** 当前是否处于"录制中"——录制时绕过常规 dispatch 直接给 editor 拿 chord */
   private recordingHandler: ((chord: string | null) => void) | null = null;
@@ -184,6 +198,16 @@ export class KeybindingDispatcher {
     const i = this.overlayStack.indexOf(h);
     if (i >= 0) this.overlayStack.splice(i, 1);
     this.overlayStack.push(h);
+    this.entered.set(h, ++this.tick);
+  }
+
+  /**
+   * 一个不属于任何一层的输入框（会话输入框 · 终端页的输入框）：焦点在它里头时按 Esc ⇒ `leave`（焦点回它的家）。
+   * 它与栈上的层谁先退，看谁更晚进来（它得到焦点那一下 · 层压栈那一下）。
+   */
+  homeInput(el: HTMLElement, leave: () => void): void {
+    this.homes.set(el, leave);
+    el.addEventListener("focusin", () => this.entered.set(el, ++this.tick));
   }
 
   /** 弹层 pop：模块 close 时调 */
@@ -218,10 +242,54 @@ export class KeybindingDispatcher {
     window.addEventListener("keydown", this.onKeyDown, true);
   }
 
+  /** 摘掉 window keydown 监听（关窗 · 测试收尾）。 */
+  stop(): void {
+    if (!this.started) return;
+    this.started = false;
+    window.removeEventListener("keydown", this.onKeyDown, true);
+  }
+
+  /**
+   * 退一层（`overlay.close` 那一键）：栈上从上往下第一个收得着的层（`within` 的只在焦点在它里头时收）与焦点所在的那个
+   * 不属于任何一层的输入框，谁更晚进来谁退；都没有 ⇒ 什么都不做（回 `false`，这一键照常往下走）。
+   */
+  private stepBack(): boolean {
+    // 提示框不算一层：每一下先顺手全收，不挡往下退。
+    hideTooltips();
+    this.prune();
+    const focus = document.activeElement;
+    let layer: OverlayHandle | undefined;
+    for (let i = this.overlayStack.length - 1; i >= 0; i--) {
+      const h = this.overlayStack[i];
+      if (h.within === undefined || (focus !== null && h.within.contains(focus))) {
+        layer = h;
+        break;
+      }
+    }
+    let home: HTMLElement | undefined;
+    for (const el of this.homes.keys()) if (focus !== null && el.contains(focus)) home = el;
+    if (home !== undefined && (layer === undefined || (this.entered.get(home) ?? 0) > (this.entered.get(layer) ?? 0))) {
+      this.homes.get(home)!();
+      return true;
+    }
+    if (layer === undefined) return false;
+    // 层自己 close 时会调 popOverlay；这里不主动 pop（避免双弹）。
+    layer.handleEsc();
+    return true;
+  }
+
   // === 私有 ===
 
   /** 栈上每一层都放行 `id` 才算放行（见 `OverlayHandle.modal` / `passes`）。 */
+  /** 就地的那几层，所在那一块已被重画掉（不在页上）⇒ 这一层已不在：摘掉。 */
+  private prune(): void {
+    if (this.overlayStack.some((h) => h.within !== undefined && !h.within.isConnected)) {
+      this.overlayStack = this.overlayStack.filter((h) => h.within === undefined || h.within.isConnected);
+    }
+  }
+
   private layersPass(id: ActionId, chord: string): boolean {
+    this.prune();
     const bare = !chord.split("+").some((p) => p === "Ctrl" || p === "Alt" || p === "Meta");
     for (const h of this.overlayStack) {
       const p = h.passes;
@@ -265,14 +333,16 @@ export class KeybindingDispatcher {
       case "idle":
         return where !== "input" && where !== "composer";
       case "session":
-        return where === "main" || where === "composer";
+        return where === "main" || where === "rest" || where === "composer";
       case "main":
-        return where === "main";
+        return where === "main" || where === "rest";
       case "nav":
       case "bare":
-        return where === "main" || where === "tabs";
+        return where === "main" || where === "rest" || where === "tabs";
       case "bar":
         return where === "tabs";
+      case "rest":
+        return where === "rest";
     }
   }
 
@@ -310,14 +380,11 @@ export class KeybindingDispatcher {
       if (!action?.available) continue;
       if (!KeybindingDispatcher.scopeAllows(action.scope, chord, where)) continue;
 
-      // overlay.close 特殊：交给栈顶 overlay 处理
+      // 退一层：只住这一处（元素不自己认 Esc）。退了就停下，不往下传。
       if (id === "overlay.close") {
-        if (this.overlayStack.length === 0) return;
+        if (!this.stepBack()) return;
         e.preventDefault();
-        const top = this.overlayStack[this.overlayStack.length - 1];
-        // overlay 自己 close 时会调 popOverlay；这里不主动 pop（避免双弹）
-        // 返回 false 时让事件继续传播（少见，目前没人用）
-        top.handleEsc();
+        e.stopPropagation();
         return;
       }
 
@@ -335,7 +402,7 @@ export class KeybindingDispatcher {
 }
 
 /**
- * 当前焦点是否在**可编辑文本**元素里（会"打字"的 input/textarea/select/contenteditable）。
+ * 当前焦点是否在**可编辑文本**元素里（会"打字"的 input/textarea/contenteditable）。
  * 单键快捷键守卫用：这些元素聚焦时不触发快捷键，否则 h/m/t/数字… 会在搜索/设置/重命名里误触发。
  * **只挡可打字控件**：checkbox/radio/range/color（设置面板的勾选 / 取色器）不算，在它们上
  * 单键导航仍可用；readonly/disabled 也不算。
@@ -352,7 +419,7 @@ function isEditableTarget(): boolean {
   return el.getClientRects().length > 0;
 }
 
-/** 这个元素是不是会打字的那几种（contenteditable · 可写的 textarea / select / 文本类 input）。只看种类与属性，不读几何。 */
+/** 这个元素是不是会打字的那几种（contenteditable · 可写的 textarea / 文本类 input）。只看种类与属性，不读几何。 */
 function typesText(el: HTMLElement): boolean {
   if (el.isContentEditable) return true;
   const tag = el.tagName;
@@ -360,7 +427,6 @@ function typesText(el: HTMLElement): boolean {
     const ta = el as HTMLTextAreaElement;
     return !ta.readOnly && !ta.disabled;
   }
-  if (tag === "SELECT") return !(el as HTMLSelectElement).disabled;
   if (tag === "INPUT") {
     const inp = el as HTMLInputElement;
     if (inp.readOnly || inp.disabled) return false;
@@ -372,15 +438,18 @@ function typesText(el: HTMLElement): boolean {
 
 /**
  * 焦点在哪一块：会话的输入框（`[data-role="composer"]` 里会打字的那一格）· 别的会打字的地方 · 标签页栏 ·
- * 主区（消息流 · 会话头 · 没焦点）· 别处（抽屉 · 状态栏 · 浮层里的按钮 …）。
+ * 主区里空闲的那一处（没焦点 · 消息流容器本身 · 当前标签页的消息流本身）· 主区别处（消息流里的按钮 · 会话头）·
+ * 别处（抽屉 · 状态栏 · 浮层里的按钮 …）。
  */
-export type FocusWhere = "composer" | "input" | "tabs" | "main" | "other";
-const FOCUS_WHERES: readonly FocusWhere[] = ["composer", "input", "tabs", "main", "other"];
+export type FocusWhere = "composer" | "input" | "tabs" | "rest" | "main" | "other";
+const FOCUS_WHERES: readonly FocusWhere[] = ["composer", "input", "tabs", "rest", "main", "other"];
 
 export function focusWhere(): FocusWhere {
   if (isEditableTarget()) return document.activeElement!.closest('[data-role="composer"]') ? "composer" : "input";
   const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || el === document.body || el === document.documentElement) return "main";
+  if (!(el instanceof HTMLElement) || el === document.body || el === document.documentElement) return "rest";
+  // 消息流容器本身，或它直下的那一块（各标签页的消息流；Esc 离开输入框后焦点落在那里）。
+  if (el.id === "message-stream" || el.parentElement?.id === "message-stream") return "rest";
   if (el.closest("#tab-bar")) return "tabs";
   if (el.closest("#message-stream, #session-head")) return "main";
   return "other";

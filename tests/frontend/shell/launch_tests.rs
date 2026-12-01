@@ -305,12 +305,15 @@ fn the_no_window_outcome_is_a_code_not_a_phrase_the_frontend_greps_for() {
         serde_json::to_value(opened_of(TerminalOpen::Opened)).unwrap(),
         serde_json::json!({ "outcome": "opened" })
     );
-    const SESSION_OPEN: &str = include_str!("../../../src/frontend/ui/session-open.ts");
-    const LOGIN: &str = include_str!("../../../src/frontend/ui/login-drawer.ts");
-    const OPEN: &str = include_str!("../../../src/frontend/ui/terminal-open.ts");
+    const SESSION_OPEN: &str =
+        include_str!("../../../src/frontend/ui/features/sessions/launch/session-open.ts");
+    // 登录抽屉开终端经 sessions 交的口，判「找不到终端」的那一处住口的实现。
+    const LOGIN: &str = include_str!("../../../src/frontend/ui/features/sessions/sessions-port.ts");
+    const OPEN: &str =
+        include_str!("../../../src/frontend/ui/features/sessions/terminals/terminal-open.ts");
     for (name, src) in [
         ("session-open.ts", SESSION_OPEN),
-        ("login-drawer.ts", LOGIN),
+        ("sessions-port.ts", LOGIN),
     ] {
         assert!(
             src.contains("instanceof NoTerminalWindow") && !src.contains(".includes("),
@@ -775,7 +778,7 @@ fn part(path: &std::path::Path) -> std::path::PathBuf {
 #[cfg(not(windows))]
 fn relay_probe_prefix(url: &str) -> String {
     // 照那一形手写一份（钥匙段读 `$HOME` 下那个文件的命令替换，与 `ccm` 非得经 shell 那一趟同形，
-    //   `control/ccm/plan.rs::relay_export`）—— 本条验的是开窗那一跳把整串原样交给了进程，不是前缀怎么渲。
+    //   `control/sessions/launch/ccm/plan.rs::relay_export`）—— 本条验的是开窗那一跳把整串原样交给了进程，不是前缀怎么渲。
     let (origin, path) = url.split_at(url.find("/s/").expect("夹具 URL 带 /s/"));
     format!(
         "export ANTHROPIC_BASE_URL={}$(cat ~/{}){}; ",
@@ -997,4 +1000,116 @@ fn without_a_terminal_exit_the_window_open_says_so_instead_of_running_headless()
         "找不到终端时该回「找不到终端」那个结局"
     );
     assert!(!ran_headless, "找不到终端时那一行被无窗口直起了");
+}
+
+/// 开终端窗口的起始目录：带了且是在的目录 ⇒ 终端进程起在那里；不在 · 没带 ⇒ 不设，起在宿主当前目录。
+/// 在真被 spawn 出去的进程上观测（假终端 `exec "$@"`，载荷只 `pwd`）。
+#[cfg(not(windows))]
+#[test]
+fn the_window_starts_in_the_cwd_only_when_it_exists() {
+    let dir = scratch_dir("cwd");
+    let here = std::env::current_dir().expect("宿主当前目录");
+    let term = exec_terminal(&dir);
+    let gone = dir.join("not-there");
+    for (tag, cwd, want) in [
+        ("given", dir.to_str(), dir.clone()),
+        ("missing", gone.to_str(), here.clone()),
+        ("none", None, here.clone()),
+    ] {
+        let seen = dir.join(format!("pwd-{tag}"));
+        let payload = format!(
+            "pwd -P > {part} && mv {part} {}",
+            seen.display(),
+            part = part(&seen).display()
+        );
+        launch_local_posix_via(&payload, cwd, &term).expect("spawn 应成功");
+        assert!(wait_for(&seen), "{tag}：到兜底上限没看到 pwd 落地");
+        let got = std::fs::read_to_string(&seen).unwrap_or_default();
+        assert_eq!(
+            std::path::PathBuf::from(got.trim_end()),
+            want.canonicalize().expect("canonicalize"),
+            "{tag}：起始目录不对"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// wt 收下一串参数的样子，照 Windows Terminal 源码写（`AppCommandlineArgs::_addCommandsForArg` · `Commandline::AddArg`）：
+/// 一格里开头的 `;`、或前一个字不是 `\` 的 `;` 都是子命令分隔（切开，空的那截不要）；每一截收下时 `\;` ⇒ `;`。
+/// 回每一条子命令的参数（不含 wt 补的程序名）。
+fn wt_split(args: &[String]) -> Vec<Vec<String>> {
+    let mut cmds: Vec<Vec<String>> = vec![Vec::new()];
+    let add = |cmds: &mut Vec<Vec<String>>, piece: &str| {
+        cmds.last_mut()
+            .expect("至少一条")
+            .push(piece.replace(r"\;", ";"));
+    };
+    for arg in args {
+        let chars: Vec<char> = arg.chars().collect();
+        let mut start = 0;
+        let mut i = 0;
+        while i < chars.len() {
+            let is_delim = chars[i] == ';' && (i == start || chars[i - 1] != '\\');
+            if is_delim {
+                let piece: String = chars[start..i].iter().collect();
+                if !piece.is_empty() {
+                    add(&mut cmds, &piece);
+                }
+                cmds.push(Vec::new());
+                start = i + 1;
+            }
+            i += 1;
+        }
+        let rest: String = chars[start..].iter().collect();
+        if !rest.is_empty() {
+            add(&mut cmds, &rest);
+        }
+    }
+    cmds
+}
+
+/// 审计 08-I5：交给 `wt.exe` 的起始目录带 `;` 时，wt 会把它切成两条子命令（目录名 `x;calc` ⇒ 新标签里跑 `calc`）。
+/// 拼出的每一格逐格等于预期，再照 wt 的规则切回去：只剩一条子命令、`-d` 那一格与原目录逐字相等。
+#[test]
+fn every_argument_handed_to_wt_survives_its_semicolon_split() {
+    // 先自检 wt_split 这把尺子：没转义的 `;` 在格中间也会切开。
+    assert_eq!(
+        wt_split(&["-d".into(), r"C:\x;calc".into(), "powershell.exe".into()]),
+        vec![
+            vec!["-d".to_string(), r"C:\x".into()],
+            vec!["calc".into(), "powershell.exe".into()]
+        ],
+        "尺子：格中间的 `;` 也是分隔"
+    );
+    let ps = ["-NoExit", "-EncodedCommand", "ZQBjAGgAbwA="];
+    for (dir, want_cell) in [
+        (r"C:\x;calc", r"C:\x\;calc"),
+        (r"C:\my dir", r"C:\my dir"),
+        (r#"C:\a"b"#, r#"C:\a"b"#),
+        (r"C:\trail\", r"C:\trail\"),
+        (r"C:\a\;b", r"C:\a\\;b"),
+        (r";lead", r"\;lead"),
+        (r"C:\a;;b;", r"C:\a\;\;b\;"),
+    ] {
+        let args = wt_new_tab_args(Some(dir), &ps);
+        assert_eq!(
+            args,
+            vec!["-d", want_cell, "powershell.exe", ps[0], ps[1], ps[2]],
+            "{dir}：拼出的参数"
+        );
+        let cmds = wt_split(&args);
+        assert_eq!(
+            cmds.len(),
+            1,
+            "{dir}：wt 切出了 {} 条子命令：{cmds:?}",
+            cmds.len()
+        );
+        assert_eq!(cmds[0][1], dir, "{dir}：`-d` 那一格还原后不等于原目录");
+        assert_eq!(&cmds[0][2..], ["powershell.exe", ps[0], ps[1], ps[2]]);
+    }
+    assert_eq!(
+        wt_new_tab_args(None, &ps),
+        vec!["powershell.exe", ps[0], ps[1], ps[2]],
+        "没带起始目录 ⇒ 不出 `-d`"
+    );
 }

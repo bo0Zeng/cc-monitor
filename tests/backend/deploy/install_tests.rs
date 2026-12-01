@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use cmd_wire::dial::CaptureEnd;
+use cmd_wire::machines::dial::CaptureEnd;
 use deploy_contract::DeployAction;
 use ssh_dial::sftp::rig;
 use ssh_dial::sftp::Session;
@@ -50,6 +50,21 @@ struct Rig {
     session: Session,
     uname: String,
     asked: Mutex<Vec<String>>,
+    /// 替身 `--place-self` 回的那一行里 `skills` 那一格（原文 JSON；`None` ⇒ 不带这一格，同旧后端）。
+    skills: Option<String>,
+    /// 替身怎么答算暂存件摘要那一条（`None` ⇒ 不认这条命令，同那台没有这两个工具 · exec 没成）。
+    digest: Option<Digest>,
+}
+
+/// 替身那台算摘要的答法。
+#[derive(Clone, Copy)]
+enum Digest {
+    /// 照台架盘上那一份的字节算（同真 `sha256sum`）。
+    Right,
+    /// 答一份别的摘要。
+    Wrong,
+    /// 答的不是摘要。
+    Garbled,
 }
 
 impl Rig {
@@ -68,7 +83,37 @@ impl Rig {
             session,
             uname: "Linux x86_64\n".into(),
             asked: Mutex::new(Vec::new()),
+            skills: None,
+            digest: None,
         }
+    }
+
+    /// 算摘要那一条的答：`command` 恰是 [`crate::digest_cmd`] 对暂存区里某一份写的那一条 ⇒ 照 `digest` 答。
+    fn digest_answer(&self, command: &str) -> Option<Captured> {
+        let how = self.digest?;
+        let g = self.fs.lock().unwrap();
+        let rel = g
+            .files
+            .keys()
+            .find(|rel| crate::digest_cmd(rel).as_deref() == Some(command))?
+            .clone();
+        let stdout = match how {
+            Digest::Right => {
+                use sha2::Digest as _;
+                let hex: String = sha2::Sha256::digest(g.bytes(&rel).unwrap())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                format!("{hex}  -\n")
+            }
+            Digest::Wrong => format!("{}  -\n", "0".repeat(64)),
+            Digest::Garbled => "sha256sum: 读不了\n".into(),
+        };
+        Some(Captured {
+            stdout,
+            stderr: String::new(),
+            ended: CaptureEnd::Exited { code: 0 },
+        })
     }
 
     fn landing(&self) -> Option<Vec<u8>> {
@@ -79,7 +124,12 @@ impl Rig {
 impl Facing for Rig {
     fn exec(&self, command: String) -> Fut<'_, Result<Captured, String>> {
         self.asked.lock().unwrap().push(command.clone());
-        let out = if command == crate::UNAME_CMD {
+        let out = if let Some(c) = self.digest_answer(&command) {
+            c
+        } else if command == crate::UNAME_CMD && self.uname.is_empty() {
+            // 替身那一形「问那台是哪种机器那一下链路没成」（exec 回错）。
+            return Box::pin(async move { Err("链路断了".to_string()) });
+        } else if command == crate::UNAME_CMD {
             Captured {
                 stdout: self.uname.clone(),
                 stderr: String::new(),
@@ -122,7 +172,12 @@ impl Facing for Rig {
                     g.dirs.insert(crate::landing_dir().to_string());
                     g.files.insert(LANDING.to_string(), e);
                     Captured {
-                        stdout: "{\"placed\":true,\"build_id\":\"x\"}\n".into(),
+                        stdout: match &self.skills {
+                            Some(s) => {
+                                format!("{{\"placed\":true,\"build_id\":\"x\",\"skills\":{s}}}\n")
+                            }
+                            None => "{\"placed\":true,\"build_id\":\"x\"}\n".into(),
+                        },
                         stderr: String::new(),
                         ended: CaptureEnd::Exited { code: 0 },
                     }
@@ -350,6 +405,32 @@ async fn a_slot_over_the_read_cap_says_over_the_cap_not_unknown() {
     assert!(r.fs.lock().unwrap().mutated.is_empty());
 }
 
+/// 问那台是哪种机器那一下就没接上 ⇒ 失败的码是「够不着」，与拨号那一侧同一份常量（`cmd_wire::failed::UNREACHABLE`）；一个字节不写。
+#[tokio::test]
+async fn a_machine_out_of_reach_fails_with_the_one_unreachable_code() {
+    let d = test_home::scratch("unreach");
+    let mut r = Rig::linux(None).await;
+    r.uname = String::new();
+    let (got, _) = run(&r, &[slot(&d, "p9b-mine", &backend("p9b-mine"))]).await;
+    let e = got.unwrap_err();
+    assert_eq!(
+        e.code.as_deref(),
+        Some(cmd_wire::failed::UNREACHABLE),
+        "{e:?}"
+    );
+    assert!(r.fs.lock().unwrap().mutated.is_empty());
+    // 码引那一份常量，部署包里不另写同值的字面量（值一样也不行：字面量是第二个家）。
+    for src in [
+        include_str!("../../../src/backend/deploy/lib.rs"),
+        include_str!("../../../src/backend/deploy/install.rs"),
+    ] {
+        assert!(
+            !src.contains("\"unreachable\""),
+            "部署包里又写了一份「够不着」的码"
+        );
+    }
+}
+
 /// 读回不对 ⇒ 失败、传坏的那一份当场删掉（下次判成「没装」再来）。
 #[tokio::test]
 async fn a_bad_readback_fails_the_install_and_leaves_nothing_at_the_landing() {
@@ -363,6 +444,69 @@ async fn a_bad_readback_fails_the_install_and_leaves_nothing_at_the_landing() {
         "{e:?}"
     );
     assert_eq!(r.landing(), None);
+}
+
+/// 放进暂存区之后先比那台算的摘要：对上 ⇒ 放好了、不读回（读回被弄坏也照样装上）；只问了一条算摘要的命令、恰是 `digest_cmd` 那一条。
+#[tokio::test]
+async fn a_matching_remote_digest_installs_without_reading_back() {
+    let d = test_home::scratch("digest-ok");
+    let bytes = backend("p9b-mine");
+    let mut r = Rig::linux(None).await;
+    r.digest = Some(Digest::Right);
+    r.fs.lock().unwrap().corrupt_reads = true;
+    let (got, _) = run(&r, &[slot(&d, "p9b-mine", &bytes)]).await;
+    got.expect("摘要对上了却没装成（又读回了一遍）");
+    assert_eq!(r.landing(), Some(bytes));
+    let asked = r.asked.lock().unwrap();
+    assert_eq!(
+        asked.iter().filter(|c| c.starts_with("sha256sum ")).count(),
+        1,
+        "{asked:?}"
+    );
+}
+
+/// 算摘要那条命令里路径那一段不加引号：只收 `[A-Za-z0-9._/-]`，带空格 · 分号 · 引号 · `$` 的不拼（不问，走读回）。
+#[test]
+fn the_digest_command_refuses_a_path_it_would_have_to_quote() {
+    let ok = crate::digest_cmd(".cc-monitor/staging/cc-monitor-backend.1a-2b-3.new").unwrap();
+    assert!(ok.starts_with("sha256sum < "), "{ok}");
+    for bad in ["a b", "a;rm -rf x", "a'b", "a\"b", "$(x)", "a`b`", ""] {
+        assert_eq!(crate::digest_cmd(bad), None, "{bad:?}");
+    }
+}
+
+/// 摘要对不上 · 答的不是摘要 ⇒ 不当失败，整份读回判：读回也坏 ⇒ 装失败、传坏的那一份删掉；读回是对的 ⇒ 装上。
+#[tokio::test]
+async fn a_wrong_or_garbled_remote_digest_falls_back_to_the_readback() {
+    for how in [Digest::Wrong, Digest::Garbled] {
+        let d = test_home::scratch("digest-bad");
+        let bytes = backend("p9b-mine");
+        let mut r = Rig::linux(None).await;
+        r.digest = Some(how);
+        r.fs.lock().unwrap().corrupt_reads = true;
+        let (got, _) = run(&r, &[slot(&d, "p9b-mine", &bytes)]).await;
+        let e = got.unwrap_err();
+        assert!(
+            copy_core::copy_matches("rsSftp.upload.badRemoved", &e.said),
+            "{e:?}"
+        );
+        assert_eq!(r.landing(), None);
+        assert!(
+            !r.fs
+                .lock()
+                .unwrap()
+                .files
+                .keys()
+                .any(|k| k.starts_with(ssh_dial::sftp::STAGING_ROOT)),
+            "传坏的那一份留着"
+        );
+
+        let mut ok = Rig::linux(None).await;
+        ok.digest = Some(how);
+        let (got, _) = run(&ok, &[slot(&d, "p9b-mine", &bytes)]).await;
+        got.expect("读回是对的却没装成");
+        assert_eq!(ok.landing(), Some(bytes));
+    }
 }
 
 /// 要求：「中途断了下次照计划删残件」。第一趟写到一半断了、临时件也没删掉（连接没了）⇒ 留下一份残件，落点不动；
@@ -467,6 +611,7 @@ fn the_done_line_carries_the_way_out_only_when_kept() {
         expected: "p9b-mine".into(),
         action,
         leftovers: vec![],
+        skills: None,
     };
     let kept = plan(DeployAction::Keep {
         theirs: "p9c".into(),
@@ -485,5 +630,83 @@ fn the_done_line_carries_the_way_out_only_when_kept() {
     assert!(
         copy_core::copy_matches("rsSftp.deploy.done", &done),
         "{done}"
+    );
+}
+
+/// 那台换进落点时顺带装了整套 ccm skill：回的那一行带 `skills` 那一格 ⇒ 计划里照带（装上了 · 已是这一版 · 没装成三形）；
+/// 不带（旧后端）⇒ 没有这一格。
+#[tokio::test]
+async fn the_skills_cell_of_the_place_line_lands_in_the_plan() {
+    use deploy_contract::SkillsPlaced;
+    for (cell, want) in [
+        (
+            Some(r#"{"state":"installed","written":["ccm/SKILL.md"]}"#),
+            Some(SkillsPlaced::Installed {
+                written: vec!["ccm/SKILL.md".into()],
+            }),
+        ),
+        (Some(r#"{"state":"current"}"#), Some(SkillsPlaced::Current)),
+        (
+            Some(r#"{"state":"failed","why":"根是一条链接"}"#),
+            Some(SkillsPlaced::Failed {
+                why: "根是一条链接".into(),
+            }),
+        ),
+        (None, None),
+    ] {
+        let d = test_home::scratch("skills-cell");
+        let mut r = Rig::linux(None).await;
+        r.skills = cell.map(str::to_string);
+        let (got, _) = run(&r, &[slot(&d, "p9b-mine", &backend("p9b-mine"))]).await;
+        assert_eq!(got.expect("该装上").skills, want, "{cell:?}");
+    }
+}
+
+/// 部署结局那一句照实接上整套 ccm skill 的结局：装上了 · 已是这一版各照说，没装成说出原因；没有这一格 ⇒ 照旧那一句。
+#[test]
+fn the_done_line_says_how_the_skills_went() {
+    use deploy_contract::SkillsPlaced;
+    let plan = |skills| crate::Plan {
+        key: deploy_contract::key_of("Linux", "x86_64").unwrap(),
+        expected: "p9b-mine".into(),
+        action: DeployAction::Deploy("r".into()),
+        leftovers: vec![],
+        skills,
+    };
+    let bare = plan(None).said();
+    assert!(
+        copy_core::copy_matches("rsSftp.deploy.done", &bare),
+        "{bare}"
+    );
+    let sep = copy_core::copy_text("kit.text.sep", &[]);
+    let installed = plan(Some(SkillsPlaced::Installed {
+        written: vec!["ccm/SKILL.md".into()],
+    }))
+    .said();
+    assert_eq!(
+        installed,
+        format!(
+            "{bare}{sep}{}",
+            copy_core::copy_text("rsSftp.deploy.skillsInstalled", &[])
+        )
+    );
+    let current = plan(Some(SkillsPlaced::Current)).said();
+    assert_eq!(
+        current,
+        format!(
+            "{bare}{sep}{}",
+            copy_core::copy_text("rsSftp.deploy.skillsCurrent", &[])
+        )
+    );
+    let failed = plan(Some(SkillsPlaced::Failed {
+        why: "根是一条链接".into(),
+    }))
+    .said();
+    assert_eq!(
+        failed,
+        format!(
+            "{bare}{sep}{}",
+            copy_core::copy_text("rsSftp.deploy.skillsFailed", &[("why", "根是一条链接")])
+        )
     );
 }

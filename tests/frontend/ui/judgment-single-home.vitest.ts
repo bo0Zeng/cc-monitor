@@ -68,7 +68,7 @@ import { nonEmpty } from "../../test-support/non-empty.ts";
 type JudgmentId =
   | "J1" | "J2" | "J3" | "J4" | "J5" | "J6" | "J7"
   | "J9" | "J10" | "J11" | "J12" | "J13" | "J14" | "J15" | "J16"
-  | "J17" | "J18" | "J19" | "J20" | "J21" | "J22" | "J23" | "J24" | "J25" | "J26" | "J27" | "J28" | "J29" | "J30" | "J31" | "J32" | "J33" | "J34" | "J35" | "J36" | "J37" | "J38" | "J39" | "J40" | "J41" | "J42" | "J43" | "J44" | "J45" | "J46" | "J47" | "J48" | "J49" | "J50" | "J51" | "J52";
+  | "J17" | "J18" | "J19" | "J20" | "J21" | "J22" | "J23" | "J24" | "J25" | "J27" | "J28" | "J29" | "J30" | "J31" | "J32" | "J33" | "J34" | "J35" | "J36" | "J37" | "J38" | "J39" | "J40" | "J41" | "J42" | "J43" | "J44" | "J45" | "J46" | "J47" | "J48" | "J49" | "J50" | "J51" | "J52" | "J53";
 
 /** TS 孪生的规则指纹：一段字面子串（在**剥过注释**的生产代码里数）。`file` 缺席 = 全体生产段合计。 */
 interface Needle {
@@ -127,11 +127,12 @@ const DESIGN_ADDRESS = /INVARIANTS §\d+|「[^」]{4,}」/;
 
 /**
  * 许登 `mirror` 的那几行（R1 / R4 那条例外：webview 同步调不到 Rust，生在界面里或逐秒变的字界面各留一份读口、对同一份金样）：
- * 取文插值 · 合流复制的整段 · 一件失败复制的那一段 · 会走的钟。登记表里 `mirror` 的行与它两向相等，只许减。
+ * 取文插值 · 复制详情的整段（一件 · 合流）· 会走的钟。登记表里 `mirror` 的行与它两向相等，只许减。
+ * 只对 webview：手机（Kotlin）同步调得到核心，这几条在手机一律只转调核心（`DesktopTwinTest.kt` 钉）。
  */
-const MIRROR_EXCEPTIONS: readonly JudgmentId[] = ["J11", "J26", "J27", "J28"];
+const MIRROR_EXCEPTIONS: readonly JudgmentId[] = ["J11", "J27", "J28"];
 
-const LAUNCH_RS = "src/backend/control/launch_render/ccm_invocation.rs"; // 起会话那一行的渲染（载荷那份删了，最可能长回来的地方跟着挪）
+const LAUNCH_RS = "src/backend/control/sessions/launch/launch_render/ccm_invocation.rs"; // 起会话那一行的渲染（载荷那份删了，最可能长回来的地方跟着挪）
 
 /**
  * ★ 登记表：判定 → 唯一住址，以及 TS 侧的孪生今天在不在。
@@ -153,7 +154,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
   J2: {
     what: "configDir 能不能拼进命令",
     // 规则整份（POSIX 形 ＋ 任一平台形 ＋ 拒绝集）搬进 `acct-core`：后端 `accounts_query.rs::is_safe_config_dir` 成转手的薄壳，
-    //   调用行渲染器与后端 `control/ccm` 直接用 `config_dir_ok`（载荷那一层那一份随它删了）。
+    //   调用行渲染器与后端 `control/sessions/launch/ccm` 直接用 `config_dir_ok`（载荷那一层那一份随它删了）。
     homes: [
       "acct-core::config_dir_posix_ok",
       "acct-core::config_dir_ok",
@@ -179,8 +180,8 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     rustNeedles: [
       { file: LAUNCH_RS, text: "';' | '|' | '&'", count: 0 },
       // 起会话的渲染住后端 `launch_render/mod.rs` ⇒ 私有那份最可能长回来的地方跟着挪。
-      { file: "src/backend/control/launch_render/mod.rs", text: "'-' | '_' | '.' | ' '", count: 0 },
-      { file: "src/backend/control/ccm/plan.rs", text: "free_text_ok(&o.launcher)", count: 0 },
+      { file: "src/backend/control/sessions/launch/launch_render/mod.rs", text: "'-' | '_' | '.' | ' '", count: 0 },
+      { file: "src/backend/control/sessions/launch/ccm/plan.rs", text: "free_text_ok(&o.launcher)", count: 0 },
     ],
   },
   J4: {
@@ -214,8 +215,8 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     // 唯一一份进 `gate-core`：**新建**（本工具铸的名，`§47` ①）· **已有会话**（attach / 送进已在的，
     //   `§47` ②：拒绝集 ＋ 非空，寻址恒 `=<名>:`）。monitor 载荷外层（`payload.rs::check`）· `ccm …` 调用行 · 后端
     //   `ccm/plan.rs::validate_tmux_name`（成只管「说哪一句」的薄壳）都调它；TS 两个谓词与两处内联式子删。
-    // 共享 crate `gate-core` 收成后端模块 `control/gate_rules.rs`（monitor 那一侧的门删了）⇒ homes 换成路径形。
-    homes: ["src/backend/control/gate_rules.rs::new_tmux_name_issue", "src/backend/control/gate_rules.rs::existing_tmux_name_issue"],
+    // 共享 crate `gate-core` 收成后端模块 `control/sessions/terminals/gate_rules.rs`（monitor 那一侧的门删了）⇒ homes 换成路径形。
+    homes: ["src/backend/control/sessions/terminals/gate_rules.rs::new_tmux_name_issue", "src/backend/control/sessions/terminals/gate_rules.rs::existing_tmux_name_issue"],
     status: "zero",
     // §34 Gate 1「只拒空」也在本行：目标都是已有会话 ⇒ 判定就是 `existing_tmux_name_issue`；界面零（空目标原样交给后端，后端入口拒）。
     defs: ["isValidTmuxName", "isValidNewTmuxName", "rejectEmptyTarget"],
@@ -225,22 +226,22 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     ],
     // 禁字集字面量只住 gate-core 一处；后端 plan.rs 那份自己的不许长回来。
     rustNeedles: [
-      { file: "src/backend/control/gate_rules.rs", text: '"*?.:="', count: 1 },
-      { file: "src/backend/control/ccm/plan.rs", text: '"*?.:="', count: 0 },
+      { file: "src/backend/control/sessions/terminals/gate_rules.rs", text: '"*?.:="', count: 1 },
+      { file: "src/backend/control/sessions/launch/ccm/plan.rs", text: '"*?.:="', count: 0 },
       // monitor `tmux.rs` 那一格（Gate 1 调 gate-core 恰一处 · 私有谓词不许长回来）随整份文件删了：
-      //   monitor 不依赖后端 crate，够不到门；送键与杀只收后端门发的令牌（`control/gate.rs`）。
+      //   monitor 不依赖后端 crate，够不到门；送键与杀只收后端门发的令牌（`control/sessions/terminals/gate.rs`）。
     ],
   },
   J7: {
     what: "tmux 名派生 ＋ 撞名避让",
     // 翻 `zero`：派生（`name_segment` → `<段>-cc` / `<段>-fork-cc`）＋ 避让只在后端，
-    //   起会话时那台自己铸（`control/ccm/mod.rs::terminal_name_mint_with`，按那台的会话快照避让）；
+    //   起会话时那台自己铸（`control/sessions/launch/ccm/mod.rs::terminal_name_mint_with`，按那台的会话快照避让）；
     //   界面不要名字（`session-open` 回落在哪个会话）。TS 那份（`remote-launch.ts` 整份 · `shell-quote.ts::tmuxNameSegment` ·
     //   `fork-launch.ts::forkTmuxName`）删。
     homes: [
-      "src/backend/control/ccm/plan.rs::derive_tmux_name",
-      "src/backend/control/ccm/plan.rs::fork_tmux_base",
-      "src/backend/control/ccm/plan.rs::next_free_name",
+      "src/backend/control/sessions/launch/ccm/plan.rs::derive_tmux_name",
+      "src/backend/control/sessions/launch/ccm/plan.rs::fork_tmux_base",
+      "src/backend/control/sessions/launch/ccm/plan.rs::next_free_name",
     ],
     status: "zero",
     defs: ["tmuxNameSegment", "deriveTmuxName", "mintTmuxName", "mintSessionTmuxName", "forkTmuxName"],
@@ -258,7 +259,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     status: "zero",
     defs: ["checkBaseUrl", "baseUrlSaid", "baseUrlIssue", "BASE_URL_ISSUE_PATTERNS"],
     needles: [
-      { text: "new URL(s)", count: 0, file: "src/frontend/ui/settings/account-new-form.ts" },
+      { text: "new URL(s)", count: 0, file: "src/frontend/ui/features/accounts/settings/account-new-form.ts" },
       { text: "127(\\.\\d{1,3}){3}", count: 0 },
     ],
     rustGone: ["src/comms/outward/upstream.rs::host_is_loopback", "src/common/creds-core/src/store.rs::check_base_url_shape"],
@@ -309,10 +310,10 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     homes: ["shell-quote-core::bus_id_ok"],
     status: "zero",
     defs: ["isValidBusId", "refuseBadId"],
-    needles: [{ text: "/^[A-Za-z0-9_][A-Za-z0-9_-]*$/", count: 0, file: "src/frontend/ui/cc-bus-control.ts" }],
+    needles: [{ text: "/^[A-Za-z0-9_][A-Za-z0-9_-]*$/", count: 0, file: "src/frontend/ui/features/bus/cc-bus-control.ts" }],
     // 后端入口接的是共享那一个，没有自己再写一份字符集。
     rustNeedles: [
-      { file: "src/backend/control/cc_bus.rs", text: "shell_quote_core::bus_id_ok(v)", count: 1 },
+      { file: "src/backend/control/bus/mod.rs", text: "shell_quote_core::bus_id_ok(v)", count: 1 },
     ],
   },
   J13: {
@@ -338,7 +339,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     //   条数上限：界面不交 `limit` ⇒ 每台用 `search_rules::DEFAULT_LIMIT`（`history.ts` 那份 300 的副本删了）。
     // 通用口径住 `history/search_rules.rs`（`DEFAULT_LIMIT` 与收 limit 的 `clamp_limit` 同一份文件；住址格只认 `fn`）；
     //   最近优先那一条排法与几台并一列住 `face-core/src/column.rs`（`merge_by` 是拼起来照 `sort_by_recency` 排；历史页 · 手机会话屏同一份），
-    //   合并写结果头那一句住 `face-core/src/search.rs`；线上形那一份（`cmd-wire/src/search.rs`）只留类型。
+    //   合并写结果头那一句住 `face-core/src/search.rs`；线上形那一份（`cmd-wire/src/sessions/history/search.rs`）只留类型。
     homes: [
       "face-core::sort_by_recency",
       "face-core::merge_by",
@@ -347,10 +348,10 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     ],
     status: "zero",
     // 多机合并排序只许一份：线上形那一份（只留类型）不许再长出排序。
-    rustGone: ["src/common/cmd-wire/src/search.rs::sort_by_recency"],
+    rustGone: ["src/common/cmd-wire/src/sessions/history/search.rs::sort_by_recency"],
     defs: ["mergeSearchResults"],
     needles: [
-      { text: "limit: 300", count: 0, file: "src/frontend/ui/views/history.ts" },
+      { text: "limit: 300", count: 0, file: "src/frontend/ui/features/sessions/history/views/history.ts" },
       { text: "b.updatedAt - a.updatedAt", count: 0 },
     ],
   },
@@ -414,7 +415,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     gen: {
       file: "src/frontend/ui/generated/judgment-rules.ts",
       exports: ["AUTH_KINDS", "AuthKind"],
-      importers: ["src/frontend/ui/accounts.ts"],
+      importers: ["src/frontend/ui/features/accounts/accounts.ts"],
     },
     parity: {
       via: "tests/__fixtures__/accounts.golden.json",
@@ -495,25 +496,13 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     defs: ["formatTimestampShort", "rowTime", "sectionKey", "sectionLabel", "spanText", "hitTime"],
     needles: [{ text: "getSeconds", count: 0 }],
   },
-  J26: {
-    what: "一行汇总底下几件各自的失败 ⇒ 复制出去的整段（主界面合流 ×N · 文件窗口进度那一行）",
-    homes: ["copy-core::many"],
-    // 认可的双读口（与 J24 同理）：复制出去的字由各自那一端拼（界面拼 toast / 消息的段，文件窗口拼进度行的段），排法一条规则，各对同一份金样。
-    status: "mirror",
-    defs: ["detailMany"],
-    needles: [],
-    parity: {
-      via: "tests/__fixtures__/detail-many.golden.json",
-      tests: ["tests/common/copy-core/detail_tests.rs", "tests/frontend/ui/kit/detail.vitest.ts"],
-    },
-    why: "复制详情条带 §5「合流 ×N 复制出全部段」—— 两个前端各拼自己那几段，排法同一条",
-  },
   J27: {
-    what: "一件失败复制出去的整段（那一句 ＋ 下面原样接详情；详情空白 ⇒ 只剩那一句）",
-    homes: ["copy-core::one"],
-    // 认可的双读口（同 J26）：界面拼［复制详情］复制出去的那一段，后端拼 CLI `--text` 失败那一形，排法一条规则，各对同一份金样。
+    what: "复制详情出去的整段：一件（那一句 ＋ 下面原样接详情；详情空白 ⇒ 只剩那一句）· 一行汇总底下几件（合流 ×N · 文件窗口进度那一行）",
+    homes: ["copy-core::one", "copy-core::many"],
+    // 认可的双读口：界面拼［复制详情］复制出去的那一段（`detailMany` 只被同一文件的 `detailBody` 调，合流那一支），
+    //   后端拼 CLI `--text` 失败那一形、文件窗口拼进度行的段，排法一条规则，各对同一份金样。
     status: "mirror",
-    defs: ["detailBody"],
+    defs: ["detailBody", "detailMany"],
     needles: [],
     parity: {
       via: "tests/__fixtures__/detail-many.golden.json",
@@ -523,11 +512,11 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
   },
   J28: {
     what: "短时长（N5：45s · 6m · 1h50m · 3d）与距今（+12m）⇒ 会走的钟那一截 · 已等多久 · 到重置还有多久",
-    homes: ["copy-core::short_duration", "copy-core::rel_duration"],
+    homes: ["copy-core::short_duration", "copy-core::rel_duration", "copy-core::clock"],
     // 认可的双读口（与 J24 同理）：核心写静态的那一刻填一次（`…Text` · `…RelText`），桌面会走的钟只留这一个读口（`duration-format.ts`），
     //   手机经 JNI 调核心那一份；界面别处自己拼时长由出口扫描判据（`exit-judgment-scan.vitest.ts` 的 `durUnit`）钉着。
     status: "mirror",
-    defs: ["fmtDur"],
+    defs: ["fmtDur", "clockNow"],
     needles: [],
     parity: {
       via: "tests/__fixtures__/short-duration.golden.json",
@@ -566,7 +555,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
   J33: {
     what: "这台本来那一份登录（不设配置目录）的号名 / 路由段是哪个",
     // 账号库清单里写它的名字、上游选择在 `/t/` 路由里写它的账号段、号名的字认它 —— 三处不各写一个 `"0"`
-    //   （`accounts/manage/model.rs` · `upstream_select/endpoint.rs` · `quota/name_words.rs`）。账号域的两半互不引用，
+    //   （`accounts/manage/model.rs` · `relay/endpoint.rs` · `quota/name_words.rs`）。账号域的两半互不引用，
     //   所以住共享 crate：三处都引它。
     homes: ["acct-core::BARE_ACCOUNT"],
     status: "zero",
@@ -574,7 +563,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     needles: [],
     rustNeedles: [
       // `model.rs` 那一份旧名进了 retired-names，全仓那张网看着它，这里不再另钉一根针。
-      { file: "src/backend/accounts/upstream_select/endpoint.rs", text: 'BASE_ACCOUNT_SEGMENT: &str = "0"', count: 0 },
+      { file: "src/backend/accounts/relay/endpoint.rs", text: 'BASE_ACCOUNT_SEGMENT: &str = "0"', count: 0 },
       { file: "src/backend/accounts/quota/name_words.rs", text: '&str = "0"', count: 0 },
     ],
   },
@@ -591,7 +580,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
       { text: "...q.unseen]", count: 0 },
     ],
     rustNeedles: [
-      { file: "src/backend/faces/rotation_face.rs", text: "r.account != crate::accounts::quota::name_words::HOME_ACCOUNT", count: 0 },
+      { file: "src/backend/faces/accounts/rotation/rotation_face.rs", text: "r.account != crate::accounts::quota::name_words::HOME_ACCOUNT", count: 0 },
     ],
   },
   J35: {
@@ -682,12 +671,12 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
       { text: ".find((a) => a.isDefault) ??", count: 0 },
       { text: 'a.mode === "isolated" && a.authReady', count: 0 },
     ],
-    rustGone: ["src/backend/control/ccm/plan.rs::default_name"],
-    rustNeedles: [{ file: "src/backend/control/launch_account.rs", text: '.find(|a| a.is_default)', count: 0 }],
+    rustGone: ["src/backend/control/sessions/launch/ccm/plan.rs::default_name"],
+    rustNeedles: [{ file: "src/backend/control/sessions/launch/launch_account.rs", text: '.find(|a| a.is_default)', count: 0 }],
   },
   J40: {
     what: "Markdown 怎么解析成块树 · 长正文在哪分段 · 代码高亮成哪一类 · 工具结果剥行号前缀 · 计划格引用插在树上哪",
-    // 唯一的家是后端链的判定类 crate `md-core`（线上形 `cmd_wire::md::Doc` · `SegHl`）；界面只照树排（`md-view.ts`），没有解析器。
+    // 唯一的家是后端链的判定类 crate `md-core`（线上形 `cmd_wire::sessions::record::md::Doc` · `SegHl`）；界面只照树排（`md-view.ts`），没有解析器。
     homes: [
       "md-core::parse",
       "md-core::segment",
@@ -725,7 +714,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     what: "平台原语只一个家：目录锁 · 只给本人的目录 · 自家状态的原子写 · /proc/<pid>/stat 怎么切 · Windows 进程表 · CREATE_NO_WINDOW",
     // 唯一的家是 `platform-core`；后端 `platform/` 与壳 `platform/` 只留造那一句的一层。
     //   全量的「本包之外零份」由 `tests/common/platform-core/single_home_tests.rs` 钉；这里登记并家之后不许长回来的那几个旧名。
-    homes: ["platform-core::hold", "platform-core::try_hold", "platform-core::private_dir", "platform-core::private_dir_all", "platform-core::write_atomic", "platform-core::parse_stat", "platform-core::processes"],
+    homes: ["platform-core::hold", "platform-core::try_hold", "platform-core::private_dir", "platform-core::private_dir_all", "platform-core::write_atomic", "life-core::parse_stat", "platform-core::processes"],
     status: "zero",
     defs: [],
     needles: [],
@@ -733,6 +722,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
       "src/frontend/shell/src/platform/fs.rs::dir_lock_name",
       "src/backend/platform/lock.rs::mutex_name",
       "src/backend/platform/linux_tables.rs::parse_stat",
+      "src/devsched/node/src/procs.rs::parse_stat",
       "src/backend/platform/proc.rs::parse_tty_nr_from_stat",
       "src/common/host-core/src/atomic.rs::atomic_replace_path",
       "src/frontend/shell/src/platform/own_fs.rs::write_atomic",
@@ -758,7 +748,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
       { file: "src/backend/history/search_rules.rs", text: "chars().take(8)", count: 1 },
       { file: "src/backend/history/session_hidden.rs", text: "chars().take(8)", count: 0 },
       { file: "src/backend/history/history_list.rs", text: "chars().take(8)", count: 0 },
-      { file: "src/backend/faces/sessions_batch_face.rs", text: "chars().take(8)", count: 0 },
+      { file: "src/backend/faces/sessions/launch/sessions_batch_face.rs", text: "chars().take(8)", count: 0 },
     ],
   },
   J45: {
@@ -772,7 +762,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
   },
   J46: {
     what: "分块传那一圈：一块多大 · 逐块送进那台暂存区 · 整份摘要 · 现造暂存键",
-    // 唯一的家是 `chunk-core`：文件窗口 · 手机嵌的核心 · 本机后端（桌面附件草稿那一圈 `control/attach_upload.rs`）共用；界面只交名单（`attach-draft.ts`）。
+    // 唯一的家是 `chunk-core`：文件窗口 · 手机嵌的核心 · 本机后端（桌面附件草稿那一圈 `control/sessions/record/attach_upload.rs`）共用；界面只交名单（`attach-draft.ts`）。
     homes: ["chunk-core::stage", "chunk-core::CHUNK", "chunk-core::key_of"],
     status: "zero",
     defs: ["CHUNK"],
@@ -835,7 +825,7 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
     gen: {
       file: "src/frontend/ui/generated/judgment-rules.ts",
       exports: ["WAITING_DOTS"],
-      importers: ["src/frontend/ui/session-face.ts", "src/frontend/ui/session-status.ts", "src/frontend/ui/views/history-rows.ts"],
+      importers: ["src/frontend/ui/features/sessions/session-face.ts", "src/frontend/ui/features/sessions/session-status.ts", "src/frontend/ui/features/sessions/history/views/history-rows.ts"],
     },
     parity: {
       via: "src/frontend/ui/generated/judgment-rules.ts",
@@ -855,6 +845,25 @@ const JUDGMENTS: Record<JudgmentId, Judgment> = {
       { text: "cappedCount(tab.", count: 0 },
       { text: "cappedCount(s.unread", count: 0 },
     ],
+  },
+  J53: {
+    what: "待发挂多久算过了寿命（＝ 主人记见过的编号多久；挂过的不照原编号重交）",
+    // 数只住契约 crate（`cmd_wire::sessions::record::queue::SEEN_KEEP_MS`），后端去重照它记、现生成进 `judgment-rules.ts`（手机的 Kotlin 契约常量从这里生成）；
+    //   界面原先自己写一份 `PENDING_LIFE_MS`，已删；待发的寿命如今由本机后端那张待发桌子判（`face_core::outbox`），界面一处都不读它。
+    homes: ["cmd-wire::SEEN_KEEP_MS"],
+    status: "generated",
+    defs: [],
+    gone: ["PENDING_LIFE_MS"],
+    needles: [],
+    gen: {
+      file: "src/frontend/ui/generated/judgment-rules.ts",
+      exports: ["SEEN_KEEP_MS"],
+      importers: [],
+    },
+    parity: {
+      via: "src/frontend/ui/generated/judgment-rules.ts",
+      tests: ["tests/frontend/shell/payload_judgment_rules.rs"],
+    },
   },
 };
 
@@ -885,7 +894,6 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     account_selectable: "J29",
     effective_default: "J29",
     is_deceptive_char: "J2",
-    SUPPORTED_SCHEMA: NONE,
     // 账号清单的查法（A5-7）：后端与手机核心照它，界面不另判，没有孪生。
     route_id: NONE,
     is_api_key: NONE,
@@ -922,16 +930,19 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     take: NONE,
     up: NONE,
     want: NONE,
+    // 同时在途几块（`WINDOW`）与读长过上限那一格的码 · 那一句（`TooLarge::CODE` · `TooLarge::said`）：传块那一圈的两端（后端 · 文件窗口 · 手机核心）照它；
+    //   界面不传块。`session-reads.ts` 认的 `"too_large"` 是帧应答整份超上限那一码（后端明拒），不是这一格的孪生。
+    WINDOW: NONE,
+    CODE: NONE,
+    said: NONE,
   },
   // 一组一条命令的全过程与它的字：后端 · 文件窗口 · 手机嵌的核心照它；界面（TS）不做文件的一组，没有孪生。
   "batch-core": {
     BATCH_BUDGET: NONE,
     CMD_STOP: NONE,
     EXISTS: NONE,
-    CUTS_MAX: NONE,
     // 文件名拆「名 ＋ 扩展名」（保留两份的另起名 · 「复制为」的缺省名）；界面（TS）不给文件起名，没有孪生。
     split_ext: NONE,
-    copy_many: NONE,
     copy_body: NONE,
     text: NONE,
     of_cell: NONE,
@@ -941,11 +952,9 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     whole: NONE,
     run: NONE,
     title_of: NONE,
-    name_of: NONE,
     failed_lines: NONE,
     copy_details: NONE,
     retry_plan: NONE,
-    undo_groups: NONE,
     undo_plan: NONE,
     cut_line: NONE,
     cut_left_line: NONE,
@@ -983,22 +992,30 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     pick: NONE,
   },
   "cmd-wire": {
-    // 两个语义位名（显示态 `slot` · 窗口键 · 策略设置与叫醒的 `w`）只住 `cmd_wire::quota`；后端生产段零字面量由 `quota_rows_tests::slot_names_live_only_in_cmd_wire` 钉。
+    // 两个语义位名（显示态 `slot` · 窗口键 · 策略设置与叫醒的 `w`）只住 `cmd_wire::accounts::quota`；后端生产段零字面量由 `quota_rows_tests::slot_names_live_only_in_cmd_wire` 钉。
     //   TS 没有同名常量；界面拿 `"5h"` 当键去取后端成品的那几处（`rot-board.ts` · `settings/accounts-section.ts`）随「界面照成品画」那几块收。
     SLOT_5H: NONE,
     SLOT_7D: NONE,
     // 那台没有常驻后端时那一码（`cmd_wire::phone::CALL_ABSENT`）：后端 `wire::listen` 照原名转出、face-core 判没答上那一句时引它；TS 侧没有孪生。
     CALL_ABSENT: NONE,
+    // 应答那一行后跟着的体装进应答帧（`with_body`）：只在 Rust，TS 没有对应的一份。
+    with_body: NONE,
     // 活卡的变化那一处（`cmd_wire::live::LiveChange::at`，类型从 face-core 挪来）：界面照画，TS 侧没有孪生。
     at: NONE,
+    // 往那台搬字节假定的保底速率（`cmd_wire::files::RELAY_FLOOR_BPS`，只在 cmd-wire 一处定义）：壳分页读一大份（`frame_query`）与文件窗口存大文本 · 拉图（`writeops::by_bytes`）的期限共用它；TS 侧没有孪生。
+    RELAY_FLOOR_BPS: NONE,
     // 菜单成品里那一件那一行（`cmd_wire::files::DeskMenu::act`）：文件窗口照它读灰不灰 · 字；界面不碰文件菜单，TS 侧没有孪生。
     act: NONE,
     // 接常驻后端那一句拒绝的原因词（客户端照它判、后端照它写）只住 `cmd_wire::attach`；TS 不读 ⇒ NONE。
     REFUSE_ABSENT: NONE,
     REFUSE_MALFORMED: NONE,
     REFUSE_UNREACHABLE: NONE,
+    // 隐藏组的保留 id（`cmd_wire::sessions::groups::HIDDEN_GROUP`）：后端 `here_of` · `move_at` 与 face-core 合并照它认。
+    //   TS · 手机都没有同名常量：桌面与手机都照 `groups-read` 里 `kind = hidden` 那一组的 id 交（桌面 `TabBarPrefs.hiddenGroup`），不写字面量。
+    HIDDEN_GROUP: NONE,
     LOCAL: "J36",
     KEYS_NOT_NAMES: "J39",
+    SEEN_KEEP_MS: "J53",
     // 失败信封的唯一一份（`failed.rs`）：`Failed` 的造法 · 取码兜底 · 拒绝那一形；后端 · 壳 · 文件窗口 · 手机核心都用它，界面读生成的 `Failed` 照摆，TS 侧没有孪生。
     failed: NONE,
     code_or_fallback: NONE,
@@ -1039,6 +1056,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     DISCONNECTED: NONE,
     TIMEOUT: NONE,
     CANCELLED: NONE,
+    // 应答的体超限那个码：只由 `InboundClient::body_over` 交，界面照抄回包里的码。
+    BODY_TOO_LARGE: NONE,
     // 形状指纹表与查表：只有拿着 hello 的 Rust 那一侧（monitor 的 `Offer`）比，界面不比。
     SHAPES: NONE,
     shape_of: NONE,
@@ -1054,8 +1073,14 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     tail: NONE,
     child: NONE,
     common_dir: NONE,
+    // 几对整条路径 ⇒ 一条 `files-copy`（`FilesCopyReq::of_pairs`）：文件窗口 · 一组的计划照它拼；界面不拼文件命令，TS 侧没有孪生。
+    of_pairs: NONE,
+    // 窗口与本机后端之间一段多大（存大文本截段 · 拉图分段，`files::RELAY_PART`）：界面不截段，TS 侧没有孪生。
+    RELAY_PART: NONE,
     // 摘要的十六进制长度（`Sha256Hex` 照它判；后端 digest · 文件窗口 editor 都引它）：界面不认摘要，TS 侧没有孪生。
     SHA256_HEX_LEN: NONE,
+    // 一批会话一问的上限（`sessions-batch` · `session-batch` · `terminals-end` 与攒撤销那几问都照它）：后端判，界面不数，TS 侧没有孪生。
+    MAX_BATCH: NONE,
     bytes: NONE,
     // base64 编 · 解（`b64.rs`）：界面不编不解，TS 侧没有孪生。
     b64_encode: "J47",
@@ -1089,6 +1114,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     BODY_TAGS: NONE,
     // 线上 `failed` 那一格的兜底码（`Failed::code_or_fallback` 引它）：界面照回包里的码判，TS 侧没有孪生。
     FALLBACK_CODE: NONE,
+    // 部署够不着那台的那一码（`UNREACHABLE`，两边引同一份常量）：界面照回包里的码判，TS 侧没有孪生。
+    UNREACHABLE: NONE,
     // 帧的线上形（`frame`）：一行解一帧 · 宿主那个词（`terminals-list` 的 `host` 与容器那一格同一套）。
     //   解帧的是 Rust 那几端（壳 · 通信层 · 手机核心）；界面读壳转过的载荷，TS 侧没有孪生。
     decode: NONE,
@@ -1097,11 +1124,12 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     // 接常驻流那两行（`attach`）的一整行写法：握手只在 Rust 那几端（后端 · 通信层 · 本机宿主），界面不握手，TS 侧没有孪生。
     line: NONE,
     as_wire: NONE,
-    // 帧表（`frame_shapes` · `frame::gated_tys`）与指纹算法（`fingerprint`，测试档）：两端比的那一张由类型现算；界面不比，TS 侧没有孪生。
+    // 帧表（`frame_shapes` · `frame::gated_tys`）与指纹算法（`fingerprint`，测试档；`shape_text` 算指纹前剥注释）：两端比的那一张由类型现算；界面不比，TS 侧没有孪生。
     FRAMES: NONE,
     gated_tys: NONE,
     ty_of: NONE,
     fnv32: NONE,
+    shape_text: NONE,
     // 传输入参补上机器名（`on`，文件窗口拼寻址本机的 `transfer-copy` 用）。界面不开单，TS 侧没有孪生。
     on: NONE,
     // 线上一家 agent 的名字（`AgentKind`）：收下 · 取串。不是判定（kind ⇄ 路由名那一换住后端 `agents`）；界面拿生成的类型当串用，没有孪生。
@@ -1123,9 +1151,68 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     ask: NONE,
     // 这颗点说在等人（`frame::SessionDot::waits_for_human`，哪几颗算住 `SessionDot::WAITING`）：界面照生成物 `WAITING_DOTS` 查（J51）。
     waits_for_human: "J51",
+    // 状态点画成什么（`dot_look`：`SessionDot::look` · `MachineDot::look`）：两端照生成物 `dot-looks.ts` · `DotLooks.kt` 画，TS 侧没有孪生。
+    look: NONE,
     WAITING: "J51",
+    // 附件目录的名字与编号的认法（`sessions::record::attachment::layout`）：落附件的后端 · 手机核心照它；界面只摆回包里的路径，TS 侧没有孪生。
+    DIR: NONE,
+    GITIGNORE: NONE,
+    GITIGNORE_BODY: NONE,
+    ID_LEN: NONE,
+    id_of: NONE,
+    is_id: NONE,
+    rel_of: NONE,
+    parse_rel: NONE,
+    // 投一句那台回的码怎么分 · 等多久（`sessions::record::queue`）：码怎么分由本机后端那张待发桌子调核心判，界面不分码，只拿生成物 `judgment-rules.ts` 里的 `PUT_WAIT_MS` 定说一句等多久；手机读 `gen/Generated.kt`，都不另写一份。
+    PUT_NO_RECEIPT: NONE,
+    PUT_READ_LIST: NONE,
+    PUT_WAIT_MS: NONE,
+    // 远端那台不认的机器名（`UNKNOWN_MACHINE`）· 一台的「这里」怎么认（`here_of`）：后端 · 手机核心照它判，界面照回包摆，TS 侧没有孪生。
+    UNKNOWN_MACHINE: NONE,
+    here_of: NONE,
+    // 记录收到那一刻 · 需手动与轮次收到的格（`received_*`）· 历史分页那一窗（`window`）：后端写进回包、界面照抄，TS 侧没有孪生。
+    received_at: NONE,
+    received_needs: NONE,
+    received_turns: NONE,
+    window: NONE,
   },
   "face-core": {
+    // 会话栏与组（`face-core/src/bar.rs` · `groups.rs`：rank 铸法 · 栏上先后 · 摆栏 · 落点算术 · 组名与嵌套）：本机后端与手机核心同一份，
+    //   界面照栏成品画（`tab-bar-view.ts` 不排不铸），TS 侧没有孪生。
+    DIGITS: NONE,
+    MAX_DEPTH: NONE,
+    NAME_MAX: NONE,
+    RANK_MAX: NONE,
+    between: NONE,
+    lay: NONE,
+    name_for: NONE,
+    nest_chain: NONE,
+    order: NONE,
+    plan: NONE,
+    rank_ok: NONE,
+    records: NONE,
+    // 待发的状态机（`face-core/src/outbox.rs`）：本机后端那张待发桌子与手机核心同一份；桌面界面只照桌子推来的成品画（`outbox.ts` 不判），TS 侧没有孪生。
+    after_cut: NONE,
+    due: NONE,
+    edit_held: NONE,
+    edit_unclear: NONE,
+    end: NONE,
+    expired: NONE,
+    put_try: NONE,
+    row: NONE,
+    same_as: NONE,
+    settle: NONE,
+    went_in: NONE,
+    withdraw_end: NONE,
+    withdraw_plan: NONE,
+    // 远端屏那一跳（`face-core/src/screens.rs`：命令词 · 没开成时 stderr 那一行的写与读）：那台的 `--screen-attach` 写、本机后端与手机核心读；
+    //   界面只照摆后端 · 核心写好的那一句，TS 侧没有孪生。
+    ATTACH: NONE,
+    HOLD: NONE,
+    FAILED_PREFIX: NONE,
+    attach_argv: NONE,
+    failed_line: NONE,
+    refusal: NONE,
     // ↗ 浮层那一张（`face-core/src/front.rs`：窗口那一跳每种结局码的那一张 `missed_faces` · 会话为什么没有链 `Unplaced::face`）：只有本机后端写、壳照结局码挑、界面照摆；TS 侧没有孪生（A16-1-8）。
     missed_faces: NONE,
     face: NONE,
@@ -1178,6 +1265,9 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     missed: NONE,
     needs_reply: NONE,
     search_reply: NONE,
+    // 摊一列的切段与「分叉 N」那一句（`column::sections` · `column::forks_text`）：本机后端与手机会话屏同一份；界面照回包的 `sections` · `forksText` 摆，TS 侧没有孪生。
+    sections: NONE,
+    forks_text: NONE,
   },
   "md-core": {
     // 解析 · 分段 · 高亮（`md-core/src/{parse,segment,highlight}.rs`）：后端算、两端照 `Doc` 排；TS 侧的孪生见 J40。
@@ -1214,6 +1304,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     format_elapsed: "J24",
     short_duration: "J28",
     rel_duration: "J28",
+    // 会走的钟填 `{dur}`：手机经 JNI 调它；桌面那一份是 J28 读口里的 `clockNow`。
+    clock: "J28",
     size_text: "J31",
     count_text: "J32",
     // 路径的显示形（家那一截写成 `~`）：后端与壳把显示形写进回包，界面 · 手机照抄，TS 侧没有孪生（`kit/path.ts::homeShort` 已删）。
@@ -1233,6 +1325,13 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     reply_unreadable: "J22",
     unavailable: "J38",
     TABLE_JSON: NONE,
+    // 叶子把内嵌的那一张交进来 · 装上的那一份 · 取文用的那一张 · 没装时读盘那一张：TS 侧读口是 `copy-table.ts`（Vite 读同一个目录），没有孪生。
+    install: NONE,
+    installed: NONE,
+    table: NONE,
+    table_on_disk: NONE,
+    // 带上限整读超了那一句（上限 · 实际大小）：读盘的几处都经它，界面不整读、没有孪生。
+    over_cap_text: NONE,
     // 天数 ⇒ 公历（后端 · monitor · 文件窗口写日期与「复制详情」的时刻都经它）；界面那一份 TS 删了（J23 zero）。
     civil_from_days: "J23",
     // 「复制详情」那几行的排法（`detail` 模块：项名闭集 · 一项一行 · 原话截断 · 时刻写法）：三端写详情只经这一份，
@@ -1248,22 +1347,24 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     has_block: NONE,
     insert: NONE,
     item: NONE,
+    // 别台写好的那份补上这边的原话（已有原话照它）：后端拼复制详情时用，界面只收写好的详情。
+    or_raw: NONE,
     // 「对象」那一项（只收标识：会话写机器 ＋ 短 sid，不写标题）；界面不写详情。
     target: NONE,
     // 「码 ＋ 一句 ＋ 原话 ＋ data」（`said` 模块，后端与共享契约 crate 同一份）：界面只收后端写好的句子与详情，TS 侧没有孪生。
     and_raw: NONE,
     coded: NONE,
+    copy_detail: NONE,
     logged: NONE,
+    recoded: NONE,
     retold: NONE,
     with_data: NONE,
     with_raw: NONE,
     with_written: NONE,
     wrap: NONE,
-    // 契约错那一串（那一句 ＋ 隔一个控制字符的英文诊断）的拼 · 拆：后端 · 拨号核心写、失败信封那一处拆；界面只收拆好的那一句与原话，TS 侧没有孪生。
+    // 契约错交整份 Said（那一句 ＋ 英文诊断进原话）：后端 · 拨号核心写；界面只收那一句与复制详情，TS 侧没有孪生。
     malformed_said: NONE,
-    parts: NONE,
-    joined: NONE,
-    many: "J26",
+    many: "J27",
     one: "J27",
     // 读回别处写好的一份详情（后端读装后端那一步的详情）；界面不取。
     parse: NONE,
@@ -1288,6 +1389,11 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     strip: NONE,
     label: NONE,
     local: NONE,
+  },
+  "copy-table": {
+    // 文案表的编译期内嵌（叶子依赖它，入口头一件事交给 copy-core）：TS 侧经 Vite 读同一个目录，没有孪生。
+    TABLE_JSON: NONE,
+    install: NONE,
   },
   "creds-core": {
     ACCOUNTS_FIELD: NONE,
@@ -1318,6 +1424,12 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     MASK_KEEP: NONE,
     merge_account_base_url: NONE,
     merge_account_key: NONE,
+    // 号的鉴权式 · 模型名映射那两格与删 key 的纯变换（后端写口 · 清单行调它；TS 侧只经生成物拿成品，没有孪生）。
+    MODELS_FIELD: NONE,
+    drop_account_key: NONE,
+    merge_account_auth_style: NONE,
+    merge_account_models: NONE,
+    slots: NONE,
     merge_key: NONE,
     needs_attention: NONE,
     new: NONE,
@@ -1340,10 +1452,15 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     said: NONE,
     template: NONE,
     to_pretty_json: NONE,
+    // 凭据文件收成只本人可读写（`perm::restrict_private`）：写凭据的后端与壳照它；界面不碰文件权限，TS 侧没有孪生。
+    restrict_private: NONE,
   },
-  // `gate-core` 那一格删了：它收成后端模块（`control/gate_rules.rs`），不再是共享 crate，不在本表人群里。
+  // `gate-core` 那一格删了：它收成后端模块（`control/sessions/terminals/gate_rules.rs`），不再是共享 crate，不在本表人群里。
   // monitor ↔ 文件窗口进程的契约：开窗种子 · 就绪行 · 开终端那一问（TS 侧无孪生）。
   "filewin-contract": {
+    // 通道上带体的那一问：JSON 后跟 `\n` 再跟体（`join_body` · `split_body`），TS 没有对应的一份。
+    join_body: NONE,
+    split_body: NONE,
     BIN_ENV: NONE,
     // 「这扇窗手上有什么会被打断」那一条的名字（窗口说给 monitor、monitor 自己接）；TS 侧没有孪生。
     FILEWIN_BUSY_OP: NONE,
@@ -1425,6 +1542,56 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     read: NONE,
     write: NONE,
   },
+  // 进程怎么收场（触发的写法与判法 · 收场入口 · 只一个 · 只在根下清 · 按 pid 停 · /proc stat 怎么切）：开发调度的编译节点 · 后端 · platform-core 同一份；
+  // 界面不判收场，TS 侧没有孪生（`/proc/<pid>/stat` 怎么切是 J43 那一条的家）。
+  "life-core": {
+    fired: NONE,
+    // 触发是不是一段持续的时长（`Trigger::is_span`）：界面不判收场，TS 侧没有孪生。
+    is_span: NONE,
+    asked: NONE,
+    wind_down: NONE,
+    psi_some: NONE,
+    psi: NONE,
+    parse_meminfo_available: NONE,
+    mem_available: NONE,
+    mem_total_mib: NONE,
+    cgroup_dir: NONE,
+    totals: NONE,
+    free_bytes: NONE,
+    rlimit_nproc: NONE,
+    zombie: NONE,
+    parse_stat: "J43",
+    stat: NONE,
+    account_threads: NONE,
+    exclusive: NONE,
+    shared: NONE,
+    POLL_MS: NONE,
+    open: NONE,
+    same: NONE,
+    signal: NONE,
+    gone_within: NONE,
+    ALL: NONE,
+    name: NONE,
+    from_name: NONE,
+    text: NONE,
+    threshold: NONE,
+    holds: NONE,
+    parse: NONE,
+    merge: NONE,
+    render: NONE,
+    get: NONE,
+    AFTER_HITS: NONE,
+    new: NONE,
+    triggers: NONE,
+    observe: NONE,
+    refuses: NONE,
+    soonest: NONE,
+    ASIDE: NONE,
+    set_aside: NONE,
+    remove_entries: NONE,
+    adopt: NONE,
+    fresh_id: NONE,
+  },
   // 等一个进程退出的平台原语（Linux pidfd · Windows 句柄 · 别处轮询）：后端 · monitor 同一份，不判业务；TS 侧没有孪生。
   "pidwatch-core": {
     pidfd_open: NONE,
@@ -1440,6 +1607,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
   },
   // 平台原语（目录锁 · 只给本人的目录 · 自家状态的原子写 · /proc stat · 进程表 · CREATE_NO_WINDOW）：后端 · 壳 · host-core 同一份；TS 侧没有孪生。
   "platform-core": {
+    // 写一份不 fsync 的原子替换（`write_atomic_unsynced`：可丢的缓存那几份用）：只有后端写盘，TS 侧没有孪生。
+    write_atomic_unsynced: NONE,
     create_new_private: NONE,
     write_atomic: "J43",
     PRIVATE_DIR_MODE: NONE,
@@ -1448,13 +1617,15 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     hold: "J43",
     try_hold: "J43",
     CREATE_NO_WINDOW: NONE,
-    parse_stat: "J43",
     processes: "J43",
     // 本机时区：那一刻的偏移 · 时区名（去哪儿找归本包，算不算数由调用方给）· 名字长相 · 信封里给它留的位子；后端 · 壳 · 文件窗口都调它，TS 侧零孪生（界面不碰时区）。
     offset_secs: NONE,
     iana_name: NONE,
     looks_iana: NONE,
     TZ_ROOM: NONE,
+    // 目录项落盘（`atomic::settle_dir`）与放锁失败的回报口（`dir::on_release_failed`）：写盘的那几个进程调它；界面不碰盘，TS 侧没有孪生。
+    settle_dir: NONE,
+    on_release_failed: NONE,
   },
   // 测试档的家一开始就是沙箱（各 crate 只在 dev 侧引它）；TS 侧没有孪生。
   "test-home": {
@@ -1478,6 +1649,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     // 判据要「别人持着一把排他文件锁」只从这一口拿、经 `let_go` 放（unix 上是真子进程持锁，没拿上不说 ok）；TS 侧没有孪生。
     held_elsewhere: NONE,
     let_go: NONE,
+    // 判据把本测试二进制清环境重起一次只从这一口拿（沙箱标记交给子进程，不另建沙箱根）；TS 侧没有孪生。
+    rerun: NONE,
   },
   "cap-core": {
     // 带上限的同步读只经这三样（读到流尽 · 读一个窗口 · 读本机文件前的预检）：后端 · 壳 · 手机核心同一份；TS 侧没有孪生。
@@ -1486,10 +1659,33 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     read_capped_regular: NONE,
     // 上限的字节数折成 `usize`（给拿 `len()` 比的调用处）：只在 `Cap` 上算这一处；TS 侧没有孪生。
     as_len: NONE,
+    // 进后端的一行的上限（后端读行 · 文件窗口存盘装不装得进一行同取它）：界面不发大行 ⇒ TS 侧没有孪生。
+    INBOUND_LINE_BYTES: NONE,
   },
   "relay-route-core": {
+    // 本机后端自家那几份文件的留存与写盘节奏（各 `*_KEPT_MS` · `DAY_MS` · `CACHE_DEBOUNCE_MS` · `SEEN_FLUSH_MS` · `debounced` · `retained`）、
+    //   退役名单（`RETIRED_HOME_ENTRIES`）· 声明表与骨架（`own_files` · `shaped`）· 待发落盘那一份（`OUTBOX_FILE` · `OUTBOX_REL`）：只有后端读写，界面照数据页回包画，TS 侧没有孪生。
+    CACHE_DEBOUNCE_MS: NONE,
+    DAY_MS: NONE,
+    KEPT_OLDER_MS: NONE,
+    LINEAGE_KEPT_MS: NONE,
+    RETIRED_HOME_ENTRIES: NONE,
+    ROTATION_KEPT_MS: NONE,
+    SEEN_FLUSH_MS: NONE,
+    SESSION_FILES_KEPT_MS: NONE,
+    debounced: NONE,
+    own_files: NONE,
+    retained: NONE,
+    shaped: NONE,
+    OUTBOX_FILE: NONE,
+    OUTBOX_REL: NONE,
+    // 那台后端一条子命令在远端 shell 里那一行（`backend_line`：手机核心开看屏那一跳用）：界面不拼远端命令 ⇒ NONE。
+    backend_line: NONE,
     // 数据目录里 monitor 那几样的名字（数据页本机那一问由本机后端列；壳 · 后端都从这里读）：TS 侧只照回包画 ⇒ NONE。
     MONITOR_DATA_ENTRIES: NONE,
+    // 跨台写命令的结局簿（目录 · 文件声明）：只后端照编号记 · 读，界面不碰 ⇒ NONE。
+    OUTCOMES_DIR_REL: NONE,
+    OUTCOME_FILE: NONE,
     AUTO_LAUNCH_FILE: NONE,
     FILEWIN_VIEW_FILE: NONE,
     LOG_DIR_REL: NONE,
@@ -1515,6 +1711,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     UNDECLARED_ACCOUNT_SEGMENT: NONE,
     // 落盘文件的声明表：每份一行（落点 · 状态还是缓存 · 格式与版本 · 读上限），后端读写口按它读写；TS 侧没有孪生。
     ACCOUNT_CREDS_FILE: NONE,
+    ACCOUNTS_MANIFEST_FILE: NONE,
+    ACCOUNTS_MCP_FILE: NONE,
     ANSWER_PLUGIN_FILE: NONE,
     APIKEY_CREDENTIALS_FILE: NONE,
     ASSET_CATALOG_FILE: NONE,
@@ -1528,13 +1726,30 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     GROUPS_OWED_FILE: NONE,
     HISTORY_ANNOTATIONS_FILE: NONE,
     HOST_FACTS_FILE: NONE,
-    HOST_PROGRAM_FILE: NONE,
+    HOSTED_PROGRAM_FILE: NONE,
+    SCREEN_FACTS_FILE: NONE,
+    TRANSLATE_ALTS_FILE: NONE,
+    TRANSLATE_ON_FILE: NONE,
+    TRANSLATE_LANG_FILE: NONE,
+    SCREEN_XAUTH_FILE: NONE,
+    SCREEN_HOLD_MARK_FILE: NONE,
+    SCREEN_SHOT_FILE: NONE,
+    SCREEN_HANDS_FILE: NONE,
+    SCREEN_HANDS_IMAGE_FILE: NONE,
+    SCREEN_LOOK_FILE: NONE,
+    SCREEN_SOP_FILE: NONE,
+    SCREEN_OPERATOR_FILE: NONE,
+    SCREEN_TASK_FILE: NONE,
+    SCREEN_TASK_REPORT_FILE: NONE,
+    FEATURES_FILE: NONE,
     KEY_FILE: NONE,
     KNOWN_HOSTS_FILE: NONE,
     LAST_SEEN_FILE: NONE,
     LAUNCH_ACCOUNTS_FILE: NONE,
     LAUNCH_NOTE_FILE: NONE,
     LINEAGE_FILE: NONE,
+    LINEAGE_JOURNAL_FILE: NONE,
+    LOGIN_REFUSED_FILE: NONE,
     LISTING_CACHE_FILE: NONE,
     MACHINES_FILE: NONE,
     PLAN_REVIEW_FILE: NONE,
@@ -1542,6 +1757,7 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     QUOTA_FILE: NONE,
     REMOTE_LISTING_FILE: NONE,
     ROTATION_FILE: NONE,
+    ROTATION_JOURNAL_FILE: NONE,
     SESSION_QUEUE_FILE: NONE,
     SESSION_UPSTREAM_FILE: NONE,
     SET_GROUPS_FILE: NONE,
@@ -1568,6 +1784,7 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     ACCOUNTS_MANIFEST_NAME: NONE,
     BACKEND_POLICY_REL: NONE,
     PREFS_REL: NONE,
+    FEATURES_REL: NONE,
     MACHINES_REL: NONE,
     file_name_of: NONE,
     // 家目录底下一条相对路径的远端 POSIX 写法（部署叫暂存那一份用）；TS 侧没有孪生。
@@ -1582,6 +1799,9 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     POSIX_ALIASES_REL: NONE,
     PROFILES_REL: NONE,
     PROFILES_WRITTEN_REL: NONE,
+    // 这台的插件名单（后端读写；界面经 plugins-list 拿成品）。
+    PLUGINS_REL: NONE,
+    PLUGINS_FILE: NONE,
     PS_ALIASES_REL: NONE,
     SKILL_LEDGER_REL: NONE,
     CHORES_REL: NONE,
@@ -1591,14 +1811,17 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     PLAN_REVIEW_REL: NONE,
     // 离线那台的上次值（后端写；数据位置页按它列）· 后端自己家里那一份清单（后端「文件与数据」逐样 stat 它）。
     LAST_SEEN_REL: NONE,
-    // 这台的书签（后端 `control/bookmarks.rs` 写；文件窗口与手机按机器名问，界面不读）。
+    // 这台的书签（后端 `control/files/bookmarks.rs` 写；文件窗口与手机按机器名问，界面不读）。
     BOOKMARKS_REL: NONE,
     OWN_HOME_ENTRIES: NONE,
     // 额度账 · 账号轮换（后端账号域写；数据位置页按它列）。
     QUOTA_LEDGER_REL: NONE,
     ROTATION_REL: NONE,
+    ROTATION_JOURNAL_REL: NONE,
     // 会话血缘（后端 `lineage.rs` 写；数据位置页按它列）。
     LINEAGE_REL: NONE,
+    // 会话血缘的追加日志（底本之后的改动，一次一行）。
+    LINEAGE_JOURNAL_REL: NONE,
     // 起会话地址尾上的来处段（会话血缘：ccm 拼 · 中转切 · 门牌那几个函数认）；TS 侧没有孪生。
     ORIGIN_MARK: NONE,
     parse_origin: NONE,
@@ -1626,6 +1849,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     GROUPS_OWED_REL: NONE,
     STRATEGIES_DIR_REL: NONE,
     HOSTS_DIR_REL: NONE,
+    SCREENS_DIR_REL: NONE,
+    TRANSLATE_DIR_REL: NONE,
     // 后端落点（`~/.cc-monitor/bin/ccm`，两半同一份）；TS 侧没有孪生（界面那句话里的路径在文案表里）。
     BACKEND_LANDING_REL: NONE,
     BACKEND_LANDING_SHELL: NONE,
@@ -1703,6 +1928,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     raw: NONE, // 拒绝里那台答的原话（进复制详情；TS 不判拒绝）
     say: NONE,
     this_machine: NONE,
+    // 整份读一份后端字节的上限（`BACKEND_BYTES_MAX`）：本机后端换落点 · 部署 · 手机核心装后端照它；界面不读后端字节，TS 侧没有孪生。
+    BACKEND_BYTES_MAX: NONE,
   },
 };
 
@@ -1719,8 +1946,8 @@ const CARGO_TOMLS_TOP = [
   "src/frontend/filewin/Cargo.toml",
   "src/backend/Cargo.toml",
 ];
-/** 那几份里 `guard-core = …` 依赖行的总数（恒等计数：monitor · 文件窗口 · 后端 · creds-core · win-path-core · platform-core · cmd-wire 各一）。 */
-const GUARD_CORE_DEP_LINES = 8;
+/** 那几份里 `guard-core = …` 依赖行的总数（恒等计数：monitor · 文件窗口 · 后端 · creds-core · win-path-core · platform-core · cmd-wire · life-core · pidwatch-core · copy-table · relay-route-core 各一）。 */
+const GUARD_CORE_DEP_LINES = 11;
 
 const CRATES_ROOT = "src/common";
 

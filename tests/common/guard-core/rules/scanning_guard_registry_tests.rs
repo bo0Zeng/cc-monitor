@@ -1,17 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// 裸遍历的形态。
 const RAW_WALKS: &[&str] = &["read_dir(", "WalkDir", "collect_rs(", "collect_ts("];
-
-/// **存量**：测试段里仍在裸遍历的文件，与现扫两向相等。
-///
-/// ⚠ **只许变短。** 迁一个就从这里删一行；不许往里加 —— 新写的扫描型判据必须走 `guard_core::scan_tree!`。
-/// 守「只许变短」的是 [`the_pending_ratchet_never_turns_backwards`]：它拿 **git 历史**当权威，
-/// 断「今天的条数不许比它在历史上出现过的**最低档**还高」（不是「清单真的在变短」；挡不住把那条判据本身删掉）。
-const PENDING: &[&str] = &[
-    // 表要一行一条（`pending_count_in` 按行数）：只剩一条时这行注释挡着 rustfmt 并成一行。
-    "tests/backend/readonly_guard.rs",
-];
 
 /// 开发调度（独立工作区、按设计不链产品包，引不到 `guard_core::scan_tree!`）列目录只许封在这一处；
 /// 它不是存量（不随迁移减），但要真命中（封装没了 ⇒ 死格，红），devsched 别的文件再裸遍历照红。
@@ -22,7 +12,7 @@ const DEVSCHED_WALK: &str = "tests/devsched/support.rs";
 /// 🔴 **这是一个闭集，不是一族形状** —— 往里加一个名字就是在**放宽**一条守卫，
 /// 加之前先读模块头注「『扫描面 ＋ 常量表』型判据要留反向那半」那一节：它写着为什么这里走
 /// 「闭集 ＋ 点名钉住」而不是「按形状认」，以及那条纪律要求新写的扫描型判据把表**起成这里的名字之一**。
-const TABLE_DECLS: &[&str] = &["const REGISTERED:", "const SITES:"];
+const TABLE_DECLS: &[&str] = &["const REGISTERED:", "const SITES:", "const PUBLIC_DEBT:"];
 
 /// 识别器：这份**测试段**里有没有一张登记表。
 ///
@@ -284,10 +274,16 @@ fn every_registry_guard_keeps_its_reverse_half() {
     // 抽取器自检③（**点名**）：闭集是**按名字**认的，而名字是会被改的。
     // 改一个名字 ⇒ 那一形当场退回「没被扫到」，而「没被扫到」与「过了」在上面那条
     // 断言上**输出完全相同**（都不红）。⇒ 拿真实住址把至少一形钉住，让它改名即红。
-    const MUST_BE_RECOGNISED: &[(&str, &str)] = &[(
-        "tests/backend/platform/shell/dialect_tests.rs",
-        "`the_profile_location_has_exactly_one_home`，它的表叫 `SITES`",
-    )];
+    const MUST_BE_RECOGNISED: &[(&str, &str)] = &[
+        (
+            "tests/backend/platform/shell/dialect_tests.rs",
+            "`the_profile_location_has_exactly_one_home`，它的表叫 `SITES`",
+        ),
+        (
+            "tests/backend/stream/feature_edges_guard.rs",
+            "`the_common_parts_name_no_feature`，它的表叫 `PUBLIC_DEBT`（模块级）",
+        ),
+    ];
     let unseen: Vec<String> = MUST_BE_RECOGNISED
         .iter()
         .filter(|(p, _)| !population.iter().any(|q| q.ends_with(p)))
@@ -644,9 +640,9 @@ fn raw_walkers() -> Vec<String> {
     out
 }
 
-/// ★ 正题：**测试段里不许新增裸遍历**。
+/// ★ 正题：**测试段里不许裸遍历**（零容忍；只认开发调度那一处封装）。
 #[test]
-fn no_new_guard_walks_the_tree_without_excluding_itself() {
+fn test_sections_never_walk_dirs_bare() {
     let found = raw_walkers();
     assert!(
         found.iter().any(|f| f == DEVSCHED_WALK),
@@ -654,11 +650,11 @@ fn no_new_guard_walks_the_tree_without_excluding_itself() {
     );
     let newcomers: Vec<&String> = found
         .iter()
-        .filter(|f| !PENDING.contains(&f.as_str()) && f.as_str() != DEVSCHED_WALK)
+        .filter(|f| f.as_str() != DEVSCHED_WALK)
         .collect();
     assert!(
         newcomers.is_empty(),
-        "有扫描型判据在测试段里**裸遍历目录**，且不在存量清单里：\n{}\n\n\
+        "有扫描型判据在测试段里**裸遍历目录**（零容忍，没有存量清单）：\n{}\n\n\
              ⇒ 改走 `guard_core::scan_tree!(&root, &[\"rs\"])`，要明写排除就走\n\
              `guard_core::scan_tree_excluding`（摘不到就 panic）。\n\
              ⚠ **别指望宏替你摘掉自己** —— 那一刀在这一处不生效（判据由 `#[path]`\n\
@@ -672,293 +668,6 @@ fn no_new_guard_walks_the_tree_without_excluding_itself() {
             .map(|s| format!("  {s}"))
             .collect::<Vec<_>>()
             .join("\n")
-    );
-}
-
-/// ★ **存量清单与现扫两向相等**的反向那半（正向那半是上一条）。
-#[test]
-fn the_pending_inventory_only_shrinks() {
-    // 清单不许长草：登记的文件必须真的还在裸遍历。
-    let found = raw_walkers();
-    let stale: Vec<&&str> = PENDING
-        .iter()
-        .filter(|p| !found.iter().any(|f| f == *p))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "存量清单里这些已经不裸遍历了（迁完了或文件没了）：{stale:?}\n\
-             ⇒ 删掉它们 —— 留着就是把棘轮的余量白送出去。"
-    );
-}
-
-/// 本文件在仓里的相对住址 —— 下面要拿它去问 git 历史。
-///
-/// 解析器要跑在**住着 `PENDING` 的那份文件**的历史版本上。
-const SELF_REL: &str = "tests/common/guard-core/rules/scanning_guard_registry_tests.rs";
-
-/// `PENDING` 在 git 历史上住过的**全部**住址，`(相对路径, 要不要 --follow)`。
-///
-/// 🔴 为什么是一张表而不是一个字符串：**剖分不是改名**，`--follow` 跨不过去。
-/// 逐条写明每一个住址买到哪一段历史（缺一段 = 历史面变短 = 棘轮变松）：
-/// · `tests/common/guard-core/rules/scanning_guard_registry_tests.rs` —— 步 7c 剖分**之后**的提交。
-/// 带 `--follow`：改名链 `tests/bridge/` → `tests/frontend/shell/` → 这里，剖分那一刻它是新增文件、`--follow` 停在那儿。
-/// · `tests/common/guard-core/rules/scanning_guard_registry.rs` —— 剖分**之前**的整条历史。
-///   带 `--follow`：改名链 `src-tauri/src/…` → `src/frontend/shell/src/…` → `tests/frontend/shell/` → 这里。
-///   写今天的住址：旧住址带 `--follow` 会列出它被挪走的那个提交，那个提交里旧住址已经没有 blob。
-const SELF_HOMES: &[(&str, bool)] = &[
-    (SELF_REL, true),
-    (
-        "tests/common/guard-core/rules/scanning_guard_registry.rs",
-        true,
-    ),
-];
-
-/// 找 `PENDING` 那张表表头的针 —— 🔴 **运行时拼，别写成字面量**：
-/// 写成字面量的话每一份历史 blob 里它就有两处（真声明 ＋ 这行字面量），解析到哪一处由先后决定，错的方向是静默的绿。
-fn pending_needle() -> &'static str {
-    concat!("const ", "PENDING", ": &[&str] = &[")
-}
-
-/// 一份**本文件源码文本**里 `PENDING` 的条数。找不到那张表 ⇒ `None`。
-///
-/// 口径与判据自己数的那个对齐（`PENDING.iter().filter(|s| !s.is_empty()).count()`）：
-/// 从表头那一行起、到同层 `];` 为止，数**以引号打头**的行。
-fn pending_count_in(src: &str) -> Option<usize> {
-    let at = src.find(pending_needle())?;
-    let mut n = 0usize;
-    for line in src[at..].lines().skip(1) {
-        let t = line.trim_start();
-        if t.starts_with("];") {
-            return Some(n);
-        }
-        if t.starts_with('"') {
-            n += 1;
-        }
-    }
-    None
-}
-
-/// 跑一条**只读**的 git，回它的 stdout。
-///
-/// 🔴 **两种「问不到」分开报**，它们在类型上不是一回事：机器上没有 `git` 时 [`std::process::Command`] 给的是
-/// `io::Error(NotFound)`，**不是**一个非零退出码。
-///
-/// ⚠ 两支都 **fail-closed（panic）**，这是刻意的：读不到历史时必须红，不许静默地绿 ——
-/// 「历史面是空的」与「棘轮没被倒着转」在输出上一模一样，那正是本条要治的形状。
-fn git_read(root: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .unwrap_or_else(|e| {
-            panic!(
-                "起不来 `git`（{e}）—— 本条拿 git 历史当权威，问不到就**不许猜一个出来**。\n\
-                     ⚠ 这一支不是「git 说不知道」，是**进程都没起来**（PATH 里没有它）。\n\
-                     ⇒ 本条刻意 fail-closed：读不到历史时红，而不是绿。"
-            )
-        });
-    assert!(
-        out.status.success(),
-        "`git {}` 在 {} 上退出码 {:?} —— 这一支是「git 起来了、但它说不行」。\n\
-             git 自己说：{}\n\
-             ⇒ 常见来路：这棵树不在版本控制里 · 浅克隆（`--depth`）把历史截掉了。\n\
-                两种都要修环境，**不许把本条改成读不到就跳过**（那等于把闸拆了）。",
-        args.join(" "),
-        root.display(),
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).trim()
-    );
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-/// 本文件在 git 历史上每一个版本的读数 —— `(短 sha, 条数)`，外加**没解析出来**的份数。
-///
-/// ⚠ 解析不出来的**不静默丢掉**：份数一起回，由调用方连读数印出来。
-/// （合法的一形：某个提交早于这两个常量存在。今天 9 份全解析得出，实测。）
-fn ratchet_history(root: &Path) -> (Vec<(String, usize)>, usize) {
-    let mut rows = Vec::new();
-    let mut unparsed = 0usize;
-    // `--follow` ＋ **按「当时的路径」取 blob**（改名之前那些提交里它叫旧名字），
-    // 且历史面是 `SELF_HOMES` 几个住址并起来（剖分不是改名，`--follow` 跨不过去）；按 sha 去重。
-    let mut pairs: Vec<(String, String)> = Vec::new();
-    for (rel, follow) in SELF_HOMES {
-        let mut args: Vec<&str> = vec!["log"];
-        if *follow {
-            args.push("--follow");
-        }
-        // sha 那一行打 `@` 标：合并提交若与两个父都不同，`--name-only` **不列文件名**（组合 diff 缺省不出），
-        //   原先「一行 sha、一行路径」交替取 ⇒ 下一个提交的 sha 被当成路径（`git show <sha>:<sha>` 退出 128）。
-        //   有标 ⇒ 没有路径跟着的 sha 自己丢掉（那一提交在历史面上照样有它的父可读），不再错位。
-        args.extend(["--format=@%h", "--name-only", "--", rel]);
-        let log = git_read(root, &args);
-        let mut cur: Option<String> = None;
-        for line in log.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(sha) = line.strip_prefix('@') {
-                cur = Some(sha.to_string());
-            } else if let Some(sha) = cur.take() {
-                pairs.push((sha, line.to_string()));
-            }
-        }
-    }
-    pairs.sort();
-    pairs.dedup();
-    for (sha, path_then) in pairs {
-        let spec = format!("{sha}:{path_then}");
-        let blob = git_read(root, &["show", &spec]);
-        match pending_count_in(&blob) {
-            Some(p) => rows.push((sha.to_string(), p)),
-            None => unparsed += 1,
-        }
-    }
-    (rows, unparsed)
-}
-
-/// 纯算子：今天的读数 `today` 对着历史面 `hist`，棘轮有没有**被倒着转**。
-///
-/// 回**历史上最低的那一档**当见证；没被倒转 ⇒ `None`。
-///
-/// 🔴 **单独成函数**，与 [`declares_a_guard_table`] 同一个理由：真树上今天 `today`
-/// 恰好**等于**历史最低档 ⇒ 把 `>` 写成 `<`、或者把 `hist` 传成空的，
-/// **输出与判对了一模一样（绿）**。
-/// [`the_ratchet_reader_can_tell_a_raise_from_a_drop`] 拿合成读数把这一格钉住。
-///
-/// ⚠ **诚实边界**：`hist` 为空时它回 `None`（= 绿）。**空历史那一格不归它**，
-/// 归 [`the_pending_ratchet_never_turns_backwards`] 里那条**地板**。
-/// 两格刻意分开：并成一格的话，「历史读不到」与「棘轮没被倒转」又会同形。
-fn ratchet_backslide(today: usize, hist: &[(String, usize)]) -> Option<(String, usize)> {
-    let low = hist.iter().min_by_key(|(_, v)| *v)?;
-    if today > low.1 {
-        Some(low.clone())
-    } else {
-        None
-    }
-}
-
-/// ★ 存量棘轮的正题：**那两个数不许比它们在历史上出现过的最低档还高。**
-///
-/// 为什么比历史面、不钉 sha，写在模块头注「测试段里不许出现裸的目录遍历」那一节，
-/// **这里不复述**（复述就会漂）。
-#[test]
-fn the_pending_ratchet_never_turns_backwards() {
-    let root = repo_root();
-    let n = PENDING.iter().filter(|s| !s.is_empty()).count();
-    let (hist, unparsed) = ratchet_history(&root);
-
-    // 抽取器自检①：**历史面不许只剩今天这一份**（浅克隆 · 表改了名 · 本文件挪了地方都会让它变空，
-    // 而 `ratchet_backslide` 拿到空历史回 `None` ＝ 绿）。
-    assert!(
-        hist.len() > 1,
-        "只从 git 历史里读出 {} 份本文件的版本（另有 {unparsed} 份解析不出来）——\n\
-             ⇒ **本条此刻是空转的**。常见来路：① 浅克隆把历史截掉了（要 `fetch-depth: 0`）；\n\
-                       ② `PENDING` 被改了名（针是按名字认的）；\n\
-                       ③ 本文件挪了位置 ⇒ `SELF_HOMES`（`{SELF_REL}`）馊了。",
-        hist.len()
-    );
-
-    // 抽取器自检②：解析器在**本文件此刻的源码**上复现真条数（系统性偏了的话历史最低档跟着偏，真树上照样绿）。
-    let me = include_str!("scanning_guard_registry_tests.rs");
-    assert_eq!(
-        pending_count_in(me),
-        Some(n),
-        "解析器在本文件此刻的源码上复现不出 `PENDING` 的条数 —— 它偏了。"
-    );
-
-    // 只在 `--nocapture` 下可见 —— 射程与历史面本身也是读数（现算，别写死）。
-    eprintln!(
-        "〔存量棘轮 · 本趟的历史面〕{} 份旧版本（解析不出 {unparsed} 份）· \
-             今天 条数={n}\n  {}",
-        hist.len(),
-        hist.iter()
-            .map(|(s, p)| format!("{s} 条数={p}"))
-            .collect::<Vec<_>>()
-            .join("\n  ")
-    );
-
-    if let Some((sha, was)) = ratchet_backslide(n, &hist) {
-        panic!(
-            "🔴 **存量清单涨回去了**：`PENDING` 今天 {n} 条，而它在 `{sha}` 上是 {was} 条。\n\
-                 头注逐字写着「**只许变短**」——今天守它的是本条。\n\
-                 ⇒ 处置：把新加的那几行拿掉，改走 `guard_core::scan_tree!`。\n\
-                 ⚠ 提交了也不会变绿：本条比的是**历史上出现过的最低档**。"
-        );
-    }
-}
-
-/// ★ 存量棘轮的**反向那半**：那把比较尺子，得真的分得开「抬上去」与「降下来」。
-///
-/// # 没有它，本条是一场仪式
-///
-/// 真树上今天 `n` 常常**恰好等于**历史最低档。
-/// ⇒ 把 [`ratchet_backslide`] 里的 `>` 写成 `<`、把 `min_by_key` 写成 `max_by_key`、
-/// 或者让历史面传成空的 —— **真树上的输出与判对了一模一样（绿）**。
-/// 那正是本模块从头到尾在治的形状：**「判过了」与「压根没判」不可区分。**
-///
-/// ⚠ **夹具里的 sha 与数字都取中性值**，断言比的是**喂进去的那个值本身**
-/// （别让断言取自夹具的名字）。
-#[test]
-fn the_ratchet_reader_can_tell_a_raise_from_a_drop() {
-    let hist: Vec<(String, usize)> = [("aaa", 31), ("bbb", 30), ("ccc", 29)]
-        .iter()
-        .map(|(s, v)| ((*s).to_string(), *v))
-        .collect();
-    let low = ("ccc".to_string(), 29);
-
-    // 正：抬上去 ⇒ 必须逮到，而且点的是**历史最低**那一档（不是最近那一档）。
-    // 🔴 「点最低那一档」是承重的：点最近那一档的话，抬上去之后只要**提交一次**，
-    // 最近那一档就变成抬过的值 ⇒ 下一趟当场变绿，棘轮咬完就松。
-    assert_eq!(
-        ratchet_backslide(30, &hist),
-        Some(low.clone()),
-        "比 30 高于历史最低档 29 —— 这一格没逮到，说明比较写反了或者点错了档"
-    );
-    assert_eq!(
-        ratchet_backslide(99, &hist),
-        Some(low),
-        "点的必须是**历史最低**那一档，不是最近的那一档"
-    );
-
-    // 平 / 降：棘轮正着转，一格都不许红。
-    assert_eq!(
-        ratchet_backslide(29, &hist),
-        None,
-        "与历史最低档持平，不许红"
-    );
-    assert_eq!(
-        ratchet_backslide(28, &hist),
-        None,
-        "降下去正是要买的动作，不许红"
-    );
-    assert_eq!(ratchet_backslide(0, &hist), None, "降到底，仍然不许红");
-
-    // 🔴 **空历史 ⇒ 它回 `None`（绿）**，这一格是**故意钉住的诚实边界**，不是缺陷：
-    // 接住「历史面读不到」的是 `the_pending_ratchet_never_turns_backwards` 里那条历史面自检。
-    // 钉在这里，是为了不让谁把这一支改成 panic 之后顺手把那条地板删掉 ——
-    // 那样一来两格并成一格，而并完之后**没有任何输出会变**。
-    assert_eq!(
-        ratchet_backslide(usize::MAX, &[]),
-        None,
-        "空历史这一支归历史面自检管，不归这把尺子管；两格刻意分开，别并"
-    );
-
-    // 解析器那一半：针是运行时拼的，拿它自己拼出来的文本正反各喂一遍。
-    let table = format!(
-        "    {}\n        \"a.rs\",\n        \"b.rs\",\n    ];\n",
-        pending_needle()
-    );
-    assert_eq!(pending_count_in(&table), Some(2), "表里两行，数不出 2");
-    assert_eq!(
-        pending_count_in(&format!("    {}\n    ];\n", pending_needle())),
-        Some(0),
-        "空表要回 Some(0)，与「找不到那张表」（None）**不是一回事**"
-    );
-    assert_eq!(
-        pending_count_in("没有那张表的一段文本"),
-        None,
-        "找不到表就回 None"
     );
 }
 

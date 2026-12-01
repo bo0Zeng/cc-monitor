@@ -13,9 +13,9 @@ import java.io.File
 import java.net.URI
 
 /**
- * 出口扫描判据（`exit`）：[ExitScan] 的两句，每份生产文件的命中数要等于欠账名单 `tests/frontend/ui/exit-debt.json` 登的那一格
+ * 出口扫描判据（`exit`）：[ExitScan] 的两句，每份生产文件的命中数要等于欠账名单（格在 `tests/frontend/ui/exit-debt/` 各份）登的那一格
  * （多一处 ⇒ 报；少了 ⇒ 也报，名单要跟着改小）。名单是三门语言共用的一份，名单自身与合计由 `exit-judgment-scan.vitest.ts` 核。
- * 仓根从被查的那份文件往上找（有 `src/shared/copy/table.json` 的那一层）；找不到 ⇒ 报，不当零。
+ * 仓根从被查的那份文件往上找（有文案表目录 `src/shared/copy/table/` 的那一层）；找不到 ⇒ 报，不当零。
  */
 class ExitRuleSetProvider : RuleSetProvider {
     override val ruleSetId = RuleSetId("exit")
@@ -56,25 +56,41 @@ class Ledger(
     val debt: Map<String, Int>,
 ) {
     companion object {
-        const val TABLE = "src/shared/copy/table.json"
+        /** 文案表的目录：底下各份 `*.json` 的 `entries` 并起来就是那一张表。 */
+        const val TABLE = "src/shared/copy/table"
         const val DEBT = "tests/frontend/ui/exit-debt.json"
+
+        /** 名单的格按功能分在这一层（`<功能>.json` · `common.json`），读它们的并；头只带说明 · roots · ceiling · 各 kind 凭什么。 */
+        const val DEBT_PARTS = "tests/frontend/ui/exit-debt"
 
         private val cache = mutableMapOf<File, Ledger>()
 
-        fun repoOf(file: File): File? = generateSequence(file.parentFile) { it.parentFile }.firstOrNull { File(it, TABLE).isFile }
+        fun repoOf(file: File): File? = generateSequence(file.parentFile) { it.parentFile }.firstOrNull { File(it, TABLE).isDirectory }
 
         @Synchronized
-        fun of(repo: File): Ledger = cache.getOrPut(repo) { parse(File(repo, TABLE).readText(), File(repo, DEBT).readText()) }
+        fun of(repo: File): Ledger =
+            cache.getOrPut(repo) {
+                fun jsons(dir: String) =
+                    File(repo, dir)
+                        .listFiles { f -> f.name.endsWith(".json") }
+                        .orEmpty()
+                        .sortedBy { it.name }
+                        .map { it.readText() }
+                parse(jsons(TABLE), jsons(DEBT_PARTS))
+            }
 
         @Suppress("UNCHECKED_CAST")
         fun parse(
-            tableJson: String,
-            debtJson: String,
+            tableParts: List<String>,
+            debtParts: List<String>,
         ): Ledger {
-            val entries = (Json.parse(tableJson) as Map<String, Any?>)["entries"] as Map<String, Map<String, Any?>>
+            val entries =
+                tableParts.fold(mapOf<String, Map<String, Any?>>()) { acc, part ->
+                    acc + ((Json.parse(part) as Map<String, Any?>)["entries"] as Map<String, Map<String, Any?>>)
+                }
             val table = entries.mapValues { (_, e) -> ExitScan.Entry(e["kind"] as String, (e["args"] as? List<*>)?.size ?: 0) }
-            // 名单按 kind 分组，一格是 `[文件, 句, 命中数]`。
-            val groups = (Json.parse(debtJson) as Map<String, Any?>)["groups"] as List<Map<String, Any?>>
+            // 各份的并；一份按 kind 分组，一格是 `[文件, 句, 命中数]`。
+            val groups = debtParts.flatMap { (Json.parse(it) as Map<String, Any?>)["groups"] as List<Map<String, Any?>> }
             val debt =
                 groups
                     .flatMap { it["cells"] as List<List<Any?>> }

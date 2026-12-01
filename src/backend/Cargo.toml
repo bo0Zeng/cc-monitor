@@ -32,7 +32,7 @@ edition = "2021"
 #   · `cargo build`  **真的独立**。把两条 backend→monitor 的 `include_str!` 路径打断，
 #     `cargo build` 仍然 exit=0 / 0 error ⇒ 目标机原生构建**不需要**旁边那棵 `src/frontend/shell/`。
 #   · `cargo test`   **不独立**。它需要 `../src/frontend/shell/` 在 —— 两条判据要跨轨对拍
-#     （`control/gate.rs` 读 Gate 2 的黄金夹具 · `control/launch.rs` 读 monitor 的
+#     （`control/sessions/terminals/gate.rs` 读 Gate 2 的黄金夹具 · `control/sessions/launch/mod.rs` 读 monitor 的
 #     `tmux.rs` 断言 `format!("={target}:")` 两侧同形）。打断后 `cargo test --no-run`
 #     exit=101，两条都被逐字点名。
 # 这两条边**刻意保留**：跨轨对拍是「两侧不许偷偷漂开」的唯一保障，而它只在判据里，
@@ -70,7 +70,7 @@ path = "main.rs"
 # **不为了好看去联网。**
 #
 # 🔴 **为什么源码不住 `src/backend/benches/`** —— 现打，不是偏好：
-# 本 crate 有 **17 个扫描型守卫**按 `guard_core::addr::backend_src_root()`（= 本 manifest 所在目录）
+# 后端的扫描型守卫（本 crate 与守卫包 `text-guards/` 挂的）按 `guard_core::addr::backend_src_root()`（= 本 manifest 所在目录）
 # **递归走全树收 `.rs`**。比如 `readonly_guard` 那张只读白名单。
 # ⇒ 源码放 `tests/benches/`（它**不在** `code_roots()` 的两棵树里 —— 那两棵是
 #   `src/backend/` 与 `tests/backend/`），住址由本节的 `path` 指过去。
@@ -96,10 +96,10 @@ shots = ["backend-common/shots"]
 # （判据 `readonly_guard::g6_dependency_signoff`）。仓内 crate 照写 `path`。
 serde.workspace = true
 serde_json.workspace = true
-# 拆出去的各层（`backend-*`）：每层管什么、只引哪几层写在 `lib.rs` 各自那一行 `use`。
+# 拆出去的各层（`backend-*`）：每层管什么写在 `lib.rs` 各自那一行 `use`；各层引哪几层只看各包 `Cargo.toml`。
+# 文件管理那一块（`backend-files`）不在这一段：主 crate 生产段不引它，只经 `faces/files/` 那三扇门；判据引它住 `[dev-dependencies]`。
 backend-platform = { path = "platform" }
 backend-common = { path = "common" }
-backend-files = { path = "files" }
 backend-agents = { path = "agents" }
 backend-relay = { path = "relay" }
 backend-stderr-log = { path = "stderr_log" }
@@ -111,24 +111,27 @@ backend-accounts = { path = "accounts" }
 backend-assets = { path = "assets" }
 backend-control = { path = "control" }
 backend-observe = { path = "observe" }
-backend-plan = { path = "plan" }
+# 插件通用调用口：登记处的插件流经它起独立进程的插件。
+backend-plugin = { path = "plugin" }
 backend-faces = { path = "faces" }
+# 远端屏幕（screens 功能的整包）：登记处登它的托管进程那一形。
+backend-screens = { path = "screens" }
 # typed 命令两端对上的那几样：机器名 · 形状指纹表（hello 带出去）。
 cmd-wire = { path = "../common/cmd-wire" }
-# 照契约类型写成品字的那一侧（↗ 浮层那一张）：壳链同一份。
+# 照契约类型写成品字的那一侧（↗ 浮层那一张）。
 face-core = { path = "../common/face-core" }
-# 后端的门牌与家的契约（端口 · 钥匙 · 路由语法 · `~/.cc-monitor/` 下每一样的相对路径），与 monitor 同一份（目标）。
+# 后端的门牌与家的契约（端口 · 钥匙 · 路由语法 · `~/.cc-monitor/` 下每一样的相对路径）。
 relay-route-core = { path = "../common/relay-route-core" }
 # 有上限读（读上限 `Cap` · 同步整读）的唯一一份；零依赖。
 cap-core = { path = "../common/cap-core" }
-# 本人通道（常驻后端听的那个 Unix 套接字 · 目录独占锁 · 核对端 uid · 一次性子命令连它）：monitor 链同一份。
+# 本人通道（常驻后端听的那个 Unix 套接字 · 目录独占锁 · 核对端 uid · 一次性子命令连它）。
 own-chan = { path = "../common/own-chan" }
 # 对外文案表的 Rust 取文口（所有对外文案与报错都从一张表来）。
-# 后端自己出句子、读的是与前端 / monitor 同一份 `src/shared/copy/table.json`。
+# 后端自己出句子、读的是与前端 / monitor 同一张表（`src/shared/copy/table/` 底下各份的并）。
 copy-core = { path = "../common/copy-core" }
 # 出网口（这台所有出站 TCP 只在那里开：直连或经代理）：本后端起来时照自己的环境装这台的描述（`stream/entry.rs`）。
 egress = { path = "../comms/egress" }
-# 连远端常驻后端的客户端那一侧（桌面 · 手机同一份）：进后端的口只认它那条盯着的命令名（`watch::WATCH_CMD`）。
+# 连远端常驻后端的客户端那一侧：进后端的口只认它那条盯着的命令名（`watch::WATCH_CMD`）。
 # 它的期限与退避属客户端那一侧，不进本 crate 的零定时器判据人群。
 resident-client = { path = "../comms/resident-client" }
 # 有上限读一行 · 读全（`line::read_capped_*`）：本后端读 stdin 那一处与通道同一份。
@@ -161,7 +164,7 @@ ssh-dial = { path = "../comms/ssh-dial", features = ["test-support"] }
 egress = { path = "../comms/egress", features = ["test-support"] }
 # 组合判据（真中转 ＋ 上游选择 / tap / 内存探针）要够到中转的内部件：只在测试档开，不进发布二进制。
 comms-outward = { path = "../comms/outward", features = ["test-support"] }
-# 源码扫描型守卫的「只留生产段」剥法，与 monitor 共用同一份（守卫全在 cfg(test)，
+# 源码扫描型守卫的「只留生产段」剥法（守卫全在 cfg(test)，
 # 故是 dev-dependency —— 不进发布二进制）。
 guard-core = { path = "../common/guard-core" }
 # 判据里异源算 sha256（夹具的摘要 · 传输与写盘的整份摘要对拍）。**只在测试期链接**；版本就是 lock 里 russh 那棵树
@@ -208,17 +211,15 @@ backend-history = { path = "history", features = ["test-support", "ts"] }
 # 账号域只给测试用的那几样（号表里的一行 · 三份样例策略 · 换掉一家默认上游）＋ 它那几个线上类型的 TS 派生。
 backend-accounts = { path = "accounts", features = ["test-support", "ts"] }
 # 资产域只给测试用的那几样（落在临时目录上的真盘门）＋ 它那几个线上类型的 TS 派生。
-backend-assets = { path = "assets", features = ["test-support", "ts"] }
+backend-assets = { path = "assets", features = ["ts"] }
 # 控制面只给测试用的那几样（上层判据够到的夹具）。
 backend-control = { path = "control", features = ["test-support", "ts"] }
 # 观测面只给测试用的那几样（上层判据够到的夹具）。
 backend-observe = { path = "observe", features = ["test-support", "ts"] }
-# 足迹（只引控制面 · 观测面 · 资产 · 账号域 · agents · 历史清单 · 帧面零件 · 纯工具 · 平台九层）：本包生产段经帧面宿主答足迹那几条，只有判据直接读它；带那几个线上类型的 TS 派生。
+# 足迹：本包生产段经帧面宿主答足迹那几条，只有判据直接读它；带那几个线上类型的 TS 派生。
 backend-footprint = { path = "footprint", features = ["ts"] }
 # 计划判据共用的夹具（合成 dump · 假 pb 插件；帧面那几份判据读）。
 backend-plan = { path = "plan", features = ["test-support"] }
-# 插件通用调用口（只引平台层）：本包生产段不直接起插件（计划读面经 `backend-plan` 起 pb），只有最小假插件那份判据走它。
-backend-plugin = { path = "plugin" }
 # 帧面宿主的格目录测试档那一半（`build_id_guard` 的冻结格指纹读）· 帧面线上类型的 TS 派生。
 backend-faces = { path = "faces", features = ["test-support", "ts"] }
 
@@ -238,7 +239,7 @@ strip = true
 # 同一份 lock、同一个 russh（crates.io 上游那一份，各成员的版本声明对齐 ⇒ lock 里只一块）；两份的判据由 `cargo test --workspace` 跑。
 # 缺省成员只有本包（`cargo build` / `cargo test` 不带 `-p` 时照旧只管后端）。
 [workspace]
-members = [".", "platform", "common", "plugin", "files", "agents", "relay", "stderr_log", "wire", "dial", "host", "history", "accounts", "assets", "control", "observe", "footprint", "plan", "faces", "test-meters", "../comms/ssh-dial", "deploy", "../comms/egress", "../mobile/core-rs/rust"]
+members = [".", "platform", "common", "plugin", "files", "agents", "relay", "stderr_log", "wire", "dial", "host", "history", "accounts", "assets", "control", "observe", "footprint", "plan", "faces", "screens", "test-meters", "text-guards", "../comms/ssh-dial", "deploy", "../comms/egress", "../mobile/core-rs/rust"]
 default-members = ["."]
 
 # lint 全工作区一样（主 crate 与 `backend-*` 都写 `lints.workspace = true`）。
@@ -316,6 +317,12 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bun
 mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
 sha2 = "0.11"
 ts-rs = "12.0.1"
+# 后端唯一的 RFB 客户端（屏：看 · 动 · 等，`backend-screens`）。MIT OR Apache-2.0。签字行住 `readonly_guard::g6_dependency_signoff`。
+vnc-rs = "0.6.1"
+# 截图存成 PNG（`backend-screens`）。MIT OR Apache-2.0。
+png = "0.18"
+# 屏上程序的控件树（AT-SPI，`backend-screens` 的 `hands/atspi.rs`，只在 Linux 引）。Apache-2.0 OR MIT。只开 proxies · tokio · zbus（借它转出的 zbus 连总线）。
+atspi = { version = "0.29", default-features = false, features = ["proxies", "tokio", "zbus"] }
 
 # ── 测试档（dev 与继承它的 test）里给沙箱的策略引擎开优化：轮换一致性的推演（s22 · s26 · s36）跑在 Rhai 上，
 #    依赖不开优化时后端那个测试二进制的墙钟就是它们（10-15 量过：89–93 s → 30–36 s；冷编多一成）。只给这几样，

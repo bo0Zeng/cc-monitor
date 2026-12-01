@@ -23,8 +23,8 @@ import { UNTIL_CEILING } from "../test-support/wall-ceiling";
 const POOL = "./real/pool.mjs";
 type Peer = { port: number; k: number; refuse?: string[]; fake?: "older" | "hang" | "install"; handshake?: false };
 type Row = { label: string; host: string; port: number; user: string; keyPath: string; connect: boolean };
-const { forwarderSh, reachTable, DOER_PY } = (await import(POOL)) as {
-  DOER_PY: string;
+const { forwarderSh, reachTable, doerPy } = (await import(POOL)) as {
+  doerPy: () => string;
   forwarderSh: (peers: Peer[], backend?: string, slowSftp?: string, doer?: string) => string;
   reachTable: (table: string | undefined, reach: [string, { refuse: string[]; fake?: Peer["fake"]; handshake?: false }][]) => { hosts: Row[]; peers: (Peer & { origin: string })[] };
 };
@@ -177,9 +177,12 @@ describe.skipIf(process.platform === "win32")("按口转发的假 ssh", () => {
   });
 
   it("那台的跑腿口：照那台自己的后端跑确保常驻，stdout · stderr · 退出码原样回；别的参数不跑", async () => {
+    // 解释器是作业 PATH 上的那一份 python3（编译机上环境声明装的新版；系统那一份可能太老，如 3.6 不认 `capture_output`）
+    const python = spawnSync("sh", ["-c", "command -v python3"], { encoding: "utf8" }).stdout.trim();
+    expect(doerPy().split("\n")[0]).toBe(`#!${python}`);
     const dir = mkdtempSync(path.join(os.tmpdir(), "shots-doer-"));
     const doer = path.join(dir, "shots-do");
-    writeFileSync(doer, DOER_PY);
+    writeFileSync(doer, doerPy());
     chmodSync(doer, 0o755);
     const backend = path.join(dir, "backend");
     writeFileSync(backend, '#!/bin/sh\necho "ran $*"\necho "said $*" >&2\nexit 3\n');

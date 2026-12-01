@@ -24,7 +24,7 @@ vi.mock("../../../../src/frontend/ui/machine-prefs", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async (n: string) => void emitted.push(n)), listen: vi.fn() }));
 
-import { ContextLimitsSection, limitsToText, textToLimits } from "../../../../src/frontend/ui/settings/context-limits-section";
+import { ContextLimitsSection, limitsToText, textToLimits } from "../../../../src/frontend/ui/features/sessions/settings/context-limits-section";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));

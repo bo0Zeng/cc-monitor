@@ -1,0 +1,1400 @@
+{
+ "bench": {
+  "accounts": [
+   {
+    "id": "k1",
+    "used": 55,
+    "resetsAfterMin": 30,
+    "perPct": 10000
+   },
+   {
+    "id": "k2",
+    "used": 40,
+    "resetsAfterMin": 65,
+    "perPct": 10000
+   },
+   {
+    "id": "k3",
+    "used": 62,
+    "resetsAfterMin": 100,
+    "perPct": 10000
+   },
+   {
+    "id": "k4",
+    "used": 30,
+    "resetsAfterMin": 135,
+    "perPct": 10000
+   },
+   {
+    "id": "k5",
+    "used": 48,
+    "resetsAfterMin": 170,
+    "perPct": 10000
+   },
+   {
+    "id": "k6",
+    "used": 20,
+    "resetsAfterMin": 205,
+    "perPct": 10000
+   },
+   {
+    "id": "k7",
+    "used": 70,
+    "resetsAfterMin": 240,
+    "perPct": 10000
+   },
+   {
+    "id": "k8",
+    "used": 35,
+    "resetsAfterMin": 275,
+    "perPct": 10000
+   }
+  ],
+  "sessions": 5,
+  "start": "k1",
+  "pace": 1500,
+  "context": 50000,
+  "writeExtra": 1.9,
+  "ttl": 3600,
+  "minutes": 360
+ },
+ "decisions": [
+  {
+   "at": 1794270141,
+   "label": "11-09 16:22",
+   "kind": "move",
+   "from": "a8",
+   "to": "a2",
+   "context": 695106,
+   "pace": 344299.0,
+   "spread": 1.669,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 0.0,
+     "resets": 1794274800,
+     "others": 0.0,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 12.0,
+     "resets": 1794286800,
+     "rate": 0.5422,
+     "others": 0.6293,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 0.0,
+     "resets": 1794281400,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 27.0,
+     "resets": 1794274200,
+     "rate": 5.0,
+     "others": 6.2206,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 0.0,
+     "resets": 1794279000,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "resets": 1794286200,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "resets": 1794279000,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 54.0,
+     "resets": 1794285600,
+     "rate": 2.1277,
+     "others": 0.3309,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794487651,
+   "label": "11-12 04:47",
+   "kind": "move",
+   "from": "a3",
+   "to": "a6",
+   "context": 1881,
+   "pace": 767615.0,
+   "spread": 0.211,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 99.0,
+     "resets": 1794490800,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 84.0,
+     "resets": 1794502800,
+     "rate": 2.4136,
+     "others": 1.0701,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 90.0,
+     "resets": 1794488400,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 90.0,
+     "resets": 1794490200,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 92.0,
+     "resets": 1794495000,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 28.0,
+     "resets": 1794502200,
+     "others": 0.0213,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 99.0,
+     "resets": 1794501600,
+     "rate": 2.385,
+     "others": 1.3819,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794524166,
+   "label": "11-12 14:56",
+   "kind": "move",
+   "from": "a6",
+   "to": "a8",
+   "context": 1493,
+   "pace": 684900.0,
+   "spread": 0.437,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 99.0,
+     "resets": 1794526800,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 0.0,
+     "resets": 1794538800,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 90.0,
+     "resets": 1794524400,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 90.0,
+     "resets": 1794526200,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 90.0,
+     "resets": 1794531000,
+     "rate": 1.569,
+     "others": 1.0701,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 64.0,
+     "resets": 1794538200,
+     "rate": 2.5826,
+     "others": 0.6491,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 21.0,
+     "resets": 1794526800,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 19.0,
+     "resets": 1794537600,
+     "others": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794539440,
+   "label": "11-12 19:10",
+   "kind": "move",
+   "from": "a6",
+   "to": "a8",
+   "context": 1948,
+   "pace": 1013149.0,
+   "spread": null,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 99.0,
+     "resets": 1794544800,
+     "rate": 1.6448,
+     "others": 0.7557,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 0.0,
+     "resets": 1794556800,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 90.0,
+     "resets": 1794542400,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 90.0,
+     "resets": 1794544200,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 54.0,
+     "resets": 1794549000,
+     "rate": 2.2893,
+     "others": 3.2308,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 47.0,
+     "resets": 1794556200,
+     "rate": 2.4061,
+     "others": 1.0379,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "resets": 1794544800,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 1.0,
+     "resets": 1794555600,
+     "rate": 0.0438,
+     "others": 0.033,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794746896,
+   "label": "11-15 04:48",
+   "kind": "move",
+   "from": "a5",
+   "to": "a7",
+   "context": 218721,
+   "pace": 197679.0,
+   "spread": 0.718,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 101.0,
+     "resets": 1794751800,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 12.0,
+     "resets": 1794759600,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 0.0,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 0.0,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 96.0,
+     "resets": 1794754200,
+     "rate": 1.0526,
+     "others": 0.4985,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 53.0,
+     "resets": 1794751200,
+     "rate": 0.2866,
+     "others": 0.3488,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "enough",
+   "expect": "stay"
+  },
+  {
+   "at": 1794860923,
+   "label": "11-16 12:28",
+   "kind": "move",
+   "from": "a8",
+   "to": "a5",
+   "context": 563124,
+   "pace": 1811836.0,
+   "spread": 0.478,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 99.0,
+     "resets": 1794874800,
+     "rate": 4.4776,
+     "others": 1.9148,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 99.0,
+     "resets": 1794861600,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 87.0,
+     "resets": 1794874800,
+     "rate": 2.0911,
+     "others": 1.2293,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 99.0,
+     "resets": 1794871200,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 4.0,
+     "resets": 1794877200,
+     "rate": 0.1216,
+     "others": 0.1216,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 19.0,
+     "resets": 1794874200,
+     "rate": 1.1852,
+     "others": 1.9736,
+     "perPct": 397630
+    },
+    {
+     "id": "a8",
+     "used": 49.0,
+     "resets": 1794877800,
+     "rate": 3.3296,
+     "others": 1.7087,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794883206,
+   "label": "11-16 18:40",
+   "kind": "move",
+   "from": "a2",
+   "to": "a3",
+   "context": 287379,
+   "pace": 456160.0,
+   "spread": 0.582,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 54.0,
+     "resets": 1794898800,
+     "rate": 1.7411,
+     "others": 0.6304,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 8.0,
+     "resets": 1794898200,
+     "others": 0.0284,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 2.0,
+     "resets": 1794899400,
+     "rate": 0.4819,
+     "others": 0.4902,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 99.0,
+     "resets": 1794889200,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 0.0,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "swing",
+   "expect": "stay"
+  },
+  {
+   "at": 1794888670,
+   "label": "11-16 20:11",
+   "kind": "move",
+   "from": "a2",
+   "to": "a3",
+   "context": 148145,
+   "pace": 196367.0,
+   "spread": 0.818,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 86.0,
+     "resets": 1794898800,
+     "rate": 0.8738,
+     "others": 0.3677,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 38.0,
+     "resets": 1794898200,
+     "rate": 0.0187,
+     "others": 0.0084,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 2.0,
+     "resets": 1794899400,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 99.0,
+     "resets": 1794889200,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 0.0,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "enough",
+   "expect": "stay"
+  },
+  {
+   "at": 1794899693,
+   "label": "11-16 23:14",
+   "kind": "stay",
+   "from": "a1",
+   "to": "a3",
+   "context": 106220,
+   "pace": 104165.0,
+   "spread": 0.91,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 0.0,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 7.0,
+     "resets": 1794916200,
+     "rate": 0.3134,
+     "others": 0.3134,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 8.0,
+     "resets": 1794917400,
+     "rate": 2.5946,
+     "others": 2.2169,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 1.0,
+     "resets": 1794910800,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 9.0,
+     "resets": 1794913200,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "enough",
+   "expect": "stay"
+  },
+  {
+   "at": 1794902776,
+   "label": "11-17 00:06",
+   "kind": "stay",
+   "from": "a2",
+   "to": "a3",
+   "context": 181863,
+   "pace": 3352.0,
+   "spread": 1.758,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 18.0,
+     "resets": 1794917400,
+     "rate": 0.7636,
+     "others": 0.7507,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 22.0,
+     "resets": 1794916200,
+     "rate": 0.1985,
+     "others": 0.2439,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 19.0,
+     "resets": 1794917400,
+     "rate": 14.4828,
+     "others": 14.2866,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 1.0,
+     "resets": 1794910800,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 9.0,
+     "resets": 1794913200,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794903574,
+   "label": "11-17 00:19",
+   "kind": "move",
+   "from": "a3",
+   "to": "a4",
+   "context": 101667,
+   "pace": 352656.0,
+   "spread": 1.221,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 18.0,
+     "resets": 1794917400,
+     "rate": 0.7636,
+     "others": 0.7606,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 90.0,
+     "resets": 1794916200,
+     "rate": 2.4,
+     "others": 0.873,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 41.0,
+     "resets": 1794917400,
+     "rate": 2.1723,
+     "others": 3.338,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 1.0,
+     "resets": 1794910800,
+     "others": 0.3534,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 9.0,
+     "resets": 1794913200,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794903648,
+   "label": "11-17 00:20",
+   "kind": "move",
+   "from": "a3",
+   "to": "a5",
+   "context": 264692,
+   "pace": 258991.0,
+   "spread": 1.158,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 18.0,
+     "resets": 1794917400,
+     "rate": 0.7636,
+     "others": 0.7606,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 92.0,
+     "resets": 1794916200,
+     "rate": 3.2287,
+     "others": 0.8724,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 41.0,
+     "resets": 1794917400,
+     "rate": 2.1723,
+     "others": 3.1619,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 6.0,
+     "resets": 1794910800,
+     "rate": 3.9344,
+     "others": 5.0123,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 12.0,
+     "resets": 1794913200,
+     "rate": 0.0231,
+     "others": 0.0199,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794930087,
+   "label": "11-17 07:41",
+   "kind": "move",
+   "from": "a2",
+   "to": "a1",
+   "context": 341224,
+   "pace": 382373.0,
+   "spread": 0.379,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 67.0,
+     "resets": 1794942000,
+     "rate": 1.0,
+     "others": 0.1296,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 1.0,
+     "resets": 1794942600,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 0.0,
+     "resets": 1794939000,
+     "others": 0.0247,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 99.0,
+     "resets": 1794932400,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 99.0,
+     "resets": 1794931200,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    }
+   ],
+   "horizon": "enough",
+   "expect": "stay"
+  },
+  {
+   "at": 1794945736,
+   "label": "11-17 12:02",
+   "kind": "pair",
+   "from": "a8",
+   "to": "a6",
+   "context": 491193,
+   "pace": 297803.0,
+   "spread": 0.237,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 43.0,
+     "resets": 1794960600,
+     "rate": 1.2472,
+     "others": 1.0381,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 1.0,
+     "resets": 1794961200,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 90.0,
+     "resets": 1794957000,
+     "rate": 0.9386,
+     "others": 0.5344,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 99.0,
+     "resets": 1794955800,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 99.0,
+     "resets": 1794949200,
+     "rate": 1.0714,
+     "others": 1.0512,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 32.0,
+     "resets": 1794950400,
+     "rate": 0.6646,
+     "others": 0.0605,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 53.0,
+     "resets": 1794947400,
+     "rate": 1.0789,
+     "others": 1.8788,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 10.0,
+     "resets": 1794962400,
+     "rate": 0.7692,
+     "others": 0.436,
+     "perPct": 359368
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1794945842,
+   "label": "11-17 12:04",
+   "kind": "pair",
+   "from": "a6",
+   "to": "a7",
+   "context": 493348,
+   "pace": 298029.0,
+   "spread": 0.231,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 43.0,
+     "resets": 1794960600,
+     "rate": 1.2472,
+     "others": 1.112,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 1.0,
+     "resets": 1794961200,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 90.0,
+     "resets": 1794957000,
+     "rate": 0.9386,
+     "others": 0.6075,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 99.0,
+     "resets": 1794955800,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 99.0,
+     "resets": 1794949200,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 34.0,
+     "resets": 1794950400,
+     "rate": 0.6047,
+     "others": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 54.0,
+     "resets": 1794947400,
+     "rate": 1.0473,
+     "others": 1.678,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 10.0,
+     "resets": 1794962400,
+     "rate": 0.7692,
+     "others": 0.436,
+     "perPct": 359368
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    }
+   ],
+   "horizon": "short",
+   "expect": "stay"
+  },
+  {
+   "at": 1795029684,
+   "label": "11-18 11:21",
+   "kind": "stay",
+   "from": "a1",
+   "to": "a2",
+   "context": 841285,
+   "pace": 175704.0,
+   "spread": 0.539,
+   "accounts": [
+    {
+     "id": "a2",
+     "used": 37.0,
+     "resets": 1795044600,
+     "rate": 0.4864,
+     "others": 0.0,
+     "perPct": 399000
+    },
+    {
+     "id": "a3",
+     "used": 68.0,
+     "resets": 1795045200,
+     "rate": 1.3797,
+     "others": 0.0,
+     "perPct": 406461
+    },
+    {
+     "id": "a1",
+     "used": 29.0,
+     "resets": 1795045200,
+     "rate": 0.6517,
+     "others": 0.0,
+     "perPct": 335000
+    },
+    {
+     "id": "a4",
+     "used": 1.0,
+     "resets": 1795045800,
+     "rate": 1.4286,
+     "others": 1.4305,
+     "perPct": 381043
+    },
+    {
+     "id": "a5",
+     "used": 0.0,
+     "perPct": 363158
+    },
+    {
+     "id": "a6",
+     "used": 0.0,
+     "perPct": 397630
+    },
+    {
+     "id": "a7",
+     "used": 0.0,
+     "perPct": 379833
+    },
+    {
+     "id": "a8",
+     "used": 0.0,
+     "perPct": 359368
+    },
+    {
+     "id": "a9",
+     "used": 0.0
+    },
+    {
+     "id": "a10",
+     "used": 0.0
+    }
+   ],
+   "horizon": "enough",
+   "expect": "stay"
+  }
+ ],
+ "baseline": {
+  "bench": {
+   "switches": 15,
+   "piled": 4,
+   "crowded": 134,
+   "stuck": 0,
+   "expire": 2202500
+  },
+  "picks": {
+   "11-09 16:22": "a8",
+   "11-12 04:47": "a3",
+   "11-12 14:56": "a6",
+   "11-12 19:10": "a6",
+   "11-15 04:48": "a4",
+   "11-16 12:28": "a8",
+   "11-16 18:40": "a2",
+   "11-16 20:11": "a2",
+   "11-16 23:14": "a1",
+   "11-17 00:06": "a3",
+   "11-17 00:19": "a6",
+   "11-17 00:20": "a5",
+   "11-17 07:41": "a2",
+   "11-17 12:02": "a6",
+   "11-17 12:04": "a6",
+   "11-18 11:21": "a1"
+  }
+ },
+ "real75": {
+  "assumed": [
+   "resetsAfterMin",
+   "a9.perPct",
+   "a10.perPct",
+   "a9.used",
+   "a10.used",
+   "sessions.on",
+   "context"
+  ],
+  "accounts": [
+   {
+    "id": "a2",
+    "window": "5h",
+    "used": 18,
+    "resetsAfterMin": 285,
+    "perPct": 399000
+   },
+   {
+    "id": "a3",
+    "window": "5h",
+    "used": 0,
+    "perPct": 406461
+   },
+   {
+    "id": "a1",
+    "window": "5h",
+    "used": 87,
+    "resetsAfterMin": 35,
+    "perPct": 335000
+   },
+   {
+    "id": "a4",
+    "window": "5h",
+    "used": 99,
+    "resetsAfterMin": 65,
+    "perPct": 381043
+   },
+   {
+    "id": "a5",
+    "window": "5h",
+    "used": 99,
+    "resetsAfterMin": 85,
+    "perPct": 363158
+   },
+   {
+    "id": "a6",
+    "window": "5h",
+    "used": 80,
+    "resetsAfterMin": 115,
+    "perPct": 397630
+   },
+   {
+    "id": "a7",
+    "window": "5h",
+    "used": 80,
+    "resetsAfterMin": 155,
+    "perPct": 379833
+   },
+   {
+    "id": "a8",
+    "window": "5h",
+    "used": 99,
+    "resetsAfterMin": 185,
+    "perPct": 359368
+   },
+   {
+    "id": "a9",
+    "window": "7d",
+    "used": 50,
+    "resetsAfterMin": 4320,
+    "perPct": 4000000
+   },
+   {
+    "id": "a10",
+    "window": "7d",
+    "used": 50,
+    "resetsAfterMin": 4320,
+    "perPct": 4000000
+   }
+  ],
+  "sessions": [
+   {
+    "on": "a2",
+    "pace": 390000
+   },
+   {
+    "on": "a2",
+    "pace": 140000
+   },
+   {
+    "on": "a6",
+    "pace": 170000
+   },
+   {
+    "on": "a6",
+    "pace": 580000
+   },
+   {
+    "on": "a7"
+   },
+   {
+    "on": "a7"
+   },
+   {
+    "on": "a1"
+   },
+   {
+    "on": "a8"
+   }
+  ],
+  "context": 300000,
+  "writeExtra": 1.9,
+  "ttl": 3600,
+  "minutes": 75
+ }
+}

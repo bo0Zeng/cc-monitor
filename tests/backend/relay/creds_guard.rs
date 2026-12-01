@@ -14,7 +14,7 @@
 //! # 为什么单住一个文件
 //!
 //! 与已退役的 `nodelay_guard.rs` 同一个理由：
-//! monitor 侧 `scanning_guard_registry` 立过一条递减棘轮 —— 扫描型判据不许裸遍历目录，
+//! monitor 侧 `scanning_guard_registry` 对测试段裸遍历零容忍 —— 扫描型判据不许裸遍历目录，
 //! 要走 `guard_core::scan_tree!`。
 //!
 //! 判据与被扫的代码不许在同一个文件：本文件住 `tests/backend/relay/`，不在人群里。
@@ -33,7 +33,7 @@
 //!
 //! # 它**认不出**什么（诚实边界，别读成「日志不可能泄漏」）
 //!
-//! 1. **只扫 `LOG_ROOTS` 那三棵**（中转 crate · 后端里它的宿主 `relay/` · `accounts/upstream_select/` —— 中转与上游选择两层的生产段）。
+//! 1. **只扫 `LOG_ROOTS` 那三棵**（中转 crate · 后端里它的宿主 `relay/` · `accounts/relay/` —— 中转与上游选择两层的生产段）。
 //!    这三棵之外别处印了什么，本条不管（key 也只经过这两棵：上游选择取明文算头材料，中转只拿算好的头）。
 //! 2. **只认 `{ident}` 内联捕获与逗号分隔的位置实参**。有人写
 //!    `let s = format!("{:?}", head.headers); eprintln!("{s}");` ⇒ 本条只看见 `s`，
@@ -67,8 +67,8 @@ mod tests {
             "环境变量的**名字** `CCM_RELAY_PORT`（`platform::child_env` 的编译期常量）—— 只是名字，不带它的值",
         ),
         (
-            "INFLIGHT_CONNECTIONS",
-            "在途连接数上限，一个编译期常量",
+            "cap",
+            "在途连接数上限（`listen::inflight_cap` 照线程额度折出的条数）—— 一个数，不经过任何请求",
         ),
         ("p", "凭据文件读不动 / 解析不了时的说法（`store::StoreError` 的文本，不含 key）"),
         ("how", "权限过宽宽在哪 —— `perm::judge` 造的句子，只含 mode 位 / SDDL 主体名"),
@@ -80,6 +80,11 @@ mod tests {
              不经过任何请求、不碰凭据文件内容",
         ),
         ("why", "为什么查不出权限 —— 只含平台与构建 feature"),
+        (
+            "fail.logged()",
+            "旧 key 表一次搬家时写号目录那一格 / 重写 key 表没成的那句话（`Said::logged`：一句固定文案 ＋ io 原话）—— \
+             写的是哪把 key 不进这句话（key 只经 `SecretKey` 的落盘出口进文件）",
+        ),
         (
             "loaded.path.display()",
             "凭据文件的路径。**「路径文档化」就落在这一行**：一个「能手编但没人知道在哪」的文件等于不能手编",
@@ -158,6 +163,11 @@ mod tests {
             "relay/listen.rs",
             "[relay] connection ended",
             "一条连接以错误收尾",
+        ),
+        (
+            "relay/listen.rs",
+            "[relay] accept failed",
+            "收连接出错（不是 fd 用尽），这一阵只说一次、带错的种类（接上一条算过去）",
         ),
         (
             "relay/listen.rs",
@@ -242,11 +252,6 @@ mod tests {
         ),
         (
             "relay/listen.rs",
-            "[relay] cannot finish a refused connection",
-            "fd 用尽时回过 503 的那条关不上写半边（对端已走）。只带 io 错误文本",
-        ),
-        (
-            "relay/listen.rs",
             "[relay] 中转住本进程，听",
             "`Hosted` 的说法（`Display`）：进程内中转在听哪个地址 —— 宿主（`main.rs` 流模式那一处）记进它的日志",
         ),
@@ -257,73 +262,98 @@ mod tests {
         ),
         (
             // 热重载整块归上游选择。
-            "accounts/upstream_select/mod.rs",
+            "accounts/relay/mod.rs",
             "[apikey] 凭据文件读不成表，**保留上一张表不动**",
             "重载时解析失败 —— **不把表换成空**（空表 = 全部 404），\
              留住上一张能用的、只出声。只有「表可重载」才有这一形",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials file:",
             "凭据文件在哪（路径文档化）",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/file_face.rs",
+            "[apikey] key move: no matching account for row",
+            "旧 key 表一次搬家：这一行账号库里对不上号，key 留在表里",
+        ),
+        (
+            "accounts/relay/file_face.rs",
+            "[apikey] key move: account {:?} already holds a different key",
+            "旧 key 表一次搬家：号目录里已是另一把，照号目录",
+        ),
+        (
+            "accounts/relay/file_face.rs",
+            "[apikey] key move: account {:?} could not be written",
+            "旧 key 表一次搬家：这个号的号目录写不成",
+        ),
+        (
+            "accounts/relay/file_face.rs",
+            "[apikey] key move: not every key could be moved",
+            "旧 key 表一次搬家：有一个没写成，表整份不动、下次起来再搬",
+        ),
+        (
+            "accounts/relay/file_face.rs",
+            "[apikey] key move: keys are in the account directories but the table could not be rewritten",
+            "旧 key 表一次搬家：key 都进了号目录，表没重写成",
+        ),
+        (
+            "accounts/relay/creds.rs",
             "[apikey] credentials problem:",
             "文件读不动 / 解析不了",
         ),
         (
             // 同一个头、另一处：推不出那份文件在哪（`CCM_DATA_DIR` 相对 / 没有家目录）—— 装表那一刻说一次。
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials problem:",
             "推不出凭据文件在哪（`creds::announce_unresolved`）",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials permissions too wide:",
             "权限过宽",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] how to fix:",
             "怎么修（过宽与怎么修两样都要有）",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials permissions unknown:",
             "查不出权限，也要出声",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials: this account cannot be used:",
             "一条账号进不了路由表（id 当不了路由段 / `base_url` 解析不了）—— \
              静默丢一行的症状是「我明明配了，请求永远 404」",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials: configured",
             "配了 —— **只印这个布尔与进得了表的条数**，不印长度、不印掩码",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials: auth_style must be one of:",
             "有一条的 `auth_style` 认不出时，把认得的那几个**现算**着印出来 ——\
              它是给正在排错的人看的最后一句话，所以不许是一份会变旧的字面量清单",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials: this account is not on the default path:",
             "一条**进了表、但行为与默认不同**的账号（带了路径前缀 / 换了鉴权头形状）。\
              它与上面那条「cannot be used」是两件事：这一条**照发**，只是发出去的字节不同 ⇒ \
              它错了的症状是上游的 404 / 401，与「上游挂了」同形，必须在启动时说出来",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] credentials: not configured",
             "没配",
         ),
         (
-            "accounts/upstream_select/creds.rs",
+            "accounts/relay/creds.rs",
             "[apikey] create that file to configure one",
             "没配时印模板",
         ),
@@ -334,9 +364,9 @@ mod tests {
     /// ⚠ 上游选择不住 `relay/` 底下：只扫 `relay/` 的话，上游选择那几行日志会**掉出扫描面** —— 它们记的恰恰是
     ///   凭据文件那一侧的事，是日志白名单最该看着的那一批。⇒ 几棵根明写在这里，
     ///   并由判据本体断言「盘上有日志的根 ⇔ 登记表里出现的根 ⇔ 本表」三方相等。
-    // 上游选择的根是 `accounts/upstream_select`，不是整个 `accounts/`：`accounts/` 是账号**域**，
+    // 上游选择的根是 `accounts/relay`，不是整个 `accounts/`：`accounts/` 是账号**域**，
     // 别的部分不是中转的上游选择，不进本白名单的人群。
-    const LOG_ROOTS: &[&str] = &["comms-outward", "relay", "accounts/upstream_select"];
+    const LOG_ROOTS: &[&str] = &["comms-outward", "relay", "accounts/relay"];
 
     /// ★★★ **凭据收窄那几样（`harden` 底下）只开在真叫它们的成员上。**
     ///
@@ -507,7 +537,7 @@ mod tests {
     /// 按构造成立 ⇒ 拿两个定义对拍就是**两侧同源的恒等 = 恒真**，本仓逐字禁过。
     /// ⇒ 本条改判**真走一遍上游选择拿到的那个 `AuthSwap`**：
     ///
-    /// 1. 每一种 `AuthStyle` 各配一行，过**生产段那条真实的** `accounts::upstream_select::decide`；
+    /// 1. 每一种 `AuthStyle` 各配一行，过**生产段那条真实的** `accounts::relay::decide`；
     /// 2. 它说要写的那个头名，必须在它**自己那一份** `clear` 里；
     /// 3. 🔴 **射程不许缩**：`clear` 必须是**全集** —— 判据自己独立地从
     ///    `AuthStyle::ALL` ＋ `auth_header_of` 派生一遍期望值去比。
@@ -538,7 +568,7 @@ mod tests {
         // 期望的全集：**判据这边自己**从闭集派生一遍（与生产段那一份异源）。
         let want_clear: std::collections::BTreeSet<String> = AuthStyle::ALL
             .iter()
-            .filter_map(|s| crate::accounts::upstream_select::auth_header_of(*s))
+            .filter_map(|s| crate::accounts::relay::auth_header_of(*s))
             .map(|(n, _)| n.to_ascii_lowercase())
             .collect();
         assert!(
@@ -547,32 +577,31 @@ mod tests {
             want_clear.len()
         );
 
-        let base = crate::relay::base_of("https://api.example.com").expect("base");
+        let base = backend_relay::base_of("https://api.example.com").expect("base");
         let mut wrote = 0usize;
         for style in AuthStyle::ALL.iter().copied() {
-            let table =
-                crate::accounts::upstream_select::table::RoutingTable::build(std::iter::once((
-                    "a".to_string(),
-                    "acct".to_string(),
-                    base.clone(),
-                    Some(SecretKey::new("sk-WELD-PROBE")),
-                    style,
-                )));
-            let key = crate::relay::RouteKey {
+            let table = crate::accounts::relay::table::RoutingTable::build(std::iter::once((
+                "a".to_string(),
+                "acct".to_string(),
+                base.clone(),
+                Some(SecretKey::new("sk-WELD-PROBE")),
+                style,
+            )));
+            let key = backend_relay::RouteKey {
                 seg1: "a".to_string(),
                 seg2: "acct".to_string(),
             };
             let mut seen: Option<(Option<&'static str>, Vec<String>)> = None;
             let upstreams =
-                crate::accounts::upstream_select::Upstreams::from_env(&|_| None).expect("内置默认");
-            crate::accounts::upstream_select::decide(
+                crate::accounts::relay::Upstreams::from_env(&|_| None).expect("内置默认");
+            crate::accounts::relay::decide(
                 &table,
                 &upstreams,
-                crate::relay::Mode::Substitute,
+                backend_relay::Mode::Substitute,
                 &key,
                 &[],
                 &mut |d| {
-                    if let crate::relay::Destination::Substitute { auth, .. } = d {
+                    if let backend_relay::Destination::Substitute { auth, .. } = d {
                         seen = Some((
                             auth.write.first().map(|(n, _)| *n),
                             auth.clear.iter().map(|n| n.to_ascii_lowercase()).collect(),
@@ -773,7 +802,7 @@ mod tests {
         );
         // ★ **两层的日志都在扫描面里**：盘上扫到日志的根
         //   ⇔ 登记表里出现的根 ⇔ `LOG_ROOTS`，三方相等。少了一棵 = 那一层的日志掉出白名单。
-        // 根不再都是一段（`accounts/upstream_select` 两段）⇒ 按 `LOG_ROOTS` 认前缀，不按第一段切。
+        // 根不再都是一段（`accounts/relay` 两段）⇒ 按 `LOG_ROOTS` 认前缀，不按第一段切。
         let root_of = |f: &str| {
             LOG_ROOTS
                 .iter()
@@ -815,7 +844,7 @@ mod tests {
         //   常驻后端一个进程承载两层，两层共用一个前缀的话，读日志的人判不出是哪一层出的事。
         //   ⚠ 反空真：两边都得**非空**，否则「前缀按层分」在一个只剩一层的表上恒真。
         //   ⚠ 本条量的是**登记表**；登记表与盘上逐条对上由下面那一段钉着（同一条判据里）。
-        let is_upstream_selection = |f: &str| f.starts_with("accounts/upstream_select/");
+        let is_upstream_selection = |f: &str| f.starts_with("accounts/relay/");
         let two = LOG_SITES
             .iter()
             .filter(|(f, _, _)| is_upstream_selection(f))

@@ -5,10 +5,10 @@
 
 use super::*;
 use crate::agents::SessionActivity as A;
-use crate::control::terminals_wire::SentResult;
-use crate::faces::session_send::{Delivery, Undeliverable};
+use crate::control::sessions::terminals::terminals_wire::SentResult;
+use crate::faces::sessions::session_send::{Delivery, Undeliverable};
 use crate::history::session_queue as q;
-use cmd_wire::queue::{QueueItem, QueueState as S, SessionQueuePutReq};
+use cmd_wire::sessions::record::queue::{QueueItem, QueueState as S, SessionQueuePutReq};
 use cmd_wire::Machine;
 use std::cell::RefCell;
 
@@ -35,8 +35,6 @@ fn put_line(o: &crate::platform::fs::Own, id: &str, end: &str, text: &str, now: 
             sid: SID.parse().unwrap(),
             id: id.to_string(),
             end: end.to_string(),
-            n: None,
-            at_ms: now,
             text: text.to_string(),
             attachments: Vec::new(),
             rewind: None,
@@ -57,8 +55,6 @@ fn the_line_sent_carries_its_attachments() {
             sid: SID.parse().unwrap(),
             id: "a".into(),
             end: "mobile".into(),
-            n: None,
-            at_ms: T0,
             text: "看图".into(),
             attachments: vec!["1027-1200-a3f2".into()],
             rewind: None,
@@ -76,7 +72,9 @@ fn the_line_sent_carries_its_attachments() {
 
 /// 送字那一侧回 `result`（没被拒）⇒ 投递那一下的结局。
 fn sent(result: SentResult) -> Delivery {
-    Delivery::of(crate::control::terminals::input_reply(result, None, None))
+    Delivery::of(crate::control::sessions::terminals::input_reply(
+        result, None, None,
+    ))
 }
 
 /// 一台假的：此刻那条会话在干什么（`None` ＝ 不活）· 那一态从何时起 · 送字回什么；记下送了哪几句。
@@ -143,6 +141,12 @@ fn states(o: &crate::platform::fs::Own) -> Vec<(String, S)> {
         .collect()
 }
 
+/// 名单里还有的都是已送进、等记录认出的（至少一条）。
+fn all_handed(o: &crate::platform::fs::Own) -> bool {
+    let s = states(o);
+    !s.is_empty() && s.iter().all(|(_, st)| *st == S::Handed)
+}
+
 /// ★ 一轮在跑也送（agent 自己处理插进来的话），一次一条：送出后那一态没换过、没过确认期限 ⇒ 下一条先等（免得几句粘成一行）。
 #[test]
 fn two_queued_while_a_turn_runs_go_one_at_a_time() {
@@ -167,7 +171,7 @@ fn two_queued_while_a_turn_runs_go_one_at_a_time() {
         vec!["text of a", "text of b"],
         "那一态换过 ⇒ 送第二条"
     );
-    assert!(states(&o).is_empty(), "送到的都摘掉");
+    assert!(all_handed(&o), "送到的都标已送进、等记录认出");
 }
 
 #[test]
@@ -218,8 +222,11 @@ fn a_line_is_held_while_a_prompt_is_open_and_goes_when_it_closes() {
     assert_eq!(rig.said(), vec!["text of a"], "框答完、接着跑 ⇒ 送");
     assert_eq!(
         said(),
-        vec![copy_core::copy_text("beQueue.said.confirming", &[])],
-        "框答完那一遍 ⇒ 换回「发送中 · 等确认」"
+        vec![
+            copy_core::copy_text("beQueue.said.handed", &[]),
+            copy_core::copy_text("beQueue.said.confirming", &[])
+        ],
+        "框答完那一遍 ⇒ 送进的那一条说已送进，排着的换回「发送中 · 等确认」"
     );
 }
 
@@ -232,7 +239,7 @@ fn a_session_whose_state_cannot_be_told_gets_the_line() {
     put_line(&o, "a", "cc-bus", "敲门", T0);
     rig.pass(&o, &mut memos, T0 + 1);
     assert_eq!(rig.said(), vec!["敲门"]);
-    assert!(states(&o).is_empty());
+    assert!(all_handed(&o));
 }
 
 /// ★ 来源不分：人发的 · cc-bus 投的 · 斜杠命令 · 计划审面退回，在跑时都送。
@@ -289,7 +296,10 @@ fn a_line_for_a_session_not_seen_alive_is_sent_to_resume_it() {
     );
     rig.pass(&o, &mut memos, T0 + 2);
     assert_eq!(rig.said().len(), 1, "恢复起来之前不送第二条");
-    assert_eq!(states(&o), vec![("b".to_string(), S::Queued)]);
+    assert_eq!(
+        states(&o),
+        vec![("a".to_string(), S::Handed), ("b".to_string(), S::Queued)]
+    );
 }
 
 #[test]
@@ -332,7 +342,7 @@ fn a_waiting_refusal_keeps_the_line_queued_and_unsure_is_not_resent() {
     );
     *rig.answer.borrow_mut() = sent(SentResult::Unsure);
     rig.pass(&o, &mut memos, T0 + 2);
-    assert!(states(&o).is_empty(), "不知道送没送到 ⇒ 摘掉、不重送");
+    assert!(all_handed(&o), "不知道送没送到 ⇒ 标已送进、不重送");
 }
 
 #[test]
@@ -353,7 +363,7 @@ fn a_waiting_line_is_tried_again_when_its_retry_deadline_comes_with_no_other_eve
     let at = T0 + 1 + WAITING_RETRY_MS;
     let wake = rig.pass(&o, &mut memos, at);
     assert_eq!(rig.said().len(), 2, "期限到了再试一次");
-    assert!(states(&o).is_empty(), "这回送进去了 ⇒ 摘掉");
+    assert!(all_handed(&o), "这回送进去了 ⇒ 标已送进");
     assert_eq!(
         wake,
         Some(at + CONFIRM_MS),
@@ -392,7 +402,12 @@ fn nothing_pending_means_no_wake_up() {
 }
 
 /// 编辑已发的那一句（带 `rewind`）投进队。
-fn put_edit(o: &crate::platform::fs::Own, id: &str, when: cmd_wire::rewind::RewindWhen, now: i64) {
+fn put_edit(
+    o: &crate::platform::fs::Own,
+    id: &str,
+    when: cmd_wire::sessions::launch::rewind::RewindWhen,
+    now: i64,
+) {
     q::put(
         o,
         &SessionQueuePutReq {
@@ -400,13 +415,11 @@ fn put_edit(o: &crate::platform::fs::Own, id: &str, when: cmd_wire::rewind::Rewi
             sid: SID.parse().unwrap(),
             id: id.to_string(),
             end: "mobile".to_string(),
-            n: None,
-            at_ms: now,
             text: "改过的".to_string(),
             attachments: Vec::new(),
-            rewind: Some(cmd_wire::rewind::Rewind {
+            rewind: Some(cmd_wire::sessions::launch::rewind::Rewind {
                 to: "u2".to_string(),
-                how: cmd_wire::rewind::RewindHow::Conversation,
+                how: cmd_wire::sessions::launch::rewind::RewindHow::Conversation,
                 when,
             }),
         },
@@ -419,7 +432,7 @@ fn put_edit(o: &crate::platform::fs::Own, id: &str, when: cmd_wire::rewind::Rewi
 /// 在不在出字由它读屏判，投递这里不压。实测：后台子 agent 一直在跑的会话，「等这一轮完」那一句一直排着、名单一直写「发送中 · 等确认」。
 #[test]
 fn an_edit_is_handed_to_the_rewind_walk_whatever_the_table_says_about_the_turn() {
-    use cmd_wire::rewind::RewindWhen;
+    use cmd_wire::sessions::launch::rewind::RewindWhen;
     let o = own("edit-bg-busy");
     let rig = Rig::new(Some(Some(A::Working)), T0 - 60_000);
     let mut memos = Memos::default();
@@ -438,7 +451,7 @@ fn an_edit_is_handed_to_the_rewind_walk_whatever_the_table_says_about_the_turn()
 /// 回退那一串读屏见在出字、回「等」⇒ 那一条照排着，到点再交给它看一次。
 #[test]
 fn an_edit_the_walk_says_to_wait_on_stays_queued_and_is_tried_again() {
-    use cmd_wire::rewind::RewindWhen;
+    use cmd_wire::sessions::launch::rewind::RewindWhen;
     let o = own("edit-walk-wait");
     let rig = Rig::new(Some(Some(A::Working)), T0 - 60_000);
     *rig.answer.borrow_mut() = Delivery::Waiting;
@@ -455,7 +468,7 @@ fn an_edit_the_walk_says_to_wait_on_stays_queued_and_is_tried_again() {
 /// 改说那一轮久未结束（可撤了改选现在退），照排着不标未送达；屏上开着框 ⇒ 照旧说需手动。
 #[test]
 fn an_edit_waiting_on_the_turn_says_so_and_says_when_the_turn_runs_long() {
-    use cmd_wire::rewind::RewindWhen;
+    use cmd_wire::sessions::launch::rewind::RewindWhen;
     let o = own("edit-said");
     let rig = Rig::new(Some(Some(A::Working)), T0 - 60_000);
     *rig.answer.borrow_mut() = Delivery::Waiting;
@@ -515,7 +528,7 @@ fn a_plain_line_told_to_wait_is_not_said_to_wait_for_the_turn() {
 /// 没退成 ⇒ 那一条标未送达、写上回退那一串说的为什么（不是笼统的「未送进会话」）。
 #[test]
 fn a_line_an_old_hosted_terminal_cannot_take_is_undelivered_saying_so() {
-    use crate::control::terminals::{input_reply, Refused};
+    use crate::control::sessions::terminals::{input_reply, Refused};
     let o = own("outdated");
     let rig = Rig::new(Some(Some(A::Idle)), T0 - 1_000);
     let sent = input_reply(SentResult::Refused, Some(Refused::HostOutdated), None);
@@ -535,7 +548,7 @@ fn a_line_an_old_hosted_terminal_cannot_take_is_undelivered_saying_so() {
 
 #[test]
 fn a_failed_rewind_is_undelivered_with_its_own_reason() {
-    use cmd_wire::rewind::RewindWhen;
+    use cmd_wire::sessions::launch::rewind::RewindWhen;
     let o = own("edit-no");
     let rig = Rig::new(Some(Some(A::Idle)), T0 - 1_000);
     *rig.answer.borrow_mut() = Delivery::No(Undeliverable::NotRewound("回退菜单对不上".into()));
@@ -555,7 +568,7 @@ fn a_failed_rewind_is_undelivered_with_its_own_reason() {
 /// 回退那一串的结局 ⇒ 投递的结局：成了 · 送进了没读回 ⇒ 摘掉；等 ⇒ 照排着；没退成 · 退了没送进 ⇒ 未送达。
 #[test]
 fn rewind_outcomes_map_to_deliveries() {
-    use crate::control::rewind::{Walked, Why};
+    use crate::control::sessions::launch::rewind::{Walked, Why};
     assert_eq!(rewound(Walked::Done), Delivery::In { resumed: false });
     assert_eq!(
         rewound(Walked::Unsure(Why::NotReadBack)),
@@ -575,7 +588,7 @@ fn rewind_outcomes_map_to_deliveries() {
 /// ★ 每一种送不进，名单那一条的 said 就是那一种自己那一句（`Undeliverable::said()`）：非空、不是兜底、看得出哪一步。
 #[test]
 fn every_refusal_lands_its_own_sentence_on_the_line() {
-    use crate::control::terminals::{input_reply, Refused};
+    use crate::control::sessions::terminals::{input_reply, Refused};
     let cases = [
         Undeliverable::Refused(input_reply(
             SentResult::Refused,
@@ -658,7 +671,7 @@ fn said_of(key: &str) -> String {
 fn a_line_taken_for_sending_cannot_be_cancelled_and_is_not_listed() {
     let o = own("taken");
     put(&o, "a", T0);
-    assert!(q::take(&o, SID, "a").unwrap(), "排着的那一条交得出来");
+    assert!(q::take(&o, SID, "a", T0).unwrap(), "排着的那一条交得出来");
     assert!(
         q::read(&o, SID, T0 + 1).unwrap().items.is_empty(),
         "在送的不进名单"
@@ -666,15 +679,16 @@ fn a_line_taken_for_sending_cannot_be_cancelled_and_is_not_listed() {
     let c = q::cancel(&o, SID, "a", T0 + 2).unwrap();
     assert!(!c.cancelled);
     assert_eq!(c.said, said_of("beQueue.cancel.sending"));
-    assert!(!q::take(&o, SID, "a").unwrap(), "已在送的不再交一次");
+    assert!(!q::take(&o, SID, "a", T0).unwrap(), "已在送的不再交一次");
 }
 
-/// ★ 送字的那一刻有人撤 ⇒ 撤没成，送完那一条进 `sent`。
+/// ★ 送字的那一刻有人撤 ⇒ 撤没成，送完那一条标已送进、记录里认出才进 `sent`。
 #[test]
 fn a_cancel_that_lands_while_the_line_is_being_sent_does_not_take_it_back() {
     let o = own("cancel-mid-send");
     put(&o, "a", T0);
-    let got: RefCell<Option<cmd_wire::queue::QueueCancelled>> = RefCell::new(None);
+    let got: RefCell<Option<cmd_wire::sessions::record::queue::QueueCancelled>> =
+        RefCell::new(None);
     let look = |_: &str| Look {
         doing: Some(Some(A::Idle)),
         since_ms: Some((T0 - 1_000) as u64),
@@ -696,8 +710,54 @@ fn a_cancel_that_lands_while_the_line_is_being_sent_does_not_take_it_back() {
     let c = got.borrow().clone().expect("送的时候撤了一次");
     assert!(!c.cancelled, "送到一半撤 ⇒ 撤不成");
     let list = q::read(&o, SID, T0 + 2).unwrap();
-    assert!(list.items.is_empty());
-    assert_eq!(list.sent, ["a"]);
+    assert_eq!(states(&o), [("a".to_string(), S::Handed)]);
+    assert!(list.sent.is_empty(), "还没在记录里认出");
+    assert!(q::heard(&o, SID, "text of a", T0 + 3).unwrap());
+    assert_eq!(q::read(&o, SID, T0 + 4).unwrap().sent, ["a"]);
+}
+
+/// ★ 送进之后会话闲着过了 `HEARD_MS` 还没认出 ⇒ 那一条改说没见到、不重送；下一次醒不晚于那个期限；一直在跑一轮 ⇒ 不计时。
+#[test]
+fn a_line_not_seen_in_the_record_after_the_idle_deadline_says_so_and_is_not_resent() {
+    let o = own("unheard");
+    let rig = Rig::new(Some(Some(A::Idle)), T0 - 1_000);
+    let mut memos = Memos::default();
+    put(&o, "a", T0);
+    let wake = rig.pass(&o, &mut memos, T0 + 1);
+    assert!(
+        wake.is_some_and(|w| w <= T0 + 1 + q::HEARD_MS),
+        "期限之前要醒一次"
+    );
+    let wake = rig.pass(&o, &mut memos, T0 + q::HEARD_MS);
+    assert_eq!(
+        wake,
+        Some(T0 + 1 + q::HEARD_MS),
+        "确认窗口过了，醒在等认的期限那一刻"
+    );
+    assert_eq!(
+        q::read(&o, SID, T0).unwrap().items[0].said,
+        said_of("beQueue.said.handed"),
+        "还没到期限"
+    );
+    rig.pass(&o, &mut memos, T0 + 1 + q::HEARD_MS);
+    let l = q::read(&o, SID, T0).unwrap();
+    assert_eq!(
+        (l.items[0].state, l.items[0].said.clone()),
+        (S::Handed, said_of("beQueue.said.unheard"))
+    );
+    assert_eq!(rig.said(), ["text of a"], "不重送");
+
+    let o = own("unheard-turn");
+    let rig = Rig::new(Some(Some(A::Working)), T0 - 1_000);
+    let mut memos = Memos::default();
+    put(&o, "a", T0);
+    rig.pass(&o, &mut memos, T0 + 1);
+    rig.pass(&o, &mut memos, T0 + 10 * q::HEARD_MS);
+    assert_eq!(
+        q::read(&o, SID, T0).unwrap().items[0].said,
+        said_of("beQueue.said.handed"),
+        "在跑一轮 ⇒ 字压在输入框里，不算超时"
+    );
 }
 
 /// 送那一下回「等」· 命令级错 ⇒ 收回成排着：名单照列、撤得了。
@@ -730,19 +790,17 @@ fn a_line_told_to_wait_or_failing_goes_back_to_queued_and_can_be_cancelled() {
     assert!(q::cancel(&o, SID, "a", T0 + 2).unwrap().cancelled);
 }
 
-/// 盘上留着在送的那一条（进程在送时没了）⇒ 投递起来时当已送：进 `sent`、不重送。
+/// 盘上留着在送的那一条（进程在送时没了）⇒ 投递起来时当已送进、不重送。
 #[test]
 fn a_line_left_sending_by_a_dead_process_counts_as_sent() {
     let o = own("left-sending");
     put(&o, "a", T0);
     put(&o, "b", T0);
-    assert!(q::take(&o, SID, "a").unwrap());
+    assert!(q::take(&o, SID, "a", T0).unwrap());
     q::settle_sending(&o, SID).unwrap();
-    let list = q::read(&o, SID, T0 + 1).unwrap();
-    assert_eq!(list.sent, ["a"]);
     assert_eq!(
-        list.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
-        ["b"]
+        states(&o),
+        [("a".to_string(), S::Handed), ("b".to_string(), S::Queued)]
     );
     let rig = Rig::new(Some(Some(A::Idle)), T0 - 1_000);
     let mut memos = Memos::default();
@@ -753,7 +811,7 @@ fn a_line_left_sending_by_a_dead_process_counts_as_sent() {
 /// ★ 先撤后到：撤一个没见过的 id ⇒ 记作撤过；之后同 id 投进来 ⇒ 回 `Seen`、说已取消，不入队、不送。
 #[test]
 fn a_cancel_that_arrives_before_its_line_keeps_the_line_out() {
-    use cmd_wire::queue::QueuePutOutcome;
+    use cmd_wire::sessions::record::queue::QueuePutOutcome;
     let o = own("cancel-first");
     let c = q::cancel(&o, SID, "a", T0).unwrap();
     assert!(c.cancelled, "这一句不会再送进会话");
@@ -765,8 +823,6 @@ fn a_cancel_that_arrives_before_its_line_keeps_the_line_out() {
             sid: SID.parse().unwrap(),
             id: "a".into(),
             end: "mobile".into(),
-            n: None,
-            at_ms: T0,
             text: "晚到的".into(),
             attachments: Vec::new(),
             rewind: None,

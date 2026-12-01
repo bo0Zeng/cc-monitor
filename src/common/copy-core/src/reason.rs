@@ -11,7 +11,8 @@ pub fn io_reason(kind: std::io::ErrorKind) -> String {
         K::NotFound => copy_text("reason.io.notFound", &[]),
         K::NotADirectory => copy_text("reason.io.notDir", &[]),
         K::StorageFull | K::QuotaExceeded => copy_text("reason.io.full", &[]),
-        K::ResourceBusy => copy_text("reason.io.busy", &[]),
+        // 端口被占（绑本机口时）与资源被占同一个词。
+        K::ResourceBusy | K::AddrInUse => copy_text("reason.io.busy", &[]),
         K::Unsupported => copy_text("machineState.word.unsupported", &[]),
         K::AlreadyExists => copy_text("beFiles.batch.mintSpent", &[]),
         _ => copy_text("reason.io.unknown", &[]),

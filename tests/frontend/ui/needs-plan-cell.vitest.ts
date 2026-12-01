@@ -10,10 +10,10 @@ vi.mock("../../../src/frontend/ui/copy-table", () => ({
   copyText: (k: string) => k,
 }));
 
-import { NeedsBook, planCellIn } from "../../../src/frontend/ui/needs-book";
-import { planRows, renderNeedsPanel, type PanelFacts } from "../../../src/frontend/ui/needs-panel";
+import { NeedsBook, planCellIn } from "../../../src/frontend/ui/features/sessions/asks/needs-book";
+import { planRows, renderNeedsPanel, type PanelFacts } from "../../../src/frontend/ui/features/sessions/asks/needs-panel";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
-import type { NeedsMerged } from "../../../src/frontend/ui/generated/NeedsMerged";
+import type { NeedsMerged } from "../../../src/frontend/ui/generated/sessions/NeedsMerged";
 
 const merged: NeedsMerged = {
   asks: { items: [], total: 0, head: "", sure: true },

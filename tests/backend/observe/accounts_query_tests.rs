@@ -518,3 +518,23 @@ fn a_needs_row_carries_no_face_of_its_own() {
     );
     assert_eq!(back, wire);
 }
+
+/// ★ 会话是哪一家（`session_kind`）：按 sid 找到记录 ⇒ 记录那一家，活会话表说的别家不算；没记录 ⇒ 活会话表那一家；
+/// 两样都没有 ⇒ `None`，不退到默认那一家。
+#[test]
+fn a_sessions_family_is_its_record_first_then_the_live_table() {
+    let at = |kind: &'static str| crate::agents::SessionAt {
+        kind,
+        home: std::path::PathBuf::from("/h"),
+        root: std::path::PathBuf::from("/h/r"),
+        file: std::path::PathBuf::from("/h/r/s.jsonl"),
+    };
+    let rec = at("from-record");
+    assert_eq!(
+        session_kind(Some(&rec), Some("from-live")),
+        Some("from-record")
+    );
+    assert_eq!(session_kind(Some(&rec), None), Some("from-record"));
+    assert_eq!(session_kind(None, Some("from-live")), Some("from-live"));
+    assert_eq!(session_kind(None, None), None);
+}

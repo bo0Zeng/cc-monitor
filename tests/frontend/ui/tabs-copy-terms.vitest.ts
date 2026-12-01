@@ -36,18 +36,18 @@ import { nonEmpty } from "../../test-support/non-empty.ts";
 
 /** tab 层：拆之前的 `tabs.ts` 拆成的这 12 份（与 `tabs-split-graph.vitest.ts` 的登记表同一群）。 */
 const TAB_LAYER = [
-  "src/frontend/ui/tabs.ts",
-  "src/frontend/ui/tab-model.ts",
-  "src/frontend/ui/tab-drop.ts",
-  "src/frontend/ui/tab-store.ts",
-  "src/frontend/ui/tab-router.ts",
-  "src/frontend/ui/tab-session-facts.ts",
-  "src/frontend/ui/tab-stream-view.ts",
-  "src/frontend/ui/tab-bar-view.ts",
-  "src/frontend/ui/tab-bar-drag.ts",
-  "src/frontend/ui/tab-bar-prefs.ts",
-  "src/frontend/ui/tab-menu.ts",
-  "src/frontend/ui/tab-session-actions.ts",
+  "src/frontend/ui/features/sessions/tabs.ts",
+  "src/frontend/ui/features/sessions/tab-model.ts",
+  "src/frontend/ui/features/sessions/tab-drop.ts",
+  "src/frontend/ui/features/sessions/tab-store.ts",
+  "src/frontend/ui/features/sessions/tab-router.ts",
+  "src/frontend/ui/features/sessions/tab-session-facts.ts",
+  "src/frontend/ui/features/sessions/tab-stream-view.ts",
+  "src/frontend/ui/features/sessions/tab-bar-view.ts",
+  "src/frontend/ui/features/sessions/tab-bar-drag.ts",
+  "src/frontend/ui/features/sessions/tab-bar-prefs.ts",
+  "src/frontend/ui/features/sessions/tab-menu.ts",
+  "src/frontend/ui/features/sessions/tab-session-actions.ts",
 ];
 
 /** 加上 ↗ 结局那一份（壳交来的那一张由本机后端照 `face_core::front` 写）。 */

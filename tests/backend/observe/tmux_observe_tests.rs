@@ -429,7 +429,7 @@ fn the_underflow_predicate_only_fires_downward() {
 /// cargo 一条都不会红（两处都删掉才会有个 unused 的**告警**，而本仓不 deny warnings）
 /// ⇒ **静默回到病态**，而这一件治的就是静默。
 ///
-/// 上一拍在 `control/gate.rs` 那侧装了同职的一条（`both_tmux_call_sites_…`），
+/// 上一拍在 `control/sessions/terminals/gate.rs` 那侧装了同职的一条（`both_tmux_call_sites_…`），
 /// **这一侧漏了** —— 正是「只覆盖了那条病的一个动词」那一族。
 ///
 /// # 它守的是「每一处」，不是「有没有」
@@ -534,7 +534,7 @@ fn observation_parts_keep_the_four_states_apart_for_the_ledger() {
 ///
 /// 为什么必须这样测：P1 的关键改动是把 `tmux ls … || true` 换成 `exec tmux …` 让 rc
 /// 透出。`|| true` 与 `exec` 的差别**在字符串断言里看不出来**——只有真执行才知道 rc
-/// 有没有传出来。（同 `control/ccm/plan.rs::render_container` 那一族的教训：
+/// 有没有传出来。（同 `control/sessions/launch/ccm/plan.rs::render_container` 那一族的教训：
 /// 门禁只锁字符串形状不锁行为。）
 #[cfg(unix)]
 #[test]

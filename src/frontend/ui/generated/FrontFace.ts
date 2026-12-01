@@ -4,6 +4,6 @@ import type { Tone } from "./Tone";
 import type { Words } from "./Words";
 
 /**
- * ↗ 浮层那一张：标题 · 正文（空 ⇒ 不出）· 灰字办法 · 语气 · 按钮。出口照摆。
+ * ↗ 浮层数据：标题 · 正文（空 ⇒ 不显示）· 灰色提示文字 · 语气 · 按钮。出口按原样显示。
  */
 export type FrontFace = { title: Words, body: Words, hint?: Words, tone: Tone, acts: Array<FrontAct>, };

@@ -37,8 +37,16 @@ checked=0
 # 每个作用域必须各自证明"我确实查到了东西"。
 checked_shared=0
 
-# 取 git **index** 里记录的模式（不是盘上的）。
-git_mode() { git ls-files -s -- "$1" | awk '{print $1}'; }
+# 取 git **index** 里记录的模式（不是盘上的）：读树况的 `stage`（tests/scripts/tree-facts.sh 在本机照索引写好；
+#   编译机上的树没有 .git，不问 git）。树况调不成 ⇒ 判不了，退 2。
+facts_root="$(bash "$REPO/tests/scripts/tree-facts.sh")" || { echo "守卫判不了：没有树况（tests/scripts/tree-facts.sh）"; exit 2; }
+stage="$facts_root/.ccm-tree/stage"
+git_mode() {
+  local rec
+  while IFS= read -r -d '' rec; do
+    [ "${rec#*$'\t'}" = "$1" ] && { printf '%s\n' "${rec%% *}"; return; }
+  done < "$stage"
+}
 
 check_one() {
   local f="$1" mode
@@ -65,20 +73,22 @@ check_one() {
 # 同时把 git 的退出码落地：早期版本用进程替换 `< <(git ls-files …)`，git 失败也拿不到 rc。
 list="$(mktemp)" || exit 1
 trap 'rm -f "$list"' EXIT
-if ! git ls-files -z -- src/shared/ > "$list"; then
-  echo "守卫自检失败：git ls-files 执行失败（rc≠0）——不能把它当成'没有文件要查'"
+if ! { while IFS= read -r -d '' rec; do
+         p=${rec#*$'\t'}; case "$p" in src/shared/*) printf '%s\0' "$p" ;; esac
+       done < "$stage"; } > "$list"; then
+  echo "守卫自检失败：读树况的索引失败 —— 不能把它当成'没有文件要查'"
   exit 1
 fi
 
 while IFS= read -r -d '' f; do
-  # 判据取自 **index**（`:path`）而非工作树：两者不一致时（sparse-checkout、
-  # 文件被删但仍 tracked）用工作树判会静默失效，而断言本来就是对 index 下的（审计 S3）。
+  # 模式取自索引；shebang 读工作树那一份（编译机上没有索引里的内容）。跟踪着却不在工作树里的 ⇒ 说出来、不静默跳过。
   # 只看有 shebang 的：examples/*.service、SKILL.md、*.md 这些不该可执行。
-  # 判 shebang 走**内容比较**而非管道退出码：`head -c 2` 读够就退出，会给
-  # `git cat-file` 一个 SIGPIPE（rc=141），叠加上面的 `set -o pipefail` 就会被
-  # `|| continue` 当成"没有 shebang"**静默跳过**——正是本脚本要消灭的那类沉默失效。
-  # 今天 src/shared/ 下文件都小于管道缓冲区所以碰不到，但不能把正确性寄托在文件大小上。
-  first2="$(git cat-file blob ":$f" 2>/dev/null | head -c 2)" || true
+  # 判 shebang 走**内容比较**：读文件头两个字节，不经管道（不会因 SIGPIPE 叠 pipefail 被当成「没有 shebang」）。
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then
+    printf 'SKIP | %s 跟踪着、工作树里没有（判不了它的 shebang）\n' "$f"
+    continue
+  fi
+  first2="$(head -c 2 < "$f" 2>/dev/null)" || true
   [ "$first2" = '#!' ] || continue
   check_one "$f"
   checked_shared=$((checked_shared+1))
@@ -115,7 +125,7 @@ echo "===== 合计 PASS（受检 $checked），带 shebang 的文件在 git 里�
 # 漂移软警告（非阻断）：
 # 上游缺席 → no-op；有差异 → 警告但**不改退出码**。
 #
-# 为什么现在就要：仓内 `src/shared/cc-bus/` 今天是**死副本**（无 include_str!、无部署代码
+# 为什么现在就要：仓内 `src/shared/bus/` 今天是**死副本**（无 include_str!、无部署代码
 # 引用它），漂移不会让任何东西变红——但盘上那份是**活的**（~/.local/bin 12 条软链指着它，
 # 本机此刻就有 cc-bus 实例在跑），且这份代码的历史正是"一直手改、无版本管理"。
 # 真正会被咬到的不是仓库，是 **B02**：其 §2.1/§2.4 是一张**按行号写死**的对拍表，
@@ -125,11 +135,11 @@ echo "===== 合计 PASS（受检 $checked），带 shebang 的文件在 git 里�
 # 刻意**不**把盘上那份改成指向仓内工作树的 symlink：`git checkout` 到别的分支/旧 commit
 # 会当场把用户正在运行的消息总线换掉——那比漂移糟得多。
 UPSTREAM="$HOME/.claude/skills/cc-bus"
-if [ -d "$UPSTREAM" ] && [ -d src/shared/cc-bus ]; then
-  if ! diff -r -q --exclude='*.bak*' "$UPSTREAM" src/shared/cc-bus > /dev/null 2>&1; then
+if [ -d "$UPSTREAM" ] && [ -d src/shared/bus ]; then
+  if ! diff -r -q --exclude='*.bak*' "$UPSTREAM" src/shared/bus > /dev/null 2>&1; then
     echo
-    echo "警告（不阻断）：src/shared/cc-bus 与 $UPSTREAM 已漂移。"
-    echo "  差异： diff -r --exclude='*.bak*' \"$UPSTREAM\" src/shared/cc-bus"
+    echo "警告（不阻断）：src/shared/bus 与 $UPSTREAM 已漂移。"
+    echo "  差异： diff -r --exclude='*.bak*' \"$UPSTREAM\" src/shared/bus"
     echo "  影响： B02 的等价性论证按行号锚定在仓内这份基线上，漂移会使其失效。"
   fi
 fi

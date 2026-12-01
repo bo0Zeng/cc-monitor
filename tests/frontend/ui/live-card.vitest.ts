@@ -22,18 +22,19 @@ vi.mock("@tauri-apps/api/core", async () => {
   };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../../../src/frontend/ui/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../src/frontend/ui/features/sessions/record/tasks-panel", () => ({ fetchSessionTasks: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../src/frontend/ui/behavior", () => ({
   getBehavior: vi.fn().mockResolvedValue({ resumeCommand: "cct" }),
 }));
 vi.mock("../../../src/frontend/ui/fork-flow", () => ({ runForkFlow: vi.fn().mockResolvedValue(undefined) }));
 
-import { LiveCards, type LiveCardState } from "../../../src/frontend/ui/live-card";
+import { LiveCards, type LiveCardState } from "../../../src/frontend/ui/features/sessions/record/live-card";
 import { installViewerRig, line, userLine, type RigPayload } from "../../test-support/session-viewer-rig";
-import { TabManager } from "../../../src/frontend/ui/tabs";
-import { livePainter } from "../../../src/frontend/ui/live-card-view";
+import { TabManager } from "../../../src/frontend/ui/features/sessions/tabs";
+import { livePainter } from "../../../src/frontend/ui/features/sessions/record/live-card-view";
+import liveCss from "../../../src/frontend/ui/features/sessions/record/live-card.module.css";
 import type { LiveCardNow } from "../../../src/frontend/ui/generated/LiveCardNow";
-import type { MdBlock } from "../../../src/frontend/ui/generated/MdBlock";
+import type { MdBlock } from "../../../src/frontend/ui/generated/sessions/MdBlock";
 import type { SessionLiveCardsPayload } from "../../../src/frontend/ui/generated/SessionLiveCardsPayload";
 import { nonEmpty } from "../../test-support/non-empty.ts";
 
@@ -82,6 +83,20 @@ describe("活卡照画（期望手写）", () => {
     expect(host.textContent).toBe("核心·头·awaiting核心·正文·你好");
     expect(host.querySelector("p")?.textContent, "正文照树排成段落").toBe("核心·正文·你好");
     expect(b.cardsOf("s1")[0]!.messageId).toBe("m1");
+  });
+
+  it("等写入（上游说完了、记录还没到）⇒ 整张卡挂上变淡那一样；还在说 ⇒ 不挂；同一张卡换了阶段跟着换", () => {
+    const b = board();
+    const host = document.createElement("div");
+    b.onCards(pay("s1", [now(7, "m1", "a", "streaming")]));
+    livePainter.cards(host, b.cardsOf("s1"));
+    const card = host.firstElementChild as HTMLElement;
+    expect(card.className).toBe(liveCss.card);
+    b.onCards(pay("s1", [now(7, "m1", "a", "awaiting")]));
+    livePainter.cards(host, b.cardsOf("s1"));
+    expect(host.firstElementChild, "同一张卡节点复用").toBe(card);
+    expect(card.classList.contains(liveCss.awaiting)).toBe(true);
+    expect(card.classList.contains(liveCss.card)).toBe(true);
   });
 
   it("每一格换掉那一处手上那一份；空的一格 ⇒ 那一处不画", () => {

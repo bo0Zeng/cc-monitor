@@ -15,8 +15,8 @@
 #   ⑤ 手机嵌的 Rust 核心（src/mobile 下的 crate）顺 path 依赖摸到的 crate 目录（含 workspace 根 [patch] 指的）⇒ mobile。
 
 # ── 组 ───────────────────────────────────────────────────────────────────────────
-# 恒跑（两种模式都跑）：静态那几格（全是读盘上文本，合计十几秒）· 两棵树的排版 · tsc · npm audit。
-@cheap worktree-clean e2e-smoke release-gate platform ccbus-twophase fmt fmt-backend audit tsc tmux-default
+# 恒跑（两种模式都跑）：静态那几格（全是读盘上文本，合计十几秒）· 两棵树的排版 · tsc · npm audit · 锁里有修复版的已知漏洞（dep-advisories）。
+@cheap worktree-clean e2e-smoke release-gate platform ccbus-twophase fmt fmt-backend audit dep-advisories tsc tmux-default
 # 开发调度那一棵（src/devsched，自己一个 workspace，谁都不链它）：单测 · lint · 排版，只在改到它时跑。
 @devsched devsched clippy-devsched fmt-devsched
 # 默认模式与 quick-check 恒跑、--trust-ci 模式交给 CI 的：两棵树的全部单测（cargo · backend）与 vitest（npm）及跟着它们的三格。
@@ -53,7 +53,10 @@
 #   rust job（windows-latest）：cargo fmt --check · cargo clippy --workspace --all-targets · cargo test --workspace（真 Windows 上编、链、跑 monitor 与文件窗口，
 #     比 winchk / winlink 的 -gnu 交叉更真）· 生成物最新；frontend job：npm audit · tsc · npm test · coverage 两步；
 #   backend job：cargo check --all-targets --target x86_64-pc-windows-msvc（≈ winchk-backend，msvc 比本机的 -gnu 更真）。
-@ci-windows fmt clippy cargo generated winchk winlink audit tsc npm coverage winchk-backend
+#   下面三行按 job 分开登记（plan.py --ci-jobs 照它挑 job：挑上的格碰到 job 盖的任何一格 ⇒ 起那个 job），合起来就是 CI 上的 Windows 等价物。
+@ci-job-rust fmt clippy cargo generated winchk winlink
+@ci-job-frontend audit tsc npm coverage
+@ci-job-backend winchk-backend
 # CI 也跑、但 --trust-ci 时只要被改到本机照跑的：便宜的编译格里，近两周合并工作树的全量门禁上真红过、quick-check 又看不见的那几格。
 #   winchk-backend（Windows 上 *mut c_void 不是 Send）· deadcode-backend（非 Windows 的空桩没人用）；deadcode 与它同一类。
 #   跑它们比推上去等 CI 红了再修一棵树便宜（编译格合计中位一分半）。
@@ -62,53 +65,135 @@
 #   winlink：链两个二进制之外还查 monitor 与文件窗口两份 lib 测试程序带不带进程清单（缺了它，测试程序在 Windows 上起不来，推上去 CI 才看得见）；壳那棵被改到时本机照跑。
 @keep-local deadcode deadcode-backend winchk-backend winlink npm
 
+# 截图组（`plan.py --shots`，补丁版只截改到的那几组）：组员是 tests/shots/ 下定义场景的文件（plan.py 每趟核在不在），不是门禁格。
+#   映射行的组名列里写截图组；一条路径命中的各行里一个截图组都没写 ⇒ 全部截（宁可多截，不许新路径悄悄不截）。
+#   @shot-none 是空组：这条路径不进任何一张图。界面源码 · 后端 · 主题这些暂不细分（全部截），细分照同一张表加行。
+@shot-none
+@shot-filewin filewin.mjs
+@shot-acct scenes/acct.ts
+@shot-agent scenes/agent.ts
+@shot-answer scenes/answer.ts
+@shot-bgwork scenes/bgwork.ts
+@shot-compose scenes/compose.ts
+@shot-drawer scenes/drawer.ts
+@shot-foldall scenes/foldall.ts
+@shot-hidden scenes/hidden.ts
+@shot-history scenes/history.ts
+@shot-kit scenes/kit.ts
+@shot-login scenes/login.ts
+@shot-main scenes/main.ts
+@shot-panels scenes/panels.ts
+@shot-plan scenes/plan.ts
+@shot-reading scenes/reading.ts
+@shot-rotation scenes/rotation.ts
+@shot-said-edit scenes/said-edit.ts
+@shot-screens scenes/screens.ts
+@shot-settings scenes/settings.ts
+@shot-switch scenes/switch.ts
+@shot-tabgroup scenes/tabgroup.ts
+@shot-translate scenes/translate.ts
+
+# Win11 真机手测（`plan.py` 印 `PLAN-WIN11: 要 <路径> | 不要`）：标注组，不是门禁格。写在壳 · 终端切换 · 渲染管线那几行上：
+#   这几处在 Windows 上的样子（WebView2 · 控制台与 Windows Terminal · 会话流的补批与滚动锚）只有真机看得见。表不认识的路径同样要。
+@win11
+
+# ── 只改了版本号那几行（`plan.py --base` 认出来的，路径换成 `:version` 判）────────────────────
+:version                        shot-none  打版本号：版本判据（release-gate · 版本一致 · CHANGELOG 顶那一节）都在恒跑格里
+
 # ── 门禁自己 · CI 形状 · 依赖清单：动了就全量 ──────────────────────────────────────────
-tests/scripts/**                FULL   门禁与它调的脚本（apt-install · re-embed · 覆盖率地板）本身变了，格怎么分可能跟着变
-.github/**                      FULL   CI 形状变了；audit / coverage 两格从 ci.yml 现取步骤原样跑
+tests/scripts/**                FULL,shot-none   门禁与它调的脚本（apt-install · re-embed · 覆盖率地板）本身变了，格怎么分可能跟着变
+.github/**                      FULL,shot-none   CI 形状变了；audit / coverage 两格从 ci.yml 现取步骤原样跑
 package.json                    FULL   npm 脚本（test:<套件> 就是 e2e 的入口）与依赖都在这；版本号也在这（打版本那一趟本来就要全量）
 package-lock.json               FULL   依赖变了，vite / vitest / tsx 的行为都可能变
 
 # ── 仓根那几份 ─────────────────────────────────────────────────────────────────────
-README.md                       -      版本与文案判据读它，全在 cargo / npm / release-gate（恒跑）
-README.en.md                    -      同上
-CHANGELOG.md                    -      发版守卫与版本判据读它（恒跑格）
-LICENSE                         -      只有恒跑的静态判据读
-THIRD-PARTY-NOTICES.txt         -      release-gate 读（恒跑）
-.gitignore                      -      worktree-clean · release-gate 读（恒跑）
-.gitattributes                  -      只影响 git 自己
-.stylelintrc.json               -      css-ledger 那份 vitest 读（npm，恒跑）
-eslint.config.js                -      eslint-baseline 那份 vitest 读（npm，恒跑）
+README.md                       shot-none  版本与文案判据读它，全在 cargo / npm / release-gate（恒跑）
+README.en.md                    shot-none  同上
+CHANGELOG.md                    shot-none  发版守卫与版本判据读它（恒跑格）
+LICENSE                         shot-none  只有恒跑的静态判据读
+THIRD-PARTY-NOTICES.txt         shot-none  release-gate 读（恒跑）
+.gitignore                      shot-none  worktree-clean · release-gate 读（恒跑）
+.gitattributes                  shot-none  只影响 git 自己
+.stylelintrc.json               shot-none  css-ledger 那份 vitest 读（npm，恒跑）
+eslint.config.js                shot-none  eslint-baseline 那份 vitest 读（npm，恒跑）
 index.html                      -      vite 入口；entry-graphs 那份 vitest 读（npm，恒跑）
 settings.html                   -      同上
 viewer.html                     -      同上
 tsconfig.json                   coverage  改 include / 编译选项会改 vitest 里被插桩的面；tsc 恒跑
 vite.config.ts                  coverage  同上
-vitest.config.ts                coverage  覆盖率阈值住这里
-docs/**                         -      README 用的截图，只有恒跑判据读
+vitest.config.ts                coverage,shot-none  覆盖率阈值住这里
+docs/**                         shot-none  README 用的截图，只有恒跑判据读
+terminal.html                   win11  vite 入口（终端窗口）；entry-graphs 那份 vitest 读（npm，恒跑）；终端窗口在 Windows 上的样子只有真机看得见
+.cargo/config.toml              shellrs,mobile,shot-none  仓根的 cargo 配置（产物目录）：壳那棵与手机构建里的 cargo 没有更近的配置，照它落产物
+.devsched/tools                 devsched,shot-none  开发调度的环境声明：调度那棵的测试（tests/devsched/e2e/environ.rs）读它
 
 # ── 界面（TS / CSS / HTML）──────────────────────────────────────────────────────────
 src/frontend/ui/**/*.ts         coverage  覆盖率量的就是它；e2e 驱动 import 到的那几份由现算规则 ② 另加 e2e
 src/frontend/ui/**/*.tsx        coverage  同上
 src/frontend/ui/**/*.mts        coverage  同上
 src/frontend/ui/**              -      CSS / 图标 / JSON：读它们的判据在 npm（恒跑）；被 Rust include_str! 的由规则 ① 另加
-tests/frontend/ui/**            coverage  vitest 本体：改它就改了覆盖率
-tests/copy/**                   coverage  文案表的 vitest 与夹具
+tests/frontend/ui/**            coverage,shot-none  vitest 本体：改它就改了覆盖率
+tests/copy/**                   coverage,shot-none  文案表的 vitest 与夹具
 tests/shots/**                  coverage,shots  截图场景（TS，tsc 恒跑；vitest 有几份读它）；无头壳的例子源（real/shell_main.rs）与台架编它的那一条也在这
+tests/shots/scenes/acct.ts      shot-acct  一份场景文件只动它定义的那几张图（台架的其余部分 · helpers · index 照上一行全部截）
+tests/shots/scenes/agent.ts     shot-agent  同上
+tests/shots/scenes/answer.ts    shot-answer  同上
+tests/shots/scenes/bgwork.ts    shot-bgwork  同上
+tests/shots/scenes/compose.ts   shot-compose  同上
+tests/shots/scenes/drawer.ts    shot-drawer  同上
+tests/shots/scenes/foldall.ts   shot-foldall  同上
+tests/shots/scenes/hidden.ts    shot-hidden  同上
+tests/shots/scenes/history.ts   shot-history  同上
+tests/shots/scenes/kit.ts       shot-kit  同上
+tests/shots/scenes/login.ts     shot-login  同上
+tests/shots/scenes/main.ts      shot-main  同上
+tests/shots/scenes/panels.ts    shot-panels  同上
+tests/shots/scenes/plan.ts      shot-plan  同上
+tests/shots/scenes/layout-check.ts  shot-plan  计划页那几张量排版用它
+tests/shots/scenes/reading.ts   shot-reading  同上
+tests/shots/scenes/rotation.ts  shot-rotation  同上
+tests/shots/scenes/said-edit.ts  shot-said-edit  同上
+tests/shots/scenes/screens.ts  shot-screens  同上
+tests/shots/scenes/settings.ts  shot-settings  同上
+tests/shots/scenes/switch.ts    shot-switch  同上
+tests/shots/scenes/tabgroup.ts  shot-tabgroup  同上
+tests/shots/scenes/translate.ts  shot-translate  同上
+tests/shots/filewin.mjs         shot-filewin  文件窗口那几张的清单与截法
 tests/test-support/**           coverage  vitest 共用的辅助
 
+# ── Win11 真机手测：终端切换 · 渲染管线（门禁格照上面那几行；这里只加标注）────────────────
+src/frontend/ui/features/sessions/terminals/**  win11  终端切换：开 · 跟 · 切到终端那一页
+src/frontend/ui/entry-terminal.ts               win11  终端窗口的入口
+src/backend/host/**                             win11  终端切换：开 · 接终端那一侧（tmux · 自管）
+src/frontend/ui/features/sessions/record/**     win11  渲染管线：会话流 · 查看器 · 折叠
+src/frontend/ui/features/sessions/tab-*.ts      win11  渲染管线：标签栏
+src/frontend/ui/features/sessions/tabs.ts       win11  同上
+src/frontend/ui/tab-bar-fold.ts                 win11  同上
+src/frontend/ui/changed-stream.ts               win11  渲染管线：会话流的增量
+src/frontend/ui/entry-render-common.ts          win11  渲染管线：几个窗口共用的渲染入口
+src/frontend/ui/entry-viewer.ts                 win11  渲染管线：查看器窗口
+src/frontend/ui/styles/viewer.css               win11  渲染管线：查看器的样式
+src/frontend/ui/kit/fold.*                      win11  渲染管线：折叠
+
 # ── 壳那棵 workspace ─────────────────────────────────────────────────────────────────
-src/frontend/shell/**           shellrs,e2e-local  monitor 包：源码 · build.rs · tauri.conf.json · capabilities · 图标都是编译输入；e2e 读的那几份由规则 ② 另加
-src/frontend/filewin/**         shellrs,e2e-local  文件窗口包（壳 workspace 成员，monitor 的一个 bin 转调它）
+src/frontend/shell/**           shellrs,e2e-local,win11  monitor 包：源码 · build.rs · tauri.conf.json · capabilities 都是编译输入；e2e 读的那几份由规则 ② 另加
+src/shared/icons/**             shellrs,win11  壳与文件窗口的程序图标（bundle.icon · 窗口图标 · 文件窗口 build.rs 都从这里取，是编译输入）
+src/frontend/filewin/**         shellrs,e2e-local,shot-filewin,win11  文件窗口包（壳 workspace 成员，monitor 的一个 bin 转调它）
 src/comms/inward/**             shellrs,e2e-local  通信层面 A：monitor 与文件窗口链它，后端不链
-tests/frontend/shell/**         shellrs,e2e-local  monitor 的测试（#[path] 引进 lib 的 test 档；clippy --all-targets 与 winchk 都编它）
-tests/frontend/filewin/**       shellrs  文件窗口的测试
-tests/common/**                 shellrs  共享 crate 的测试（只在壳 workspace 里跑；后端只把共享 crate 当依赖、不编它们的 test 档）
-tests/comms/**                  shellrs  通信层两包的测试（壳 workspace 成员）
+src/frontend/clippy.toml        shellrs,shot-none  壳与文件窗口两包的 clippy 禁用名单（clippy 那一格读）
+src/comms/clippy.toml           shellrs,backendrs,shot-none  通信层那几包的 clippy 禁用名单：壳那棵的通信包（clippy 那一格）与后端那棵的 ssh-dial · egress（clippy-backend 那一格）都读
+tests/frontend/shell/**         shellrs,e2e-local,shot-none  monitor 的测试（#[path] 引进 lib 的 test 档；clippy --all-targets 与 winchk 都编它）
+tests/frontend/filewin/**       shellrs,shot-filewin  文件窗口的测试（文件窗口那几张图就是这里末尾那一格截的）
+tests/common/**                 shellrs,shot-none  共享 crate 的测试（只在壳 workspace 里跑；后端只把共享 crate 当依赖、不编它们的 test 档）
+tests/comms/**                  shellrs,shot-none  通信层两包的测试（壳 workspace 成员）
 
 # ── 两棵都链的 ───────────────────────────────────────────────────────────────────────
 src/common/**                   shellrs,backendrs,e2e  共享 crate：两棵 workspace 都编它，后端二进制（e2e 的被测对象）链它
-src/devsched/**                 devsched  开发调度：自己一个 workspace（调度端 · 编译节点 · 帧 · 排除清单），后端与壳都不链它
+src/devsched/**                 devsched,shot-none  开发调度：自己一个 workspace（调度端 · 编译节点 · 帧 · 排除清单），后端与壳都不链它
+tests/devsched/**/*.rs          devsched,shot-none  开发调度那棵的测试（单测 · 集成测 · e2e，只在 src/devsched 那个 workspace 里编）
+tests/devsched/*.vitest.ts      shot-none  测挑格 · 门禁脚本的几份 vitest（截图挑法 · CI 挑 job · Win11 · 版本号行 · 补丁档 · 门禁串行）：本体在 npm（恒跑）；它们测的脚本在 tests/scripts/**（改了全量）
 src/comms/outward/**            shellrs,backendrs,e2e  中转那层：后端链它，它的单测在壳 workspace 里
+src/comms/resident-client/**    shellrs,backendrs,e2e  连远端常驻后端的客户端那一侧：壳与后端都链它（后端二进制是 e2e 的被测对象）；手机核心那一格由现算规则 ⑤ 另加
 
 # ── 后端那棵 ─────────────────────────────────────────────────────────────────────────
 src/backend/**                  backendrs,e2e  后端 crate：e2e 全部套件的被测对象就是它编出来的二进制
@@ -118,32 +203,35 @@ src/backend/Cargo.toml          mobile  后端那一棵 workspace 的根清单�
 src/backend/Cargo.lock          mobile  同一份 lock：手机那份 .so 的依赖版本也锁在这里
 src/backend/common/id.rs        mobile  手机构建读 BUILD_ID
 src/backend/lib.rs              mobile  手机单测拿它认仓根
+src/backend/stream/inbound/registry/**  mobile  手机登记处判据（MobileFeaturesTest.kt）读功能名与先后
 src/frontend/shell/embedded-backends/**  mobile  手机打包时带上的远端后端字节
 src/frontend/ui/generated/**    mobile  线上类型的 TS 生成物：手机单测拿它对拍 Kotlin 那一份
 tests/copy/mobile-literal-exempt.json  mobile  手机生产源码不写死界面中文那条判据（MobileLiteralsTest.kt）读的豁免表
 tests/frontend/ui/exit-debt.json  mobile  出口扫描判据的欠账名单：手机的 detekt 规则（src/mobile/detekt-rules）照它逐格核
-tests/backend/**                backendrs  后端的测试（#[path] 引进 lib 的 test 档）；被壳那边 include 的由规则 ① 另加
-src/backend/accounts/quota/rules/**  rotation500  轮换的判与推演：一致性大样本比的就是它
-tests/backend/accounts/quota/rules/**  rotation500  一致性判据本身
-src/shared/rotation/**          rotation500  积木库与随包策略：大样本跑的就是它们
-tests/benches/**                backendrs  后端 Cargo.toml 里登记的 bench 目标（--all-targets 编它）
+tests/frontend/ui/exit-debt/**  mobile  出口扫描判据的欠账名单（各份的格）：手机的 detekt 规则读各份的并逐格核
+tests/backend/**                backendrs,shot-none  后端的测试（#[path] 引进 lib 的 test 档）；被壳那边 include 的由规则 ① 另加
+src/backend/accounts/rotation/rules/**  rotation500  轮换的判与推演：一致性大样本比的就是它
+tests/backend/accounts/rotation/rules/**  rotation500,shot-none  一致性判据本身
+src/shared/accounts/rotation/** rotation500  积木库与随包策略：大样本跑的就是它们
+tests/benches/**                backendrs,shot-none  后端 Cargo.toml 里登记的 bench 目标（--all-targets 编它）
 
 # ── 部署到远端 / 共用的那几份 ───────────────────────────────────────────────────────────
-src/shared/cc-bus/**            e2e    cc-bus 脚本：backend-cc-bus 真跑它；ccbus-twophase 恒跑；shellcheck 由规则 ③ 另加
+src/shared/bus/**               e2e    cc-bus 脚本：backend-cc-bus 真跑它；ccbus-twophase 恒跑；shellcheck 由规则 ③ 另加
 src/shared/copy/**              mobile  文案表：编进手机那份核心（copy-core 内嵌），手机的 JVM 单测经宿主版那份 .so 读它
 src/shared/theme/**             mobile,android-device,shots  令牌正本：手机 core-ui 构建时从它生成 ThemeTokens；网页三窗链它（截图格看像素）；文件窗口判据的主题从它解（在恒跑的 cargo 里）
 src/shared/fonts/**             mobile,shots  公式字体：手机构建时铺进 assets（app/build.gradle.kts 的 stageMathFonts），桌面前端产物引它（截图格看像素）
 src/shared/**                   e2e,coverage  文案表 JSON（TS 与 Rust 都读、e2e 也读）· ccm 别名 · quota-warm；被 Rust include_str! 的由规则 ① 另加
-src/doc/**                      -      协议 / IPC 文档：读它的判据在 cargo / backend（恒跑）；被 include_str! 的由规则 ① 另加
-src/README.md                   -      只有恒跑判据读
+src/doc/**                      shot-none  协议 / IPC 文档：读它的判据在 cargo / backend（恒跑）；被 include_str! 的由规则 ① 另加
+src/README.md                   shot-none  只有恒跑判据读
 
 # ── 手机端 ─────────────────────────────────────────────────────────────────────────
-src/mobile/**                   mobile,android-device  手机端 app：Gradle 多模块的源码 · 构建脚本 · 金样 · Python 测试都是这一格的输入；扫全仓文本的判据（私人形状 · 出仓引用 · shell lint 登记）在 cargo 格里，*.sh 由规则 ③ 另加 shellcheck
+src/mobile/**                   mobile,android-device,shot-none  手机端 app：Gradle 多模块的源码 · 构建脚本 · 金样 · Python 测试都是这一格的输入；扫全仓文本的判据（私人形状 · 出仓引用 · shell lint 登记）在 cargo 格里，*.sh 由规则 ③ 另加 shellcheck
 
 # ── 测试那边的其余 ───────────────────────────────────────────────────────────────────
-tests/mobile-smoke/**           android-device  设备测那一格经它起停模拟器（emu.sh）；冒烟台架的其余部分手跑；*.sh 由规则 ③ 另加 shellcheck
-tests/e2e/weak-net/**           weaknet  弱网台架自己的镜像与脚本
-tests/e2e/**                    e2e    e2e 套件本体（e2e-smoke 那几步恒跑）
+tests/mobile/core-rs/**         mobile,backendrs,shot-none  手机嵌的 Rust 核心（mobcore，后端那棵的成员）的测试：#[path] 引进它的 test 档
+tests/mobile-smoke/**           android-device,shot-none  设备测那一格经它起停模拟器（emu.sh）；冒烟台架的其余部分手跑；*.sh 由规则 ③ 另加 shellcheck
+tests/e2e/weak-net/**           weaknet,shot-none  弱网台架自己的镜像与脚本
+tests/e2e/**                    e2e,shot-none  e2e 套件本体（e2e-smoke 那几步恒跑）
 tests/__fixtures__/**           e2e,coverage,mobile  黄金夹具：e2e（gate2-golden）· vitest · 手机单测都读；被 Rust include_str! 的由规则 ① 另加
-tests/evidence/**               -      python 判据：被恒跑的静态格调用；*.sh 由规则 ③ 另加 shellcheck；*.rs 由规则 ① 归到 include 它的那棵
-tests/evidence/**/*.ts          coverage  evidence 下的 TS 判据（vitest 读）
+tests/evidence/**               shot-none  python 判据：被恒跑的静态格调用；*.sh 由规则 ③ 另加 shellcheck；*.rs 由规则 ① 归到 include 它的那棵
+tests/evidence/**/*.ts          coverage,shot-none  evidence 下的 TS 判据（vitest 读）

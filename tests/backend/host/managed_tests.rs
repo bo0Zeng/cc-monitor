@@ -64,6 +64,30 @@ async fn tagging_the_child_pid_hangs_the_session_on_its_hosted_terminal() {
     .await;
 }
 
+/// 同步小客户端读一帧时被信号打断（带读期限的 socket 读回 `EINTR`，不管 `SA_RESTART`）⇒ 接着读，照样交回那一帧。
+#[test]
+fn a_frame_read_interrupted_by_a_signal_reads_on() {
+    struct InterruptedFirst {
+        inner: std::io::Cursor<Vec<u8>>,
+        hit: bool,
+    }
+    impl std::io::Read for InterruptedFirst {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if !self.hit {
+                self.hit = true;
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            self.inner.read(b)
+        }
+    }
+    let mut r = InterruptedFirst {
+        inner: std::io::Cursor::new(super::wire::encode(&Frame::Out(b"ready".to_vec()))),
+        hit: false,
+    };
+    let f = super::client::frame_from(&mut r, &mut Vec::new()).expect("被打断不算连接坏了");
+    assert!(matches!(f, Frame::Out(ref b) if b == b"ready"), "{f:?}");
+}
+
 #[test]
 fn a_process_outside_any_hosted_terminal_is_left_to_tmux() {
     let (own, _data) = sandbox_own("none");
@@ -77,24 +101,38 @@ fn a_process_outside_any_hosted_terminal_is_left_to_tmux() {
     );
 }
 
+/// 机器重启过：目录与事实还在、没人攥锁。交回那个陈旧的家。
+fn stale_home_at(data: &std::path::Path) -> std::path::PathBuf {
+    let stale = data.join("hosts").join("t-old");
+    std::fs::create_dir_all(&stale).expect("建陈旧目录");
+    let facts = home::Facts {
+        id: "t-old".into(),
+        name: "t-old".into(),
+        ..home::Facts::default()
+    };
+    std::fs::write(
+        stale.join(home::FACTS),
+        serde_json::to_vec(&facts).expect("编"),
+    )
+    .expect("写事实");
+    stale
+}
+
+#[test]
+fn a_stale_home_is_not_listed() {
+    let (own, data) = sandbox_own("stale-l");
+    let stale = stale_home_at(&data);
+    assert!(rows_at(&own).is_empty(), "锁空 ⇒ 不列");
+    assert!(stale.exists(), "列名单不删（写只在起托管那一处）");
+}
+
+/// 起托管之前本进程不探那个陈旧家的锁：探过的锁描述会随同一进程里别的判据 fork 带进子进程、到它 exec 才放，
+/// 清扫那一下就还被攥着（「不列」那一条单独判）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_stale_home_is_not_listed_and_the_next_host_sweeps_it() {
+async fn the_next_host_sweeps_a_stale_home() {
     within_ceiling(async {
         let (own, data) = sandbox_own("stale");
-        // 机器重启过：目录与事实还在、没人攥锁。
-        let stale = data.join("hosts").join("t-old");
-        std::fs::create_dir_all(&stale).expect("建陈旧目录");
-        let facts = home::Facts {
-            id: "t-old".into(),
-            name: "t-old".into(),
-            ..home::Facts::default()
-        };
-        std::fs::write(
-            stale.join(home::FACTS),
-            serde_json::to_vec(&facts).expect("编"),
-        )
-        .expect("写事实");
-        assert!(rows_at(&own).is_empty(), "锁空 ⇒ 不列");
+        let stale = stale_home_at(&data);
         let (sock, task) = start(&own, spec_ready("t-new")).await;
         assert!(!stale.exists(), "起托管的那一方顺手删了陈旧的");
         let rows = rows_at(&own);

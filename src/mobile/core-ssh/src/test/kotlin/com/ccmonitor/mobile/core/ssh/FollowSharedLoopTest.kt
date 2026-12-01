@@ -129,16 +129,88 @@ class FollowSharedLoopTest {
             assertEquals(SessionStatus.RECONNECTING, m.sessions.value[id]?.status)
         }
 
+    /**
+     * 关了自动重连的那台断了：没人会重连它 ⇒ 名义状态 ERROR、不算在等它回来（保活照它自停）；不报给共用那条（报了它当场再拨）、不跟。
+     */
     @Test
-    fun aHostWithAutoReconnectOffIsNotFollowed() =
+    fun aHostWithAutoReconnectOffIsNotFollowedAndStopsCountingAsConnected() =
         runTest {
             val made = mutableListOf<FakeTransport>()
             val m = testManager(made)
+            val lost = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { m.holdLost.collect { lost += it } }
             m.connect(id, id, "box", testCfgP("a", ReconnectPolicy(auto = false)))
             made.single().simulateDrop()
             m.loopReached(id, true)
             advanceUntilIdle()
             assertTrue(made.single().derived.isEmpty())
+            assertEquals("断了还说连着", SessionStatus.ERROR, m.sessions.value[id]?.status)
+            assertEquals("死连接还算活的", 0, m.activeCount())
+            assertTrue("关了自动重连还叫共用那条去拨", lost.isEmpty())
+        }
+
+    /**
+     * 还在等它回来的台数（`activeCount`，保活服务照它判有没有活）：断了在重连那一段照样算 —— 算成 0 的话一切网保活就自停、
+     * 进程被冻，共用那条重连循环跟着不跑。只在断开（用户断 · 持有者放光）时归零。
+     */
+    @Test
+    fun aHoldThatIsReconnectingStillCountsUntilDisconnected() =
+        runTest {
+            val made = mutableListOf<FakeTransport>()
+            val m = testManager(made)
+            m.connect(id, id, "box", testCfg("a"))
+            made.single().simulateDrop()
+            advanceUntilIdle()
+            assertEquals(SessionStatus.RECONNECTING, m.sessions.value[id]?.status)
+            assertEquals("重连那一段算成没活", 1, m.activeCount())
+            m.disconnect(id)
+            assertEquals(0, m.activeCount())
+        }
+
+    /**
+     * 冷启动没够着那台：名义状态 ERROR，可拨号请求已交共用那条、它还在替这台拨 ⇒ 照样算在等它回来；
+     * 名义状态变 ERROR 那一下读到的就已经算上（保活那一侧照 `sessions` 那一下读数，读到中间那一刻的 0 就自停了）。
+     */
+    @Test
+    fun aFirstConnectThatNeverReachedTheHostCountsFromTheMomentItFails() =
+        runTest {
+            val m = testManager { throw HostUnreachedException("拨号超时") }
+            val seen = mutableListOf<Int>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                m.sessions.collect { s -> if (s[id]?.status == SessionStatus.ERROR) seen += m.activeCount() }
+            }
+            assertTrue(runCatching { m.connect(id, id, "box", testCfg("a")) }.isFailure)
+            assertEquals("没够着的那台算成没活", 1, m.activeCount())
+            assertEquals("名义状态变 ERROR 那一下读到 0", listOf(1), seen)
+            m.disconnect(id)
+            assertEquals(0, m.activeCount())
+        }
+
+    /**
+     * 断了以后跟着换那一下被那台拒了（认证没过 · 钥匙变了）：拨号请求还在，可那台在等人动手、不是在等网回来 ⇒ 不算，
+     * 不然保活一直开到用户断开。
+     */
+    @Test
+    fun aReconnectRefusedByTheHostStopsCounting() =
+        runTest {
+            var refuse = false
+            val m = testManager { if (refuse) throw java.io.IOException("认证没过") }
+            m.connect(id, id, "box", testCfg("a"))
+            m.loopReached(id, true)
+            refuse = true
+            m.connection(id)!!.let { (it as FakeTransport).simulateDrop() }
+            advanceUntilIdle()
+            assertEquals(SessionStatus.ERROR, m.sessions.value[id]?.status)
+            assertEquals("被拒了还算在等", 0, m.activeCount())
+        }
+
+    /** 那台拒了的首连（认证没过 · 钥匙变了）：没交拨号请求、没人在替它拨 ⇒ 不算。 */
+    @Test
+    fun aFirstConnectRefusedByTheHostDoesNotCount() =
+        runTest {
+            val m = testManager { throw java.io.IOException("认证没过") }
+            assertTrue(runCatching { m.connect(id, id, "box", testCfg("a")) }.isFailure)
+            assertEquals(0, m.activeCount())
         }
 
     @Test

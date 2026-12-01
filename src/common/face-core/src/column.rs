@@ -1,7 +1,8 @@
 //! **最近优先 · 几台并成一列**：一列怎么排只有 [`sort_by_recency`] 一条（倒序、稳定）；几台并一列只有 [`merge_by`] 一条
 //! （各台的先后不打散，每一步取排头里最近的，同一刻照台的先后），不另判。本机后端每台花片段预算的先后（`search_rules`）· 几台的全文搜索结果合一份（[`crate::search::merge`]）·
 //! 本机后端并历史页那一列（`history_browse::lay`）· 手机会话屏（手机核心 `column`）都调这两个；
-//! 分叉挂在父会话下那一步（[`nest`]）也只住这里：历史页那一列与手机会话屏都照它摊。
+//! 分叉挂在父会话下那一步（[`nest`]）· 摊好之后按段头切段（[`sections`]）· 「分叉 N」那一句（[`forks_text`]）也只住这里：
+//! 历史页那一列与手机会话屏都照它摊、照它切、照它写。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -59,6 +60,27 @@ pub fn nest<'a, T, I: Ord>(
     let mut out = Vec::with_capacity(rows.len());
     for (r, orphan) in tops {
         push_nested(&mut out, r, false, orphan, &kids, &id, open);
+    }
+    out
+}
+
+/// 「分叉 N」那颗的字：下面挂着分叉 ⇒ 文案表那一句带个数；没有 ⇒ 缺。摊一列的几处都照它写，不各拼一份。
+pub fn forks_text(n: &Nest) -> Option<String> {
+    (n.forks > 0).then(|| copy_core::copy_text("history.row.forks", &[("n", &n.forks.to_string())]))
+}
+
+/// 摊好的一列（[`nest`] 出的先后）按段头切段：顶层行的段头（`head`，那台写好的字）跟上一段的不同 ⇒ 起新段；
+/// 挂在父下的跟着父、不另起。第一行总起一段（段头空也起）。交回每段：起在第几行 · 段头。
+pub fn sections<T, K: PartialEq>(rows: &[(T, Nest)], head: impl Fn(&T) -> K) -> Vec<(usize, K)> {
+    let mut out: Vec<(usize, K)> = Vec::new();
+    for (i, (r, n)) in rows.iter().enumerate() {
+        if n.child && !out.is_empty() {
+            continue;
+        }
+        let h = head(r);
+        if out.last().is_none_or(|(_, last)| *last != h) {
+            out.push((i, h));
+        }
     }
     out
 }

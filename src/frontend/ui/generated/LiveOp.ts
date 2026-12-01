@@ -3,21 +3,21 @@ import type { BlockKind } from "./BlockKind";
 import type { LiveBlock } from "./LiveBlock";
 import type { LivePhase } from "./LivePhase";
 import type { LiveWhy } from "./LiveWhy";
-import type { MdBlock } from "./MdBlock";
+import type { MdBlock } from "./sessions/MdBlock";
 
 /**
- * 活卡的一帧做什么（`op` 是标签）。
+ * 实时卡片单帧的操作（`op` 是标签）。
  */
 export type LiveOp = { "op": "open", 
 /**
- * 对账键（与那一轮记录的 `rid` 同值）。
+ * 核对键（与该轮记录的 `rid` 相同）。
  */
 rid: string, phase: LivePhase, 
 /**
- * 正文截过头（只留了尾巴）。
+ * 正文已截断头部（只保留尾部）。
  */
 clipped: boolean, 
 /**
- * 各块，按块号。
+ * 各块，按块编号排列。
  */
 blocks: Array<LiveBlock>, } | { "op": "block", i: number, block: BlockKind, tool?: string, } | { "op": "text", i: number, keep: number, tail: Array<MdBlock>, } | { "op": "awaiting" } | { "op": "close", why: LiveWhy, };

@@ -25,6 +25,7 @@ fn dialing(label: &str) -> Stage {
 }
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream};
 
 fn args() -> Value {
@@ -62,6 +63,8 @@ struct Fake {
     opens: Mutex<VecDeque<Open>>,
     ensure: Mutex<Option<Captured>>,
     words: Mutex<Vec<String>>,
+    /// 每一趟请求带的 `confirmed_host_key`（没带的不记）。
+    confirmed: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -70,7 +73,12 @@ impl Fake {
             opens: Mutex::new(opens.into()),
             ensure: Mutex::new(None),
             words: Mutex::new(Vec::new()),
+            confirmed: Mutex::new(Vec::new()),
         })
+    }
+
+    fn confirmed(&self) -> Vec<String> {
+        self.confirmed.lock().unwrap().clone()
     }
 
     fn ensure_says(self: Arc<Self>, c: Captured) -> Arc<Self> {
@@ -83,7 +91,11 @@ impl Fake {
     }
 
     /// 那台那一侧的后端词（`… -- --resident-attach` ⇒ `--resident-attach`）。只认真连接那两个词。
+    /// 同时记下这一趟请求带的「人确认过的那一枚」（`confirmed_host_key`）。
     fn word_of(&self, req: &crate::dial::DialRequest) -> String {
+        if let Some(fp) = &req.confirmed_host_key {
+            self.confirmed.lock().unwrap().push(fp.clone());
+        }
         let w = req
             .command
             .split(" -- ")
@@ -266,6 +278,7 @@ fn refused(said: &str, detail: Option<&str>, fingerprint: Option<&str>) -> ssh_d
         reason: None,
         key_type: None,
         expected_fingerprint: None,
+        maybe_sent: false,
     }
 }
 
@@ -415,24 +428,71 @@ async fn a_passed_login_lights_three_segments() {
     );
 }
 
-/// 发起方带了期限 ⇒ 按它执行，到点那一格说的是带来的那个数。
+/// 发起方带了期限（`ms`，定成单调钟上的一个时刻）卡住：测试连接起来时照「到那一刻还剩多少」执行，到点那一格说那个数。
+/// `spend` 在定期限与起测试连接之间确定地用掉（真时间）。用掉多少由判据自己在单调钟上量：定期限之后 → 起测试连接之前
+/// 是下限、定期限之前 → 回来之后是上限，期望的秒数落在两者推出的那几个里 —— 只用量到的用时，不设墙钟上限；机器多忙都成立。
+async fn stall_within(ms: u64, spend: Duration) -> (Value, Vec<String>) {
+    let fake = Fake::new(vec![Open::Hang(vec![])]);
+    let t0 = Instant::now();
+    let until = Until::after(Deadline::millis(ms));
+    let t1 = Instant::now();
+    std::thread::sleep(spend);
+    let before = t1.elapsed();
+    let (r, _) = cells_until(&args(), until, &fake).await;
+    let after = t0.elapsed();
+    // 照产品的取法：剩下的（截到毫秒）→ 秒数向上取整。
+    let secs = |spent: Duration| {
+        u64::try_from(Duration::from_millis(ms).saturating_sub(spent).as_millis())
+            .unwrap_or(u64::MAX)
+            .div_ceil(1000)
+    };
+    let last = copy_text("beProbe.stage.notStarted", &[]);
+    let said = (secs(after)..=secs(before))
+        .map(|s| {
+            copy_text(
+                "beProbe.test.stalled",
+                &[
+                    ("dur", &copy_core::format_duration(s * 1000)),
+                    ("last", &last),
+                ],
+            )
+        })
+        .collect();
+    (r, said)
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_stall_within_the_callers_deadline_says_that_deadline() {
-    let fake = Fake::new(vec![Open::Hang(vec![])]);
-    let until = Until::after(Deadline::millis(4_000));
-    let (r, _) = cells_until(&args(), until, &fake).await;
-    let last = copy_text("beProbe.stage.notStarted", &[]);
-    assert_eq!(
-        r["said"],
-        copy_text(
-            "beProbe.test.stalled",
-            &[("dur", &copy_core::format_duration(4_000)), ("last", &last)]
-        )
+    let (r, said) = stall_within(4_000, Duration::ZERO).await;
+    assert!(
+        said.iter().any(|s| r["said"] == s.as_str()),
+        "到点那一句该说发起方期限剩下的：{} 不在 {said:?} 里",
+        r["said"]
     );
-    assert_ne!(
-        copy_core::format_duration(PROBE_CAP.shown_secs() * 1000),
-        copy_core::format_duration(4_000),
-        "两个数一样就分不出照的是哪个"
+    assert!(
+        !said.contains(&copy_text(
+            "beProbe.test.stalled",
+            &[
+                (
+                    "dur",
+                    &copy_core::format_duration(PROBE_CAP.shown_secs() * 1000)
+                ),
+                ("last", &copy_text("beProbe.stage.notStarted", &[]))
+            ]
+        )),
+        "期限的数与上限一样就分不出照的是哪个"
+    );
+}
+
+/// 发起方期限定下之后、测试连接起来之前已经用掉了一秒多（负载下分派那一层慢了就是这一形）：到点那一句说剩下的，
+/// 不是带来的那个数。
+#[tokio::test(start_paused = true)]
+async fn a_deadline_partly_spent_before_the_probe_starts_says_what_was_left() {
+    let (r, said) = stall_within(4_000, Duration::from_millis(1_100)).await;
+    assert!(
+        said.iter().any(|s| r["said"] == s.as_str()),
+        "到点那一句该说发起方期限剩下的：{} 不在 {said:?} 里",
+        r["said"]
     );
 }
 
@@ -476,7 +536,7 @@ async fn not_our_backend_ensures_like_the_real_connection_then_says_why() {
     let fake = Fake::new(vec![Open::Up(Peer::NotOurs)]).ensure_says(Captured {
         stdout: String::new(),
         stderr: "sh: ccm: not found".into(),
-        ended: cmd_wire::dial::CaptureEnd::Exited { code: 127 },
+        ended: cmd_wire::machines::dial::CaptureEnd::Exited { code: 127 },
     });
     let (r, cells) = cells_of(&args(), &fake).await;
     assert_eq!(
@@ -553,13 +613,52 @@ async fn a_hello_that_answers_ping_is_all_green() {
     assert_eq!(fake.words(), vec!["--resident-attach"]);
 }
 
+/// 首见：拨号核心说「首见」（原因码 `host_key_unknown`）⇒ 结局带那一枚指纹给确认卡；不 ensure。
+/// 别的没开成（原因码不是首见）⇒ 结局不带它（免得被当成可确认的指纹）。
+#[tokio::test(start_paused = true)]
+async fn a_first_seen_key_ends_with_its_fingerprint_for_the_confirm_card() {
+    let mut f = refused("首次连接", None, Some("SHA256:new"));
+    f.reason = Some(cmd_wire::machine::Why::HostKeyUnknown);
+    let fake = Fake::new(vec![Open::Refused(vec![dialing("192.0.2.2:22")], f)]);
+    let (r, _) = cells_of(&args(), &fake).await;
+    assert_eq!(r["tone"], "fail");
+    assert_eq!(r["end"]["hostKeyUnknown"], "SHA256:new", "{r}");
+    assert_eq!(fake.words(), vec!["--resident-attach"], "首见 ⇒ 不 ensure");
+
+    let mut f = refused("指纹不符", None, Some("SHA256:other"));
+    f.reason = Some(cmd_wire::machine::Why::HostKey);
+    let fake = Fake::new(vec![Open::Refused(vec![dialing("192.0.2.2:22")], f)]);
+    let (r, _) = cells_of(&args(), &fake).await;
+    assert_eq!(r["end"]["hostKeyUnknown"], Value::Null, "{r}");
+}
+
+/// 人在确认卡上点了确认：交来的那一枚原样进这一趟每一份拨号请求（attach · ensure · 再 attach）；没交 ⇒ 一份都不带。
+#[tokio::test(start_paused = true)]
+async fn a_confirmed_fingerprint_rides_on_every_dial_of_the_probe() {
+    let ensure = || Captured {
+        stdout: "{\"pid\":7,\"replaced\":false}".into(),
+        stderr: String::new(),
+        ended: cmd_wire::machines::dial::CaptureEnd::Exited { code: 0 },
+    };
+    let mut a = args();
+    a["confirmed_host_key"] = "SHA256:ok".into();
+    let fake = Fake::new(vec![Open::Up(Peer::Absent), serving(None)]).ensure_says(ensure());
+    let (r, _) = cells_of(&a, &fake).await;
+    assert_eq!(r["said"], copy_text("beProbe.test.ok", &[]));
+    assert_eq!(fake.confirmed(), vec!["SHA256:ok"; 3]);
+
+    let fake = Fake::new(vec![Open::Up(Peer::Absent), serving(None)]).ensure_says(ensure());
+    cells_of(&args(), &fake).await;
+    assert!(fake.confirmed().is_empty(), "没人确认却带了一枚");
+}
+
 /// 常驻还没起（小中继说没人在听）：与真连接一样 ensure 起它、再 attach，接上了照样全绿。
 #[tokio::test(start_paused = true)]
 async fn an_absent_resident_is_ensured_then_attached() {
     let fake = Fake::new(vec![Open::Up(Peer::Absent), serving(None)]).ensure_says(Captured {
         stdout: "{\"pid\":7,\"replaced\":false}".into(),
         stderr: String::new(),
-        ended: cmd_wire::dial::CaptureEnd::Exited { code: 0 },
+        ended: cmd_wire::machines::dial::CaptureEnd::Exited { code: 0 },
     });
     let (r, cells) = cells_of(&args(), &fake).await;
     assert_eq!(

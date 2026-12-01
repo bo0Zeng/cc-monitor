@@ -1,6 +1,6 @@
 //! 格目录的测试档那一半：整份目录（[`catalog`]）· 冻结格（[`FROZEN`]）。
 //! 判据（`cells_catalog_tests`）· 金样 `cells-catalog.golden.json` · 主 crate `build_id_guard` 的冻结格指纹读它（经 `test-support`）；
-//! 生产里只有 `view` 投影读成品名与路径（[`PRODUCTS`]）。
+//! 生产里只有 `view` 投影读成品名与路径（登记处各功能的 `products`）。
 
 use super::*;
 
@@ -26,9 +26,10 @@ impl Frozen {
 }
 
 /// 整份目录（纯计算，不读盘）：`{products: [{name, cells: [{path, kind, type, frozen}]}]}`。
-pub fn catalog() -> serde_json::Value {
-    let products: Vec<serde_json::Value> = PRODUCTS
-        .iter()
+/// 成品由调用方交（全集在登记处 `FEATURES`，本包够不着），次序就是目录的次序。
+pub fn catalog<'a>(products: impl IntoIterator<Item = &'a Product>) -> serde_json::Value {
+    let products: Vec<serde_json::Value> = products
+        .into_iter()
         .map(|p| {
             let cells: Vec<serde_json::Value> = cells_of(p)
                 .0
@@ -43,7 +44,7 @@ pub fn catalog() -> serde_json::Value {
     serde_json::json!({"products": products})
 }
 
-/// 每件成品哪几格冻结（[`PRODUCTS`] 每件恰好一行，判据钉）：两个前端（桌面界面 · 手机）都照它读的那几格 —— 删 / 改名 / 换类型 ⇒ 判据红
+/// 每件成品哪几格冻结（登记处的成品每件恰好一行，判据钉）：两个前端（桌面界面 · 手机）都照它读的那几格 —— 删 / 改名 / 换类型 ⇒ 判据红
 /// （对的是落盘的格目录金样：金样里标了冻结的格、目录里没了或换了样，重写金样也不放行）。
 pub const FROZEN: &[(&str, Frozen)] = &[
     ("record", Frozen::All),
@@ -176,6 +177,13 @@ pub const FROZEN: &[(&str, Frozen)] = &[
             "machines[].read.why",
         ]),
     ),
+    // 这五件手机或界面解的回包形状由线上回包金样（`wire-replies.golden.json`，Rust 写 · Kotlin 解了写回逐字节同）与各自的跨语言金样钉，
+    // 不经格目录冻结（形状已由这些金样钉住，`data_report` 那一件是足迹钉样 `footprint-wire.pin.txt`）。
+    ("rotation_view", Frozen::No),
+    ("files_ls", Frozen::No),
+    ("ext_list", Frozen::No),
+    ("terminals_list", Frozen::No),
+    ("data_report", Frozen::No),
 ];
 
 /// 那件成品的冻结格（[`FROZEN`] 里没登 ⇒ 不冻结；登没登全由判据管）。
@@ -184,4 +192,16 @@ pub fn frozen_of(name: &str) -> &'static Frozen {
         .iter()
         .find(|(n, _)| *n == name)
         .map_or(&Frozen::No, |(_, f)| f)
+}
+
+/// 会话事实里血缘那两格的真判定（`history_face::kin_of`，本包私有）：格目录判据挂在主 crate，补金样没有的那两格经这里取。
+pub fn kin_of(
+    home: impl crate::agents::IntoHomes,
+    sid: &str,
+    here: &crate::history::session_hidden::Here,
+) -> (
+    Option<crate::observe::recognize::facts::Kin>,
+    Vec<crate::observe::recognize::facts::Kin>,
+) {
+    crate::faces::sessions::history::history_face::kin_of(home, sid, here)
 }

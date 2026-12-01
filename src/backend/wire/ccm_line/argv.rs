@@ -48,8 +48,10 @@ pub mod flag {
     pub const HOST_RUN: &str = "--host-run";
     /// 直接给账号配置目录（说不出账号名的那一形：分叉继承源会话的目录）。
     pub const ACCOUNT_DIR: &str = "--account-dir";
-    /// 这一发不轮换，只用起它的那个号（同 `session-open` 的 `rotation: {strategy: null}`）：起之前按这一发定好的会话ID记成「不轮换」。
+    /// 这一发不轮换，只用起它的那个号（同 `session-open` 的 `noRotation: true`）：起之前按这一发定好的会话ID记成「不轮换」。
     pub const NO_ROTATION: &str = "--no-rotation";
+    /// `--ccm-no-pin`：只跟 `--account`，那个号起在它上面、不钉（后端渲的那一行 · 容器那一跳里跟随来的号；`plan::asks_pin`）。不进配置。
+    pub const NO_PIN: &str = "--ccm-no-pin";
     /// 分隔符：最后一个 `--` 左边交 agent、右边归 ccm。
     pub const END: &str = "--";
     /// 位置动作「起新会话」：ccm 自己的词，只许是 `--` 右边的第一个词（`ccm [claude 的] -- new [ccm 选项]`）。
@@ -102,8 +104,10 @@ impl Defaults {
     pub(crate) const DETACH: bool = false;
     /// 不给 `--ccm-print` ⇒ 真跑。
     pub(crate) const PRINT: bool = false;
-    /// 不给 `--no-rotation` ⇒ 照「新会话用」那一份轮换。
+    /// 不给 `--no-rotation` ⇒ 进池子、照这台载入的那一份轮换。
     pub(crate) const NO_ROTATION: bool = false;
+    /// 不给 `--ccm-no-pin` ⇒ 命令行显式给的 `--account` 算点名、起新会话时钉在它上面。
+    pub(crate) const NO_PIN: bool = false;
     // 工作目录不在这张表里：它的默认是恒等（上面 `CWD`），不替用户挑一个具体目录。
     // 账号库 manifest 的门牌号也不在：它是后端的家那一族（`plan::accts_manifest_under`），不是一个可以换的默认值。
     /// 起 agent 前要 eval 的机器级 env。
@@ -129,7 +133,7 @@ pub struct Opts {
     pub agent: String,
     pub launcher: String,
     /// `--tab`；没给 ⇒ `None`。
-    pub tab: Option<cmd_wire::session::Tab>,
+    pub tab: Option<cmd_wire::sessions::session::Tab>,
     /// `--tab` 是哪个别名写的（合并那一处按来处填 · tmux 里那一趟由 `--tab-from` 交来）；空 ＝ 命令行当场给的 / 没给。
     pub tab_from: String,
     /// 这一发经哪条别名起的（合并那一处取最末那一层 · tmux 里那一趟由 `--ccm-alias` 交来）；空 ＝ 不经别名。
@@ -142,13 +146,17 @@ pub struct Opts {
     pub account_dir: String,
     /// `--no-rotation`：这一发不轮换。
     pub no_rotation: bool,
+    /// `--ccm-no-pin`：`--account` 那个号不钉。
+    pub no_pin: bool,
     pub print: bool,
     pub detach: bool,
     pub tmux_size: String,
     /// 交给 agent 的那一串，按用户写的顺序（ccm 不认的词全在这里，含 `--resume` / `--model`）。
     pub passthru: Vec<String>,
-    /// 透传里 resume 的那条会话（只看不吃：词仍原样在 `passthru` 里）；见 [`resume_sid`]。
+    /// 透传里 resume 带的那个值（只看不吃：词仍原样在 `passthru` 里）；见 [`resume_sid`]。不判是不是接着的会话（那是 [`Opts::resuming`]）。
     pub resumes: Option<String>,
+    /// ★ 这一发是不是接着的会话（resume · 继续上一条）：只在 [`resuming`] 判。点名号钉不钉 · `--no-rotation` 收不收都只问它。
+    pub resuming: bool,
 }
 
 /// 一次**立即结束**的请求：解析期就能答完、不必走计划面。
@@ -247,11 +255,13 @@ pub fn blank_opts(left: &[String]) -> Opts {
         say: String::new(),
         account_dir: String::new(),
         no_rotation: Defaults::NO_ROTATION,
+        no_pin: Defaults::NO_PIN,
         print: Defaults::PRINT,
         detach: Defaults::DETACH,
         tmux_size: String::new(),
         passthru: left.to_vec(),
         resumes: None,
+        resuming: false,
     }
 }
 
@@ -282,10 +292,11 @@ pub const RIGHT_WORDS: &[&str] = &[
     flag::SAY,
     flag::ACCOUNT_DIR,
     flag::NO_ROTATION,
+    flag::NO_PIN,
 ];
 
 /// 右边的一组词：一个认得的词连同它吃掉的值。几个词、值从哪来只住 [`word_at`]，含义只住 [`apply_word`] ——
-/// [`parse_layered`] 与别名表单（`assets/aliases/form.rs`）都按这一份走。
+/// [`parse_layered`] 与别名表单（`control/sessions/launch/aliases/form.rs`）都按这一份走。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Word {
     /// 认得的那个词（[`flag`] 里的常量）。
@@ -392,6 +403,7 @@ pub fn apply_word(o: &mut Opts, w: &Word, at: usize) -> Result<Option<Early>, Di
         flag::DETACH => o.detach = true,
         flag::HOSTED => o.hosted = true,
         flag::NO_ROTATION => o.no_rotation = true,
+        flag::NO_PIN => o.no_pin = true,
         flag::TMUX_SIZE => o.tmux_size = v(0),
         flag::CCM_PRINT => o.print = true,
         flag::CCM_PROBE => return Ok(Some(Early::Probe)),
@@ -404,18 +416,21 @@ pub fn apply_word(o: &mut Opts, w: &Word, at: usize) -> Result<Option<Early>, Di
 }
 
 /// `--tab` 的值那个词（`show` · `hide`）：写进命令行与配置文件都是它。
-pub fn tab_word(t: cmd_wire::session::Tab) -> &'static str {
+pub fn tab_word(t: cmd_wire::sessions::session::Tab) -> &'static str {
     match t {
-        cmd_wire::session::Tab::Show => "show",
-        cmd_wire::session::Tab::Hide => "hide",
+        cmd_wire::sessions::session::Tab::Show => "show",
+        cmd_wire::sessions::session::Tab::Hide => "hide",
     }
 }
 
 /// [`tab_word`] 反过来：认不得 ⇒ `None`。
-pub fn tab_of(word: &str) -> Option<cmd_wire::session::Tab> {
-    [cmd_wire::session::Tab::Show, cmd_wire::session::Tab::Hide]
-        .into_iter()
-        .find(|t| tab_word(*t) == word)
+pub fn tab_of(word: &str) -> Option<cmd_wire::sessions::session::Tab> {
+    [
+        cmd_wire::sessions::session::Tab::Show,
+        cmd_wire::sessions::session::Tab::Hide,
+    ]
+    .into_iter()
+    .find(|t| tab_word(*t) == word)
 }
 
 /// 一层配置（配置文件里的一段）：名字 ＋ 交给 agent 的词 ＋ ccm 的词（`--` 右边那种写法）。
@@ -516,7 +531,7 @@ pub fn parse_layered(layers: &[Layer], args: &[String]) -> Result<(Parsed, Vec<O
     Ok((Parsed::Opts(Box::new(finish(o)?)), origins))
 }
 
-/// 逐词落完之后的收尾：认是哪一家、按那一家的写法认 resume、组合校验。[`parse_layered`] 与别名校验（`assets/aliases::check_alias`）共用。
+/// 逐词落完之后的收尾：认是哪一家、按那一家的写法认 resume、组合校验。[`parse_layered`] 与别名校验（`control/sessions/launch/aliases::check_alias`）共用。
 pub(crate) fn finish(o: Opts) -> Result<Opts, Die> {
     finish_among(crate::agents::REGISTRY, o)
 }
@@ -527,23 +542,50 @@ pub(crate) fn finish_among(registry: &[crate::agents::Adapter], mut o: Opts) -> 
     let (kind, face) = crate::agents::pick_kind_among(registry, Some(&o.agent)).map_err(Die)?;
     o.agent = kind.to_string();
     o.resumes = resume_sid(&o.passthru, face.resume_token, face.resume_short).map(str::to_string);
+    o.resuming = resuming(
+        &o.passthru,
+        face.resume_token,
+        face.resume_short,
+        face.continue_flags,
+    );
     validate(registry, &o)?;
-    // 不轮换是起之前按定好的会话ID记的：只有起新会话、且那一家认先定会话ID才记得上。
-    if o.no_rotation {
-        if o.resumes.is_some() || !o.attach_name.is_empty() {
-            return die(copy_text("beArgv.validate.noRotationNotNew", &[]));
-        }
-        if face.preset_sid.is_none() {
-            return die(copy_text(
-                "beArgv.validate.noRotationNoSid",
-                &[(
-                    "agent",
-                    &crate::agents::family_said_among(registry, &o.agent),
-                )],
-            ));
-        }
+    // 不轮换是起之前记的（照那一家的绑号形：先定会话号 ⇒ 账本 · 按来处 ⇒ 上游描述）：只有起新会话才记得上。
+    // 没声明默认上游的那一家不经本机中转、本来不轮换，照收、什么都不用记。
+    if o.no_rotation && (o.resuming || !o.attach_name.is_empty()) {
+        return die(copy_text("beArgv.validate.noRotationNotNew", &[]));
     }
     Ok(o)
+}
+
+/// ★ **是不是接着的会话 —— 只此一处判**（[`Opts::resuming`]）：透传里写了这一家的 resume（`token` · `short` 同 [`resume_sid`]；
+/// 旗标形带不带值都算，不带值是那一家自己的交互挑；子命令形 ＝ 首词恰是它），或写了它申报的「继续上一条」（`continues` ＝ `LaunchFace::continue_flags`）。
+/// 那一家自己的 `--` 之后不看；旗标都经 [`flag_at`] 找。
+pub(crate) fn resuming(
+    passthru: &[String],
+    token: &str,
+    short: Option<&str>,
+    continues: &[&str],
+) -> bool {
+    resume_at(passthru, token, short).is_some() || flag_at(passthru, continues).is_some()
+}
+
+/// 透传里这一家的 resume 写在哪（[`resuming`] 与 [`resume_sid`] 同读这一处）。
+enum ResumeAt {
+    /// 子命令形：首词恰是 `token`，值是下一个词。
+    Sub,
+    /// 旗标形：`token` · `short` 那一格。
+    Flag(FlagAt),
+}
+
+fn resume_at(passthru: &[String], token: &str, short: Option<&str>) -> Option<ResumeAt> {
+    if !token.starts_with("--") {
+        return passthru
+            .first()
+            .is_some_and(|w| w == token)
+            .then_some(ResumeAt::Sub);
+    }
+    let names: Vec<&str> = std::iter::once(token).chain(short).collect();
+    flag_at(passthru, &names).map(ResumeAt::Flag)
 }
 
 /// 透传里 resume 的那条会话，按这一家的 resume 写法认（`token` ＝ `LaunchFace::resume_token`，`short` ＝ `LaunchFace::resume_short`）：
@@ -556,16 +598,11 @@ pub(crate) fn resume_sid<'a>(
     token: &str,
     short: Option<&str>,
 ) -> Option<&'a str> {
-    if !token.starts_with("--") {
-        return match passthru {
-            [first, v, ..] if first == token && !v.starts_with('-') => Some(v.as_str()),
-            _ => None,
-        };
+    match resume_at(passthru, token, short)? {
+        ResumeAt::Sub => passthru.get(1).map(String::as_str),
+        ResumeAt::Flag(at) => at.value(passthru),
     }
-    let names: Vec<&str> = std::iter::once(token).chain(short).collect();
-    flag_at(passthru, &names)
-        .and_then(|at| at.value(passthru))
-        .filter(|v| !v.is_empty() && !v.starts_with('-'))
+    .filter(|v| !v.is_empty() && !v.starts_with('-'))
 }
 
 /// 透传里一个旗标的值在哪：`<旗标> <值>`（下一个词，[`FlagAt::Next`]；旗标在末尾没给值也算，值读不出）或 `<旗标>=<值>`（同一个词，[`FlagAt::Inline`]）。
@@ -662,7 +699,7 @@ fn validate(registry: &[crate::agents::Adapter], o: &Opts) -> Result<(), Die> {
 }
 
 /// 每一格自己的值合不合法（与别的格怎么组合无关）：起会话时 [`validate`] 收尾要过，配置文件逐项读的时候也过这一道
-/// （写错报到那一行，`assets/aliases/profile.rs`）。没给的格不看。
+/// （写错报到那一行，`control/sessions/launch/aliases/profile.rs`）。没给的格不看。
 pub fn check_values(o: &Opts) -> Result<(), Die> {
     if !o.tmux_size.is_empty() && parse_size(&o.tmux_size).is_none() {
         // 尺寸会被拼进 `tmux new-session -x W -y H`，**必须**只允许纯数字，否则就是一条注入面。

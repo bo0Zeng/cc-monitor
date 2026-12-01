@@ -50,12 +50,13 @@ writes on that machine. By kind:
   `innerHTML` rendering.
 - **Releases are unsigned.** Verify your download against the published `SHA256SUMS.txt`
   (Windows) or `SHA256SUMS-linux.txt` (Linux).
-- Dependency advisories: CI gates `npm audit` on **production** deps (`--omit=dev`). For
-  Rust, run `cargo audit` locally. Known **accepted residuals** (no actionable upstream fix,
-  low risk for this app):
-  - `rsa` **RUSTSEC-2023-0071** (Marvin Attack — RSA decryption timing sidechannel): pulled
-    transitively by `russh`; no patched `rsa` release exists upstream. Only used for SSH
-    host-key / auth against **user-controlled** hosts → minimal exposure.
-  - **gtk-rs** crates (`atk` / `gdk` / `gtk` …) flagged *unmaintained*: these are Tauri's
-    **Linux** GUI bindings. They are compiled into the Linux build (the `.deb` and the bare
-    `cc-monitor` binary) and are not used on Windows.
+- Dependency advisories are checked by
+  [`tests/scripts/dep-advisories.mjs`](../tests/scripts/dep-advisories.mjs) before every push:
+  it asks OSV about every registry package in both `Cargo.lock` files and `package-lock.json`,
+  and a shipped package with a fixed release available fails the check unless it is listed in
+  the waiver table. Accepted advisories, each with the reason this app cannot reach the
+  vulnerable code, live only in
+  [`tests/scripts/dep-advisories-waived.txt`](../tests/scripts/dep-advisories-waived.txt)
+  (a waiver that no longer matches any advisory also fails the check). Unmaintained packages,
+  advisories with no fixed release, and dev-only dependencies are reported, not failed.
+  CI additionally gates `npm audit` on **production** deps (`--omit=dev`, high and above).

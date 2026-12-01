@@ -42,19 +42,23 @@ class HostConnector(
      * @param onEvent 逐阶段的连接日志；不需要传 null。
      * @param expectedGen 调用方在 connect 前 [retain] 拿到的重连纪元，透传给 manager 守门：
      *   retain 与建连之间若来了一次 force-disconnect，这次连接作废，不留孤儿。null = 不守门。
+     * @param confirmedHostKey 人在首次连接页核对过、点了确认的那一枚指纹：写进这一趟拨号请求的 `confirmedHostKey`，
+     *   核心库里没记过那台时只接这一枚。没人确认传 null（首见一律拒）。
      */
     suspend fun connect(
         host: Host,
         pendingIdentityId: String? = null,
         onEvent: ((SshConnectEvent) -> Unit)? = null,
         expectedGen: Int? = null,
+        confirmedHostKey: String? = null,
     ): SshTransport {
         val table = hostRepo.observeAll().first()
+        val planned = planDial(host, table, pendingIdentityId, identityRepo, hostRepo, planner)
         return manager.connect(
             host.id,
             host.id,
             machineName(table, host.id),
-            planDial(host, table, pendingIdentityId, identityRepo, hostRepo, planner),
+            confirmedHostKey?.let { planned.copy(request = planned.request.copy(confirmedHostKey = it)) } ?: planned,
             onEvent = onEvent,
             expectedGen = expectedGen,
         )
@@ -81,10 +85,11 @@ class HostConnector(
     ) = manager.release(hostId, holder)
 
     /**
-     * 这台主机当前的活 transport，没有就 `null`（纯 get，不建连；断开后同步变 `null`）。
+     * 这台主机此刻装着的 transport，没有就 `null`（纯 get，不建连；断开后同步变 `null`）。装着的不一定活着：
+     * 握着的那条死了、还没跟着共用那条换上新的那一段，拿到的就是死的那条。
      *
-     * 注意：这是瞬时快照，拿到后随时可能因别的持有者放手而断。要复用先探活：死 TCP 上裸 `isConnected`
-     * 会骗人约 75 秒。
+     * 注意：这是瞬时快照，拿到后随时可能因别的持有者放手而断。要复用先看 `isConnected`；死 TCP 上它要等核心的保活判死
+     * （期限在核心里）才变假，那之前照样说连着。
      */
     fun connection(hostId: String): SshTransport? = manager.connection(hostId)
 

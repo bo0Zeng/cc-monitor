@@ -1,5 +1,13 @@
 package com.ccmonitor.mobile.core.claude.link
 
+import com.ccmonitor.mobile.core.wire.gen.Commands
+import com.ccmonitor.mobile.core.wire.gen.Raw
+import com.ccmonitor.mobile.core.wire.gen.RotEdit
+import com.ccmonitor.mobile.core.wire.gen.RotEditAddValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditPruneValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditResetValue
+import com.ccmonitor.mobile.core.wire.gen.RotEditSetValue
+import com.ccmonitor.mobile.core.wire.gen.RotationSettingsReq
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -43,17 +51,36 @@ class RotationTest {
     }
 
     @Test
-    fun `入参：会话那一形不带推几小时；设置页带 id 与推几小时；改一格带那份的版本；会话载入一份不带别的`() {
+    fun `入参：会话那一形不带推几小时；设置页带 id 与推几小时；改一格带那份的版本；这台用哪份 · 会话进哪个池子不带别的`() {
         assertEquals(mapOf("target" to mapOf("sid" to "s")), Rotation.view(RotWhere.Session("s"), 12))
         assertEquals(mapOf("target" to mapOf("strategy" to "a"), "hours" to 24L), Rotation.view(RotWhere.Strategy("a"), 24))
-        assertEquals(mapOf("strategy" to "a", "edit" to RotEdit.add("x"), "ifRev" to "r"), Rotation.settings("a", RotEdit.add("x"), "r"))
-        assertEquals(mapOf("sid" to "s", "strategy" to "a"), Rotation.use("s", "a"))
+        val add = RotEdit.Add(RotEditAddValue("x"))
+        assertEquals(Commands.RotationSettings.args(RotationSettingsReq("a", add, "r")), Rotation.settings("a", add, "r"))
+        assertEquals(mapOf("strategy" to "a", "edit" to mapOf("add" to mapOf("account" to "x")), "ifRev" to "r"), Rotation.settings("a", add, "r"))
+        assertEquals(mapOf("strategy" to "a"), Rotation.plan("a"))
+        assertEquals(mapOf("sid" to "s", "pool" to null), Rotation.join("s", null))
     }
 
     @Test
     fun `恢复默认带格名（号那一行再带行号）；清掉库里没有的号是空的一形`() {
-        assertEquals(mapOf("reset" to mapOf("key" to "close")), RotEdit.reset("close", null))
-        assertEquals(mapOf("reset" to mapOf("key" to "delay", "row" to 2)), RotEdit.reset("delay", 2))
-        assertEquals(mapOf("prune" to emptyMap<String, Any?>()), RotEdit.prune())
+        fun edit(e: RotEdit): Any? = Rotation.settings("a", e, "r")["edit"]
+        assertEquals(mapOf("reset" to mapOf("key" to "close")), edit(RotEdit.Reset(RotEditResetValue("close"))))
+        assertEquals(mapOf("reset" to mapOf("key" to "delay", "row" to 2L)), edit(RotEdit.Reset(RotEditResetValue("delay", 2L))))
+        assertEquals(mapOf("prune" to emptyMap<String, Any?>()), edit(RotEdit.Prune(RotEditPruneValue)))
+    }
+
+    @Test
+    fun `设一格：值照原样写成 Raw（声明里任意型），行号缺 ⇒ 不带`() {
+        assertEquals(RotEdit.Set(RotEditSetValue("k", null, Raw("1"))), Rotation.set("k", null, 1))
+        assertEquals(RotEdit.Set(RotEditSetValue("k", 0L, Raw("null"))), Rotation.set("k", 0, null))
+        assertEquals(RotEdit.Set(RotEditSetValue("smart", null, Raw("false"))), Rotation.set("smart", null, false))
+        assertEquals(mapOf("set" to mapOf("key" to "k", "row" to 2L, "v" to "a")), Rotation.settings("x", Rotation.set("k", 2, "a"), "r")["edit"])
+        // 键值里值是 null 的格照写（与入参同一种写法），不悄悄丢掉
+        assertEquals(RotEdit.Set(RotEditSetValue("k", null, Raw("""{"a":null}"""))), Rotation.set("k", null, mapOf("a" to null)))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `改设置只收生成的 RotEdit`() {
+        Rotation.settings("a", mapOf("prune" to emptyMap<String, Any?>()), "r")
     }
 }

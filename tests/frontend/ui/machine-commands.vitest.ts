@@ -3,13 +3,18 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../../../src/frontend/ui/ipc/chan-caller", () => ({ budgetWithin: () => 0, callTyped: vi.fn() }));
 vi.mock("../../../src/frontend/ui/open-settings", () => ({ openSettingsWindow: vi.fn(async () => {}) }));
-vi.mock("../../../src/frontend/ui/file-window", () => ({ openFileWindow: vi.fn(async () => true) }));
+vi.mock("../../../src/frontend/ui/features/files/file-window", () => ({ openFileWindow: vi.fn(async () => true) }));
 
-import { machineBlock, machineRows, type MachineActions } from "../../../src/frontend/ui/machine-commands";
+import { machineBlock, machineRows, type MachineActions } from "../../../src/frontend/ui/features/machines/machine-commands";
 import type { Command } from "../../../src/frontend/ui/views/command-bar";
-import type { MachineMenu } from "../../../src/frontend/ui/generated/MachineMenu";
+import type { MachineMenu } from "../../../src/frontend/ui/generated/machines/MachineMenu";
 import type { MachineState } from "../../../src/frontend/ui/generated/MachineState";
 import { copyText } from "../../../src/frontend/ui/copy-table";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 开文件窗口经各窗起步时装的口：照窗口那样装上。
+installPorts(PORTS);
 
 const state = (name: string, over: Partial<MachineState> = {}): MachineState => ({
   name,
@@ -17,6 +22,7 @@ const state = (name: string, over: Partial<MachineState> = {}): MachineState => 
   dot: "up",
   linked: true,
   offline: false,
+  askSummary: true,
   reason: null,
   stage: null,
   version: null,
@@ -113,7 +119,7 @@ describe("machineRows", () => {
 describe("加入机器表…（A2-17-14-1）", () => {
   it("开设置窗机器页、带上打的那个名字（添加框开着、名字预填）", async () => {
     const { openSettingsWindow } = await import("../../../src/frontend/ui/open-settings");
-    const { machineActions } = await import("../../../src/frontend/ui/machine-commands");
+    const { machineActions } = await import("../../../src/frontend/ui/features/machines/machine-commands");
     const { addMachineOf } = await import("../../../src/frontend/ui/settings-dest");
     machineActions.addMachine("backup");
     expect(vi.mocked(openSettingsWindow)).toHaveBeenCalledWith(undefined, addMachineOf("backup"));
@@ -123,8 +129,8 @@ describe("加入机器表…（A2-17-14-1）", () => {
 
 describe("「文件」", () => {
   it("直接开文件窗口、落在那台主目录（不给落点）", async () => {
-    const { openFileWindow } = await import("../../../src/frontend/ui/file-window");
-    const { machineActions } = await import("../../../src/frontend/ui/machine-commands");
+    const { openFileWindow } = await import("../../../src/frontend/ui/features/files/file-window");
+    const { machineActions } = await import("../../../src/frontend/ui/features/machines/machine-commands");
     machineActions.files("nas");
     expect(vi.mocked(openFileWindow).mock.calls).toEqual([["nas"]]);
   });

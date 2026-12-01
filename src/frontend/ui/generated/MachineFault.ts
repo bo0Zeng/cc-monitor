@@ -2,20 +2,20 @@
 import type { MachineFaultCode } from "./MachineFaultCode";
 
 /**
- * 机器表那一道没过的那一处（闭集码 ＋ 那台的名字 ＋ 那一格下面的那一句）；界面照 `code` 挑落在哪一格、照抄 `said`。
- * 只有字段：句子由拨号核心写（`ssh_dial::machine::fault` · `refused_said`）。
+ * 机器表校验未通过的项（闭集错误码 ＋ 机器名称 ＋ 该字段下方的说明文本）；界面按 `code` 确定显示在哪个字段、原样显示 `said`。
+ * 只定义字段：文案由连接核心生成（`ssh_dial::machine::fault` · `refused_said`）。
  */
 export type MachineFault = { 
 /**
- * `no_host` 地址空 · `no_user` 用户空 · `port` 端口不在 1–65535 · `name_taken` 与另一台同名 ·
- * `leading_dash` 地址 / 用户以 `-` 打头（开终端时会被 ssh 当成选项）。
+ * `no_host` 地址为空 · `no_user` 用户为空 · `port` 端口不在 1–65535 · `name_taken` 与另一台机器同名 ·
+ * `leading_dash` 地址 / 用户以 `-` 开头（打开终端时会被 ssh 当作选项）。
  */
 code: MachineFaultCode, 
 /**
- * 出问题的那台的名字（`label` 非空取它、否则 `host`）。
+ * 出问题的机器名称（`label` 非空时取它，否则取 `host`）。
  */
 name: string, 
 /**
- * 那一格下面的那一句（添加机器框 · 机器卡同读）。
+ * 该字段下方的说明文本（添加机器对话框与机器卡片共同读取）。
  */
 said: string, };

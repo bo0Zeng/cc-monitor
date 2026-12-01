@@ -96,10 +96,15 @@ fn missing_broken_and_key_only_files_say_so() {
     assert_eq!(creds_of(None), Creds::Absent);
     assert_eq!(creds_of(Some(b"{not json")), Creds::Unreadable);
     assert_eq!(creds_of(Some(b"[1,2]")), Creds::Unreadable);
-    // API key 号（下一版才进账号库）：没有 `tokens`。
+    // 目录 key 号：没有 `tokens`（认它是按量号在核心，照下面那一格）。
     assert_eq!(
         creds_of(Some(br#"{"OPENAI_API_KEY":"sk-x"}"#)),
         Creds::NoTokens
+    );
+    assert_eq!(
+        FACE.api_key.map(|k| (k.file, k.cell)),
+        Some(("auth.json", "OPENAI_API_KEY")),
+        "key 号那一格"
     );
     // 令牌不是 JWT ⇒ 邮箱读不出，照实是 `None`。
     let mut d = doc(false);
@@ -479,4 +484,10 @@ fn the_trust_cell_and_the_mcp_cell_agree_on_what_is_readable() {
             "信任改法与 MCP 读法判得不一样：{c:?}"
         );
     }
+}
+
+/// ★ Codex 的订阅号登录声明为不记授权范围（续期带不带 `scope` 由通用层照这一格办，那一半在 `oauth_tests` 钉）。
+#[test]
+fn the_codex_login_keeps_no_scopes() {
+    assert_eq!(login().scopes, None);
 }

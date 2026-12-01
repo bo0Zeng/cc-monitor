@@ -9,6 +9,11 @@ import { copyDetailButton, detailOf, detailBody, detailMany, failSaid, sayFailur
 import { REPO_ROOT } from "../../../test-support/repo-root";
 import { fakeClipboard, type ClipboardFake } from "../../../test-support/clipboard-fake";
 import { nonEmpty } from "../../../test-support/non-empty";
+import { dispatcher } from "../../../../src/frontend/ui/keybindings/registry";
+
+// Esc 只经层栈那一处（原文框开着时那一层）：起派发（同主窗口启动时）。
+dispatcher.applyOverrides({});
+dispatcher.start();
 
 const label = (b: HTMLElement): string => b.querySelector("button")?.textContent ?? "";
 
@@ -46,6 +51,23 @@ describe("复制详情按钮", () => {
     expect(label(el)).toBe(copyText("detail.act.copy"));
   });
 
+  it("已复制之后按钮被摘下（页拆了 · 测试环境拆了）⇒ 1.5s 到点照样回默认，不碰全局 document", async () => {
+    // 复现：扩展页判据点过［复制详情］，文件跑完、测试环境拆掉（全局 document 没了）之后这个计时器才到点、重画图标 ⇒ 偶报 `document is not defined`。
+    const el = copyDetailButton("结束 orders 失败", "码：kill_failed")!;
+    document.body.appendChild(el);
+    el.querySelector("button")!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(label(el)).toBe(copyText("detail.act.copied"));
+    el.remove();
+    vi.stubGlobal("document", undefined);
+    try {
+      await vi.advanceTimersByTimeAsync(COPIED_MS);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(label(el), "回默认（放回建好的那一形）").toBe(copyText("detail.act.copy"));
+  });
+
   it("剪贴板写不进（壳回失败；网页自己的剪贴板口照样说成功也不信）⇒ 复制失败 ＋ 就地展开原文全选，Esc 收起", async () => {
     // WebView2 在剪贴板被占着时 `navigator.clipboard.writeText` 照样 resolve（WIN5 · 10-08）：这里让它「成功」，真成败只看壳。
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
@@ -62,7 +84,7 @@ describe("复制详情按钮", () => {
     expect(box.readOnly).toBe(true);
     expect(document.activeElement).toBe(box);
     expect(host.textContent).toContain(copyText("detail.fallback.hint", { copyKey: "Ctrl+C" }));
-    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
     expect(host.querySelector("textarea")).toBeNull();
   });
 

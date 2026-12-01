@@ -1,13 +1,28 @@
 #!/usr/bin/env bash
 # 消息流虚拟化 E2E 套件。
 #
-# 前置(见 tests/e2e/README.md):
+# 前置(见 tests/e2e/README.md;台架 tests/e2e/tier2-rig.sh 全搭好,`run` 起本套件):
+#   - HOME 是沙箱(台架的 h/),不是这个账号的真家 —— 不是就退 2;
 #   - Xvfb 显示器上跑着 `npx tauri dev`(debug 构建,DEV 探针已内建);
 #   - 本机 monitor 日志可读(fe_perf/[e2e] 行是断言数据源——无 devtools 环境的唯一出口)。
 # 断言:drain 阈值、冷开抖动密度、贴底、上翻补批账本下降、切 tab 贴底、合成 fork 会话折叠成段。
 # 尾部优先(冷开只建视口那一截)由冷起补读的单测管(skeleton-view-cold-open.vitest.ts),这里不判。
 # 退出码:全过 0 · 有败 1 · 台架不成立(这一趟没走冷起补读)2 —— 2 不算 PASS 也不记 FAIL,门禁照「非 0 即不绿」。
 set -euo pipefail
+
+# 只在沙箱 HOME 里跑：下面往 `$HOME/.claude/` 落 fixture（宿主 pidfile · 一条 fork 会话）。
+# HOME 是这个账号的真家（`getent passwd` 那一格）或判不了 ⇒ 退 2，一个字节不写。跑法：`bash tests/e2e/tier2-rig.sh run`（HOME 换成台架的 `h/`）。
+real_home=$(getent passwd "$(id -un)" | cut -d: -f6) || real_home=
+home_now=${HOME-}
+here_home=
+[ -n "$home_now" ] && { here_home=$(cd -P -- "$home_now" 2>/dev/null && pwd) || here_home=; }
+real_home_p=$real_home
+[ -n "$real_home" ] && { real_home_p=$(cd -P -- "$real_home" 2>/dev/null && pwd) || real_home_p=$real_home; }
+if [ -z "$real_home" ] || [ -z "$here_home" ] || [ "$here_home" = "$real_home_p" ]; then
+  echo "f40-suite 只在沙箱 HOME 里跑（它往 \$HOME/.claude/ 落 fixture）：此刻 HOME=$home_now，这个账号的真家是 $real_home" >&2
+  echo "  经台架跑：setup → dev → run，见 tests/e2e/README.md「全链套件的台架」" >&2
+  exit 2
+fi
 
 DISPLAY="${E2E_DISPLAY:-:80}"
 export DISPLAY
@@ -39,7 +54,7 @@ echo "== F40 E2E 套件(display $DISPLAY) =="
 SID=$(python3 -c 'import uuid;print(uuid.uuid4())')
 SID8="${SID:0:8}"
 sleep 600 & HOST_PID=$!
-# 起始时刻：先剥到最后一个 `) ` 再数（同 sandbox-env.sh 的 `proc_start`；本套件用真家目录，不 source 它）。
+# 起始时刻：先剥到最后一个 `) ` 再数（同 sandbox-env.sh 的 `proc_start`；本套件的家由台架给，不 source 它）。
 PROC_START=$(sed 's/.*) //' "/proc/$HOST_PID/stat" | awk '{print $20}')
 PIDFILE="$HOME/.claude/sessions/$HOST_PID.json"
 printf '{"pid":%s,"sessionId":"%s","cwd":"/tmp/e2e-fork","startedAt":%s,"procStart":"%s","kind":"interactive","entrypoint":"cli","status":"idle"}\n' \

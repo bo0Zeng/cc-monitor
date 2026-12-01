@@ -5,11 +5,11 @@
 #![cfg(unix)]
 
 use crate::accounts::manage::mcp_share_exec::*;
-use crate::accounts::upstream_select::file_face;
-use crate::assets::aliases::test_support::HomeDoor;
+use crate::accounts::relay::file_face;
 use crate::common::door::Door;
 use crate::common::said::Said;
-use crate::faces::accounts_face::{test_support::answer, KeyDoor};
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
+use crate::faces::accounts::accounts_face::{test_support::answer, KeyDoor};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -36,6 +36,9 @@ impl Tmp {
     fn read(&self, rel: &str) -> String {
         std::fs::read_to_string(self.0.join(rel)).unwrap_or_default()
     }
+    fn chmod(&self, rel: &str, mode: u32) {
+        std::fs::set_permissions(self.0.join(rel), std::fs::Permissions::from_mode(mode)).unwrap();
+    }
     fn mode(&self, rel: &str) -> u32 {
         std::fs::metadata(self.0.join(rel))
             .unwrap()
@@ -53,7 +56,7 @@ impl Tmp {
     }
     fn call(&self, cmd: &str, args: Value) -> Result<Value, crate::common::said::Said> {
         let table = self.0.join(".cc-monitor/apikey-credentials.json");
-        let set = |v: &crate::accounts::upstream_select::file_face::KeySetReq| {
+        let set = |v: &crate::accounts::relay::file_face::KeySetReq| {
             file_face::answer_set_at(
                 &crate::platform::fs::Own::issue_data_at(table.parent().expect("表所在的那一层")),
                 v,
@@ -507,15 +510,19 @@ fn two_logins(tag: &str) -> Tmp {
         &creds_json("z", Some(json!({ MCP_KEY: one }))),
     );
     t.write(&creds_rel("b"), &creds_json("b", None));
+    // 真凭据文件只给本人读：夹具照它落 600（`std::fs::write` 随 umask 落成 644，判不出权限位动没动）。
+    t.chmod(&creds_rel("b"), 0o600);
     t
 }
 
-/// ★ 一个号登录 ⇒ 别的号也有；凭据文件里别的格原样；只给本人读；再来一趟没有要写的。
+/// ★ 一个号登录 ⇒ 别的号也有；凭据文件里别的格原样；权限位不动（写 agent 的文件只保留原有的位）；再来一趟没有要写的。
 #[test]
 fn a_mcp_login_in_one_account_reaches_the_other_and_nothing_else_moves() {
     let t = two_logins("login");
     let z_before = t.read(&creds_rel("z"));
     let b_before = t.creds("b");
+    let b_mode = t.mode(&creds_rel("b"));
+    assert_eq!(b_mode, 0o600, "夹具没落成 600");
     let v = t.logins();
     assert_eq!(v.changed, vec!["b".to_string()]);
     assert_eq!(
@@ -533,7 +540,7 @@ fn a_mcp_login_in_one_account_reaches_the_other_and_nothing_else_moves() {
         z_before,
         "登录的那个号一个字节不动"
     );
-    assert_eq!(t.mode(&creds_rel("b")), 0o600);
+    assert_eq!(t.mode(&creds_rel("b")), b_mode, "b 的凭据文件权限位变了");
     let store = t.read(".cc-monitor/accounts-mcp.json");
     assert!(
         !store.contains("at-1") && !store.contains("rt-1"),
@@ -832,7 +839,7 @@ fn fake_library(tag: &str) -> Tmp {
             relay_route_core::ACCOUNTS_MANIFEST_NAME
         ),
         &serde_json::to_string_pretty(&json!({
-            "version": acct_core::SUPPORTED_SCHEMA,
+            "version": crate::common::own_state::Doc::<serde_json::Value>::of(&relay_route_core::ACCOUNTS_MANIFEST_FILE).version(),
             "accounts": [row("a1", "fake"), row("a2", "fake"), row("b1", "fake2")],
         }))
         .unwrap(),
@@ -1013,7 +1020,7 @@ fn a_non_default_family_without_mcp_cells_still_shares_its_logins_under_its_own_
             relay_route_core::ACCOUNTS_MANIFEST_NAME
         ),
         &serde_json::to_string_pretty(&json!({
-            "version": acct_core::SUPPORTED_SCHEMA,
+            "version": crate::common::own_state::Doc::<serde_json::Value>::of(&relay_route_core::ACCOUNTS_MANIFEST_FILE).version(),
             "accounts": [row("a1", "fake"), row("b1", "fake2"), row("b2", "fake2")],
         }))
         .unwrap(),
@@ -1102,7 +1109,7 @@ fn two_families_with_s(tag: &str) -> Tmp {
             relay_route_core::ACCOUNTS_MANIFEST_NAME
         ),
         &serde_json::to_string_pretty(&json!({
-            "version": acct_core::SUPPORTED_SCHEMA,
+            "version": crate::common::own_state::Doc::<serde_json::Value>::of(&relay_route_core::ACCOUNTS_MANIFEST_FILE).version(),
             "accounts": [row("a1", "fake"), row("a2", "fake"), row("b1", "fake2"), row("b2", "fake2")],
         }))
         .unwrap(),
@@ -1358,10 +1365,13 @@ impl Door for SpoilsStoreAfterPut {
     fn delete(
         &self,
         r: cmd_wire::files::FilesDeleteReq,
-    ) -> Result<cmd_wire::batch::BatchReply, Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, Said> {
         self.0.delete(r)
     }
-    fn copy(&self, r: cmd_wire::files::FilesCopyReq) -> Result<cmd_wire::batch::BatchReply, Said> {
+    fn copy(
+        &self,
+        r: cmd_wire::files::FilesCopyReq,
+    ) -> Result<cmd_wire::files::batch::BatchReply, Said> {
         self.0.copy(r)
     }
     fn mkdir(
@@ -1385,7 +1395,7 @@ impl Door for SpoilsStoreAfterPut {
     fn chmod(
         &self,
         r: cmd_wire::files::FilesChmodReq,
-    ) -> Result<cmd_wire::batch::BatchReply, Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, Said> {
         self.0.chmod(r)
     }
 }
@@ -1508,7 +1518,7 @@ fn the_manifest_is_read_from_a_non_utf8_home_as_it_is() {
             relay_route_core::ACCOUNTS_MANIFEST_NAME
         ),
         &serde_json::to_string_pretty(&json!({
-            "version": acct_core::SUPPORTED_SCHEMA,
+            "version": crate::common::own_state::Doc::<serde_json::Value>::of(&relay_route_core::ACCOUNTS_MANIFEST_FILE).version(),
             "accounts": [{"name": "a1", "email": "", "configDir": "/x/a1", "isDefault": true}],
         }))
         .unwrap(),
@@ -1551,4 +1561,88 @@ fn an_account_dir_outside_the_library_is_never_written() {
         own_before,
         "同步写了库外那一份"
     );
+}
+
+/// 账号库清单读不读照交进来的那一份注册表：共享库那一家有账号面 ⇒ 读得出；同一份清单，交进来的注册表里那一家没有账号面
+/// ⇒ 这台做不了多账号、说没有（照生产那一份判就读得出）。
+#[test]
+fn the_manifest_gate_follows_the_registry_handed_in() {
+    let t = tmp("manifest-reg");
+    t.write(
+        &format!(
+            "{}/{}",
+            relay_route_core::ACCOUNTS_DIR_REL,
+            relay_route_core::ACCOUNTS_MANIFEST_NAME
+        ),
+        &json!({
+            "version": 1,
+            "accounts": [{
+                "name": "a1",
+                "email": "",
+                "configDir": format!("{}/.cc-monitor/accounts/a1", t.0.display()),
+                "isDefault": false,
+            }],
+        })
+        .to_string(),
+    );
+    let with = [crate::agents::fake::family_row(
+        "fa",
+        "CCM_FA_DIR",
+        "fa",
+        true,
+        || None,
+    )];
+    let without = [crate::agents::Adapter {
+        accounts: None,
+        ..crate::agents::fake::family_row("fa", "CCM_FA_DIR", "fa", true, || None)
+    }];
+    let names = |reg: &[crate::agents::Adapter]| -> Option<Vec<String>> {
+        manifest_in_among(reg, &t.0)
+            .expect("读得动")
+            .map(|m| m.managed().map(|a| a.name.clone()).collect())
+    };
+    assert_eq!(
+        names(&with),
+        Some(vec!["a1".to_string()]),
+        "共享库那一家有账号面却说没有账号库"
+    );
+    assert_eq!(
+        names(&without),
+        None,
+        "没照交进来的注册表判这台做不做得了多账号"
+    );
+}
+
+/// 判 MCP 状态要看的家照交进来的注册表取：替身家那一行的家进 `look.bare`，它的用户级那一份就住那个家里（替身读面照 `look` 找它）
+/// ⇒ 要登录的那一条在；照生产那一份取（或不把 `look` 交下去）⇒ 那一家的家说不出、一条不出。
+#[test]
+fn the_mcp_look_follows_the_registry_handed_in() {
+    fn bare_home() -> Option<PathBuf> {
+        Some(std::env::temp_dir().join(format!("ccm-look-bare-{}", std::process::id())))
+    }
+    let home = bare_home().expect("夹具家");
+    std::fs::create_dir_all(&home).unwrap();
+    let _gone = Tmp(home.clone());
+    std::fs::write(
+        home.join(".fake-mcp.json"),
+        json!({ "servers": { "srv": { "needsLogin": true } } }).to_string(),
+    )
+    .unwrap();
+    let reg = [crate::agents::fake::family_row(
+        "lookfam",
+        "CCM_LOOK_DIR",
+        "lk",
+        true,
+        bare_home,
+    )];
+    assert_eq!(
+        mcp_look_among(&reg, "lookfam").bare,
+        Some(home.clone()),
+        "没照交进来的注册表取没设账号时的家"
+    );
+    let got: Vec<String> = needs_login_among(&reg, "lookfam", &[])
+        .into_iter()
+        .map(|n| n.name)
+        .collect();
+    assert_eq!(got, ["srv"], "读面没拿到照交进来的注册表收的 look");
 }

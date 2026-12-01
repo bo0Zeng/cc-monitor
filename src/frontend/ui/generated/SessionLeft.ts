@@ -2,8 +2,8 @@
 import type { SessionFace } from "./SessionFace";
 
 /**
- * **一条会话离开「活」的那一帧**（只这一帧）：去向就是 `face.life`（可重连 · 已结束〔被顶替带新 sid〕· 记录已不在）。
- * 那台的会话账本裁好才发：在 tmux 里的等摘除之后那份 tmux 观测回来，不在的当场发。
+ * **会话离开「运行中」状态时发送的帧**（仅此一帧）：去向即 `face.life`（可重连 · 已结束〔被取代时带新 sid〕· 记录已不存在）。
+ * 目标机器的会话记录更新完成后才发送：在 tmux 中的会话等待移除后的 tmux 观测结果返回，不在 tmux 中的立即发送。
  */
 export type SessionLeft = { 
 /**
@@ -11,6 +11,6 @@ export type SessionLeft = {
  */
 sid: string, 
 /**
- * 离开「活」之后这条会话的整份脸（一生在 `face.life`）。
+ * 离开「运行中」状态后该会话的完整视图数据（生命周期状态在 `face.life`）。
  */
 face: SessionFace, };

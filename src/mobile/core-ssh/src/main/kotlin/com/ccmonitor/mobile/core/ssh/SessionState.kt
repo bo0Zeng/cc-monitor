@@ -13,7 +13,10 @@ data class SessionState(
 )
 
 /**
- * 计入活跃会话数：CONNECTED。保活计数与后台 watcher 门控共用这一个谓词。
+ * 名义状态算不算活跃：在连 · 连着 · 断了在重连都算（这一层还在等这台回来），ERROR 不算。
+ * 还在等它回来的台数（`SshConnectionManager.activeCount`，保活服务照它判有没有活）先看它，ERROR 那几台再看拨号请求还交没交着。
  * 注意：这是会话的名义状态，不是底层连接的存活判据；底层断连由 exec 抛 `ConnectionDeadException` 等反应式入口反映。
  */
-fun SessionState.countsAsActive(): Boolean = status == SessionStatus.CONNECTED
+fun SessionState.countsAsActive(): Boolean = status in ACTIVE
+
+private val ACTIVE = setOf(SessionStatus.CONNECTING, SessionStatus.CONNECTED, SessionStatus.RECONNECTING)

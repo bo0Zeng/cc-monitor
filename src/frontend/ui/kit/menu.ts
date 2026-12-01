@@ -14,6 +14,7 @@ import s from "./menu.module.css";
 import { holdTooltips } from "./tooltip";
 import { spinner } from "./progress";
 import { EDGE, placeBeside, placeFloat, putAt, type Box } from "./place";
+import { holdOpen } from "./morph";
 
 export interface MenuItem {
   id?: string;
@@ -75,8 +76,10 @@ interface Open {
   peekT: ReturnType<typeof setTimeout> | null;
   /** 开着期间压住悬停提示的那只手（关时松开）。 */
   tips: () => void;
-  /** 看着触发物所在的那个框（对话框）：它变了（晚到的几格画出来、居中长高）触发物就挪了 ⇒ 重排，菜单仍贴着触发物（关时停）。 */
+  /** 看着触发物的各层祖先：任何一层变了（晚到的几格画出来、上面的行变高）⇒ 重排，菜单仍贴着触发物（关时停）。 */
   follow: ResizeObserver | null;
+  /** 锚在触发物上：开着期间触发物所在那一格的重画等菜单关（kit `morph`）；关时放开。 */
+  hold: () => void;
 }
 
 const OPEN_SUB_MS = 150;
@@ -92,11 +95,6 @@ let generation = 0;
 /** 这一代菜单的代次（开 / 关菜单都自增）。 */
 export function menuGeneration(): number {
   return generation;
-}
-
-/** 此刻开着没有（tab 栏多选那一层见菜单开着就让 Esc 给它）。 */
-export function menuOpen(): boolean {
-  return current !== null;
 }
 
 /** 此刻开着的菜单是不是锚在这个触发物上（再点触发物 ＝ 关）。 */
@@ -489,7 +487,6 @@ export function openMenu(
   const layer: OverlayHandle = {
     handleEsc: () => {
       closeMenu();
-      return true;
     },
   };
   const o: Open = {
@@ -505,6 +502,7 @@ export function openMenu(
     // 菜单开着期间压住悬停提示 / 悬停卡（已出的收掉，等着出的也不出）：不许压在菜单上；菜单里那几项的说明照常。
     tips: holdTooltips(root),
     follow: null,
+    hold: "el" in anchor ? holdOpen(anchor.el) : () => {},
   };
   current = o;
   const filter = opts.filter ? filterBox(root, opts.filter) : null;
@@ -519,16 +517,13 @@ export function openMenu(
   }
   document.body.appendChild(root);
   place(o);
-  // 触发物在一个框里（对话框）：框变了就重排（判据 `tests/frontend/ui/kit/menu-follow.vitest.ts`）。
-  const frame =
-    "el" in anchor
-      ? anchor.el.closest<HTMLElement>('[role="dialog"], [aria-modal="true"]')
-      : null;
-  if (frame && typeof ResizeObserver !== "undefined") {
-    o.follow = new ResizeObserver(() => {
+  // 锚在触发物上：看着它的每一层祖先（到 body 为止），任何一层变了就重排（判据 `tests/frontend/ui/kit/menu-follow.vitest.ts`）。
+  if ("el" in anchor && typeof ResizeObserver !== "undefined") {
+    const follow = new ResizeObserver(() => {
       if (current === o) place(o);
     });
-    o.follow.observe(frame);
+    o.follow = follow;
+    for (let up = anchor.el.parentElement; up !== null; up = up === document.body ? null : up.parentElement) follow.observe(up);
   }
   generation++;
   dispatcher.pushOverlay(layer);
@@ -561,6 +556,7 @@ export function closeMenu(): void {
   o.tips();
   o.follow?.disconnect();
   o.root.remove();
+  o.hold();
   generation++;
   dispatcher.popOverlay(o.layer);
   window.removeEventListener("pointerdown", onPointer, true);

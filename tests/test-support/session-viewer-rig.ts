@@ -36,7 +36,7 @@
  */
 import { expect, vi } from "vitest";
 import { withSessionReads } from "./chan-fake";
-import type { Doc } from "../../src/frontend/ui/generated/Doc";
+import type { Doc } from "../../src/frontend/ui/generated/sessions/Doc";
 
 /** 灌给 `invoke` 的那一整块 chunk。每个用例在 `mount()` 里塞，`installViewerRig()` 清空。 */
 /** `find` = 后端 `history-find` 这一刻回什么（旧回包形状 `{available, total, hits}`；没塞 ⇒ 要不到）。 */

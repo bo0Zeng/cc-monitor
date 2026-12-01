@@ -17,8 +17,11 @@
 //! 限流器没说话的 429（短时限流；API key 号的回包永远没有这一族）⇒ 什么都不读：不记被拒、不换号、不停发，
 //! 上游那一发原样交下去（claude 自己退避）。
 
-use crate::agents::{header, LimitReply, QuotaOverage, QuotaReading, QuotaStatus, QuotaWindow};
-use cmd_wire::quota::{SLOT_5H, SLOT_7D};
+use crate::agents::{
+    header, retry_at, LimitReply, Outcome, QuotaOverage, QuotaReading, QuotaStatus, QuotaWindow,
+    Reply, Unusable, TOO_MANY_REQUESTS,
+};
+use cmd_wire::accounts::quota::{SLOT_5H, SLOT_7D};
 
 const PREFIX: &str = "anthropic-ratelimit-unified-";
 
@@ -148,6 +151,60 @@ pub(crate) fn reading(
         windows,
         overage,
     })
+}
+
+/// 余额用完那一种错（Anthropic：402，或任一 4xx 的 `error.type`）。
+const BILLING_ERROR: &str = "billing_error";
+/// 请求不合要求那一种错：余额用完的那一发也是它（400），只能再看 message。
+const INVALID_REQUEST_ERROR: &str = "invalid_request_error";
+/// 余额用完那一发 message 里的那一截（不分大小写）。
+const CREDIT_BALANCE: &str = "credit balance";
+/// 凭据不被认那一种错（403 只在它时算 key 不认；别的 403 是没权限用这一样、key 照样有效）。
+const AUTHENTICATION_ERROR: &str = "authentication_error";
+
+/// 扣费的那一发：发消息（`POST /v1/messages`）。数 token（`/v1/messages/count_tokens`，官方说免费）· 批量 · 别的端点答了只证明 key 认得。
+const CHARGED_METHOD: &str = "POST";
+const CHARGED_PATH: &str = "/v1/messages";
+
+/// 回包体里 `error` 那一格的 `type` 与 `message`（读不懂 ⇒ 都空）。只读这两格。
+fn error_of(body: &[u8]) -> (Option<String>, Option<String>) {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return (None, None);
+    };
+    let e = v.get("error");
+    let s = |k: &str| {
+        e.and_then(|e| e.get(k))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    };
+    (s("type"), s("message"))
+}
+
+/// ★ 注册表 `DefaultUpstream.outcome` 那一格：Anthropic 回包的含义只在这里读。
+/// 体只在 4xx 有（中转原样交的）；带额度头的 429 是订阅号的被拒，照额度读数那一路（[`crate::agents::judged`]），这里说不知道。
+pub(crate) fn outcome(r: &Reply<'_>, now: u64) -> Outcome {
+    let (kind, message) = error_of(r.body);
+    let billing = r.status == 402
+        || kind.as_deref() == Some(BILLING_ERROR)
+        || (r.status == 400
+            && kind.as_deref() == Some(INVALID_REQUEST_ERROR)
+            && message
+                .as_deref()
+                .is_some_and(|m| m.to_ascii_lowercase().contains(CREDIT_BALANCE)));
+    match r.status {
+        200..=299 => Outcome::Answered {
+            charged: r.method == CHARGED_METHOD && r.path == CHARGED_PATH,
+        },
+        _ if billing => Outcome::Unusable(Unusable::Billing),
+        401 => Outcome::Unusable(Unusable::Credentials),
+        403 if kind.as_deref() == Some(AUTHENTICATION_ERROR) => {
+            Outcome::Unusable(Unusable::Credentials)
+        }
+        TOO_MANY_REQUESTS if unified(r.headers, "status").is_none() => Outcome::Paused {
+            until: retry_at(r.headers, now),
+        },
+        _ => Outcome::Unknown,
+    }
 }
 
 /// 说不出卡在哪个窗口时，重置时刻离此刻多远以内标 5 小时那一个（更远标 7 天那一个）。

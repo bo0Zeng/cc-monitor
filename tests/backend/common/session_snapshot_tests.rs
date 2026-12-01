@@ -95,7 +95,7 @@ fn the_stale_read_door_never_appears_in_production_code() {
     let mut hits: Vec<String> = Vec::new();
     for (path, raw) in guard_core::scan_tree!(&src_dir, &["rs"]) {
         checked += 1;
-        if guard_core::production_code(&raw).contains(".peek()") {
+        if reads_the_stale_door(&guard_core::production_code(&raw)) {
             hits.push(
                 path.strip_prefix(&src_dir)
                     .unwrap_or(&path)
@@ -115,10 +115,33 @@ fn the_stale_read_door_never_appears_in_production_code() {
     );
 }
 
+/// 一份生产段调没调快照的陈值口：拿得到快照（点了类型名，或调了进程内那一份 `snapshot()`）又调了 `.peek()`。
+/// 只认 `.peek()` 会把字符迭代器 · `Peekable` 的 `peek` 也数进来；拿不到快照的文件调不到它。
+fn reads_the_stale_door(code: &str) -> bool {
+    code.contains(".peek()") && (code.contains("SessionSnapshot") || code.contains("snapshot()"))
+}
+
+/// 量具自检：快照上的 `.peek()` 数得出（经类型名 · 经进程内那一份），迭代器上的不算。
+#[test]
+fn the_stale_read_count_sees_the_snapshot_and_not_iterators() {
+    assert!(reads_the_stale_door(
+        "fn f(s: &SessionSnapshot) -> usize { s.peek().len() }"
+    ));
+    assert!(reads_the_stale_door(
+        "fn f() -> usize { crate::host::snapshot().peek().len() }"
+    ));
+    assert!(!reads_the_stale_door(
+        "fn f(l: &str) -> bool { let mut c = l.chars().peekable(); c.peek().is_some() }"
+    ));
+    assert!(!reads_the_stale_door(
+        "fn f(s: &SessionSnapshot) -> usize { s.query().map(|r| r.len()).unwrap_or(0) }"
+    ));
+}
+
 /// ★★ **这一处起 tmux，`-u` 必须排在子命令之前。**
 ///
-/// `control/gate.rs` 那边只有 `display-message` 一处，它那条同名判据只管那一个动词。
-/// 为什么这一条只能是「扫源码」、以及它守不住什么，见 `control/gate.rs` 同名判据的头注
+/// `control/sessions/terminals/gate.rs` 那边只有 `display-message` 一处，它那条同名判据只管那一个动词。
+/// 为什么这一条只能是「扫源码」、以及它守不住什么，见 `control/sessions/terminals/gate.rs` 同名判据的头注
 /// （行为那一半只有对真 tmux 打才看得见，不在 cargo 里）。
 ///
 /// 要求住址：`INVARIANTS §49`（tmux 打印通道必须是 UTF-8，段数下溢出声）。

@@ -39,14 +39,32 @@ fn ssh_chain() -> Vec<ChainLink> {
     .unwrap()
 }
 
-/// 窗口枚举的替身：pid ⇒ 它名下的可见顶层窗口。
-fn wins(table: &'static [(u32, &'static [isize])]) -> impl Fn(u32) -> Vec<isize> {
+/// 窗口枚举的替身：pid ⇒ 它名下的可见顶层窗口（标题照句柄现编：`win 0x22`）。
+fn wins(table: &'static [(u32, &'static [isize])]) -> impl Fn(u32) -> Vec<TopWindow> {
     move |pid: u32| {
         table
             .iter()
             .find(|(p, _)| *p == pid)
-            .map(|(_, w)| w.to_vec())
+            .map(|(_, w)| {
+                w.iter()
+                    .map(|&hwnd| TopWindow {
+                        hwnd,
+                        title: format!("win {hwnd:#x}"),
+                    })
+                    .collect()
+            })
             .unwrap_or_default()
+    }
+}
+
+/// 候选窗口的期望值：属主 Windows Terminal（500）、标题照 [`wins`] 那样编。
+fn candidate(hwnd: isize, start: u64) -> cmd_wire::front::FrontWindow {
+    cmd_wire::front::FrontWindow {
+        title: format!("win {hwnd:#x}"),
+        program: "WindowsTerminal.exe".into(),
+        hwnd: hwnd as i64,
+        pid: 500,
+        start: start.to_string(),
     }
 }
 
@@ -177,9 +195,10 @@ fn without_a_known_window_the_window_is_the_first_one_up_the_chain_and_only_if_i
         two,
         FrontOutcome::Several {
             program: "WindowsTerminal.exe".into(),
-            count: 2,
+            windows: vec![candidate(0x22, 5000), candidate(0x33, 5000)],
             why: SeveralWhy::ConsoleUnreachable,
-        }
+        },
+        "分不清 ⇒ 候选窗口逐个交出：标题 · 属主程序 · 指纹（句柄 · 属主进程号 · 属主起始时刻）"
     );
     let nowin =
         pick_chain_window(&chain, every(Look::Denied), wins(&[]), start, not_elevated).unwrap_err();
@@ -249,11 +268,13 @@ fn several_windows_say_why_the_console_did_not_name_one() {
     assert_eq!(
         serde_json::to_value(FrontOutcome::Several {
             program: "WindowsTerminal.exe".into(),
-            count: 2,
+            windows: vec![candidate(0x22, 5000)],
             why: SeveralWhy::ConsoleUnreachable
         })
         .unwrap(),
-        serde_json::json!({ "kind": "several", "program": "WindowsTerminal.exe", "count": 2, "why": "console-unreachable" })
+        serde_json::json!({ "kind": "several", "program": "WindowsTerminal.exe",
+            "windows": [{ "title": "win 0x22", "program": "WindowsTerminal.exe", "hwnd": 0x22, "pid": 500, "start": "5000" }],
+            "why": "console-unreachable" })
     );
 }
 
@@ -873,8 +894,7 @@ fn an_overrun_tab_pick_still_puts_the_title_back_and_answers_once() {
     let main = std::thread::spawn(move || {
         crate::platform::console::pick_tab_in_budget(
             &mut r,
-            "ccm-front-1a2b3c4d",
-            6,
+            |r| pick_tab(r, "ccm-front-1a2b3c4d", 6),
             std::time::Duration::from_millis(300),
             std::sync::Arc::new(move |old: &str| *put.lock().unwrap() = old.to_string()),
             std::sync::Arc::new(move |p| said.lock().unwrap().push((p, t0.elapsed()))),
@@ -906,14 +926,29 @@ fn a_tab_pick_within_budget_answers_its_own_result() {
     let said = answers.clone();
     crate::platform::console::pick_tab_in_budget(
         &mut t,
-        m,
-        6,
+        |r| pick_tab(r, m, 6),
         std::time::Duration::from_secs(5),
         std::sync::Arc::new(|_: &str| panic!("预算之内不该由看门那一支写回")),
         std::sync::Arc::new(move |p| said.lock().unwrap().push(p)),
     );
     assert_eq!(*answers.lock().unwrap(), vec![TabPick::Selected]);
     assert_eq!(t.titles_set, vec![m.to_string(), "✳ claude".to_string()]);
+}
+
+/// 交给小助手的那条规则（`tab_rule`）每趟现铸一个记号挂上、照 `tries` 读满、标题写回：标签名一直没跟上 ⇒ 标签名不随程序标题变化，
+/// 读了 1 ＋ `tries` 次（挂之前一次）。
+#[test]
+fn the_rule_handed_to_the_helper_mints_its_own_marker_and_reads_as_told() {
+    let mut t = FakeTabs::new(vec![Some(vec!["pwsh", "✳ claude"])]);
+    assert_eq!(tab_rule(&mut t, 3), TabPick::Miss(TabMiss::TitleIgnored));
+    assert_eq!(t.asked, 4, "挂之前读一次 ＋ 照 tries 读三次");
+    assert_eq!(t.titles_set.len(), 2, "{:?}", t.titles_set);
+    assert!(
+        t.titles_set[0].starts_with("ccm-front-"),
+        "{:?}",
+        t.titles_set
+    );
+    assert_eq!(t.titles_set[1], "✳ claude");
 }
 
 #[test]
@@ -1225,7 +1260,7 @@ fn reading_the_await_dir_does_not_wake_its_watcher() {
 // ── ↗ 交给界面的那一张：壳只照结局码在本机后端的回包里挑，不写字 ──
 
 /// 本机后端那一份回包（夹具：每个结局码一张，标题就是码名；链空时那一张标题是 `face`）。
-fn window_reply(face: bool) -> cmd_wire::session::SessionWindow {
+fn window_reply(face: bool) -> cmd_wire::sessions::session::SessionWindow {
     use cmd_wire::cells::{Tone, Words};
     use cmd_wire::front::{FrontCode, FrontFace, MissedFace};
     let card = |title: &str| FrontFace {
@@ -1235,7 +1270,7 @@ fn window_reply(face: bool) -> cmd_wire::session::SessionWindow {
         tone: Tone::Plain,
         acts: vec![],
     };
-    cmd_wire::session::SessionWindow {
+    cmd_wire::sessions::session::SessionWindow {
         labels: vec![],
         chain: vec![],
         face: face.then(|| card("face")),
@@ -1282,14 +1317,6 @@ fn a_window_outcome_takes_the_backends_card_for_its_code() {
             "DesktopWontSwitch",
         ),
         (
-            FrontOutcome::Several {
-                program: "WindowsTerminal.exe".into(),
-                count: 3,
-                why: SeveralWhy::Elevated,
-            },
-            "SeveralElevated",
-        ),
-        (
             FrontOutcome::SwitchedWindow {
                 why: TabMiss::TitleIgnored,
             },
@@ -1298,6 +1325,59 @@ fn a_window_outcome_takes_the_backends_card_for_its_code() {
     ] {
         assert_eq!(title_of(told(&w, Some(o.clone()))), title, "{o:?}");
     }
+}
+
+/// ★ 分不清 ⇒ 那个码的那一张连候选窗口一起交（界面列出来挑），候选原样、一个不丢。
+#[test]
+fn several_windows_hand_over_the_card_with_the_candidates_to_pick_from() {
+    let w = window_reply(true);
+    let windows = vec![candidate(0x22, 5000), candidate(0x33, 5000)];
+    let t = told(
+        &w,
+        Some(FrontOutcome::Several {
+            program: "WindowsTerminal.exe".into(),
+            windows: windows.clone(),
+            why: SeveralWhy::Elevated,
+        }),
+    );
+    match t {
+        Some(FrontTold::Pick { face, windows: got }) => {
+            assert_eq!(face.title.0, "SeveralElevated");
+            assert_eq!(got, windows);
+        }
+        other => panic!("应当交候选：{other:?}"),
+    }
+    assert_eq!(
+        serde_json::to_value(FrontTold::Pick {
+            face: w.missed[0].face.clone(),
+            windows: vec![candidate(0x22, 7)],
+        })
+        .unwrap()["windows"][0],
+        serde_json::json!({ "title": "win 0x22", "program": "WindowsTerminal.exe", "hwnd": 0x22, "pid": 500, "start": "7" })
+    );
+}
+
+/// ★ 挑回来的那个窗口 ⇒ 照它带的指纹校验的那一份（句柄 · 属主进程号 · 属主起始时刻）；起始时刻不是十进制数 ⇒ 认不出（不拿 0 混过校验）。
+#[test]
+fn a_picked_window_is_checked_by_the_fingerprint_it_carries() {
+    let chain = ssh_chain();
+    assert_eq!(
+        found_of(&candidate(0x33, 132456789012345678), &chain),
+        Some(found(0x33, 500, 132456789012345678)),
+        "超出 JS 数精度的起始时刻原样回来"
+    );
+    let mut bad = candidate(0x33, 1);
+    bad.start = "12x".into();
+    assert_eq!(found_of(&bad, &chain), None);
+    bad.start = String::new();
+    assert_eq!(found_of(&bad, &chain), None);
+    let mut stranger = candidate(0x33, 1);
+    stranger.pid = 4242;
+    assert_eq!(
+        found_of(&stranger, &chain),
+        None,
+        "属主不在这条会话此刻的进程链上 ⇒ 不拉（界面交来的只能是这条会话的候选）"
+    );
 }
 
 #[test]
@@ -1343,7 +1423,7 @@ fn every_outcome_but_switched_has_a_distinct_code() {
         ]
         .map(|why| FrontOutcome::Several {
             program: String::new(),
-            count: 2,
+            windows: vec![],
             why,
         }),
     )
@@ -1363,4 +1443,39 @@ fn every_outcome_but_switched_has_a_distinct_code() {
         "每个码恰好一个结局折到它"
     );
     assert_eq!(FrontOutcome::Switched.code(), None);
+}
+
+/// ★ 拉前那一段指纹校验（认出的 · 挑回来的同走）：句柄没了 ⇒ 窗口没了；属主进程号换了 ⇒ 认不准；
+/// 属主起始时刻两边都拿得到又不一样 ⇒ 认不准；任一边拿不到（0 / 读不到）⇒ 这一格跳过；三样都对 ⇒ 过。
+#[test]
+fn the_fingerprint_is_checked_before_bringing_a_window_forward() {
+    let ok = |_: u32| Some(77);
+    assert_eq!(
+        fingerprint_holds(false, || 5, ok, 5, 77),
+        Err(VerifyMiss::Gone)
+    );
+    assert!(matches!(
+        fingerprint_holds(true, || 6, ok, 5, 77),
+        Err(VerifyMiss::Reused(_))
+    ));
+    assert!(matches!(
+        fingerprint_holds(true, || 5, |_| Some(78), 5, 77),
+        Err(VerifyMiss::Reused(_))
+    ));
+    assert_eq!(fingerprint_holds(true, || 5, |_| None, 5, 77), Ok(()));
+    assert_eq!(fingerprint_holds(true, || 5, |_| Some(0), 5, 77), Ok(()));
+    assert_eq!(
+        fingerprint_holds(true, || 5, |_| panic!("绑的时候没拿到 ⇒ 不读"), 5, 0),
+        Ok(())
+    );
+    assert_eq!(fingerprint_holds(true, || 5, ok, 5, 77), Ok(()));
+    assert_eq!(
+        fingerprint_holds(false, || panic!("句柄没了就不再读属主"), ok, 5, 77),
+        Err(VerifyMiss::Gone)
+    );
+    assert_eq!(VerifyMiss::Gone.outcome(), FrontOutcome::WindowGone);
+    assert_eq!(
+        VerifyMiss::Reused("x".into()).outcome(),
+        FrontOutcome::Unclear
+    );
 }

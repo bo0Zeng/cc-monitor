@@ -645,7 +645,7 @@
 .stream {
   /* 消息列的宿主是一个**尺寸容器**（名字 `stream`，只量行内方向）。
      卡片的排版取决于「它所在那一列多宽」，不是「窗口多宽」—— 媒体查询只知道窗口，
-     `@container stream (…)` 才知道列。`src/frontend/ui/height-estimate.ts` 的 `COL_W` 也改成在这个容器里实测
+     `@container stream (…)` 才知道列。`src/frontend/ui/features/sessions/record/height-estimate.ts` 的 `COL_W` 也改成在这个容器里实测
      （之前写死 780，列被窗口压窄时估高就用了一个错的宽度）。
      ⚠ 容器会顺带给本元素上**布局包含**（layout containment）：它成为 fixed / absolute 后代的包含块、
      成为层叠上下文。`.stream` 本就是 `position: absolute`（absolute 后代的包含块早就是它），
@@ -2637,8 +2637,8 @@
   display: none;
 }
 
-/* 栏底「已隐藏 N」那一行（`tab-bar-view.ts::paintHiddenRow`）：组头与收着的分组同一个组件；不画块的框与底，
-   上沿一道细线把它与散的标签页分开；名字里已经带了数 ⇒ 不另写组员数；展开时行与标签页同形、缩进一格。 */
+/* 隐藏组（`tab-bar-view.ts::groupElFor`，`kind = hidden`）：与普通组同一个组件，只换画法 —— 在栏底、不画块的框与底，
+   上沿一道细线把它与上面分开；名字前一颗「隐藏」图标；展开时行与标签页同形、缩进一格。 */
 .tab-group.tab-hidden {
   margin: 6px 0 0;
   border: 0;
@@ -2653,9 +2653,10 @@
   cursor: pointer;
 }
 
-.tab-hidden .tab-group-count,
 .tab-hidden-icon {
-  display: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-2);
 }
 
 .tab-group.tab-hidden > .tab-group-list {
@@ -2773,7 +2774,7 @@ body[data-tab-bar="folded"]:not(.viewer-mode) .tab-group.is-collapsed .tab-group
 body[data-tab-bar="folded"]:not(.viewer-mode) .tab-group-head > .tab-group-count {
   order: 2;
 }
-/* 窄栏：「已隐藏」那一行只剩「隐藏」图标 ＋ 计数，点开是同一列的菜单（列表不在栏里展开）。 */
+/* 窄栏：隐藏组只剩「隐藏」图标 ＋ 计数，点开是一列组员的菜单（列表不在栏里展开）。 */
 body[data-tab-bar="folded"]:not(.viewer-mode) .tab-hidden .tab-group-head > .tab-hidden-icon,
 body[data-tab-bar="folded"]:not(.viewer-mode) .tab-hidden .tab-group-head > .tab-group-count {
   display: inline-grid;

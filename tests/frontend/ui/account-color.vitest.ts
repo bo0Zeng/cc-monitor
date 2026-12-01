@@ -3,7 +3,7 @@ import { copyText } from "../../../src/frontend/ui/copy-table";
 import { describe, it, expect, beforeEach } from "vitest";
 import { accountAvatarEl, accountColorOf } from "../../../src/frontend/ui/account-color";
 import { appStore, putIn } from "../../../src/frontend/ui/app-store";
-import type { Account, AccountsState } from "../../../src/frontend/ui/accounts";
+import type { Account, AccountsState } from "../../../src/frontend/ui/features/accounts/accounts";
 import { LOCAL, type Machine } from "../../../src/frontend/ui/ipc/origin";
 
 const REMOTE = "ssh:box" as Machine;

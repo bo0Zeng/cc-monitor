@@ -1,7 +1,7 @@
 //! 中转对「只许直通的那把钥匙」与「先试协议升级、被拒再发普通请求」那一形的组合判据：
 //! 真中转 ＋ 生产段的上游选择 ＋ 记头名的假上游（只记请求行与头名，不记值）。
 
-use crate::accounts::upstream_select::{table::RoutingTable, Accounts, Upstreams};
+use crate::accounts::relay::{table::RoutingTable, Accounts, Upstreams};
 use crate::common::net::LOOPBACK;
 use crate::relay::test_support::{
     listen, serve, Taps, DOWNSTREAM_DEADLINE, INFLIGHT_BODY_CAP, UPSTREAM_DEADLINE,
@@ -164,14 +164,14 @@ data: {{\"type\":\"response.completed\",\"sequence_number\":4,\"response\":{{\"i
 /// 真上游换成两个假上游（路径前缀照真上游的形）。
 #[test]
 fn a_codex_shaped_round_gets_426_then_picks_its_upstream_by_login_form_and_routes_its_runs() {
-    use crate::accounts::upstream_select::UpstreamPick;
+    use crate::accounts::relay::UpstreamPick;
     use crate::agents::StreamEv;
     let chatgpt = spawn_name_upstream(responses_ok());
     let api = spawn_name_upstream(responses_ok());
     let base = |up: &NameUpstream, path: &str| {
         crate::relay::base_of(&format!("http://127.0.0.1:{}{path}", up.addr.port())).unwrap()
     };
-    let ups = crate::accounts::upstream_select::upstreams_testing::with_pick(
+    let ups = crate::accounts::relay::upstreams_testing::with_pick(
         Upstreams::from_env(&|_| None).unwrap(),
         "codex",
         UpstreamPick::ByHeader {

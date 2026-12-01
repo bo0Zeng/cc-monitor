@@ -12,6 +12,7 @@ vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: toast, failToast: 
 
 import { openSettingsWindow, parseSettingsTarget } from "../../../src/frontend/ui/open-settings";
 import { readFileSync } from "node:fs";
+import { filePaths } from "../../test-support/production-sources.ts";
 
 describe("ST1 点设置有反馈", () => {
   beforeEach(() => {
@@ -52,8 +53,12 @@ describe("ST1 点设置有反馈", () => {
   });
 
   // 主窗口打开设置的每个入口都带目的地（`settings-dest.ts` 头注那张表）；只有「设置」按钮 · 命令面板「设置」· 快捷键三处不带。
-  it("主窗那几个入口全走它：`main.ts` 里裸的 `commands.open_settings_window()` 零处；不带目的地的恰好三处，其余每处都给 `settings-dest` 里的目的地", () => {
-    const code = readFileSync("src/frontend/ui/main.ts", "utf8")
+  it("主窗那几个入口全走它：`main.ts` 与各功能的主窗口接线里裸的 `commands.open_settings_window()` 零处；不带目的地的恰好三处，其余每处都给 `settings-dest` 里的目的地", () => {
+    // 主窗口 ＝ 壳 `main.ts` ＋ 登记处的功能各自的接线（`features/**/*-wiring.ts`）。
+    const files = ["src/frontend/ui/main.ts", ...filePaths("src/frontend/ui/features", { ext: "-wiring.ts" })];
+    const code = files
+      .map((f) => readFileSync(f, "utf8"))
+      .join("\n")
       .split("\n")
       .filter((l) => !l.trim().startsWith("//"))
       .join("\n");

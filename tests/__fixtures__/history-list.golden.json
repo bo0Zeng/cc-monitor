@@ -387,7 +387,7 @@
         "delete": "yes",
         "fork": false,
         "resume": "bg",
-        "resumeWhy": "分身会话 · 继续须恢复主会话"
+        "resumeWhy": "分叉会话，继续须恢复主会话。"
       },
       "customTitle": null,
       "deleteAsk": "删除：dev 上的会话记录 · 不可恢复",

@@ -7,8 +7,9 @@ use copy_core::copy_text;
 use copy_core::said::Said;
 use std::path::Path;
 
-/// 认得的形状版本（`pb dump` 顶上的 `shape`）。pb 改了形状会把它加一 ⇒ 这里不认 ⇒ 当作「pb 太旧 / 太新」说出来，不硬读。
-pub(crate) const SHAPE: u64 = 8;
+/// 读得了的最低形状版本（`pb dump` 顶上的 `shape`）：9 起块的 id 是划出它的那一块的编号（8 及以前是根节点用 `+` 连）。
+/// 形状号只当下限：更高的照字段读（认得的读、不认得的放过），pb 抬号不逼这边跟着发版；要用的格缺了 · 类型不对才拒（[`full_of`]）。
+pub(crate) const MIN_SHAPE: u64 = 9;
 
 /// pb 的退出码：读不成 · 用法错。
 const RC_UNREADABLE: i32 = 3;
@@ -32,7 +33,79 @@ pub enum Ran {
 
 /// 在 `dir` 里跑 `<entry> dump`。
 pub(crate) fn run(entry: &Path, dir: &Path) -> Ran {
-    ran_of(super::pb(entry, dir, &["dump"]))
+    full_of(ran_of(super::pb(entry, dir, &["dump"])))
+}
+
+/// 整份 dump 的结局 ⇒ 成品要用的那几格（[`lacking`]）都在才算读到；缺了 · 类型不对 ⇒ 这个 pb 对不上，话里点名那一格。
+pub(crate) fn full_of(ran: Ran) -> Ran {
+    let miss = match &ran {
+        Ran::Dump { doc, .. } => lacking(doc),
+        _ => None,
+    };
+    match miss {
+        Some(field) => Ran::Unsupported(copy_text("bePlan.dump.field", &[("field", &field)])),
+        None => ran,
+    }
+}
+
+/// 一格要的样子。
+#[derive(Clone, Copy)]
+enum Want {
+    Str,
+    List,
+}
+
+/// 整份 dump 里成品要用的第一格缺了 · 类型不对 ⇒ 它的路径（`repos[0].scopes[1].id` 这样写）；都在 ⇒ `None`。
+/// 只核成品读来立骨架的那几格：顶上的工作区与仓 · 每个仓的名字，读得成的仓（不带 `error`）的格与块 · 每块的 id 与根节点 · 每格的 id；
+/// 别的格缺了成品照空的出，不认得的格不看。
+fn lacking(doc: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    let bad = |v: &Value, k: &str, want: Want| match want {
+        Want::Str => !v.get(k).is_some_and(Value::is_string),
+        Want::List => !v.get(k).is_some_and(Value::is_array),
+    };
+    let check = |v: &Value, at: &str, need: &[(&str, Want)]| {
+        need.iter().find(|(k, w)| bad(v, k, *w)).map(|(k, _)| {
+            if at.is_empty() {
+                (*k).to_string()
+            } else {
+                format!("{at}.{k}")
+            }
+        })
+    };
+    let each = |v: &Value, k: &str| -> Vec<Value> {
+        v.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    if let Some(miss) = check(doc, "", &[("workspace", Want::Str), ("repos", Want::List)]) {
+        return Some(miss);
+    }
+    for (i, repo) in each(doc, "repos").iter().enumerate() {
+        let at = format!("repos[{i}]");
+        if let Some(miss) = check(repo, &at, &[("name", Want::Str)]) {
+            return Some(miss);
+        }
+        if repo.get("error").is_some_and(|e| !e.is_null()) {
+            continue;
+        }
+        if let Some(miss) = check(repo, &at, &[("nodes", Want::List), ("scopes", Want::List)]) {
+            return Some(miss);
+        }
+        for (j, b) in each(repo, "scopes").iter().enumerate() {
+            let need = [("id", Want::Str), ("root_nodes", Want::List)];
+            if let Some(miss) = check(b, &format!("{at}.scopes[{j}]"), &need) {
+                return Some(miss);
+            }
+        }
+        for (j, n) in each(repo, "nodes").iter().enumerate() {
+            if let Some(miss) = check(n, &format!("{at}.nodes[{j}]"), &[("id", Want::Str)]) {
+                return Some(miss);
+            }
+        }
+    }
+    None
 }
 
 /// 在 `cwd`（`dir` 往上第一个在的祖先）里跑 `<entry> dump --domains <dir>`：能选的领域（`dir` 不是工作区 · 还不在也照答，退 0）。
@@ -93,7 +166,7 @@ pub(crate) fn classify(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Ran {
         }
     };
     let shape = doc.get("shape").and_then(serde_json::Value::as_u64);
-    if shape != Some(SHAPE) {
+    if shape.is_none_or(|s| s < MIN_SHAPE) {
         return Ran::Unsupported(copy_text(
             "bePlan.dump.shape",
             &[(

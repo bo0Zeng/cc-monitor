@@ -1,14 +1,99 @@
-//! **这台的偏好**帧面那两条命令（`prefs-read` · `prefs-set`）与起会话要的那几样。那份文件的形状、值域、读与整份写住 `common/machine_prefs.rs`。
+//! **这台的偏好**的值域（[`check`]）、整份写（[`write`]）、带值域的读（[`read_at`] · [`read_now`]），帧面那两条命令（`prefs-read` · `prefs-set`）与起会话要的那几样。
+//! 那份文件的形状、形状上的界与共用读住 `common/machine_prefs.rs`。
 //!
 //! - 谁决定写：只有本模块的 [`answer_set`]（帧面 `prefs-set` ＋ 派生的 CLI 面）；前端从不碰这个文件。
 //! - 读不懂：不写回，`prefs-set` 也拒（不拿空的盖掉原文）。
+//! - 要启动命令 · 模型 · 权限档 · 目录那几格的一律经这里的读：过不了值域 ⇒ 读不懂、照缺省用。
 
-use crate::common::machine_prefs::{check, path_in, read_at, read_now, write, Loaded, Prefs};
+use crate::common::machine_prefs::{self as shape, path_in, Loaded, Prefs};
 use crate::common::said::Said;
 use crate::platform::Own;
 use copy_core::copy_text;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// 值域：先过形状上的界（[`shape::bounds`]），再判启动命令过全仓那一张命令片段白名单 · 模型名过 `model_name_ok` ·
+/// 数据目录 · pb 目录 · 计划目录是绝对路径。读的时候判（[`read_at`]）、写之前也判（`prefs-set`）。
+/// 几格同时不对时报头一个：形状上的界那几格排在值域前面。
+pub fn check(p: &Prefs) -> Result<(), String> {
+    shape::bounds(p)?;
+    for (kind, l) in &p.launchers {
+        // 偏好存在这一台、只在这一台起会话时用 ⇒ 照这一台的平台认。
+        if let Some(c) = shell_quote_core::launcher_refused_char(
+            l,
+            crate::platform::shell::LOCAL_TERMINAL_IS_POWERSHELL,
+        ) {
+            return Err(format!("`launchers.{kind}` has {c:?}"));
+        }
+    }
+    for (acct, m) in &p.models {
+        if acct.is_empty() || !shell_quote_core::model_name_ok(m) {
+            return Err(format!("`models.{acct}` is not a model name: {m:?}"));
+        }
+    }
+    for (kind, d) in &p.agent_homes {
+        if !agent_home_ok(d) {
+            return Err(format!(
+                "`agentHomes.{kind}` is not an absolute path: {d:?}"
+            ));
+        }
+    }
+    if let Some(d) = p.pb_dir.as_deref().filter(|d| !agent_home_ok(d)) {
+        return Err(format!("`pbDir` is not an absolute path: {d:?}"));
+    }
+    if let Some(d) = p.plan_dirs.iter().find(|d| !agent_home_ok(d)) {
+        return Err(format!(
+            "`planDirs` holds a path that is not absolute: {d:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// 数据目录 · pb 路径 · 计划目录那几格的值域：非空、绝对路径。
+fn agent_home_ok(d: &str) -> bool {
+    !d.trim().is_empty() && Path::new(d.trim()).is_absolute()
+}
+
+/// 读一次 `path`（共用读 ＋ 值域）：共用读读得懂、过不了值域 ⇒ 读不懂（那一句同共用读读不懂的那一句，原话是哪一格不对）。
+pub fn read_at(path: &Path) -> Loaded {
+    match shape::read_at(path) {
+        Loaded::Present(p) => match check(&p) {
+            Ok(()) => Loaded::Present(p),
+            Err(why) => Loaded::Unreadable(Said::with_raw(
+                copy_text(
+                    "beOwnState.read.notJson",
+                    &[("path", &path.display().to_string())],
+                ),
+                why,
+            )),
+        },
+        other => other,
+    }
+}
+
+/// 要用的那一刻调它：现解路径、现读盘（共用读 ＋ 值域）。家目录说不出 ⇒ 当没有。
+pub fn read_now() -> Loaded {
+    shape::path_now().map_or(Loaded::Absent, |p| read_at(&p))
+}
+
+/// 整份写（经 `Own` 原子写、拿 `~/.cc-monitor` 那把目录锁）。只有 `prefs-set` 写。
+pub fn write(own: &Own, p: &Prefs) -> Result<(), Said> {
+    let dir = own.home_dir()?;
+    own.ensure_dir(&dir).map_err(|e| {
+        Said::with_raw(
+            copy_text(
+                "reason.fs.writeFailed",
+                &[
+                    ("path", &dir.as_path().display().to_string()),
+                    ("why", &copy_core::io_reason(e.kind())),
+                ],
+            ),
+            &e,
+        )
+    })?;
+    let held = own.lock(&dir)?;
+    shape::DOC.write(own, &dir, &held, p)
+}
 
 /// 这台设了的各家数据目录（读不懂 / 没设 ⇒ 空）。
 pub(crate) fn agent_homes_in(l: &Loaded) -> BTreeMap<String, PathBuf> {
@@ -142,50 +227,54 @@ pub(crate) fn answer_read_in(home: Option<&Path>) -> PrefsReply {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PrefsSet {
     /// 某一家的启动命令：`{kind: 命令}`，空串 ⇒ 删掉那一家（回到它的默认）。只动点到的那几家。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub(crate) launchers: Option<BTreeMap<String, String>>,
     /// 恢复时放在哪（三选）。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-    pub(crate) resume_where: Option<cmd_wire::session::ResumeWhere>,
+    pub(crate) resume_where: Option<cmd_wire::sessions::session::ResumeWhere>,
     /// 某几个号的模型：`{号: 模型 | null}`，`null` ⇒ 删掉那一条。只动点到的那几个号。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub(crate) models: Option<BTreeMap<String, Option<String>>>,
     /// 某几家新会话的权限档：`{kind: 档 | null}`，`null` ⇒ 删掉那一条。写的时候核在那一家的清单里。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub(crate) permission_modes: Option<BTreeMap<String, Option<String>>>,
     /// 整张上限表（整张换掉）。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
         any(test, feature = "ts"),
         ts(optional, as = "Option<BTreeMap<String, u32>>")
     )]
     pub(crate) context_limits: Option<BTreeMap<String, u64>>,
     /// 某一家的数据目录：`{kind: 路径}`，空串 ⇒ 删掉那一家（回到它自己的解析）。只动点到的那几家；改了要重启后端才生效。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub(crate) agent_homes: Option<BTreeMap<String, String>>,
     /// 子会话进不进标签页。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-    pub(crate) child_tab: Option<cmd_wire::session::Tab>,
+    pub(crate) child_tab: Option<cmd_wire::sessions::session::Tab>,
     /// 分身会话进不进标签页。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
-    pub(crate) bg_tab: Option<cmd_wire::session::Tab>,
+    pub(crate) bg_tab: Option<cmd_wire::sessions::session::Tab>,
     /// pb 的插件根目录：空串 ⇒ 删掉（回到认装着的插件）。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub(crate) pb_dir: Option<String>,
     /// 计划页手加的目录（整节换掉；空表 ⇒ 一个都不加）。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "ts"), ts(optional))]
     pub(crate) plan_dirs: Option<Vec<String>>,
     /// 状态行模板：`null` ⇒ 回到随包的缺省；字串 ⇒ 照存（空串 ⇒ 不留那一行；认不出的键照存）。没给 ⇒ 不动。
-    #[serde(default, deserialize_with = "given")]
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[cfg_attr(any(test, feature = "ts"), ts(optional, type = "string | null"))]
     pub(crate) status_line: Option<Option<String>>,
 }
@@ -286,11 +375,6 @@ pub fn pb_dir_now() -> Option<PathBuf> {
     }
 }
 
-/// 一句 ＋ 原话交给只装一句的那一层（投出去时拆回来）。
-fn joined(s: Said) -> String {
-    crate::common::contract::joined(s.said, s.raw)
-}
-
 crate::wire::typed::codes! {
     /// `prefs-set` 的码：值不对 · 盘上那份读不懂（不拿空的盖掉它）· 写没成。
     pub enum PrefsSetErr {
@@ -305,18 +389,18 @@ pub fn answer_set_in(
     own: &Own,
     req: &PrefsSet,
 ) -> Result<PrefsReply, PrefsSetErr> {
-    let path = home
-        .map(path_in)
-        .ok_or_else(|| PrefsSetErr::IoFailed(copy_text("beExitPolicy.answerSet.noHome", &[])))?;
+    let path = home.map(path_in).ok_or_else(|| {
+        PrefsSetErr::IoFailed(copy_text("beExitPolicy.answerSet.noHome", &[]).into())
+    })?;
     let base = match read_at(&path) {
-        Loaded::Unreadable(why) => return Err(PrefsSetErr::Unreadable(joined(why))),
+        Loaded::Unreadable(why) => return Err(PrefsSetErr::Unreadable(why)),
         l => l.prefs(),
     };
     let next = patched(base, req);
     check(&next)
         .and_then(|()| offered_modes(req))
-        .map_err(|e| PrefsSetErr::BadArgs(crate::common::contract::malformed(&e)))?;
-    write(own, &next).map_err(|e| PrefsSetErr::IoFailed(joined(e)))?;
+        .map_err(|e| PrefsSetErr::BadArgs(crate::common::contract::malformed_said(&e)))?;
+    write(own, &next).map_err(|e| PrefsSetErr::IoFailed(e))?;
     Ok(reply(&read_at(&path), Some(&path)))
 }
 

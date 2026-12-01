@@ -75,9 +75,9 @@ pub fn project_mcp_of(
             || "the default agent".to_string(),
             |a| format!("`agent` {a:?}"),
         );
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!(
+            crate::common::contract::malformed_said(&format!(
                 "{who} has no project MCP config on this machine"
             )),
         )
@@ -103,7 +103,7 @@ pub(crate) fn project_servers(
         return Ok(Map::new());
     };
     (cells.read)(t).map_err(|why| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "bad_file",
             copy_text("reason.fs.readFailed", &[("path", what), ("why", &why)]),
         )

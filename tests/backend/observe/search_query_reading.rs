@@ -11,10 +11,10 @@ const LIMIT: u64 = 300;
 fn ask(phase: &str, round: usize, q: &str) {
     let t = std::time::Instant::now();
     // 经登记表跑（同分派那一层）。
-    let spec = crate::stream::inbound::REGISTRY
-        .iter()
-        .find(|c| c.name == "history-search")
-        .expect("登记表里有 history-search");
+    let spec =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .find(|c| c.name == "history-search")
+            .expect("登记表里有 history-search");
     let Some(crate::wire::spec::Prepared::Blocking(run)) =
         crate::wire::spec::invoke(spec.run, &crate::stream::inbound::hands(None))
     else {
@@ -33,6 +33,7 @@ fn ask(phase: &str, round: usize, q: &str) {
             f.said
         )
     })
+    .data
     .unwrap_or_default();
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     let lines: Vec<&str> = v["lines"]

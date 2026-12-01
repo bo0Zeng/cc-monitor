@@ -107,6 +107,6 @@ describe("config.json 顶层字段的读写契约（§5 2c：挑「错了会静�
       store.edits,
       "写 keybindings 的补丁碰了 config 顶层别的字段 —— 主题与数据目录会一起没，" +
         "而且**是静默的**：用户下次启动才发现设置回到了默认。",
-    ).toEqual([{ op: "set", path: ["keybindings"], value: { "tab.next": "Ctrl+Tab" } }]);
+    ).toEqual([{ op: "set", path: ["keybindings", "tab.next"], value: "Ctrl+Tab" }]);
   });
 });

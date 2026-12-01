@@ -3,7 +3,7 @@
  * 标题记录（`t: "title"`）⇒ consumed（不建卡；叫会话什么是核心的账）；其余各类 ⇒ content（主线外清单是后端给的，这里不配、不喂）。
  */
 import { describe, it, expect } from "vitest";
-import { routeMeta } from "../../../src/frontend/ui/render-stream-record";
+import { routeMeta } from "../../../src/frontend/ui/features/sessions/record/render-stream-record";
 import type { JsonlLinePayload } from "../../../src/frontend/ui/generated/JsonlLinePayload";
 
 function mk(record: Record<string, unknown>): JsonlLinePayload {

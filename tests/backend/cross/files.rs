@@ -1,7 +1,7 @@
 //! 文件管理那一块的判据里引到上层的那几条：问法要走命令那一层的解码（`wire::typed::take`）与门，
 //! 那一块是独立的包、够不到上层 ⇒ 挂在主 crate。
 
-use crate::stream::inbound::files_write_face::write_tests::ask;
+use crate::stream::inbound::write_tests::ask;
 
 /// 解压的命令面：回的键 == 声明的 `fields`；路径参数收 b16。
 #[test]

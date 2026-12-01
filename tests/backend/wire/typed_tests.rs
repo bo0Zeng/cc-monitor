@@ -1,18 +1,18 @@
-//! typed 命令的两份生成物由类型现算：形状指纹表（`src/common/cmd-wire/src/shapes.rs`，后端 hello 交出去、客户端拿来比）·
-//! 界面那张命令表（`src/frontend/ui/generated/TypedCommands.ts`：命令名 ⇒ 入参 · 回包 · 码）。
-//! 跟盘上那份不一样 ⇒ 重写盘上那份、并红（提交新的那一份）。
-//! 读登记表（主 crate 的 `stream::inbound::REGISTRY`）⇒ 挂主 crate（`cross/wire.rs`）；形状那一套住 `wire::typed::test_support`。
+//! typed 命令的两份生成物由类型现算，一个功能一份（照 `registry::FEATURES`）：形状指纹表（`src/common/cmd-wire/src/shapes/<功能>.rs`，`shapes/mod.rs` 拼成全表，后端 hello 交出去、客户端拿来比）·
+//! 界面那张命令表（`src/frontend/ui/generated/<功能>/TypedCommands.ts`：命令名 ⇒ 入参 · 回包 · 码；`generated/TypedCommands.ts` 并成一张）。
+//! 另写一份插件表（`src/frontend/ui/generated/Plugins.ts`：登记处每个插件的名字 · 档，次序照登记处），手机的 `Plugin` · `OptionalPlugin` 照它生成。
+//! 跟盘上那几份不一样 ⇒ 重写盘上那几份、并红（提交新的那几份）。
+//! 读登记表（主 crate 的 `commands_in(FEATURES)`）⇒ 挂主 crate（`cross/wire.rs`）；形状那一套住 `wire::typed::test_support`。
 
-use crate::stream::inbound::REGISTRY;
 use crate::wire::typed::test_support::Shape;
 use crate::wire::typed::Codes;
 
 /// 走登记表跑一条命令（同分派那一层：写句柄是测试档那一份；异步档在当场起的运行时上等它）。各族的测试经它问。
 pub(crate) fn ask(cmd: &str, args: serde_json::Value) -> crate::wire::spec::Outcome {
-    let spec = REGISTRY
-        .iter()
-        .find(|s| s.name == cmd)
-        .unwrap_or_else(|| panic!("`{cmd}` 不在登记表里"));
+    let spec =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .find(|s| s.name == cmd)
+            .unwrap_or_else(|| panic!("`{cmd}` 不在登记表里"));
     let req = crate::wire::Request {
         id: "t".to_string(),
         cmd: cmd.to_string(),
@@ -35,18 +35,18 @@ pub(crate) fn ask(cmd: &str, args: serde_json::Value) -> crate::wire::spec::Outc
 
 /// 登记表里每条 typed 命令与它的形状，按命令名排。
 fn typed() -> Vec<(&'static str, Shape)> {
-    let mut v: Vec<(&'static str, Shape)> = REGISTRY
-        .iter()
-        .map(|s| {
-            (
-                s.name,
-                Shape {
-                    uncancellable: s.run.blocking(),
-                    ..s.run.shape()
-                },
-            )
-        })
-        .collect();
+    let mut v: Vec<(&'static str, Shape)> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| {
+                (
+                    s.name,
+                    Shape {
+                        uncancellable: s.run.blocking(),
+                        ..s.run.shape()
+                    },
+                )
+            })
+            .collect();
     v.sort_by_key(|(n, _)| *n);
     v
 }
@@ -81,44 +81,131 @@ fn every_request_the_mobile_sends_decodes_by_that_commands_args_type() {
 }
 
 /// 现算的那一份与盘上的比；不一样 ⇒ 写成现算的那一份、红。
-fn fresh(rel: &str, want: &str) {
-    let path = guard_core::addr::repo_root().join(rel);
-    let got = std::fs::read_to_string(&path).unwrap_or_default();
-    if got != want {
-        std::fs::write(&path, want).unwrap();
-        panic!("`{rel}` 跟类型对不上，已按类型重写：提交新的那一份");
+/// 现算的那几份与盘上的比；不一样的逐份写成现算的那一份，有一份不一样就红。
+fn fresh(files: &[(String, String)]) {
+    let root = guard_core::addr::repo_root();
+    let mut stale = Vec::new();
+    for (rel, want) in files {
+        let path = root.join(rel);
+        let got = std::fs::read_to_string(&path).unwrap_or_default();
+        if &got != want {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).unwrap();
+            }
+            std::fs::write(&path, want).unwrap();
+            stale.push(format!("`{rel}`"));
+        }
     }
+    assert!(
+        stale.is_empty(),
+        "{} 跟类型对不上，已按类型重写：提交新的那几份",
+        stale.join(" · ")
+    );
+}
+
+/// 每个功能登的、照命令名排的那几条 typed 命令：（功能名, 那几行）。照 `FEATURES` 的先后。
+fn typed_by_feature() -> Vec<(&'static str, Vec<(&'static str, Shape)>)> {
+    let mut rows = typed();
+    let parts: Vec<_> = crate::stream::inbound::registry::FEATURES
+        .iter()
+        .map(|f| {
+            let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut rows)
+                .into_iter()
+                .partition(|(n, _)| f.commands.iter().any(|s| s.name == *n));
+            rows = rest;
+            (f.name, mine)
+        })
+        .collect();
+    assert!(
+        rows.is_empty(),
+        "这几条 typed 命令不在任何一个功能名下：{:?}",
+        rows.iter().map(|(n, _)| n).collect::<Vec<_>>()
+    );
+    parts
+}
+
+/// 一个功能那一份形状表在 cmd-wire 里的文件（仓根相对）。
+fn shapes_part(feature: &str) -> String {
+    format!("src/common/cmd-wire/src/shapes/{feature}.rs")
+}
+
+/// 一个功能那一份界面命令表（仓根相对）。
+fn commands_part(feature: &str) -> String {
+    format!("src/frontend/ui/generated/{feature}/TypedCommands.ts")
 }
 
 #[test]
 fn the_shapes_table_is_what_the_types_say() {
-    let rows = typed();
+    let parts = typed_by_feature();
     assert!(
-        !rows.is_empty(),
+        parts.iter().any(|(_, rows)| !rows.is_empty()),
         "登记表里一条 typed 命令都没有 —— 本条在空转"
     );
-    let mut table = String::new();
-    let mut stuck = String::new();
-    for (name, shape) in &rows {
-        table.push_str(&format!("    (\"{name}\", \"{}\"),\n", shape.fingerprint()));
-        if shape.uncancellable {
-            stuck.push_str(&format!("    \"{name}\",\n"));
+    let mut files = Vec::new();
+    for (feature, rows) in &parts {
+        let mut table = String::new();
+        let mut stuck = String::new();
+        for (name, shape) in rows {
+            table.push_str(&format!("    (\"{name}\", \"{}\"),\n", shape.fingerprint()));
+            if shape.uncancellable {
+                stuck.push_str(&format!("    \"{name}\",\n"));
+            }
         }
-    }
-    let want = format!(
-        "//! 每条 typed 命令的形状指纹：入参 · 回包的 TS 声明（连同它们引到的每个类型）＋ 错误码，合起来的 FNV-1a 32 位，8 位十六进制。\n\
-//! 🔴 由后端判据 `wire::typed::tests::the_shapes_table_is_what_the_types_say` 从类型现算写出（不一致就重写这份并红）：别手改。\n\
+        files.push((
+            shapes_part(feature),
+            format!(
+                "//! 功能 `{feature}` 登的 typed 命令的形状指纹（拼成全表的那一步在 `mod.rs`）。\n\
+//! 🔴 由后端判据 `the_shapes_table_is_what_the_types_say`（`tests/backend/wire/typed_tests.rs`）从类型现算写出（不一致就重写这份并红）：别手改。\n\
 \n\
-/// `(命令, 形状指纹)`，按命令名排。指纹里算进了撤不撤得动（见 [`UNCANCELLABLE`]）。\n\
+/// `(命令, 形状指纹)`，按命令名排。\n\
 pub const SHAPES: &[(&str, &str)] = &[\n{table}];\n\
 \n\
-/// typed 命令里开跑之后撤不动的那几条（阻塞档），按命令名排。客户端撤单时读本侧这一份：指纹对得上才会发，对上了两边必然一致。\n\
-pub const UNCANCELLABLE: &[&str] = &[\n{stuck}];\n\
+/// 开跑之后撤不动的那几条（阻塞档），按命令名排。\n\
+pub const UNCANCELLABLE: &[&str] = &[\n{stuck}];\n"
+            ),
+        ));
+    }
+    // `mod` 照名字排（rustfmt 的排法）；拼的先后照登记处。
+    let mut names: Vec<&str> = parts.iter().map(|(f, _)| *f).collect();
+    names.sort_unstable();
+    let mods: String = names.iter().map(|f| format!("mod {f};\n")).collect();
+    let shapes: String = parts
+        .iter()
+        .map(|(f, _)| format!("    {f}::SHAPES,\n"))
+        .collect();
+    let stuck: String = parts
+        .iter()
+        .map(|(f, _)| format!("    {f}::UNCANCELLABLE,\n"))
+        .collect();
+    files.push((
+        "src/common/cmd-wire/src/shapes/mod.rs".to_string(),
+        format!(
+            "//! 每条 typed 命令的形状指纹：入参 · 回包的 TS 声明（连同它们引到的每个类型）＋ 错误码，合起来的 FNV-1a 32 位，8 位十六进制。\n\
+//! 一个功能一份（`<功能>.rs`），这里照登记处的先后在编译期拼成两张平表。\n\
+//! 🔴 由后端判据 `the_shapes_table_is_what_the_types_say`（`tests/backend/wire/typed_tests.rs`）从类型现算写出（不一致就重写这几份并红）：别手改。\n\
+\n\
+{mods}\n\
+const SHAPE_PARTS: &[&[(&str, &str)]] = &[\n{shapes}];\n\
+\n\
+const STUCK_PARTS: &[&[&str]] = &[\n{stuck}];\n\
+\n\
+/// `(命令, 形状指纹)`：按功能（登记处的先后）、功能里按命令名排。指纹里算进了撤不撤得动（见 [`UNCANCELLABLE`]）。\n\
+pub const SHAPES: &[(&str, &str)] = &join_pairs::<{{ count(SHAPE_PARTS) }}>(SHAPE_PARTS);\n\
+\n\
+/// typed 命令里开跑之后撤不动的那几条（阻塞档），排法同 [`SHAPES`]。客户端撤单时读本侧这一份：指纹对得上才会发，对上了两边必然一致。\n\
+pub const UNCANCELLABLE: &[&str] = &join_names::<{{ count(STUCK_PARTS) }}>(STUCK_PARTS);\n\
 \n\
 /// 这条命令在本份编进来的形状指纹；不是 typed 命令 ⇒ `None`。\n\
-pub fn shape_of(cmd: &str) -> Option<&'static str> {{\n    SHAPES.iter().find(|(c, _)| *c == cmd).map(|(_, h)| *h)\n}}\n"
-    );
-    fresh("src/common/cmd-wire/src/shapes.rs", &want);
+pub fn shape_of(cmd: &str) -> Option<&'static str> {{\n    SHAPES.iter().find(|(c, _)| *c == cmd).map(|(_, h)| *h)\n}}\n\
+\n\
+const fn count<T>(parts: &[&[T]]) -> usize {{\n    let (mut n, mut i) = (0, 0);\n    while i < parts.len() {{\n        n += parts[i].len();\n        i += 1;\n    }}\n    n\n}}\n\
+\n\
+const fn join_pairs<const N: usize>(\n    parts: &[&[(&'static str, &'static str)]],\n) -> [(&'static str, &'static str); N] {{\n    let mut out = [(\"\", \"\"); N];\n    let (mut i, mut k) = (0, 0);\n    while i < parts.len() {{\n        let mut j = 0;\n        while j < parts[i].len() {{\n            out[k] = parts[i][j];\n            k += 1;\n            j += 1;\n        }}\n        i += 1;\n    }}\n    out\n}}\n\
+\n\
+const fn join_names<const N: usize>(parts: &[&[&'static str]]) -> [&'static str; N] {{\n    let mut out = [\"\"; N];\n    let (mut i, mut k) = (0, 0);\n    while i < parts.len() {{\n        let mut j = 0;\n        while j < parts[i].len() {{\n            out[k] = parts[i][j];\n            k += 1;\n            j += 1;\n        }}\n        i += 1;\n    }}\n    out\n}}\n"
+        ),
+    ));
+    fresh(&files);
 }
 
 /// 一个 TS 类型名里要 import 的那几个具名类型（`null` · 内联的不用）：本身就是一份声明的；带类型参数的（`SyncPatch<A, B>`）⇒ 打头那个 ＋ 每个参数里具名的。
@@ -136,13 +223,104 @@ fn named_in(t: &str, decls: &[(String, String)]) -> Vec<String> {
 
 #[test]
 fn the_ui_command_map_is_what_the_types_say() {
-    let rows = typed();
-    let mut imports = std::collections::BTreeSet::new();
+    let parts = typed_by_feature();
+    let mut files: Vec<(String, String)> = parts
+        .iter()
+        .map(|(feature, rows)| (commands_part(feature), ui_command_part(feature, rows)))
+        .collect();
+    let pascal = |f: &str| {
+        let mut c = f.chars();
+        c.next()
+            .map(|h| h.to_uppercase().chain(c).collect::<String>())
+            .unwrap_or_default()
+    };
+    let imports: String = parts
+        .iter()
+        .map(|(f, _)| {
+            let p = pascal(f);
+            format!("import type {{ TypedCommands as {p}Commands, RefusalData as {p}Refusal }} from \"./{f}/TypedCommands\";\n")
+        })
+        .collect();
+    let joined = |suffix: &str| {
+        parts
+            .iter()
+            .map(|(f, _)| format!("{}{suffix}", pascal(f)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    files.push((
+        "src/frontend/ui/generated/TypedCommands.ts".to_string(),
+        format!(
+            "// This file was generated by src/backend/wire/typed.rs（判据 `typed::tests::the_ui_command_map_is_what_the_types_say` 从类型现算写出）. Do not edit this file manually.\n\
+{imports}\n\
+/** typed 帧命令：命令名 ⇒ 入参 · 回包 · 它自己会回的码。一个功能一份（`./<功能>/TypedCommands`），这里并成一张。 */\n\
+export interface TypedCommands extends {} {{}}\n\
+\n\
+/** 拒绝信封里带 `data` 的码 ⇒ 那一份 `data` 的类型；各功能那一份并成一张。 */\n\
+export interface RefusalData extends {} {{}}\n",
+            joined("Commands"),
+            joined("Refusal")
+        ),
+    ));
+    files.push((
+        "src/frontend/ui/generated/Plugins.ts".to_string(),
+        plugins_ts(),
+    ));
+    fresh(&files);
+}
+
+/// 登记处编进来的插件表（`generated/Plugins.ts`）：每个插件一行 `{name, tier}`，次序照 `FEATURES`；手机的 `Plugin` · `OptionalPlugin` 照它生成。
+fn plugins_ts() -> String {
+    let rows: String = crate::stream::inbound::registry::FEATURES
+        .iter()
+        .map(|f| {
+            let tier = serde_json::to_value(f.tier).expect("Tier 写得成 JSON");
+            format!(
+                "  {{ name: \"{}\", tier: \"{}\" }},\n",
+                f.name,
+                tier.as_str().expect("Tier 是一个词")
+            )
+        })
+        .collect();
+    format!(
+        "// This file was generated by src/backend/wire/typed.rs（判据 `typed::tests::the_ui_command_map_is_what_the_types_say` 照登记处 `FEATURES` 现算写出）. Do not edit this file manually.\n\
+import type {{ Tier }} from \"./machines/Tier\";\n\
+\n\
+/** 登记处编进来的插件：名字 · 档，次序照登记处。 */\n\
+export const PLUGINS = [\n{rows}] as const satisfies readonly {{ name: string; tier: Tier }}[];\n\
+\n\
+/** 插件名。 */\n\
+export type PluginName = (typeof PLUGINS)[number][\"name\"];\n\
+\n\
+/** 标了可选（按台开关）的插件名。 */\n\
+export type OptionalPlugin = Extract<(typeof PLUGINS)[number], {{ tier: \"optional\" }}>[\"name\"];\n"
+    )
+}
+
+/// 一个类型名（`named_in` 取出来的那一截）在生成物目录的哪个子目录：照 ts-rs 的落点（`Shape::homes`，键可能带类型参数）。
+fn home_of<'a>(t: &str, shape: &'a Shape) -> &'a str {
+    shape
+        .homes
+        .iter()
+        .find(|(n, _)| *n == t || n.starts_with(&format!("{t}<")))
+        .map(|(_, h)| h.as_str())
+        .unwrap_or_else(|| panic!("`{t}` 不知道落在生成物目录哪里"))
+}
+
+/// 一个功能那一份界面命令表的正文（它住 `generated/<feature>/`；引的类型照各自的落点写相对路径）。
+fn ui_command_part(feature: &str, rows: &[(&'static str, Shape)]) -> String {
+    let mut imports = std::collections::BTreeMap::new();
+    let mut take = |names: Vec<String>, shape: &Shape| {
+        for t in names {
+            let home = home_of(&t, shape).to_string();
+            imports.insert(t, home);
+        }
+    };
     let mut body = String::new();
     let mut data = String::new();
-    for (name, shape) in &rows {
+    for (name, shape) in rows {
         for t in [&shape.req, &shape.reply] {
-            imports.extend(named_in(t, &shape.decls));
+            take(named_in(t, &shape.decls), shape);
         }
         let codes = shape
             .codes
@@ -159,7 +337,7 @@ fn the_ui_command_map_is_what_the_types_say() {
                 .data
                 .iter()
                 .map(|(code, ty)| {
-                    imports.extend(named_in(ty, &shape.decls));
+                    take(named_in(ty, &shape.decls), shape);
                     format!("\"{code}\": {ty}")
                 })
                 .collect();
@@ -168,9 +346,16 @@ fn the_ui_command_map_is_what_the_types_say() {
     }
     let imports: String = imports
         .iter()
-        .map(|t| format!("import type {{ {t} }} from \"./{t}\";\n"))
+        .map(|(t, home)| {
+            let at = match home.as_str() {
+                "" => format!("../{t}"),
+                h if h == feature => format!("./{t}"),
+                h => format!("../{h}/{t}"),
+            };
+            format!("import type {{ {t} }} from \"{at}\";\n")
+        })
         .collect();
-    let want = format!(
+    format!(
         "// This file was generated by src/backend/wire/typed.rs（判据 `typed::tests::the_ui_command_map_is_what_the_types_say` 从类型现算写出）. Do not edit this file manually.\n\
 {imports}\n\
 /** typed 帧命令：命令名 ⇒ 入参 · 回包 · 它自己会回的码（`bad_args` 恒在：入参解不出来）。 */\n\
@@ -178,8 +363,7 @@ export interface TypedCommands {{\n{body}}}\n\
 \n\
 /** 拒绝信封里带 `data` 的码 ⇒ 那一份 `data` 的类型（随那条命令的形状指纹核过）；表里没有的码不带 `data`。 */\n\
 export interface RefusalData {{\n{data}}}\n"
-    );
-    fresh("src/frontend/ui/generated/TypedCommands.ts", &want);
+    )
 }
 
 /// 外层命令那道边界：下层（经资产域那扇门交上来的）回了这一条码表里没有的码 ⇒ 落这一条自己的那一格失败（`fallback`），
@@ -192,7 +376,7 @@ fn a_code_the_outer_table_lacks_lands_on_that_commands_own_failure() {
         }
     }
     let kept = crate::wire::typed::of_fail(
-        crate::wire::spec::fail("io_failed", "读不了"),
+        crate::common::said::Said::new("io_failed", "读不了"),
         OuterErr::IoFailed,
     )
     .into_said();
@@ -202,8 +386,8 @@ fn a_code_the_outer_table_lacks_lands_on_that_commands_own_failure() {
     );
     assert_eq!(kept.raw, None);
 
-    let lower =
-        crate::wire::spec::fail("not_dir", "那不是一个目录").and_raw(Some("ENOTDIR (os error 20)"));
+    let lower = crate::common::said::Said::new("not_dir", "那不是一个目录")
+        .and_raw(Some("ENOTDIR (os error 20)"));
     let f = crate::wire::typed::of_fail(lower, OuterErr::IoFailed).into_said();
     assert_eq!(
         f.code.as_deref(),
@@ -269,10 +453,24 @@ const SKIP_DIRS: &[&str] = &[
     ".gradle",
 ];
 
-/// 读者不在上面那几处的格：`(类型, 格, 谁读)`。只许三种读者：对端后端（后端问后端那几条命令的回包 / 入参）·
-/// 原样往返（客户端拿到原样交回后端）· 拨号层（`src/comms/ssh-dial`）。
+/// ts-rs 导出的线上类型那几份的头一行（整行相等才算）。
+const TS_RS_HEAD: &str =
+    "// This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs). Do not edit this file manually.";
+
+/// 读者不在上面那几处的格：`(类型, 格, 谁读)`。只许四种读者：对端后端（后端问后端那几条命令的回包 / 入参）·
+/// 原样往返（客户端拿到原样交回后端）· 拨号层（`src/comms/ssh-dial`）· agent 经 ccm 命令行（界面不发、只给 agent 的那几格）。
 const ELSEWHERE: &[(&str, &str, &str)] = &[
-    ("CcBusInstalled", "recordFailed", "对端后端：`cc-bus-install` 问的那台（assets/hub.rs）"),
+    ("RotationTryReply", "useNowRefused", "agent 经 ccm 命令行：`rotation-try` 试「现在用这个号」不可用时带恢复时刻（faces/accounts/rotation/rotation_try_face.rs）；界面不发这一问"),
+    ("RotationViewReq", "sawChanged", "agent 经 ccm 命令行：`rotation-view` 只取换过号的那几条记录（faces/accounts/rotation/rotation_view_face.rs）；界面不交这一格"),
+    ("AndroidNode", "bounds","agent 经 ccm 命令行：`android-tree` 每个控件的框，点控件照它算中心（control/screens/mod.rs）"),
+    ("ScreenUntil", "quiet_ms", "agent 经 ccm 命令行：`screen-wait` 等画面不再变多久（screens/act.rs）"),
+    ("ScreenUntil", "tolerance", "agent 经 ccm 命令行：`screen-wait` 像这张图的容差（screens/act.rs）"),
+    ("ScreenShot", "given", "agent 经 ccm 命令行：`screen-shot` 带 give 时交没交给开屏那条会话（control/screens/mod.rs）；界面一格只照命令成没成"),
+    ("ScreenRow", "openedMs", "agent 经 ccm 命令行：`screen-list` 每块屏几时开；界面那一格读它之前只有命令行读"),
+    ("ScreenHandsRow", "stepsPath", "agent 经 ccm 命令行：`screen-hands` 那一份 steps.json 在哪（control/screens/mod.rs）；界面一格不列录制"),
+    ("ScreenHandsRow", "sopPath", "agent 经 ccm 命令行：`screen-hands` 那一份 sop.md 在哪（control/screens/mod.rs）；界面一格不列录制"),
+    ("CcmSkillInstalled", "recordFailed", "对端后端：`ccm-skill-install` 问的那台（assets/hub.rs）"),
+    ("CcmSkillInstalled", "backups", "对端后端：`ccm-skill-install` 问的那台（assets/hub.rs）"),
     ("SkillApplied", "chmodFailed", "对端后端：`skill-install-apply` 问的那台（assets/hub.rs）"),
     ("SkillApplied", "recordFailed", "对端后端：`skill-install-apply` 问的那台（assets/hub.rs）"),
     ("McpApplied", "recordFailed", "对端后端：`mcp-sync-apply` 问的那台（assets/hub.rs）"),
@@ -284,28 +482,25 @@ const ELSEWHERE: &[(&str, &str, &str)] = &[
     ("CatalogMachine", "projectDirs", "对端后端：资产目录两台互拉互推（assets/asset_catalog.rs）"),
     ("CatalogMachine", "seenAt", "对端后端：资产目录两台互拉互推（assets/asset_catalog.rs）"),
     ("CatalogMachine", "sharedMcp", "对端后端：资产目录两台互拉互推（assets/asset_catalog.rs）"),
-    ("AssetsCatalogMergeReq", "catalog", "对端后端：`assets-catalog-merge` 由本机后端推给那台（assets/asset_sync.rs）"),
     ("SshConnection", "clientAddr", "原样往返：`session-terminals` 的终端原样交回 `terminal-processes`（dial/terminal_processes.rs）"),
     ("SshConnection", "clientPort", "原样往返：`session-terminals` 的终端原样交回 `terminal-processes`（dial/terminal_processes.rs）"),
     ("SshConnection", "serverAddr", "原样往返：`session-terminals` 的终端原样交回 `terminal-processes`（dial/terminal_processes.rs）"),
     ("SshConnection", "serverPort", "原样往返：`session-terminals` 的终端原样交回 `terminal-processes`（dial/terminal_processes.rs）"),
     ("DialRequest", "agent_sock", "拨号层：ssh-dial 认 ssh-agent 套接字（comms/ssh-dial/connect.rs）"),
-    ("DialRequest", "forward", "拨号层：ssh-dial 开转发（comms/ssh-dial/uses.rs）"),
     ("CaptureOpts", "abort_marker", "拨号层：ssh-dial 见到就收工（comms/ssh-dial/uses.rs）"),
     ("DeleteExpect", "empty_dir", "后端自己交：common/door.rs 删空目录走同一条入参，没有客户端交它"),
-    ("MachineInterruptsReply", "relayedSessions", "对端后端：重启 / 退出那一问本机后端问到各台、加起来，再照它排两行（faces/read_face.rs::interrupts_hub · rows_of）"),
-    ("MachineInterruptsReply", "relayedMaybe", "对端后端：同上（faces/read_face.rs::interrupts_hub · rows_of）"),
-    ("MachineInterruptsReply", "liveStreams", "对端后端：同上（faces/read_face.rs::interrupts_hub · rows_of）"),
-    ("AskReq", "asker", "后端自己交：答题钩子经环境来的那一发带发问进程 pid（control/asks/hook.rs::request），常驻照它认是不是 ccm 起的会话（control/asks/mod.rs · hook.rs::vouched）；没有客户端交它"),
+    ("MachineInterruptsReply", "relayedSessions", "对端后端：重启 / 退出那一问本机后端问到各台、加起来，再照它排两行（faces/sessions/record/read_face.rs::interrupts_hub · rows_of）"),
+    ("MachineInterruptsReply", "relayedMaybe", "对端后端：同上（faces/sessions/record/read_face.rs::interrupts_hub · rows_of）"),
+    ("MachineInterruptsReply", "liveStreams", "对端后端：同上（faces/sessions/record/read_face.rs::interrupts_hub · rows_of）"),
+    ("SessionCommands", "skillsSlash", "对端后端：`compose-hint` 问会话所在那台的 `session-commands`，照这一格列不列 Skill（faces/sessions/compose_hint_face.rs::hint_of）"),
+    ("SessionCommands", "shellPrefix", "对端后端：`compose-hint` 问会话所在那台的 `session-commands`，照这一格判输入框的 shell 模式（faces/sessions/compose_hint_face.rs::mode_of）"),
+    ("AskReq", "asker", "后端自己交：答题钩子经环境来的那一发带发问进程 pid（control/sessions/asks/hook.rs::request），常驻照它认是不是 ccm 起的会话（control/sessions/asks/mod.rs · hook.rs::vouched）；没有客户端交它"),
 ];
 
 /// 没有读者、还没裁的格：`(类型, 格, 为什么裁不了)`。裁一格删一条；两向相等。
 const UNCUT: &[(&str, &str, &str)] = &[
-    ("ChoresMarks", "startSkipped", "盘上那一份原样作 `chores-mark` 回包：回包要另成一形"),
+    ("ChoresMarks", "startSkipped","盘上那一份原样作 `chores-mark` 回包：回包要另成一形"),
     ("QuotaWindow", "warnedAt", "额度账盘上那一形原样作 `quota-probe` 回包：回包要另成一形"),
-    ("RotSawAcct", "used5h", "轮换记录本盘上那一形原样上线：回包要另成一形"),
-    ("RotSawAcct", "resets5h", "轮换记录本盘上那一形原样上线：回包要另成一形"),
-    ("RotSawAcct", "rate5h", "轮换记录本盘上那一形原样上线：回包要另成一形"),
     ("BrowseReply", "watch_failed", "该删；守它的 tests/backend/files/browse_watch_tests.rs 要连带改（另排）"),
     ("BrowseReply", "watch_error", "该删；守它的 tests/backend/files/browse_watch_tests.rs 要连带改（另排）"),
     ("ScannedAccount", "authReady", "后端自己用、该不出帧；界面那几份账号判据（accounts · account-chip · account-color · account-commands · judgment-single-home · account-availability-guard）的夹具与 eslint 守则都写着它，要连带改（另排）"),
@@ -316,6 +511,8 @@ const UNCUT: &[(&str, &str, &str)] = &[
     ("TerminalPreviewReq", "scrollback", "终端往回看整条没有调用方，牵到托管终端那一侧（host/managed 要连带改（另排））"),
     ("Preview", "capped", "同 `TerminalPreviewReq.scrollback`：往回看那一截的回包"),
     ("Preview", "scrollback_lines", "同 `TerminalPreviewReq.scrollback`：往回看那一截的回包"),
+    ("AliasBlockState", "conflictingFunctions", "后端自己用（`aliases-read` 拼 `clash` 那一句 · 足迹的冲突那几件）、该不出帧：块状态那一形与读回口共用，要另成后端私有一形（另排）"),
+    ("ListMeta", "manifestPath", "没有读者（后端只写、不读回）；手机那几份账号夹具带着它，删要连带改（另排）"),
 ];
 
 /// 去掉注释：`//` 到行尾 · `/* … */`；字符串原样留着（注释的记号在字符串里不算）。
@@ -544,6 +741,9 @@ fn cells_no_reader_reads_are_off_the_wire() {
     }
     let mut prose = walk(&root.join(PROSE), &["md", "rhai", "sh", "tpl"]);
     prose.extend(walk(&root.join(PROSE), &[]));
+    // 从代码生成的命令参考（`shared/ccm/<功能>.md`）逐格照抄线上类型，不算读者；SKILL.md 里夹着的生成段同理。
+    prose.retain(|s| !s.starts_with("<!-- 生成物"));
+    let prose: Vec<String> = prose.iter().map(|s| without_generated(s)).collect();
     assert!(
         !prose.is_empty(),
         "`{PROSE}` 底下一份说明都没有 —— 本条在空转"
@@ -566,7 +766,9 @@ fn cells_no_reader_reads_are_off_the_wire() {
         let Some(ty) = name.strip_suffix(".ts") else {
             continue;
         };
-        if ty == "TypedCommands" {
+        // 只数线上类型（ts-rs 导出的那几份）：别的生成物是常量表（形色表 · 判据表 …），键不是线上的格。
+        let ts_rs = src.lines().next() == Some(TS_RS_HEAD);
+        if ty == "TypedCommands" || !ts_rs {
             continue;
         }
         for cell in cells_of_decl(&src) {
@@ -592,6 +794,48 @@ fn cells_no_reader_reads_are_off_the_wire() {
         "线上没有读者的格（删，或后端自己用的挪进后端私有行；读者真在别处 ⇒ 登 ELSEWHERE 写谁读）：{off:?}\n\
          ELSEWHERE · UNCUT 里已不在线上、或在读者那几处读得到的：{stale:?}"
     );
+}
+
+/// 说明里夹着的生成段（照线上类型 · 登记表现打的命令卡片 · 命令说明 · 功能地图 · 信封与协议级码）：`(开头, 收尾)`。
+const GENERATED_SPANS: &[(&str, &str)] = &[
+    ("<!-- 命令卡片", "<!-- /命令卡片 -->"),
+    ("<!-- 命令：", "<!-- /命令 -->"),
+    ("<!-- 功能地图", "<!-- /功能地图 -->"),
+    ("<!-- 信封与协议级码", "<!-- /信封与协议级码 -->"),
+];
+
+/// 剥掉 [`GENERATED_SPANS`] 那几种生成段（连开头收尾两行）；没收尾的那一段原样留着（判法宽的一侧：多留只会多算读者）。
+fn without_generated(s: &str) -> String {
+    let mut out = s.to_string();
+    for (open, close) in GENERATED_SPANS {
+        let mut kept = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(a) = rest.find(open) {
+            let Some(b) = rest[a..].find(close) else {
+                break;
+            };
+            kept.push_str(&rest[..a]);
+            rest = &rest[a + b + close.len()..];
+        }
+        kept.push_str(rest);
+        out = kept;
+    }
+    out
+}
+
+/// 生成段剥得干净、只剥生成段：段里照抄的格不留，段外手写的留着，没收尾的不剥。
+#[test]
+fn generated_sections_are_stripped_from_the_prose() {
+    let s = "手写 kept_a\n<!-- 命令卡片（生成物）-->\n`{ empty_dir: true }`\n<!-- /命令卡片 -->\n\
+             中间 kept_b\n<!-- 命令：x（生成物）-->\nscrollback?: number\n<!-- /命令 -->\n末尾 kept_c\n\
+             <!-- 命令：没收尾 -->\nleft_open";
+    let got = without_generated(s);
+    for w in ["kept_a", "kept_b", "kept_c", "left_open"] {
+        assert!(got.contains(w), "段外的 `{w}` 被剥了：{got}");
+    }
+    for w in ["empty_dir", "scrollback"] {
+        assert!(!got.contains(w), "生成段里的 `{w}` 没剥：{got}");
+    }
 }
 
 /// 判法自己的正控：取格的写法认得出，注释 · 带别的字的字符串 · 声明里的名字不算。
@@ -621,6 +865,35 @@ fn a_cell_read_is_told_from_a_mention() {
 /// cmd-wire 里还没挪回后端的不上线格：`(文件, 类型.格, 卡在哪)`。挪一格删一条；两向相等。
 /// 卡着的是别的块此刻占着的后端文件（造它或读它的那几处），放开了照「后端私有行 ＋ 出口那一下再造线上类型」挪。
 const SKIP_LEFT: &[(&str, &str, &str)] = &[];
+
+/// 不进 JSON、却照样过线的格：跟在那一行后面的原样体（行协议 `resident_client::line`，`<n> <JSON>\n<体>`）。`(文件, 类型.格, 为什么)`；两向相等。
+const ON_THE_BODY: &[(&str, &str, &str)] = &[
+    (
+        "frame.rs",
+        "Reply.body",
+        "应答那一行后面跟着的原样体，读写两头装进 · 拿出",
+    ),
+    (
+        "mod.rs",
+        "ReadChunkReply.content",
+        "读回的那一块是应答后面跟着的原样体（`Carries`）",
+    ),
+    (
+        "mod.rs",
+        "FilesStageChunkReq.content",
+        "送的那一块是命令后面跟着的原样体（`Carries`）",
+    ),
+    (
+        "mod.rs",
+        "FilesTextPartReq.content",
+        "存大文本的那一段是命令后面跟着的原样体（`Carries`）",
+    ),
+    (
+        "mod.rs",
+        "FilesPullPartReply.content",
+        "拉回的那一段是应答后面跟着的原样体（`Carries`）",
+    ),
+];
 
 /// 一份 Rust 源里不上线的格落在哪：`类型.格`（枚举里的 ⇒ `枚举::变体.格`）。
 /// 不上线 ＝ 那一格的属性（可跨行，连 `cfg_attr(…, serde(…))` 里的）里某个 `serde(…)` 有 `skip` · `skip_serializing`，
@@ -760,6 +1033,7 @@ fn cmd_wire_carries_no_cell_kept_off_the_wire() {
     assert!(files > 20, "cmd-wire 底下只认出 {files} 份 —— 本条在空转");
     let listed: std::collections::BTreeSet<String> = SKIP_LEFT
         .iter()
+        .chain(ON_THE_BODY)
         .map(|(f, c, _)| format!("{f} {c}"))
         .collect();
     let off: Vec<&String> = found.difference(&listed).collect();
@@ -807,13 +1081,13 @@ fn a_cell_never_serialized_is_found_in_every_form() {
     );
 }
 
-/// 失败只一种值（`Said`）：经 `spec::fail` 带码，投出去那一下码缺 ⇒ 兜底码。
+/// 失败只一种值（`Said`）：经 `Said::new` 带码，投出去那一下码缺 ⇒ 兜底码。
 #[test]
 fn a_failure_settles_with_its_code_or_the_fallback() {
     use crate::common::said::Said;
     use crate::wire::spec::Settle as _;
     assert_eq!(
-        crate::wire::spec::fail("bad_args", "x".to_string())
+        crate::common::said::Said::new("bad_args", "x".to_string())
             .settle("cmd")
             .code,
         "bad_args"

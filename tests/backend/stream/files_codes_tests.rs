@@ -1,5 +1,5 @@
-//! 读族声明的错误码与命令表登记的那一行对得上（幽灵码检查）：码表住命令表（`stream::inbound::REGISTRY` 那一行的错误枚举），
-//! 读族在下层的包里够不到它 ⇒ 这几条挂在命令那一层（`stream/inbound/files_face.rs`）。
+//! 读族声明的错误码与命令表登记的那一行对得上（幽灵码检查）：码表住命令表（`commands_in(FEATURES)` 那一行的错误枚举），
+//! 读族在下层的包里够不到它 ⇒ 这几条挂在命令那一层（`stream/inbound/mod.rs`；门住 `faces/files/files_face.rs`）。
 
 use crate::files::index::test_support::resident_lock;
 use crate::files::test_support;
@@ -7,8 +7,7 @@ use crate::files::test_support;
 /// 那条能力在命令表里登记的码（码表从那一行的错误枚举来）。
 fn registered_codes(cap: &str) -> &'static [&'static str] {
     let wire = cap.replace('.', "-");
-    crate::stream::inbound::REGISTRY
-        .iter()
+    crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
         .find(|s| s.name == wire)
         .unwrap_or_else(|| panic!("`{wire}` 不在命令表里"))
         .codes

@@ -1,0 +1,11 @@
+{
+  "groups": [
+    {
+      "kind": "首登",
+      "cells": [
+        ["src/frontend/ui/features/assets/settings/ext-section.ts", "branch", 14],
+        ["src/frontend/ui/features/assets/settings/ext-section.ts", "key", 29]
+      ]
+    }
+  ]
+}

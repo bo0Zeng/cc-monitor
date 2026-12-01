@@ -321,4 +321,4 @@ private class LifecycleFakeIdentityDao(
 
 /** 假核心组的那一份：直连那一台，`keyPath` 写那台的 id（生产由 `Core.dialPlan` 组）。 */
 private fun direct(id: String) =
-    DialRequest("h.example", 22, "u", id, "", emptyList(), null, DialUse.STREAM, null, null, null, false, false, null, false)
+    DialRequest("h.example", 22, "u", id, "", emptyList(), null, DialUse.STREAM, null, null, null, false, false, null, false, null)

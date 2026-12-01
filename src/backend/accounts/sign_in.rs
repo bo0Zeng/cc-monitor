@@ -12,7 +12,7 @@
 
 use crate::agents::{PasteShape, SignInFace};
 use crate::common::said::Said;
-use crate::platform::child::{Child, Conversation, Deadline, Heard};
+use crate::platform::child::{Child, Conversation, Deadline, Heard, Until};
 use copy_core::{Discard, Why};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -184,7 +184,13 @@ pub fn start(a: &SignInAsk, on_end: OnEnd) -> Result<Started, Said> {
     }
     {
         let job = job.clone();
-        std::thread::spawn(move || listen(&job, f, &heard, link_tx, on_end));
+        // 读线程跟发起它的这条线程记到同一处日志（它说的话也守「粘回的东西不进日志」那一条）。
+        let log = tracing::dispatcher::get_default(tracing::Dispatch::clone);
+        std::thread::spawn(move || {
+            tracing::dispatcher::with_default(&log, || {
+                listen(&job, f, &heard, link_tx, on_end);
+            });
+        });
     }
     #[expect(
         clippy::disallowed_methods,
@@ -248,15 +254,23 @@ fn child_of(
     Ok(child)
 }
 
-/// 一个号要退出 · 问状态时交的：号的配置目录（账号 0 ⇒ `None`）· 工作目录 · `PATH`（判据交；生产 ⇒ `None`）。
+/// 一个号要退出 · 问状态时交的：号的配置目录（账号 0 ⇒ `None`）· 工作目录 · `PATH`（判据交；生产 ⇒ `None`）·
+/// 发起方的截止时刻（请求信封带的期限；比 [`ONCE_WITHIN`] 近 ⇒ 照它）。
 pub struct OnceAsk {
     pub face: SignInFace,
     pub dir: Option<String>,
     pub cwd: Option<std::path::PathBuf>,
     pub path: Option<String>,
+    pub until: Option<Until>,
 }
 
-/// 跑一次那一条（[`ONCE_WITHIN`] 为限）⇒ 退出码 ＋ 它说的几行（stdout 在前）。
+/// 退出 · 问状态那一条没给期限时的上限（毫秒）：判据钉它恰是 30 秒（等满它太久，判据不等）。
+#[cfg(any(test, feature = "test-support"))]
+pub fn once_within_ms() -> u64 {
+    ONCE_WITHIN.as_ms()
+}
+
+/// 跑一次那一条（[`ONCE_WITHIN`] 与发起方期限取近的为限）⇒ 退出码 ＋ 它说的几行（stdout 在前）。
 fn run_once(a: &OnceAsk, args: &[&str]) -> Result<(Option<i32>, Vec<String>), Said> {
     let f = a.face;
     let out = child_of(
@@ -267,7 +281,7 @@ fn run_once(a: &OnceAsk, args: &[&str]) -> Result<(Option<i32>, Vec<String>), Sa
         a.cwd.as_deref(),
         a.path.as_deref(),
     )?
-    .run(ONCE_WITHIN)
+    .run(Deadline::within(ONCE_WITHIN, a.until))
     .map_err(|e| e.into_cmd_said("failed", |why| start_failed(&f, why)).1)?;
     let lines = [&out.stdout, &out.stderr]
         .iter()
@@ -390,6 +404,8 @@ fn listen(
             Err(_) => break None,
         }
     };
+    // 只记退出码：作业号（`finish` · `cancel` 凭它）· 链接 · 它说的话都不进日志。
+    tracing::info!("登录作业收了：退出码 {code:?}");
     let tail: Vec<String> = tail.into_iter().collect();
     let tail = tail.join("\n");
     let still = jobs().remove(job);
@@ -529,7 +545,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    /// `conn` ＝ 这条连接的号（与待答请求同一个号：`control::asks::Desk::conn`）。
+    /// `conn` ＝ 这条连接的号（与待答请求同一个号：`control::sessions::asks::Desk::conn`）。
     pub fn of(conn: u64) -> Desk {
         Desk { conn }
     }

@@ -1,5 +1,5 @@
 /**
- * 答一条挂着的待答请求（`src/frontend/ui/answer-reads.ts` → 帧命令 `needs-answer`）：说对的命令、对的请求体，结局按码分三种。
+ * 答一条挂着的待答请求（`src/frontend/ui/features/sessions/asks/answer-reads.ts` → 帧命令 `needs-answer`）：说对的命令、对的请求体，结局按码分三种。
  * - 交到了 ⇒ answered；
  * - 回包 `result: "gone"`（别处先答了 / 撤了）⇒ gone，带核心那一句（块淡出、toast 照它）；
  * - 别的拒绝 · 连接那一跳没成 ⇒ failed，带那一句与复制详情（块照旧可答）。
@@ -22,7 +22,7 @@ vi.mock("../../../src/comms/inward/chan", async (orig) => ({
 }));
 
 import { ChanError } from "../../../src/comms/inward/chan";
-import { answerNeeds } from "../../../src/frontend/ui/answer-reads";
+import { answerNeeds } from "../../../src/frontend/ui/features/sessions/asks/answer-reads";
 
 const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 // 被拒那一句 monitor 照对端那一句原样交（`ChanError.message`）；界面不再从体里另取。

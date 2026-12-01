@@ -1,63 +1,67 @@
-//! 一条命令的身份：入参类型选中那条命令，名字与回包类型都挂在它上面（[`Call`]）。
-//! 下面那一张 `calls!` 表是命令身份唯一的声明：后端登记那一行照它取名、取回包，
-//! 有 Rust 客户端的那几端（壳 · 文件窗口 · 手机核心）照它发、照它解。
+//! 命令的身份：由请求参数类型确定命令，命令名与响应类型都挂在该类型上（[`Call`]）。
+//! 下面的 `calls!` 表是命令身份的唯一声明：后端注册表按它取命令名与响应类型，
+//! 有 Rust 客户端的各端（桌面端 · 文件窗口 · 手机核心）按它发送与解码。
 
+use crate::accounts::quota::{QuotaRead, QuotaReadReq};
+use crate::accounts::rotation::*;
 use crate::accounts::{AccountsList, AccountsListReq};
 use crate::assets::{
     AssetsCatalogMergeReq, AssetsCatalogReq, AssetsSyncReq, AssetsSynced, CatalogReply,
 };
-use crate::attachment::{
-    SessionAttachmentCheckReply, SessionAttachmentCheckReq, SessionAttachmentCommitReply,
-    SessionAttachmentCommitReq, SessionAttachmentDropReply, SessionAttachmentDropReq,
-};
-use crate::batch::{BatchReply, FilesBatchStopReply, FilesBatchStopReq};
-use crate::bookmarks::{Bookmarks, BookmarksEditReq, BookmarksReadReq};
-use crate::deploy::{DeployInstallReq, DeployUninstallReq, Installed, Uninstalled};
 use crate::diagnostics::{DiagnosticsReport, DiagnosticsReportReq};
-use crate::exit_policy::{ExitPolicy, ExitPolicyReadReq, ExitPolicySetReq};
+use crate::files::batch::{
+    BatchReply, BatchRun, FilesBatchAnswerReply, FilesBatchAnswerReq, FilesBatchRunReq,
+    FilesBatchStopReply, FilesBatchStopReq,
+};
+use crate::files::bookmarks::{Bookmarks, BookmarksEditReq, BookmarksReadReq};
+use crate::files::transfer::TransferCopyReq;
 use crate::files::*;
-use crate::listing::{HistoryHead, HistoryListReq, HistoryRow};
 use crate::machine::{
     MachineInterruptsReply, MachineInterruptsReq, MachineRead, MachineReadReq, MachineState,
     MachineStopReq, MachineStopped, MachineWakeReq,
 };
-use crate::needs::{AnswerReq, Answered, NeedsList, SessionsNeedsReq};
+use crate::machines::deploy::{DeployInstallReq, DeployUninstallReq, Installed, Uninstalled};
 use crate::open::{OpenFactsReq, SessionOpenReq};
 use crate::plan::{PlanFiles, PlanFilesReq};
-use crate::queue::{
+use crate::plugin::list::{PluginList, PluginsAddReq, PluginsRemoveReq};
+use crate::resync::{ResyncReq, Resynced};
+use crate::sessions::asks::needs::{AnswerReq, Answered, NeedsList, SessionsNeedsReq};
+use crate::sessions::history::listing::{HistoryHead, HistoryListReq, HistoryRow};
+use crate::sessions::history::search::{HistorySearchReply, HistorySearchReq};
+use crate::sessions::launch::exit_policy::{ExitPolicy, ExitPolicyReadReq, ExitPolicySetReq};
+use crate::sessions::launch::rewind::{RewindOptions, SessionRewindOptionsReq};
+use crate::sessions::record::attachment::{
+    SessionAttachmentCheckReply, SessionAttachmentCheckReq, SessionAttachmentCommitReply,
+    SessionAttachmentCommitReq, SessionAttachmentDropReply, SessionAttachmentDropReq,
+};
+use crate::sessions::record::queue::{
     QueueCancelled, QueueList, QueuePut, SessionQueueCancelReq, SessionQueuePutReq,
     SessionQueueReadReq,
 };
-use crate::quota::{QuotaRead, QuotaReadReq};
-use crate::record::{HistoryLines, HistoryLinesReq, HistoryRead, HistoryReadReq};
-use crate::resync::{ResyncReq, Resynced};
-use crate::rewind::{RewindOptions, SessionRewindOptionsReq};
-use crate::rotation::*;
-use crate::search::{HistorySearchReply, HistorySearchReq};
-use crate::session::{
-    ArriveAsk, ArriveEnd, ModeSwitched, ModelSwitched, OpenFacts, Opened, Preview, Sent,
-    SessionCommands, SessionCommandsReq, SessionModelReq, SessionPermissionReq, SessionWindow,
-    SessionWindowReq, TerminalsList,
+use crate::sessions::record::{HistoryLines, HistoryLinesReq, HistoryRead, HistoryReadReq};
+use crate::sessions::session::{
+    ArriveAsk, ArriveEnd, ComposeHint, ComposeHintReq, ModeSwitched, ModelSwitched, OpenFacts,
+    Opened, Preview, Sent, SessionCommands, SessionCommandsReq, SessionModelReq,
+    SessionPermissionReq, SessionWindow, SessionWindowReq, TerminalsList,
 };
-use crate::session::{HistoryTail, HistoryTailReq};
-use crate::sync::Patch;
-use crate::terminal::{
+use crate::sessions::session::{HistoryTail, HistoryTailReq};
+use crate::sessions::terminals::terminal::{
     SshCommand, TerminalInputReq, TerminalPreviewReq, TerminalSshReq, TerminalsListReq, UnfollowReq,
 };
-use crate::transfer::TransferCopyReq;
+use crate::sync::Patch;
 use serde::Serialize;
 
-/// 一条命令的入参类型就选中了那条命令：名字与回包类型都挂在它上面。
+/// 命令的请求参数类型确定该命令：命令名与响应类型都挂在它上面。
 pub trait Call: Serialize {
     /// 线上命令名。
     const NAME: &'static str;
     type Reply: Serialize + serde::de::DeserializeOwned;
 }
 
-/// 一行：`入参 => 名字, 回包;`。
-/// 表还出两样（判据 · 导出 TS 那一档）：表里每条的名字 `COMMANDS` · 照类型解再写回的 `typed_text`（手机生成的 Kotlin 类写回要与它逐字节同）。
-/// 回包里记录那一格是原样的一团（`Value`）的那几条（[`crate::record::records_cell`]）：客户端按完整记录解的那一形不在本 crate，
-/// 照那一形解再写回的对拍住手机核心 `record` 的判据。
+/// 每行：`请求参数 => 命令名, 响应;`。
+/// 该表还生成两项（供测试与 TS 导出构建使用）：表中每条命令的名字 `COMMANDS` · 按类型解码再编码的 `typed_text`（手机端生成的 Kotlin 类编码结果须与它逐字节相同）。
+/// 响应中记录字段为原始 JSON 值（`Value`）的命令（[`crate::sessions::record::records_cell`]）：客户端按完整记录解码的类型不在本 crate，
+/// 按该类型解码再编码的一致性测试在手机核心 `record` 的测试中。
 macro_rules! calls {
     ($($req:ty => $name:literal, $reply:ty;)*) => {
         $(impl Call for $req {
@@ -65,12 +69,12 @@ macro_rules! calls {
             type Reply = $reply;
         })*
 
-        /// 表里每条的名字（表的次序；一条命令有两层入参的出现两次）。
+        /// 表中每条命令的名字（按表中顺序；有两层请求参数的命令出现两次）。
         #[cfg(any(test, feature = "ts"))]
         pub const COMMANDS: &[&str] = &[$($name),*];
 
-        /// `cmd` 的回包按表里的类型解、再照类型写成一行（格按类型的顺序）。
-        /// 解得开 ⇒ `Some(Ok(那一行))`；形状对不上 ⇒ `Some(Err(serde 那一句))`；表里没有这条 ⇒ `None`。
+        /// 将 `cmd` 的响应按表中的类型解码，再按类型编码为一行（字段按类型中的顺序）。
+        /// 解码成功 ⇒ `Some(Ok(编码后的行))`；格式不符 ⇒ `Some(Err(serde 错误信息))`；表中无此命令 ⇒ `None`。
         #[cfg(any(test, feature = "ts"))]
         pub fn typed_text(cmd: &str, data: serde_json::Value) -> Option<Result<String, String>> {
             fn text<T: Serialize + serde::de::DeserializeOwned>(data: serde_json::Value) -> Result<String, String> {
@@ -90,6 +94,8 @@ calls! {
     StatReq => "files-stat", StatReply;
     HomeReq => "files-home", FilesPathReply;
     SizeReq => "files-size", SizeReply;
+    // 两台之间搬（本机后端 `transfer_copy`）查同名前问落点那台一次。
+    CaseReq => "files-case", CaseReply;
     // 寻址本机：本机后端照桌面那张表答（[`DeskMenu`]）。
     FilesMenuReq => "files-menu", DeskMenu;
     ReadTextReq => "files-read-text", ReadTextReply;
@@ -114,11 +120,19 @@ calls! {
     FilesCommitTextReq => "files-commit-text", FilesWrittenReply;
     FilesCommitUploadReq => "files-commit-upload", FilesPathBytesReply;
     FilesBatchStopReq => "files-batch-stop", FilesBatchStopReply;
+    FilesBatchRunReq => "files-batch-run", BatchRun;
+    FilesBatchAnswerReq => "files-batch-answer", FilesBatchAnswerReply;
+    FilesTextPartReq => "files-text-part", FilesTextPartReply;
+    FilesTextSaveReq => "files-text-save", FilesWrittenReply;
+    FilesPullReq => "files-pull", FilesPullReply;
+    FilesPullPartReq => "files-pull-part", FilesPullPartReply;
     BookmarksReadReq => "bookmarks-read", Bookmarks;
     BookmarksEditReq => "bookmarks-edit", Bookmarks;
     DeployInstallReq => "deploy-install", Installed;
     DeployUninstallReq => "deploy-uninstall", Uninstalled;
     PlanFilesReq => "plan-files", PlanFiles;
+    PluginsAddReq => "plugins-add", PluginList;
+    PluginsRemoveReq => "plugins-remove", PluginList;
     TerminalSshReq => "terminal-ssh", SshCommand;
     UnfollowReq => "terminal-unfollow", ();
     ExitPolicyReadReq => "exit-policy-read", ExitPolicy;
@@ -141,13 +155,13 @@ calls! {
     RotationStrategiesReq => "rotation-strategies", RotationStrategiesReply;
     RotationViewReq => "rotation-view", RotationViewReply;
     RotationSettingsReq => "rotation-settings", RotStrategyRev;
-    RotationUseReq => "rotation-use", RotDone;
-    RotationReloadReq => "rotation-reload", RotDone;
-    RotationForNewReq => "rotation-for-new", RotDone;
+    RotationPlanReq => "rotation-plan", RotDone;
+    RotationJoinReq => "rotation-join", RotDone;
     RotationStrategyAddReq => "rotation-strategy-add", RotStrategyId;
     RotationStrategyCopyReq => "rotation-strategy-copy", RotStrategyId;
     RotationStrategyRenameReq => "rotation-strategy-rename", RotStrategyId;
     RotationStrategyTzReq => "rotation-strategy-tz", RotStrategyRev;
+    RotationStrategyRewriteReq => "rotation-strategy-rewrite", RotStrategyRev;
     RotationStrategyDeleteReq => "rotation-strategy-delete", RotDone;
     RotationTempReq => "rotation-temp", RotationTempReply;
     RotationUseNowReq => "rotation-use-now", RotDone;
@@ -162,6 +176,7 @@ calls! {
     ResyncReq => "resync", Resynced;
     SessionsNeedsReq => "sessions-needs", NeedsList;
     SessionCommandsReq => "session-commands", SessionCommands;
+    ComposeHintReq => "compose-hint", ComposeHint;
     SessionWindowReq => "session-window", SessionWindow;
     SessionModelReq => "session-model", ModelSwitched;
     SessionPermissionReq => "session-permission", ModeSwitched;

@@ -61,7 +61,7 @@ import { nonEmpty } from "../../test-support/non-empty.ts";
  * ⚠ 改这个数之前先问：是修好了一条（往下调，欢迎），还是**又有一批没被 globals 认领的文件
  * 溜进了作用面**（那是老病复发，去看第二条判据说了什么）。
  */
-const ESLINT_ERROR_BASELINE = 0; // 〔发版后〕1 → 0：`render.ts` 那处 `no-control-regex`（代码 stub 的 `\u0000` 哨兵）换成非字符 `\uFDD0` // 基数 3 ＋ DUP1 −1 ＋ STC −1 ⇒ 1：`tests/frontend/ui/panorama/session-files.test.ts` 随被测对象（写类工具口径搬进后端）整份删了，它那一处未用变量跟着没了；剩 `render.ts` 一处（eslint 现打核过） // 3 → 2：`shell-quote.ts` 那处 `no-control-regex` 随 `isValidConfigDir` 删了；剩 `render.ts` 一处与 `session-files.test.ts` 一处 // 7 → 3：`src/frontend/ui/settings/machine-aliases.ts` 那四处 `no-empty`（原「终端集成」记住上次选择的 localStorage 写，四个空 catch）随那段代码删了；剩下三处是 `render.ts` / `shell-quote.ts` 的 `no-control-regex` 与 `tests/frontend/ui/panorama/session-files.test.ts` 的一个未用变量
+const ESLINT_ERROR_BASELINE = 0; // 〔发版后〕1 → 0：`render.ts` 那处 `no-control-regex`（代码 stub 的 `\u0000` 哨兵）换成非字符 `\uFDD0` // 基数 3 ＋ DUP1 −1 ＋ STC −1 ⇒ 1：`tests/frontend/ui/panorama/session-files.test.ts` 随被测对象（写类工具口径搬进后端）整份删了，它那一处未用变量跟着没了；剩 `render.ts` 一处（eslint 现打核过） // 3 → 2：`shell-quote.ts` 那处 `no-control-regex` 随 `isValidConfigDir` 删了；剩 `render.ts` 一处与 `session-files.test.ts` 一处 // 7 → 3：`src/frontend/ui/features/machines/settings/machine-aliases.ts` 那四处 `no-empty`（原「终端集成」记住上次选择的 localStorage 写，四个空 catch）随那段代码删了；剩下三处是 `render.ts` / `shell-quote.ts` 的 `no-control-regex` 与 `tests/frontend/ui/panorama/session-files.test.ts` 的一个未用变量
 
 /** `eslint.config.js` 与 `ci.yml` 里那两句散文声称的数 —— 它们必须与上面这个常量同一个值。 */
 const PROSE_CLAIM = /全仓(?:实测仍是)?\s*\*{0,2}(\d+)\s*(?:个|项)/g;
@@ -77,8 +77,8 @@ type EslintJsonResult = { filePath: string; errorCount: number; warningCount: nu
  *   同一批调用里的 `git`（见 ②）没事，因为它是真 `git.exe`——**坏的只是 `.cmd`/`.bat` 这层包装器**。
  * - `{ shell: true }`：能让它跑起来，但要把 argv 交回给 shell 去重新解析。本仓有一条一以贯之的
  *   口径反对这件事——`src/doc/IPC-PROTOCOL.md`「**不过 shell。** …⇒ 引号 / 转义 / 注入这一整类问题
- *   在这条路上**不存在**，不是『被挡住了』」，`control/launch.rs` 头注「★ argv，不过 shell」，
- *   `src/doc/ARCHITECTURE.md:161`、`plugin/invoke.rs`、`control/cc_bus.rs` 同调。
+ *   在这条路上**不存在**，不是『被挡住了』」，`control/sessions/launch/mod.rs` 头注「★ argv，不过 shell」，
+ *   `src/doc/ARCHITECTURE.md:161`、`plugin/invoke.rs`、`control/bus/mod.rs` 同调。
  *   ⚠ 如实登记：**这条口径的住址全在 Rust／远端执行面那侧**，TS 侧此前没有一句话写过它——
  *   但它在这儿同样成立（本行的路径含 `REPO_ROOT`，即用户目录，可能有空格／非 ASCII／元字符，
  *   正是那条口径要躲的形状），且全仓 `shell: true` **零命中**，走它等于开本仓第一例。
@@ -217,14 +217,16 @@ describe("eslint 基线与作用面", () => {
     expect(run, `eslint 那一步（${step![1]}）不会拦`).toBe("npm run lint");
   });
 
-  it("② 每个被 lint 到的 .mjs 目录都有 files: 块认领（人群从 git ls-files 全集派生）", () => {
-    // 人群 = 版本控制里的全部 .mjs，**不是**配置里已经写着的那几个目录。
-    const tracked = execFileSync("git", ["ls-files", "*.mjs"], {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-    })
-      .split("\n")
-      .filter(Boolean);
+  it("② 每个被 lint 到的 .mjs 目录都有 files: 块认领（人群从树况的文件清单全集派生）", () => {
+    // 人群 = 仓里的全部 .mjs（树况 `.ccm-tree/files`：跟踪的 ＋ 没跟踪又没忽略的，NUL 分隔），**不是**配置里已经写着的那几个目录。
+    // 编译机上没有 `.git`，不问 git；树况由本机 `tests/scripts/tree-facts.sh` 写好随源码送来。读不到 ⇒ 报错，不当零命中。
+    const facts = resolve(REPO_ROOT, ".ccm-tree/files");
+    if (!existsSync(facts)) {
+      throw new Error(`读不到树况 ${facts} —— 先在本机跑 tests/scripts/tree-facts.sh（快检 · 门禁会跑）`);
+    }
+    const tracked = readFileSync(facts, "utf8")
+      .split("\0")
+      .filter((p) => p.endsWith(".mjs"));
 
     // 抽取器自检：全集不许是空的。
     nonEmpty(tracked);

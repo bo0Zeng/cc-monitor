@@ -34,9 +34,9 @@ vi.mock("../../../src/comms/inward/chan", async (orig) => {
 });
 
 import { ChanError } from "../../../src/comms/inward/chan";
-import { probeMachine } from "../../../src/frontend/ui/remote-probe";
+import { probeMachine } from "../../../src/frontend/ui/features/machines/remote-probe";
 import { PROBE_PROGRESS_KIND } from "../../../src/frontend/ui/generated/shell-names";
-import type { ProbeCell } from "../../../src/frontend/ui/generated/ProbeCell";
+import type { ProbeCell } from "../../../src/frontend/ui/generated/machines/ProbeCell";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 
@@ -56,7 +56,7 @@ const ok: ProbeCell = {
   said: copyText("beProbe.test.ok"),
   tone: "plain",
   segs,
-  end: { backendHello: "版本 p5o · 能用 40 项、这台做不到 0 项 · 往返 3 毫秒", backendGaps: [], detail: null },
+  end: { backendHello: "版本 p5o · 能用 40 项、这台做不到 0 项 · 往返 3 毫秒", backendGaps: [], detail: null, hostKeyUnknown: null },
 };
 const dialing: ProbeCell = { said: "连接-甲", tone: "now", segs: { ...segs, resolve: "wait", connect: "wait", auth: "wait", ready: "wait" }, end: null };
 let seq = 0;
@@ -98,6 +98,21 @@ describe("请求与进度", () => {
     });
     expect(r).toEqual(ok);
     expect(sub.stopped, "结局到了就撤订").toBe(true);
+  });
+
+  it("首见确认卡上点了确认 ⇒ 那一枚随请求交过去（`confirmed_host_key`）；没确认 ⇒ 请求里没有这一格", async () => {
+    const asked: unknown[] = [];
+    fake.call = (_o, _op, b) => {
+      asked.push(JSON.parse(new TextDecoder().decode(b)));
+      push(ok);
+      return Promise.resolve(new TextEncoder().encode("null"));
+    };
+    const form = host({});
+    await probeMachine(form, () => {}, "SHA256:seen");
+    expect(asked[0]).toMatchObject({ machine: form, confirmed_host_key: "SHA256:seen" });
+    fake.subs.length = 0;
+    await probeMachine(form, () => {});
+    expect(asked[1]).not.toHaveProperty("confirmed_host_key");
   });
 
   it("结局那一格晚于应答到 ⇒ 等它", async () => {

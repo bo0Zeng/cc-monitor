@@ -4,9 +4,10 @@
  * 底下是「开始用」卡（`start-card.ts`，本机后端 `first-run` 那一份）：问不到 · 跳过过 · 都做完 ⇒ 不出。「开始用」只在这一处。
  */
 import { emptyState } from "./kit/empty";
+import { morph } from "./kit/morph";
 import type { FleetLines } from "./generated/FleetLines";
-import type { Readiness } from "./settings/readiness-reads";
-import { startCard, wantsCard, type StartCardHost } from "./start-card";
+import type { Readiness } from "./features/machines/footprint/settings/readiness-reads";
+import { startCard, wantsCard, type StartCardHost } from "./features/sessions/launch/start-card";
 
 export class MainEmpty {
   readonly el: HTMLElement;
@@ -33,11 +34,12 @@ export class MainEmpty {
   private paint(): void {
     const f = this.said;
     if (!f) {
-      this.el.replaceChildren();
+      morph(this.el, []);
       return;
     }
     const face = emptyState({ icon: "terminal", text: f.line, hint: f.hint });
     const r = this.start;
-    this.el.replaceChildren(face, ...(wantsCard(r) ? [startCard(r, this.host)] : []));
+    // 推送触发的重画（`face` · `readiness`）：「开始用」卡上有按钮 ⇒ 经 kit `morph` 换，手上按着那一颗时等松手再换。
+    morph(this.el, [face, ...(wantsCard(r) ? [startCard(r, this.host)] : [])]);
   }
 }

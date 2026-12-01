@@ -6,3 +6,10 @@ export function nonEmpty<T extends { readonly length: number } | { readonly size
   if (((xs as { readonly length?: number }).length ?? (xs as { readonly size: number }).size) === 0) throw new Error("空的：后面的判据会零命中地绿");
   return xs;
 }
+
+/**
+ * 登记表（键 → 理由）里理由去空白后为空的那几行的键。TS 判据里「每行带理由」只经它判（界面公共表 · shared 公共表 · 界面边表 · 界面欠账表）。
+ */
+export function blankReasons(table: Readonly<Record<string, string>>): string[] {
+  return Object.entries(table).filter(([, why]) => why.trim() === "").map(([k]) => k);
+}

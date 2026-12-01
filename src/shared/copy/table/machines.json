@@ -1,0 +1,3964 @@
+{
+  "entries": {
+    "bePlugins.bind.noReply": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "响应中缺少对应请求的结果",
+      "args": []
+    },
+    "bePlugins.bind.noProgram": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "命令 {cmd} 未登记插件程序",
+      "args": ["cmd"]
+    },
+    "bePlugins.link.noManifest": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "头一行不是插件清单",
+      "args": []
+    },
+    "bePlugins.link.notFound": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件程序无法启动 · {path}",
+      "args": ["path"]
+    },
+    "bePlugins.link.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件程序退出码 {rc} · {path}",
+      "args": ["path", "rc"]
+    },
+    "bePlugins.link.killed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件程序被信号打断 · {path}",
+      "args": ["path"]
+    },
+    "bePlugins.link.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件程序超时 · {path}",
+      "args": ["path"]
+    },
+    "bePlugins.link.contract": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取插件 {path} 的响应失败 · 内容无法解析 · {why}",
+      "args": ["path", "why"]
+    },
+    "bePlugins.link.interface": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不支持插件接口版本 {version} · {path}",
+      "args": ["path", "version"]
+    },
+    "bePlugins.add.relative": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件程序要写绝对路径 · {path}",
+      "args": ["path"]
+    },
+    "bePlugins.add.pathTaken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件名单里已有该路径 · {path}",
+      "args": ["path"]
+    },
+    "bePlugins.add.nameTaken": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已有叫 {name} 的插件",
+      "args": ["name"]
+    },
+    "bePlugins.remove.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件名单中不存在 {name}",
+      "args": ["name"]
+    },
+    "bePlugins.hook.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件名单的读法未接入",
+      "args": []
+    },
+    "beFeatures.refuse.core": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 是内核 · 不能关",
+      "args": ["name"]
+    },
+    "beFeatures.refuse.needed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 正被 {users} 用着 · 不能关",
+      "args": ["name", "users"]
+    },
+    "beFeatures.refuse.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无此插件 · {name}",
+      "args": ["name"]
+    },
+    "beFeatures.dispatch.off": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该机器已停用 {name} 插件",
+      "args": ["name"]
+    },
+    "beFeatures.hook.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "插件清单未接入 · 无法开关",
+      "args": []
+    },
+    "beFeatures.file.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取插件开关失败 · 内容无法解析 · 插件全部启用",
+      "args": []
+    },
+    "beFeatures.column.silent": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "需要更新 · 开关不可用",
+      "args": []
+    },
+    "beFeatures.column.garbled": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取插件清单失败 · 内容无法解析",
+      "args": []
+    },
+    "beFeatures.cell.on": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "在用 · 可停用",
+      "args": []
+    },
+    "beFeatures.cell.off": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "已停用 · 未加载",
+      "args": []
+    },
+    "beFeatures.cell.core": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "在用 · 内核",
+      "args": []
+    },
+    "beFeatures.cell.users": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "在用 · {users} 依赖",
+      "args": ["users"]
+    },
+    "rsToolRegistry.tools.accountFilesName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "账号 {name} 的配置目录",
+      "args": ["name"]
+    },
+    "rsRemoteResident.stop.unknownAnswer": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "停止后端的结果无法识别",
+      "args": []
+    },
+    "rsBackendControl.remote.stopFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "停止 {origin} 后端失败 · 连接断开",
+      "args": ["origin"],
+      "limited": ["连接"]
+    },
+    "beResident.home.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无 HOME · 未启动后端",
+      "args": []
+    },
+    "beResident.mode.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端启动设置无效 · 未启动后端",
+      "args": []
+    },
+    "beResident.claim.pathTooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接入口路径过长 · {len}/{max} 字节 · {path}",
+      "args": ["path", "len", "max"],
+      "limited": ["连接"]
+    },
+    "beResident.claim.bindFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端无法打开连接入口 {path} · {why}",
+      "args": ["path", "why"],
+      "limited": ["连接"]
+    },
+    "beResident.sandbox.realHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "测试环境里的后端要用真实主目录下的 {path} · 拒绝启动",
+      "args": ["path"]
+    },
+    "beResident.spawn.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端启动失败 · {exe} · {why}",
+      "args": ["exe", "why"]
+    },
+    "beResident.stop.cannotAsk": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "连接监听中的后端失败 · {path} · {why}",
+      "args": ["path", "why"],
+      "limited": ["连接"]
+    },
+    "beResident.stop.badGrace": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "--grace 限 {min}–{max} 秒 · 再短后端来不及收尾会被强制结束",
+      "args": ["min", "max"],
+      "waive": {
+        "C-W6": "--grace 的取值以秒为单位，说的是命令行参数的单位，不是时长读数"
+      }
+    },
+    "beResident.call.dropped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 后端未回复即断开",
+      "args": ["machine"]
+    },
+    "beResident.stop.stuck": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端强制结束后仍在运行 · pid {pid} · 未停止",
+      "args": ["pid"]
+    },
+    "deploy.refused.unsupportedMachine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} · cc-monitor 无 {os} / {arch} 的后端 · 会话不会自动接入",
+      "args": ["machine", "os", "arch"]
+    },
+    "deploy.refused.osUnknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 系统未知 · 未安装 · {why}",
+      "args": ["machine", "why"]
+    },
+    "deploy.refused.archUnknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 处理器架构未知 · 未安装 · {why}",
+      "args": ["machine", "why"]
+    },
+    "deploy.refused.notPromisedHere": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} · {os} 的后端只用于本机 · 不安装到远程机器",
+      "args": ["machine", "os"]
+    },
+    "deploy.refused.notPromisedLocal": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机后端未运行 · {machine} 是 {os} / {arch} · cc-monitor 不支持",
+      "args": ["machine", "os", "arch"]
+    },
+    "deploy.refused.notCarried": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本版 cc-monitor 未带 {os} / {arch} 的后端 · 无法安装到 {machine} · 发布版带",
+      "args": ["machine", "os", "arch"]
+    },
+    "deploy.place.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 上的后端未换进安装位置 · {why} · 原有的一份未改动",
+      "args": ["machine", "why"]
+    },
+    "deploy.bytes.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 本版带的后端 · {why} · 未安装",
+      "args": ["why"]
+    },
+    "portForward.onStop.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "停止转发失败",
+      "args": []
+    },
+    "portForward.reload.row": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{origin} · 127.0.0.1:{localPort} → {remoteHost}:{remotePort} · 连接 {connCount}",
+      "args": ["origin", "localPort", "remoteHost", "remotePort", "connCount"],
+      "limited": ["连接"]
+    },
+    "portForward.reload.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无转发 · 填上方表单新建",
+      "args": []
+    },
+    "portForward.reload.listFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取转发失败",
+      "args": []
+    },
+    "portForward.buildChrome.remotePort": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "远程端口（如 5432）",
+      "args": []
+    },
+    "portForward.buildChrome.remoteHost": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "远程主机（如 localhost）",
+      "args": []
+    },
+    "portForward.buildChrome.localPort": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "本地端口 (如 15432)",
+      "args": []
+    },
+    "portForward.buildChrome.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "本地端口转发",
+      "args": []
+    },
+    "beEmpty.line.some": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "{names}无会话",
+      "args": ["names"]
+    },
+    "beEmpty.line.waiting": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "会话清单未报完",
+      "args": []
+    },
+    "beEmpty.hint.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "终端里 ccm（或别名）启动后自动出现",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beEmpty.hint.pending": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "{names} 连接中 · 会话连上后出现",
+      "args": ["names"],
+      "limited": ["连接"]
+    },
+    "beEmpty.hint.out": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "{names} · 会话未计入",
+      "args": ["names"]
+    },
+    "beEmpty.hint.outOne": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{name} {word}",
+      "args": ["name", "word"]
+    },
+    "machineAliases.ps.pathUnknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未记录 · 启动一次 cc-monitor 后自动记录",
+      "args": []
+    },
+    "machineAliases.ps.autoLaunchHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "用别名启动 claude 时先打开 cc-monitor",
+      "args": []
+    },
+    "machineAliases.ps.autoLaunch": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "cc-monitor 未开时自动开",
+      "args": []
+    },
+    "machineAliases.userPath.readFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取用户 PATH 失败",
+      "args": []
+    },
+    "machineAliases.userPath.cmdNote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "要运行的命令",
+      "args": []
+    },
+    "machineAliases.userPath.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cmd / Git Bash 也可用 ccm",
+      "args": [],
+      "limited": ["git", "ccm"]
+    },
+    "machineAliases.openRc.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "打开失败",
+      "args": []
+    },
+    "machineAliases.runRc.removeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "卸载失败",
+      "args": []
+    },
+    "machineAliases.runRc.installFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "接入失败",
+      "args": []
+    },
+    "machineAliases.runRc.removing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "卸载中",
+      "args": []
+    },
+    "machineAliases.runRc.installing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "接入中",
+      "args": []
+    },
+    "machineAliases.rcStatus.duplicates": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "别名块还接在这几份里\n{others}\n每台机器保留一份即可 · 多的在下拉里选中后卸载",
+      "args": ["others"]
+    },
+    "machineAliases.other.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "此文件不可用",
+      "args": []
+    },
+    "machineAliases.load.ccmFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "检查本机 ccm 失败",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "machineAliases.readBack.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取别名失败",
+      "args": []
+    },
+    "machineAliases.rc.tagNew": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "不存在 · 接入时新建",
+      "args": []
+    },
+    "machineAliases.rc.openHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "用默认编辑器打开",
+      "args": []
+    },
+    "machineAliases.rc.uninstallHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "只删 cc-monitor 加的行 · 手写的不动",
+      "args": []
+    },
+    "machineAliases.rc.uninstall": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "卸载 ccm",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "machineAliases.rc.useOther": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "用这份",
+      "args": []
+    },
+    "machineAliases.rc.other": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "其他文件 · 绝对路径或 ~/ 开头",
+      "args": []
+    },
+    "machineAliases.access.otherFile": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 未接入",
+      "args": ["path"]
+    },
+    "machineAliases.access.peek": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "预览改动",
+      "args": []
+    },
+    "machineAliases.access.whatAdded": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "查看改动",
+      "args": []
+    },
+    "machineAliases.access.willAdd": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会在 {path} 末尾加 {n} 行 · 写前备份",
+      "args": ["path", "n"]
+    },
+    "machineAliases.access.previewOn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 在 {path} 加的那几行：",
+      "args": ["path"]
+    },
+    "machineAliases.access.previewOff": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "接入后 {path} 末尾会多出以下几行：",
+      "args": ["path"]
+    },
+    "machineAliases.access.uninstallWhat": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会从 {path} 删除 cc-monitor 加的那几行 · 手写的行不动：",
+      "args": ["path"]
+    },
+    "machineAliases.preview.failedLine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · 别名块 · 原因不明",
+      "args": []
+    },
+    "machineAliases.rc.chooseTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "目标文件",
+      "args": []
+    },
+    "machineAliases.status.connect": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "接入 {path}…",
+      "args": ["path"]
+    },
+    "machineAliases.win.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "Windows 终端",
+      "args": []
+    },
+    "machineAliases.win.autoPath": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "打开的是 {path}",
+      "args": ["path"]
+    },
+    "machineAliases.win.statusPathOn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cmd 里有 ccm",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "machineAliases.win.statusPathOff": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cmd 里无 ccm",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "machineAliases.writes.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会改动：{path} 末尾 {n} 行 · 接入时写入一次 · 清单变动后不再修改",
+      "args": ["path", "n"]
+    },
+    "machineAliases.access.connectTo": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "接入 {path}",
+      "args": ["path"]
+    },
+    "machineAliases.access.choose": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "换一份文件",
+      "args": []
+    },
+    "machineAliases.access.selfPaste": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "手动粘贴",
+      "args": []
+    },
+    "machineAliases.policy.hostPowershell": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "Windows PowerShell 5.1",
+      "args": [],
+      "limited": ["PowerShell"]
+    },
+    "machineAliases.policy.hostPwsh": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "PowerShell 7",
+      "args": [],
+      "limited": ["PowerShell"]
+    },
+    "machineAliases.policy.blocks": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{ps} 执行策略 {policy} · 不运行 $PROFILE · 此处的别名块不生效",
+      "args": ["ps", "policy"]
+    },
+    "machineAliases.policy.groupPolicy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{ps} 执行策略 {policy} · 由组策略管 · 不可改",
+      "args": ["ps", "policy"]
+    },
+    "machineAliases.policy.unknown": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{ps} 执行策略未知 · 别名块是否生效未知 · {why}",
+      "args": ["ps", "why"]
+    },
+    "machineAliases.policy.unclear": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{ps} 执行策略 {policy} · 是否运行 $PROFILE 未知",
+      "args": ["ps", "policy"]
+    },
+    "machineAliases.policy.allow": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "允许运行本机脚本",
+      "args": [],
+      "waive": {
+        "C-W15": "压了换事实：「本机」「运行」「脚本」缺一样就分不清允许的是哪件事"
+      }
+    },
+    "machineAliases.policy.confirm": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "改动  {ps} 执行策略 → RemoteSigned · 仅当前用户\n之后  本机脚本照常运行 · 网上下载的脚本须签名",
+      "args": ["ps"]
+    },
+    "machineAliases.policy.setDone": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已改 · {ps} 执行策略 {policy} · 新 PowerShell 窗口生效",
+      "args": ["ps", "policy"],
+      "limited": ["PowerShell"]
+    },
+    "machineAliases.policy.setFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "改执行策略失败 · {ps} · {why}",
+      "args": ["ps", "why"]
+    },
+    "machineAliases.policy.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "执行策略 RemoteSigned · {ps}",
+      "args": ["ps"]
+    },
+    "machineCard.uninstall.confirm": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除 · ~/.cc-monitor/bin/ccm\n之后 · 该机器仍勾选启用则下次连接自动重新安装",
+      "args": [],
+      "limited": ["ccm", "连接"]
+    },
+    "machineCard.uninstall.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "从 {host} 卸载 cc-monitor",
+      "args": ["host"]
+    },
+    "machineCard.pushKey.pushing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "推送公钥中",
+      "args": []
+    },
+    "machineCard.pushKey.dialogTitle": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "选择公钥（.pub）",
+      "args": []
+    },
+    "machineCard.test.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "测试失败",
+      "args": []
+    },
+    "machineCard.test.running": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "正在测…",
+      "args": []
+    },
+    "machineCard.displayName.unnamed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未命名机器",
+      "args": []
+    },
+    "machineCard.resetFingerprint.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已忘记主机指纹 · 下次连接时重新记录",
+      "args": [],
+      "limited": ["SSH 主机指纹", "连接"]
+    },
+    "machineCard.resetFingerprint.confirm": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "下次连接时重新记录",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineCard.resetFingerprint.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "忘记主机指纹 · {host}",
+      "args": ["host"],
+      "limited": ["SSH 主机指纹"]
+    },
+    "machineCard.deploy.uninstallHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "从该机器卸载 cc-monitor，仍启用则下次连接时重新安装。",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineForm.field.jump": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "跳板机",
+      "args": []
+    },
+    "machineForm.field.addresses": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "备用地址",
+      "args": []
+    },
+    "machineForm.field.port": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "端口",
+      "args": []
+    },
+    "machineCard.build.pushKeyHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "把本机公钥加入远程机器的 ~/.ssh/authorized_keys，以便免密登录。\n已填私钥时取同名 .pub，否则弹框选择。",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "machineCard.build.testHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "测试 SSH 连接 · 主机指纹 · cc-monitor 是否在线",
+      "args": [],
+      "limited": ["SSH", "SSH 主机指纹", "连接"]
+    },
+    "machineCard.build.test": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "测试连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineCard.field.jumpHint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "列表中其他机器的名称 · 留空不经跳板机",
+      "args": []
+    },
+    "machineCard.field.addressesHint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "192.0.2.2\npi.example.com:2222\n[fe80::1]:22\n首选地址填在上方主机",
+      "args": []
+    },
+    "machineCard.field.resetFingerprintHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "清除已记的主机指纹 · 下次连接重新记下\n仅在确知对方合法换过 host key 时用",
+      "args": [],
+      "limited": ["SSH 主机指纹", "连接"]
+    },
+    "machineCard.field.resetFingerprint": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "忘记…",
+      "args": []
+    },
+    "machineCard.field.fingerprint": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "主机指纹",
+      "args": [],
+      "limited": ["SSH 主机指纹"]
+    },
+    "machineCard.field.userHint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "例 ubuntu / pi / root",
+      "args": []
+    },
+    "machineCard.field.hostHint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "主机名或 IP",
+      "args": []
+    },
+    "machineCard.field.labelHint": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "留空 = 用地址",
+      "args": []
+    },
+    "settings.machine.resumeWhere": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "恢复位置",
+      "args": []
+    },
+    "settings.machine.resumeWhereTip": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "恢复时未选位置的去处\n与启动时相同：无记录或无 tmux 的机器使用托管终端",
+      "args": [],
+      "limited": ["tmux"],
+      "waive": {
+        "C-W14": "说明这一格的效果，不是 tmux 缺失 / 启动失败那一族"
+      }
+    },
+    "settings.machine.resumeAsStarted": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "同启动时",
+      "args": []
+    },
+    "settings.machine.permissionMode": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "新会话的权限模式",
+      "args": []
+    },
+    "settings.machine.permissionModeHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "新建会话时使用，会话中仍可切换。",
+      "args": []
+    },
+    "bePath.dir.notDir": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 不是目录",
+      "args": ["path"]
+    },
+    "bePath.dir.noRecords": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 无会话记录",
+      "args": ["path"]
+    },
+    "dataPage.tab.chores": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "待办",
+      "args": []
+    },
+    "dataPage.tab.placed": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "cc-monitor 放置的文件",
+      "args": []
+    },
+    "dataPage.tab.aria": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "文件与数据分栏",
+      "args": []
+    },
+    "dataPage.chores.open": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未完成 {n}",
+      "args": ["n"]
+    },
+    "dataPage.chores.recheck": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部重查",
+      "args": []
+    },
+    "dataPage.chores.openMachine": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "打开该机器",
+      "args": []
+    },
+    "dataPage.install.kind": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需安装",
+      "args": []
+    },
+    "dataPage.install.kindOptional": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需安装 · 可选",
+      "args": []
+    },
+    "dataPage.claudeDir.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "Claude 目录",
+      "args": []
+    },
+    "dataPage.claudeDir.sub": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "会话记录来源",
+      "args": []
+    },
+    "dataPage.changed.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "改过的用户文件",
+      "args": []
+    },
+    "dataPage.changed.sub": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "均由手动点击触发",
+      "args": []
+    },
+    "dataPage.changed.line": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{what} · 撤回：{where}",
+      "args": ["what", "where"]
+    },
+    "dataPage.changed.go": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "前往",
+      "args": []
+    },
+    "dataPage.changed.pasted": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "手动粘贴 · 见「待办」的已做",
+      "args": []
+    },
+    "dataPage.changed.projectMcp": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "项目级 MCP 配置 · cc-monitor 改过 {names}",
+      "args": ["names"]
+    },
+    "dataPage.undo.ext": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "扩展页卸载",
+      "args": []
+    },
+    "dataPage.undo.config": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "别名与配置文件 → 终端集成",
+      "args": []
+    },
+    "dataPage.own.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-monitor 的文件",
+      "args": []
+    },
+    "dataPage.own.sub": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "卸载 cc-monitor 不删这些",
+      "args": []
+    },
+    "dataPage.own.unknownItem": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未识别 · {id}",
+      "args": ["id"]
+    },
+    "dataPage.placed.offline": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 离线 · 未检查",
+      "args": ["machine"]
+    },
+    "remote.preview.noUser": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无用户名",
+      "args": []
+    },
+    "remote.build.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无远程机器，可用上方「添加机器」或从 ssh config 导入。",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "remote.build.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "远程机器",
+      "args": []
+    },
+    "remote.info.remote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "远程模式：cc-monitor 通过 SSH 连接远程主机。\n远程会话与本机会话一起显示。\n远程标签页标题带 [机器名] 前缀。\n默认关闭；关闭或机器列表为空时一切在本地运行。\n启用或修改任意远程设置后需重启 cc-monitor 才生效。\n某台机器配置不完整（缺主机、用户或后端路径）时，后端跳过该机器。",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "data.truncate.ellipsis": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{text}…",
+      "args": ["text"]
+    },
+    "data.localStorage.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无 cc-monitor.* 键",
+      "args": []
+    },
+    "data.localStorage.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "界面自己存下的偏好（折叠、渲染模式、profile 选项等）",
+      "args": []
+    },
+    "data.localStorage.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "浏览器本地存储",
+      "args": []
+    },
+    "data.item.notCreated": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未创建",
+      "args": []
+    },
+    "data.io.wrote": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "写入 ×{count} · {size}",
+      "args": ["count", "size"]
+    },
+    "data.io.rate": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{size}/分钟",
+      "args": ["size"]
+    },
+    "data.io.oldBackend": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "磁盘写入计量不可用",
+      "args": []
+    },
+    "data.io.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "后端启动以来的写入次数与字节\n每分钟写入量按启动以来折算\n只记在内存 · 重启归零",
+      "args": []
+    },
+    "data.note.classes": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "标「可重建」的删除后下次用到时重建 · 标「删除即丢失」的是手动设过的东西",
+      "args": [],
+      "waive": {
+        "C-W13": "「」里是本页条目上的分类标签（data.class.*）",
+        "C-L1": "与 data.note.* 几段依次拼成设置「文件与数据」里的一段说明，界面上整段流排不分行"
+      }
+    },
+    "data.note.howToClear": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "这些数据 · 要彻底清除（星标、颜色配置、界面缓存等）需手动删除上面的目录 · ",
+      "args": [],
+      "waive": {
+        "C-L1": "与 data.note.* 几段依次拼成设置「文件与数据」里的一段说明，界面上整段流排不分行"
+      }
+    },
+    "data.note.notCleared": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不清",
+      "args": []
+    },
+    "data.note.byDefault": {
+      "kind": "body",
+      "role": "说明",
+      "zh": " 默认",
+      "args": []
+    },
+    "data.note.uninstall": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "卸载 cc-monitor",
+      "args": []
+    },
+    "data.class.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "类别未知 · {kind}",
+      "args": ["kind"]
+    },
+    "data.class.disposable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "可重建",
+      "args": []
+    },
+    "data.class.keep": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "删除即丢失",
+      "args": []
+    },
+    "backend.policy.saveFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存后端策略失败",
+      "args": []
+    },
+    "backend.stopSaid.graceful": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已停止 · 后端 pid {pid} 完成进行中的操作后退出",
+      "args": ["pid"]
+    },
+    "backend.stopSaid.killed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已强制结束后端 · pid {pid} 到时未退出 · 进行中的操作未完成",
+      "args": ["pid"]
+    },
+    "backend.stopSaid.notRunning": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "该机器无运行中的后端",
+      "args": []
+    },
+    "backend.stop.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "停后端失败",
+      "args": []
+    },
+    "backend.stop.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "停止 cc-monitor · {machine}",
+      "args": ["machine"]
+    },
+    "backend.start.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "启动后端失败",
+      "args": []
+    },
+    "backend.buildCells.exitKills": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "随 cc-monitor 退出停止",
+      "args": []
+    },
+    "backend.buildCells.stop": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "停止…",
+      "args": []
+    },
+    "backend.buildCells.log": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "最近输出",
+      "args": []
+    },
+    "backend.resync.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "刷新失败",
+      "args": []
+    },
+    "backend.log.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "该机器的后端未把输出写进文件",
+      "args": []
+    },
+    "backend.log.head": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} · {size}",
+      "args": ["path", "size"]
+    },
+    "backend.log.truncated": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "仅显示末段",
+      "args": []
+    },
+    "backend.log.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取日志失败",
+      "args": []
+    },
+    "backend.buildCells.start": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "启动",
+      "args": []
+    },
+    "backend.buildCells.querying": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "查询中",
+      "args": []
+    },
+    "backend.paintUnregistered.unregistered": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未登记",
+      "args": []
+    },
+    "backend.ctor.intro": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "每台机器一行，「退出行为」一栏是 monitor 退出时该机器后端的去向。",
+      "args": []
+    },
+    "backend.unregistered.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本次启动未登记该机器后端 · 重启 cc-monitor 后生效",
+      "args": []
+    },
+    "backend.column.exit": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "退出行为",
+      "args": []
+    },
+    "backend.column.actions": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "操作",
+      "args": []
+    },
+    "rsSftp.plan.notThisSlot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "部署计划要在 {machine} 上安装 {expected} · 此 cc-monitor 带的字节不一致 · 未安装",
+      "args": ["machine", "expected"]
+    },
+    "rsSftp.uninstall.absent": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 不存在 · 无需卸载",
+      "args": ["path"]
+    },
+    "rsSftp.uninstall.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已删除 {path}\n该机器仍勾选「启用」则下次连接时自动重新安装 · 彻底移除需取消启用或删除该机器",
+      "args": ["path"],
+      "limited": ["连接"]
+    },
+    "rsSftp.deploy.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已安装后端 {buildId} · {machine} · 到 {path} · {reason}",
+      "args": ["buildId", "machine", "path", "reason"]
+    },
+    "rsSftp.deploy.upToDate": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "远程机器已是最新后端 {buildId} · {machine} · {path} · 无需重新安装",
+      "args": ["buildId", "machine", "path"]
+    },
+    "rsSftp.deploy.skillsInstalled": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "整套 ccm skill 已安装",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "rsSftp.deploy.skillsCurrent": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "整套 ccm skill 已是最新 · 无需重新安装",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "rsSftp.deploy.skillsFailed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "整套 ccm skill 未安装 · {why}",
+      "args": ["why"],
+      "limited": ["ccm"]
+    },
+    "rsSftp.deploy.noBuildId": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本版带的后端未报告自身版本 · 未安装",
+      "args": []
+    },
+    "rsSftp.deploy.unameFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取 {machine} 机型失败 · {why} · 未安装后端",
+      "args": ["machine", "why"]
+    },
+    "bePlaceVerdict.why.rebuilt": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "同一版本 · 字节不同（重新编过）",
+      "args": []
+    },
+    "rsSftp.identity.undecidable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法判定 {machine} 的 {path} 是哪一版后端 · 未改动 · {why}",
+      "args": ["machine", "path", "why"]
+    },
+    "rsSftp.identity.multiple": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 的 {path} 自报多个版本 {ids} · {handsOff}",
+      "args": ["machine", "path", "ids", "handsOff"]
+    },
+    "rsSftp.identity.unstamped": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{machine} 的 {path} 已有文件 · 未报告后端版本 · {handsOff}",
+      "args": ["machine", "path", "handsOff"]
+    },
+    "rsSftp.identity.other": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "原 {s} · 换为 {expected}",
+      "args": ["s", "expected"]
+    },
+    "rsSftp.identity.empty": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "该机器上的副本为 0 字节",
+      "args": []
+    },
+    "rsSftp.identity.missing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "该机器无后端",
+      "args": []
+    },
+    "rsSftp.identity.notOlder": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 版本 {s} 不旧于本机 {expected} · 未替换",
+      "args": ["machine", "s", "expected"]
+    },
+    "rsSftp.identity.handsOff": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未覆盖 · 需在桌面端先卸载该机器的后端再部署",
+      "args": []
+    },
+    "rsSftp.stamp.unfinished": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "版本查询未完成",
+      "args": []
+    },
+    "beTerminal.refuse.badCwd": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "当前目录 {cwd} 无法开终端 · 须绝对路径 · 不含 .. 段、换行或 NUL",
+      "args": ["cwd"]
+    },
+    "rsBackendControl.start.notFound": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{reason} · 找过 {looked}",
+      "args": ["reason", "looked"]
+    },
+    "rsBackendControl.origin.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "机器名必填",
+      "args": []
+    },
+    "rsDataPaths.webview.dataDir": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "WebView2 缓存 · localStorage · IndexedDB · cookies · 由 WebView2 Runtime 管理",
+      "args": [],
+      "waive": {
+        "C-T1": "说的是 WebView2 数据目录里放了什么，WebView2 / localStorage / IndexedDB 是产品与存储类型的原名，用户在资源管理器里看到的就是它们"
+      }
+    },
+    "rsDataPaths.backend.bin": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 放下的程序（后端等） · 缺失会重放",
+      "args": []
+    },
+    "rsDataPaths.backend.staging": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "上传中的文件 · 传完移走",
+      "args": []
+    },
+    "rsDataPaths.backend.relayKey": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "中继密钥 · 后端运行时使用 · 删除后需重启后端",
+      "args": []
+    },
+    "rsDataPaths.backend.listenDir": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "后端的连接入口 · 后端运行时用 · 删除后需重启后端",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "rsDataPaths.backend.policy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "退出行为 · cc-monitor 退出时是否保留后端",
+      "args": []
+    },
+    "rsDataPaths.backend.prefs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "机器偏好 · 启动命令 · 每个账号的模型 · 上下文上限",
+      "args": []
+    },
+    "rsDataPaths.backend.features": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "插件开关 · 本机停用的插件 · 改后重启后端生效",
+      "args": []
+    },
+    "rsDataPaths.backend.plugins": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "插件名单 · 本机接入的独立程序插件及其路径",
+      "args": []
+    },
+    "rsDataPaths.backend.machines": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "机器表 · 各机器的地址 · 用户 · 密钥 · 指纹 · 跳板",
+      "args": []
+    },
+    "rsDataPaths.backend.aliasesPosix": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "由配置文件生成的别名 · bash / zsh 读 · 只含与系统命令同名的",
+      "args": []
+    },
+    "rsDataPaths.backend.aliasesPs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "别名 · PowerShell 读此份",
+      "args": [],
+      "limited": ["PowerShell"]
+    },
+    "rsDataPaths.backend.skillLedger": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "「扩展」安装的 skill 记录 · 卸载时据此删除",
+      "args": []
+    },
+    "rsDataPaths.backend.assetCatalog": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "各机器 skill 与 MCP 清单 · 删后会重新扫出",
+      "args": []
+    },
+    "rsDataPaths.backend.apikey": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "填入的 API key",
+      "args": []
+    },
+    "rsDataPaths.monitor.backendLogs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本机后端错误输出 · 每份 ≤4 MB · 留 2 份",
+      "args": []
+    },
+    "rsDataPaths.monitor.logs": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "诊断日志 · 按天滚动 · 留 3d",
+      "args": []
+    },
+    "rsDataPaths.monitor.psRegistry": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "切到终端用的临时文件 · 终端关闭即删",
+      "args": []
+    },
+    "rsDataPaths.monitor.integrationSignal": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "切到终端用的临时文件 · 用完即删",
+      "args": []
+    },
+    "rsDataPaths.backend.historyMetadata": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "历史 · 收藏 · 重命名 · 隐藏",
+      "args": []
+    },
+    "rsDataPaths.monitor.autoLaunch": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "开机自启开关与程序路径",
+      "args": []
+    },
+    "rsDataPaths.monitor.filewinView": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "文件窗口缩放",
+      "args": []
+    },
+    "rsDataPaths.monitor.config": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "主题 · 字体 · Claude 配置目录 · 诊断开关",
+      "args": []
+    },
+    "rsConfig.write.elementExists": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "已有同名机器 · 未保存 · 关掉设置重开后再改",
+      "args": []
+    },
+    "rsConfig.write.elementGone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "机器已重命名或删除 · 未保存 · 关闭设置重新打开后再改",
+      "args": []
+    },
+    "beTerminal.refuse.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "拒绝启动 · 远程命令为空",
+      "args": []
+    },
+    "beTerminal.refuse.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拒绝启动 · 远程命令过长 · {len} > {max}",
+      "args": ["len", "max"]
+    },
+    "beTerminal.refuse.control": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "拒绝启动 · 远程命令含控制字符",
+      "args": []
+    },
+    "beTerminal.refuse.doubleQuote": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未启动 · 远程命令含双引号 · PowerShell 5.1 不支持\n改用单引号",
+      "args": [],
+      "limited": ["PowerShell"]
+    },
+    "beTerminal.refuse.user": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拒绝启动 · user 含非法字符 · {user}",
+      "args": ["user"]
+    },
+    "beTerminal.refuse.host": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拒绝启动 · host 含非法字符 · {host}",
+      "args": ["host"]
+    },
+    "beTerminal.refuse.jumpUser": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拒绝启动 · 跳板 user 含非法字符 · {jumpUser}",
+      "args": ["jumpUser"]
+    },
+    "beTerminal.refuse.jumpHost": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拒绝启动 · 跳板 host 含非法字符 · {jumpHost}",
+      "args": ["jumpHost"]
+    },
+    "beTerminal.ssh.missingWindows": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机未安装 OpenSSH 客户端（ssh.exe） · 安装 Windows 可选功能「OpenSSH 客户端」",
+      "args": [],
+      "limited": ["SSH"],
+      "waive": {
+        "C-W13": "「」里是 Windows 可选功能的名字（系统设置里的叫法），不是本程序界面上的名字"
+      }
+    },
+    "beTerminal.ssh.missingPosix": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "本机未安装 ssh 客户端 · 安装 openssh-client",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beTerminal.ssh.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法判断本机是否已安装 ssh 客户端 · {why}",
+      "args": ["why"],
+      "limited": ["SSH"]
+    },
+    "beTerminal.login.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法判断本机主目录 · 本机 shell 未打开",
+      "args": []
+    },
+    "beMachineMenu.action.notNow": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "{machine} {word}",
+      "args": ["machine", "word"]
+    },
+    "beMachineMenu.terminal.local": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本机 shell",
+      "args": []
+    },
+    "beMachineMenu.terminal.ssh": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "ssh {machine} · 登录 shell",
+      "args": ["machine"],
+      "limited": ["SSH"]
+    },
+    "beMachineMenu.terminal.hostKey": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "主机指纹变更 · 先比对指纹",
+      "args": [],
+      "limited": ["SSH 主机指纹"]
+    },
+    "beMachineMenu.terminal.anyway": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 离线 · 终端仍可打开",
+      "args": []
+    },
+    "beMachineMenu.add.where": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "设置 → 机器 → 从 ssh 配置导入",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beMachineMenu.status.where": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "设置 → 机器 → {machine}",
+      "args": ["machine"]
+    },
+    "beMachineMenu.menu.noSuch": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "机器表与 ssh 配置里均无 {machine}",
+      "args": ["machine"],
+      "limited": ["SSH"]
+    },
+    "rsByteTable.key.unreadable": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "响应无法解析",
+      "args": []
+    },
+    "rsByteTable.key.said": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "响应报错",
+      "args": []
+    },
+    "rsFootprintClient.env.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到本机主目录 · HOME 与 USERPROFILE 均无 · 无法查询本机安装痕迹",
+      "args": []
+    },
+    "rsDiagReport.text.head": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 诊断信息",
+      "args": []
+    },
+    "rsDiagReport.text.version": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "版本 {version} · 构建 {build}",
+      "args": ["version", "build"]
+    },
+    "rsDiagReport.text.machines": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "各机器：",
+      "args": []
+    },
+    "rsDiagReport.text.machine": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "  {machine} · {os} · {state}{reason} · 版本 {version} · 构建 {build}",
+      "args": ["machine", "os", "state", "reason", "version", "build"]
+    },
+    "rsDiagReport.text.reason": {
+      "kind": "body",
+      "role": "片段",
+      "zh": " · {reason}",
+      "args": ["reason"]
+    },
+    "rsDiagReport.text.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未识别数据：",
+      "args": []
+    },
+    "rsDiagReport.text.records": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "  {machine} · 会话记录 {n} 条",
+      "args": ["machine", "n"]
+    },
+    "rsDiagReport.text.unread": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "  {machine} · 无法读取",
+      "args": ["machine"]
+    },
+    "rsDiagReport.text.config": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "  config.json · {n} 项：{keys}",
+      "args": ["n", "keys"]
+    },
+    "rsDiagReport.text.log": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "日志：{path}",
+      "args": ["path"]
+    },
+    "rsDiagReport.text.noLog": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "日志：未写入文件",
+      "args": []
+    },
+    "beFootprint.env.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "后端无主目录 · HOME 与 USERPROFILE 均未设 · 无法查询安装痕迹",
+      "args": []
+    },
+    "rsBackendPolicy.health.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无退出记录",
+      "args": []
+    },
+    "rsBackendPolicy.health.unknownWhy": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "仅记本次 cc-monitor 运行期间的退出 · 关闭后清零",
+      "args": []
+    },
+    "rsBackendPolicy.health.clean": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本次无异常退出",
+      "args": []
+    },
+    "rsBackendPolicy.health.crashed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "异常退出 ×{crashed} · {last}",
+      "args": ["crashed", "last"]
+    },
+    "rsBackendPolicy.health.lastMissing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未留下记录",
+      "args": []
+    },
+    "rsBackendPolicy.health.detail": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "本次运行：异常退出 {crashed} · 被拒 {refused} · 未启动 {neverStarted} · 未读到 {misread} · 完整记录见日志",
+      "args": ["crashed", "refused", "neverStarted", "misread"]
+    },
+    "rsBackendPolicy.death.brief": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{kind} · {ended}",
+      "args": ["kind", "ended"]
+    },
+    "rsBackendPolicy.status.misread": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "退出状态未知 · monitor 这侧读坏 · 非它所报",
+      "args": []
+    },
+    "rsBackendPolicy.status.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无退出状态",
+      "args": []
+    },
+    "rsBackendPolicy.status.signal": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "信号 {sig}",
+      "args": ["sig"]
+    },
+    "rsBackendPolicy.death.accessViolation": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "访问越界",
+      "args": []
+    },
+    "rsBackendPolicy.status.neverExisted": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "状态不明 · 后端从未启动",
+      "args": []
+    },
+    "rsBackendPolicy.death.consoleCtrl": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "被控制台事件结束 · 如弹出的终端窗口被关闭",
+      "args": []
+    },
+    "rsBackendPolicy.death.misread": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读坏",
+      "args": []
+    },
+    "rsBackendPolicy.death.crashed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "崩溃",
+      "args": []
+    },
+    "rsBackendPolicy.death.neverStarted": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "从未启动成功",
+      "args": []
+    },
+    "rsBackendPolicy.death.noStartReason": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "启动失败 · 原因不明",
+      "args": []
+    },
+    "rsBackendPolicy.call.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取退出策略失败 · {machine} · {said}",
+      "args": ["machine", "said"]
+    },
+    "beSshConfig.host.sshGExit": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "ssh -G {alias} 失败 · 原因不明",
+      "args": ["alias"],
+      "limited": ["SSH"]
+    },
+    "beSshConfig.host.sshGFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "运行 ssh -G 失败 · {why}",
+      "args": ["why"],
+      "limited": ["SSH"]
+    },
+    "beSshConfig.host.dashAlias": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "host 别名不能以 - 开头",
+      "args": []
+    },
+    "beSshConfig.host.badAlias": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "host 别名含不安全字符 · {alias}",
+      "args": ["alias"]
+    },
+    "rsToolRegistry.env.mcpServerName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "MCP 程序",
+      "args": []
+    },
+    "rsToolRegistry.env.loginShellName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "bash 登录 shell",
+      "args": []
+    },
+    "rsToolRegistry.env.sshName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "ssh 客户端 · 密钥与主机配置",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "rsToolRegistry.env.terminalExitName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "xdg-terminal-exec",
+      "args": []
+    },
+    "rsToolRegistry.tools.powershellName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "PowerShell 集成",
+      "args": [],
+      "limited": ["PowerShell"]
+    },
+    "rsToolRegistry.tools.posixAliasesName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "POSIX rc 里的 ccm 别名块",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "rsToolRegistry.tools.backendName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-monitor 后端",
+      "args": []
+    },
+    "rsToolRegistry.tools.ccmName": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "ccm 命令入口",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beRemoteAsk.cappedLine.tooLong": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "对端返回的一行超过 {cap} 字节 · 未接收",
+      "args": ["cap"]
+    },
+    "beRemoteAsk.cappedLine.readFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接读取中断",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beMachine.said.password": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 用密码登录 · 可换成这部手机的密钥",
+      "args": ["machine"]
+    },
+    "beProbe.test.sshFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "SSH 连接或鉴权失败 · {why}",
+      "args": ["why"],
+      "limited": ["SSH", "连接"]
+    },
+    "beProbe.test.probeFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "SSH 已连上 · 后端探测失败",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beProbe.test.noHello": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "SSH 已连接 · 后端无响应",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "beProbe.test.controlDown": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "后端已连上 · 无法在远程机器新建会话",
+      "args": []
+    },
+    "beProbe.client.gone": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "发起方连接已断开 · 测试停止",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beProbe.test.ok": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "SSH 与后端均正常",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beProbe.reached.ssh": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "已连上 · 等待 cc-monitor 响应",
+      "args": []
+    },
+    "beProbe.reached.hello": {
+      "kind": "body",
+      "role": "进度",
+      "zh": "cc-monitor 已响应 · 等待确认能否新建会话",
+      "args": []
+    },
+    "beProbe.stage.notStarted": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未开始连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beProbe.test.stalled": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "测试 {dur} 无结果 · 最后一步 {last}",
+      "args": ["dur", "last"]
+    },
+    "beForwards.spec.origin": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无远程机器 · 先在设置里添加",
+      "args": []
+    },
+    "beForwards.spec.localPort": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "本地端口限 1–65535",
+      "args": []
+    },
+    "beForwards.spec.remoteHost": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程主机必填",
+      "args": []
+    },
+    "beForwards.spec.remotePort": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "远程端口限 1–65535",
+      "args": []
+    },
+    "beForwards.start.full": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "转发已达上限 {max} · 先停止几条",
+      "args": ["max"]
+    },
+    "beForwards.start.bindFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "绑定本地端口 127.0.0.1:{port} 失败 · {why}",
+      "args": ["port", "why"]
+    },
+    "beForwards.start.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "到 {machine} 的转发未建立 · {why}",
+      "args": ["machine", "why"]
+    },
+    "beForwards.start.unconfirmed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "连接未确认即断开",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "beForwards.stop.notFound": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "未找到转发 · {id}",
+      "args": ["id"]
+    },
+    "machineAliases.autoLaunch.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取设置失败",
+      "args": []
+    },
+    "beLinks.relay.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "中继 {endpoint} · 接收 {in} · 发送 {out}",
+      "args": ["endpoint", "in", "out"]
+    },
+    "beLinks.relay.failed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{line} · 上次卡在{hop}",
+      "args": ["line", "hop"]
+    },
+    "beProbe.hello.ok": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{dur} · {build} · 功能完整",
+      "args": ["build", "dur"]
+    },
+    "beProbe.hello.noAnswer": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{build} · 无响应",
+      "args": ["build"]
+    },
+    "beProbe.hello.tooOld": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{build} · {said}",
+      "args": ["build", "said"]
+    },
+    "beProbe.hello.noBuild": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未报",
+      "args": []
+    },
+    "machineCard.test.gapRow": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{reason} · 不可用 ×{n}",
+      "args": ["reason", "n"]
+    },
+    "rsDataPaths.backend.extBackups": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "「扩展」卸载非 cc-monitor 安装项前的备份 · 可从此找回",
+      "args": []
+    },
+    "dataPage.changed.changedSince": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "此后又有改动 · 无法整体撤回",
+      "args": []
+    },
+    "dataPage.changed.forget": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "不再列出",
+      "args": []
+    },
+    "dataPage.forget.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "不再列出 {path}",
+      "args": ["path"]
+    },
+    "dataPage.forget.body": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除  cc-monitor 留存的改动前原文 · 文件本身不动",
+      "args": []
+    },
+    "dataPage.revert.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "撤回 {path}",
+      "args": ["path"]
+    },
+    "dataPage.revert.restoreBody": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "整体恢复为 cc-monitor 改动前的原文",
+      "args": []
+    },
+    "dataPage.revert.deleteBody": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除  整个文件 · 该文件由 cc-monitor 新建",
+      "args": []
+    },
+    "rsDataPaths.backend.accounts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "多账号的账号库：账号清单 · 每个账号一份登录凭据",
+      "args": []
+    },
+    "rsDataPaths.backend.accountsMcp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "各账号共用的用户级 MCP",
+      "args": []
+    },
+    "rsDataPaths.backend.quota": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "额度记录 · 各账号最近获取的用量与重置时刻",
+      "args": []
+    },
+    "rsDataPaths.backend.rotation": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号轮换 · 各会话账号与策略 · 顺序 · 切换记录 · 新会话用哪份",
+      "args": []
+    },
+    "rsDataPaths.backend.rotationJournal": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "账号轮换底本之后的改动 · 一次一行 · 攒够就并进底本",
+      "args": []
+    },
+    "rsDataPaths.backend.lineage": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话血缘 · 各会话的启动方",
+      "args": []
+    },
+    "rsDataPaths.backend.lineageJournal": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话血缘底本之后的改动 · 一次一行 · 攒够就并进底本",
+      "args": []
+    },
+    "rsDataPaths.backend.knownHosts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "主机指纹 · 各机器的主机密钥 · 连接和打开终端时据此核对",
+      "args": [],
+      "limited": ["SSH 主机指纹", "连接"]
+    },
+    "rsDataPaths.backend.sshConfig": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端用的 SSH 配置 · 指向主机指纹文件 · 由后端生成",
+      "args": [],
+      "limited": ["SSH", "SSH 主机指纹"]
+    },
+    "rsDataPaths.backend.skeleton": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "记录骨架 · 大记录的扫描索引 · 重启后接着读 · 可重建",
+      "args": []
+    },
+    "rsDataPaths.backend.listingCache": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "历史清单缓存 · 每份记录的标题与条数 · 重启不重扫 · 可重建",
+      "args": []
+    },
+    "rsDataPaths.backend.remoteListing": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "远程会话清单副本 · 每台机器一份 · 重启后增量同步 · 可重建",
+      "args": []
+    },
+    "rsDataPaths.backend.setGroups": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "补足会话建的组 · 组名与组的对应 · 改显示名不影响",
+      "args": []
+    },
+    "rsDataPaths.backend.groupsOwed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "分组的待补操作 · 重命名与解散未送达的机器 · 连上后补发",
+      "args": []
+    },
+    "rsDataPaths.backend.outbox": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "待发送 · 已发出、未收到回执的消息 · 连上后按原编号补发",
+      "args": []
+    },
+    "rsDataPaths.backend.strategies": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "轮换策略 · 一份一个文件 · 可手改",
+      "args": []
+    },
+    "rsDataPaths.backend.hosts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "托管终端 · 各自的状态记录 · 程序副本",
+      "args": []
+    },
+    "rsDataPaths.backend.screens": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "远程屏幕 · 各自的状态记录 · 截图 · 录下的操作",
+      "args": []
+    },
+    "rsDataPaths.backend.translate": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "翻译 · 各会话存着的译文 · 哪几条开着「译」 · 目标语言",
+      "args": []
+    },
+    "rsDataPaths.backend.retired": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "过往版本的遗留 · 当前版本不读不写 · 可删除",
+      "args": []
+    },
+    "rsDataPaths.backend.launchAccounts": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "启动账号记录 · 各会话最近一次启动用的账号",
+      "args": []
+    },
+    "rsDataPaths.backend.sessionQueue": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话输入队列 · 待发送到会话的消息 · 每个会话一份",
+      "args": []
+    },
+    "rsDataPaths.backend.ccBus": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-bus 收件箱 · 各会话的信与已读位置",
+      "args": []
+    },
+    "rsDataPaths.backend.outcomes": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "结果记录 · 按编号记下的写命令结果",
+      "args": []
+    },
+    "beOutcome.said.reused": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "此编号已用过 · 内容不同 · 未处理",
+      "args": []
+    },
+    "beOutcome.said.doing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "同一编号正在处理",
+      "args": []
+    },
+    "beOutcome.said.replayed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已处理过 · 沿用原结果",
+      "args": []
+    },
+    "rsDataPaths.backend.launchNotes": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "启动便条 · 启动时记下的账号 · 各会话的上游描述",
+      "args": []
+    },
+    "rsDataPaths.backend.answerPlugin": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "回答请求用的 Claude 插件 · 自定义启动器启动会话时用 · 随时重写",
+      "args": []
+    },
+    "beQueue.said.held": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "{machine} 离线 · 连上后补发",
+      "args": ["machine"]
+    },
+    "beQueue.said.heldUnknown": {
+      "kind": "body",
+      "role": "状态",
+      "zh": "{machine} 状态不明 · 待补发",
+      "args": ["machine"]
+    },
+    "beQueue.said.withdrawHeld": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "撤回中 · {machine} 离线 · 连上后继续查询",
+      "args": ["machine"]
+    },
+    "beQueue.said.rewindHeld": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "上一版正在撤回 · 等待 {machine} 响应",
+      "args": ["machine"]
+    },
+    "mobIdentity.import.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "私钥无法识别 · 粘贴 BEGIN 到 END 的完整内容",
+      "args": []
+    },
+    "settingsNav.dot.up": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} · 在线",
+      "args": ["machine"]
+    },
+    "machinePage.conn.how": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "怎么连",
+      "args": [],
+      "waive": {"C-Y3": "设置窗文案单子定的小节名（连接设置里「怎么连」那一节）"}
+    },
+    "machinePage.cc.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "该机器的 cc-monitor",
+      "args": []
+    },
+    "machineList.menu.portForward": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "端口转发…",
+      "args": []
+    },
+    "machineList.menu.cc": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "该机器的 cc-monitor…",
+      "args": []
+    },
+    "machineList.menu.remove": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "从列表删除",
+      "args": []
+    },
+    "machineList.remove.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已删除 {machine}",
+      "args": ["machine"]
+    },
+    "machineList.head.refreshAll": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "全部刷新",
+      "args": []
+    },
+    "machineList.count.all": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "机器 {n}",
+      "args": ["n"]
+    },
+    "machineCard.conn.more": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "更多 · 备用地址 · 跳板机",
+      "args": []
+    },
+    "addMachine.tab.ssh": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "从 ~/.ssh/config 选",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "addMachine.tab.manual": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "自己填",
+      "args": []
+    },
+    "addMachine.ssh.note": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "名称可改 · 已在列表的不可再加",
+      "args": []
+    },
+    "addMachine.ssh.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无 ~/.ssh/config",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "addMachine.ssh.partial": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "部分别名读取超时 · 未列出 · 重开此框刷新",
+      "args": []
+    },
+    "addMachine.ssh.inList": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已在列表",
+      "args": []
+    },
+    "addMachine.ssh.jump": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "经 {jump}",
+      "args": ["jump"]
+    },
+    "addMachine.ssh.addresses": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "备用地址 {n}",
+      "args": ["n"]
+    },
+    "addMachine.ssh.split": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "按地址拆成 ×{n}",
+      "args": ["n"],
+      "waive": {
+        "C-W15": "压了换事实：「按地址」是拆法本身（一行多个地址按地址拆成多台），去掉就分不清按什么拆"
+      }
+    },
+    "addMachine.ssh.unsplit": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "合成一台",
+      "args": []
+    },
+    "addMachine.ssh.splitInto": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "拆成：{names}",
+      "args": ["names"]
+    },
+    "addMachine.field.nameHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "左栏与标签页显示名 · 留空 = 用地址",
+      "args": []
+    },
+    "addMachine.field.keyHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "留空 = ssh 默认",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "addMachine.err.checking": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "核对中",
+      "args": []
+    },
+    "addMachine.action.ssh": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加 ×{n}",
+      "args": ["n"]
+    },
+    "addMachine.save.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已添加 {names} · 连接中",
+      "args": ["names"],
+      "limited": ["连接"]
+    },
+    "addMachine.ssh.after": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "添加后连接 · 首次连接时安装 cc-monitor",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "addMachine.field.addressesHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "一行一个",
+      "args": []
+    },
+    "machineCard.conn.connect": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "连接该机器",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineCard.conn.connectHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "关 = 停用连接 · 即时生效",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineCard.seg.resolve": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "解析",
+      "args": []
+    },
+    "machineCard.seg.auth": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "认证",
+      "args": []
+    },
+    "machineCard.seg.ready": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "就绪",
+      "args": []
+    },
+    "machineCard.field.keyPick": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "选…",
+      "args": []
+    },
+    "machineCard.field.keyPickTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "选私钥",
+      "args": []
+    },
+    "machineCard.fp.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "未记录 · 首次连接时记录",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "hostKey.compare.dontConnect": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "不连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "machineCard.uninstall.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "从 {machine} 卸载…",
+      "args": ["machine"],
+      "waive": {
+        "C-W15": "带机器名（用户起的名字）"
+      }
+    },
+    "machineCard.conn.moreJump": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "跳板 {jump}",
+      "args": ["jump"]
+    },
+    "machineCard.field.resumeCmdScope": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "仅 {machine}",
+      "args": ["machine"]
+    },
+    "machinePage.meta.version": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "版本 {ver}",
+      "args": ["ver"]
+    },
+    "beProbe.hello.okGaps": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{dur} · {build} · {gaps} 项不可用",
+      "args": ["build", "gaps", "dur"]
+    },
+    "backend.cc.drift": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "未识别内容",
+      "args": []
+    },
+    "backend.restart.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "重启 cc-monitor · {machine}",
+      "args": ["machine"]
+    },
+    "machineState.busy.reconnecting": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "重新连接 {machine}",
+      "args": ["machine"],
+      "limited": ["连接"]
+    },
+    "backendDeploy.update.noMachine": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "设置中无 {machine}",
+      "args": ["machine"]
+    },
+    "interrupts.update.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "更新 cc-monitor · {machine}",
+      "args": ["machine"]
+    },
+    "machineList.remove.doneForwards": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已删除 {machine} · 停止转发 {n}",
+      "args": ["machine", "n"]
+    },
+    "machineState.problem.updateFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 上次更新失败 · {why}",
+      "args": ["machine", "why"]
+    },
+    "machineState.problem.installFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 上次安装失败 · {why}",
+      "args": ["machine", "why"]
+    },
+    "machineList.count.off": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "离线 {a}",
+      "args": ["a"]
+    },
+    "machineList.count.update": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需要更新 {b}",
+      "args": ["b"],
+      "waive": {
+        "C-W14": "计数格的名字（要更新的机器数），不是状态句"
+      }
+    },
+    "addMachine.field.userHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "ssh 登录用户",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "addMachine.field.portHelp": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "1–65535 · 默认 22",
+      "args": []
+    },
+    "commandBar.machine.openTerminal": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "打开终端",
+      "args": []
+    },
+    "commandBar.machine.status": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "机器状态…",
+      "args": []
+    },
+    "commandBar.machine.add": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "加入机器表…",
+      "args": []
+    },
+    "commandBar.machine.unlisted": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未加入",
+      "args": []
+    },
+    "commandBar.machine.fromSshConfig": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "~/.ssh/config",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "rsDataPaths.backend.profilesWritten": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "配置文件上次由 cc-monitor 写出时的指纹 · 用于判断是否被手改过",
+      "args": []
+    },
+    "rsDataPaths.backend.profiles": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "别名与 ccm 配置 · 一段一组 ccm 选项 · 可手改",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beChore.hookTrust.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-bus 收信钩子的信任",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "beChore.hookTrust.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} · 信任",
+      "args": ["path"]
+    },
+    "beChore.hookTrust.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "只运行信任值一致的钩子 · 值不符时收信不生效",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "beChore.hookTrust.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "记上这条钩子的信任值",
+      "args": [],
+      "limited": ["hook"]
+    },
+    "beChore.zeroTrust.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{family} 账号 0 未信任的目录 {n}",
+      "args": ["family", "n"]
+    },
+    "beChore.zeroTrust.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "其余账号信任过的目录 · 账号 0 未记上",
+      "args": []
+    },
+    "beChore.zeroTrust.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "信任同步不改账号 0 · 启动会话时仍询问信任 · 需手动补上",
+      "args": []
+    },
+    "beChore.mcpLogin.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "MCP「{name}」需登录",
+      "args": ["name"]
+    },
+    "beChore.mcpLogin.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不登录照常可用 · 缺该服务器的工具",
+      "args": []
+    },
+    "beChore.mcpLogin.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "上次连它时要求登录 · 登录后重查即消失",
+      "args": []
+    },
+    "beChore.mcpLogin.run": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "输入下面一行 · 登录 {name}",
+      "args": ["name"]
+    },
+    "beChore.staleCcm.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "终端里的 ccm 是旧的一份",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beChore.staleCcm.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "cc-monitor 过往版本放置 · 先于当前版本被找到",
+      "args": []
+    },
+    "beChore.staleCcm.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "运行 ccm 与别名先找到 {path} · 为 cc-monitor 过往版本放置 · 启动的会话 cc-monitor 无法管理",
+      "args": ["path"],
+      "limited": ["ccm"]
+    },
+    "beChore.staleCcm.step": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "复制下面一行 · 到该机器的终端里运行",
+      "args": []
+    },
+    "beChore.otherCcm.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "终端里的 ccm 是别的程序",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beChore.otherCcm.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "非 cc-monitor 放置 · 先于 cc-monitor 那份",
+      "args": []
+    },
+    "beChore.otherCcm.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "运行 ccm 与别名先找到 {path} · 非 cc-monitor 的程序 · 启动的会话 cc-monitor 无法管理",
+      "args": ["path"],
+      "limited": ["ccm"]
+    },
+    "beChore.otherCcm.step": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "重命名或移走该文件 · 或把 cc-monitor 那份所在目录排到 PATH 前面",
+      "args": []
+    },
+    "beChore.selfPaste.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "让终端识别 ccm 和别名",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beChore.selfPaste.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} 末尾 {n} 行（行 {line} 之后）",
+      "args": ["path", "n", "line"]
+    },
+    "beChore.selfPaste.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "待粘贴 {n} 行",
+      "args": ["n"]
+    },
+    "beChore.selfPaste.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已选手动粘贴 · 粘贴完成前新打开的终端无法识别别名",
+      "args": []
+    },
+    "beChore.selfPaste.step": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在行 {line} 之后粘贴下面 {n} 行",
+      "args": ["line", "n"]
+    },
+    "beChore.selfPaste.stepSave": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "保存 · 新打开的终端生效",
+      "args": []
+    },
+    "beChore.outsideLibrary.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{name} 的配置目录不在账号库里",
+      "args": ["name"]
+    },
+    "beChore.outsideLibrary.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{manifest} · {name}",
+      "args": ["manifest", "name"]
+    },
+    "beChore.outsideLibrary.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "未预标信任 · 未同步信任与 MCP",
+      "args": []
+    },
+    "beChore.outsideLibrary.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 在账号库 {accts} 之外 · 不改该目录 · 需手动改账号清单",
+      "args": ["path", "accts"]
+    },
+    "beChore.outsideLibrary.inPlace": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 为旧的就地账号 · 不改该目录 · 建议迁入账号库 {accts}",
+      "args": ["path", "accts"]
+    },
+    "beChore.outsideLibrary.step": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "把 {name} 的配置目录改到 {accts} 底下",
+      "args": ["name", "accts"]
+    },
+    "beChore.clash.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "「{name}」重名 · 手写的 / 清单",
+      "args": ["name"]
+    },
+    "beChore.clash.winsYours": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "生效：手写的 · 清单那条被盖",
+      "args": []
+    },
+    "beChore.clash.winsList": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "生效：清单 · 手写的那条被盖",
+      "args": []
+    },
+    "beChore.clash.winsUnclear": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "生效：状态不明 · 两份文件读取顺序不定",
+      "args": []
+    },
+    "beChore.clash.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "运行 {name} 时启动的是后定义的那条 · 另一条不生效",
+      "args": ["name"]
+    },
+    "beChore.install.saidRequired": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "缺失则无法启动会话",
+      "args": []
+    },
+    "beChore.install.saidOptional": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "缺失则少一个功能",
+      "args": []
+    },
+    "beChore.dead.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "{file} · {n} 行失效",
+      "args": ["file", "n"]
+    },
+    "beChore.dead.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} 行 {lines}",
+      "args": ["path", "lines"]
+    },
+    "beChore.dead.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "指向的文件已不存在 · 无影响",
+      "args": []
+    },
+    "beChore.dead.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "这几行指向的文件已不在 · 留着无影响",
+      "args": []
+    },
+    "beChore.dead.step": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "行 {n}：{text}",
+      "args": ["n", "text"]
+    },
+    "beChore.relay.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "直接运行的 {agent} 也实时显示",
+      "args": ["agent"]
+    },
+    "beChore.relay.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} · {slot}",
+      "args": ["path", "slot"]
+    },
+    "beChore.relay.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "终端里直接启动的会话写入记录后才显示\n粘贴此行后也实时显示",
+      "args": []
+    },
+    "beChore.relay.saidTodo": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "当前：写入记录后才显示",
+      "args": []
+    },
+    "beChore.relay.saidExpired": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已粘贴的地址不再是该机器的当前地址",
+      "args": []
+    },
+    "beChore.relay.saidDone": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已实时显示",
+      "args": []
+    },
+    "beChore.relay.saidBlocked": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "该机器的中继未启动过 · 启动后再查",
+      "args": []
+    },
+    "beChore.relay.saidCovered": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已粘贴 · 被 {project} 里的设置覆盖",
+      "args": ["project"]
+    },
+    "beChore.relay.whyCovered": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{file} 另设 API 地址 · 该项目里启动的会话写入记录后才显示",
+      "args": ["file"]
+    },
+    "beChore.sshd.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "该机器的 sshd 不允许端口转发",
+      "args": []
+    },
+    "beChore.sshd.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} 行 {line}",
+      "args": ["path", "line"]
+    },
+    "beChore.sshd.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "到该机器的端口转发无法开启",
+      "args": []
+    },
+    "beChore.sshd.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{path} 行 {line} 关闭本地端口转发 · 从别处到该机器的转发均无法开启",
+      "args": ["path", "line"]
+    },
+    "beChore.sshd.stepOpen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "以 root 打开 {path}",
+      "args": ["path"]
+    },
+    "beChore.sshd.stepReload": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "保存 · 再重启 sshd",
+      "args": []
+    },
+    "beChore.hooks.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "cc-bus 自动收信",
+      "args": []
+    },
+    "beChore.hooks.loc": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{path} · hooks",
+      "args": ["path"]
+    },
+    "beChore.hooks.why": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话开始时登记 · 每轮结束时收信",
+      "args": []
+    },
+    "beChore.hooks.said": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "会话开始上线 · 每轮结束收信",
+      "args": []
+    },
+    "beChore.step.open": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "打开 {path}",
+      "args": ["path"]
+    },
+    "beChore.step.insert": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在行 {line} 后面加入下面 {n} 行",
+      "args": ["line", "n"]
+    },
+    "beChore.step.insertTop": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "在最前面加入下面 {n} 行",
+      "args": ["n"]
+    },
+    "beChore.step.replace": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "把行 {line} 换成下面 {n} 行",
+      "args": ["line", "n"]
+    },
+    "beChore.step.save": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "保存 · 新建的会话生效",
+      "args": []
+    },
+    "beChore.marks.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "保存此选择失败 · 主目录不存在",
+      "args": []
+    },
+    "beLastSeen.value.tooLarge": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "上次值 {size} 字节 · 上限 {max}",
+      "args": ["size", "max"]
+    },
+    "beFirstRun.phone.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "地址 · 用户 · 密码即可",
+      "args": []
+    },
+    "beFirstRun.terminal.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "在终端里用 cc 启动会话",
+      "args": []
+    },
+    "beFirstRun.terminal.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "安装后新打开的终端可识别 cc、cct、cch。\ncc 直接启动，cct 在 tmux 里启动，cch 在托管终端里启动。",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "beFirstRun.terminal.act": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "安装…",
+      "args": []
+    },
+    "beFirstRun.remote.name": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "添加远程机器",
+      "args": []
+    },
+    "beFirstRun.remote.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "可选 · 任意 ssh 连得上的机器",
+      "args": [],
+      "limited": ["SSH"]
+    },
+    "beQuota.cell.stale": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{cell} · 上次所知",
+      "args": ["cell"]
+    },
+    "rsDataPaths.backend.chores": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "待办里记下的选择 · 不再用的几件 · 手动粘贴的启动文件",
+      "args": []
+    },
+    "rsDataPaths.backend.planReview": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "计划需手动里认可过的几条 · 退回过的节点",
+      "args": []
+    },
+    "rsDataPaths.backend.bookmarks": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "书签 · 文件窗口与手机收藏的目录",
+      "args": []
+    },
+    "rsDataPaths.backend.lastSeen": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "离线机器的上次值 · 账号与文件清单 · 连接后更新",
+      "args": [],
+      "waive": {
+        "C-W14": "数据页里讲离线机器显示的是什么（标签说明），不是在报某台离线"
+      },
+      "limited": ["连接"]
+    },
+    "dataPage.kind.must": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "要做",
+      "args": []
+    },
+    "dataPage.kind.decide": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "待定",
+      "args": []
+    },
+    "dataPage.kind.optional": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "可选",
+      "args": []
+    },
+    "dataPage.state.expired": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "过期 · 要做",
+      "args": []
+    },
+    "dataPage.state.blocked": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "先决未满足",
+      "args": []
+    },
+    "dataPage.chores.recognized": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已识别：{names} 已做",
+      "args": ["names"]
+    },
+    "dataPage.chores.noneOn": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} · 无",
+      "args": ["machine"]
+    },
+    "dataPage.chores.doneN": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "已做的 {n}",
+      "args": ["n"]
+    },
+    "dataPage.chores.declinedN": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "不做的 {n}",
+      "args": ["n"]
+    },
+    "dataPage.chore.markFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "记录选择失败",
+      "args": []
+    },
+    "machineAliases.selfPaste.waiting": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已选手动粘贴 · 按「待办」里的条目粘贴并保存 · 自动识别",
+      "args": []
+    },
+    "machineAliases.selfPaste.go": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "去看…",
+      "args": []
+    },
+    "machineAliases.selfPaste.undo": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "改由 cc-monitor 接入",
+      "args": [],
+      "waive": {
+        "C-W15": "压了换事实：「改由 cc-monitor」说的是谁来接，压成「接上」就成了另一个动作"
+      }
+    },
+    "machineAliases.selfPaste.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "记录「手动粘贴」失败",
+      "args": []
+    },
+    "mobKeepAlive.notify.body": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "SSH 连接 {n}",
+      "args": ["n"],
+      "limited": ["SSH", "连接"]
+    },
+    "mobKeepAlive.channel.keepAlive": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "后台 SSH 连接",
+      "args": [],
+      "limited": ["SSH", "连接"]
+    },
+    "mobSsh.forgetAll.ok": {
+      "kind": "action",
+      "role": "确认框",
+      "zh": "忘记",
+      "args": []
+    },
+    "mobIdentity.done.hardware": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已生成硬件密钥",
+      "args": []
+    },
+    "mobIdentity.done.ed25519": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已生成 Ed25519 密钥",
+      "args": []
+    },
+    "mobIdentity.done.imported": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已导入私钥",
+      "args": []
+    },
+    "mobIdentity.new.hardwareTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "新建硬件密钥",
+      "args": []
+    },
+    "mobIdentity.new.softwareTitle": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "新建密钥",
+      "args": []
+    },
+    "mobIdentity.delete.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "删除密钥",
+      "args": []
+    },
+    "mobIdentity.row.copyKey": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制公钥",
+      "args": []
+    },
+    "mobIdentity.delete.body": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除  密钥 {label}\n之后  引用它的机器无法连接 · 不可撤销",
+      "args": ["label"],
+      "limited": ["连接"]
+    },
+    "mobIdentity.delete.bodyKeystore": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "删除  硬件密钥 {label} · 不可恢复\n之后  引用它的机器无法连接",
+      "args": ["label"],
+      "limited": ["连接"]
+    },
+    "mobIdentity.new.create": {
+      "kind": "action",
+      "role": "确认框",
+      "zh": "生成",
+      "args": []
+    },
+    "mobIdentity.fab.aria": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加密钥",
+      "args": []
+    },
+    "mobIdentity.add.hardware": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "新建硬件密钥 · 不可导出",
+      "args": []
+    },
+    "mobIdentity.add.software": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "新建密钥 · 可导出",
+      "args": []
+    },
+    "mobIdentity.add.import": {
+      "kind": "action",
+      "role": "菜单项",
+      "zh": "导入私钥…",
+      "args": []
+    },
+    "mobIdentity.import.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "导入私钥",
+      "args": []
+    },
+    "mobIdentity.import.pem": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "私钥",
+      "args": []
+    },
+    "mobIdentity.import.noPassphrase": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "不支持带口令的私钥",
+      "args": []
+    },
+    "mobIdentity.import.ok": {
+      "kind": "action",
+      "role": "确认框",
+      "zh": "导入",
+      "args": []
+    },
+    "mobHosts.import.sample": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "Host myserver\n  HostName 1.2.3.4\n  Port 22\n  User pi",
+      "args": []
+    },
+    "mobHosts.list.ungrouped": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "未分组",
+      "args": []
+    },
+    "mobHosts.import.added": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已导入机器 ×{n}",
+      "args": ["n"]
+    },
+    "mobHosts.import.none": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "无可导入的机器",
+      "args": []
+    },
+    "mobHosts.import.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "导入机器",
+      "args": []
+    },
+    "mobHosts.import.hint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "粘贴机器清单 · 可多台\n按名称关联已有密钥",
+      "args": []
+    },
+    "mobHosts.fab.aria": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加机器",
+      "args": []
+    },
+    "mobHosts.delete.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "删除机器",
+      "args": []
+    },
+    "mobHosts.row.more": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "{label} · 更多",
+      "args": ["label"]
+    },
+    "mobHostEdit.more.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "更多设置",
+      "args": []
+    },
+    "mobHostEdit.field.hostHint": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "192.0.2.20",
+      "args": []
+    },
+    "mobHostEdit.field.addressesHint": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "192.0.2.20\nwan.example.com:2222",
+      "args": []
+    },
+    "mobHostEdit.field.workDirHint": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "/home/pi",
+      "args": []
+    },
+    "mobHostEdit.load.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "机器不存在",
+      "args": []
+    },
+    "mobHostEdit.page.editTitle": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "编辑机器",
+      "args": []
+    },
+    "mobHostEdit.field.extraPreview": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "并发连接 {n} · {addresses}",
+      "args": ["n", "addresses"],
+      "limited": ["连接"]
+    },
+    "mobHostEdit.field.workDir": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "默认工作目录（可选）",
+      "args": []
+    },
+    "mobHostEdit.field.group": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "分组（可选）",
+      "args": []
+    },
+    "mobHostEdit.switch.reconnect": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "连接断开后自动重新连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "mobHostEdit.auth.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "认证方式",
+      "args": []
+    },
+    "mobHostEdit.auth.password": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "密码",
+      "args": []
+    },
+    "mobHostEdit.auth.passwordHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "密码加密存于本机",
+      "args": []
+    },
+    "data.item.created": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已创建",
+      "args": []
+    },
+    "main.cmd.filesKeywords": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "sftp file 文件 传输",
+      "args": []
+    },
+    "settingsPanel.fallback.body": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{why} · 这几块暂放此处 · 照常可用",
+      "args": ["why"]
+    },
+    "settingsPanel.machines.buildFailed": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "读取机器列表失败",
+      "args": []
+    },
+    "settingsPanel.group.remote": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "远程连接",
+      "args": [],
+      "limited": ["连接"]
+    },
+    "settingsPanel.nav.data": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "文件与数据",
+      "args": []
+    },
+    "dataPage.page.sub": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "待办 · cc-monitor 放的文件 · 改过的用户文件",
+      "args": []
+    },
+    "data.ctor.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "数据位置",
+      "args": []
+    },
+    "backend.ctor.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "后端",
+      "args": []
+    },
+    "mobIdentity.op.failed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "操作失败",
+      "args": []
+    },
+    "machineCard.pushKey.already": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "公钥已存在 · {path} · 无需推送",
+      "args": ["path"]
+    },
+    "machineCard.pushKey.added": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已推送公钥 · {path}",
+      "args": ["path"]
+    },
+    "bePubkey.read.tooBig": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "文件过大 · 不是公钥",
+      "args": []
+    },
+    "rsPubkey.pushPublicKey.noKey": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未指定公钥 · 在配置里填私钥路径（取同名 .pub）或选一个 .pub 文件",
+      "args": []
+    },
+    "rsPubkey.pushPublicKey.unknownType": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法识别的公钥类型 · {path}",
+      "args": ["path"]
+    },
+    "rsPubkey.sanitizePublicKey.badBody": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "公钥 base64 主体含非法字符",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.unreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "公钥主体损坏或与类型名不符",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.notAccepted": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不支持 DSA 密钥与证书",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.noBody": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "公钥缺少 base64 主体",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.unknownType": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无法识别的公钥类型 · 查是否误选私钥",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.controlChars": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "公钥含控制字符 · 拒绝推送",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.multiline": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "公钥文件有多行 · 拒绝推送 · 一次只推一个公钥",
+      "args": []
+    },
+    "rsPubkey.sanitizePublicKey.empty": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "公钥为空",
+      "args": []
+    },
+    "mobKeyPush.result.added": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已推送公钥",
+      "args": []
+    },
+    "mobKeyPush.result.already": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "公钥已存在 · 未改动",
+      "args": []
+    },
+    "beSkillLedger.read.older": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 格式为第 {theirs} 版 · 只支持第 {mine} 版 · 未改动 · 需手动删去",
+      "args": ["path", "theirs", "mine"]
+    },
+    "beSkillLedger.read.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{path} 格式不对",
+      "args": ["path"]
+    },
+    "beSkillLedger.add.tooMany": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "超出上限 {max} · 安装记录未写入",
+      "args": ["max"]
+    },
+    "beSkillLedger.drop.notRecorded": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 无 cc-monitor 安装记录",
+      "args": ["dir"]
+    },
+    "beSkillLedger.add.noRoot": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到 skill 目录 · 安装记录未写入",
+      "args": []
+    },
+    "beCcmSkill.fence.noParent": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{skills} 无上一层目录 · 无法安装",
+      "args": ["skills"]
+    },
+    "beCcmSkill.fence.escapes": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "拒绝 · {real} 实际位于 {top} 之外 · 只允许 skills 下的整套 ccm",
+      "args": ["real", "top"],
+      "limited": ["ccm"]
+    },
+    "beCcmSkill.root.unknown": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安装 ccm skill 失败 · 不支持",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beCcmSkill.set.unhooked": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "安装 ccm skill 失败 · 内部错误 · 各功能的 skill 未接入 · 未写任何文件",
+      "args": [],
+      "limited": ["ccm"]
+    },
+    "beCcmSkill.install.partial": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{why} · 已写入 {files}",
+      "args": ["why", "files"]
+    },
+    "beCcmSkill.backup.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "备份 {dest} → {bak} 失败 · {why} · 原目录未动",
+      "args": ["dest", "bak", "why"]
+    },
+    "beCcmSkill.embed.notUtf8": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "cc-monitor 自带的 {rel} 不是 UTF-8 · 无法安装 · 只能安装文本文件",
+      "args": ["rel"]
+    },
+    "beCcmSkill.record.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{name} 已安装 · 未记进安装记录 · {why}",
+      "args": ["name", "why"]
+    },
+    "diagnostics.unknown.machine": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 会话记录 {n} 条",
+      "args": ["machine", "n"]
+    },
+    "diagnostics.unknown.machineUnread": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{machine} 无法读取",
+      "args": ["machine"]
+    },
+    "diagnostics.unknown.config": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "config.json {n} 项",
+      "args": ["n"]
+    },
+    "diagnostics.unknown.line": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{parts} · 已计入诊断信息",
+      "args": ["parts"]
+    },
+    "beFeatures.set.restart": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已写入 · 重启后端时载入",
+      "args": []
+    },
+    "reason.dial.hostKeyUnknown": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "首次连接 · 主机指纹待确认",
+      "args": [],
+      "limited": ["SSH 主机指纹", "连接"]
+    },
+    "machineState.down.hostKeyUnknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "主机指纹待确认 · 未连接",
+      "args": [],
+      "limited": ["SSH 主机指纹", "连接"]
+    },
+    "rsSftp.upload.badKept": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{bad} · 传坏的文件未删掉",
+      "args": ["bad"]
+    },
+    "rsSftp.upload.badRemoved": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{bad} · 已删掉传坏的文件 · 下次连上重新安装",
+      "args": ["bad"]
+    }
+  }
+}

@@ -54,11 +54,11 @@ class RemotePath(
     /** 屏上那一串（认不出的字节换成替换符）。 */
     val shown: String = text ?: String(raw, Charsets.UTF_8)
 
-    /** 上线那一形。 */
-    val wire: Any = text ?: mapOf(HEX_KEY to hex(raw))
-
     /** 上线那一形，生成的线上类型（拼命令入参用）。 */
     val typed: WirePath get() = text?.let { WirePath.Text(it) } ?: WirePath.Obj(WirePathObjValue(hex(raw)))
+
+    /** 上线那一形写成的 JSON 值（交核心的一组那几形用）：照生成的 [WirePath] 编解码出。 */
+    val wire: Any get() = checkNotNull(WirePath.ADAPTER.toJsonValue(typed)) { "WirePath 写不出 JSON 值" }
 
     override fun equals(other: Any?): Boolean = other is RemotePath && raw.contentEquals(other.raw)
 
@@ -67,8 +67,6 @@ class RemotePath(
     override fun toString(): String = shown
 
     companion object {
-        private const val HEX_KEY = "b16"
-
         fun of(text: String): RemotePath = RemotePath(text.toByteArray(Charsets.UTF_8))
 
         /** 线上那一形 ⇒ 路径；认不出 ⇒ `null`。 */

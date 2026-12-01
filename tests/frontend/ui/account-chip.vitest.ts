@@ -4,18 +4,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const readRemoteConfigMock = vi.fn();
 const fetchAccountsMock = vi.fn();
 const invokeMock = vi.fn();
-vi.mock("../../../src/frontend/ui/remote-config", () => ({ readRemoteConfig: () => readRemoteConfigMock() }));
+vi.mock("../../../src/frontend/ui/features/machines/remote-config", () => ({ readRemoteConfig: () => readRemoteConfigMock() }));
 vi.mock("../../../src/frontend/ui/error-toast", () => ({ showActionFailureToast: vi.fn() }));
 // chip 自己不直接调 invoke（只经 `fetchAccounts`）——这个 mock 原先是为
 // 用量懒加载那条路装的，那条路整轴退役了；mock 留着是因为下面几条仍要拦住一切 invoke，
 // 好断言「chip 不该再发任何用量请求」。
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
-import { chipLabel, AccountChip } from "../../../src/frontend/ui/account-chip";
-import type { SessionAccountReply } from "../../../src/frontend/ui/generated/SessionAccountReply";
-import type { AccountsState, Account } from "../../../src/frontend/ui/accounts";
+import { chipLabel, AccountChip } from "../../../src/frontend/ui/features/accounts/account-chip";
+import type { SessionAccountReply } from "../../../src/frontend/ui/generated/accounts/SessionAccountReply";
+import type { AccountsState, Account } from "../../../src/frontend/ui/features/accounts/accounts";
 // 读面与偏好从 `accounts.ts` 拆出去了（`account-reads.ts` / `account-prefs.ts`），桩打在它们真住的模块上。
-import * as readsMod from "../../../src/frontend/ui/account-reads";
+import * as readsMod from "../../../src/frontend/ui/features/accounts/account-reads";
 // `D4 阻-4`：命令面板那一侧的**生产段**（chip 的快照就是喂给它的）。
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { appStore, putIn } from "../../../src/frontend/ui/app-store";
@@ -65,10 +65,18 @@ function state(p: Partial<AccountsState>, def: string | null = null): AccountsSt
       count: 0,
       error: null,
       effectiveDefault: def,
+      // 账号块那一形 · 号色开不开是那台写好的格（判法住后端 `library::list_faces`）：夹具照成品给。
+      face: "ready",
+      colorsActive: false,
     },
     accounts: [],
     ...p,
   };
+}
+
+/** 那台写好的号色开不开（能选的号够不够两个是那台算的）。 */
+function colored(s: AccountsState, on: boolean): AccountsState {
+  return { ...s, meta: { ...s.meta!, colorsActive: on } };
 }
 
 /** 会话那台写好的那一份（`session-account`）。 */
@@ -175,7 +183,7 @@ describe("chipLabel", () => {
   });
   it("未启用 → 未启用", () => {
     expect(
-      chipLabel(state({ meta: { enabled: false, manifestPath: "/a/x", updatedAt: null, count: 0, error: null, effectiveDefault: null } })),
+      chipLabel(state({ meta: { enabled: false, manifestPath: "/a/x", updatedAt: null, count: 0, error: null, effectiveDefault: null, face: "notEnabled" } })),
     ).toBe(copyText("accountChip.label.disabled"));
   });
   it("ready → 显示那台清单里的默认号（isDefault）", () => {
@@ -218,9 +226,9 @@ describe("account-ux U8 chip 头像休眠", () => {
     return chip;
   }
 
-  it("≥2 可选账号 → 显彩色头像", async () => {
+  it("那台说号色开（≥2 可选账号，那台数的）→ 显彩色头像", async () => {
     const chip = await mountWith(
-      state({ accounts: [acct({ name: "wei", isDefault: true }), acct({ name: "amy" })] }, "wei"),
+      colored(state({ accounts: [acct({ name: "wei", isDefault: true }), acct({ name: "amy" })] }, "wei"), true),
     );
     expect(icon(chip).querySelector(".acct-avatar")).not.toBeNull();
   });
@@ -242,7 +250,7 @@ describe("account-ux U8 chip 头像休眠", () => {
     expect(icon(chip).querySelector<SVGElement>("svg")?.dataset.icon).toBe("account");
   });
 
-  it("2 个账号但只有 1 个可选 → 仍休眠（数可选数，不是总数）", async () => {
+  it("2 个账号但那台说号色关（只 1 个可选）→ 仍休眠（界面不自己数）", async () => {
     const chip = await mountWith(
       state({
         accounts: [acct({ name: "wei", isDefault: true }), acct({ name: "amy", loggedIn: false, authReady: false, selectable: false })],

@@ -6,7 +6,7 @@
 //! 画位名照 `quota-read` 成品上的 `names`（[`names`]：`{slots: {码: 字}}`）。出口不认 `_`、不认 `5h` / `7d`。
 
 use crate::common::cells::Words;
-use cmd_wire::quota::{SLOT_5H, SLOT_7D};
+use cmd_wire::accounts::quota::{SLOT_5H, SLOT_7D};
 use copy_core::copy_text;
 
 /// 起会话时没说是哪个号 ⇒ 记成这个（是哪一份登录说不准；不等于账号 0）。
@@ -69,9 +69,9 @@ pub fn plate_text(name: &str) -> String {
     }
 }
 
-/// ★ 号的类型字（订阅 · 按量）：唯一一处；额度卡首行（`faces/quota_rows.rs` 的 `head`）与账号行第二行（[`kind_line`]）都照它。
-pub fn kind_text(kind: cmd_wire::quota::Kind) -> String {
-    if kind == cmd_wire::quota::Kind::Api {
+/// ★ 号的类型字（订阅 · 按量）：唯一一处；额度卡首行（`faces/accounts/quota/quota_rows.rs` 的 `head`）与账号行第二行（[`kind_line`]）都照它。
+pub fn kind_text(kind: cmd_wire::accounts::quota::Kind) -> String {
+    if kind == cmd_wire::accounts::quota::Kind::Api {
         copy_text("acct.kind.api", &[])
     } else {
         copy_text("acct.kind.sub", &[])
@@ -81,15 +81,17 @@ pub fn kind_text(kind: cmd_wire::quota::Kind) -> String {
 /// ★ 账号行第二行那一句：类型字 · 这个号的那一格（订阅号：没登录 ⇒ 需登录、有邮箱 ⇒ 邮箱；按量号：配了端点 ⇒ 端点的主机，
 /// 即 [`endpoint_host`] 写好的那一格）；那一格没有 ⇒ 只有类型字。`accounts-list` 每个号的 `kindLine`，两端照摆。
 pub fn kind_line(
-    kind: cmd_wire::quota::Kind,
+    kind: cmd_wire::accounts::quota::Kind,
     logged_in: bool,
     email: &str,
     endpoint_host: Option<&Words>,
 ) -> Words {
     let detail = match kind {
-        cmd_wire::quota::Kind::Api => endpoint_host.map(|h| h.0.clone()),
-        cmd_wire::quota::Kind::Sub if !logged_in => Some(copy_text("acct.tag.login", &[])),
-        cmd_wire::quota::Kind::Sub => (!email.is_empty()).then(|| email.to_string()),
+        cmd_wire::accounts::quota::Kind::Api => endpoint_host.map(|h| h.0.clone()),
+        cmd_wire::accounts::quota::Kind::Sub if !logged_in => {
+            Some(copy_text("acct.tag.login", &[]))
+        }
+        cmd_wire::accounts::quota::Kind::Sub => (!email.is_empty()).then(|| email.to_string()),
     };
     let word = kind_text(kind);
     Words(match detail {
@@ -120,7 +122,7 @@ pub fn slot_text(w: &str) -> String {
 }
 
 /// 成品上的 `names` 那一格（线上形住 `cmd-wire`）。
-pub(crate) use cmd_wire::quota::Names;
+pub(crate) use cmd_wire::accounts::quota::Names;
 
 /// 唯一一处造 [`Names`]。
 pub fn names() -> Names {

@@ -8,13 +8,13 @@ use crate::resident::{self, OnEvent};
 use crate::transfer::{self, Halt, Halting};
 use chunk_core::attach::{self as round, Card, Ended, Tray, Upload};
 use chunk_core::{Ask, Watch};
-use cmd_wire::attachment::{
+use cmd_wire::files::transfer::Staged;
+use cmd_wire::files::{Sha256Expect, Sha256Hex};
+use cmd_wire::phone::{AttachDo, AttachDone, AttachKept, AttachShown, AttachShownCard, CallEnd};
+use cmd_wire::sessions::record::attachment::{
     AttachItem, AttachVerdict, SessionAttachmentCheckReq, SessionAttachmentCommitReq,
     SessionAttachmentDropReq,
 };
-use cmd_wire::files::{Sha256Expect, Sha256Hex};
-use cmd_wire::phone::{AttachDo, AttachDone, AttachKept, AttachShown, AttachShownCard, CallEnd};
-use cmd_wire::transfer::Staged;
 use cmd_wire::Call;
 use resident_client::client::CallError;
 use std::collections::HashMap;
@@ -72,7 +72,8 @@ fn said_of_line(line: &str) -> String {
         Ok(
             CallEnd::Failed { said, .. }
             | CallEnd::Timeout { said, .. }
-            | CallEnd::Cancelled { said, .. },
+            | CallEnd::Cancelled { said, .. }
+            | CallEnd::Unsure { said, .. },
         ) => said,
         _ => copy_core::copy_text("reason.content.unparsable", &[]),
     }
@@ -82,9 +83,12 @@ fn said_of_line(line: &str) -> String {
 fn ended_of_end(line: &str, halted: bool) -> Ended {
     match serde_json::from_str::<CallEnd>(line) {
         Ok(CallEnd::Cancelled { .. }) if halted => Ended::Stopped,
-        Ok(CallEnd::Timeout { .. } | CallEnd::Down { .. } | CallEnd::Cancelled { .. }) => {
-            Ended::Cut
-        }
+        Ok(
+            CallEnd::Timeout { .. }
+            | CallEnd::Down { .. }
+            | CallEnd::Cancelled { .. }
+            | CallEnd::Unsure { .. },
+        ) => Ended::Cut,
         Ok(CallEnd::Failed { said, .. }) => Ended::Failed { said },
         _ => Ended::Failed {
             said: copy_core::copy_text("reason.content.unparsable", &[]),
@@ -100,11 +104,18 @@ struct Blocks<'a> {
 
 impl Ask for Blocks<'_> {
     type Err = Ended;
-    async fn ask<C: Call + Sync>(&self, req: &C) -> Result<C::Reply, Ended> {
+    async fn ask_body<C: Call + Sync>(
+        &self,
+        req: &C,
+        body: Option<Vec<u8>>,
+    ) -> Result<(C::Reply, Option<Vec<u8>>), Ended> {
         self.ask
-            .ask(req)
+            .ask_body(req, body)
             .await
             .map_err(|line| ended_of_end(&line, self.halt.is()))
+    }
+    fn misread(&self, cmd: &'static str, why: &str) -> Ended {
+        ended_of_end(&self.ask.misread(cmd, why), self.halt.is())
     }
 }
 
@@ -185,13 +196,8 @@ impl Upload for PhoneTray {
             sid: self.sid.clone(),
             items: items.to_vec(),
         };
-        let got = self.call(&req).await?.items;
-        if got.len() != items.len() {
-            return Err(Ended::Failed {
-                said: copy_core::copy_text("reason.content.unparsable", &[]),
-            });
-        }
-        Ok(got)
+        // 照搬那台的答；份数对不上由 `chunk_core::attach::pump` 当那台的错。
+        Ok(self.call(&req).await?.items)
     }
 
     async fn stage(
@@ -442,8 +448,27 @@ fn run(h: i64, op: AttachDo, on_event: OnEvent) -> AttachDone {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cmd_wire::attachment::AttachCardPhase;
     use cmd_wire::failed::Failed;
+    use cmd_wire::sessions::record::attachment::AttachCardPhase;
+
+    /// 问收不收：宿主照搬那台的答，份数对不上只在 `chunk_core::attach::pump` 判一处（宿主那一口里不比份数）。
+    #[test]
+    fn the_host_hands_the_check_answer_through_without_counting() {
+        let src = include_str!("attach.rs");
+        let at = src
+            .find("async fn check(")
+            .expect("前提：宿主有问收不收那一口");
+        let end = at
+            + src[at..]
+                .find("async fn stage(")
+                .expect("前提：check 后面是 stage");
+        let body = &src[at..end];
+        assert!(!body.contains(".len()"), "宿主不比份数：{body}");
+        assert!(
+            !body.contains("unparsable"),
+            "读不懂那台的答那一句归 pump：{body}"
+        );
+    }
 
     #[test]
     fn link_endings_fall_into_the_outcome_table() {

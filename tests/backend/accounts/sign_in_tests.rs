@@ -90,11 +90,11 @@ impl Rig {
     }
 }
 
-/// 发起作业的连接号：跟生产同一个发号器取（[`crate::control::asks::Desk`]，读循环开一条连接就从它拿一个号）。
+/// 发起作业的连接号：跟生产同一个发号器取（[`crate::control::sessions::asks::Desk`]，读循环开一条连接就从它拿一个号）。
 /// 不写死：同一进程里读循环那几条判据也从 1 起发号，它们的连接一收场就收掉那个号上的登录作业（`Desk` 的 `Drop`）——
 /// 写死 1…6 时，机器一忙、两边的时段叠上，这边的作业会被那边收走（`它没自己退: Disconnected` · `本该被拒：Err(NoJob)`）。
 fn conn() -> u64 {
-    crate::control::asks::Desk::new().conn()
+    crate::control::sessions::asks::Desk::new().conn()
 }
 
 type Log = Arc<Mutex<Vec<(String, SignInEnd)>>>;
@@ -365,6 +365,7 @@ fn once(rig: &Rig) -> OnceAsk {
         dir: Some(rig.dir()),
         cwd: Some(rig.root.clone()),
         path: Some(rig.path()),
+        until: None,
     }
 }
 
@@ -482,4 +483,148 @@ fn status_reads_signed_in_by_the_declared_reader() {
     let mut a = once(&rig);
     a.face = NO_PASTE_FACE;
     assert_eq!(status(&a), Ok(None));
+}
+
+/// 这个进程还在不在（僵尸算不在：已经死了，只等收尸）。
+#[cfg(target_os = "linux")]
+fn alive(pid: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+        s.rsplit_once(") ")
+            .is_some_and(|(_, rest)| !rest.starts_with('Z'))
+    })
+}
+
+/// 落在 `dir` 里（cwd 就是它）、还活着的那几个进程。
+#[cfg(target_os = "linux")]
+fn alive_in(dir: &std::path::Path) -> Vec<String> {
+    use crate::platform::fs::Ro;
+    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    Ro::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|pid| pid.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|c| c == dir))
+        .filter(|pid| alive(pid))
+        .collect()
+}
+
+/// ★ 发起它的那条连接先撤了（`Desk` 落了）才来起 ⇒ 回「本次登录不存在」，起了的那个子进程当场收掉、不留着。
+/// 子进程的 cwd 是台架目录：等到落在那里的进程一个都不活（它刚起就被收了也等得到头，不撞兜底期限）。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_start_on_a_withdrawn_connection_is_no_job_and_its_child_is_gone() {
+    // 正控：同一把尺子认得出落在本进程 cwd 里的本进程。
+    let here = std::env::current_dir().expect("本进程的 cwd");
+    assert!(
+        alive_in(&here).contains(&std::process::id().to_string()),
+        "认不出落在某个目录里的活进程，这一条判不了"
+    );
+    let rig = Rig::with(
+        NO_PASTE_FACE,
+        "late",
+        &format!(
+            "echo \"Open {FAKE_DEVICE} in any browser\"\nwhile [ -d bin ]; do sleep 0.02; done"
+        ),
+    );
+    let log: Log = Default::default();
+    let k = conn();
+    drop(Desk::of(k));
+    let (mut a, dir) = rig.ask("acct-late", k);
+    a.dir = Some(Box::leak(dir.into_boxed_str()));
+    let e = start(&a, on_end(&log)).expect_err("连接撤了还起成了");
+    assert_eq!(e.said, copy_core::copy_text("beLogin.finish.noJob", &[]));
+    let mut left = alive_in(&rig.root);
+    for _ in guard_core::wall::rounds() {
+        if left.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        left = alive_in(&rig.root);
+    }
+    assert!(left.is_empty(), "子进程还活着：{left:?}");
+    assert!(log.lock().unwrap().is_empty(), "没起成的不报「结束了」");
+}
+
+/// ★ 粘回的那串只经 stdin 交给子进程：不进它的 argv（登录作业只起这一个子进程，粘回时不另起），
+/// 它回显出来的那一行进原话时打了码。
+#[test]
+fn the_pasted_code_never_reaches_argv_or_the_said_text() {
+    const CODE: &str = "SECRETCODE0123456789";
+    let rig = Rig::new(
+        "secret",
+        r#"echo "$*" > argv
+echo "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=st8"
+read -r line
+echo "Login failed: rejected $line" >&2
+exit 1"#,
+    );
+    let log: Log = Default::default();
+    let s = rig.start("acct-secret", conn(), &log).expect("起得来");
+    let pasted = format!("{CODE}#st8");
+    let got = finish(&s.job, &pasted);
+    let Err(FinishFail::Refused(said)) = got else {
+        panic!("换码该被拒：{got:?}");
+    };
+    let raw = said.raw.unwrap_or_default();
+    assert!(raw.contains("Login failed: rejected"), "{raw}");
+    assert!(!raw.contains(CODE), "原话里有粘回的那串：{raw}");
+    assert!(!said.said.contains(CODE));
+    assert!(
+        !read(&rig.root.join("argv")).contains(CODE),
+        "粘回的那串进了 argv"
+    );
+}
+
+/// ★ 粘回的那串不进日志：起作业到换码收场这一整段（连读输出的那条线程）记下的日志里没有它，也没有它够长的几段；
+/// 读线程收场那一行确实听得到（正控：听不到读线程，这一条就判不了它）。
+#[test]
+fn the_pasted_code_never_reaches_the_log() {
+    const CODE: &str = "LOGSECRET0123456789";
+    let rig = Rig::new(
+        "logsecret",
+        r#"echo "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=st8"
+read -r line
+echo "Login failed: rejected $line" >&2
+exit 1"#,
+    );
+    let log: Log = Default::default();
+    let mut got = None;
+    let lines = test_meters::heard(|| {
+        let s = rig.start("acct-logsecret", conn(), &log).expect("起得来");
+        got = Some(finish(&s.job, &format!("{CODE}#st8")));
+    });
+    assert!(
+        matches!(got, Some(Err(FinishFail::Refused(_)))),
+        "换码该被拒：{got:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("登录作业收了")),
+        "读线程的日志没听到：{lines:?}"
+    );
+    for l in &lines {
+        assert!(!l.contains(&CODE[..8]), "日志里有粘回的那串：{l}");
+    }
+}
+
+/// ★ 问状态的子命令挂住不退：发起方的期限近 ⇒ 到期就回不成，那一句说的是发起方那一段（1 秒），不是上限；
+/// 没给期限时上限恰是 30 秒。不量墙钟：照期限收了没有，看超时那一句报的时长。
+#[test]
+fn a_hung_status_gives_up_at_the_callers_deadline_and_the_cap_is_thirty_seconds() {
+    let rig = Rig::with(
+        SHOW_CODE_FACE,
+        "hung",
+        "while [ -d bin ]; do sleep 0.05; done",
+    );
+    let mut a = once(&rig);
+    a.until = crate::platform::child::Until::after(crate::platform::child::Deadline::millis(300));
+    let e = status(&a).expect_err("挂住的那一条该回不成");
+    let callers = copy_core::format_duration(1000);
+    let cap = copy_core::format_duration(once_within_ms());
+    assert!(
+        e.said.contains(&callers) && !e.said.contains(&cap),
+        "该照发起方的期限收：{e:?}"
+    );
+    assert_eq!(once_within_ms(), 30_000);
 }

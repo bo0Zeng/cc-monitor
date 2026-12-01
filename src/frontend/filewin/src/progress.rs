@@ -15,10 +15,11 @@ use std::sync::{Arc, Mutex};
 use copy_core::copy_text;
 
 use super::batch::BatchBoard;
+use super::batch::{Kind, Phase};
 use super::extract::ExtractBoard;
 use super::size::SizeBoard;
 use super::trip::{End, Landing};
-use batch_core::Phase;
+use cmd_wire::files::batch::BatchEnd;
 
 /// 已完成的行最多留几行（更早的自动清掉）。
 pub const KEEP_FINISHED: usize = 50;
@@ -71,12 +72,12 @@ pub enum State {
 pub enum Act {
     /// 停这一趟。
     Stop(u64),
-    /// 一组里没成的那几项另起一组（另一张票）：`at` ＝ 寻址的那台，`home` ＝ 在哪台的后端里做（同原来那一组）。
+    /// 一组里没成的那几项另起一组（回包里现成的那一组，换一张新票）：`at` ＝ 窗口看着的那台（同原来那一组）。
     RetryBatch {
-        plan: batch_core::Plan,
+        job: cmd_wire::files::batch::BatchJob,
+        kind: Kind,
         icon: &'static str,
         at: super::source::Origin,
-        home: super::source::Origin,
     },
 }
 
@@ -243,36 +244,30 @@ impl Progress {
             let transfers = copy_text("attach.chip.sending", &[]);
             match &j.trip {
                 Trip::Batch { board, icon } => {
-                    let plan = board.plan();
-                    // 上传 · 下载只一项 ⇒ 写那一项的名字（同此前一趟一项那一行），几项 ⇒ 那一组的标题。
-                    let name = match (plan.verb, plan.names.as_slice()) {
-                        (batch_core::Verb::Upload | batch_core::Verb::Download, [one]) => {
-                            one.clone()
-                        }
-                        _ => board.title(),
-                    };
+                    // 名字是本机后端写好的那一组的标题；右端那一格照用户点的是哪一样。
+                    let name = board.title();
                     let pct = pct(j).to_string();
-                    match plan.verb {
-                        batch_core::Verb::Copy => {
+                    match board.kind() {
+                        Kind::Copy => {
                             let right =
                                 copy_text("rsFilewinWorkspace.closeAsk.copy", &[("pct", &pct)]);
                             put(transfers, (*icon, name, right))
                         }
-                        batch_core::Verb::Upload => {
+                        Kind::Upload => {
                             let right =
                                 copy_text("rsFilewinWorkspace.closeAsk.up", &[("pct", &pct)]);
                             put(transfers, (*icon, name, right))
                         }
-                        batch_core::Verb::Download => {
+                        Kind::Download => {
                             let right =
                                 copy_text("rsFilewinWorkspace.closeAsk.down", &[("pct", &pct)]);
                             put(transfers, (*icon, name, right))
                         }
-                        batch_core::Verb::Delete => put(
+                        Kind::Delete => put(
                             copy_text("rsFilewinWorkspace.closeAsk.deleting", &[]),
                             (*icon, name, String::new()),
                         ),
-                        batch_core::Verb::Chmod => put(transfers, (*icon, name, String::new())),
+                        Kind::Chmod => put(transfers, (*icon, name, String::new())),
                     }
                 }
                 Trip::Extract { name, .. } => put(
@@ -355,7 +350,13 @@ impl Job {
     /// 这一趟没开过，整行拿掉：人在那一问上答了「取消」。
     pub fn dropped(&self) -> bool {
         match &self.trip {
-            Trip::Batch { board, .. } => board.phase() == Phase::Dropped,
+            Trip::Batch { board, .. } => matches!(
+                board.phase(),
+                Phase::Ended(cmd_wire::files::batch::BatchRun {
+                    end: BatchEnd::Dropped,
+                    ..
+                })
+            ),
             _ => false,
         }
     }
@@ -364,31 +365,34 @@ impl Job {
     /// 表里那一行的状态（[`Self::state`]）与开它的那个标签页收场（回执 · 重列，`FileWindow::settle_trips`）都读它。
     /// 还在跑 ⇒ `None`。
     pub fn landing(&self) -> Option<Landing> {
+        use cmd_wire::files::batch::ItemState;
         let land = |end, receipt| Some(Landing { end, receipt });
         match &self.trip {
             Trip::Batch { board, .. } => match board.phase() {
-                Phase::Running | Phase::Asking | Phase::Cut(_) => None,
-                Phase::Ended(r)
-                    if r.outcomes
-                        .iter()
-                        .any(|o| o.state == cmd_wire::batch::ItemState::Cancelled) =>
-                {
-                    land(End::Stopped, None)
-                }
-                Phase::Ended(r)
-                    if r.outcomes.iter().any(|o| {
-                        matches!(
-                            o.state,
-                            cmd_wire::batch::ItemState::Failed | cmd_wire::batch::ItemState::Exists
-                        )
-                    }) =>
-                {
-                    land(End::Failed, None)
-                }
-                // 成了（连照答跳过的那几项）⇒ 回执是后端拼好的那一行，原样。
-                Phase::Ended(r) => land(End::Done, Some(r.said)),
-                Phase::Dropped => land(End::Done, None),
-                Phase::Failed(_) => land(End::Failed, None),
+                Phase::Running => None,
+                Phase::Ended(run) => match run.end {
+                    BatchEnd::Done { reply }
+                        if reply
+                            .outcomes
+                            .iter()
+                            .any(|o| o.state == ItemState::Cancelled) =>
+                    {
+                        land(End::Stopped, None)
+                    }
+                    BatchEnd::Done { reply }
+                        if reply
+                            .outcomes
+                            .iter()
+                            .any(|o| matches!(o.state, ItemState::Failed | ItemState::Exists)) =>
+                    {
+                        land(End::Failed, None)
+                    }
+                    // 成了（连照答跳过的那几项）⇒ 回执是本机后端写好的那一句，原样。
+                    BatchEnd::Done { .. } => land(End::Done, Some(run.said)),
+                    BatchEnd::Dropped => land(End::Done, None),
+                    BatchEnd::Failed { .. } => land(End::Failed, None),
+                },
+                Phase::Refused(_) => land(End::Failed, None),
             },
             Trip::Size { board, .. } => match (board.rounds(), board.last()) {
                 (0, _) => None,
@@ -478,55 +482,57 @@ impl Job {
         let sep = copy_text("kit.text.sep", &[]);
         match &self.trip {
             Trip::Batch { board, icon } => {
-                let plan = board.plan();
                 let tick = board.tick();
                 match board.phase() {
-                    Phase::Cut(line) => View {
+                    Phase::Running if board.cut().is_some() => View {
                         state,
                         icon,
-                        title: line,
+                        title: board.cut().unwrap_or_default(),
                         detail: String::new(),
                         frac: Some(tick.frac()),
                         nums: String::new(),
                         copy: None,
                         button: stop_button(self),
                     },
-                    Phase::Ended(r) => View {
+                    // 结局整份照回包摆：成了 ⇒ 那一句在标题、没成的那几行在下面；没成 ⇒ 标题 ＋ 那一句。
+                    Phase::Ended(run) => View {
                         state,
                         icon: icon_for(icon),
-                        title: r.said.clone(),
-                        detail: batch_core::failed_lines(&plan, &r).join(&sep),
+                        title: match run.end {
+                            BatchEnd::Done { .. } => run.said.clone(),
+                            _ => run.title.clone(),
+                        },
+                        detail: match run.end {
+                            BatchEnd::Done { .. } => run.lines.join(&sep),
+                            _ => run.said.clone(),
+                        },
                         frac: None,
                         nums: ended,
-                        copy: batch_core::copy_details(&plan, &r),
-                        button: batch_core::retry_plan(&plan, &r).zip(board.route()).map(
-                            |(plan, (at, home))| {
-                                (
-                                    copy_text("rsFilewinBatch.btn.retry", &[]),
-                                    Ok(Act::RetryBatch {
-                                        plan,
-                                        icon,
-                                        at,
-                                        home,
-                                    }),
-                                )
-                            },
-                        ),
+                        copy: run.copy.clone(),
+                        button: run.retry.clone().zip(board.at()).map(|(job, at)| {
+                            (
+                                copy_text("rsFilewinBatch.btn.retry", &[]),
+                                Ok(Act::RetryBatch {
+                                    job,
+                                    kind: board.kind(),
+                                    icon,
+                                    at,
+                                }),
+                            )
+                        }),
                     },
-                    Phase::Failed(f) => View {
+                    // 交不进本机后端：那一句 ＋ 它的详情（窗口这一跳的原话）。
+                    Phase::Refused(f) => View {
                         state,
                         icon: icon_for(icon),
                         title: board.title(),
                         detail: f.said.clone(),
                         frac: None,
                         nums: ended,
-                        copy: batch_core::copy_body(
-                            &format!("{}\n{}", board.title(), f.said),
-                            &f.detail,
-                        ),
+                        copy: super::kit::detail_body(&f.said, &f.detail),
                         button: None,
                     },
-                    Phase::Running | Phase::Asking | Phase::Dropped => {
+                    Phase::Running => {
                         let (got, total) = tick.bytes.unwrap_or((0, 0));
                         View {
                             state,

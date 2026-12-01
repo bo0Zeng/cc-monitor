@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { DEFAULT_HEAD, type HeadId } from "../../../src/frontend/ui/global-dests";
-import { TabBarHead } from "../../../src/frontend/ui/tab-bar-head";
+import { TabBarHead } from "../../../src/frontend/ui/features/sessions/tab-bar-head";
 
 const ids = (els: HTMLElement[]): (string | undefined)[] => els.map((e) => e.dataset.head);
 
@@ -13,7 +13,7 @@ function rig() {
   const mounted: { buttons: HTMLElement[]; end: HTMLElement[] }[] = [];
   const edit = vi.fn();
   const run = Object.fromEntries(
-    (["new", "sets", "history", "plan", "files", "settings", "grid", "terminals", "cc-bus"] as HeadId[]).map((id) => [id, () => ran.push(id)]),
+    (["new", "sets", "history", "plan", "files", "settings", "grid", "terminals", "cc-bus", "screens"] as HeadId[]).map((id) => [id, () => ran.push(id)]),
   ) as unknown as Record<HeadId, (anchor: HTMLButtonElement) => void>;
   const head = new TabBarHead({
     run,
@@ -46,7 +46,7 @@ describe("栏顶那一排", () => {
     const r = rig();
     r.head.show(["files", "new"]);
     const items = r.head.moreItems();
-    expect(items.filter((i) => i.id).map((i) => i.id)).toEqual(["sets", "history", "plan", "settings", "grid", "terminals", "cc-bus"]);
+    expect(items.filter((i) => i.id).map((i) => i.id)).toEqual(["sets", "history", "plan", "settings", "grid", "terminals", "cc-bus", "screens"]);
     const edit = items.at(-1)!;
     expect(edit.label).toBe(copyText("tabBarHead.edit.open"));
     edit.onClick?.();
@@ -54,7 +54,7 @@ describe("栏顶那一排", () => {
     r.head.show([]);
     expect(ids(r.mounted.at(-1)!.buttons)).toEqual([]);
     expect(ids(r.mounted.at(-1)!.end)).toEqual(["more"]);
-    expect(r.head.moreItems().filter((i) => i.id).length).toBe(9);
+    expect(r.head.moreItems().filter((i) => i.id).length).toBe(10);
   });
 
   it("★ 栏顶右键 ⇒ 开编辑那一处（设置页「栏顶按钮」）：按钮上 · 按钮之间的空白都算；重摆不重挂", () => {

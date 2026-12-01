@@ -7,7 +7,7 @@
  */
 import { dispatcher, type OverlayHandle } from "../keybindings/registry";
 import { placeBeside } from "./place";
-import { morph } from "./morph";
+import { holdOpen, morph } from "./morph";
 import { hideTooltips } from "./tooltip";
 import s from "./popover.module.css";
 
@@ -16,6 +16,8 @@ interface Open {
   anchor: HTMLElement;
   layer: OverlayHandle;
   onClose?: () => void;
+  /** 开着期间触发物所在那一格的重画等它关（kit `morph`）；关时放开。 */
+  hold: () => void;
 }
 
 let current: Open | null = null;
@@ -52,10 +54,9 @@ export function openPopover(anchor: HTMLElement, content: HTMLElement, opts: { l
   const layer: OverlayHandle = {
     handleEsc: () => {
       closePopover();
-      return true;
     },
   };
-  current = { root, anchor, layer, onClose: opts.onClose };
+  current = { root, anchor, layer, onClose: opts.onClose, hold: holdOpen(anchor) };
   document.body.appendChild(root);
   // 默认右端与触发物对齐；`start` ＝ 左端对齐（触发物在一行的左头时）；下面放不下翻到上方。
   placeBeside(root, anchor, { side: "below", align: opts.align ?? "end", gap: 4 });
@@ -80,6 +81,7 @@ export function closePopover(): void {
   if (!o) return;
   current = null;
   o.root.remove();
+  o.hold();
   dispatcher.popOverlay(o.layer);
   window.removeEventListener("pointerdown", onPointer, true);
   o.anchor.setAttribute("aria-expanded", "false");

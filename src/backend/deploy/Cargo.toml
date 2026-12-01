@@ -20,6 +20,8 @@ cmd-wire = { path = "../../common/cmd-wire" }
 # 扫身份戳那条命令里正则过单引号（`stamp_scan_cmd`）。
 shell-quote-core = { path = "../../common/shell-quote-core" }
 serde_json = "1"
+# 放进暂存区之后比那台算的摘要（`install::digest_cmd`）：本机这边算同一份；版本是后端那棵 workspace 已有的那一份。
+sha2.workspace = true
 tokio = { version = "1", features = ["rt", "macros", "io-util", "sync"] }
 tracing = "0.1"
 

@@ -82,6 +82,18 @@ class ResidentFeedTest {
             watches += sid to holding
         }
 
+        val branchReads = mutableListOf<List<Any>>()
+
+        override fun branchRead(
+            handle: Long,
+            sid: String,
+            path: String,
+            at: Long,
+            sum: String,
+        ) {
+            branchReads += listOf(sid, path, at, sum)
+        }
+
         override fun kick(
             handle: Long,
             retry: Boolean,
@@ -129,13 +141,21 @@ class ResidentFeedTest {
             answers += id to "stop"
         }
 
+        /** 读回的字节交到哪（核心那条流的两头）：判据照它往里送、再关。 */
+        var pulled: ((ByteArray) -> Unit)? = null
+        var pullEnd: ((String?) -> Unit)? = null
+
         override fun read(
             handle: Long,
             path: String,
             cap: Long,
             withinMs: Long,
+            bytes: (ByteArray) -> Unit,
+            end: (String?) -> Unit,
         ): Long {
             transfers += listOf("read", path, cap, withinMs)
+            pulled = bytes
+            pullEnd = end
             return 40L + transfers.size
         }
 
@@ -145,6 +165,14 @@ class ResidentFeedTest {
         ): Boolean {
             deploys += slots
             return true
+        }
+
+        val restarts = mutableListOf<Long>()
+        var restartTaken = true
+
+        override fun restart(handle: Long): Boolean {
+            restarts += handle
+            return restartTaken
         }
 
         fun emit(
@@ -254,6 +282,29 @@ class ResidentFeedTest {
             assertEquals(false, f.sshReached.value)
         }
 
+    /** 接上那一刻核心交 hello 的 `features`（这台每个插件开没开）：原样落；两端照它摆插件的入口，只认 `on`。 */
+    @Test
+    fun `hello 的 features 原样落，featureOn 只认 on`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val f = feed(core)
+            assertNull("还没接上过 ⇒ 不知道", f.features.value)
+            assertFalse("不知道 ⇒ 当没开", featureOn(f.features.value, "translate"))
+            core.emit(
+                "features",
+                """[{"name":"translate","tier":"optional","needs":["sessions"],"state":"on"},""" +
+                    """{"name":"plan","tier":"optional","needs":[],"state":"off"},""" +
+                    """{"name":"screens","tier":"optional","needs":[],"state":"gap","code":"夹具·码"}]""",
+            )
+            assertEquals(listOf("translate", "plan", "screens"), f.features.value?.map { it.name })
+            assertTrue(featureOn(f.features.value, "translate"))
+            assertFalse("off ⇒ 没开", featureOn(f.features.value, "plan"))
+            assertFalse("gap ⇒ 没开", featureOn(f.features.value, "screens"))
+            assertFalse("没列 ⇒ 没开", featureOn(f.features.value, "bus"))
+            core.emit("features", "[]")
+            assertEquals(emptyList<Any>(), f.features.value)
+        }
+
     /**
      * `state` 那一行读的是核心现产的那一份（跨语言金样 `mobile-state-line.golden.json`，Rust 那一侧逐字比）：[CoreLink.state] 就是那一行
      * （契约里的 [LinkLine]：通没通 ＋ 那台的 [MachineState]），手机不另抄一份；那一句 · 详情 · 修法 · 离线不离线都从成品取，
@@ -350,6 +401,32 @@ class ResidentFeedTest {
         }
 
     @Test
+    fun `重启那台的常驻：交核心一趟，挂到核心交回结局；在走时再叫不另交；认不出不挂着；核心不接回离线那一句`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val breaks = mutableListOf<String>()
+            val f = feed(core, onBreak = { breaks += it })
+            val ok = async { f.restart() }
+            assertEquals(listOf(9L), core.restarts)
+            assertFalse("结局没到之前挂着", ok.isCompleted)
+            val again = async { f.restart() }
+            assertEquals("上一趟还在走 ⇒ 不另交核心", listOf(9L), core.restarts)
+            core.emit("restart", "null")
+            assertEquals(Restarted.Done, ok.await())
+            assertEquals("跟着的那一位收同一个结局", Restarted.Done, again.await())
+            val bad = async { f.restart() }
+            core.emit("restart", """{"code":"stop_failed","said":"夹具·停不下","detail":"d"}""")
+            assertEquals(Restarted.Failed("夹具·停不下"), bad.await())
+            val odd = async { f.restart() }
+            core.emit("restart", """{"x":1}""")
+            assertEquals(Restarted.Unreadable("""{"x":1}"""), odd.await())
+            assertEquals(1, breaks.size)
+            core.restartTaken = false
+            assertEquals(Restarted.Failed(f.offline.value), f.restart())
+            assertEquals("结局回了就放开：下一趟照交核心", 4, core.restarts.size)
+        }
+
+    @Test
     fun `装后端：包里那几格交给核心；做成了那一句原样落，没做成清掉（为什么没成 · 走到哪一步都在成品里）`() =
         runTest(UnconfinedTestDispatcher()) {
             val core = FakeCore()
@@ -393,6 +470,7 @@ class ResidentFeedTest {
                     """{"call":3,"end":"timeout","said":"t-said","detail":"t-detail"}""" to Reply.TimedOut("t-said", "t-detail"),
                     """{"call":4,"end":"down"}""" to Reply.LinkDown,
                     """{"call":5,"end":"cancelled","said":"c-said","detail":"c-detail"}""" to Reply.Cancelled("c-said", "c-detail"),
+                    """{"call":6,"end":"unsure","said":"u-said","detail":"u-detail"}""" to Reply.Unsure("u-said", "u-detail"),
                 )
             for ((line, want) in ends) {
                 val r = async { f.call("ping") }
@@ -411,23 +489,52 @@ class ResidentFeedTest {
             core.emit("moved", """{"call":41,"done":5,"total":10}""")
             core.emit("moved", """{"call":99,"done":1,"total":1}""")
             core.emit("moved", """{"call":41,"done":10,"total":null}""")
-            core.emit("reply", """{"call":41,"end":"ok","data":{"undecodable":"x"}}""")
-            assertEquals(Reply.Ok(mapOf("undecodable" to "x")), up.await())
+            core.emit("reply", """{"call":41,"end":"ok","data":{"bytes":0,"undecodable":"x"}}""")
+            core.pullEnd!!(null)
+            assertEquals("x", Transfer.Pull.of((up.await() as Reply.Ok).data)?.undecodable)
             assertEquals("别的那一趟的不算；总数不知道 ⇒ -1", listOf(5L to 10L, 10L to -1L), seen)
         }
 
     @Test
-    fun `拉进内存：路径照线上那一形 · 上限交给核心，不开本机那一份；读回的字节照回包解`() =
+    fun `拉进内存：路径照线上那一形 · 上限交给核心，不开本机那一份；字节经那条流到，回包只带字数与那一句`() =
         runTest(UnconfinedTestDispatcher()) {
             val core = FakeCore()
             val f = feed(core)
             val odd = RemotePath(byteArrayOf(0x2f, 0xff.toByte()))
             val got = async { f.transfer(Transfer.Pull(odd, 100), 9_000) { _, _ -> } }
             assertEquals(listOf<Any>("read", """{"b16":"2fff"}""", 100L, 9_000L), core.transfers.single())
-            core.emit("reply", """{"call":41,"end":"ok","data":{"bytes":2,"content":{"b16":"89ff"},"undecodable":"解不开"}}""")
+            core.pulled!!(byteArrayOf(0x89.toByte()))
+            core.pulled!!(byteArrayOf(0xff.toByte()))
+            core.emit("reply", """{"call":41,"end":"ok","data":{"bytes":2,"undecodable":"解不开"}}""")
+            assertFalse("流还没关就交了结局", got.isCompleted)
+            core.pullEnd!!(null)
             val read = Transfer.Pull.of((got.await() as Reply.Ok).data)
             assertEquals(listOf(0x89.toByte(), 0xff.toByte()), read?.bytes?.toList())
             assertEquals("解不开", read?.undecodable)
+        }
+
+    @Test
+    fun `拉进内存：流带原因关了 · 收到的字数对不上结局 ⇒ 读不懂，不把半份当成了`() =
+        runTest(UnconfinedTestDispatcher()) {
+            for ((sent, said) in listOf(1 to "断了", 1 to null)) {
+                val core = FakeCore()
+                val f = feed(core)
+                val got = async { f.transfer(Transfer.Pull(RemotePath.of("/w/p.png"), 100), 9_000) { _, _ -> } }
+                core.pulled!!(ByteArray(sent))
+                core.emit("reply", """{"call":41,"end":"ok","data":{"bytes":2,"undecodable":"解不开"}}""")
+                core.pullEnd!!(said)
+                assertTrue("流带「$said」关、收了 $sent 字节却交了 ${got.await()}", got.await() is Reply.Unreadable)
+            }
+        }
+
+    @Test
+    fun `拉进内存：结局没成 ⇒ 不等那条流，照那一句交`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val f = feed(core)
+            val got = async { f.transfer(Transfer.Pull(RemotePath.of("/w/p.png"), 100), 9_000) { _, _ -> } }
+            core.emit("reply", """{"call":41,"end":"failed","code":"too_large","said":"太大","detail":"d","data":null}""")
+            assertTrue(got.await() is Reply.Failed)
         }
 
     @Test
@@ -507,12 +614,12 @@ class ResidentFeedTest {
             val f = feed(core)
             val reply =
                 """{"held":"h1","whole":true,"same":false,"order":["docs"],"up":{"docs":{"path":"/h/docs","shown":"~/docs","name":"docs","kind":"dir",""" +
-                    """"class":"folder","type_text":"","mtime_secs":1700000000,"size":12}},""" +
+                    """"class":"folder","type_text":"","hidden":false,"mtime_secs":1700000000,"size":12}},""" +
                     """"head":{"total":1,"info":{"shown":"~","at_home":false,"by":"name","descending":false,"up":null,"crumbs":[],"truncated":false,"total":1,"unreadable":0}}}"""
             val listing = FilesLs.of(Json.obj(reply))!!
             val menu = f.picks(listing.entries.map { it.row })
             assertEquals(
-                """[{"path":"/h/docs","shown":"~/docs","name":"docs","kind":"dir","class":"folder","type_text":"","mtime_secs":1700000000,"size":12}]""",
+                """[{"path":"/h/docs","shown":"~/docs","name":"docs","kind":"dir","class":"folder","type_text":"","hidden":false,"mtime_secs":1700000000,"size":12}]""",
                 core.picks.single().second,
             )
             assertEquals(PhoneMenu(listOf(MenuEntry("download", "下载", false, "docs")), emptyList(), "open"), menu)
@@ -567,6 +674,15 @@ class ResidentFeedTest {
             assertEquals(listOf("s1" to true, "s1" to false), core.watches)
             core.emit("watch_from", """[{"sid":"s1","path":"/p/s1.jsonl","seq":7}]""")
             assertEquals(listOf(WatchFrom("s1", "/p/s1.jsonl", 7)), froms)
+        }
+
+    @Test
+    fun `冷读完交的读到哪儿原样交核心`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val f = feed(core)
+            f.branchRead("s1", "/p/s1.jsonl", 3, "abc")
+            assertEquals(listOf(listOf<Any>("s1", "/p/s1.jsonl", 3L, "abc")), core.branchReads)
         }
 
     @Test
@@ -644,6 +760,48 @@ class ResidentFeedTest {
             assertEquals("认不出的簿不换", mapOf("a" to "d"), f.table.value.successors)
             assertEquals(2, broken.size)
         }
+
+    @Test
+    fun `核心交的运行表照原样用：起点核心收下那一刻已换成本机的，这里不读 sentAt、不再换`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val f =
+                ResidentFeed(
+                    scope = backgroundScope,
+                    core = core,
+                    machine = { "box" },
+                    ssh = MutableStateFlow("""{"host":"h"}"""),
+                    mine = "p10g-mine",
+                    tz = "Asia/Shanghai",
+                    unknown = UNKNOWN,
+                    kept = Disk(),
+                    saves = Saves(),
+                ).also { it.ensure() }
+            val started = 5_000_000L
+
+            fun book(sentAt: Long?): String {
+                val stamp = sentAt?.let { ""","sentAt":$it""" }.orEmpty()
+                val run = """{"run":"a1","state":"running","status_text":"","label_text":"","started_ms":$started}"""
+                val runs = """{"sid":"s1","runs":[$run],"ended":[],"groups":{"running":["a1"],"recent":[],"older":[]}$stamp}"""
+                return """{"live":{},"left":{},"runs":{"s1":$runs},"successors":{},"rereads":{},"file_said":{},"listed":true}"""
+            }
+            core.emit("book", book(null))
+            assertEquals("起点照核心交的", started, startedOf(f))
+            core.emit("book", book(9_000_000_000_000L))
+            assertEquals("就算带着 sentAt 也不换", started, startedOf(f))
+        }
+
+    /** 手上那本簿里 `s1` 那份运行表。 */
+    private fun runsOf(f: ResidentFeed) =
+        f.table.value.runs
+            .getValue("s1")
+
+    /** `s1` 那份运行表里那个运行的起点。 */
+    private fun startedOf(f: ResidentFeed) =
+        runsOf(f)
+            .runs
+            .single()
+            .startedMs
 
     private companion object {
         const val GOLDEN = "mobile-state-line.golden.json"

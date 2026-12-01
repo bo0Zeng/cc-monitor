@@ -1,8 +1,8 @@
 /**
- * 〔「一个 store，一个 router」〕**overlay 视图的路由**：历史 / 计划 / 网格 / 收件箱 / 驾驶舱
- * 开还是关，只经这一处（顶栏按钮 · 快捷键 · 命令面板同一口）。原先这几处判断散在 `main.ts` 里各写一遍。
+ * 〔「一个 store，一个 router」〕**overlay 视图的路由**：顶层视图开还是关，只经这一处（顶栏按钮 · 快捷键 · 命令面板同一口）。
+ * 有哪几个视图由各功能在自己的 mount 里登（`register(名字, 视图)`，名字取它栏顶入口的 id）；这里不认识任何一个。
  *
- * 语义逐字照旧：顶栏按钮与快捷键 = 开着就关、关着就开（`toggle`）；命令面板只开不关（`open`）。零 DOM、零 IPC。
+ * 顶栏按钮与快捷键 = 开着就关、关着就开（`toggle`）；命令面板只开不关（`open`）。零 DOM、零 IPC。
  */
 
 /** 一个 overlay 视图要有的三样（这几个视图本来就长这样）。 */
@@ -12,7 +12,8 @@ export interface OverlayView {
   close(): void;
 }
 
-export type OverlayName = "history" | "plan" | "grid" | "cc-bus" | "terminals";
+/** 一个视图的名字：登它的那个功能起的；没登过的名字由 `toggle` / `open` 当场抛（我们自己代码的契约错）。 */
+export type OverlayName = string;
 
 export class OverlayRouter {
   private readonly views = new Map<OverlayName, OverlayView>();

@@ -2,6 +2,6 @@
 import type { Words } from "./Words";
 
 /**
- * 说不说得了一句：`{can: "yes", hint: 框里的占位那一句}` · `{can: "no", why: 写好的那一句}`。
+ * 能否发送消息：`{can: "yes", hint: 输入框的占位文本}` · `{can: "no", why: 已生成的原因文本}`。
  */
 export type CanSay = { "can": "yes", hint: Words, } | { "can": "no", why: Words, };

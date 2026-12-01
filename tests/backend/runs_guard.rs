@@ -1979,7 +1979,7 @@ fn a_run_carries_the_ask_it_is_waiting_on() {
     assert_eq!(
         n.head,
         crate::observe::recognize::facts::needs_head(
-            cmd_wire::needs::NeedsKind::Answer,
+            cmd_wire::sessions::asks::needs::NeedsKind::Answer,
             Some(&ask.ask.tool)
         )
     );

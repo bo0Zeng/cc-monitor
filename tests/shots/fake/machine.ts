@@ -4,13 +4,14 @@
  */
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import EXT_GOLDEN from "../../__fixtures__/ext-flow.golden.json";
-import type { AliasListing } from "../../../src/frontend/ui/generated/AliasListing";
 import type { BackendStatus } from "../../../src/frontend/ui/generated/BackendStatus";
-import type { ExtBring } from "../../../src/frontend/ui/generated/ExtBring";
-import type { ExtCell } from "../../../src/frontend/ui/generated/ExtCell";
-import type { FootprintClient } from "../../../src/frontend/ui/generated/FootprintClient";
-import type { ForwardRow } from "../../../src/frontend/ui/generated/ForwardRow";
-import type { Forwards } from "../../../src/frontend/ui/generated/Forwards";
+import type { ExtBring } from "../../../src/frontend/ui/generated/assets/ExtBring";
+import type { ExtCell } from "../../../src/frontend/ui/generated/assets/ExtCell";
+import type { ExtMachine } from "../../../src/frontend/ui/generated/assets/ExtMachine";
+import type { ExtRow } from "../../../src/frontend/ui/generated/assets/ExtRow";
+import type { FootprintClient } from "../../../src/frontend/ui/generated/machines/FootprintClient";
+import type { ForwardRow } from "../../../src/frontend/ui/generated/machines/ForwardRow";
+import type { Forwards } from "../../../src/frontend/ui/generated/machines/Forwards";
 import type { CommandHandler } from "./commands";
 import type { OpHandler, World } from "./types";
 
@@ -31,16 +32,17 @@ function extList(w: World): unknown {
   const g = JSON.parse(JSON.stringify(EXT_GOLDEN.list).split("<BASE>/a").join(HOME).split("<BASE>/b").join("/home/dev")) as {
     machines: { name: string; key: string | null }[];
   };
-  g.machines[0].name = "workstation";
+  // 本台那一列的名字照真后端（`assets/ext.rs::columns` 经 `copy_core::machine_word`：本台写「本机」，金样里就是它），不另起主机名。
   g.machines[1].name = "devbox";
   g.machines[1].key = "devbox";
   // 再两台：gpu-01 断开（那一列是上次同步的样子）· win-laptop；外加一条 MCP「github」，本机装了、devbox 内容不同、另两台没装。
   const rows = (g as unknown as { rows: { cells: unknown[] }[] }).rows;
-  const more = [
-    { here: false, key: "gpu-01", name: "gpu-01", reachable: !w.unseenMachines.includes("gpu-01") },
-    { here: false, key: "win-laptop", name: "win-laptop", reachable: !w.unseenMachines.includes("win-laptop") },
-  ];
-  g.machines.push(...(more as never[]));
+  // 离线的那台：那一句由后端写好、带那一列记下的时刻（`assets/ext.rs::say_offline`）。
+  const column = (name: string): ExtMachine => {
+    const reachable = !w.unseenMachines.includes(name);
+    return { here: false, key: name, name, reachable, ...(reachable ? {} : { offlineSaid: copyText("beExt.machine.offline", { machine: name, time: "13:40" }) }) };
+  };
+  g.machines.push(column("gpu-01"), column("win-laptop"));
   // 照线上类型 `ExtCell` / `ExtPlace`：点与每一处那一句（`said`）由那台写好（`assets/ext.rs::state_said`）。
   const SAID: Record<"same" | "differs" | "missing", string> = {
     same: copyText("beExt.legend.same"),
@@ -56,16 +58,19 @@ function extList(w: World): unknown {
   });
   for (const r of rows) r.cells.push(cell("missing", null), cell("missing", null));
   const bring: ExtBring = { from: null, scope: { from: { level: "user" }, to: { level: "user" } }, targets: [{ at: { level: "user" }, note: null, ok: true }] };
-  rows.push({
+  // 照线上类型 `ExtRow` 写（少一格编译不过：「类型」那一格 `kindSaid` 由后端写好）。
+  const github: ExtRow = {
     about: "读写 GitHub 上的仓库与 issue",
     known: null,
     cells: [cell("same", null), cell("differs", bring), cell("missing", bring), cell("missing", bring)],
     detail: [],
     kind: "mcp",
+    kindSaid: copyText("extPage.filter.mcp"),
     name: "github",
     new: false,
     note: null,
-  } as never);
+  };
+  rows.push(github as never);
   return g;
 }
 
@@ -82,7 +87,8 @@ export function machineOps(): Record<string, OpHandler> {
         slots: [{ field: "env", key: "GITHUB_TOKEN", kept: to.includes("win-laptop") ? ["win-laptop"] : [] }],
         machines: to.map((t) => ({
           to: t,
-          name: t ?? "workstation",
+          // 本台那一张卡的名字照真后端（金样里本台那一列的名字）。
+          name: t ?? EXT_GOLDEN.list.machines[0].name,
           card: { kind: req.kind, name: req.name, path: path(t), writes: [path(t)], unchanged: false, suspects: [], stop: null, config: null, slots: [{ field: "env", key: "GITHUB_TOKEN", kept: t === "win-laptop" }], tokens: { source: "s1", target: "t1" } },
           files: [`${path(t)} · mcpServers`],
           error: null,
@@ -129,29 +135,6 @@ export function machineOps(): Record<string, OpHandler> {
       });
       return { forwards: [row("fwd-1", "devbox", 15432, 5432, 2), row("fwd-2", "gpu-01", 16006, 6006, 0)] };
     },
-    // 接入那一格：~/.bashrc 已接上（第 40 行），你在第 125 / 129 行自己写了 cc · cct（链接那一条恒是你写的生效）。
-    "aliases-read": () => ({
-      shell: "posix",
-      otherRc: null,
-      rcCandidates: [
-        {
-          path: `${HOME}/.bashrc`,
-          shown: "~/.bashrc",
-          sourced: false,
-          exists: true,
-          block: {
-            present: true,
-            conflictingFunctions: [
-              { name: "cc", line: 125, wins: "yours" },
-              { name: "cct", line: 129, wins: "yours" },
-            ],
-          },
-          unreadable: null,
-          policy: null,
-          blockLines: 4,
-        },
-      ],
-    }) satisfies AliasListing,
     "ccm-print": () => ({ line: "cd ~ && exec claude" }),
     "assets-sync": (_o, _r, w) => ({
       self: null,

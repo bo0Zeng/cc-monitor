@@ -2,8 +2,8 @@
 //! 换形之前用旧代码（按名找命令、JSON 进 JSON 出）跑出来、钉成字面量（临时目录换 `<D>`）；没有重写开关。
 //! 只在 POSIX 跑（链接 · 权限位那几问 Windows 上是另一套结局）。
 //! 复制换成一组一条（10-14）时有意改了两格：目标已在那一句换成「同名 {n} 项」（整组先探、有同名一项不做）；「不带 recursive 复制目录」那一问删了（目录按源判，整棵复制）。
-use crate::assets::aliases::test_support::HomeDoor;
 use crate::common::door::*;
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
 
 #[cfg(unix)]
 #[test]
@@ -128,24 +128,27 @@ fn every_door_answer_keeps_its_bytes() {
         ),
     );
     // 别名那边直接问的两样：那个目录里我们放的链接（`files-ls` ＋ `files-stat` 的 `link_target`）。
-    let bin = crate::assets::aliases::links::bin_rel();
+    let bin = crate::control::sessions::launch::aliases::links::bin_rel();
     let _ = std::fs::create_dir_all(base.join(bin));
     std::fs::write(base.join(bin).join("ccm"), "").unwrap();
     std::os::unix::fs::symlink(
-        crate::assets::aliases::links::target(),
+        crate::control::sessions::launch::aliases::links::target(),
         base.join(bin).join("x"),
     )
     .unwrap();
     std::os::unix::fs::symlink("elsewhere", base.join(bin).join("y")).unwrap();
     note(
         "ours",
-        format!("{:?}", crate::assets::aliases::links::ours(&d, &b)),
+        format!(
+            "{:?}",
+            crate::control::sessions::launch::aliases::links::ours(&d, &b)
+        ),
     );
     note(
         "ours absent",
         format!(
             "{:?}",
-            crate::assets::aliases::links::ours(&d, &format!("{b}/none"))
+            crate::control::sessions::launch::aliases::links::ours(&d, &format!("{b}/none"))
         ),
     );
     let _ = std::fs::remove_dir_all(&base);
@@ -155,11 +158,11 @@ fn every_door_answer_keeps_its_bytes() {
 
 const DOOR_WIRE: &str = r#"home = Ok("<D>")
 peek absent = Ok(Peeked { path: "<D>/a.txt", text: None })
-peek no parent = Err("解析 <D>/no 失败 · 路径不存在")
+peek no parent = Err(Said { code: Some("refused"), said: "解析 <D>/no 失败 · 路径不存在", raw: None, data: None, written: None })
 put new = Ok(("<D>/a.txt", true, true, false))
 put same = Ok(("<D>/a.txt", false, false, false))
 put backup = Ok(("<D>/a.txt", true, false, true))
-put stale = Err(Stale("<D>/a.txt · 已在别处改过 · 未写入 · 刷新后再试"))
+put stale = Err(Stale("<D>/a.txt · 已被其他程序修改 · 未写入 · 刷新后再试"))
 put no parent = Err(Peer(Said { code: Some("refused"), said: "解析 <D>/p/q 失败 · 路径不存在", raw: None, data: None, written: None }))
 put parents = Ok(("<D>/p/q/a.txt", true, true, false))
 peek present = Ok(Peeked { path: "<D>/a.txt", text: Some("two") })
@@ -176,10 +179,10 @@ link = Ok(())
 link again = Err("写入失败 · <D>/d/l · 已存在")
 stat link = Ok(None)
 rename = Ok(())
-rename absent = Err("改名失败 · 路径不存在 · <D>/d/b.txt → <D>/d/z.txt")
+rename absent = Err("重命名失败 · 路径不存在 · <D>/d/b.txt → <D>/d/z.txt")
 chmod = Ok(())
 chmod absent = Err("解析 <D>/none 失败 · 路径不存在")
-delete stale = Err(Stale("<D>/a.txt · 已在别处改过 · 未删除 · 刷新后再试"))
+delete stale = Err(Stale("<D>/a.txt · 已被其他程序修改 · 未删除 · 刷新后再试"))
 delete = Ok(())
 delete gone = Err(Stale("<D>/a.txt 已不在 · 未删除 · 刷新后再试"))
 rmdir not empty = Err(Stale("<D>/d 非空 · 此处只删空目录 · 未删除"))
@@ -194,7 +197,7 @@ ours = Ok(["x"])
 ours absent = Ok([])"#;
 
 /// 读改写一直撞上别人在写（每一趟读完盘上又变）⇒ 试满 [`EDIT_ATTEMPTS`] 趟停下：那一句只说结局与次数，
-/// 最后一次被拒的原话跟在后面进复制详情（`contract::parts` 拆得开），不进句子。
+/// 最后一次被拒那一句只在原话（`Said.raw`）里、投出去进复制详情，不进那一句。
 #[cfg(unix)]
 #[test]
 fn an_edit_that_keeps_losing_the_race_says_so_and_keeps_the_last_word_for_the_detail() {
@@ -218,7 +221,7 @@ fn an_edit_that_keeps_losing_the_race_says_so_and_keeps_the_last_word_for_the_de
         Ok(Some(format!("mine {n}")))
     })
     .expect_err("一直撞上别人写却成了");
-    let (said, raw) = crate::common::contract::parts(&e, None);
+    let (said, raw) = (e.said, e.raw);
     assert!(
         copy_core::copy_matches_with(
             "beAssets.door.editGaveUp",
@@ -236,77 +239,88 @@ fn an_edit_that_keeps_losing_the_race_says_so_and_keeps_the_last_word_for_the_de
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// 只答家目录的门（家目录的线上字节原样交出；别的问一律不该走到）。
-struct BytesHome(Vec<u8>);
+/// 只答家目录与读的门：家目录的线上字节原样交出（或照给的那一份拒），读照给的那一份拒；别的问一律不该走到。
+struct Canned {
+    home: Result<Vec<u8>, crate::common::said::Said>,
+    peek: crate::common::said::Said,
+}
 
-impl Door for BytesHome {
+/// 家目录照这几个字节答、读一律拒的门。
+fn bytes_home(home: Vec<u8>) -> Canned {
+    Canned {
+        home: Ok(home),
+        peek: crate::common::said::Said::from("peek-refused"),
+    }
+}
+
+impl Door for Canned {
     fn home(
         &self,
         _: cmd_wire::files::HomeReq,
     ) -> Result<cmd_wire::files::FilesPathReply, crate::common::said::Said> {
-        Ok(cmd_wire::files::FilesPathReply {
-            path: self.0.as_slice().into(),
+        self.home.clone().map(|b| cmd_wire::files::FilesPathReply {
+            path: b.as_slice().into(),
         })
     }
     fn stat(
         &self,
         _: cmd_wire::files::StatReq,
     ) -> Result<cmd_wire::files::StatReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        unreachable!("只问家目录与读")
     }
     fn ls(
         &self,
         _: cmd_wire::files::LsReq,
     ) -> Result<cmd_wire::files::LsReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        unreachable!("只问家目录与读")
     }
     fn peek(
         &self,
         _: cmd_wire::files::FilesPeekReq,
     ) -> Result<cmd_wire::files::FilesPeekReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        Err(self.peek.clone())
     }
     fn put(
         &self,
         _: cmd_wire::files::FilesPutReq,
     ) -> Result<cmd_wire::files::FilesPutReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        unreachable!("只问家目录与读")
     }
     fn delete(
         &self,
         _: cmd_wire::files::FilesDeleteReq,
-    ) -> Result<cmd_wire::batch::BatchReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+    ) -> Result<cmd_wire::files::batch::BatchReply, crate::common::said::Said> {
+        unreachable!("只问家目录与读")
     }
     fn copy(
         &self,
         _: cmd_wire::files::FilesCopyReq,
-    ) -> Result<cmd_wire::batch::BatchReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+    ) -> Result<cmd_wire::files::batch::BatchReply, crate::common::said::Said> {
+        unreachable!("只问家目录与读")
     }
     fn mkdir(
         &self,
         _: cmd_wire::files::FilesMkdirReq,
     ) -> Result<cmd_wire::files::FilesPathReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        unreachable!("只问家目录与读")
     }
     fn link(
         &self,
         _: cmd_wire::files::FilesLinkReq,
     ) -> Result<cmd_wire::files::FilesPathReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        unreachable!("只问家目录与读")
     }
     fn rename_to(
         &self,
         _: cmd_wire::files::FilesRenameReq,
     ) -> Result<cmd_wire::files::FilesPathReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+        unreachable!("只问家目录与读")
     }
     fn chmod(
         &self,
         _: cmd_wire::files::FilesChmodReq,
-    ) -> Result<cmd_wire::batch::BatchReply, crate::common::said::Said> {
-        unreachable!("只问家目录")
+    ) -> Result<cmd_wire::files::batch::BatchReply, crate::common::said::Said> {
+        unreachable!("只问家目录与读")
     }
 }
 
@@ -315,17 +329,42 @@ impl Door for BytesHome {
 #[test]
 fn a_home_that_is_not_utf8_is_refused_as_such_not_mangled() {
     let bad = b"/h/caf\xe9".to_vec();
-    let e = home(&BytesHome(bad)).expect_err("非 UTF-8 的家被有损拼成了字");
+    let e = home(&bytes_home(bad))
+        .expect_err("非 UTF-8 的家被有损拼成了字")
+        .said;
     assert!(!e.contains('\u{FFFD}'), "拒的那一句里带着替换符：{e}");
     assert!(
         copy_core::copy_matches_with("beAssets.door.homeNotUtf8", &[], &e),
         "不是「主目录名不是合法 UTF-8」那一句：{e}"
     );
     assert_eq!(
-        home(&BytesHome("/h/café".as_bytes().to_vec())).as_deref(),
+        home(&bytes_home("/h/café".as_bytes().to_vec())).as_deref(),
         Ok("/h/café")
     );
-    assert!(home(&BytesHome(Vec::new())).is_err(), "说不出家却交了一个");
+    assert!(home(&bytes_home(Vec::new())).is_err(), "说不出家却交了一个");
+}
+
+/// 问家 · 读那一步被门拒 ⇒ 门那一侧的那一份整份交回（码 · 那一句 · 原话），不只剩那一句；读改写在读那一步停下也一样。
+#[test]
+fn a_refused_home_or_read_hands_back_the_doors_whole_said() {
+    use crate::common::said::Said;
+    let refusal =
+        |what: &str| Said::new("io_failed", format!("{what}-said")).and_raw(Some("EACCES"));
+    let d = Canned {
+        home: Err(refusal("home")),
+        peek: refusal("peek"),
+    };
+    assert_eq!(home(&d), Err(refusal("home")), "问家那一步的码 · 原话丢了");
+    assert_eq!(
+        peek(&d, "/h", "a.txt").map(|p| p.path),
+        Err(refusal("peek")),
+        "读那一步的码 · 原话丢了"
+    );
+    let e = edit(&d, "/h", "a.txt", false, false, |_| {
+        Ok(Some("x".to_string()))
+    })
+    .expect_err("读不了却改成了");
+    assert_eq!(e, refusal("peek"), "读改写在读那一步停下，码 · 原话丢了");
 }
 
 /// 资产目录扫这台时问「有没有账号库」、扩展页问用户级 MCP 住哪：家名不是 UTF-8 ⇒ 照字节拼、照实带，找得到那个家底下的账号库，

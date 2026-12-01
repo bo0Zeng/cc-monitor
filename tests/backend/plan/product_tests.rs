@@ -1,4 +1,4 @@
-//! dump（形状 8，照 pb 0.7.2 的字段表写的合成那一份）⇒ 成品：倒过来的边与文件 · id 对到会话 · 收的值从领域表来 ·
+//! dump（形状 9，照 pb 0.8.1 的字段表写的合成那一份）⇒ 成品：倒过来的边与文件 · id 对到会话 · 收的值从领域表来 ·
 //! 顶层进度与行尾短词照它数 · 待定 · 权力范围带交接说明 · 校验四样 · 「编号 标题」后端拼 · refs 的下标换成 UTF-16。
 
 use super::*;
@@ -18,6 +18,33 @@ fn make(doc: &Value, who: WhoPort) -> Made {
 
 fn made() -> Made {
     make(&dump("/w"), &who)
+}
+
+/// 照字段读：pb 多出来的、我们不认得的字段（顶上 · 仓 · 块 · 格 · 边里）一概放过，成品跟没有它们时一样；形状号更高也一样。
+#[test]
+fn unknown_fields_and_a_higher_shape_leave_the_product_unchanged() {
+    let mut d = dump("/w");
+    d["shape"] = json!(12);
+    d["brand_new"] = json!({"x": [1, 2]});
+    d["repos"][0]["brand_new"] = json!(true);
+    d["repos"][0]["scopes"][1]["brand_new"] = json!("?");
+    d["repos"][0]["pending_scopes"][0]["brand_new"] = json!(null);
+    node_mut(&mut d, "A1")["brand_new"] = json!(3);
+    node_mut(&mut d, "A1")["edges"]["brand_new"] = json!([]);
+    assert_eq!(make(&d, &who).doc, made().doc);
+}
+
+/// 块的名字照那一块自己的标题（形状 9 起 `scopes[].title`）；没有标题 ⇒ 退回根格的标题。
+#[test]
+fn a_block_is_named_by_its_own_title_then_by_its_root_cell() {
+    let name = |m: &Made| m.doc["slices"][0]["blocks"][1]["said"]["name"].clone();
+    assert_eq!(name(&made()), "做乙功能");
+    let mut d = dump("/w");
+    d["repos"][0]["scopes"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("title");
+    assert_eq!(name(&make(&d, &who)), "乙功能");
 }
 
 fn cell<'a>(doc: &'a Value, id: &str) -> &'a Value {
@@ -48,7 +75,7 @@ fn the_product_carries_no_agent_view() {
     assert!(!made().doc.to_string().contains("agent_view"));
 }
 
-/// 顶上照形状 8 的键：`current_repo` ⇒ `repo` · `auto_continue` ⇒ `auto`；片从 `repos[]` 来。
+/// 顶上照形状 9 的键：`current_repo` ⇒ `repo` · `auto_continue` ⇒ `auto`；片从 `repos[]` 来。
 #[test]
 fn the_top_keys_come_from_shape_seven() {
     let m = made();
@@ -164,7 +191,7 @@ fn assignee_and_signer_are_resolved_to_sessions() {
     assert_eq!(cell(&m.doc, "A1-2")["owner"]["label"], "甲会话");
     assert_eq!(cell(&m.doc, "A2-1")["signer"]["id"], SUB);
     // 划出的根节点：底下归它自己那个权力范围，元数据写在上一级 ⇒ signer 是上一级的负责人。
-    assert_eq!(cell(&m.doc, "A2")["block"], "A2");
+    assert_eq!(cell(&m.doc, "A2")["block"], "P3");
     assert_eq!(cell(&m.doc, "A2")["owner"]["id"], SUB);
     assert_eq!(cell(&m.doc, "A2")["signer"]["id"], MAIN);
     assert_eq!(cell(&m.doc, "A1-2")["block"], "project");
@@ -300,7 +327,8 @@ fn scopes_come_through_with_their_handoff() {
         .as_str()
         .unwrap()
         .contains("pb claim project <认领码>"));
-    assert_eq!(b[1]["id"], "A2");
+    assert_eq!(b[1]["id"], "P3");
+    assert_eq!(b[1]["cells"], json!(["A2"]));
     assert_eq!(b[1]["phase"], "回看");
     assert_eq!(b[1]["listed"], true);
     assert_eq!(b[1]["inside"], json!({"done": 1, "of": 1}));
@@ -313,7 +341,7 @@ fn scopes_come_through_with_their_handoff() {
         .contains("pb repo beta"));
     assert_eq!(
         m.doc["slices"][0]["unbuiltBlocks"],
-        json!([{"id": "A7", "cells": ["A7"]}])
+        json!([{"id": "P5", "cells": ["A7"]}])
     );
 }
 
@@ -691,8 +719,8 @@ fn by_session_maps_each_owner_session_to_its_scope_preferring_its_own_claim() {
     d["repos"][0]["scopes"][0]["assignee"] = Value::Null;
     assert_eq!(
         make(&d, &who).doc["bySession"][MAIN],
-        json!({"slice": "alpha", "block": "A2", "cell": "A2", "title": "乙功能", "top": false, "phase": "回看", "at": "A2-1", "via": "subagent",
-               "said": said("乙功能", "回看")})
+        json!({"slice": "alpha", "block": "P3", "cell": "A2", "title": "乙功能", "top": false, "phase": "回看", "at": "A2-1", "via": "subagent",
+               "said": said("做乙功能", "回看")})
     );
     let mut d = dump("/w");
     for b in [0, 1] {
@@ -819,7 +847,7 @@ fn a_block_root_cell_names_its_block_and_carries_the_whole_line() {
     let sl = &m.slices[0];
     let c = |id: &str| sl.cells.iter().find(|c| c.id == id).expect("那一格");
     let sep = copy_text("kit.text.sep", &[]);
-    assert_eq!(c("A2").root_of.as_deref(), Some("A2"));
+    assert_eq!(c("A2").root_of.as_deref(), Some("P3"));
     let want = [
         copy_text("plan.cell.blockRoot", &[("block", &sl.labels["A2"])]),
         copy_text("plan.who.sub", &[("session", "甲会话")]),

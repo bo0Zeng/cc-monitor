@@ -1,4 +1,4 @@
-//! 「复制诊断信息」那一段（日志页的主按钮）—— 只读。整段由本机后端出（`diagnostics-report`，`faces/diagnostics_face.rs`）：
+//! 「复制诊断信息」那一段（日志页的主按钮）—— 只读。整段由本机后端出（`diagnostics-report`，`faces/machines/diagnostics_face.rs`）：
 //! 各台状态与原因码 · 构建标识 · 每台记录账的条数 · config.json 里认不出的项都在那边并、数、判。
 //! 壳只交它自己的三样事实（[`req_of`]：monitor 这一版的版本号 · 今天的日志文件 · config.json 原文的顶层键），回包原样交界面。
 //! 本机后端答不了 ⇒ 照实说（这件事就不发生，壳不另拼一份）。日志页那一行「未识别数据 · …」读同一份答复里的数。

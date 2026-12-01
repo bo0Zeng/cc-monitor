@@ -16,6 +16,7 @@ impl Table {
         Table {
             fixed: Mutex::new(Some(hosts)),
             peers: Mutex::new(BTreeMap::new()),
+            streams: std::sync::OnceLock::new(),
         }
     }
 }

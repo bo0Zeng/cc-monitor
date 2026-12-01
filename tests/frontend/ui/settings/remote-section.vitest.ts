@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Host } from "../../../../src/frontend/ui/generated/Host";
 import type { MachineState } from "../../../../src/frontend/ui/generated/MachineState";
 import type { FleetLines } from "../../../../src/frontend/ui/generated/FleetLines";
+import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
 // config 写只交补丁（`fakeCfg.patches`）；机器表住本机后端，替身照金样回（`machines-fake.ts`：盘是 `fakeMachines.disk`，写完读回的那张交 `fakeMachines.written`）。
 vi.mock("../../../../src/frontend/ui/config", async (orig) => (await import("../config-patch-fake")).mockedConfigModule(orig));
 // S3：把整个 IPC 面 mock 成一个**会记账的 Proxy** —— 用来钉「渲染机器列表时零次
@@ -67,6 +68,11 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
             return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
           });
         }
+        // 端口转发账（本机后端 `forward-list` · `forward-stop`）：按帧命令名摆了回包 ⇒ 照它回。
+        if ((op === "forward-list" || op === "forward-stop") && ipcReplies.has(op)) {
+          const u = new TextEncoder().encode(JSON.stringify(ipcReplies.get(op)));
+          return Promise.resolve(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength));
+        }
         const reply = ipcReplies.get(name);
         // 回一个 `Error` ⇒ 这条命令 reject（「没问到」那一形；线上是后端回 `Err`）。
         return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply);
@@ -76,7 +82,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
 }));
 // 测试连接改问本机后端（`remote-probe.ts` 经通道）⇒ 替身同一本账：记帧命令名、按名回结局那一格；
 //   `remote-probe:cells` 设了 ⇒ 结局之前先逐格交 `onCell`。收进度流本身由 `tests/frontend/ui/remote-probe.vitest.ts` 钉。
-vi.mock("../../../../src/frontend/ui/remote-probe", () => ({
+vi.mock("../../../../src/frontend/ui/features/machines/remote-probe", () => ({
   probeMachine: (_m: unknown, onCell: (c: unknown) => void) => {
     ipcCalls.push("remote-probe");
     for (const c of (ipcReplies.get("remote-probe:cells") as unknown[] | undefined) ?? []) onCell(c);
@@ -87,7 +93,7 @@ vi.mock("../../../../src/frontend/ui/remote-probe", () => ({
 }));
 // 「从 ~/.ssh/config 导入」那一问问本机常驻后端（`ssh-config-reads.ts` 经通道）⇒ 替身同一本账：
 //   记名（帧命令名）、按名回（`Error` ⇒ reject）。
-vi.mock("../../../../src/frontend/ui/ssh-config-reads", () => {
+vi.mock("../../../../src/frontend/ui/features/machines/ssh-config-reads", () => {
   // 没设的回那一问成品的空形（真模块只回解码过的值，不会回 `undefined`）。
   const ask = (op: string, empty: unknown) => () => {
     ipcCalls.push(op);
@@ -102,23 +108,24 @@ import { loadConfig } from "../../../../src/frontend/ui/config";
 import { fakeCfg } from "../config-patch-fake";
 import { fakeMachines, machinesChanCall, recordedMachines, type MachinesDisk } from "../machines-fake";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
-import { shortFingerprint } from "../../../../src/frontend/ui/settings/machine-card";
+import { shortFingerprint } from "../../../../src/frontend/ui/features/machines/settings/machine-card";
 import { dispatcher } from "../../../../src/frontend/ui/keybindings/registry";
 import {
   shouldShowResetFingerprint,
   RemoteSection,
   LOCAL_MACHINE_PAGE_ID,
-} from "../../../../src/frontend/ui/settings/remote-section";
-// F12：数据层已抽到 src/frontend/ui/remote-config.ts——数据函数/类型从那里 import。
+  accountsSummary,
+} from "../../../../src/frontend/ui/features/machines/settings/remote-section";
+// F12：数据层已抽到 src/frontend/ui/features/machines/remote-config.ts——数据函数/类型从那里 import。
 import {
   parseAddressLines,
   findHostByOrigin,
   patchRemoteConfig,
   readRemoteConfig,
   sftpEligibleHosts,
-} from "../../../../src/frontend/ui/remote-config";
-import type { RemoteConfig } from "../../../../src/frontend/ui/remote-config";
-import { __setHostFactsForTests } from "../../../../src/frontend/ui/settings/host-os";
+} from "../../../../src/frontend/ui/features/machines/remote-config";
+import type { RemoteConfig } from "../../../../src/frontend/ui/features/machines/remote-config";
+import { __setHostFactsForTests } from "../../../../src/frontend/ui/features/machines/settings/host-os";
 // 那条**有名字**的告知 —— 名字的家只有一个（`readiness.ts`），
 // 判据与 DOM 上那个 `data-code` 断的是同一个串，不在这里另抄一份字面量。
 import { readFileSync } from "node:fs";
@@ -168,8 +175,8 @@ describe("F43 shouldShowResetFingerprint", () => {
   });
 });
 
-// F08 Phase D 审计：别名生成器 UI 当年从这里迁到了 src/frontend/ui/launcher-diagnostics.ts。
-// 今天它住 src/frontend/ui/settings/machine-aliases.ts（机器页「本机 → 工具 → 别名」），
+// F08 Phase D 审计：别名生成器 UI 当年从这里迁到了 src/frontend/ui/features/sessions/launch/launcher-diagnostics.ts。
+// 今天它住 src/frontend/ui/features/machines/settings/machine-aliases.ts（机器页「本机 → 工具 → 别名」），
 // shell 文本由后端渲染；单测在 tests/frontend/ui/settings/machine-aliases.vitest.ts。
 
 describe("F45 parseAddressLines", () => {
@@ -387,6 +394,33 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     expect(chanOps.filter((o) => o === "forward-list"), "到点没去停经它的转发").toHaveLength(1);
   });
 
+  it("删一台到点：只停经它的那几条转发，别台的不碰；撤销了一条都不停", async () => {
+    const fwd = (id: string, origin: string) => ({ id, origin, localPort: 1, remoteHost: "localhost", remotePort: 2, state: "running", said: id });
+    ipcReplies.set("machine-interrupts", (_o: string, req: Record<string, unknown>) => ({ relayedSessions: 0, relayedMaybe: 0, liveStreams: 0, forwards: req.machine === "a" ? 2 : 0 }));
+    ipcReplies.set("forward-list", { forwards: [fwd("fa1", "a"), fwd("fb1", "b"), fwd("fa2", "a")] });
+    ipcReplies.set("forward-stop", {});
+    try {
+      const stops = (): unknown[] => chanSent.filter((c) => c.op === "forward-stop").map((c) => c.req);
+      // 撤销了 ⇒ 不停。
+      let sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")]);
+      chanSent.length = 0;
+      await removeAt(sec, 0, false);
+      const undo = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (b.textContent ?? "").startsWith(copyText("kit.toast.undo")));
+      undo.at(-1)!.click();
+      for (let k = 0; k < 8; k++) await new Promise((r) => setTimeout(r, 0));
+      expect(stops(), "撤销了还去停").toEqual([]);
+      // 到点 ⇒ 只停经 a 的那两条，b 的不碰。
+      document.body.replaceChildren();
+      sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")]);
+      chanSent.length = 0;
+      await removeAt(sec, 0, true);
+      for (let k = 0; k < 8; k++) await new Promise((r) => setTimeout(r, 0));
+      expect(stops()).toEqual([{ id: "fa1" }, { id: "fa2" }]);
+    } finally {
+      for (const k of ["machine-interrupts", "forward-list", "forward-stop"]) ipcReplies.delete(k);
+    }
+  });
+
   it("★ 删机器：撤销条到点才交本机后端清掉那台的上次值；撤销了就不清", async () => {
     const sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")]);
     const forgets = () => chanSent.filter((c) => c.op === "last-seen-write").map((c) => [c.origin, c.req]);
@@ -483,7 +517,7 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     // 「`MACHINE_PAGE_PREFIX` 后面直接跟一个会变的表达式」这件事本身。
     // 任何一处把公式抄回去，这条就红。
     const code = stripComments(
-      readFileSync(resolve(process.cwd(), "src/frontend/ui/settings/remote-section.ts"), "utf8"),
+      readFileSync(resolve(process.cwd(), "src/frontend/ui/features/machines/settings/remote-section.ts"), "utf8"),
       "ts",
     );
     // 允许的两处：`LOCAL_MACHINE_PAGE_ID` 那个常量、以及 `assignPageId` 里的 `stem`。
@@ -618,6 +652,77 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     for (const r of rows) expect(r.querySelector("input")).toBeNull();
   });
 
+  it("★ 开设置窗那一下（构造那一趟还没读回又叫 refresh）：机器表只读一次", async () => {
+    const p = fakePages();
+    vi.mocked(loadConfig).mockResolvedValue({ keepMe: 1 } as unknown as Awaited<ReturnType<typeof loadConfig>>);
+    fakeMachines.disk.mockReturnValue([mkH("a", "1.1.1.1")]);
+    chanOps.length = 0;
+    const sec = new RemoteSection({ headless: true, pages: p.host });
+    await sec.refresh();
+    expect(chanOps.filter((op) => op === "machines-read")).toHaveLength(1);
+  });
+
+  it("★ 机器表再读回来、没变：一页不撤、不重注册（正在看的那一页留着）", async () => {
+    const p = fakePages();
+    const sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")], p.host);
+    const added = p.added.length;
+    await sec.refresh();
+    expect(p.removed).toEqual([]);
+    expect(p.added).toHaveLength(added);
+    expect(sec.element.querySelectorAll(".remote-machine-row")).toHaveLength(3);
+  });
+
+  it("★ 机器表再读回来、别处改了一台 · 少了一台：改的那台在原页上换新值，只撤少的那一页", async () => {
+    const p = fakePages();
+    // 机器表金样里录着的两张：devbox · gpu ⇒ 只剩 gpu、地址换了。
+    const before = [
+      { label: "devbox", host: "d.lan", port: 22, user: "u" },
+      { label: "gpu", host: "g.lan", port: 22, user: "u" },
+    ] as unknown as Host[];
+    const sec = await mount(before, p.host);
+    const pageOfGpu = p.added.find((x) => x.id === "machine:gpu")!.element;
+    fakeMachines.disk.mockReturnValue([mkH("gpu", "5.5.5.5")]);
+    await sec.refresh();
+    expect(p.removed).toEqual(["machine:devbox"]);
+    expect(p.added.filter((x) => x.id === "machine:gpu")).toHaveLength(1);
+    expect([...pageOfGpu.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value)).toContain("5.5.5.5");
+    const rows = [...sec.element.querySelectorAll<HTMLElement>(".remote-machine-row")].map((r) => r.dataset.pageId);
+    expect(rows).toEqual([LOCAL_MACHINE_PAGE_ID, "machine:gpu"]);
+  });
+
+  it("★ 机器表里两台同名（手改出来的）再读回来：还是两张卡，各认各的那一条", async () => {
+    const p = fakePages();
+    const sec = await mount([mkH("dup", "1.1.1.1"), mkH("dup", "2.2.2.2")], p.host);
+    await sec.refresh();
+    const cards = (sec as unknown as { cards: { collect(): Host }[] }).cards;
+    expect(cards.map((c) => c.collect().host)).toEqual(["1.1.1.1", "2.2.2.2"]);
+    expect(p.removed).toEqual([]);
+  });
+
+  it("★ 删了一台、撤销条还在时机器表读回来（盘上还有它）：不另建一张，撤销照样放回原来那张", async () => {
+    const sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")]);
+    await removeAt(sec, 0, false);
+    expect(sec.element.querySelectorAll(".remote-machine-remove")).toHaveLength(1);
+    await sec.refresh();
+    expect(sec.element.querySelectorAll(".remote-machine-remove"), "读回来又建了一张被删的").toHaveLength(1);
+    const undo = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (b.textContent ?? "").startsWith(copyText("kit.toast.undo")));
+    undo.at(-1)!.click();
+    for (let k = 0; k < 4; k++) await new Promise((r) => setTimeout(r, 0));
+    const cards = (sec as unknown as { cards: { collect(): Host }[] }).cards;
+    expect(cards.map((c) => c.collect().label).sort()).toEqual(["a", "b"]);
+  });
+
+  it("★ 机器表再读回来、多了一台：只加那一台，已有的不撤", async () => {
+    const p = fakePages();
+    const sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")], p.host);
+    fakeMachines.disk.mockReturnValue([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2"), mkH("c", "3.3.3.3")]);
+    await sec.refresh();
+    expect(p.removed).toEqual([]);
+    expect(p.added.slice(3).map((x) => x.id)).toEqual(["machine:c"]);
+    const rows = [...sec.element.querySelectorAll<HTMLElement>(".remote-machine-row")].map((r) => r.dataset.pageId);
+    expect(rows).toEqual([LOCAL_MACHINE_PAGE_ID, "machine:a", "machine:b", "machine:c"]);
+  });
+
   it("★ 卡片交出「连接 / 组件」两块；恢复命令不在机器卡上（住那台后端，机器页「这台上的 cc-monitor」里那一格问那台）", async () => {
     const p = fakePages();
     await mount([mkH("a", "1.1.1.1")], p.host);
@@ -688,6 +793,7 @@ describe("S1 RemoteSection：保存走局部合并", () => {
       dot: "up",
       linked: true,
       offline: false,
+      askSummary: true,
       reason: null,
       stage: null,
       version: null,
@@ -712,6 +818,41 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     expect(p.renamed.some((r) => r.id === "machine:a")).toBe(false);
   });
 
+  it("★ 问不问那台的账号摘要只照成品 `askSummary`，不照 `state` 另判", async () => {
+    const p = fakePages();
+    const sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2")], p.host);
+    const asked = (id: string) => sec.element.querySelector<HTMLElement>(`.remote-machine-row[data-page-id="${id}"]`)!.dataset.summaryAsked;
+    const m = (over: Partial<MachineState>): MachineState => ({
+      name: "m",
+      state: "up",
+      dot: "up",
+      linked: true,
+      offline: false,
+      askSummary: true,
+      reason: null,
+      stage: null,
+      version: null,
+      os: null,
+      word: "",
+      said: "",
+      offlineSaid: "m 离线",
+      heldSaid: "m 离线 · 连上后补交",
+      withdrawHeld: "夹具·撤着",
+      rewindHeld: "夹具·上一版撤着",
+      fixes: [],
+      seenHostKey: null,
+      expectedHostKey: null,
+      detail: null,
+      ...over,
+    });
+    // 连着、成品说不问 ⇒ 不问。
+    sec.setMachine("machine:a", m({ askSummary: false }));
+    expect(asked("machine:a")).toBeUndefined();
+    // 停用、成品说问 ⇒ 照问（没连着 ⇒ 拿上次的那一问）。
+    sec.setMachine("machine:b", m({ state: "disabled", dot: "off", linked: false, askSummary: true }));
+    expect(asked("machine:b")).toBe("down");
+  });
+
   it("★ 页头那一句照摆本机后端合好的计数那一句，界面不数；本机后端没起来 ⇒ 不出，等下一份", async () => {
     const p = fakePages();
     const sec = await mount([mkH("a", "1.1.1.1"), mkH("b", "2.2.2.2"), mkH("c", "3.3.3.3")], p.host);
@@ -723,6 +864,7 @@ describe("S1 RemoteSection：保存走局部合并", () => {
       dot: "up",
       linked: true,
       offline: false,
+      askSummary: true,
       reason: null,
       stage: null,
       version: null,
@@ -771,6 +913,7 @@ describe("S1 RemoteSection：保存走局部合并", () => {
       dot: "pending",
       linked: false,
       offline: false,
+      askSummary: true,
       reason: null,
       stage: null,
       version: null,
@@ -833,9 +976,9 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     expect(pageEl.querySelector("input")).not.toBeNull();
   });
 
-  it("★ 重新加载配置时先收掉上一批机器页（否则导航里越积越多死项）", async () => {
+  it("★ 重新加载配置时盘上没了的那台收掉页（否则导航里越积越多死项）", async () => {
     // `refresh()` 每次打开设置都会跑。不收旧页的话，改一次机器名就会在导航里
-    // 同时留下新旧两项，而旧那项点进去是一台已经不存在的机器。
+    // 同时留下新旧两项，而旧那项点进去是一台已经不存在的机器。本机那一页建一次就留着。
     const p = fakePages();
     const sec = await mount([mkH("a", "1.1.1.1")], p.host);
     expect(p.added.map((x) => x.title)).toEqual([copyText("control.machine.unsure"), "a"]);
@@ -844,7 +987,8 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     await sec.refresh();
 
     expect(p.removed).toContain("machine:a");
-    expect(p.added.map((x) => x.title)).toEqual([copyText("control.machine.unsure"), "a", copyText("control.machine.unsure"), "b"]);
+    expect(p.removed).toEqual(["machine:a"]);
+    expect(p.added.map((x) => x.title)).toEqual([copyText("control.machine.unsure"), "a", "b"]);
     // 列表里也只剩新的那一台（外加恒在的本机行）
     const rows = [...sec.element.querySelectorAll<HTMLElement>(".remote-machine-row")];
     expect(rows.map((r) => r.dataset.pageId)).toEqual([
@@ -1184,6 +1328,39 @@ describe("S1 RemoteSection：保存走局部合并", () => {
     });
   });
 
+  describe("忘掉主机指纹", () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    it("★ 点［忘记…］先出醒目的二次确认：取消 ⇒ 一问都不发；确认 ⇒ 只问一次本机后端 `host-keys-forget`，带这一台", async () => {
+      const fp = "SHA256:QHfm7CD7FzWxZSMLUA4iqu2RyGLyQ1F37pvqnJSiVmI";
+      machinesReplyEdit.fn = (op, reply) => (op === "machines-read" ? { ...reply, hostKeys: { a: [fp] } } : reply);
+      try {
+        const p = fakePages();
+        await mount([mkH("a", "1.1.1.1")], p.host);
+        const page = p.added.find((x) => x.id === "machine:a")!.element;
+        const link = [...page.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copyText("machineCard.field.resetFingerprint"));
+        expect(link, "库里记着这台的指纹却没有［忘记…］").toBeDefined();
+        expect(link!.hidden).toBe(false);
+        const forgets = (): typeof chanSent => chanSent.filter((c) => c.op === "host-keys-forget");
+        const before = forgets().length;
+        link!.click();
+        for (let i = 0; i < 4; i++) await tick();
+        let dlg = document.querySelector<HTMLElement>('[role="alertdialog"]');
+        expect(dlg, "没有二次确认就动手了").not.toBeNull();
+        [...dlg!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copyText("kit.dialog.cancel"))!.click();
+        for (let i = 0; i < 4; i++) await tick();
+        expect(forgets().length, "取消了还去忘").toBe(before);
+        link!.click();
+        for (let i = 0; i < 4; i++) await tick();
+        dlg = document.querySelector<HTMLElement>('[role="alertdialog"]');
+        [...dlg!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copyText("mobSsh.forgetAll.ok"))!.click();
+        for (let i = 0; i < 4; i++) await tick();
+        expect(forgets().slice(before)).toEqual([{ origin: LOCAL, op: "host-keys-forget", req: { machine: "a" } }]);
+      } finally {
+        machinesReplyEdit.fn = undefined;
+      }
+    });
+  });
+
   describe("连接这台（每台一个开关，当场生效）", () => {
     const tick = () => new Promise((r) => setTimeout(r, 0));
     it("★ 关掉 ⇒ 本机后端那张表那台记 connect:false（对齐那几条流是壳照 `changed {machines}` 做的，界面不另叫）；「已停用」只照那台状态画（空心点 ＋ 词 ＋［连接］）；点［连接］⇒ 记回 true", async () => {
@@ -1207,6 +1384,7 @@ describe("S1 RemoteSection：保存走局部合并", () => {
         dot: "off",
         linked: false,
         offline: false,
+        askSummary: false,
         reason: null,
         stage: null,
         version: null,
@@ -1239,6 +1417,7 @@ describe("S1 RemoteSection：保存走局部合并", () => {
         dot: "up",
         linked: true,
         offline: false,
+        askSummary: true,
         reason: null,
         stage: null,
         version: null,
@@ -1374,3 +1553,17 @@ describe("remote 段认不出 ⇒ 机器列表顶上说一句、一台都不显�
   });
 });
 
+
+describe("列表那一行右侧那一句照那台写好的 meta.summary", () => {
+  it("★ 问到 ⇒ 恰是那一句（界面不数号、不按没启用 · 做不了挑字）；没问到 ⇒ 上次那一份的；都没有 ⇒ 空", () => {
+    // 那一句是后端写好的：故意写成跟号数 · 默认号都对不上的字，界面一自己拼就红。
+    const meta = { enabled: false, unsupported: null, effectiveDefault: "work", summary: "夹具·那台写好的那一句" } as never;
+    const acct = (name: string) => ({ name, isDefault: false }) as never;
+    const up = { origin: "gpu-01", available: true, error: null, oldBackend: false, meta, accounts: [acct("a"), acct("b")], notice: null };
+    expect(accountsSummary(up)).toBe("夹具·那台写好的那一句");
+    const down = { ...up, available: false, meta: null, accounts: [] };
+    const last = { enabled: true, unsupported: "做不了", effectiveDefault: null, summary: "夹具·上次那一句" } as never;
+    expect(accountsSummary({ ...down, last: { meta: last, accounts: [], seen: { atMs: 1, said: "s" } } })).toBe("夹具·上次那一句");
+    expect(accountsSummary({ ...down, last: null })).toBe("");
+  });
+});

@@ -1,13 +1,13 @@
 //! **各台在等人的合成一份**（`sessions-needs-merge` 的回包 · 手机核心逐台问完合的那一份，同一处）：
 //! 每台交它答回来的 `sessions-needs` 整份原样，这里分成待答请求 · 需手动两列（[`column_of`] 一处判）、各照 `rank` 排、各数各的，
 //! 带上会外读不出的那几台与没问到的那几台，写好两列头那一句 · 窗口标题 · 读不出那一行（出口照摆，不带参数取字）。
-//! 先后只看 `rank`（那台写好的：会话照 `needs.rank`，计划 · 会外各占会话之后的一档）；纯计算。线上那几形住 `cmd_wire::needs`。
+//! 先后只看 `rank`（那台写好的：会话照 `needs.rank`，计划 · 会外各占会话之后的一档）；纯计算。线上那几形住 `cmd_wire::sessions::asks::needs`。
 
 use cmd_wire::cells::Words;
-use cmd_wire::needs::{
+use cmd_wire::phone::CallEnd;
+use cmd_wire::sessions::asks::needs::{
     NeedsAt, NeedsColumn, NeedsDown, NeedsEnded, NeedsItem, NeedsList, NeedsMerged, NeedsUnreadable,
 };
-use cmd_wire::phone::CallEnd;
 use cmd_wire::Machine;
 use copy_core::copy_text;
 
@@ -51,9 +51,9 @@ pub fn missed<T: serde::de::DeserializeOwned>(
                 detail,
             )
         }),
-        CallEnd::Timeout { said, detail, .. } | CallEnd::Cancelled { said, detail, .. } => {
-            Err((said, detail))
-        }
+        CallEnd::Timeout { said, detail, .. }
+        | CallEnd::Cancelled { said, detail, .. }
+        | CallEnd::Unsure { said, detail, .. } => Err((said, detail)),
         CallEnd::Down { .. } => Err((copy_core::offline(name), String::new())),
         CallEnd::Unreadable { detail, .. } => Err((copy_core::reply_unreadable(name), detail)),
     }
@@ -118,9 +118,11 @@ pub fn merge_needs(
     let mut items: Vec<NeedsAt> = answered
         .into_iter()
         .flat_map(|(origin, list)| {
+            let sent_at = list.sent_at;
             list.items.into_iter().map(move |item| NeedsAt {
                 origin: origin.clone(),
                 item,
+                sent_at,
             })
         })
         .collect();

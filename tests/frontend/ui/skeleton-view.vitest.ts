@@ -12,9 +12,9 @@
  * 视口外的卡交回占位在 `skeleton-view-release.vitest.ts`，冷开只建一屏在 `skeleton-view-cold-open.vitest.ts`。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { estimateFromFacts, initialColumnWidth, type SkeletonFacts } from "../../../src/frontend/ui/height-estimate";
-import { SkeletonLedger } from "../../../src/frontend/ui/live-window";
-import { SKELETON_GAP_CLASS, SkeletonView, ledgerFromIndex } from "../../../src/frontend/ui/skeleton-view";
+import { estimateFromFacts, initialColumnWidth, type SkeletonFacts } from "../../../src/frontend/ui/features/sessions/record/height-estimate";
+import { SkeletonLedger } from "../../../src/frontend/ui/features/sessions/record/live-window";
+import { SKELETON_GAP_CLASS, SkeletonView, ledgerFromIndex } from "../../../src/frontend/ui/features/sessions/record/skeleton-view";
 import { nonEmpty } from "../../test-support/non-empty";
 import { UNTIL_CEILING } from "../../test-support/wall-ceiling";
 import { indexPages } from "../../test-support/pack-index";
@@ -348,7 +348,7 @@ describe("〔RENDER2〕第二级估高", () => {
   });
 
   it("只交视口上下 2 屏之内的占位行；回来的高换进占位、视口里那张已渲染卡的屏幕位置不动", async () => {
-    const { HeightRefiner } = await import("../../../src/frontend/ui/height-refiner");
+    const { HeightRefiner } = await import("../../../src/frontend/ui/features/sessions/record/height-refiner");
     const s = setup(3000, 2990);
     s.view.attach(2990);
     // 视口停在占位最下沿、露出已渲染的第一张卡（seq 2990）
@@ -385,7 +385,7 @@ describe("〔RENDER2〕第二级估高", () => {
 
 describe("〔RENDER2〕第二级与第一级同一套外框常数", () => {
   it("正文量法换成第一级那份算术时，第二级 == 第一级（user / assistant、带代码块与折叠单元）", async () => {
-    const { refineItemOf, refinedHeight, estimateFromFacts } = await import("../../../src/frontend/ui/height-estimate");
+    const { refineItemOf, refinedHeight, estimateFromFacts } = await import("../../../src/frontend/ui/features/sessions/record/height-estimate");
     // 第一级的字宽算术（`factLines`：CJK 全宽、其余 0.52em，硬行数 ＋ 总宽 / 列宽）——替身量法照抄它
     const arith = (it: { text: string; font: string; lineHeightPx: number; widthPx: number }): number => {
       const size = it.font.startsWith("14px") ? 14 : 15;
@@ -454,7 +454,7 @@ describe("〔P3〕列宽变了", () => {
   });
 
   it("算的途中列宽变了 ⇒ 回来的高整批丢掉（回 false），账本里一行都不收", async () => {
-    const { HeightRefiner } = await import("../../../src/frontend/ui/height-refiner");
+    const { HeightRefiner } = await import("../../../src/frontend/ui/features/sessions/record/height-refiner");
     const s = setup(300, 290);
     s.view.attach(290);
     let release!: () => void;
@@ -469,9 +469,9 @@ describe("〔P3〕列宽变了", () => {
   });
 
   it("宿主接线：量到列宽变了 ⇒ 重估，离视口再远的精算行也按新列宽重交 Worker", async () => {
-    const { HeightRefiner } = await import("../../../src/frontend/ui/height-refiner");
-    const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-    const { TabStore } = await import("../../../src/frontend/ui/tab-store");
+    const { HeightRefiner } = await import("../../../src/frontend/ui/features/sessions/record/height-refiner");
+    const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+    const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
     const s = setup(3000, 2990);
     s.view.attach(2990);
     s.layout.scrollTop = s.ledger.heightOf(0, 2990) - VIEW_H / 2; // 视口在最下面，第 10 行远在几十屏之外
@@ -502,8 +502,8 @@ describe("〔P3〕列宽变了", () => {
   });
 
   it("宿主接线：大账本改列宽只当场估视口附近，远处的行空闲时一段一段补完（同一个排着的不重复排）", async () => {
-    const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-    const { TabStore } = await import("../../../src/frontend/ui/tab-store");
+    const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+    const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
     const total = 45_000; // 过了 `SkeletonView.LAZY_ROWS` 才只当场估附近；远处的比一段（`SETTLE_ROWS`）多 ⇒ 要补好几段
     const s = setup(total, total - 10);
     s.view.attach(total - 10);
@@ -530,9 +530,9 @@ describe("〔P3〕列宽变了", () => {
   it("宿主接线·第二级：只要会建卡的行、连着的并成一段一问；算的途中列宽变了 ⇒ 放回、接着交；回来时 tab 已换代 ⇒ 不收", async () => {
     const { invoke } = await import("@tauri-apps/api/core");
     const { recordReadCalls } = await import("../../test-support/chan-fake");
-    const { HeightRefiner } = await import("../../../src/frontend/ui/height-refiner");
-    const { TabStreamView } = await import("../../../src/frontend/ui/tab-stream-view");
-    const { TabStore } = await import("../../../src/frontend/ui/tab-store");
+    const { HeightRefiner } = await import("../../../src/frontend/ui/features/sessions/record/height-refiner");
+    const { TabStreamView } = await import("../../../src/frontend/ui/features/sessions/tab-stream-view");
+    const { TabStore } = await import("../../../src/frontend/ui/features/sessions/tab-store");
     vi.mocked(invoke).mockClear();
     // 第 i 行在文件里占 [10i, 10i + 10)；第 7 行不建卡（没有正文）
     const s = setup(20, 10, () => 60, Array.from({ length: 20 }, (_, i) => (i === 7 ? { o: i * 10, n: 10, t: "reply" } : { ...asst(), o: i * 10, n: 10 })));

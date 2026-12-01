@@ -2,10 +2,10 @@
 //!
 //! 用到它的两块之间零互相依赖（文件管理那一块是独立的包，只引纯工具与平台两层；原生那一块的两台之间复制（`transfer-copy`）也不引它），共用的只许住 `common/`：
 //! - 文件管理那一块：覆盖写 · 读改写 · 复制 · 上传提交（`files/write.rs` · `files/commit.rs`）都经 [`land`] 换上内容；
-//! - 原生那一块两台之间复制的 SFTP 腿（`control/transfer.rs`）：下载先写进本机暂存区（续传的本钱也住那儿），传完经 [`land`] 上位（落点在别的盘上 ⇒ 退回旁名复制：本机多抄一整份，家目录那个盘先要容得下整份）。
+//! - 原生那一块两台之间复制的 SFTP 腿（`control/files/transfer.rs`）：下载先写进本机暂存区（续传的本钱也住那儿），传完经 [`land`] 上位（落点在别的盘上 ⇒ 退回旁名复制：本机多抄一整份，家目录那个盘先要容得下整份）。
 //!
 //! 暂存区本身的落点（家目录相对）住契约 crate（`relay_route_core::STAGING_DIR_REL`，家目录相对路径那一张表），这里转出；
-//! 暂存件的键长与后缀两侧（造键的 SFTP 腿 `control/transfer.rs` · 提交的那台后端）认同一份。
+//! 暂存件的键长与后缀两侧（造键的 SFTP 腿 `control/files/transfer.rs` · 提交的那台后端）认同一份。
 
 use crate::common::root_path::{walk_in_root, Last};
 use crate::common::said::Said;
@@ -139,10 +139,18 @@ pub fn in_place_reason(links: u64, owner: u32, me: u32) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("、"))
 }
 
+/// 盖掉一份已在的文件时就不就地写（截断再写）—— 只在这里判，三样都由调用方递进来（本函数不查平台）：
+/// `own` = 落点在这台后端自家目录里（`platform::fs::inside_own_dir`）· `windows` = 这台是 Windows · `why` = [`in_place_reason`] 说的原因。
+/// 自家目录里 ⇒ 恒否：那是后端自己的状态（同 `Own::write`），写到一半断了不许留半份；硬链接 · 属主不对在那里本来就不该有，
+/// Windows 上换名换掉的 ACL 也是自家目录继承来的那一份。自家目录外：Windows（换名会换掉 ACL）或有原因 ⇒ 就地。
+pub fn in_place(own: bool, windows: bool, why: Option<&str>) -> bool {
+    !own && (windows || why.is_some())
+}
+
 /// **落进用户目录**：换掉 `root ＋ rel` 那一份文件的内容（不在就新建）。回 `(落点, 字节数)`。
 ///
-/// - 已在：解到底改真文件（经链接跑出根 ⇒ 拒）；权限位沿用它；有硬链接 / 属主不是后端这个用户 / Windows（换名会换掉 ACL）⇒
-///   就地写（截断再写 ＋ 落盘，记一行「这一次不是原子写」）。xattr 不跟过来是已知代价。
+/// - 已在：解到底改真文件（经链接跑出根 ⇒ 拒）；权限位沿用它；落点不在后端自家目录里、且有硬链接 / 属主不是后端这个用户 / Windows（换名会换掉 ACL）⇒
+///   就地写（判只在 [`in_place`]）（截断再写 ＋ 落盘，记一行「这一次不是原子写」）。xattr 不跟过来是已知代价。
 /// - 不在：权限位取 `fresh`，缺 ⇒ 落在后端自家目录里的收紧、别处按 umask。上位走不覆盖改名。
 /// - 原子那一支：同目录 `O_EXCL` 旁名 → 先定权限位 → 写满 → 落盘 → 上位 → 目录落盘；失败删掉自己的旁名，目标不动。
 ///   暂存件同盘时省掉旁名（定权限位 ＋ 落盘之后它自己上位）；跨盘（改名回 `CrossesDevices`）退回旁名那一支。
@@ -206,18 +214,22 @@ pub fn land(
         let why = links_and_owner(&real).and_then(|(links, owner)| {
             in_place_reason(links, owner, crate::platform::paths::current_uid())
         });
-        if cfg!(windows) {
+        let in_place = in_place(
+            crate::platform::fs::inside_own_dir(&real),
+            cfg!(windows),
+            why.as_deref(),
+        );
+        if in_place && cfg!(windows) {
             tracing::warn!(
                 "换内容 {}：Windows 上换名会换掉 ACL —— 就地写",
                 real.display()
             );
-        } else if let Some(why) = &why {
+        } else if let (true, Some(why)) = (in_place, &why) {
             tracing::warn!(
                 "换内容 {}：这一次不是原子写，因为{why} —— 改成就地写",
                 real.display()
             );
         }
-        let in_place = cfg!(windows) || why.is_some();
         (real, Some(md.permissions()), in_place)
     } else {
         let perms = fresh.or_else(|| own_mode(&at, false));
@@ -340,3 +352,7 @@ fn placed_err(dst: &Path, e: std::io::Error) -> LandErr {
         &e,
     )
 }
+
+#[cfg(test)]
+#[path = "../../../tests/backend/common/staging_tests.rs"]
+mod tests;

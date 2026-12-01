@@ -1,19 +1,22 @@
 //! 关主窗那一下归壳一处（`main_close.rs`）：壳自己问本机后端（有期限）、自己弹框、自己销毁，网页 JS 卡住也关得掉。
-//! 会断什么由后端写好（`rows`），壳只画。
-use super::{closing_exits, dialog_text, request_of, settle};
+//! 会断什么连整段正文都由后端写好（`confirm`），壳只摆，不照 `rows` 另拼。
+use super::{closing_exits, request_of, settle};
 use crate::chan::host::busy::FilewinTotals;
+use cmd_wire::cells::Words;
 use cmd_wire::machine::{InterruptAct, InterruptRow, MachineInterruptsReply};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-fn reply(rows: Vec<InterruptRow>) -> MachineInterruptsReply {
+/// 回包：行照带（设置窗画它），正文是后端拼好的那一段（与行故意不同，证明壳不照行另拼）。
+fn reply(confirm: Option<&str>) -> MachineInterruptsReply {
     MachineInterruptsReply {
         relayed_sessions: Some(0),
         relayed_maybe: 0,
         live_streams: 0,
         forwards: 0,
-        rows,
+        rows: two_rows(),
+        confirm: confirm.map(|t| Words(t.into())),
     }
 }
 
@@ -58,7 +61,7 @@ async fn nothing_cut_closes_without_asking() {
     let a = asked.clone();
     let go = settle(
         true,
-        || async { Some(reply(Vec::new())) },
+        || async { Some(reply(None)) },
         Duration::from_secs(10),
         move |_| {
             a.fetch_add(1, Ordering::Relaxed);
@@ -71,12 +74,12 @@ async fn nothing_cut_closes_without_asking() {
 }
 
 #[tokio::test]
-async fn rows_from_the_backend_are_shown_as_written_and_cancel_keeps_the_window() {
+async fn the_backends_text_is_shown_as_written_and_cancel_keeps_the_window() {
     let seen = Arc::new(Mutex::new(String::new()));
     let s = seen.clone();
     let go = settle(
         true,
-        || async { Some(reply(two_rows())) },
+        || async { Some(reply(Some("WHOLE"))) },
         Duration::from_secs(10),
         move |body: String| async move {
             *s.lock().unwrap() = body;
@@ -85,8 +88,7 @@ async fn rows_from_the_backend_are_shown_as_written_and_cancel_keeps_the_window(
     )
     .await;
     assert!(!go);
-    assert_eq!(*seen.lock().unwrap(), "cut\n· a\n· b\n\nkeep\n· c");
-    assert_eq!(dialog_text(&two_rows()), "cut\n· a\n· b\n\nkeep\n· c");
+    assert_eq!(*seen.lock().unwrap(), "WHOLE");
 }
 
 #[tokio::test]
@@ -97,7 +99,7 @@ async fn another_window_holding_the_process_closes_without_asking() {
         false,
         move || {
             a.fetch_add(1, Ordering::Relaxed);
-            async { Some(reply(two_rows())) }
+            async { Some(reply(Some("WHOLE"))) }
         },
         Duration::from_secs(10),
         move |_| {
@@ -141,7 +143,10 @@ fn the_question_carries_every_machine_and_the_file_windows_counts() {
 #[test]
 fn the_web_page_does_not_take_over_closing_the_main_window() {
     let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui");
-    let own_windows = ["settings/panel.ts", "views/agent-window.ts"];
+    let own_windows = [
+        "settings/panel.ts",
+        "features/sessions/views/agent-window.ts",
+    ];
     let files = guard_core::scan_tree!(&ui, &["ts"]);
     let hits: Vec<String> = files
         .iter()

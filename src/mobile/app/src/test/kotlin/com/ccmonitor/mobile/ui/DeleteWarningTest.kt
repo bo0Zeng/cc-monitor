@@ -1,6 +1,6 @@
 package com.ccmonitor.mobile.ui
 
-import com.ccmonitor.mobile.ui.identity.identityDeleteWarning
+import com.ccmonitor.mobile.ui.machines.identityDeleteWarning
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

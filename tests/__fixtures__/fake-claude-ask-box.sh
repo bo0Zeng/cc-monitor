@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # 替身：画跟 Claude Code（实测 2.1.322）批准框同形的框，供读屏认框的夹具截屏（`claude-ask-box-*.screen.txt`）。不是 claude，不联网，只画字。
-# 用法：fake-claude-ask-box.sh '<种类>|<命令>|<说明>[|<标题>]' …   种类空 ⇒ 主会话那一条（标题不带 from、底行不带 ctrl+x 那一截）。
-# 几条一起给 ⇒ 排成一队：标题右边画 `k of n`（k 第几条、n 这一批共几条）；按 `1` 或 Esc 换下一条，排空了回到输入框。
+# 用法：fake-claude-ask-box.sh '<种类>|<命令>|<说明>[|<标题>[|<排法>]]' …   种类空 ⇒ 主会话那一条（标题不带 from、底行不带 ctrl+x 那一截）。
+# 排法（照 2.1.326 实测）：空 ⇒ 编号排法；`r:<理由>` ⇒ 编号排法，第二道虚线与问句之间多一行 `│ <理由>`、问句前与底行前各空一行；
+# `n:<理由>` ⇒ 默认否排法（auto mode 自己要人批的那一种）：不画 Tip，第二道虚线下一行 `<理由>`、空一行、问句，
+# 两项不带编号、否在前（`❯ No` · `  Yes`），光标起在 No、↓ ↑ 挪光标、数字键不起作用、回车选光标那一项，空一行再底行。
+# 几条一起给 ⇒ 排成一队：标题右边画 `k of n`（k 第几条、n 这一批共几条）；按 `1`（编号排法）· 回车（默认否排法）· Esc 换下一条，排空了回到输入框。
 # 排法（照窗口宽，`stty size` 读）：
 # - 标题与 `k of n` 放得下一行 ⇒ 一行，`k of n` 靠右；放不下 ⇒ 「Bash command」与「· from the <种类> agent」两栏照 flex 收缩分宽、各自折行，`k of n` 不画；
 # - 命令连左边一格放得下 ⇒ 原样一行；放不下 ⇒ 每行前面 `│ `，按词折（比一行还长的词就地硬折，wrap-ansi hard 那一种）；
@@ -46,8 +49,8 @@ cut_to() { # cut_to <宽> <文字>：放不下 ⇒ 截到宽、末尾 `…`
 rep() { local s="" i; for ((i = 0; i < $2; i++)); do s+=$1; done; printf '%s' "$s"; }
 
 box() { # box <请求>：框的每一行
-  local kind cmd desc title
-  IFS='|' read -r kind cmd desc title <<<"$1"
+  local kind cmd desc title layout
+  IFS='|' read -r kind cmd desc title layout <<<"$1"
   title=${title:-Bash command}
   local inner=$((COLS - 2)) right="" count=""
   [ -n "$kind" ] && right="· from the $kind agent"
@@ -80,7 +83,7 @@ box() { # box <请求>：框的每一行
       printf '%s\n' "${row%"${row##*[! ]}"}"
     done
   fi
-  printf ' '; cut_to $((inner)) 'Tip: auto mode handles these prompts for you — choose "switch to auto mode" below'
+  [ "${layout:0:2}" = "n:" ] || { printf ' '; cut_to $((inner)) 'Tip: auto mode handles these prompts for you — choose "switch to auto mode" below'; }
   printf ' '; cut_to "$inner" "$desc"
   rep ╌ "$COLS"; echo
   local l
@@ -90,6 +93,21 @@ box() { # box <请求>：框的每一行
     while IFS= read -r l; do printf ' │ %s\n' "$l"; done < <(wrap $((COLS - 4)) "$cmd")
   fi
   rep ╌ "$COLS"; echo
+  local foot="Esc to cancel · Tab to amend"
+  [ -n "$kind" ] && foot+=" · ctrl+x ctrl+k twice to stop background agents"
+  if [ "${layout:0:2}" = "n:" ]; then
+    printf ' '; cut_to "$inner" "${layout:2}"
+    echo
+    echo " Do you want to proceed?"
+    if ((cursor == 0)); then printf ' ❯ No\n   Yes\n'; else printf '   No\n ❯ Yes\n'; fi
+    echo
+    printf ' '; cut_to "$inner" "$foot"
+    return
+  fi
+  if [ "${layout:0:2}" = "r:" ]; then
+    while IFS= read -r l; do printf ' │ %s\n' "$l"; done < <(wrap $((COLS - 4)) "${layout:2}")
+    echo
+  fi
   echo " Do you want to proceed?"
   local opts=("Yes" "Yes, and always allow access to /work from this project" "Yes, and switch to auto mode · auto mode handles these prompts for you" "No")
   local k first
@@ -104,8 +122,7 @@ box() { # box <请求>：框的每一行
       fi
     done < <(wrap $((COLS - 7)) "${opts[k]}")
   done
-  local foot="Esc to cancel · Tab to amend"
-  [ -n "$kind" ] && foot+=" · ctrl+x ctrl+k twice to stop background agents"
+  [ "${layout:0:2}" = "r:" ] && echo
   printf ' '; cut_to "$inner" "$foot"
 }
 
@@ -125,13 +142,27 @@ prompt() {
 
 stty -echo -icanon
 while ((at < total)); do
-  mapfile -t B < <(box "${queue[at]}")
-  draw "${B[@]}"
+  IFS='|' read -r _ _ _ _ layout <<<"${queue[at]}"
+  cursor=0
   while :; do
+    mapfile -t B < <(box "${queue[at]}")
+    draw "${B[@]}"
     IFS= read -rsn1 key
-    case $key in
-      1 | $'\e') break ;;
-    esac
+    if [ "$key" = $'\e' ]; then
+      rest=""
+      IFS= read -rsn2 -t 0.05 rest || true
+      case $rest in
+        '') break ;;
+        '[B' | 'OB') [ "${layout:0:2}" = "n:" ] && cursor=1 ;;
+        '[A' | 'OA') cursor=0 ;;
+      esac
+      continue
+    fi
+    if [ "${layout:0:2}" = "n:" ]; then
+      [ -z "$key" ] && break
+    else
+      [ "$key" = 1 ] && break
+    fi
   done
   at=$((at + 1))
 done

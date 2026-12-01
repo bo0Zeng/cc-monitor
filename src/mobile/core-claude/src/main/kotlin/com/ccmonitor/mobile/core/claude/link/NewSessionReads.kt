@@ -15,7 +15,7 @@ import com.ccmonitor.mobile.core.wire.gen.RotationStrategiesReply
 import com.ccmonitor.mobile.core.wire.gen.AccountsList as WireAccounts
 
 /*
- * 新建会话那几屏问那台的几条（`IPC-COMMANDS.md` 各节）：手机只拼入参、解成品，默认值 · 能不能选 · 在不在都是那台的事实。
+ * 新建会话那几屏问那台的几条（`src/shared/ccm/<功能>.md` 各节）：手机只拼入参、解成品，默认值 · 能不能选 · 在不在都是那台的事实。
  */
 
 /** `session-open-dir`：起之前核一个目录在不在（开头的 `~` 那台按它的家目录读）。 */
@@ -47,7 +47,7 @@ object AccountsSetDefault {
     fun args(name: String): Map<String, Any?> = Commands.AccountsSetDefault.args(AccountNameArgs(name = name))
 }
 
-/** `rotation-strategies`：这台的轮换策略目录（每份 id · 说明 · 是不是「新会话用」的那份）。 */
+/** `rotation-strategies`：这台的轮换策略目录（每份 id · 说明 · 是不是「本机用」的那份）。 */
 object RotationStrategies {
     const val COMMAND: String = Commands.RotationStrategies.NAME
 

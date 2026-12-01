@@ -13,17 +13,17 @@ import { copyText } from "../copy-table";
 import { isLocalOrigin, type Machine } from "../ipc/origin";
 import { button } from "../kit/button";
 import { confirmDialog } from "../kit/dialog";
-import { failToast } from "../kit/toast";
+import { failToast, toast } from "../kit/toast";
 import { write } from "../ipc/write";
 
-import { accountsMcpPick, accountsMcpRead, accountsMcpRemove, accountsMcpSync, type AccountMcpView } from "../account-ops";
-import { extList, type ExtList } from "../ext-reads";
+import { accountsMcpPick, accountsMcpRead, accountsMcpRemove, accountsMcpSync, type AccountMcpView } from "../features/accounts/account-ops";
+import { extList, type ExtList } from "../features/assets/ext-reads";
 import { CONFIG_SHOWN_EVENT, SETTINGS_GO_EVENT } from "./events";
-import { buildAliasManager, type AliasManagerSpec } from "./machine-aliases";
+import { buildAliasManager, type AliasManagerSpec } from "../features/machines/settings/machine-aliases";
 import { cfgRow, type CfgRow } from "./cfg-row";
-import { countTags } from "./chore-tags";
-import { readDataReport } from "./data-reads";
-import { saidOf } from "../kit/detail";
+import { countTags } from "../features/sessions/asks/settings/chore-tags";
+import { readDataReport } from "../features/machines/footprint/settings/data-reads";
+import { detailOf, saidOf } from "../kit/detail";
 
 
 function cap(text: string): HTMLElement {
@@ -134,12 +134,14 @@ function buildMcpRow(origin: () => Machine, machine: () => string): { row: CfgRo
     body.appendChild(foot);
   };
 
-  /** 一笔写经统一写口：回包就是新的那一份 ⇒ 照它画（不必再读）；不成 ⇒ 失败 toast（那一句是后端写的），别处改过的再读一次。 */
+  /** 一笔写经统一写口：回包就是新的那一份 ⇒ 照它画（不必再读）；不知道成没成 ⇒ 警示那一句（后端写好的「结果未知」）、再读一次；
+   *  别的不成 ⇒ 失败 toast（那一句是后端写的），别处改过的再读一次。 */
   const send = async (op: () => Promise<AccountMcpView>, failed: () => string): Promise<void> => {
     const end = await write(op);
     if (end.ok) return paint(end.value);
-    failToast(failed(), end.error, { level: "error" });
-    if (end.stale) load();
+    if (end.unsure) toast(end.said, "", { level: "warn", detail: detailOf(end.error) });
+    else failToast(failed(), end.error, { level: "error" });
+    if (end.stale || end.unsure) load();
   };
 
   const remove = async (name: string, agent: string | undefined): Promise<void> => {

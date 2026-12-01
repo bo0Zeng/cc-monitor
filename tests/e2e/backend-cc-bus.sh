@@ -56,7 +56,7 @@ if ! "$REALTMUX" -L "$_SOCK" has-session -t "=$_canary" 2>/dev/null; then
 fi
 tmux kill-session -t "=$_canary" 2>/dev/null || true
 
-SCRIPTS="$REPO/src/shared/cc-bus/scripts"
+SCRIPTS="$REPO/src/shared/bus/scripts"
 [ -x "$SCRIPTS/cc-bus" ] || { echo "仓内没有 cc-bus：$SCRIPTS"; exit 1; }
 
 . "$REPO/tests/e2e/assert.sh"
@@ -130,8 +130,8 @@ ck "★ 收件箱（后端数据目录里，按会话 id）多了一行" "1" "$(
 _e="$(tail -1 "$(busdir)/$SB.jsonl")"
 ck "  信封各格：from · to · tier 缺省 2 · act · title · 正文" \
   "[\"$SA\",\"$SB\",2,\"inform\",\"占位标题\",\"占位正文\"]" "$(printf '%s' "$_e" | jq -c '[.from, .to, .tier, .act, .title, .text]')"
-ck "  id 与时间是后端盖的（m 打头 · UTC）" \
-  "true" "$(printf '%s' "$_e" | jq -r '(.id | startswith("m")) and (.ts | endswith("Z"))')"
+ck "  id 是发信端铸的（m ＋ 16 位十六进制）· 时间是后端盖的（UTC）" \
+  "true" "$(printf '%s' "$_e" | jq -r '(.id | test("^m[0-9a-f]{16}$")) and (.ts | endswith("Z"))')"
 ck "★ 二档不敲门：收件人的输入队里一条都没有" "[]" "$(queue_of "$SB")"
 ck "  发信只问了后端一次 bus-send（别的一句都没问）" "1|0" "$(grep -c -- '--bus-send' "$CALLS")|$(grep -vc -- '--bus-send\|--session-self' "$CALLS")"
 
@@ -144,6 +144,15 @@ ck "★ 收件箱只多一行" "$((_before + 1))" "$(lines_of "$SB")"
 ck "  stderr 是后端那一句（重复）" "1" "$(grep -cF "$(zh beCcBus.envelope.duplicate)" "$SANDBOX/snd.err")"
 snd "$SB" --act ask --title "重复的那一封" "换了一句" >/dev/null; _rc=$?
 ck "  正文不同就是另一封" "0|$((_before + 2))" "$_rc|$(lines_of "$SB")"
+
+echo "[3c] ★ 带键：照原信件编号再发 ⇒ 重放，收件箱不多一行；退 0、印 (replay)"
+_before="$(lines_of "$SB")"
+_id="m00c0ffee00c0ffee"
+snd "$SB" --act inform --title "带键那一封" --id "$_id" >/dev/null; _r1=$?
+_o2="$(snd "$SB" --act inform --title "带键那一封" --id "$_id")"; _r2=$?
+ck "★ 两次都退 0 · 收件箱只多一行 · 第二次说是重放" "0|0|$((_before + 1))|1" \
+  "$_r1|$_r2|$(lines_of "$SB")|$(printf '%s' "$_o2" | grep -c "sent $_id -> $SB (replay)")"
+ck "  收件箱里那一封的 id 就是发信端交的" "$_id" "$(tail -1 "$(busdir)/$SB.jsonl" | jq -r '.id')"
 
 echo "[4] ★ 信封不合格当场拒（rc=2）、一个字节都不写；那一句是后端文案表里的那一句"
 _before="$(lines_of "$SB")"
@@ -267,24 +276,25 @@ _wp="$(tmux display-message -p -t "=whoami_cc:" '#{pane_id}' 2>/dev/null)"
 tmux set-option -p -t "$_wp" @ccm_sid "$DECOY" >/dev/null 2>&1
 ck "  台架自检：窗格上确实挂着诱饵标记" "$DECOY" "$(tmux display-message -p -t "$_wp" '#{@ccm_sid}' 2>/dev/null)"
 # 一次 = 一个干净的 env；诱饵三样（CC_BUS_ID · CLAUDE_CODE_SESSION_ID · 窗格标记）全摆上。
-idrun() {  # <动词> [参数…]；SELF_SID / AGENT / CCM 由调用方给
+idrun() {  # <动词> [参数…]；SELF_SID / CCM 由调用方给
   local s="$1"; shift
   env ${CCM:+CCM_BIN="$CCM"} D="$D" CALLS="$CALLS" SELF_SID="${SELF_SID-}" HOME="$NOHOME" PATH="${IDPATH:-$PATH}" \
-      CCBUS_ADAPT_AGENT="${AGENT:-claude}" CLAUDE_CONFIG_DIR="$CLA" \
+      CLAUDE_CONFIG_DIR="$CLA" \
       CC_BUS_ID="$DECOY" CLAUDE_CODE_SESSION_ID="$DECOY" TMUX_PANE="$_wp" \
       "$TIMEOUT" "$WALL_CEILING_S" "$SCRIPTS/cc-bus" "$s" "$@" 2>"$SANDBOX/id.err"
 }
+# 哪一家只照 Stop 钩子的入参认（codex 的带 `turn_id`）：两家各喂各自那一形的入参。
 for AGENT in claude codex; do
+  case "$AGENT" in codex) _in='{"turn_id":"t-1"}' ;; *) _in='{}' ;; esac
   CCM="$FK/ccm" SELF_SID="$SC" idrun whoami > "$SANDBOX/who.txt"; _rc=$?
   ck "★ 装了 ccm（$AGENT 词典）：cc-bus whoami 给的是 --session-self 答的那条（诱饵一个不认）" "0|$SC" "$_rc|$(cat "$SANDBOX/who.txt")"
   FROM="$SA" snd "$SC" --act inform --title "给真身份的一封（$AGENT）" "x" >/dev/null
   FROM="$SA" snd "$DECOY" --act inform --title "给诱饵的一封（$AGENT）" "x" >/dev/null
-  _h="$(printf '{}' | CCM="$FK/ccm" SELF_SID="$SC" idrun stop-hook)"; _rc=$?
+  _h="$(printf '%s' "$_in" | CCM="$FK/ccm" SELF_SID="$SC" idrun stop-hook)"; _rc=$?
   ck "★ 装了 ccm（$AGENT 词典）：Stop 钩子把那条会话的信喂回（拦停 · 是给真身份的那一封）" \
     "0|block|1|0" "$_rc|$(printf '%s' "$_h" | jq -r '.decision' 2>/dev/null)|$(printf '%s' "$_h" | jq -r '.reason' 2>/dev/null | grep -c "给真身份的一封（$AGENT）")|$(printf '%s' "$_h" | jq -r '.reason' 2>/dev/null | grep -c '给诱饵的一封')"
   ck "  喂回之后才推已读位置（未读 0）" "0" "$(FROM="$SC" bus unread)"
 done
-AGENT=claude
 CCM="$FK/ccm" SELF_SID="" idrun whoami >/dev/null; _rc=$?
 ck "★ ccm 说不在会话里：cc-bus whoami 退 1（不退回去认诱饵）" "1" "$_rc"
 ck "★ ccm 说不在会话里：whoami 照印后端那一句与原话（said · detail 各一行）" "1|1" \
@@ -329,8 +339,8 @@ _hv="$(env HOME="$IH" PATH="$IH/.local/bin:/usr/bin:/bin" cc-bus help 2>&1)"; _r
 ck "  装完在 PATH 上叫得动：cc-bus help 退 0、列出各动词" "0|9" "$_rc|$(printf '%s' "$_hv" | grep -cE '^ +(send|recv|peek|commit|list|whoami|unread|log|stop-hook) ')"
 env HOME="$IH" PATH="$IH/.local/bin:/usr/bin:/bin" cc-bus nosuchverb >/dev/null 2>&1; _rc=$?
 ck "  不认识的动词退 2" "2" "$_rc"
-env HOME="$IH" PATH="$IH/.local/bin:/usr/bin:/bin" bash "$SCRIPTS/cc-bus-install.sh" >/dev/null 2>&1
-ck "  再装一次：照旧是那三个（幂等）" "cc-bus cc-recv cc-whoami " "$(ls "$IH/.local/bin" | tr '\n' ' ')"
+env HOME="$IH" PATH="$IH/.local/bin:/usr/bin:/bin" bash "$SCRIPTS/cc-bus-install.sh" >/dev/null 2>&1; _rc=$?
+ck "★ 再装一次：退 0（认得自己装的那条链接）、照旧是那三个（幂等）" "0|cc-bus cc-recv cc-whoami " "$_rc|$(ls "$IH/.local/bin" | tr '\n' ' ')"
 # 钩子片段只有后端那一份（`hooks-diag` 那一家的 `.snippet`）：装脚本照印它，不自己写一份。
 IC="$IH/.claude"; mkdir -p "$IC/skills/cc-bus/scripts"
 printf '#!/bin/sh\n' > "$IC/skills/cc-bus/scripts/cc-bus"; chmod +x "$IC/skills/cc-bus/scripts/cc-bus"
@@ -446,13 +456,30 @@ ck "★ history-read 缺 path：非 0 · stderr 正好一行 · 那一行是带 
   "非0|1|bad_args" "$([ "$_rc" -ne 0 ] && echo 非0)|$(wc -l < "$SANDBOX/err.txt")|$(jq -r 'select(type=="object") | .code' < "$SANDBOX/err.txt" 2>/dev/null)"
 # history-read 是 typed 命令：缺入参那一句是 serde 的原话（`missing field `path``，第 8 批第 3 刀起）。
 ck "  契约错的诊断进了日志文件（不在 stderr）" "1|0" "$(grep -c 'contract: malformed request: missing field `path`' "$LOGF" 2>/dev/null)|$(grep -c 'malformed request' "$SANDBOX/err.txt")"
-printf '{"from":"a/b","to":"b","act":"ask","title":"t"}' | one --bus-send >/dev/null; _rc=$?
+printf '{"id":"m0123456789abcdef","from":"a/b","to":"b","act":"ask","title":"t"}' | one --bus-send >/dev/null; _rc=$?
 ck "★ bus-send 拒：非 0 · stderr 正好一行信封" \
   "非0|1|bad_from" "$([ "$_rc" -ne 0 ] && echo 非0)|$(wc -l < "$SANDBOX/err.txt")|$(jq -r 'select(type=="object") | (.code)' < "$SANDBOX/err.txt" 2>/dev/null)"
 # 诊断文件那一层目录不在 ⇒ 不替它建（只建文件不建目录），stderr 照样干净。
 NL="$SANDBOX/nolog"; mkdir -p "$NL"
 DHOME="$NL" d --history-read </dev/null >/dev/null
 ck "  没有日志目录：stderr 照样一行 · 不建目录" "1|没建" "$(wc -l < "$SANDBOX/err.txt")|$([ -e "$NL/.cc-monitor" ] && echo 建了 || echo 没建)"
+
+echo "[CB-HOP] ★ 跨台那一跳的两种结局分开说：那台离线（能证明没发出）⇒ not sent；链路中途断（unsure）⇒ 说不知道、劝照原编号再发"
+# 台架的 ccm：`--session-self` 照常答；`--bus-send` 照 `$CODE` 回那一份失败信封（不起后端，只看脚本怎么分支）。
+FO="$SANDBOX/fakeoff"; mkdir -p "$FO"
+cat > "$FO/ccm" <<'EOF'
+#!/bin/bash
+case " $* " in
+  *" --session-self "*) printf '{"sid":"aaaaaaaa-1111-2222-3333-444444444444","groups":[],"looked":"this_machine"}\n' ;;
+  *) printf '{"code":"%s","said":"台架：那台那一句"}\n' "$CODE" >&2; exit 2 ;;
+esac
+EOF
+chmod +x "$FO/ccm"
+hopsnd() { env CCM_BIN="$FO/ccm" CODE="$1" CLAUDE_CONFIG_DIR="$CLA" HOME="$NOHOME" "$TIMEOUT" "$WALL_CEILING_S" "$SCRIPTS/cc-bus" send "$SB" --machine box --act inform --title t x 2>"$SANDBOX/hop.err"; }
+hopsnd offline >/dev/null; _rc=$?
+ck "★ offline：退 1 · 说没发出 · 不劝重发" "1|1|0" "$_rc|$(grep -c 'not sent (offline)' "$SANDBOX/hop.err")|$(grep -c -- '--id' "$SANDBOX/hop.err")"
+hopsnd unsure >/dev/null; _rc=$?
+ck "★ unsure：退 1 · 说不知道 · 劝照原编号再发" "1|1|1" "$_rc|$(grep -c 'unsure (unsure)' "$SANDBOX/hop.err")|$(grep -c -- '--id m' "$SANDBOX/hop.err")"
 
 "$REALTMUX" -L "$_SOCK" kill-server 2>/dev/null || true
 

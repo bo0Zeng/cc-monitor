@@ -2,6 +2,6 @@
 import type { MachineState } from "./MachineState";
 
 /**
- * `state` 那一件：那条流通没通（`connecting` · `up` 带第几条流 · `down`）＋ 那台的状态成品。
+ * `state` 事件：流是否连通（`connecting` · `up` 带流序号 · `down`）＋ 该机器的状态视图数据。
  */
 export type LinkLine = { "state": "connecting", machine: MachineState, } | { "state": "up", epoch: number, machine: MachineState, } | { "state": "down", machine: MachineState, };

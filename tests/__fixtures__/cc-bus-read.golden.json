@@ -1,6 +1,6 @@
 {
   "说明": [
-    "驾驶舱读收件箱（bus-inbox）的跨语言金样：后端测试产出 == 金样 · TS 解码器（src/frontend/ui/cc-bus-control.ts）读同一份。",
+    "驾驶舱读收件箱（bus-inbox）的跨语言金样：后端测试产出 == 金样 · TS 解码器（src/frontend/ui/features/bus/cc-bus-control.ts）读同一份。",
     "输入只采结构（占位 id / 占位句），不采真会话；reply 是手写期望。inbox.lines 是收件箱末几行原文；一行就是一封规范信封，不是的（坏 JSON · 少格）算坏行。"
   ],
   "inbox": {
@@ -40,12 +40,12 @@
           "to": "alpha-b",
           "tier": 1,
           "act": "answer",
-          "act_said": "答",
+          "act_said": "答复",
           "title": "占位标题二",
           "re": "m19a1b2c3d4e0001",
           "refs": ["pb:A1/A1-2"],
           "text": "",
-          "line": "2026-10-26T08:00:01Z · peer-a · 答 · 占位标题二 · "
+          "line": "2026-10-26T08:00:01Z · peer-a · 答复 · 占位标题二 · "
         }
       ],
       "skipped": 2,

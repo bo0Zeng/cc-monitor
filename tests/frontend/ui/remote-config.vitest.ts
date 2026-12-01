@@ -6,7 +6,7 @@
  * 一页一台之后，同样的保存动作会把其余机器静默删光。下面每一条钉的都是
  * 「即使调用方只提交一部分，也不会伤到别人」这个性质。
  *
- * 补丁怎么落、拒不拒在后端写口（`control/machines.rs`）；这里核的是交出去的补丁，盘上终态照写口读回的那一张。
+ * 补丁怎么落、拒不拒在后端写口（`control/machines/mod.rs`）；这里核的是交出去的补丁，盘上终态照写口读回的那一张。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Host } from "../../../src/frontend/ui/generated/Host";
@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 vi.mock("../../../src/frontend/ui/ipc/chan-caller", async (orig) => (await import("./machines-fake")).mockedChanCaller(orig));
 import { fakeMachines } from "./machines-fake";
 import { srcDirOf } from "../../test-support/repo-root";
-import { patchRemoteConfig, remoteConfigOf } from "../../../src/frontend/ui/remote-config";
+import { patchRemoteConfig, portOf, remoteConfigOf } from "../../../src/frontend/ui/features/machines/remote-config";
 import { refusalIn } from "../../../src/frontend/ui/ipc/chan-caller";
 
 function mk(over: Partial<Host> = {}): Host {
@@ -103,7 +103,7 @@ describe("S1：整表覆盖那条路必须**不可达**", () => {
     const whole = /setAt\(\s*\[\s*"remote"\s*\]\s*,|patchConfigFrom\(/;
     expect(whole.test('setAt(["remote"], {})'), "正控：认得出整段写那一形").toBe(true);
     expect(whole.test('setAt(["remote", "enabled"], true)'), "反控：写 enabled 那一格不是整段").toBe(false);
-    const src = readFileSync(resolve(srcDirOf(__dirname), "remote-config.ts"), "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+    const src = readFileSync(resolve(srcDirOf(__dirname), "features/machines/remote-config.ts"), "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
     expect(src).not.toMatch(whole);
   });
 
@@ -155,5 +155,14 @@ describe("〔FIX · ㊶〕设置页改一台 ⇒ 按格 setin，不整台盖", (
     expect(
       await refusedCode(patchRemoteConfig({ upsert: [{ key: "gone", was: { ...B, label: "gone" }, value: { ...B, label: "gone", user: "x" } }] })),
     ).toBe("element_gone");
+  });
+});
+
+describe("端口框的字 ⇒ 端口（portOf）", () => {
+  it("空 ⇒ 不给；整数 ⇒ 那个数；别的（字母 · 负号 · 小数）⇒ 0，交后端判「端口不在 1–65535」", () => {
+    expect(portOf("  ")).toBeUndefined();
+    expect(portOf(" 2222 ")).toBe(2222);
+    expect(portOf("99999")).toBe(99999);
+    for (const t of ["ssh", "-1", "22.5", "2 2"]) expect(portOf(t), t).toBe(0);
   });
 });

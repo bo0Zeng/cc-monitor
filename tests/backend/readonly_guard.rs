@@ -208,11 +208,14 @@ mod tests {
         );
         assert_eq!(
             port_users.into_iter().collect::<Vec<_>>(),
-            vec!["stream/inbound/files_session_face.rs".to_string()],
+            vec!["faces/files/files_session_face.rs".to_string()],
             "删会话落点的窄口只许门引用（它递给写面）—— 别的面拿到它就等于拿到了删会话的落点"
         );
         assert!(
-            crate::stream::inbound::REGISTRY.iter().any(|s| s.name
+            crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES
+            )
+            .any(|s| s.name
                 == <cmd_wire::files::FilesDeleteSessionReq as cmd_wire::Call>::NAME
                 && s.run.face),
             "命令表上没有拿写句柄的 `files-delete-session` —— 删历史会话那条路断了"
@@ -231,7 +234,7 @@ mod tests {
             vec!["sid".to_string()],
             "删历史会话那条命令**只收 sid** —— 多一个入参就多一种表达「另一份文件」的办法"
         );
-        match crate::stream::inbound::files_write_face::write_tests::ask(
+        match crate::stream::inbound::write_tests::ask(
             "files-delete-session",
             &serde_json::json!({"sid": "abc", "path": "/tmp/x.jsonl"}),
         ) {
@@ -254,10 +257,11 @@ mod tests {
             <cmd_wire::files::FilesArchiveSessionReq as cmd_wire::Call>::NAME,
             <cmd_wire::files::FilesUnarchiveSessionReq as cmd_wire::Call>::NAME,
         ] {
-            let spec = crate::stream::inbound::REGISTRY
-                .iter()
-                .find(|s| s.name == name)
-                .unwrap_or_else(|| panic!("命令表上没有 `{name}`"));
+            let spec = crate::stream::inbound::registry::commands_in(
+                crate::stream::inbound::registry::FEATURES,
+            )
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("命令表上没有 `{name}`"));
             assert!(
                 !spec.run.face,
                 "`{name}` 拿了文件管理写句柄 —— 它不该碰记录文件"
@@ -399,32 +403,24 @@ mod tests {
     /// 它量的仍然是「剥完的生产段里不许残留测试属性」，只是尺子换成了那个唯一住址。
     #[test]
     fn no_test_code_leaks_into_any_production_section() {
+        // 人群：后端生产树整棵（本文件住 `tests/backend/`，不在这棵里，读不到自己）。
         let src_dir = guard_core::addr::backend_src_root();
-        let mut stack = vec![src_dir];
+        let files = guard_core::scan_tree!(&src_dir, &["rs"]);
+        assert!(
+            files.len() >= 100,
+            "后端生产树只收到 {} 份 .rs —— 住址错了，下面零命中地绿",
+            files.len()
+        );
+        // 用拼接写法，免得本行自己被数进去。
+        let attr = format!("#[{}]", "test");
         let mut leaks: Vec<(String, usize)> = Vec::new();
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).expect("read src dir") {
-                let path = entry.expect("dir entry").path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                    continue;
-                }
-                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if name == "readonly_guard.rs" {
-                    continue; // 与 `scan` 同款跳过：本文件的模式字面量必然含这些子串
-                }
-                let prod = guard_core::production_source(
-                    &std::fs::read_to_string(&path).expect("read rs file"),
-                );
-                // 用拼接写法，免得本行自己被数进去。
-                let attr = format!("#[{}]", "test");
-                let n = prod.matches(attr.as_str()).count();
-                if n > 0 {
-                    leaks.push((name.to_string(), n));
-                }
+        for (path, src) in files {
+            let n = guard_core::production_source(&src)
+                .matches(attr.as_str())
+                .count();
+            if n > 0 {
+                let rel = path.strip_prefix(&src_dir).unwrap_or(&path);
+                leaks.push((rel.to_string_lossy().replace('\\', "/"), n));
             }
         }
         leaks.sort();
@@ -541,8 +537,8 @@ mod tests {
 ///
 /// # 它盖多大（⚠ 别读大）
 ///
-/// **只盖 `control/capture_pane.rs` 这一份文件。** 它不是通用判据
-/// ⇒ `control/gate.rs` / `host/tmux.rs` 那两处「只读 tmux」今天仍然只有调用点那一句放行理由看着。
+/// **只盖 `control/sessions/terminals/capture_pane.rs` 这一份文件。** 它不是通用判据
+/// ⇒ `control/sessions/terminals/gate.rs` / `host/tmux.rs` 那两处「只读 tmux」今天仍然只有调用点那一句放行理由看着。
 ///
 /// # 两层 ＋ 一条反向自检，缺一不可
 ///
@@ -560,7 +556,9 @@ mod capture_is_read_only {
 
     /// 被测对象：那一处抓屏的**生产段**。
     fn site() -> String {
-        production_code(include_str!("../../src/backend/control/capture_pane.rs"))
+        production_code(include_str!(
+            "../../src/backend/control/sessions/terminals/capture_pane.rs"
+        ))
     }
 
     /// 会改 tmux 状态的动词 / 旗，`(针, 为什么它算改状态)`。
@@ -571,11 +569,11 @@ mod capture_is_read_only {
         vec![
             (
                 format!("send{}", "-keys"),
-                "往别人的键盘缓冲里打字 —— 破坏性，而且它有自己的门（`control/launch.rs`）",
+                "往别人的键盘缓冲里打字 —— 破坏性，而且它有自己的门（`control/sessions/launch/mod.rs`）",
             ),
             (
                 format!("kill{}", "-session"),
-                "杀会话 —— 全 crate 只许 `control/kill.rs` 过完三道门再做",
+                "杀会话 —— 全 crate 只许 `control/sessions/terminals/kill.rs` 过完三道门再做",
             ),
             (
                 format!("new{}", "-session"),
@@ -583,11 +581,11 @@ mod capture_is_read_only {
             ),
             (
                 format!("set{}", "-option"),
-                "写 tmux 变量（`@ccm_sid` 那一族）—— 只许 `control/identity_tag.rs`",
+                "写 tmux 变量（`@ccm_sid` 那一族）—— 只许 `control/sessions/terminals/identity_tag/mod.rs`",
             ),
             (
                 format!("set{}", "-hook"),
-                "装 hook —— 只许 `control/tmux_hook.rs`",
+                "装 hook —— 只许 `control/sessions/terminals/tmux_hook.rs`",
             ),
             (
                 format!("run{}", "-shell"),
@@ -631,7 +629,7 @@ mod capture_is_read_only {
         let prod = site();
         assert!(
             prod.len() > 800,
-            "剥完 `control/capture_pane.rs` 只剩 {} 字节 —— 读错文件或剥过头了，\
+            "剥完 `control/sessions/terminals/capture_pane.rs` 只剩 {} 字节 —— 读错文件或剥过头了，\
              本模块此刻是无效的",
             prod.len()
         );
@@ -647,7 +645,11 @@ mod capture_is_read_only {
     /// `INVARIANTS §49`（tmux 打印通道必须是 UTF-8）的邻居：`capture-pane` 实测不在那一条的人群里，这里钉着的第一个元素（那个旗）是额外的；本条的主住址仍是只读铁律。
     #[test]
     fn the_argv_this_site_emits_is_read_only_element_by_element() {
-        let argv = crate::control::capture_pane::capture_argv_with("=某会话:", false, 0);
+        let argv = crate::control::sessions::terminals::capture_pane::capture_argv_with(
+            "=某会话:",
+            false,
+            0,
+        );
         assert_eq!(
             argv,
             ["-u", "capture-pane", "-p", "-t", "=某会话:"],
@@ -662,7 +664,11 @@ mod capture_is_read_only {
         assert_eq!(argv[4], "=某会话:", "目标那一格被改写了");
         // 预览那一形：同一条子命令，只多 `-e`（带颜色）与 `-S -N`（往回几行）两类只读旗；都不要时与上面逐字相同。
         assert_eq!(
-            crate::control::capture_pane::capture_argv_with("=某会话:", true, 5),
+            crate::control::sessions::terminals::capture_pane::capture_argv_with(
+                "=某会话:",
+                true,
+                5
+            ),
             [
                 "-u",
                 "capture-pane",
@@ -791,12 +797,59 @@ mod error_envelope_registry {
         (scanned, out)
     }
 
-    /// ★★ 正题：后端生产段里手拼的失败信封 == 零处（人群非空）。
+    /// 键名撞上 `code`、却不是失败信封的那几处：`(文件相对路径, 那一行里的片段, 为什么不是)`。不是欠账表，进去的永远留着；
+    /// 反向：登了的得还命中（[`no_hand_built_error_envelope_is_left_in_backend_production`]）。
+    const NOT_AN_ENVELOPE: &[(&str, &str, &str)] = &[
+        (
+            "accounts/rotation/rules/code.rs",
+            ".get(\"code\")",
+            "读策略交回的理由 `#{code, …}`（轮换策略接口的理由那一形）：策略写的结构，不是失败信封。",
+        ),
+        (
+            "accounts/rotation/rules/decide.rs",
+            "r.get(\"code\")",
+            "把策略交回的理由 `#{code, …}` 写成一行：轮换策略接口的理由那一形，不是失败信封。",
+        ),
+        (
+            "accounts/rotation/rules/share.rs",
+            "why.insert(\"code\"",
+            "分号积木交给策略的理由 `#{code, …}`：轮换策略接口的理由那一形，不是失败信封。",
+        ),
+        (
+            "faces/accounts/rotation/rotation_view_face.rs",
+            "\"k\": \"code\"",
+            "格目录样本里轮换提示的去处 `{k: code, path}`（打开策略文件那一形）：`rotation-view` 回包的线上格，不是失败信封。",
+        ),
+    ];
+
+    /// 那一处登在 [`NOT_AN_ENVELOPE`] 里 ⇒ 登的那份文件（文件对上、片段在那一行里）。
+    fn excused(f: &str, line: &str) -> Option<&'static str> {
+        NOT_AN_ENVELOPE
+            .iter()
+            .find(|(file, frag, _)| *file == f && line.contains(frag))
+            .map(|(file, _, _)| *file)
+    }
+
+    /// ★★ 正题：后端生产段里手拼的失败信封 == 零处（人群非空；[`NOT_AN_ENVELOPE`] 登的除外，登了的得还命中）。
     #[test]
     fn no_hand_built_error_envelope_is_left_in_backend_production() {
         let (scanned, sites) = envelope_sites();
         assert!(scanned > 0, "一份 `.rs` 都没扫到 —— 遍历塌了，零命中在空转");
-        let hits: Vec<String> = sites.iter().map(|(f, l)| format!("  {f}: {l}")).collect();
+        let used: Vec<&str> = sites.iter().filter_map(|(f, l)| excused(f, l)).collect();
+        let ghosts: Vec<&str> = NOT_AN_ENVELOPE
+            .iter()
+            .map(|(f, _, _)| *f)
+            .filter(|f| !used.contains(f))
+            .collect();
+        assert!(
+            ghosts.is_empty(),
+            "`NOT_AN_ENVELOPE` 里登的这几处已经不再命中 —— 代码变了而登记没跟，摘掉它：{ghosts:?}"
+        );
+        let hits: Vec<String> = sites
+            .iter()
+            .filter(|(f, l)| excused(f, l).is_none())
+            .map(|(f, l)| format!("  {f}: {l}"))
+            .collect();
         assert_eq!(
             hits,
             Vec::<String>::new(),
@@ -869,9 +922,11 @@ mod g6_dependency_signoff {
     const DEV_DEPS: &str = "[dev-dependencies]";
     /// 只在远端 musl 版才链的那一段（今天只有分配器 `mimalloc`，判据 `allocator_guard`）。
     const MUSL_DEPS: &str = "[target.'cfg(target_env = \"musl\")'.dependencies]";
+    /// 只在 Linux 才链的那一段（今天只有屏上程序的控件树 `atspi`，`backend-screens` 的 `hands/atspi.rs`）。
+    const LINUX_DEPS: &str = "[target.'cfg(target_os = \"linux\")'.dependencies]";
     // Windows 版那一段（`[target.'cfg(windows)'.dependencies]`）今天没有：系统时区名 → IANA 名那一样 `iana-time-zone`
     // 随 `platform_core::tz` 进了仓内 crate（它那一行签字在 `platform-core` 里写）。
-    const DEP_SECTIONS: &[&str] = &[DEPS, DEV_DEPS, MUSL_DEPS];
+    const DEP_SECTIONS: &[&str] = &[DEPS, DEV_DEPS, MUSL_DEPS, LINUX_DEPS];
     /// 「我们写下的依赖」的版本与缺省 feature 住的那一段（根清单）：各成员段里只写 `<名>.workspace = true`。
     const WS_DEPS: &str = "[workspace.dependencies]";
     /// 同一棵 workspace 里不归本判据管的成员（目录, 为什么）：它们的清单手机那一侧也单读，版本照旧自己写、与根清单那一段对齐。
@@ -1039,7 +1094,7 @@ mod g6_dependency_signoff {
             "第三方 API key 的唯一住址（装它的类型 / 落盘格式 / 权限判断）。\
              ★ **它自己有一处写面**：`perm.rs` 的 `create_private`（建一个只给本人的新文件），在那个 feature 后面。\
              后端 platform · accounts · relay · faces 四层开了它（`creds_guard` 两向相等钉）：远端那台机器上的 key 只能由那台的后端写\
-             （上游选择自己的状态文件，`accounts/upstream_select/file_face.rs` 经 `platform::fs::Own` 写），\
+             （上游选择自己的状态文件，`accounts/relay/file_face.rs` 经 `platform::fs::Own` 写），\
              「出生即只给本人」只有 `create_private` 这一份实现 ⇒ 就是要它写。\
              「写不了」不由编译器保证，由下面这条判据保证：写半边在后端生产段只经 `platform/fs/own.rs`（`Own` 原子写）一处。\
              边界判据：`the_credentials_write_half_is_reached_only_from_the_own_state_layer`",
@@ -1048,7 +1103,7 @@ mod g6_dependency_signoff {
             "copy-core",
             DEPS,
             MEASURED_CLEAN,
-            "对外文案表的 Rust 取文口（编译期内嵌 `src/shared/copy/table.json` ＋ 具名占位符替换，纯字符串变换）；\
+            "对外文案表的 Rust 取文口（编译期内嵌 `src/shared/copy/table/` 底下各份的并（构建脚本只往 OUT_DIR 写那一张并好的表）＋ 具名占位符替换，纯字符串变换）；\
              与 monitor、creds-core 共用同一份；仓内 crate，现打 0 处写面",
         ),
         (
@@ -1078,17 +1133,17 @@ mod g6_dependency_signoff {
             "md-core",
             DEPS,
             MEASURED_CLEAN,
-            "助手正文的 Markdown 解析成块树（`md_core::parse` 出 `cmd_wire::md` 的 `Doc`）＋ 代码高亮 ＋ 长正文分段：\
+            "助手正文的 Markdown 解析成块树（`md_core::parse` 出 `cmd_wire::sessions::record::md` 的 `Doc`）＋ 代码高亮 ＋ 长正文分段：\
              纯函数、不碰盘、不起进程、不读环境；仓内 crate，现打 0 处写面",
         ),
-        // `gate-core` 那一行摘了：它收成本 crate 的模块 `control/gate_rules.rs`（`clippy.toml` 碰盘名单管它的写面）。
+        // `gate-core` 那一行摘了：它收成本 crate 的模块 `control/sessions/terminals/gate_rules.rs`（`clippy.toml` 碰盘名单管它的写面）。
         (
             "guard-core",
             DEV_DEPS,
-            MEASURED_WRITES,
-            "源码扫描型判据的共用剥法与住址（`addr`）。现打 0 处写盘、1 处起进程：`addr::tracked_under` 起一个只读的 \
-             `git ls-files` 问索引。进不了发布二进制：它只在各包的 `[dev-dependencies]`，本行的段与清单逐条对拍 \
-             （`every_dependency_a_member_manifest_declares_carries_a_signature`），挪进 `[dependencies]` 就红",
+            MEASURED_CLEAN,
+            "源码扫描型判据的共用剥法与住址（`addr`）。现打 0 处写面：只读盘，跟踪清单与基线读树况（`.ccm-tree/`，\
+             `tests/scripts/tree-facts.sh` 在本机写好），不起进程。只在各包的 `[dev-dependencies]`，本行的段与清单逐条对拍 \
+             （`every_dependency_a_member_manifest_declares_carries_a_signature`）",
         ),
         (
             "libc",
@@ -1188,7 +1243,7 @@ mod g6_dependency_signoff {
             "rhai",
             DEPS,
             UNMEASURED,
-            "轮换策略文件的沙箱（`accounts/quota/strategy/`）：`Engine::new_raw()` ＋ 标准包，**没注册**读写文件 · 连网 · 起进程的函数，\
+            "轮换策略文件的沙箱（`accounts/rotation/strategy/`）：`Engine::new_raw()` ＋ 标准包，**没注册**读写文件 · 连网 · 起进程的函数，\
              不给模块解析器（`import` 不可用），开 `no_time`（连取时间都没有）。它只在内存里编、跑脚本，交回一个值；\
              策略文件由后端自己读成字串交给它（`strategy::files_in`），它自己不开文件",
         ),
@@ -1231,6 +1286,15 @@ mod g6_dependency_signoff {
              现打 0 处写面：不开文件、不碰盘",
         ),
         (
+            "life-core",
+            DEPS,
+            MEASURED_WRITES,
+            "进程收场核心（开发调度的编译节点同一份）；仓内 crate、只依赖 libc。后端只用它按 pid 停进程（`platform/signal.rs` 没有 pidfd 的那一形，\
+             只发 kill(2)、读 `/proc/<pid>/stat`）。写面在两处、都进不了发布二进制：会写盘的 `single`（文件锁）与 `wipe`（只在根下清 · 认属主）\
+             只在它的 `root` 特性里，后端各层链它都不开 `root`；其余命中都在它自己的 `#[cfg(test)]` 判据段里。\
+             前提由 `the_process_wind_down_core_is_linked_without_its_root_feature` 钉着",
+        ),
+        (
             "platform-core",
             DEPS,
             MEASURED_WRITES_ON_PURPOSE,
@@ -1245,7 +1309,7 @@ mod g6_dependency_signoff {
             DEPS,
             MEASURED_CLEAN,
             "本人通道：常驻后端听的那个 Unix 套接字（目录独占锁 `flock` · 绑 · 收连接核对端 uid · 连）；仓内 crate、只依赖 tokio 与 libc。\
-             现打 0 处写面：绑套接字会在那个目录里建一个套接字文件（内核做），删陈旧文件与建目录都在调用方 `control/resident.rs`（经 `Own`）",
+             现打 0 处写面：绑套接字会在那个目录里建一个套接字文件（内核做），删陈旧文件与建目录都在调用方 `control/machines/resident.rs`（经 `Own`）",
         ),
         (
             "relay-route-core",
@@ -1293,7 +1357,7 @@ mod g6_dependency_signoff {
             "toml_edit",
             DEPS,
             UNMEASURED,
-            "配置文件（`~/.cc-monitor/profiles.toml`）的解析与按条目改（`assets/aliases/profile.rs`）：缺省 feature 关了，只开 `parse` 与 `display`，\
+            "配置文件（`~/.cc-monitor/profiles.toml`）的解析与按条目改（`control/sessions/launch/aliases/profile.rs`）：缺省 feature 关了，只开 `parse` 与 `display`，\
              纯内存把文本变成文档树、再变回文本（保留注释与排版）。读盘与落盘都在本 crate：读是 ccm 那一趟的 `read_to_string` 与经文件管理面的 `files-peek`，\
              写经文件管理面的 `Door::put`。写不写盘：本 crate 对它的用法只有 `Document::parse` / `DocumentMut` 的内存编辑（用法签字，没扫它的源码）",
         ),
@@ -1311,6 +1375,29 @@ mod g6_dependency_signoff {
             "远端 musl 版的全局分配器（`main.rs` 那一处 `#[global_allocator]`）：它只管进程自己的堆 —— \
              向内核要页、还页（mmap / madvise），不开文件、不起进程；缺省 feature 为空（不开 override / secure）。\
              写不写盘：分配器的接口里没有路径这一样东西（用法签字，没扫它带的 C 源）",
+        ),
+        (
+            "vnc-rs",
+            DEPS,
+            UNMEASURED,
+            "后端唯一的 RFB 客户端（`backend-screens` 的 `rfb.rs`：连本机屏的 `vnc.sock` 看 · 动 · 等）。MIT OR Apache-2.0。\
+             它只在交给它的那条连接上读写 RFB 字节、在内存里解画面，不开文件、不起进程；它带的 tokio `full` 只多开 feature，不多一棵 C 构建树。\
+             写不写盘：本 crate 对它的用法只有 `VncConnector` 建连 · `input` 送事件 · `recv_event` 收画面（用法签字，没扫它的源码）",
+        ),
+        (
+            "png",
+            DEPS,
+            UNMEASURED,
+            "截图编成 PNG · 读比对用的 PNG（`backend-screens` 的 `look.rs`）。MIT OR Apache-2.0。纯内存编解码：\
+             编出来的字节由本 crate 经 `Own` 写进屏的家，读的字节由本 crate 经 `Ro` 读进来（用法签字，没扫它的源码）",
+        ),
+        (
+            "atspi",
+            LINUX_DEPS,
+            UNMEASURED,
+            "屏上程序的控件树（`backend-screens` 的 `hands/atspi.rs`，只在 Linux 引）。Apache-2.0 OR MIT。关掉缺省 feature，只开 \
+             `proxies` · `tokio` · `zbus`：经屏的会话总线问无障碍总线的地址、在那条总线上读控件的角色 · 名字 · 框 · 状态 · 属性。\
+             写不写盘：本 crate 对它的用法只有建 D-Bus 连接与只读的那几个代理方法（用法签字，没扫它的源码）",
         ),
         (
             "walkdir",
@@ -1900,7 +1987,7 @@ mod g6_dependency_signoff {
     /// 前提是「开了、写面就是 `Own` 原子写那一处要用的」（`已量·有写面·就是要它写`），
     /// 不是「那个 feature 没开 ⇒ 编不进来」（`已量·有写面`）。
     /// ⇒ 两个方向都钉：feature 被关掉了而签字还说「就是要它写」⇒ 红；
-    ///   `已量·有写面`（「凭什么进不来」那一档）今天只有 guard-core —— 有人把它签回那一档而 feature 还开着 ⇒ 红。
+    ///   `已量·有写面`（「凭什么进不来」那一档）今天只有 life-core —— 有人把它签回那一档而 feature 还开着 ⇒ 红。
     /// 本仓最高频的病是「代码订正了，盘没跟着改」，这一条挡的正是它的反面：
     /// **盘上写着的前提被代码改掉了而盘不知道。**
     #[test]
@@ -1910,10 +1997,10 @@ mod g6_dependency_signoff {
             .filter(|(_, _, v, _)| *v == MEASURED_WRITES)
             .map(|(n, ..)| *n)
             .collect();
-        // 今天只有 guard-core：起一个只读的 `git ls-files`，进不来是因为它只在 `[dev-dependencies]`（签字里写着谁钉）。
+        // 今天只有 `life-core`：会写盘的两件只在 `root` 特性里，后端不开（前提由它签字里点名的那条判据钉）。
         assert_eq!(
             gated,
-            vec!["guard-core"],
+            vec!["life-core"],
             "「有写面、但进不了发布二进制」那一档的成员变了，实得 {gated:?}\n\
              新来一条这样的依赖 ⇒ 先回答「它凭什么进不来」「那个前提谁钉着」，再改这里。"
         );
@@ -1974,6 +2061,37 @@ mod g6_dependency_signoff {
             "探针连样本 `{sample_with_it}` 都认不出来 —— 上面那条零命中断言此刻是空转的。\
              （两处若漂开了，先核**清单里那个 feature 今天叫什么**，别顺手把针改成样本。）"
         );
+    }
+
+    /// `life-core` 那条「有写面、进不了发布二进制」的前提：后端各层清单里链它的那一行都不开 `root` 特性
+    /// （会写盘的 `single` · `wipe` 只在那个特性里）。哪一层开了 ⇒ 写面进了发布二进制，回来重签。
+    #[test]
+    fn the_process_wind_down_core_is_linked_without_its_root_feature() {
+        let feature = format!("ro{}", "ot");
+        let lines: Vec<String> = covered_members()
+            .iter()
+            .flat_map(|(dir, _, _, text)| {
+                dep_entries(text)
+                    .into_iter()
+                    .filter(|(_, n, _)| n == "life-core")
+                    .map(move |(_, _, l)| format!("{dir}：{l}"))
+            })
+            .collect();
+        assert!(
+            !lines.is_empty(),
+            "各成员清单里找不到 `life-core` —— 签字的对象没了，回来重判 `SIGNED`"
+        );
+        let on: Vec<&String> = lines
+            .iter()
+            .filter(|l| guard_core::contains_word(l, &feature))
+            .collect();
+        assert!(
+            on.is_empty(),
+            "后端这几层给 `life-core` 开了 `{feature}`（会写盘的那两件进了发布二进制）：\n{on:?}\n回来重签。"
+        );
+        // 反空真：探针认得出「开着」的写法（样本是独立字面量，不由针拼出来）
+        let sample = "life-core = { path = \"…\", features = [\"root\"] }";
+        assert!(guard_core::contains_word(sample, &feature));
     }
 
     /// 🔴 **`creds-core` 那条「就是要它写」的边界判据**：它的写半边
@@ -2961,7 +3079,7 @@ backend 今天**只在一处**开子系统（`ssh-dial/sftp.rs`，SFTP 住本机
     /// ★ **远端写的唯一住址**：`(仓库相对路径, why —— 它写什么、路径由谁定、哪一道围栏拦着)`。
     const REMOTE_WRITE_MODULE: (&str, &str) = (
         "ssh-dial/sftp.rs",
-        "SFTP 住本机常驻后端：暂存区的上传件（`control/transfer.rs` 经它写）· \
+        "SFTP 住本机常驻后端：暂存区的上传件（`control/files/transfer.rs` 经它写）· \
          自部署的后端二进制 / `.build_id` / `ccm` 入口（部署链路 `use:\"files\"` 经它写）。\
          路径由 monitor 给、由本文件的 `fenced_remote` 判：词法（只许暂存区）＋ 父目录解链接仍在根下 ＋ \
          开写前 `lstat` 拒链接",

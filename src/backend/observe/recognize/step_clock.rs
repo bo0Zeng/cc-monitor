@@ -93,7 +93,7 @@ impl StepClock {
 ///   读了几行（只读文件那一类：`read`）· 几个文件；都说不上 ⇒ 配上了只写用时，否则空串。
 pub(crate) fn said(mut r: StepResult, ms: Option<u64>, read: bool) -> StepResult {
     use copy_core::copy_text;
-    r.result_text = (r.kind == Some(cmd_wire::record::ResultKind::Handback)).then(|| {
+    r.result_text = (r.kind == Some(cmd_wire::sessions::record::ResultKind::Handback)).then(|| {
         Words(copy_text(
             "runCard.result.done",
             &[("n", &r.chars.unwrap_or(0).to_string())],

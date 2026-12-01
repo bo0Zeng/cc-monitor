@@ -11,12 +11,21 @@ path = "src/main.rs"
 
 [dependencies]
 devsched-wire.workspace = true
+devsched-fetch.workspace = true
+life-core.workspace = true
 libc.workspace = true
+
+[dev-dependencies]
+devsched-fetch = { workspace = true, features = ["fixtures"] }
 
 # 测试住仓根 tests/ 的同形位置（仓里的守卫只剥 #[cfg(test)] mod，src/ 下整份测试会被当生产段扫）
 [[test]]
 name = "node"
 path = "../../../tests/devsched/node/node.rs"
+
+[[test]]
+name = "idle"
+path = "../../../tests/devsched/node/idle.rs"
 
 [[test]]
 name = "thread_cap"

@@ -80,3 +80,42 @@ fn a_late_helper_is_left_to_finish_not_killed() {
     assert_eq!(quick.as_deref().map(str::trim_end), Some("42 shown 0x1"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 🔴 **平台层的小助手不认识挑标签页的规则**（R6：被用的一方不认识用的一方）：`console.rs` 生产段经 `bind::` 只认得
+/// 切标签页那一份口子的类型（结局 `TabPick` · `TabMiss`、读法 `TabReader`）；规则本身（`pick_tab` · 记号 `front_marker` ……）
+/// 由壳交给 [`helper_main`]，小助手照它收到的那一条跑，自己不引。
+#[test]
+fn the_console_helper_takes_the_tab_rule_from_the_shell_and_never_names_it() {
+    const CONTRACT: &[&str] = &["TabPick", "TabMiss", "TabReader"];
+    let src = guard_core::production_code(include_str!(
+        "../../../../src/frontend/shell/src/platform/console.rs"
+    ));
+    let ident = |s: &str| -> String {
+        s.trim_start()
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '*')
+            .collect()
+    };
+    let mut named = Vec::new();
+    for (at, _) in src.match_indices("bind::") {
+        let rest = &src[at + "bind::".len()..];
+        if let Some(inner) = rest.trim_start().strip_prefix('{') {
+            let inner = &inner[..inner.find('}').unwrap_or(inner.len())];
+            named.extend(inner.split(',').map(ident).filter(|n| !n.is_empty()));
+        } else {
+            named.push(ident(rest));
+        }
+    }
+    assert!(
+        !named.is_empty(),
+        "量具：生产段一处 `bind::` 都没读到（路径或剥注释错了）"
+    );
+    let rule: Vec<_> = named
+        .iter()
+        .filter(|n| !CONTRACT.contains(&n.as_str()))
+        .collect();
+    assert!(
+        rule.is_empty(),
+        "平台层的小助手自己引了 bind 的规则：{rule:?} —— 规则由壳交给 `helper_main`，小助手只管读与点"
+    );
+}

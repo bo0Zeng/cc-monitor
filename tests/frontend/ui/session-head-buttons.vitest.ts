@@ -23,15 +23,13 @@ vi.mock("../../../src/frontend/ui/config", async (orig) => {
     }),
   };
 });
-vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), undoToast: vi.fn(), failToast: vi.fn(), silentUndo: vi.fn() }));
+vi.mock("../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), undoToast: vi.fn(), failToast: vi.fn() }));
 
-import { SessionHead, type SessionHeadHost } from "../../../src/frontend/ui/session-head";
+import { onHeadTool, SessionHead, type SessionHeadHost } from "../../../src/frontend/ui/features/sessions/session-head";
 import { CONFIG_KEY_OWNERS } from "../../../src/frontend/ui/config";
-import { DEFAULT_HEAD_BUTTONS, HEAD_BUTTONS, headButtonsThatFit, sanitizeHeadButtons } from "../../../src/frontend/ui/session-head-buttons";
-import { dropRow, nudgeRow, rowEditRows, toggleRow } from "../../../src/frontend/ui/button-row";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import { applyFacts } from "../../../src/frontend/ui/tab-session-facts";
-import type { SessionFacts } from "../../../src/frontend/ui/session-reads";
+import { DEFAULT_HEAD_BUTTONS, HEAD_BUTTONS, headButtonsThatFit, sanitizeHeadButtons } from "../../../src/frontend/ui/features/sessions/session-head-buttons";
+import { dropRow, nudgeRow, rowEditRows, toggleRow } from "../../../src/frontend/ui/kit/button-row";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import type { MenuItem } from "../../../src/frontend/ui/kit/menu";
 import { closeMenu } from "../../../src/frontend/ui/kit/menu";
 import { closePopover } from "../../../src/frontend/ui/kit/popover";
@@ -43,6 +41,16 @@ import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
 
 dispatcher.applyOverrides({}); // 建默认键位表（main.ts 启动时做的同一步）
 dispatcher.start(); // Esc 走弹层栈（window 上那一个监听）
+
+// 插件槽的一颗替身：`on` 为 null ⇒ 不出（别的判据看到的那一排不变）。
+const probe: { on: boolean | null } = { on: null };
+onHeadTool(() => {
+  if (probe.on === null) return null;
+  const b = document.createElement("button");
+  b.dataset.head = "probe";
+  b.setAttribute("aria-pressed", String(probe.on));
+  return b;
+});
 
 function tab(sid: string, over: Partial<Tab> = {}): Tab {
   return {
@@ -161,23 +169,12 @@ describe("纯函数：读盘 · 清单 · 勾 · 挪 · 拖 · 放不下", () =>
 // 会话头目录行照会话事实的 `cwdShown`（那台按自己家目录写好的 `~/…`），不显原样 `projectDir`；还没有 ⇒ 藏着。
 describe("会话头目录行", () => {
   const dirOf = (h: SessionHead): HTMLElement => h.el.children[3] as HTMLElement;
-  const facts = (extra: Record<string, unknown>): SessionFacts =>
-    ({ forkedFrom: null, touchedFiles: [], usage: null, projectDir: "/home/me/w", agent: null, writers: [], needs: null, pending: [], lastSay: null, background: null, retries: [], startedBy: null, children: [], startedByText: null, childrenText: null, ...extra }) as unknown as SessionFacts;
-  const shownOf = (t: Tab): unknown => (t as unknown as { cwdShown: unknown }).cwdShown;
 
   it("★ 显 `cwdShown`；`cwdShown` 为 null ⇒ 藏着，不退回 `projectDir`", () => {
     const { h } = rig(tab("a", { projectDir: "/home/me/w", cwdShown: "~/w" } as Partial<Tab>));
     expect([dirOf(h).textContent, dirOf(h).style.display]).toEqual(["~/w", ""]);
     const bare = rig(tab("b", { projectDir: "/home/me/w", cwdShown: null } as Partial<Tab>));
     expect(dirOf(bare.h).style.display).toBe("none");
-  });
-
-  it("★ `applyFacts` 落 `cwdShown`、算进目录那一格变化；事实里没给 ⇒ 不清 tab 上那一份", () => {
-    const t = tab("a", { projectDir: "/home/me/w", cwdShown: null, touchedFiles: new Set() } as Partial<Tab>);
-    expect(applyFacts(t, facts({ cwdShown: "~/w" })).projectDir).toBe(true);
-    expect(shownOf(t)).toBe("~/w");
-    expect(applyFacts(t, facts({})).projectDir).toBe(false);
-    expect(shownOf(t)).toBe("~/w");
   });
 });
 
@@ -201,6 +198,36 @@ describe("会话头那一排", () => {
     expect(btn(off.h, "terminal").getAttribute("aria-disabled"), "做不了只灰着一种样子").toBe("true");
     btn(off.h, "terminal").click();
     expect(fn(off.host, "view")).not.toHaveBeenCalled();
+  });
+
+  it("★ 什么都没变再 render() ⇒ 一颗按钮都不另建；有一颗灰不灰变了 ⇒ 照常换", () => {
+    const t = tab("a", { face: liveFace("working", true) });
+    const { h } = rig(t);
+    const made = vi.spyOn(document, "createElement");
+    try {
+      h.render();
+      h.render();
+      const buttons = made.mock.calls.filter(([n]) => n === "button").length;
+      expect(buttons, `头那一排没变，重画两回建了 ${buttons} 颗按钮再扔掉`).toBe(0);
+      t.face = liveFace("working", false);
+      h.render();
+      expect(btn(h, "terminal").getAttribute("aria-disabled"), "看它的终端做不了了 ⇒ 换成灰着的那颗").toBe("true");
+    } finally {
+      made.mockRestore();
+    }
+  });
+
+  it("★ 插件槽：头那几样没变、插件那一颗变了 ⇒ 插件叫 render() 就换成新的那颗（aria-pressed 跟着变）", () => {
+    probe.on = false;
+    try {
+      const { h } = rig(tab("a"));
+      expect(btn(h, "probe").getAttribute("aria-pressed")).toBe("false");
+      probe.on = true;
+      h.render();
+      expect(btn(h, "probe").getAttribute("aria-pressed"), "插件状态变了，头上那颗要换").toBe("true");
+    } finally {
+      probe.on = null;
+    }
   });
 
   it("★ 摆上来的「打开工作目录」远端会话也有（文件窗口落在那台那个目录，A2-17-7-5）；没有目录 ⇒ 不出", async () => {
@@ -360,13 +387,14 @@ describe("放不下：从最后一颗起收进「⋯」最上面一组", () => {
 
 describe("登记", () => {
   it("`sessionHead` 是登记过的顶层键，主人是会话头", () => {
-    expect(CONFIG_KEY_OWNERS.sessionHead).toBe("src/frontend/ui/session-head.ts");
+    expect(CONFIG_KEY_OWNERS.sessionHead).toBe("src/frontend/ui/features/sessions/session-head.ts");
   });
 });
 
 describe("会话头按钮编辑浮层：重画不丢焦点（kit morph）", () => {
   it("★ 焦点在某一行，那一排变了重画 ⇒ 焦点还在同一个按钮那一行", async () => {
-    const { HEAD_BUTTON_FACE, RowEditor } = await import("../../../src/frontend/ui/session-head-edit");
+    const { RowEditor } = await import("../../../src/frontend/ui/kit/row-editor");
+    const { HEAD_BUTTON_FACE } = await import("../../../src/frontend/ui/features/sessions/session-head-buttons");
     let cur = [...DEFAULT_HEAD_BUTTONS];
     const spec = { all: HEAD_BUTTONS, face: HEAD_BUTTON_FACE, title: "", hint: "", overflow: "" };
     const ed = new RowEditor(spec, { buttons: () => cur, set: (n: typeof cur) => void (cur = n), reset: () => {} });

@@ -151,6 +151,7 @@ pub(crate) async fn apply(
                     end: Some(l.byte_offset),
                     rid: l.rid,
                     catch_up: false,
+                    cells: l.cells,
                 })
                 .await
         }

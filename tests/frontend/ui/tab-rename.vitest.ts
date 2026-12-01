@@ -17,23 +17,24 @@ import type { SessionFace } from "../../../src/frontend/ui/generated/SessionFace
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
 vi.mock("../../../src/frontend/ui/terminal-front", () => ({ terminalFrontAvailable: vi.fn(() => false) }));
-vi.mock("../../../src/frontend/ui/history-reads", () => ({ annotate: vi.fn(async () => ({ entry: {}, prev: null, prev_title: null })) }));
+vi.mock("../../../src/frontend/ui/features/sessions/history/history-reads", () => ({ annotate: vi.fn(async () => ({ entry: {}, prev: null, prev_title: null })) }));
 vi.mock("../../../src/frontend/ui/kit/dialog", async (orig) => ({ ...(await orig<object>()), askText: vi.fn(async () => null) }));
 vi.mock("../../../src/frontend/ui/kit/toast", async (orig) => ({ ...(await orig<object>()), undoToast: vi.fn(() => () => {}), failToast: vi.fn(() => () => {}) }));
 
-import { TabStore } from "../../../src/frontend/ui/tab-store";
-import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/tab-bar-view";
-import type { TabBarPrefs } from "../../../src/frontend/ui/tab-bar-prefs";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
+import { TabStore } from "../../../src/frontend/ui/features/sessions/tab-store";
+import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/features/sessions/tab-bar-view";
+import type { TabBarPrefs } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import { annotate } from "../../../src/frontend/ui/history-reads";
+import { annotate } from "../../../src/frontend/ui/features/sessions/history/history-reads";
 import { askText } from "../../../src/frontend/ui/kit/dialog";
 import { undoToast } from "../../../src/frontend/ui/kit/toast";
-import { renameOver, renameTab } from "../../../src/frontend/ui/tab-rename";
-import { TabMenu, type TabMenuHost } from "../../../src/frontend/ui/tab-menu";
-import type { TabSessionActions } from "../../../src/frontend/ui/tab-session-actions";
-import { NO_LINEAGE } from "../../../src/frontend/ui/session-hidden";
+import { renameOver, renameTab } from "../../../src/frontend/ui/features/sessions/tab-rename";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
+import { TabMenu, type TabMenuHost } from "../../../src/frontend/ui/features/sessions/tab-menu";
+import type { TabSessionActions } from "../../../src/frontend/ui/features/sessions/tab-session-actions";
+import { NO_LINEAGE } from "../../../src/frontend/ui/features/sessions/session-hidden";
 
 const LIVE_FACE = faces["live-idle"] as SessionFace;
 
@@ -96,7 +97,7 @@ function bar(tabs: Tab[]) {
   } satisfies TabBarViewHost;
   const el = document.createElement("div");
   document.body.appendChild(el);
-  const prefs = { collections: [], hiddenOpen: false, setHiddenOpen: vi.fn() } as unknown as TabBarPrefs;
+  const prefs = { collections: [], rows: () => store.orderedIds.map((sid) => ({ kind: "tab", sid, origin: store.tabs.get(sid)!.origin, gid: null, indent: 0 })) } as unknown as TabBarPrefs;
   const view = new TabBarView(store, prefs, el, host);
   view.refresh();
   return { view, store, el };
@@ -104,7 +105,10 @@ function bar(tabs: Tab[]) {
 
 const titleOf = (r: ReturnType<typeof bar>, sid: string): HTMLElement => r.view.tabButtons.get(sid)!.label;
 const editor = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>("body > input");
-const key = (el: HTMLElement, k: string): void => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+const key = (el: HTMLElement, k: string): void => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }));
+// Esc 只经层栈那一处：起派发（同主窗口启动时）。
+dispatcher.applyOverrides({});
+dispatcher.start();
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {

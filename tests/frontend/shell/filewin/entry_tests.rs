@@ -213,7 +213,7 @@ fn the_empty_path_branch_goes_through_the_one_home_resolver_before_listing() {
 //
 // 窗口有三种入口模式：目录 · 文件 · home。文件那一格是 **F54**：
 // 远端**文件**路径 ⇒ 进它父目录 ＋ 高亮那一行。那条路是**活的**
-//（`src/frontend/ui/cards/index.ts::openRemoteFileInSftp` 里那个可点元素）
+//（`src/frontend/ui/features/sessions/record/cards/index.ts::openRemoteFileInSftp` 里那个可点元素）
 // ⇒ 少了这一格，那颗「跳到这个文件」当场失效。
 
 /// `path` 非空 ⇒ 它赢，**`reveal_file` 一起给也不管用**。

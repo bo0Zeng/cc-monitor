@@ -11,7 +11,7 @@ import { loadTheme } from "./theme";
 import { bindErrorToast } from "./backend-errors";
 import { dispatcher } from "./keybindings/registry";
 import { getKeybindings } from "./keybindings/store";
-import { TerminalPage, type Watched } from "./terminal-page";
+import { TerminalPage, type Watched } from "./features/sessions/terminals/terminal-page";
 import { onMachineUp } from "./machine-feed";
 
 // Vite HMR：任何热更新一律整页重载（理由见 `main.ts` 同名那段）。
@@ -36,8 +36,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   dispatcher.applyOverrides(await getKeybindings());
   dispatcher.start();
   bindErrorToast();
-  const page: TerminalPage = new TerminalPage({ active: () => watched, focusStream: () => page.el.focus() });
-  page.el.tabIndex = -1;
+  // 离开输入框 ⇒ 焦点回空闲处（什么都不在）；空闲时 Enter 进这一页的输入框（同主窗口会话页那一下：同一个动作 · 同一个作用范围）。
+  const page: TerminalPage = new TerminalPage({ active: () => watched, focusStream: () => (document.activeElement as HTMLElement | null)?.blur() });
+  dispatcher.bind("composer.focus", () => page.focus());
   root.replaceChildren(page.el);
   // 那台断开又连上 ⇒ 实时自己重新订上。
   onMachineUp((o) => page.machineUp(o));

@@ -4,7 +4,8 @@
  * 起因：截图台架 10-12 偶发「浮层不贴着触发物」（起新会话 · 挑账号）：点开账号下拉之后，对话框里晚到的那几格（轮换 · 运行于）才画出来，
  * 对话框居中长高、账号那一格往上挪了 18px，菜单还停在开的那一刻算的位置。真用的时候同样：对话框里的东西晚到一拍，菜单就悬在半空。
  *
- * 人群：`kit/menu.ts::openMenu` 锚在触发物（`{ el }`）上、触发物在一个框（`[role="dialog"]` / `[aria-modal="true"]`）里的菜单。
+ * 设置页（不是对话框）同样：机器列表的状态晚到，上面一行冒出或收起，触发物被挤动。
+ * 人群：`kit/menu.ts::openMenu` 锚在触发物（`{ el }`）上的菜单：看着触发物的每一层祖先（到 body）。
  * 买不到：jsdom 没有布局，`ResizeObserver` 不会自己响 —— 这里替它报一次「框变了」，触发物的外接框也是桩；
  * 真浏览器里那一下由截图台架那张图（`panel-new-session-account`）的排版量具判。
  */
@@ -81,6 +82,23 @@ describe("锚在触发物上的菜单跟着触发物走", () => {
     nonEmpty(watching);
     for (const o of watching) o.cb([], o as unknown as ResizeObserver);
     expect(menu?.style.top).toBe(`${327 + 28 + 4}px`);
+  });
+
+  it("★ 触发物不在对话框里（设置页的列表）：上面的行变高把它挤下去 ⇒ 菜单跟着重排，仍贴着触发物下沿", () => {
+    const list = document.createElement("div");
+    const btn = document.createElement("button");
+    list.appendChild(btn);
+    document.body.appendChild(list);
+    let top = 100;
+    btn.getBoundingClientRect = () => rect(top);
+    openMenu({ el: btn }, [{ label: "x", onClick: () => undefined }]);
+    const menu = document.querySelector<HTMLElement>('body > [role="menu"]');
+    expect(menu?.style.top).toBe("132px");
+    top = 140;
+    const watching = FakeResizeObserver.live.filter((o) => o.seen.includes(list));
+    nonEmpty(watching);
+    for (const o of watching) o.cb([], o as unknown as ResizeObserver);
+    expect(menu?.style.top).toBe("172px");
   });
 
   it("菜单关了就不再看那个框", () => {

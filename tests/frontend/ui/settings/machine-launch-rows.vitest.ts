@@ -45,7 +45,7 @@ vi.mock("../../../../src/frontend/ui/machine-prefs", () => ({
     return reply(m);
   },
 }));
-vi.mock("../../../../src/frontend/ui/new-session-reads", async () => {
+vi.mock("../../../../src/frontend/ui/features/sessions/launch/new-session-reads", async () => {
   const { DEFAULT_AGENT: kind } = await import("../../../../src/frontend/ui/generated/agent-profile-table");
   return {
     askFacts: async (origin: string) => ({ agents: [{ kind, permissionModes: modes.get(origin) ?? [] }] }),
@@ -62,7 +62,7 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async (n: string) => void emitted.push(n)), listen: vi.fn() }));
 
-import { machineLaunchRows } from "../../../../src/frontend/ui/settings/machine-launch-rows";
+import { machineLaunchRows } from "../../../../src/frontend/ui/features/machines/settings/machine-launch-rows";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { AGENT_PROFILE_TABLE, DEFAULT_AGENT } from "../../../../src/frontend/ui/generated/agent-profile-table";
 

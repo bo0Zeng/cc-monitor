@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // GitHub Release 的正文生成器：正文取自 `CHANGELOG.md` 里本版那一段，不另立第二份（两份必漂）。
-// `src/doc/RELEASING.md` §5「Release Notes」那条 SOP 由本文件自动化；`release.yml` 两处发布步骤都吃它的输出。
-// 刻意不做：不抄下载清单（资产名的权威是 `release.yml` 两处 `files:`，Release 页本来会逐个列出）；不判正文写得对不对，
+// `src/doc/RELEASING.md` §5「Release Notes」那条 SOP 由本文件自动化；`release.yml` 三处发布步骤（Windows · Linux · 手机）都吃它的输出。
+// 刻意不做：不抄下载清单（资产名的权威是 `src/doc/RELEASING.md` §2.2 那张登记表，与 `release.yml` 三处 `files:` 两向相等；Release 页本来会逐个列出）；不判正文写得对不对，
 //   只保证这一版在 CHANGELOG 里有一段、那段不短于地板。
 //
 // 跑法：
-//     node tests/scripts/release-notes.mjs <输出文件>   // 写正文，`release.yml` 两个 job 各跑一次
+//     node tests/scripts/release-notes.mjs <输出文件>   // 写正文，`release.yml` 三个发布 job 各跑一次
 //     node tests/scripts/release-notes.mjs --check      // 只验 + 印读数（本地门禁那一格用）
 // 退出码 0 = 过；1 = 这一版在 CHANGELOG 里没有段 / 段太短 / 读不到文件。拿不到正文就红，不回落到 GitHub 自动生成那份。
 

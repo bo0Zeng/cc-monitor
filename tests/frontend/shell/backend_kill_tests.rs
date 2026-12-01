@@ -3,7 +3,7 @@
 //! 守的要求：`INVARIANTS §34`（三道门：名字形状 · 身份 · 窗口）在创建那一侧的反面 ——
 //! 「建得出来、主路杀不掉」的名字不许被铸出来（F04b / F15 立的那一条，`INVARIANTS §33b` 三问里的创建路径）。
 //!
-//! 结束会话只经后端 `terminal-end`（`control/kill.rs`，界面 · 手机按名单句柄说它）；本文件的两条守的是创建那一侧，挂在
+//! 结束会话只经后端 `terminal-end`（`control/sessions/terminals/kill.rs`，界面 · 手机按名单句柄说它）；本文件的两条守的是创建那一侧，挂在
 //! `backend/control/mod.rs` 的测试段（`kill_name_tests`）。
 
 /// 「创建路径」的登记表：`(路径, 判定, 理由)`。
@@ -21,19 +21,19 @@
 #[cfg(test)]
 const CREATION_PATHS: &[(&str, CreationVerdict, &str)] = &[
     (
-        "src/backend/control/launch.rs",
+        "src/backend/control/sessions/launch/mod.rs",
         CreationVerdict::UpstreamValidated,
         "名字来自入方向 `parse_request`，它自己就拒 `:`/`=`（那正是本判据的字符集来源）",
     ),
     (
         // **`ccm` 那条创建路径今天唯一的实现**：`ccm` 变成后端二进制
         // 自己的命令之后，`--print` 吐的那条 tmux 编排与真跑读的是同一个 `Plan`。
-        "src/backend/control/ccm/plan.rs",
-        // 规则收成一份（今天住后端 `control/gate_rules.rs`）之后，这一条的禁字集字面量不住本文件了 ⇒ 从「自己校验」改记「过上游那一份」，
-        //   上游 = 下面理由里点名的 `src/backend/control/gate_rules.rs`（③b 靠这个点名把那条校验器接回人群）。
+        "src/backend/control/sessions/launch/ccm/plan.rs",
+        // 规则收成一份（今天住后端 `control/sessions/terminals/gate_rules.rs`）之后，这一条的禁字集字面量不住本文件了 ⇒ 从「自己校验」改记「过上游那一份」，
+        //   上游 = 下面理由里点名的 `src/backend/control/sessions/terminals/gate_rules.rs`（③b 靠这个点名把那条校验器接回人群）。
         CreationVerdict::UpstreamValidated,
         "显式 `--tmux=<名>` / `--tmux-base=<基名>` 两条都先过 `validate_tmux_name`，它调唯一那一份 \
-             `src/backend/control/gate_rules.rs` 的 `new_tmux_name_issue`（禁字集 `NEW_TMUX_NAME_REFUSED` 逐字拒 `* ? . : =`，\
+             `src/backend/control/sessions/terminals/gate_rules.rs` 的 `new_tmux_name_issue`（禁字集 `NEW_TMUX_NAME_REFUSED` 逐字拒 `* ? . : =`，\
              另拒前导 `-` · 控制符 · 视觉欺骗字符 · 超过 128；规则全仓只剩这一份）；\
              派生名那条走 `derive_tmux_name`，它的字符集只放行 `[A-Za-z0-9_-]`，\
              **构造上产不出禁字**。三条入口都由 `cross_control::ccm_plan_tests::a_session_name_that_would_confuse_tmux_is_refused` 钉住",
@@ -72,11 +72,11 @@ const CREATION_PATHS: &[(&str, CreationVerdict, &str)] = &[
 /// 两个方向都活：拿掉 `=` ⇒ 字面量不再出现 ⇒ 红；backend 新增禁字 ⇒ 字面量缺它 ⇒ 红。
 #[cfg(test)]
 const VALIDATORS: &[(&str, &str, &str)] = &[
-    // 原来这里两行：`src/frontend/ui/shell-quote.ts`（`[*?=]`，TS 的新建谓词）与 `src/backend/control/ccm/plan.rs`
-    //    （`"*?.:="`，后端 `validate_tmux_name` 自己那一份）。规则收成一份（今天住后端 `control/gate_rules.rs`）之后只剩下面这一行 ——
+    // 原来这里两行：`src/frontend/ui/shell-quote.ts`（`[*?=]`，TS 的新建谓词）与 `src/backend/control/sessions/launch/ccm/plan.rs`
+    //    （`"*?.:="`，后端 `validate_tmux_name` 自己那一份）。规则收成一份（今天住后端 `control/sessions/terminals/gate_rules.rs`）之后只剩下面这一行 ——
     //    禁字集字面量住它，`plan.rs` 那条创建路径的理由点它的名（③b 那条边）。
     (
-        "src/backend/control/gate_rules.rs",
+        "src/backend/control/sessions/terminals/gate_rules.rs",
         "\"*?.:=\"",
         "`NEW_TMUX_NAME_REFUSED` —— 新建会话名的禁字集，全仓唯一一份（`new_tmux_name_issue` 用它）；\
              刻意写成一个字符串字面量而不是 `matches!(c, '*' | '?' | …)`，就是为了让本判据的第二列钉得住它\
@@ -101,8 +101,9 @@ fn no_creation_path_can_mint_a_name_the_main_path_cannot_kill() {
 
     // ── ① 反向锚点：backend 那条形状门还在（它没了本判据就在空转）──────────
     // 名字门的规则只住 `gate_rules::existing_tmux_name_issue` 一处（kill.rs 只按它出声）。
-    let gate_prod =
-        guard_core::production_code(include_str!("../../../src/backend/control/gate_rules.rs"));
+    let gate_prod = guard_core::production_code(include_str!(
+        "../../../src/backend/control/sessions/terminals/gate_rules.rs"
+    ));
     // 〔DUP3 §5 ③〕`=` 不再拒（`=a=b:` 精确命中名叫 `a=b` 的会话）⇒ 字符集只剩 `:`。
     let forbidden: Vec<char> = [':']
         .into_iter()
@@ -327,7 +328,7 @@ fn the_doc_sentence_about_the_transitional_fallback_cannot_outlive_the_code() {
     // 「那条过渡期回落还在不在」原来读的是 `tmux.rs` 里杀会话那条 Tauri 命令的函数体
     //   （体里有没有那个已删的远端 exec 原语）。那条命令整个迁到界面删了 ⇒ 问题换成**整棵 monitor 生产段**里
     //   还有没有一处自己拼杀会话的 shell 串（`kill-session`）—— 界面那一侧结构上没有 SSH，回落只可能长回 monitor。
-    //   正控：同一识别器在后端 `control/kill.rs` 的生产段上认得出那个动词（那是真杀会话的那一处）。
+    //   正控：同一识别器在后端 `control/sessions/terminals/kill.rs` 的生产段上认得出那个动词（那是真杀会话的那一处）。
     let verb = ["kill", "session"].join("-");
     let mut monitor_prod = String::new();
     for (_, one_file) in guard_core::scan_tree_excluding(
@@ -342,10 +343,10 @@ fn the_doc_sentence_about_the_transitional_fallback_cannot_outlive_the_code() {
     let fallback_alive = guard_core::contains_word(&monitor_prod, &verb);
     assert!(
         guard_core::contains_word(
-            &guard_core::production_code(include_str!("../../../src/backend/control/kill.rs")),
+            &guard_core::production_code(include_str!("../../../src/backend/control/sessions/terminals/kill.rs")),
             &verb
         ),
-        "正控失败：后端 `control/kill.rs` 的生产段里认不出 `{verb}` —— 识别器瞎了，上面那个「不在」不可信"
+        "正控失败：后端 `control/sessions/terminals/kill.rs` 的生产段里认不出 `{verb}` —— 识别器瞎了，上面那个「不在」不可信"
     );
 
     // ── 人群：遍历 `doc/`（递归），**不是**一张手写清单 ────────────────

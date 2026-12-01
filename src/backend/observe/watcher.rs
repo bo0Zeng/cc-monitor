@@ -92,7 +92,6 @@ use crate::platform::proc::{parse_btime, session_alive, start_epoch_from_ticks};
 #[cfg(all(test, target_os = "linux"))]
 use pidwatch_core::pidfd_open;
 use tokio::sync::mpsc;
-use walkdir::WalkDir;
 
 // ============ 统一事件 channel + pidfd 判活 ============
 //
@@ -139,7 +138,7 @@ enum WatchEvent {
     Relay(Frame),
     /// 「开着即活」那几家的记录根下，一批文件被新建 / 打开 / 写完关闭（`platform::writers::watch_opens` 交的一批）。
     Writers(crate::platform::writers::OpenBatch),
-    /// 用户按了「重新对齐」：与起步同一套（耳朵重挂 · pidfile 对表 · 重探 tmux · 账号清单），
+    /// 用户按了「重新对齐」，或文件耳朵溢出 · 报错（[`FsSink`] 投的整机那一份，没人等回话）：与起步同一套（耳朵重挂 · pidfile 对表 · 重探 tmux · 账号清单），
     /// 做完把差异回给 `done`。`only` = 只对这一个 sid（关卡 2「对齐后重试」：重验 ＋ 重打）。
     Resync {
         only: Option<String>,
@@ -158,18 +157,22 @@ enum WatchEvent {
     Leave(u64),
     /// 等一条起好的会话报到（[`expect_arrival`]，`session-arrive` 交的）：`since` 之后报到、`by` 认得出的那一条 ⇒ 交 `tell`。
     Arrive {
-        by: cmd_wire::session::ArriveBy,
+        by: cmd_wire::sessions::session::ArriveBy,
         since: u64,
         tell: crate::observe::arrivals::Tell,
     },
-    /// 一条会话的后台预读做完了（线程池交回，[`primed`] 装回）。
-    Primed(PrimeDone),
+    /// 一条会话的后台预读做完了 · 冷开的那几份补齐了（线程池交回，[`landed`] 装回）。
+    Primed(Landed),
 }
 
 /// 文件系统那道耳朵报过、reader 还没取走的路径（先后照到达，同一条只记一次）。
 /// 不经计时器合并：reader 醒来整份取走、照此刻的盘读到尾；它读的时候再来的事件只并进这里（「还要再读一次」），不另叫醒。
+/// 溢出 · 报错要的整机对齐同样并：投出去的那一份 reader 还没接手 ⇒ 不另投（`realign`）。
 #[derive(Default)]
-pub(crate) struct FsPending(std::sync::Mutex<Vec<PathBuf>>);
+pub(crate) struct FsPending(
+    std::sync::Mutex<Vec<PathBuf>>,
+    std::sync::atomic::AtomicBool,
+);
 
 impl FsPending {
     /// 并进几条路径；回：名单是不是从空变成了非空（⇒ 该叫醒 reader 一次）。
@@ -188,6 +191,16 @@ impl FsPending {
     fn take(&self) -> Vec<PathBuf> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
     }
+
+    /// 要一趟整机对齐；回：之前没有一份在等 reader 接手（⇒ 该投一份）。
+    fn realign_wanted(&self) -> bool {
+        !self.1.swap(true, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// reader 接手了一趟整机对齐：之后再溢出 · 再报错的另投一份。
+    fn realign_begun(&self) {
+        self.1.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// P2：notify 的事件并进 [`FsPending`]、名单从空变非空才往统一 channel 投一声（零额外线程 —— `notify` 本来就在自己的
@@ -201,6 +214,8 @@ impl notify::EventHandler for FsSink {
     fn handle_event(&mut self, event: notify::Result<notify::Event>) {
         // 接收端已走（reader 退出）⇒ 丢弃即可，不 panic。
         match event {
+            // 溢出（inotify 队列满了：notify 交一条带 Rescan 标、paths 为空的事件）：这一阵漏了哪些说不清 ⇒ 整机对齐一趟。
+            Ok(ev) if ev.need_rescan() => self.realign(),
             // notify 7 起 inotify 也报「打开了」：本进程自己读一下被监视的目录 · 文件就又叫醒自己（重挂时 `read_dir`
             // 那一下 ⇒ 账号目录「变了」⇒ 再重挂 …）。打开不是改动，不进名单。
             Ok(ev) if is_open(&ev.kind) => {}
@@ -209,12 +224,28 @@ impl notify::EventHandler for FsSink {
                     self.tx.send(WatchEvent::Notify).discard(Why::PeerGone);
                 }
             }
+            // 耳朵报了错：同样说不清漏了什么 ⇒ 记一声，再整机对齐一趟。
             Err(e) => {
                 self.tx
                     .send(WatchEvent::NotifyFailed(e))
                     .discard(Why::PeerGone);
+                self.realign();
             }
         }
+    }
+}
+
+impl FsSink {
+    /// 投一份整机的「重新对齐」（耳朵重挂 · 对表 · 补读，与人点的那一臂同一段）。没人等回话：应答端当场丢掉，那一臂回不去就算了。
+    /// 已有一份投出去、reader 还没接手 ⇒ 不另投。
+    fn realign(&self) {
+        if !self.pending.realign_wanted() {
+            return;
+        }
+        let (done, _) = std::sync::mpsc::channel::<Reconciled>();
+        self.tx
+            .send(WatchEvent::Resync { only: None, done })
+            .discard(Why::PeerGone);
     }
 }
 
@@ -281,11 +312,11 @@ fn spawn_pid_watcher(
 /// 三件的时机都只有观测侧有：「tmux server 起来了」是 socket 目录 inotify 看到的；`(pid, sid)` 只在 pidfile 出现 / 改写那一刻同时在手。
 #[derive(Clone, Copy)]
 pub struct Reactions {
-    /// tmux server（重新）起来了 ⇒ 给它装通知 hook（hook 活在 server 内存里，server 每次起来都要重装；`control::tmux_hook::install_for_this_process`）。
+    /// tmux server（重新）起来了 ⇒ 给它装通知 hook（hook 活在 server 内存里，server 每次起来都要重装；`control::sessions::terminals::tmux_hook::install_for_this_process`）。
     pub tmux_server_up: fn(),
-    /// pidfile 出现 / 改写：`ccm` 给这个 pid 留过便条 ⇒ 记下 `sid → 号`（`control::launch_account::adopt_seen`；写句柄是起 watcher 时交进来的那一份）。
+    /// pidfile 出现 / 改写：`ccm` 给这个 pid 留过便条 ⇒ 记下 `sid → 号`（`control::sessions::launch::launch_account::adopt_seen`；写句柄是起 watcher 时交进来的那一份）。
     pub session_seen: fn(&crate::platform::fs::Own, u32, &str),
-    /// 给这个 pid 的窗格打身份标（`control::identity_tag::tag_seen`）：回（这条会话住在什么容器里，这次真写了没有，这个进程有没有控制终端）——
+    /// 给这个 pid 的窗格打身份标（`control::sessions::terminals::identity_tag::tag_seen`）：回（这条会话住在什么容器里，这次真写了没有，这个进程有没有控制终端）——
     /// 容器随 `session_added` 报出去，写了几个进对账的回数，没控制终端的当后台宣告。
     pub tag: Tag,
     /// 一条刚宣告的会话跑在哪个号下（`accounts::manage::library::account_of_process_here`）：观测侧不认识账号库，只在宣告那一刻问一声。
@@ -293,7 +324,14 @@ pub struct Reactions {
     /// 读记录那一路一行解出官方客户端自报的额度（[`crate::agents::Translated::quota_said`]）⇒ 当场交上层认号进账
     /// （`accounts::manage::library::quota_said_here`）：观测侧只交（那一家, 记录路径, 那几窗），不认号、不碰额度账。
     pub quota_said: QuotaSaid,
+    /// 实时那条行帧出去之前问开着的插件要附哪几格（扩展点 `record_cells` 实时那一口，`faces::sessions::record::record_cells::live`）：
+    /// 观测侧只交（会话 id, 那条记录），不认插件；出不出格由插件判。
+    pub record_cells: LiveCells,
 }
+
+/// 实时行问格那一手的形状（[`Reactions::record_cells`]）：会话 id · 那条记录 ⇒ 各插件的格（照登记处的先后）。
+pub type LiveCells =
+    fn(&str, &crate::agents::record::Record) -> Vec<cmd_wire::sessions::record::cells::RecordCell>;
 
 /// 交自报额度那一手的形状（[`Reactions::quota_said`]）：写句柄 · 那一家 · 记录路径 · 自报的窗。
 pub type QuotaSaid =
@@ -875,6 +913,101 @@ impl HostsEar {
     }
 }
 
+/// 屏那一层（数据目录底下 `screens/`，托管进程公共层的家那一种）那道耳朵：这一层与各块屏的家走 [`SubdirsEar`]，
+/// 另挂每个家里的子目录（都不递归；接手门的 `hold/` 在里面）。家来去 · 家里的事实写好 · 持有拿放（接手门改写 `hold/` 里那份记号）
+/// ⇒ 这台的屏名单可能变了：一批合一帧 `changed {screens}`（不带体，客户端重问 `screen-list`）。
+/// 不认家里各项叫什么（那是屏本体的事）：家里 · 家里子目录里的动静一律算。
+struct ScreensEar {
+    homes: SubdirsEar,
+    /// 此刻挂着的各家里的子目录。
+    inner: BTreeSet<PathBuf>,
+}
+
+impl ScreensEar {
+    fn new(own: &crate::platform::fs::Own) -> Option<Self> {
+        let kind = relay_route_core::file_name_of(relay_route_core::SCREENS_DIR_REL);
+        match crate::common::hosted_home::kind_dir(own, kind) {
+            Ok(dir) => Some(ScreensEar {
+                homes: SubdirsEar::new(dir.as_path(), "screens dir"),
+                inner: BTreeSet::new(),
+            }),
+            // 开发日志：这台的数据目录说不出 ⇒ 屏名单变了听不见（界面打开那一格时照问）。
+            Err(s) => {
+                tracing::warn!("屏那一层说不出在哪（名单变了听不见）：{}", s.logged());
+                None
+            }
+        }
+    }
+
+    fn arm(&mut self, fs_watch: &mut impl notify::Watcher) {
+        self.homes.arm(fs_watch);
+        self.arm_inner(fs_watch);
+    }
+
+    /// 按盘上此刻挂各家里的子目录：新的挂上，不在了的摘掉（符号链接不跟）。
+    fn arm_inner(&mut self, fs_watch: &mut impl notify::Watcher) {
+        let now: BTreeSet<PathBuf> = self
+            .homes
+            .subs
+            .iter()
+            .flat_map(|h| {
+                Ro::read_dir(h)
+                    .map(|rd| {
+                        rd.flatten()
+                            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                            .map(|e| e.path())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            })
+            .collect();
+        for gone in self.inner.difference(&now) {
+            fs_watch.unwatch(gone).discard(Why::Reap); // 已删时 unwatch 本来就会失败
+        }
+        let fresh: Vec<PathBuf> = now.difference(&self.inner).cloned().collect();
+        self.inner.retain(|p| now.contains(p));
+        // 挂法走可重入的 [`rewatch_dir`]：子目录被删重建（换 inode）⇒ 家那一层的事件到 `touched` ⇒ 按盘上此刻重挂。
+        for d in fresh {
+            let mut watched = false;
+            rewatch_dir(fs_watch, &d, &mut watched, RecursiveMode::NonRecursive);
+            if watched {
+                self.inner.insert(d);
+            }
+        }
+    }
+
+    /// 一批事件里这台的屏名单可能变了没有（批内合并：一批只报一次）。
+    fn touched<'a>(
+        &mut self,
+        fs_watch: &mut impl notify::Watcher,
+        paths: impl Iterator<Item = &'a Path>,
+    ) -> bool {
+        let dir = self.homes.dir.clone();
+        let mut hit = false;
+        let mut rearm = false;
+        for p in paths {
+            if self.homes.on_path(fs_watch, p).is_some() {
+                hit = true;
+                rearm = true;
+                continue;
+            }
+            let up2 = p.parent().and_then(Path::parent);
+            if up2 == Some(dir.as_path()) {
+                // 家里的一项（事实写好 · 子目录出现 / 没了 ⇒ 重挂家里的子目录）。
+                hit = true;
+                rearm = true;
+            } else if up2.and_then(Path::parent) == Some(dir.as_path()) {
+                // 家里子目录里的一项（`hold/` 里那份记号：持有拿放）。
+                hit = true;
+            }
+        }
+        if rearm {
+            self.arm_inner(fs_watch);
+        }
+        hit
+    }
+}
+
 /// `p` 是 `<账号目录>/<某号>/` 下那份凭据文件：文件名是注册表里某一家声明的凭据文件名（号表判「已登录」问的同一格，
 /// `agents::creds_file_names_among`）。
 fn credentials_touched_among(
@@ -1206,6 +1339,17 @@ pub fn faces_here() -> Option<std::sync::Arc<std::sync::Mutex<Faces>>> {
     FACES.get().cloned()
 }
 
+/// 这台在管的会话数（[`faces_here`] 那一本里 `live` 的条数）：那一本折一帧、这个数变了才推，不现扫。
+/// 常驻后端闲多久退照它喂（`stream/entry.rs::serve_listening`，[`spawn`] 之后接）。发帧口在 watcher 线程里造、可能晚于这一下 ⇒
+/// 那一本先在这里建（发帧口造的时候接的是同一本），推送不漏开头那几帧。
+pub fn sessions_here() -> tokio::sync::watch::Receiver<usize> {
+    FACES
+        .get_or_init(std::sync::Arc::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .here()
+}
+
 static FACES: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<Faces>>> =
     std::sync::OnceLock::new();
 
@@ -1220,6 +1364,8 @@ pub struct Faces {
     /// 每条会话最近一次有动静是第几帧。
     touched: HashMap<String, u64>,
     tick: u64,
+    /// 在管的会话数往外推的那一头（[`Faces::here`]）。
+    here: tokio::sync::watch::Sender<usize>,
 }
 
 impl Faces {
@@ -1227,8 +1373,21 @@ impl Faces {
         &self.book
     }
 
-    /// 扇出去的一帧：折进那一本；收场的摘掉；超了 [`FACES_MAX`] 挤最久没动静的。
-    fn take(&mut self, frame: &Frame) {
+    /// 在管的会话数（`live` 的条数）的推送：折一帧、这个数变了才推。
+    pub fn here(&self) -> tokio::sync::watch::Receiver<usize> {
+        self.here.subscribe()
+    }
+
+    /// 扇出去的一帧：折进那一本（[`Faces::fold`]）；在管的会话数变了 ⇒ 推。上层判据照它喂一本自己的（`no_timer_guard`）。
+    pub fn take(&mut self, frame: &Frame) {
+        self.fold(frame);
+        let live = self.book.live.len();
+        self.here
+            .send_if_modified(|n| std::mem::replace(n, live) != live);
+    }
+
+    /// 折进那一本；收场的摘掉；超了 [`FACES_MAX`] 挤最久没动静的。
+    fn fold(&mut self, frame: &Frame) {
         if !self.book.fold(frame) {
             return;
         }
@@ -1372,7 +1531,7 @@ pub(crate) fn record_seen(sid: &str, present: bool) {
 
 /// 等一条起好的会话报到：交每一份在跑的 watcher 的报到那一本（头一个见到的交 `tell`）；一份都没在跑 ⇒ `tell` 随之丢掉、等的那一头当场断。
 pub(crate) fn expect_arrival(
-    by: &cmd_wire::session::ArriveBy,
+    by: &cmd_wire::sessions::session::ArriveBy,
     since: u64,
     tell: &crate::observe::arrivals::Tell,
 ) {
@@ -1503,8 +1662,9 @@ fn watch_loop(
     // 这台的会话注解（改过的名）：起步读一次，那份文件动了再读（耳朵见下面 `notes_ear`）。读不了 ⇒ 当没有改过名。
     let notes_path = crate::history::history_annotations::path();
     let (table, groups_here) = annotations_table();
-    state.groups_mark = Some(crate::history::groups::mark(&table, &groups_here));
     state.annotations = table;
+    state.groups_book = groups_here;
+    state.groups_mark = Some(state.publish_groups());
     // 运行簿：整台一本，与各连接的流归位共用（流按它定归哪个运行）。
     state.set_book(book);
     // 预读交线程池（各会话并行、上限按 CPU 数；同一会话内部照顺序读）：做完经事件通道交回本线程装回（[`primed`]）。
@@ -1546,6 +1706,11 @@ fn watch_loop(
         .launch
         .as_ref()
         .and_then(|(_, own)| HostsEar::new(own));
+    // 屏那一层：家来去 · 事实 · 持有拿放 ⇒ 推 `changed {screens}`。
+    let mut screens_ear = state
+        .launch
+        .as_ref()
+        .and_then(|(_, own)| ScreensEar::new(own));
     let armed = arm_then_scan(&sessions, &mut state, &mut sink, || {
         let (mut fs_watch, fs_pending) = match fs_ears(events_tx.clone()) {
             Ok(d) => d,
@@ -1588,6 +1753,9 @@ fn watch_loop(
         if let Some(ear) = hosts_ear.as_mut() {
             ear.arm(&mut fs_watch);
         }
+        if let Some(ear) = screens_ear.as_mut() {
+            ear.arm(&mut fs_watch);
+        }
         // 根表上挂的那几根：挂上 fs_watch（读行；根还不在 ⇒ 等写者那道耳朵报它出现时再挂）；「开着即活」那几家的另挂写者那道耳朵。
         let mut writer_watch: Vec<(PathBuf, bool)> =
             writer_roots.iter().map(|r| (r.clone(), false)).collect();
@@ -1616,7 +1784,14 @@ fn watch_loop(
             ears,
             sock_dir_watched,
             accounts_ear,
-            (profiles_ear, notes_ear, hide_ears, queue_ear, hosts_ear),
+            (
+                profiles_ear,
+                notes_ear,
+                hide_ears,
+                queue_ear,
+                hosts_ear,
+                screens_ear,
+            ),
             (writer_watch, writer_ears),
         ))
     });
@@ -1626,7 +1801,14 @@ fn watch_loop(
         mut ears,
         mut sock_dir_watched,
         mut accounts_ear,
-        (mut profiles_ear, mut notes_ear, mut hide_ears, mut queue_ear, mut hosts_ear),
+        (
+            mut profiles_ear,
+            mut notes_ear,
+            mut hide_ears,
+            mut queue_ear,
+            mut hosts_ear,
+            mut screens_ear,
+        ),
         (mut writer_watch, mut writer_ears),
     )) = armed
     else {
@@ -1753,6 +1935,12 @@ fn watch_loop(
                 // 哪个托管终端的事实改了（里面那个 ccm 交来的那一跳落了盘）⇒ 在跟的会话当场重对一次打标（批内合并）。
                 if let Some(ear) = hosts_ear.as_mut() {
                     hosts_moved(ear, &mut fs_watch, &events, &mut state, &mut sink);
+                }
+                // 这台的屏名单可能变了 ⇒ 一帧 `changed {screens}`（批内合并；客户端重问 `screen-list`）。
+                if let Some(ear) = screens_ear.as_mut() {
+                    if ear.touched(&mut fs_watch, events.iter().map(PathBuf::as_path)) {
+                        sink.send(Frame::changed(Changed::Screens {}));
+                    }
                 }
                 // 任务目录里的动静 ⇒ 每个动过的会话一帧 `changed {tasks, key: sid}`（批内合并）。
                 let touched: std::collections::BTreeSet<String> = ears
@@ -1987,9 +2175,11 @@ fn watch_loop(
                 &mut sink,
                 &crate::history::needs_changed::pending_of,
             ),
-            WatchEvent::Primed(done) => primed(done, &mut state, &mut sink),
+            WatchEvent::Primed(done) => landed(done, &mut state, &mut sink),
             WatchEvent::Resync { only, done } => {
                 if only.is_none() {
+                    // 这一趟起耳朵再溢出 · 再报错的另投一份（这一趟之前漏的由这一趟补）。
+                    fs_pending.realign_begun();
                     // 整机重对表：记录文件的表作废，下一次宣告整棵走一遍重建（事件可能丢过）。
                     state.sid_files = None;
                     arm_ears(
@@ -2012,6 +2202,9 @@ fn watch_loop(
                         ear.arm(&mut fs_watch);
                     }
                     if let Some(ear) = hosts_ear.as_mut() {
+                        ear.arm(&mut fs_watch);
+                    }
+                    if let Some(ear) = screens_ear.as_mut() {
                         ear.arm(&mut fs_watch);
                     }
                     state.reload_annotations(annotations_table(), &mut sink);
@@ -2063,6 +2256,9 @@ struct ReaderState {
     tails: HashMap<PathBuf, Vec<u8>>,
     /// 已经说过「记录文件不见了」的那几份（每次「在 → 不在」只说一次；再出现就摘掉）。
     gone: HashSet<PathBuf>,
+    /// 判成从 0 重读、还没长回旧高水位的那几份（键同 `offsets`）→（旧高水位, 为什么）：长回去之前照读照数、一行都不上流，
+    /// 到了交一帧快照（[`process_jsonl`]）；一直没长回去的由会话补读收尾（[`settle_rewind`]）。丢游标时一起丢。
+    rewinds: HashMap<PathBuf, (u64, RereadWhy)>,
     /// 认新会话那一道闸判为子运行、没宣告的那几份记录（键同 [`path_key`]）：选候选时跟在跟的一样跳过，不再问那一家的 `owner`
     /// （是不是子运行由开头那一行定，定了不变）。文件没了就摘（[`note_jsonl`]）；owner 答不出的（孤儿）照会话宣告、不进这里。
     child_runs: HashSet<PathBuf>,
@@ -2116,8 +2312,11 @@ struct ReaderState {
     launch: Option<(Reactions, crate::platform::fs::Own)>,
     /// 这台的会话注解（在 monitor 里改的名住这里；叫会话什么的第一档）。默认空、不进 `new` 的签名；生产由 [`watch_loop`] 读、那份文件动了重读。
     annotations: crate::history::history_annotations::Table,
-    /// 这台的组那一半上一次是什么样（[`crate::history::groups::mark`]）：注解文件重读时变了 ⇒ 推 `changed {groups}`。`None` ＝ 还没读过（头一次只记下、不推）。
+    /// 这台的组那一半上一次是什么样（[`crate::history::groups::mark`]，连这台活着的隐藏组员）：注解文件重读 · 会话起落 · 重判隐藏时
+    /// 变了 ⇒ 推 `changed {groups}`（[`Self::regroup`]）。`None` ＝ 还没读过（头一次只记下、不推）。
     groups_mark: Option<u64>,
+    /// 这台那一片的组那一本（注解文件 `groups` 那一节；与 `annotations` 一起读、一起换）。
+    groups_book: crate::history::history_annotations::Book,
     /// 冷开扫描图（生产由 [`watch_loop`] 装上全进程那一份）：一份记录头一次宣告时预读照它起步（[`prime_file_cursor`]）。
     /// `None`（夹具）⇒ 预读自己按块数行。
     scans: Option<&'static crate::observe::record_scan::RecordScans>,
@@ -2125,6 +2324,11 @@ struct ReaderState {
     pool: Option<PrimePool>,
     /// 预读还没交回的会话 → 那一趟的代号（会话退休 / 重新宣告 ⇒ 旧的那一趟交回时认不上、丢掉）。
     priming: HashMap<String, u64>,
+    /// 冷开只数过行、整份那一遍还没补齐的会话 → 那一趟的代号（[`primed`] 加、[`filled`] 摘；退休 · 重新宣告 ⇒ 补齐交回时认不上、丢掉）。
+    /// 这期间它的内容帧照常出，状态一句不说（[`ReaderState::said_now`]）、主线外清单不答（[`branch_starting`]）。
+    filling: HashMap<String, u64>,
+    /// 补齐之前读到的链事实（键同 `offsets`）：整份扫出的链交回时照文件序接上（[`filled`]）；这期间不另起一条链、不发清单。
+    later: HashMap<PathBuf, Vec<crate::agents::mainline::ChainFact>>,
     next_prime: u64,
     /// 装回过的预读一共读了多少字节（判据数它：同一份记录接几条连接都只预读一次）。
     prime_bytes: u64,
@@ -2158,7 +2362,23 @@ impl ReaderState {
     /// 活会话此刻的整份脸，格分两类：状态那一类（那一态 · 状态一句）照这条会话的每一份 pidfile 一起判（[`ReaderState::heard`]）；
     /// 身份那一类（容器 · 号 · 接进去有没有意义）照宣告那一帧、跟认定的那个进程（判不了 ⇒ 不知道在不在 tmux 里 · 不带号）。
     /// 此刻在干什么只有记录说、预读还没交回（[`ReaderState::reading`]）⇒「读记录中」，钩子事件先到也一样（同宣告那一帧，[`announced_face`]）。
+    /// 推出去的那一张经这里：造完记下这一句（[`note_said`] 照它判变没变、变了推给所有连接）。
     fn live_face(&self, sid: &str) -> crate::wire::SessionFace {
+        let (face, said) = self.face_and_said(sid);
+        self.said.borrow_mut().insert(sid.to_string(), said);
+        face
+    }
+
+    /// 同 [`ReaderState::live_face`] 造的那一张，不记这一句：只给一条连接的那一份（[`report_to`]）用 ——
+    /// 记了，之后 watcher 读到的行说的正是这一句时就当推过了，别的连接收不到。
+    fn face_for_one(&self, sid: &str) -> crate::wire::SessionFace {
+        self.face_and_said(sid).0
+    }
+
+    fn face_and_said(
+        &self,
+        sid: &str,
+    ) -> (crate::wire::SessionFace, Option<crate::wire::StateLine>) {
         use crate::wire::SessionFaceExt as _;
         let (container, account, attachable) = match self.added.get(sid) {
             Some(a) => (
@@ -2170,15 +2390,17 @@ impl ReaderState {
         };
         let activity = self.heard(sid);
         let said = self.said_now(sid, activity);
-        self.said.borrow_mut().insert(sid.to_string(), said.clone());
-        announced_face(
+        let face = announced_face(
             self.reading.contains(sid),
             activity,
             container,
             account,
             attachable,
         )
-        .saying(said)
+        .saying(said.clone())
+        // 收场那一格：控制面登记表经需手动的铃那一路交的读法；收场那一下登记表敲 `moved(sid)`，这张脸跟着重推。
+        .ended(crate::history::needs_changed::ended_of(sid));
+        (face, said)
     }
 
     /// 这条活会话此刻的状态一句（[`crate::observe::query::locate::live_line`]，与 `history-facts` 读同一份扫描图）：
@@ -2188,7 +2410,8 @@ impl ReaderState {
         sid: &str,
         activity: Option<crate::agents::SessionActivity>,
     ) -> Option<crate::wire::StateLine> {
-        if self.priming.contains_key(sid) {
+        // 还在补齐 ⇒ 会话事实要整份才定（不在本线程等整份那一遍）。
+        if self.priming.contains_key(sid) || self.filling.contains_key(sid) {
             return None;
         }
         let path = self
@@ -2298,14 +2521,14 @@ impl ReaderState {
         told
     }
 
-    /// 这条会话此刻隐不隐藏（`here` ＝ 这台此刻那几样；主会话叫什么照它在这里的名字，不在跟 ⇒ 照记录）。
+    /// 这条会话此刻隐不隐藏（`here` ＝ 这台此刻那几样；`own` ＝ 宣告时那一份说的分身 · 一次性；主会话叫什么照它在这里的名字，不在跟 ⇒ 照记录）。
     fn hidden_of(
         &self,
         here: &crate::history::session_hidden::Here,
         sid: &str,
-        bg: bool,
-    ) -> Option<cmd_wire::session::Hidden> {
-        crate::history::session_hidden::hidden_here(here, &self.annotations, sid, bg, &|p| {
+        own: crate::history::session_hidden::Own,
+    ) -> Option<cmd_wire::sessions::session::Hidden> {
+        crate::history::session_hidden::hidden_here(here, &self.annotations, sid, own, &|p| {
             match self.bound(p) {
                 Some(e) => crate::history::search_rules::session_label(&e.facts).0,
                 None => crate::history::session_hidden::title_here(p, &self.annotations),
@@ -2325,7 +2548,7 @@ impl ReaderState {
             let Some(a) = self.added.get(&sid) else {
                 continue;
             };
-            let now = self.hidden_of(&here, &sid, a.wire.background);
+            let now = self.hidden_of(&here, &sid, Self::own_of(a.wire.background));
             if now == a.wire.hidden {
                 continue;
             }
@@ -2336,6 +2559,38 @@ impl ReaderState {
                 key: sid.clone(),
                 body: Some(HiddenNow { hidden: now }),
             }));
+        }
+        self.regroup(sink);
+    }
+
+    /// 一条宣告过的会话自己说的那两样：`bg` ＝ 宣告的那一格；一次性恒假（一次性会话两条宣告路都不宣告：pidfile 那一路 [`process_session_added`]，两路共用的那道闸 [`announce`]）。
+    fn own_of(bg: bool) -> crate::history::session_hidden::Own {
+        crate::history::session_hidden::Own { bg, once: false }
+    }
+
+    /// 这台活着、判为隐藏的交互会话（隐藏组的组员，只这一处算）先交给 groups-here 读的那一份（[`crate::history::groups::publish_hidden`]），
+    /// 再回此刻的组那一半记号（注解 · 组那一本 ＋ 那几位）：推 `changed {groups}` 之前交，界面回问读到的就是推的那一份。
+    fn publish_groups(&self) -> u64 {
+        let hidden: std::collections::BTreeSet<String> = self
+            .added
+            .iter()
+            .filter(|(_, a)| !a.wire.background && a.wire.hidden.is_some())
+            .map(|(sid, _)| sid.clone())
+            .collect();
+        let mark = crate::history::groups::mark(&self.annotations, &self.groups_book, &hidden);
+        crate::history::groups::publish_hidden(&self.homes, hidden);
+        mark
+    }
+
+    /// 组那一半变了 ⇒ 推一帧 `changed {groups}`（头一次只记下）。
+    fn regroup(&mut self, sink: &mut FrameSink) {
+        let mark = self.publish_groups();
+        if self
+            .groups_mark
+            .replace(mark)
+            .is_some_and(|old| old != mark)
+        {
+            sink.send(Frame::changed(Changed::Groups {}));
         }
     }
 
@@ -2349,15 +2604,9 @@ impl ReaderState {
         ),
         sink: &mut FrameSink,
     ) {
-        let mark = crate::history::groups::mark(&table, &book);
-        if self
-            .groups_mark
-            .replace(mark)
-            .is_some_and(|old| old != mark)
-        {
-            sink.send(Frame::changed(Changed::Groups {}));
-        }
         self.annotations = table;
+        self.groups_book = book;
+        // 重判隐藏的末尾照新的注解 · 组那一本 · 隐藏组员判一次组那一半变没变（[`Self::regroup`]）。
         self.rejudge_hidden(sink);
         let sids: std::collections::BTreeSet<String> =
             self.sessions.values().map(|e| e.sid.clone()).collect();
@@ -2534,6 +2783,7 @@ impl ReaderState {
             offsets: HashMap::new(),
             tails: HashMap::new(),
             gone: HashSet::new(),
+            rewinds: HashMap::new(),
             child_runs: HashSet::new(),
             head_wait: HashMap::new(),
             seqs: SeqCounter::new(),
@@ -2553,8 +2803,11 @@ impl ReaderState {
             branches: HashMap::new(),
             annotations: Default::default(),
             groups_mark: None,
+            groups_book: Default::default(),
             pool: None,
             priming: HashMap::new(),
+            filling: HashMap::new(),
+            later: HashMap::new(),
             next_prime: 0,
             prime_bytes: 0,
             added: HashMap::new(),
@@ -3126,7 +3379,9 @@ impl Follow {
 fn forget_cursor(state: &mut ReaderState, key: &Path) {
     state.offsets.remove(key);
     state.tails.remove(key);
+    state.rewinds.remove(key);
     state.branches.remove(key);
+    state.later.remove(key);
 }
 
 /// 记录文件不见了那一句（`session_file_gone` 带它；两端照摆）。
@@ -3140,6 +3395,31 @@ pub fn reread_said(why: RereadWhy) -> crate::common::cells::Words {
         RereadWhy::Truncated => copy_core::copy_text("sessionState.recordFile.truncated", &[]),
         RereadWhy::Rewritten => copy_core::copy_text("sessionState.recordFile.rewritten", &[]),
     })
+}
+
+/// 「已从头重读」那一帧（判成从 0 重读那一趟 · 长回旧高水位那一趟 · 补读收尾那一下同一形）：行数照此刻。
+fn send_reread(sink: &mut FrameSink, sid: &str, path: &str, why: RereadWhy, lines: u64) {
+    sink.send(Frame::SessionFileReread(crate::wire::SessionFileReread {
+        session_id: sid.to_string(),
+        path: path.to_string(),
+        why,
+        lines,
+        said: reread_said(why),
+    }));
+}
+
+/// 还在等长回旧高水位的那一份就此收尾：交一帧快照（行数照此刻），之后照常出行。不在等的 ⇒ 什么都不做；
+/// 这条会话还在预读（游标在那一趟手里、行数此刻说不准）⇒ 也不做：预读交回那一帧就是快照（[`primed`] 连这一格一起清）。
+fn settle_rewind(path: &Path, sid: &str, state: &mut ReaderState, sink: &mut FrameSink) {
+    if state.priming.contains_key(sid) {
+        return;
+    }
+    let key = path_key(path);
+    let Some((_, why)) = state.rewinds.remove(&key) else {
+        return;
+    };
+    let lines = state.seqs.peek(&key.to_string_lossy());
+    send_reread(sink, sid, &path.to_string_lossy(), why, lines);
 }
 
 /// Read a JSONL file incrementally and send a [`Frame::Line`] per new line. 回交出去几行（补读计数用）。
@@ -3185,8 +3465,18 @@ fn process_jsonl(path: &Path, state: &mut ReaderState, sink: &mut FrameSink) -> 
     let reread = new
         .reread
         .or_else(|| reappeared.then_some(RereadWhy::Rewritten));
-    if reread.is_some() {
+    if let Some(why) = reread {
         state.seqs.restart(&key_str);
+        // 旧高水位：已经在等长回去的 ⇒ 取两者大的那一个（截短之后又被改写，要长回的还是最早看到的那个长度）。
+        let was = state
+            .rewinds
+            .get(&key)
+            .map_or(prev_cursor.seen_len, |&(hw, _)| {
+                hw.max(prev_cursor.seen_len)
+            });
+        state.rewinds.insert(key.clone(), (was, why));
+        // 从 0 重读那一趟本来就从头记链 ⇒ 冷开那一份不再等补齐（补齐交回时认不上这一份）。
+        state.later.remove(&key);
     }
     // 从 0 重读 ⇒ 链从头记；上一次说过有主线外的 ⇒ 重读完这一趟一定再说一次（哪怕变成空）。
     let mut branch_changed = reread.is_some()
@@ -3194,8 +3484,9 @@ fn process_jsonl(path: &Path, state: &mut ReaderState, sink: &mut FrameSink) -> 
             .branches
             .remove(&key)
             .is_some_and(|c| !c.off().is_empty());
-    // 从 0 重读那一趟照读照数（行号 · 链 · 运行簿推进到此刻），一行都不上流：客户端收到出声那一帧照宣告那样从尾段取。
-    let quiet = reread.is_some();
+    // 从 0 重读那一趟、以及之后还没长回旧高水位的每一趟照读照数（行号 · 链 · 运行簿推进到此刻），一行都不上流：
+    //   客户端收到出声那一帧照宣告那样从尾段取；截短再一截截写回原样时不逐行冲通道（出声一帧 ＋ 长回去那一帧快照）。
+    let quiet = state.rewinds.contains_key(&key);
     let mut n = 0;
     let mut runs_changed = adopt_runs(state, &session_id, path);
     while let Some(lines) = new.next(&key_str, &mut state.seqs) {
@@ -3213,21 +3504,24 @@ fn process_jsonl(path: &Path, state: &mut ReaderState, sink: &mut FrameSink) -> 
     if new_cursor.seen_len > prev_cursor.seen_len || reread.is_some() {
         heard_from(state, sink, &session_id, crate::common::time::now());
     }
-    if let Some(why) = reread {
-        sink.send(Frame::SessionFileReread(crate::wire::SessionFileReread {
-            session_id: session_id.clone(),
-            path: path_str.clone(),
-            why,
-            lines: state.seqs.peek(&key_str),
-            said: reread_said(why),
-        }));
+    // 出声：判成从 0 重读的那一趟当场说一次；长回旧高水位那一趟再交一帧快照（当场就长过的只这一帧）。
+    let back = match state.rewinds.get(&key) {
+        Some(&(hw, why)) if new_cursor.seen_len >= hw => Some(why),
+        _ => None,
+    };
+    if back.is_some() {
+        state.rewinds.remove(&key);
+    }
+    if let Some(why) = reread.or(back) {
+        send_reread(sink, &session_id, &path_str, why, state.seqs.peek(&key_str));
     }
     branch_changed |= settle_chain(state, path);
     if runs_changed {
         sink.send(state.runs_frame(&session_id));
     }
     if branch_changed {
-        send_branch(state, sink, &session_id, path, reread.is_some());
+        // 长回旧高水位那一趟也是一份快照 ⇒ 主线外清单同样整份交。
+        send_branch(state, sink, &session_id, path, reread.or(back).is_some());
     }
     if n > 0 {
         note_said(&session_id, state, sink);
@@ -3336,7 +3630,7 @@ fn paths_of(state: &ReaderState, sid: &str) -> Vec<PathBuf> {
     v
 }
 
-/// 刚要起清单的那几个：照它交回的手上那份只补缺的（预读没交回的读完那一帧之后再给，[`primed`]）。
+/// 刚要起清单的那几个：照它交回的手上那份只补缺的（预读没交回的读完那一帧之后再给，[`primed`]；冷开还在补齐的那一份补齐之后再给，[`branch_to`]）。
 fn branch_starting(sub: u64, starting: &[String], state: &ReaderState, sink: &mut FrameSink) {
     for sid in starting.iter().filter(|s| !state.priming.contains_key(*s)) {
         for p in paths_of(state, sid) {
@@ -3347,7 +3641,7 @@ fn branch_starting(sub: u64, starting: &[String], state: &ReaderState, sink: &mu
 
 /// 一条流连接接上来了：先给它一份这台此刻的样子（[`report_to`]），之后它与别的连接一样收每一帧。
 /// attach 行带了名单 ⇒ 先照它定这条连接的名单，那一份里的运行表只发名单里的（同之后的每一帧）。
-/// 主线外清单只给要了的连接、照它手上的只补缺的（attach 行 · `stream-watch` 带的 `branch`），跟在那一份后面。
+/// 主线外清单只给要了的连接、照它手上的只补缺的（`stream-watch` 带的 `branch`；attach 行不带），跟在那一份后面。
 fn join(
     sub: Sub,
     watch: Option<crate::wire::WatchAsk>,
@@ -3366,31 +3660,23 @@ fn join(
 
 /// 给一条连接一份这台此刻的样子（接上那一刻 · 拥塞丢过会话状态那一类帧之后就地重报，同一份）。
 ///
-/// 那一份 ＝ 每个活会话一帧 `session_added`（宣告那一帧，此刻的活动 · 名字 · 在等什么 · 记录路径换成现值）·
+/// 那一份 ＝ 每个活会话一帧 `session_added`（宣告那一帧，脸 · 名字 · 记录路径换成现值；脸与推出去的同一处造，带状态一句，[`ReaderState::face_for_one`]）·
 /// 已读完的再一帧 `session_primed`（`lines` ＝ 此刻已计完的行数：之后的行从这里接）· 有子运行的运行表 ·
 /// 会话账本的那一份（可重连的 · 清单报完了没有）· 手上留着的（`kept`）里账上没有的答已结束（[`FrameSink::settle_kept`]）。
-/// 运行表只发名单里的。**不重读记录**：预读整台只做一次。
+/// 运行表只发名单里的。**不重读记录**：预读整台只做一次（状态一句照扫描图那一层取）。
 fn report_to(id: u64, state: &mut ReaderState, sink: &mut FrameSink) {
     let mut sids: Vec<String> = state.active_sids.iter().cloned().collect();
     sids.sort_unstable();
     for sid in sids {
         let Some(Added {
-            wire: mut added,
-            attachable,
-            ..
+            wire: mut added, ..
         }) = state.added.get(&sid).cloned()
         else {
             continue;
         };
         if let Some(e) = state.bound(&sid) {
-            let account = added.face.account.take();
-            added.face = announced_face(
-                state.reading.contains(&sid),
-                state.heard(&sid),
-                added.container.as_ref(),
-                account,
-                attachable,
-            );
+            // 脸与推出去的那一张同一处造（带状态一句）：预读交回之后才接上的连接，那一句之后不一定再推。
+            added.face = state.face_for_one(&sid);
             added.name_face = crate::history::search_rules::name_face(&e.facts);
             if e.path.is_some() {
                 added.path.clone_from(&e.path);
@@ -3488,6 +3774,10 @@ fn send_branch(state: &mut ReaderState, sink: &mut FrameSink, sid: &str, path: &
 
 /// 给一条连接这份记录此刻的主线外清单（它刚要起这份清单：照它交回的手上那份只补缺的）。
 fn branch_to(state: &ReaderState, sink: &mut FrameSink, id: u64, sid: &str, path: &Path) {
+    // 冷开还在补齐：链整份才定，不拿空清单冒充「全在主线上」（补齐时整份发，[`filled`]）。
+    if state.later.contains_key(&path_key(path)) {
+        return;
+    }
     let list = state
         .branches
         .get(&path_key(path))
@@ -3507,7 +3797,13 @@ fn feed_chain(state: &mut ReaderState, path: &Path, line: &crate::agents::Line<'
     else {
         return;
     };
-    state.branches.entry(path_key(path)).or_default().load(fact);
+    let key = path_key(path);
+    // 冷开那一份还在补齐：先攒着，整份扫出的链交回时接上（[`filled`]）。
+    if let Some(later) = state.later.get_mut(&key) {
+        later.push(fact);
+        return;
+    }
+    state.branches.entry(key).or_default().load(fact);
 }
 
 /// 这份记录的链索引把记下的一次算掉；回：主线外清单变没变。一趟读进多少行都只算这一次（逐行算是平方：hot1）。
@@ -3567,10 +3863,12 @@ fn send_line(
         return rec.changed;
     }
     let translated = face.and_then(|f| (f.parse)(&parsed).ok().flatten());
+    // 冷开还在补齐：名字随补齐那一趟交（整份里的第一句），这期间读到的一句不是第一句。
     if let Some(body) = translated
         .as_ref()
         .and_then(|t| t.record.as_ref())
         .map(|r| &r.rec.body)
+        .filter(|_| !state.filling.contains_key(session_id))
     {
         let forked = || {
             parsed
@@ -3590,12 +3888,25 @@ fn send_line(
     if let (Some(windows), Some(i), Some((r, own))) = (quota_said, root, state.launch.as_ref()) {
         (r.quota_said)(own, state.roots[i].kind, Path::new(path_str), windows);
     }
+    // 人说的一句 ⇒ 交会话输入队认已送进的那一条（送进终端之后，记录里认出它才离队；认法住队旁）。子运行里的不算这条会话的。
+    if let Some((speech, at)) = record
+        .as_ref()
+        .filter(|_| !rec.in_run)
+        .and_then(|r| human_said(&r.rec))
+    {
+        crate::history::session_queue::heard_line(session_id, &speech, at);
+    }
     // 一步用时：这一行的调用记下、这一行的结果配上那条调用的时刻，连那一句一起写（[`crate::observe::recognize::step_clock::said`]）。
     if let Some(r) = record.as_mut() {
         let clock = state.clocks.entry(session_id.to_string()).or_default();
         clock.note(&r.rec);
         clock.time(&mut r.rec, &reads);
     }
+    // 开着的插件给这一行附的格（扩展点 `record_cells` 实时那一口）：没接上层那一手（夹具）⇒ 不问。
+    let cells = match (record.as_ref(), state.launch.as_ref()) {
+        (Some(r), Some((reactions, _))) => (reactions.record_cells)(session_id, &r.rec),
+        _ => Vec::new(),
+    };
 
     sink.send(Frame::Line(crate::wire::Line {
         session_id: session_id.to_string(),
@@ -3605,12 +3916,28 @@ fn send_line(
         cwd,
         byte_offset: line.byte_offset, // 累计原始字节 ＝ 下一行的起点
         rid: rec.rid,
+        cells,
     }));
     // 这一行说此刻进到哪一态（没有进程状态文件的那一家，适配层照记录事件翻）⇒ 变了才发一帧 `session_status`。
     if let Some(a) = activity {
         note_activity(session_id, a, state, sink);
     }
     rec.changed
+}
+
+/// 一条记录是人说的（人打的字 · 斜杠命令 · `!` 命令）、带得出时刻 ⇒（那一句, 那一刻的毫秒）；别的 ⇒ `None`。
+fn human_said(r: &crate::agents::record::Record) -> Option<(String, i64)> {
+    use crate::agents::UserTextExt as _;
+    let crate::agents::record::Body::Said { who, .. } = &r.body else {
+        return None;
+    };
+    if !r.human {
+        return None;
+    }
+    let at =
+        r.at.as_deref()
+            .and_then(crate::common::time::parse_iso8601_ms)?;
+    Some((who.speech()?, at))
 }
 
 /// 一批记录行读完（或预读交回）：这条活会话的状态一句与上一次造进脸里的不一样了 ⇒ 一帧 `session_status`（带全，与别的几路同一形）。
@@ -3642,7 +3969,8 @@ fn note_activity(
         .filter(|(k, e)| e.sid == sid && state.root_of(k).is_some())
         .map(|(k, _)| k.clone())
         .collect();
-    let mut changed = false;
+    // 冷开还在补齐、记录说了一态 ⇒ 不再「读记录中」（补齐之前实时读到的那一行就是最新的）。
+    let mut changed = state.filling.contains_key(sid) && state.reading.remove(sid);
     for k in &held {
         let Some(e) = state.sessions.get_mut(k) else {
             continue;
@@ -3706,6 +4034,8 @@ fn catch_up_session(
     let mut n = 0;
     for path in mine {
         n += process_jsonl(&path, state, sink);
+        // 截短之后一直没长回旧高水位的：补读这一下收尾、交快照（之后的行照常上流）。
+        settle_rewind(&path, sid, state, sink);
         if writer_dead {
             flush_final_line(&path, sid, state, sink);
         }
@@ -3814,7 +4144,10 @@ fn rewatch_sessions(
             }
             *watched = true;
             // 重扫：补上「重建 → 挂上」之间那段窗口期里写进去的东西。
-            for entry in WalkDir::new(sessions).into_iter().filter_map(Result::ok) {
+            for entry in crate::platform::fs::walk(sessions)
+                .into_iter()
+                .filter_map(Result::ok)
+            {
                 let p = entry.path();
                 if is_session_json(p) {
                     process_session_added(p, state, sink);
@@ -3880,6 +4213,11 @@ fn process_session_added(path: &Path, state: &mut ReaderState, sink: &mut FrameS
         .as_deref()
         .is_some_and(crate::history::listing::hidden_cwd)
     {
+        return false;
+    }
+    // 一次性会话（适配层判，`ProcFact::once`：非交互入口起的，跑完一问就走）不是会话列表里的一条：不宣告、不进账、不打标、不挂看守；
+    // 这份 pidfile 上面已标脏，活会话表照样有它（认一次性的那几处问活会话表）。
+    if fact.once {
         return false;
     }
     // 后台会话（适配层判，`ProcFact::background`）照宣告，帧带 `background: true`；成不成 tab 由客户端按这一格定。
@@ -4019,6 +4357,12 @@ fn announce(key: PathBuf, a: Announce, state: &mut ReaderState, sink: &mut Frame
         state.child_runs.extend(jsonls.iter().map(|p| path_key(p)));
         return false;
     }
+    // 一次性会话：pidfile 那一路只照 `ProcFact.once`（此刻这个进程，[`process_session_added`] 早一步拦）；
+    // 开着写那一路没有进程事实，只问记录开头一行（`SessionLine.once`，适配层翻好的）。记录头说的是头一回起它的那一下：
+    // 先一次性跑、后来交互续上的会话记录头仍说一次性，pidfile 那一路不照它。
+    if matches!(a.held, Held::Writer) && jsonls.iter().any(|p| head_says_once(a.kind, p)) {
+        return false;
+    }
     // `U-NP④`：身份打标（`@ccm_sid`）由后端打，见
     // [`Reactions::tag`]（控制面那一手，`stream/entry.rs` 接上）。放在冒名检查**之后**。
     //
@@ -4083,11 +4427,8 @@ fn announce(key: PathBuf, a: Announce, state: &mut ReaderState, sink: &mut Frame
     // 同一个 sid 已由另一份 pidfile 宣告过（resume 时原进程还活着）⇒ 只记账、打标、挂看守，不再宣告第二次。
     let announced = !state.active_sids.insert(sid.clone());
     // 隐不隐藏（启动台账要在认完便条之后读：便条在上面认身份那一下已认过）：判定住 `history/session_hidden.rs`。
-    let hidden = state.hidden_of(
-        &crate::history::session_hidden::Here::read_now(),
-        &sid,
-        background,
-    );
+    let here = crate::history::session_hidden::Here::read_now();
+    let hidden = state.hidden_of(&here, &sid, ReaderState::own_of(background));
     // P2：给这个进程实例挂 pidfd 看守（取代原先每 2s 一遍的判活扫描）。
     arm_pid_watcher(&key_for_watch, pid, start, state);
     if announced {
@@ -4148,6 +4489,8 @@ fn announce(key: PathBuf, a: Announce, state: &mut ReaderState, sink: &mut Frame
     };
     state.added.insert(sid.clone(), added.clone());
     sink.announce(added);
+    // 一条隐藏的会话起来 ⇒ 隐藏组多一位。
+    state.regroup(sink);
     start_prime(&sid, &jsonls, fresh_name, state, sink);
     wrote
 }
@@ -4397,12 +4740,20 @@ fn start_prime(
     state.next_prime += 1;
     let gen = state.next_prime;
     state.priming.insert(sid.to_string(), gen);
+    // 上一趟冷开还没补齐 ⇒ 作废（记录清单换了的那几份也清，不留一直攒着的链事实）。
+    if state.filling.remove(sid).is_some() {
+        for k in paths_of(state, sid) {
+            state.later.remove(&k);
+        }
+    }
     sink.priming.insert(sid.to_string());
     let files = jsonls
         .iter()
         .map(|p| {
             let key = path_key(p);
             let key_str = key.to_string_lossy().into_owned();
+            // 上一趟冷开还没补齐的那一份作废（这一趟从此刻的游标重来）。
+            state.later.remove(&key);
             FilePrime {
                 path: p.clone(),
                 prev: state.offsets.get(&key).copied().unwrap_or_default(),
@@ -4433,7 +4784,7 @@ fn start_prime(
             dispatch_primes(state, sink);
         }
         None => {
-            primed(run_prime(job), state, sink);
+            run_prime(job, &mut |l| landed(l, state, sink));
         }
     }
 }
@@ -4665,6 +5016,29 @@ fn record_moved(p: &Path, state: &mut ReaderState, sink: &mut FrameSink) -> Opti
         process_jsonl(p, state, sink);
     }
     child
+}
+
+/// 这份记录开头那一行，`kind` 那一家说它是一次性会话（`SessionLine.once`；认词在适配层，这里只问）。
+/// 开头那一行读不出 · 不是 JSON ⇒ 不是（照常宣告，不猜）；只读到 [`crate::agents::HEAD_CAP`] 为止。
+/// 不是普通文件 ⇒ 不读（同 [`head_landed`]：管道一类一开就等写的那一端、读了就被取走）。
+fn head_says_once(kind: &str, p: &Path) -> bool {
+    use std::io::{BufRead as _, Read as _};
+    if !Ro::metadata(p).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let Ok(f) = Ro::open(p) else {
+        return false;
+    };
+    let mut line = Vec::new();
+    if std::io::BufReader::new(f.take(crate::agents::HEAD_CAP.bytes))
+        .read_until(b'\n', &mut line)
+        .is_err()
+    {
+        return false;
+    }
+    let one = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&line);
+    serde_json::from_slice::<serde_json::Value>(one)
+        .is_ok_and(|v| crate::agents::session_line_of(kind, &v).once)
 }
 
 /// 这份记录开头那一行写完了没有（有一整行，带换行）。空文件 · 第一行还没写完 ⇒ 没有；读不出 · 不是普通文件 ⇒ 不拦（交给那一家照常判；
@@ -4975,7 +5349,10 @@ fn reconcile_sessions(
     }
     let mut retagged = 0;
     if sessions.is_dir() {
-        for entry in WalkDir::new(sessions).into_iter().filter_map(Result::ok) {
+        for entry in crate::platform::fs::walk(sessions)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
             let p = entry.path();
             if !is_session_json(p) {
                 continue;
@@ -5055,10 +5432,17 @@ fn retire_sid_if_unreferenced(
     state.said.borrow_mut().remove(sid);
     state.active_sids.remove(sid);
     state.added.remove(sid);
+    // 一条隐藏的会话结束 ⇒ 隐藏组少一位。
+    state.regroup(sink);
     state.reading.remove(sid);
-    // 预读还在跑 ⇒ 那一趟交回时认不上、丢掉（[`primed`]）。
+    // 预读还在跑 · 还在补齐 ⇒ 那一趟交回时认不上、丢掉（[`primed`] · [`filled`]）。
     state.priming.remove(sid);
     sink.priming.remove(sid);
+    if state.filling.remove(sid).is_some() {
+        for k in paths_of(state, sid) {
+            state.later.remove(&k);
+        }
+    }
     if let Some(f) = state.retire_runs(sid) {
         sink.send(f);
     }
@@ -5088,7 +5472,11 @@ fn record_files(state: &ReaderState) -> impl Iterator<Item = PathBuf> + '_ {
         .roots
         .iter()
         .filter(|r| r.root.is_dir())
-        .flat_map(|r| WalkDir::new(&r.root).into_iter().filter_map(Result::ok))
+        .flat_map(|r| {
+            crate::platform::fs::walk(&r.root)
+                .into_iter()
+                .filter_map(Result::ok)
+        })
         .map(|e| e.into_path())
         .filter(|p| state.root_of(p).is_some())
 }
@@ -5184,6 +5572,8 @@ pub(crate) struct FileDone {
     key: PathBuf,
     read: Option<FileRead>,
     gone: bool,
+    /// 只数过行（冷开）：链 · 运行表 · 还没结果的调用随后补（[`filled`]）。
+    filling: bool,
     /// 这一趟读了多少字节。
     bytes: u64,
 }
@@ -5206,12 +5596,21 @@ pub(crate) struct PrimeDone {
     files: Vec<FileDone>,
     /// 第一份记录里最后一件说了「此刻在干什么」的事（这一家的记录说这件事才有）。
     activity: Option<crate::agents::SessionActivity>,
-    /// 名字那几样（[`PrimeJob::label`] 要了才有）。
+    /// 名字那几样（[`PrimeJob::label`] 要了才有；有补齐那一趟 ⇒ 随它交）。
     facts: Option<crate::history::search_rules::LabelFacts>,
+    /// 后面还有补齐那一趟（[`FillDone`]）。
+    more: bool,
 }
 
-/// 线程池里跑的那一趟（夹具没有池时就地跑同一个函数）：几份记录照顺序预读，再取名字。只读盘、不碰 watcher 的账。
-fn run_prime(job: PrimeJob) -> PrimeDone {
+/// 一趟预读交回的：读完（冷开的只数过行）· 冷开那几份补齐了。
+pub(crate) enum Landed {
+    Primed(PrimeDone),
+    Filled(FillDone),
+}
+
+/// 线程池里跑的那一趟（夹具没有池时就地跑同一个函数）：几份记录照顺序预读，交回（`land`）；
+/// 有冷开的那几份 ⇒ 接着整份扫补齐，再交一次。名字随最后那一次交。只读盘、不碰 watcher 的账。
+fn run_prime(job: PrimeJob, land: &mut dyn FnMut(Landed)) {
     let PrimeJob {
         sid,
         gen,
@@ -5220,20 +5619,54 @@ fn run_prime(job: PrimeJob) -> PrimeDone {
     } = job;
     let mut activity = None;
     let mut out = Vec::with_capacity(files.len());
+    let mut fills = Vec::new();
     for (i, f) in files.into_iter().enumerate() {
-        let (done, said) = prime_file_cursor(&sid, f);
+        let (done, said, fill) = prime_file_cursor(&sid, f);
         if i == 0 {
             activity = said;
         }
+        // 第一份是冷开的 ⇒ 它整份扫出的那一态补齐时才交。
+        fills.extend(fill.map(|f| (i == 0, f)));
         out.push(done);
     }
-    PrimeDone {
-        sid,
+    let name = |l: Option<PathBuf>| l.map(|p| crate::history::listing::label_facts_of(&p));
+    if fills.is_empty() {
+        land(Landed::Primed(PrimeDone {
+            sid,
+            gen,
+            files: out,
+            activity,
+            facts: name(label),
+            more: false,
+        }));
+        return;
+    }
+    land(Landed::Primed(PrimeDone {
+        sid: sid.clone(),
         gen,
         files: out,
         activity,
-        facts: label.map(|p| crate::history::listing::label_facts_of(&p)),
-    }
+        facts: None,
+        more: true,
+    }));
+    let mut first = None;
+    let files = fills
+        .into_iter()
+        .map(|(head, f)| {
+            let (done, said) = fill_file(&sid, f);
+            if head {
+                first = said;
+            }
+            done
+        })
+        .collect();
+    land(Landed::Filled(FillDone {
+        sid,
+        gen,
+        files,
+        activity: first,
+        facts: name(label),
+    }));
 }
 
 /// 宣告之后的预读——把 cursor 与 seq 计数器推进到当前
@@ -5244,7 +5677,11 @@ fn run_prime(job: PrimeJob) -> PrimeDone {
 fn prime_file_cursor(
     session_id: &str,
     job: FilePrime,
-) -> (FileDone, Option<crate::agents::SessionActivity>) {
+) -> (
+    FileDone,
+    Option<crate::agents::SessionActivity>,
+    Option<FileFill>,
+) {
     let FilePrime {
         path,
         key,
@@ -5265,6 +5702,7 @@ fn prime_file_cursor(
         key,
         read: None,
         gone,
+        filling: false,
         bytes: 0,
     };
     // 进程里还没有这份的游标（重启 · 头一次宣告）⇒ 照冷开扫描图起步，只借不留（[`RecordScans::lend`]）：游标 · 行数 · 链 · 子运行 · 活动
@@ -5272,47 +5710,75 @@ fn prime_file_cursor(
     // 留着那张图 · 盘上落过骨架 ⇒ 没变不读、变长了只读追加的那一截；同一份正在扫 ⇒ 等它。
     let fresh = prev == ReadCursor::default() && probe.is_none();
     if let Some(scans) = scans.filter(|_| fresh) {
-        let lent = scans.lend(&path, family, |map| {
-            if let Some(r) = runs.as_ref() {
-                r.prime_said(session_id, map.runs());
-            }
-            let read = FileRead {
-                cursor: ReadCursor {
-                    consumed: map.end,
-                    seen_len: map.seen().max(map.end),
-                },
-                tail: map.witness().to_vec(),
-                seq: map.lines(),
-                chain: chain.map(|_| map.chain().clone()),
-                calls: map
-                    .facts
-                    .pending
-                    .iter()
-                    .filter_map(|p| Some((p.id.clone(), p.at_ms?)))
-                    .collect(),
+        // 冷开一份没骨架的大记录（[`RecordScans::cold`]）：整份解析一遍要的时间跟着长度涨 ⇒ 先只数行交回（游标 · 行号 · 尾部说的那一态），
+        // 内容帧就此放行；链 · 运行表 · 还没结果的调用整份扫完再补（[`fill_file`] → [`filled`]）。
+        if scans.cold(&path) {
+            let c = match scans.count(&path, family) {
+                Ok(c) => c,
+                Err(e) => {
+                    return (
+                        none(key, e.kind() == std::io::ErrorKind::NotFound),
+                        None,
+                        None,
+                    )
+                }
             };
-            (read, map.activity())
+            let done = FileDone {
+                path: path.clone(),
+                key: key.clone(),
+                read: Some(FileRead {
+                    cursor: ReadCursor {
+                        consumed: c.end,
+                        seen_len: c.seen,
+                    },
+                    tail: c.witness,
+                    seq: c.lines,
+                    chain: None,
+                    calls: Vec::new(),
+                }),
+                gone: false,
+                filling: true,
+                bytes: 0,
+            };
+            let fill = FileFill {
+                path,
+                key,
+                family,
+                runs,
+                scans,
+            };
+            return (done, c.said, Some(fill));
+        }
+        let lent = scans.lend(&path, family, |map| {
+            read_of(map, session_id, runs.as_ref(), chain.is_some())
         });
         let (read, activity) = match lent {
             Ok(got) => got,
-            Err(e) => return (none(key, e.kind() == std::io::ErrorKind::NotFound), None),
+            Err(e) => {
+                return (
+                    none(key, e.kind() == std::io::ErrorKind::NotFound),
+                    None,
+                    None,
+                )
+            }
         };
         let done = FileDone {
             path: path.clone(),
             key,
             read: Some(read),
             gone: false,
+            filling: false,
             // 扫描图读的记在它自己的账上（[`RecordScans::bytes_read`]）。
             bytes: 0,
         };
-        return (done, activity);
+        return (done, activity, None);
     }
     // 接着此刻的游标读（重新宣告；没有扫描图的夹具从 0 读）⇒ 按块读（[`PrimeReader`]），不攒整份 —— 要的只是行数与说到子运行的那几行。
     // 「不在 ⇒ 丢游标 · 变短 / 改写 ⇒ 从 0 重数」与续读同一套；这里不出声：那句话由之后的 `process_jsonl` 说。
     let mut reader = match PrimeReader::open(&path, prev, probe.as_deref()) {
         Ok(r) => r,
-        Err(Look::Gone) => return (none(key, true), None),
-        Err(_) => return (none(key, false), None),
+        Err(Look::Gone) => return (none(key, true), None, None),
+        Err(_) => return (none(key, false), None, None),
     };
     let from_zero = reader.from == 0;
     // 从 0 起 ⇒ 行号从 0 数、链从头记；否则接着此刻的计数与链。
@@ -5338,7 +5804,7 @@ fn prime_file_cursor(
     while let Some(block) = reader.next_block() {
         let Ok(block) = block else {
             // 读到一半出错：游标不装（至少一次语义，下一趟再来）；这一趟记的链一起扔掉。
-            return (none(key, false), None);
+            return (none(key, false), None, None);
         };
         // 每块恰好止于一个 `\n` ⇒ 当它是「读到这里为止」交给续读同一个扫描（数行），不会有残行。
         let (n, next) = count_new_lines_at(
@@ -5407,16 +5873,114 @@ fn prime_file_cursor(
                 calls: Vec::new(),
             }),
             gone: false,
+            filling: false,
             bytes,
         },
         activity,
+        None,
     )
+}
+
+/// 从一张扫描图取预读要的那几样（照它起步那一路与冷开补齐那一路同一处）：游标 · 行号 · 链（这一家有链才要）·
+/// 还没结果的调用 · 说到的子运行补进运行簿 · 最后说的那一态。
+fn read_of(
+    map: &crate::observe::record_scan::ScanMap,
+    session_id: &str,
+    runs: Option<&crate::observe::runs::RunTrack>,
+    chain: bool,
+) -> (FileRead, Option<crate::agents::SessionActivity>) {
+    if let Some(r) = runs {
+        r.prime_said(session_id, map.runs());
+    }
+    let read = FileRead {
+        cursor: ReadCursor {
+            consumed: map.end,
+            seen_len: map.seen().max(map.end),
+        },
+        tail: map.witness().to_vec(),
+        seq: map.lines(),
+        chain: chain.then(|| map.chain().clone()),
+        calls: map
+            .facts
+            .pending
+            .iter()
+            .filter_map(|p| Some((p.id.clone(), p.at_ms?)))
+            .collect(),
+    };
+    (read, map.activity())
+}
+
+/// 冷开先数行那一趟留下的另一半（[`prime_file_cursor`] 交出、同一趟预读接着做）：整份扫一遍补链 · 运行表 · 还没结果的调用。
+pub(crate) struct FileFill {
+    path: PathBuf,
+    key: PathBuf,
+    family: Option<crate::observe::record_scan::Family>,
+    runs: Option<crate::observe::runs::RunTrack>,
+    scans: &'static crate::observe::record_scan::RecordScans,
+}
+
+/// 一份记录补齐交回的（[`filled`] 装回）：整份扫出的链（读不出 · 这一家没有链 ⇒ 没有）· 读到那一刻还没结果的调用。
+pub(crate) struct FilledFile {
+    path: PathBuf,
+    key: PathBuf,
+    chain: Option<crate::agents::mainline::Chain>,
+    calls: Vec<(String, i64)>,
+    /// 整份那一遍没扫成（读盘出错）。
+    failed: bool,
+}
+
+/// 一条会话补齐交回本线程的（[`filled`] 装回）。
+pub(crate) struct FillDone {
+    sid: String,
+    gen: u64,
+    files: Vec<FilledFile>,
+    /// 第一份记录整份扫出的最后说的那一态（第一份不是冷开的 ⇒ 数行那一趟已交过，这里没有）。
+    activity: Option<crate::agents::SessionActivity>,
+    facts: Option<crate::history::search_rules::LabelFacts>,
+}
+
+/// 补齐一份：整份扫（借着扫描图，借完不留 —— 界面同时在问就共用那一趟）。
+fn fill_file(
+    session_id: &str,
+    f: FileFill,
+) -> (FilledFile, Option<crate::agents::SessionActivity>) {
+    let chain = f.family.and_then(|fam| fam.face.chain).is_some();
+    let lent = f.scans.lend(&f.path, f.family, |map| {
+        read_of(map, session_id, f.runs.as_ref(), chain)
+    });
+    match lent {
+        Ok((read, activity)) => (
+            FilledFile {
+                path: f.path,
+                key: f.key,
+                chain: read.chain,
+                calls: read.calls,
+                failed: false,
+            },
+            activity,
+        ),
+        Err(e) => {
+            tracing::debug!("fill of {} failed: {e}", f.path.display());
+            (
+                FilledFile {
+                    path: f.path,
+                    key: f.key,
+                    chain: None,
+                    calls: Vec::new(),
+                    failed: true,
+                },
+                None,
+            )
+        }
+    }
 }
 
 /// 预读交回了（本线程）：装回游标 · 指纹 · 行号 · 链索引，然后按这个次序出帧 ——
 /// ① `session_primed`（读完了、从第几行起）② 名字 / 活动变了的 `session_status` ③ 运行表 · 主线外清单
 /// ④ 预读期间长出来的行（对这几份记录当场续读一次：从预读停下处接着读 ⇒ 第一帧 `line` 的 `seq` ＝ ① 的 `lines`，之后连续）。
 /// 这条会话已退休 / 又被重新宣告（代号对不上）⇒ 丢掉这一趟（它补进运行簿的那几笔一起摘）。
+/// 冷开的那几份只数过行（`more`）⇒ 它们的链 · 运行表 · 主线外清单 · 还没结果的调用等补齐那一趟（[`filled`]），
+/// 这期间读到的链事实先攒着（[`ReaderState::later`]）、状态一句不说；尾部那一截没说此刻在干什么 ⇒ 仍说「读记录中」。
 fn primed(done: PrimeDone, state: &mut ReaderState, sink: &mut FrameSink) {
     let PrimeDone {
         sid,
@@ -5424,12 +5988,12 @@ fn primed(done: PrimeDone, state: &mut ReaderState, sink: &mut FrameSink) {
         files,
         activity,
         facts,
+        more,
     } = done;
-    // 池子空出一位 ⇒ 按此刻的名单交下一份（不论这一趟认不认得上）。
-    if let Some(pool) = state.pool.as_mut() {
-        pool.in_flight = pool.in_flight.saturating_sub(1);
+    // 池子空出一位（还有补齐那一趟 ⇒ 那一位它还占着，补齐交回时才空）。
+    if !more {
+        free_slot(state, sink);
     }
-    dispatch_primes(state, sink);
     if state.priming.get(&sid) != Some(&gen) {
         if !state.active_sids.contains(&sid) {
             state.book.forget(&sid);
@@ -5438,6 +6002,9 @@ fn primed(done: PrimeDone, state: &mut ReaderState, sink: &mut FrameSink) {
     }
     state.priming.remove(&sid);
     sink.priming.remove(&sid);
+    if more {
+        state.filling.insert(sid.clone(), gen);
+    }
     if let Some(pool) = state.pool.as_ref() {
         let load = pool.pool.load();
         tracing::debug!(
@@ -5458,8 +6025,13 @@ fn primed(done: PrimeDone, state: &mut ReaderState, sink: &mut FrameSink) {
                 state.seqs.set(&key_str, r.seq);
                 state.tails.insert(f.key.clone(), r.tail);
                 state.offsets.insert(f.key.clone(), r.cursor);
+                // 预读交回的就是一份快照（`session_primed`）：还在等长回旧高水位的那一格就此作废，之后的行照常上流。
+                state.rewinds.remove(&f.key);
                 if let Some(c) = r.chain {
                     state.branches.insert(f.key.clone(), c);
+                }
+                if f.filling {
+                    state.later.insert(f.key.clone(), Vec::new());
                 }
                 calls.push(r.calls);
             }
@@ -5468,11 +6040,7 @@ fn primed(done: PrimeDone, state: &mut ReaderState, sink: &mut FrameSink) {
         }
         paths.push(f.path);
     }
-    // 读到游标时还没结果的调用种进这条会话的配对表：记录新的在前 ⇒ 倒着种，满了丢的是最早那份里最早的。
-    let clock = state.clocks.entry(sid.clone()).or_default();
-    for (id, at) in calls.iter().rev().flatten() {
-        clock.seed(id, *at);
-    }
+    seed_calls(state, &sid, &calls);
     let path = state.bound(&sid).and_then(|e| e.path.clone());
     let lines = path
         .as_ref()
@@ -5482,65 +6050,171 @@ fn primed(done: PrimeDone, state: &mut ReaderState, sink: &mut FrameSink) {
         path,
         lines,
     }));
-    if let Some(mut f) = facts {
-        let custom = state.custom_title(&sid);
-        state.renamed(
-            &sid,
-            |e| {
-                f.project_dir = f.project_dir.take().or_else(|| e.project_dir.clone());
-                f.custom = custom.clone();
-                f.bg_name = e.bg_name.clone();
-                // 是不是后台照进程状态文件（宣告那一下判的），不照记录；分叉来的记录里说了 ⇒ 记上，读到过的不丢。
-                f.background = e.background;
-                f.forked |= e.forked;
-                let changed = *e != f;
-                *e = f.clone();
-                changed
-            },
-            sink,
-        );
+    take_name(state, sink, &sid, facts);
+    // 尾部那一截没说、整份还没扫 ⇒ 不改口（补齐时再说）。
+    if !more || activity.is_some() {
+        say_activity(state, sink, &sid, activity);
     }
-    // 那一家没有进程状态文件说此刻在干什么 ⇒ 当前那份记录里最后一件说了的事（适配层 `RecordFace.activity` 翻）。
-    let unsaid = state
-        .sessions
-        .values()
-        .filter(|e| e.sid == sid)
-        .all(|e| e.activity.is_none());
-    let was_reading = state.reading.remove(&sid);
-    match (activity, unsaid) {
-        (Some(a), true) => note_activity(&sid, a, state, sink),
-        // 宣告时说的是「读记录中」、读完记录也没说 ⇒ 改口说不清（不留着一句已经不成立的话）。
-        (None, true) if was_reading => send_face(state, sink, &sid, true),
-        _ => {}
-    }
-    // 记录读完了：状态一句照记录写得出来了（宣告那一帧还没有）⇒ 补推一帧。
+    // 记录读完了：状态一句照记录写得出来了（宣告那一帧还没有）⇒ 补推一帧（还在补齐 ⇒ 补齐时再说，[`ReaderState::said_now`]）。
     note_said(&sid, state, sink);
-    // 这个会话此刻已有的子运行（宣告之前就派出去的那几个）：收进来、从头读一遍，有就发一帧运行表。
     let jsonls: Vec<PathBuf> = paths
         .iter()
         .filter(|p| state.offsets.contains_key(&path_key(p)))
         .cloned()
         .collect();
+    let ready: Vec<PathBuf> = jsonls
+        .iter()
+        .filter(|p| !state.later.contains_key(&path_key(p)))
+        .cloned()
+        .collect();
+    runs_and_branches(state, sink, &sid, &ready);
+    // 预读期间长出来的那一截（文件事件那时没读）。
+    for p in &jsonls {
+        process_jsonl(p, state, sink);
+    }
+}
+
+/// 冷开那几份补齐了（本线程）：整份扫出的链接上数行之后攒着的那几条事实、算一次 · 还没结果的调用种上 · 名字 ·
+/// 还在说「读记录中」的改口 · 状态一句 · 运行表与主线外清单补发。已出的行帧一帧不重发（行号从数行那一趟起就定了）。
+/// 这条会话已退休 / 又被重新宣告（代号对不上）⇒ 丢掉这一趟。
+fn filled(done: FillDone, state: &mut ReaderState, sink: &mut FrameSink) {
+    let FillDone {
+        sid,
+        gen,
+        files,
+        activity,
+        facts,
+    } = done;
+    free_slot(state, sink);
+    if state.filling.get(&sid) != Some(&gen) {
+        if !state.active_sids.contains(&sid) {
+            state.book.forget(&sid);
+        }
+        return;
+    }
+    state.filling.remove(&sid);
+    let mut paths = Vec::new();
+    let mut calls = Vec::new();
+    for f in files {
+        // 整份那一遍没扫成：链整份才定 ⇒ 这一份的主线外清单照旧不答（攒着的留着，不从中段另起一条链冒充整份的）。
+        if f.failed {
+            continue;
+        }
+        // 攒着的不在了（文件不见了 · 从 0 重读过：链已照重读那一趟从头记）⇒ 这一份不补。
+        let Some(later) = state.later.remove(&f.key) else {
+            continue;
+        };
+        if let Some(mut c) = f.chain {
+            // 整份扫可能读过了数行那一刻：重叠的那几条链上已有（保首见），之后的照文件序接上。
+            for fact in later {
+                c.load(fact);
+            }
+            c.settle();
+            state.branches.insert(f.key.clone(), c);
+        }
+        calls.push(f.calls);
+        paths.push(f.path);
+    }
+    seed_calls(state, &sid, &calls);
+    take_name(state, sink, &sid, facts);
+    if state.reading.contains(&sid) {
+        say_activity(state, sink, &sid, activity);
+    }
+    note_said(&sid, state, sink);
+    runs_and_branches(state, sink, &sid, &paths);
+}
+
+/// 预读交回的那一趟分到哪：读完（冷开的只数过行）[`primed`] · 补齐 [`filled`]。
+fn landed(l: Landed, state: &mut ReaderState, sink: &mut FrameSink) {
+    match l {
+        Landed::Primed(d) => primed(d, state, sink),
+        Landed::Filled(d) => filled(d, state, sink),
+    }
+}
+
+/// 池子空出一位 ⇒ 按此刻的名单交下一份（不论这一趟认不认得上）。
+fn free_slot(state: &mut ReaderState, sink: &FrameSink) {
+    if let Some(pool) = state.pool.as_mut() {
+        pool.in_flight = pool.in_flight.saturating_sub(1);
+    }
+    dispatch_primes(state, sink);
+}
+
+/// 读到游标时还没结果的调用种进这条会话的配对表：记录新的在前 ⇒ 倒着种，满了丢的是最早那份里最早的。
+fn seed_calls(state: &mut ReaderState, sid: &str, calls: &[Vec<(String, i64)>]) {
+    let clock = state.clocks.entry(sid.to_string()).or_default();
+    for (id, at) in calls.iter().rev().flatten() {
+        clock.seed(id, *at);
+    }
+}
+
+/// 记录里读出的名字那几样换上（变了推一帧）。
+fn take_name(
+    state: &mut ReaderState,
+    sink: &mut FrameSink,
+    sid: &str,
+    facts: Option<crate::history::search_rules::LabelFacts>,
+) {
+    let Some(mut f) = facts else {
+        return;
+    };
+    let custom = state.custom_title(sid);
+    state.renamed(
+        sid,
+        |e| {
+            f.project_dir = f.project_dir.take().or_else(|| e.project_dir.clone());
+            f.custom = custom.clone();
+            f.bg_name = e.bg_name.clone();
+            // 是不是后台照进程状态文件（宣告那一下判的），不照记录；分叉来的记录里说了 ⇒ 记上，读到过的不丢。
+            f.background = e.background;
+            f.forked |= e.forked;
+            let changed = *e != f;
+            *e = f.clone();
+            changed
+        },
+        sink,
+    );
+}
+
+/// 那一家没有进程状态文件说此刻在干什么 ⇒ 当前那份记录里最后一件说了的事（适配层 `RecordFace.activity` 翻）。
+fn say_activity(
+    state: &mut ReaderState,
+    sink: &mut FrameSink,
+    sid: &str,
+    activity: Option<crate::agents::SessionActivity>,
+) {
+    let unsaid = state
+        .sessions
+        .values()
+        .filter(|e| e.sid == sid)
+        .all(|e| e.activity.is_none());
+    let was_reading = state.reading.remove(sid);
+    match (activity, unsaid) {
+        (Some(a), true) => note_activity(sid, a, state, sink),
+        // 宣告时说的是「读记录中」、读完记录也没说 ⇒ 改口说不清（不留着一句已经不成立的话）。
+        (None, true) if was_reading => send_face(state, sink, sid, true),
+        _ => {}
+    }
+}
+
+/// 这个会话此刻已有的子运行（宣告之前就派出去的那几个）：收进来、从头读一遍，有就发一帧运行表；
+/// 历史里已经有主线外的 ⇒ 整份发一次（之后变了才发）。
+fn runs_and_branches(state: &mut ReaderState, sink: &mut FrameSink, sid: &str, paths: &[PathBuf]) {
     let mut runs_changed = false;
-    for p in &jsonls {
-        runs_changed |= adopt_runs(state, &sid, p);
+    for p in paths {
+        runs_changed |= adopt_runs(state, sid, p);
     }
-    if runs_changed || state.book.has_runs(&sid) {
-        sink.send(state.runs_frame(&sid));
+    if runs_changed || state.book.has_runs(sid) {
+        sink.send(state.runs_frame(sid));
     }
-    // 历史里已经有主线外的 ⇒ 整份发一次（之后变了才发）。
-    for p in &jsonls {
+    for p in paths {
         if state
             .branches
             .get(&path_key(p))
             .is_some_and(|c| !c.off().is_empty())
         {
-            send_branch(state, sink, &sid, p, true);
+            send_branch(state, sink, sid, p, true);
         }
-    }
-    // 预读期间长出来的那一截（文件事件那时没读）。
-    for p in &jsonls {
-        process_jsonl(p, state, sink);
     }
 }
 
@@ -5559,9 +6233,9 @@ impl PrimePool {
     fn start(events: std::sync::mpsc::Sender<WatchEvent>) -> Self {
         PrimePool {
             pool: crate::common::par::Pool::new("record-prime", move |job| {
-                events
-                    .send(WatchEvent::Primed(run_prime(job)))
-                    .discard(Why::PeerGone); // watcher 已停：这一趟预读的结果没人要
+                run_prime(job, &mut |l| {
+                    events.send(WatchEvent::Primed(l)).discard(Why::PeerGone); // watcher 已停：这一趟预读的结果没人要
+                });
             }),
             queue: std::collections::VecDeque::new(),
             in_flight: 0,
@@ -6050,7 +6724,7 @@ impl Sub {
         else {
             return;
         };
-        if r.rec.draw != cmd_wire::record::Draw::Card {
+        if r.rec.draw != cmd_wire::sessions::record::Draw::Card {
             return;
         }
         if self

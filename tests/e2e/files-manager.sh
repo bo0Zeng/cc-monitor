@@ -72,11 +72,22 @@ class Backend:
         with self.cv:
             self.cv.wait_for(lambda: self.hello is not None, timeout=ceiling)
     def _read(self):
-        for line in self.p.stdout:
+        # 一帧两形（行协议）：`<JSON>\n`，或 `<n> <JSON>\n` 后面紧跟 n 字节原样体（读回的文件内容）。体放进应答的 `_body`。
+        out = self.p.stdout
+        while True:
+            line = out.readline()
+            if not line:
+                return
+            body = None
+            if line[:1].isdigit():
+                n, _, line = line.partition(b" ")
+                body = out.read(int(n))
             try:
                 f = json.loads(line)
             except ValueError:
                 continue
+            if body is not None:
+                f["_body"] = body
             with self.cv:
                 k = f.get("kind")
                 if k == "hello":
@@ -84,10 +95,15 @@ class Backend:
                 elif k == "reply":
                     self.replies[f.get("id")] = f
                 self.cv.notify_all()
-    def ask(self, cmd, args):
+    def ask(self, cmd, args, body=None):
+        """`body`：跟在命令那一行后面的原样体（送块那一块）。"""
         self.n += 1
         rid = f"e2e-{cmd}-{self.n}"
-        self.p.stdin.write((json.dumps({"id": rid, "cmd": cmd, "args": args}) + "\n").encode())
+        line = json.dumps({"id": rid, "cmd": cmd, "args": args}).encode()
+        if body is None:
+            self.p.stdin.write(line + b"\n")
+        else:
+            self.p.stdin.write(str(len(body)).encode() + b" " + line + b"\n" + body)
         self.p.stdin.flush()
         with self.cv:
             if not self.cv.wait_for(lambda: rid in self.replies, timeout=ceiling):
@@ -177,8 +193,8 @@ check(r.get("ok") and got == {"one.txt": b"one\n", "two.txt": b"two\n"}, "files-
 key = "0123456789abcdef0123456789abcdef"
 body = b"chunk-one|chunk-two\n"
 old = open(os.path.join(root, "d/c.txt"), "rb").read()
-r1 = A.ask("files-stage-chunk", {"key": key, "seq": 0, "content": "chunk-one|"})
-r2 = A.ask("files-stage-chunk", {"key": key, "seq": 1, "content": "chunk-two\n"})
+r1 = A.ask("files-stage-chunk", {"key": key, "seq": 0}, b"chunk-one|")
+r2 = A.ask("files-stage-chunk", {"key": key, "seq": 1}, b"chunk-two\n")
 r = A.ask("files-commit-text", {"root": root, "rel": "d/c.txt", "key": key, "chunks": 2, "bytes": len(body),
                                  "expect": {"sha256": hashlib.sha256(old).hexdigest()}})
 check(r1.get("ok") and r2.get("ok") and r.get("ok") and open(os.path.join(root, "d/c.txt"), "rb").read() == body,
@@ -190,8 +206,8 @@ check(not [n for n in os.listdir(staging) if n.startswith(key)] if os.path.isdir
 # 上传提交（分块形）：两块进暂存区 → 拼成 .part → 改名上位到一个新落点
 key2 = "fedcba9876543210fedcba9876543210"
 up = b"upload-body\n"
-A.ask("files-stage-chunk", {"key": key2, "seq": 0, "content": "upload-"})
-A.ask("files-stage-chunk", {"key": key2, "seq": 1, "content": "body\n"})
+A.ask("files-stage-chunk", {"key": key2, "seq": 0}, b"upload-")
+A.ask("files-stage-chunk", {"key": key2, "seq": 1}, b"body\n")
 r = A.ask("files-commit-upload", {"root": root, "rel": "up.bin", "key": key2, "chunks": 2, "bytes": len(up),
                                    "expect": {"sha256": hashlib.sha256(up).hexdigest()}})
 check(r.get("ok") and open(os.path.join(root, "up.bin"), "rb").read() == up, "files-commit-upload 上位到新落点", r)

@@ -517,3 +517,283 @@ fn every_unavailable_op_carries_the_backends_sentence_verbatim() {
         ]
     );
 }
+
+// ════════════════════════════════════════════════════════════════════════════
+// 「流」：一条流一条 Channel（合成句柄 ＋ 假 Channel）
+// ════════════════════════════════════════════════════════════════════════════
+
+/// 句柄那一侧：开 `ok` ⇒ 造一对、自己留一端（`far`），交另一端；开 `refuse` ⇒ 说不行。
+#[derive(Default)]
+struct StreamFake {
+    far: Mutex<Option<super::super::wire::StreamEnd>>,
+}
+
+impl Backends for StreamFake {
+    fn call(
+        &self,
+        _o: Origin,
+        _op: Op,
+        _p: Body,
+        _v: Option<serde_json::Value>,
+        _l: Duration,
+        _c: CancelToken,
+    ) -> BoxFuture<'static, Result<Body, CallError>> {
+        Box::pin(async { Err(OursFault::Misuse.into()) })
+    }
+    fn subscribe(&self, _o: Origin, _k: Kind, _f: Option<Cursor>) -> BoxStream<'static, Item> {
+        Box::pin(futures::stream::empty())
+    }
+    fn stream(
+        &self,
+        _o: Origin,
+        op: Op,
+        _p: Body,
+        _l: Duration,
+        _c: CancelToken,
+    ) -> BoxFuture<'static, Result<super::super::wire::StreamEnd, CallError>> {
+        if op.0 == "refuse" {
+            return Box::pin(async {
+                Err(CallError::Peer {
+                    why: PeerFault::Refused {
+                        body: Body(br#"{"code":"no_screen","said":"x","detail":""}"#.to_vec()),
+                    },
+                })
+            });
+        }
+        let (mine, theirs) = super::super::wire::pair(1 << 16);
+        *self.far.lock().unwrap() = Some(mine);
+        Box::pin(async move { Ok(theirs) })
+    }
+}
+
+/// 假 Channel：收到的每条消息记下，另经一根管子交给判据等。
+fn fake_channel() -> (
+    std::sync::Arc<dyn Fn(super::ToView) -> bool + Send + Sync>,
+    tokio::sync::mpsc::UnboundedReceiver<super::ToView>,
+) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    (std::sync::Arc::new(move |m| tx.send(m).is_ok()), rx)
+}
+
+async fn msg(rx: &mut tokio::sync::mpsc::UnboundedReceiver<super::ToView>) -> super::ToView {
+    tokio::time::timeout(guard_core::wall::CEILING, rx.recv())
+        .await
+        .expect("兜底上限内 Channel 上来了一条")
+        .expect("Channel 那头没了")
+}
+
+fn credit_of(m: &super::ToView) -> u64 {
+    match m {
+        super::ToView::Said(v) => v["credit"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("该是额度：{v}")),
+        other => panic!("该是额度：{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_stream_opens_with_a_credit_and_carries_bytes_both_ways_on_one_channel() {
+    let fake = StreamFake::default();
+    let (send, mut rx) = fake_channel();
+    super::stream_via(
+        &fake,
+        "main",
+        Origin::local(),
+        "ok".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        7,
+        send,
+    )
+    .await
+    .expect("开成");
+    let granted = credit_of(&msg(&mut rx).await);
+    assert!(granted > 0, "头一条是给 webview 的额度");
+    let mut far = fake.far.lock().unwrap().take().unwrap();
+    // webview → 句柄。
+    super::stream_bytes("main", 7, b"up".to_vec());
+    assert_eq!(
+        far.rx.recv().await,
+        Some(super::super::wire::Piece::Bytes(Body(b"up".to_vec())))
+    );
+    // 句柄 → webview（额度 1024 之内）。
+    far.tx.send(Body(b"down".to_vec())).await.unwrap();
+    assert_eq!(
+        msg(&mut rx).await,
+        super::ToView::Bytes(b"down".to_vec()),
+        "字节原样，不过 JSON"
+    );
+    // webview 写来的 2 字节读走了 ⇒ 还 webview 2 字节额度（同一条 Channel 上）。
+    assert_eq!(credit_of(&msg(&mut rx).await), 2, "读走多少还多少");
+    // webview 给的额度到得了这一份 `Flows`：一开始给的 1024 用掉 4，再给 0 之外的也照收（不越界、不关）。
+    super::stream_credit("main", 7, 1);
+    far.tx.shut(Ok(()));
+    assert_eq!(
+        msg(&mut rx).await,
+        super::ToView::Said(serde_json::json!({ "end": null })),
+        "句柄好好关 ⇒ 恰好一条好好关了"
+    );
+    assert!(rx.try_recv().is_err(), "之后再没有");
+}
+
+#[tokio::test]
+async fn a_stream_ended_with_a_reason_says_it_with_the_fail_shape() {
+    let fake = StreamFake::default();
+    let (send, mut rx) = fake_channel();
+    super::stream_via(
+        &fake,
+        "main",
+        Origin::local(),
+        "ok".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        8,
+        send,
+    )
+    .await
+    .expect("开成");
+    credit_of(&msg(&mut rx).await);
+    let far = fake.far.lock().unwrap().take().unwrap();
+    far.tx.shut(Err(OursFault::Broken.into()));
+    let super::ToView::Said(m) = msg(&mut rx).await else {
+        panic!("结束该是那一小段 JSON");
+    };
+    let fail = &m["end"];
+    assert_eq!(fail["err"], serde_json::json!({"Ours": "Broken"}), "{fail}");
+    assert!(fail["said"].as_str().is_some_and(|s| !s.is_empty()));
+}
+
+#[tokio::test]
+async fn the_webview_closing_its_stream_reaches_the_backend() {
+    let fake = StreamFake::default();
+    let (send, mut rx) = fake_channel();
+    super::stream_via(
+        &fake,
+        "main",
+        Origin::local(),
+        "ok".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        9,
+        send,
+    )
+    .await
+    .expect("开成");
+    credit_of(&msg(&mut rx).await);
+    let mut far = fake.far.lock().unwrap().take().unwrap();
+    super::stream_shut("main", 9, true);
+    assert_eq!(
+        far.rx.recv().await,
+        Some(super::super::wire::Piece::End(Ok(())))
+    );
+}
+
+#[tokio::test]
+async fn a_refused_stream_comes_back_as_a_fail_with_the_refusal_body() {
+    let fake = StreamFake::default();
+    let (send, _rx) = fake_channel();
+    let f = super::stream_via(
+        &fake,
+        "main",
+        Origin::local(),
+        "refuse".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        10,
+        send,
+    )
+    .await
+    .expect_err("拒了");
+    let v = serde_json::to_value(&f).unwrap();
+    assert_eq!(v["err"], serde_json::json!("Refused"));
+    let body: Vec<u8> = serde_json::from_value(v["body"].clone()).unwrap();
+    assert_eq!(
+        body,
+        br#"{"code":"no_screen","said":"x","detail":""}"#.to_vec()
+    );
+}
+
+#[tokio::test]
+async fn a_gone_webview_takes_its_streams_with_it() {
+    let fake = StreamFake::default();
+    let (send, mut rx) = fake_channel();
+    super::stream_via(
+        &fake,
+        "gone-win",
+        Origin::local(),
+        "ok".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        11,
+        send,
+    )
+    .await
+    .expect("开成");
+    credit_of(&msg(&mut rx).await);
+    let mut far = fake.far.lock().unwrap().take().unwrap();
+    super::drop_streams("gone-win");
+    assert!(
+        matches!(
+            far.rx.recv().await,
+            Some(super::super::wire::Piece::End(Err(CallError::Hop { .. })))
+        ),
+        "页面没了 ⇒ 句柄那头恰好收一次「断了」"
+    );
+}
+
+#[tokio::test]
+async fn reopening_the_same_id_routes_to_the_new_stream_and_the_old_one_cannot_unhook_it() {
+    let fake = StreamFake::default();
+    let (send_a, mut rx_a) = fake_channel();
+    super::stream_via(
+        &fake,
+        "re",
+        Origin::local(),
+        "ok".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        12,
+        send_a,
+    )
+    .await
+    .expect("开成 A");
+    credit_of(&msg(&mut rx_a).await);
+    let mut far_a = fake.far.lock().unwrap().take().unwrap();
+    let (send_b, mut rx_b) = fake_channel();
+    super::stream_via(
+        &fake,
+        "re",
+        Origin::local(),
+        "ok".into(),
+        b"{}".to_vec(),
+        Duration::from_secs(5),
+        1024,
+        12,
+        send_b,
+    )
+    .await
+    .expect("开成 B");
+    credit_of(&msg(&mut rx_b).await);
+    let mut far_b = fake.far.lock().unwrap().take().unwrap();
+    assert!(
+        matches!(
+            far_a.rx.recv().await,
+            Some(super::super::wire::Piece::End(Err(_)))
+        ),
+        "旧的那条被顶掉"
+    );
+    // 旧那条往 webview 说结束（它的介质那一下）：不许把新那一格摘掉。
+    assert!(super::take_own(&("re".to_string(), 12), 0).is_none());
+    super::stream_bytes("re", 12, b"to-b".to_vec());
+    assert_eq!(
+        far_b.rx.recv().await,
+        Some(super::super::wire::Piece::Bytes(Body(b"to-b".to_vec()))),
+        "同一个编号的字节到新那条"
+    );
+}

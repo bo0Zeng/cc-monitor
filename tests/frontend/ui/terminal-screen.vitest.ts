@@ -1,5 +1,5 @@
 /**
- * 终端画面的画法（`src/frontend/ui/terminal-screen.ts`）：后端 `terminal-preview` 给的每行 `text` ＋ `spans` ⇒ 带颜色的 DOM。
+ * 终端画面的画法（`src/frontend/ui/features/sessions/terminals/terminal-screen.ts`）：后端 `terminal-preview` 给的每行 `text` ＋ `spans` ⇒ 带颜色的 DOM。
  *
  * | 性质 | 判据 |
  * |---|---|
@@ -8,7 +8,7 @@
  * | 段外的字原样是文字节点；整屏用换行接、与纯文字逐字相同 | 「文字不变」 |
  */
 import { describe, it, expect } from "vitest";
-import { renderScreen, screenText, type ScreenLine } from "../../../src/frontend/ui/terminal-screen";
+import { renderScreen, screenText, type ScreenLine } from "../../../src/frontend/ui/features/sessions/terminals/terminal-screen";
 
 
 function painted(lines: ScreenLine[]): HTMLPreElement {

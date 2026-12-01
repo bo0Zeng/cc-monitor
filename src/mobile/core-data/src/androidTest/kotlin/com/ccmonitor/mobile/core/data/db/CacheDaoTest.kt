@@ -58,7 +58,7 @@ class CacheDaoTest {
         sid: String,
     ) = RecordPage(h, sid, 0, 10, "[]")
 
-    /** 看过第 51 条 ⇒ 最久没看的那一条的记录页 · 续点没了；别的 50 条一页不少。 */
+    /** 看过第 51 条 ⇒ 最久没看的那一条的记录页 · 续点 · 看过的那一行没了；别的 50 条一页不少。 */
     @Test
     fun recordPagesKeepTheFiftyMostRecentlyViewed() =
         runTest {
@@ -68,6 +68,9 @@ class CacheDaoTest {
             }
             assertTrue("最久没看的那条（s0）的页该淘汰", dao.pages("h", "s0").isEmpty())
             assertNull("它的续点跟着淘汰", dao.anchor("h", "s0"))
+            val left = dao.viewedSessions("h").map { it.sid }.toSet()
+            assertEquals("sessions 表也只留 50 条（不只增不删）", 50, left.size)
+            assertTrue("最久没看的那条（s0）该从 sessions 表里没了", "s0" !in left)
             for (i in 1..50) assertEquals("s$i 的页该留着", 1, dao.pages("h", "s$i").size)
             // 再看一次 s1（变成最近的）⇒ 下一条被挤掉的是 s2，不是 s1。
             dao.viewed("h", "s1", at = 1_000)
@@ -75,6 +78,21 @@ class CacheDaoTest {
             dao.viewed("h", "s51", at = 1_001)
             assertEquals(1, dao.pages("h", "s1").size)
             assertTrue(dao.pages("h", "s2").isEmpty())
+        }
+
+    /** 一条会话写到多于 [CacheDao.RECORD_CACHE_PAGES] 页 ⇒ 只剩最后那几页；加页 · 整份换都一样；末页 · 最后几页照先后读。 */
+    @Test
+    fun aSessionKeepsOnlyItsLastPages() =
+        runTest {
+            val n = CacheDao.RECORD_CACHE_PAGES
+            val pages = (0..n + 1).map { RecordPage("h", "s", it * 10L, it * 10L + 10, "[]") }
+            for (p in pages) dao.putPages("h", "s", listOf(p), null, keepAnchor = true)
+            assertEquals("加页：只剩最后 $n 页", pages.takeLast(n), dao.pages("h", "s"))
+            assertEquals("末页", pages.last(), dao.lastPage("h", "s"))
+            assertEquals("最后两页照先后", pages.takeLast(2), dao.lastPages("h", "s", 2))
+            dao.replacePages("h", "s", pages, null)
+            assertEquals("整份换：只剩最后 $n 页", pages.takeLast(n), dao.pages("h", "s"))
+            assertNull("别的会话没有末页", dao.lastPage("h", "other"))
         }
 
     /** 草稿变待发是一个事务：待发落不下（同一个 id 已在）⇒ 草稿还在。落下了 ⇒ 草稿没了、待发在。 */

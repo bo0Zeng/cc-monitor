@@ -218,6 +218,30 @@ describe("仓里真导出的每条手机回包：--samples 那一份解得开", 
     expect([...all.keys()]).toContain("session-open-facts");
   });
 
+  it("Needs 只填两形之一（带 ask ⇒ 带 askHead、不带 manualText；不带 ask ⇒ 只带 manualText），后端读得回", () => {
+    const forms: unknown[] = [sampleOf({ k: "ref", name: "Needs", args: [] }, decls, new Map())];
+    // 回包里出现的每一份 Needs（带 ask 与 manualText 两格的对象）也照这一条。
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (typeof v !== "object" || v === null) return;
+      const o = v as Record<string, unknown>;
+      if ("ask" in o && "manualText" in o) forms.push(o);
+      Object.values(o).forEach(walk);
+    };
+    for (const { sample } of all.values()) walk(sample);
+    expect(forms.length).toBeGreaterThan(1);
+    for (const f of forms) {
+      const n = f as Record<string, unknown>;
+      if (n.ask != null) {
+        expect(n.manualText ?? null).toBeNull();
+        expect(n.askHead).not.toBeUndefined();
+      } else {
+        expect(n.manualText).not.toBeNull();
+        expect("askHead" in n || "askPage" in n).toBe(false);
+      }
+    }
+  });
+
   for (const [cmd, { reply, sample }] of all) {
     it(`${cmd} ⇒ 照声明核得上、同一个类型至多两层`, () => {
       const r = check(sample, reply, decls);

@@ -22,16 +22,16 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(), openUrl: vi.fn(
 // ↗ 只在 Windows 上渲（`terminal-front.ts`）；这里要把它那一条委托路也走一遍 ⇒ 让它渲出来。
 vi.mock("../../../src/frontend/ui/terminal-front", () => ({ terminalFrontAvailable: () => true }));
 
-import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/tab-bar-view";
-import { TabBarDrag } from "../../../src/frontend/ui/tab-bar-drag";
-import { TabStreamView, type TabStreamHost } from "../../../src/frontend/ui/tab-stream-view";
-import { TabStore } from "../../../src/frontend/ui/tab-store";
-import type { TabBarPrefs } from "../../../src/frontend/ui/tab-bar-prefs";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import type { TabGroup } from "../../../src/frontend/ui/tab-bar-prefs";
+import { TabBarView, type TabBarViewHost } from "../../../src/frontend/ui/features/sessions/tab-bar-view";
+import { TabBarDrag } from "../../../src/frontend/ui/features/sessions/tab-bar-drag";
+import { TabStreamView, type TabStreamHost } from "../../../src/frontend/ui/features/sessions/tab-stream-view";
+import { TabStore } from "../../../src/frontend/ui/features/sessions/tab-store";
+import type { TabBarPrefs } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import type { TabGroup } from "../../../src/frontend/ui/features/sessions/tab-bar-prefs";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { appStore, putIn } from "../../../src/frontend/ui/app-store";
-import type { SessionAccountReply } from "../../../src/frontend/ui/generated/SessionAccountReply";
+import type { SessionAccountReply } from "../../../src/frontend/ui/generated/accounts/SessionAccountReply";
 
 /** 那台写好的会话的号：与它的默认号不同、上次的号 ⇒ 幽灵徽章。 */
 function lastAccount(account: string): SessionAccountReply {
@@ -51,6 +51,7 @@ function lastAccount(account: string): SessionAccountReply {
   };
 }
 import { goldenFace, liveFace } from "../../test-support/session-faces";
+import type { Row } from "../../../src/frontend/ui/features/sessions/tab-drop";
 
 /** tab 栏视图只读 `Tab` 的这几格；其余字段它不碰（`tab-bar-view.ts::updateTabButton` / `updateAccountBadge`）。 */
 function fakeTab(sid: string, over: Partial<Tab> = {}): Tab {
@@ -89,6 +90,25 @@ interface Rig {
  * N 个 tab：一半本机、一半远端（远端那一半挂账号徽章 —— 那正是 P2 说的每次重造的那一块），
  * 前 `grouped` 个进一个集合（组头名字那一处守卫也在射程里）。
  */
+/** 替身组表的栏（组的账那一份 `bar` 摆成的行）：组落在它第一个组员那一格、组员挨着，别的照开的先后散在顶层。 */
+function rowsOf(store: TabStore): Row[] {
+  const rows: Row[] = [];
+  const headed = new Set<string>();
+  for (const sid of store.orderedIds) {
+    const t = store.tabs.get(sid)!;
+    if (t.group === null) rows.push({ kind: "tab", sid, origin: t.origin, gid: null, indent: 0 });
+    else if (!headed.has(t.group)) {
+      headed.add(t.group);
+      rows.push({ kind: "head", gid: t.group, indent: 0, parent: null });
+      for (const m of store.orderedIds) {
+        const x = store.tabs.get(m)!;
+        if (x.group === t.group) rows.push({ kind: "tab", sid: m, origin: x.origin, gid: x.group, indent: 1 });
+      }
+    }
+  }
+  return rows;
+}
+
 function rig(n: number, grouped = 0): Rig {
   const store = new TabStore();
   // 账号头像只在那台说「这个会话的号 ≠ 它的默认号」时出：远端那一半那台都这么说。
@@ -105,6 +125,7 @@ function rig(n: number, grouped = 0): Rig {
   for (const sid of store.orderedIds.slice(0, grouped)) store.tabs.get(sid)!.group = "c1";
   const prefs = {
     collections: grouped > 0 ? [{ id: "c1", name: "组一", counts: [] }] : [],
+    rows: () => rowsOf(store),
     dissolveGroup: vi.fn().mockResolvedValue(undefined),
     renameGroup: vi.fn().mockResolvedValue(undefined),
   };
@@ -216,14 +237,14 @@ describe("P2 ＋ P7 ＋ P1：整刷改成差量刷", () => {
     }
   });
 
-  it("一个 tab 的红绿灯变了 ⇒ 恰好 3 条记录、全落在那颗按钮上（灯那一档的钩子 · 状态点的样子 · 状态点的读屏名；两向：别的按钮 0 条）", () => {
+  it("一个 tab 的红绿灯变了 ⇒ 恰好 5 条记录、全落在那颗按钮上（灯那一档的钩子 · 状态点的样子 · 色令牌 · 呼不呼吸 · 读屏名；两向：别的按钮 0 条）", () => {
     const r = make(20, 4);
     r.take();
     r.store.tabs.get("s7")!.face = liveFace("idle");
     r.view.refresh();
     const recs = r.take();
-    expect(recs.map((x) => ownerSid(r, x))).toEqual(["s7", "s7", "s7"]);
-    expect(recs.map((x) => x.attributeName).sort()).toEqual(["aria-label", "data-light", "data-state"]);
+    expect(recs.map((x) => ownerSid(r, x))).toEqual(["s7", "s7", "s7", "s7", "s7"]);
+    expect(recs.map((x) => x.attributeName).sort()).toEqual(["aria-label", "data-breathe", "data-ink", "data-light", "data-state"]);
     expect(r.view.tabButtons.get("s7")!.root.dataset.light === "idle").toBe(true);
   });
 
@@ -241,7 +262,7 @@ describe("P2 ＋ P7 ＋ P1：整刷改成差量刷", () => {
   });
 });
 
-describe("P4：启动 N 个会话各报一次红绿灯 ⇒ DOM 写总数是 3N，不是 N²（每颗：类 · 状态点 · 读屏名）", () => {
+describe("P4：启动 N 个会话各报一次红绿灯 ⇒ DOM 写总数是 5N，不是 N²（每颗：灯 · 状态点的样子 · 色令牌 · 呼不呼吸 · 读屏名）", () => {
   /** 每个会话来一张脸（`tabs.ts::onFace`）⇒ 每次一次整刷。 */
   const startupWrites = (n: number): number => {
     const r = make(n);
@@ -252,9 +273,9 @@ describe("P4：启动 N 个会话各报一次红绿灯 ⇒ DOM 写总数是 3N�
     }
     return r.take().length;
   };
-  it("N = 10 ⇒ 30 条；N = 30 ⇒ 90 条", () => {
-    expect(startupWrites(10)).toBe(30);
-    expect(startupWrites(30)).toBe(90);
+  it("N = 10 ⇒ 50 条；N = 30 ⇒ 150 条", () => {
+    expect(startupWrites(10)).toBe(50);
+    expect(startupWrites(30)).toBe(150);
   });
 });
 
@@ -315,9 +336,8 @@ describe("P3：拖拽时矩形只量一次、落点标记只动变了的那两�
       {
         collections: [],
         collectionsLoaded: false,
-        persistOrder: vi.fn().mockResolvedValue(undefined),
-        snapshot: () => ({ order: [], groups: [], groupAt: new Map() }),
-        offerUndo: vi.fn(),
+        hiddenGroup: () => null,
+        barMove: vi.fn().mockResolvedValue(null),
       } as unknown as TabBarPrefs,
       r.bar,
       r.view,

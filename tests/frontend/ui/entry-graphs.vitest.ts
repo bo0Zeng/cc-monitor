@@ -58,7 +58,7 @@ type Win = keyof typeof WINDOWS;
 
 /**
  * 模块 id 的判别式。`npm:` 前缀认 `node_modules/<包>/`，其余认仓相对路径（全等）。
- * ⚠ 刻意全等而不是子串：`src/frontend/ui/tabs.ts` 的子串会误中 `src/frontend/ui/views/tabs.ts` 之类的将来文件。
+ * ⚠ 刻意全等而不是子串：`src/frontend/ui/features/sessions/tabs.ts` 的子串会误中 `src/frontend/ui/views/tabs.ts` 之类的将来文件。
  */
 function hit(mods: ReadonlySet<string>, pat: string): string[] {
   if (pat.startsWith("npm:")) {
@@ -70,26 +70,26 @@ function hit(mods: ReadonlySet<string>, pat: string): string[] {
 
 /** 设置窗：只含设置面板 ＋ 主题 ＋ 键位 ⇒ 渲染栈与 tab 管理一个都不许有。 */
 const FORBIDDEN_IN_SETTINGS: readonly { pat: string; what: string }[] = [
-  { pat: "src/frontend/ui/render.ts", what: "渲染栈" },
-  { pat: "src/frontend/ui/md-view.ts", what: "渲染栈（照树排版 · 画公式）" },
-  { pat: "src/frontend/ui/render-stream-record.ts", what: "渲染栈（逐条记录）" },
-  { pat: "src/frontend/ui/cards/index.ts", what: "卡片系" },
-  { pat: "src/frontend/ui/tabs.ts", what: "tab 管理" },
-  { pat: "src/frontend/ui/tab-bar-state.ts", what: "tab 管理（tab 栏状态）" },
-  { pat: "src/frontend/ui/group-book.ts", what: "tab 管理（组的账）" },
+  { pat: "src/frontend/ui/features/sessions/record/render.ts", what: "渲染栈" },
+  { pat: "src/frontend/ui/features/sessions/record/md-view.ts", what: "渲染栈（照树排版 · 画公式）" },
+  { pat: "src/frontend/ui/features/sessions/record/render-stream-record.ts", what: "渲染栈（逐条记录）" },
+  { pat: "src/frontend/ui/features/sessions/record/cards/index.ts", what: "卡片系" },
+  { pat: "src/frontend/ui/features/sessions/tabs.ts", what: "tab 管理" },
+  { pat: "src/frontend/ui/features/sessions/tab-bar-state.ts", what: "tab 管理（tab 栏状态）" },
+  { pat: "src/frontend/ui/features/sessions/group-book.ts", what: "tab 管理（组的账）" },
   // `tabs.ts` 拆成 13 份之后，「设置窗里没有 tab 管理」要对每一份都成立 ——
   //   只钉 `tabs.ts` 一个名字，某一份被设置窗间接带进来时这里看不见。正控照旧（每一份都得在主窗 / viewer 的闭包里命中）。
   // `tab-model.ts` 只剩类型（项目名改由会话事实给后，`projectNameFromCwd` 删了），构建产物里没有它 ⇒ 不在这张单上。
-  { pat: "src/frontend/ui/tab-store.ts", what: "tab 管理（会话状态账 / store）" },
-  { pat: "src/frontend/ui/tab-router.ts", what: "tab 管理（路由）" },
-  { pat: "src/frontend/ui/tab-session-facts.ts", what: "tab 管理（从记录里抽事实）" },
-  { pat: "src/frontend/ui/tab-stream-view.ts", what: "tab 管理（实时流视图）" },
-  { pat: "src/frontend/ui/tab-bar-view.ts", what: "tab 管理（tab 栏视图）" },
-  { pat: "src/frontend/ui/tab-bar-drag.ts", what: "tab 管理（拖拽）" },
-  { pat: "src/frontend/ui/tab-drop.ts", what: "tab 管理（落点算术）" },
-  { pat: "src/frontend/ui/tab-bar-prefs.ts", what: "tab 管理（集合 / 固定 / 顺序落盘）" },
-  { pat: "src/frontend/ui/tab-menu.ts", what: "tab 管理（右键菜单项）" },
-  { pat: "src/frontend/ui/tab-session-actions.ts", what: "tab 管理（会话动作）" },
+  { pat: "src/frontend/ui/features/sessions/tab-store.ts", what: "tab 管理（会话状态账 / store）" },
+  { pat: "src/frontend/ui/features/sessions/tab-router.ts", what: "tab 管理（路由）" },
+  { pat: "src/frontend/ui/features/sessions/tab-session-facts.ts", what: "tab 管理（从记录里抽事实）" },
+  { pat: "src/frontend/ui/features/sessions/tab-stream-view.ts", what: "tab 管理（实时流视图）" },
+  { pat: "src/frontend/ui/features/sessions/tab-bar-view.ts", what: "tab 管理（tab 栏视图）" },
+  { pat: "src/frontend/ui/features/sessions/tab-bar-drag.ts", what: "tab 管理（拖拽）" },
+  { pat: "src/frontend/ui/features/sessions/tab-drop.ts", what: "tab 管理（落点算术）" },
+  { pat: "src/frontend/ui/features/sessions/tab-bar-prefs.ts", what: "tab 管理（集合 / 固定 / 顺序落盘）" },
+  { pat: "src/frontend/ui/features/sessions/tab-menu.ts", what: "tab 管理（右键菜单项）" },
+  { pat: "src/frontend/ui/features/sessions/tab-session-actions.ts", what: "tab 管理（会话动作）" },
   { pat: "src/frontend/ui/main.ts", what: "主窗口 bootstrap" },
   { pat: "src/frontend/ui/entry-main.ts", what: "主窗口入口" },
   { pat: "src/frontend/ui/entry-viewer.ts", what: "viewer 入口" },
@@ -99,10 +99,10 @@ const FORBIDDEN_IN_SETTINGS: readonly { pat: string; what: string }[] = [
 const FORBIDDEN_IN_VIEWER: readonly { pat: string; what: string }[] = [
   { pat: "src/frontend/ui/settings/panel.ts", what: "设置面板" },
   { pat: "src/frontend/ui/keybindings/editor.ts", what: "键位编辑器（设置面板的一节）" },
-  { pat: "src/frontend/ui/views/history.ts", what: "历史视图" },
-  { pat: "src/frontend/ui/views/grid-monitor.ts", what: "网格监控" },
+  { pat: "src/frontend/ui/features/sessions/history/views/history.ts", what: "历史视图" },
+  { pat: "src/frontend/ui/features/sessions/views/grid-monitor.ts", what: "网格监控" },
   { pat: "src/frontend/ui/views/command-bar.ts", what: "命令栏" },
-  { pat: "src/frontend/ui/views/cc-bus-view.ts", what: "cc-bus 视图" },
+  { pat: "src/frontend/ui/features/bus/views/cc-bus-view.ts", what: "cc-bus 视图" },
   { pat: "src/frontend/ui/main.ts", what: "主窗口 bootstrap" },
   { pat: "src/frontend/ui/entry-main.ts", what: "主窗口入口" },
   { pat: "src/frontend/ui/entry-settings.ts", what: "设置窗入口" },
@@ -110,10 +110,10 @@ const FORBIDDEN_IN_VIEWER: readonly { pat: string; what: string }[] = [
 
 /** 反空真：每个窗口**必须有**的东西（没有就说明闭包走空了，零命中不作数）。 */
 const REQUIRED: Record<Win, readonly string[]> = {
-  main: ["src/frontend/ui/main.ts", "src/frontend/ui/tabs.ts", "src/frontend/ui/render.ts", "src/frontend/ui/md-view.ts", "src/frontend/ui/views/history.ts"],
+  main: ["src/frontend/ui/main.ts", "src/frontend/ui/features/sessions/tabs.ts", "src/frontend/ui/features/sessions/record/render.ts", "src/frontend/ui/features/sessions/record/md-view.ts", "src/frontend/ui/features/sessions/history/views/history.ts"],
   settings: ["src/frontend/ui/entry-settings.ts", "src/frontend/ui/settings/panel.ts", "src/frontend/ui/theme.ts", "src/frontend/ui/keybindings/registry.ts", "src/frontend/ui/keybindings/editor.ts"],
-  viewer: ["src/frontend/ui/entry-viewer.ts", "src/frontend/ui/views/session-viewer.ts", "src/frontend/ui/render.ts", "src/frontend/ui/md-view.ts", "src/frontend/ui/theme.ts"],
-  terminal: ["src/frontend/ui/entry-terminal.ts", "src/frontend/ui/terminal-page.ts", "src/frontend/ui/theme.ts"],
+  viewer: ["src/frontend/ui/entry-viewer.ts", "src/frontend/ui/features/sessions/record/views/session-viewer.ts", "src/frontend/ui/features/sessions/record/render.ts", "src/frontend/ui/features/sessions/record/md-view.ts", "src/frontend/ui/theme.ts"],
+  terminal: ["src/frontend/ui/entry-terminal.ts", "src/frontend/ui/features/sessions/terminals/terminal-page.ts", "src/frontend/ui/theme.ts"],
 };
 
 /** 一个窗口的闭包：它会加载的全部 JS 模块 ＋ 全部 CSS 资产。 */
@@ -747,52 +747,56 @@ function moduleStacking(
  * 回来写清它叠不叠、为什么。
  */
 const MODULE_STACKING: Record<string, { stacked: boolean; why: string }> = {
-  "src/frontend/ui/start-card.module.css": { stacked: false, why: "主窗口空态的「开始用」卡：全是自己的类（按钮 · 勾用 kit 原样）" },
-  "src/frontend/ui/account-line.module.css": { stacked: false, why: "号 ＋ 余量：只挂自己的哈希类（号名经 `composes` 组合全局 `one-line`，不叠挂）" },
+  "src/frontend/ui/features/sessions/launch/start-card.module.css": { stacked: false, why: "主窗口空态的「开始用」卡：全是自己的类（按钮 · 勾用 kit 原样）" },
+  "src/frontend/ui/features/accounts/account-line.module.css": { stacked: false, why: "号 ＋ 余量：只挂自己的哈希类（号名经 `composes` 组合全局 `one-line`，不叠挂）" },
   "src/frontend/ui/status-messages.module.css": { stacked: false, why: "状态栏「消息」那一枚的外包与它的浮层：只挂自己的哈希类（里面那颗是 kit chip 的哈希类）" },
   "src/frontend/ui/views/command-bar.module.css": { stacked: false, why: "命令面板：外框是 kit 面板，里面全是自己的类" },
-  "src/frontend/ui/new-session.module.css": { stacked: false, why: "起新会话框：外框是 kit 表单对话框，里面全是自己的类" },
-  "src/frontend/ui/launch-slot.module.css": { stacked: true, why: "起会话之后的占位标签页：栏里那一行挂全局的 `.tab`（与真标签页同一个样子 · `.tab-dot` / `.tab-title` 那几格），那一页与报错卡只挂自己的哈希类" },
+  "src/frontend/ui/features/sessions/launch/new-session.module.css": { stacked: false, why: "起新会话框：外框是 kit 表单对话框，里面全是自己的类" },
+  "src/frontend/ui/features/sessions/launch/launch-slot.module.css": { stacked: true, why: "起会话之后的占位标签页：栏里那一行挂全局的 `.tab`（与真标签页同一个样子 · `.tab-dot` / `.tab-title` 那几格），那一页与报错卡只挂自己的哈希类" },
   "src/frontend/ui/views/keys-overview.module.css": { stacked: false, why: "快捷键一览：外框是 kit 面板，里面全是自己的类" },
-  "src/frontend/ui/views/plan-bits.module.css": { stacked: false, why: "计划页小件：阶段框与类色那几档，全是自己的类" },
-  "src/frontend/ui/views/plan-new.module.css": { stacked: false, why: "新计划框：外框是 kit 表单对话框，里面全是自己的类（下拉 · 输入框 · 分段按钮用 kit 原样）" },
-  "src/frontend/ui/views/plan-cell.module.css": { stacked: true, why: "一格详情：给 kit 建的按钮 · 徽标 · 提示条挂本页的版位类" },
-  "src/frontend/ui/views/plan-review.module.css": { stacked: false, why: "计划需手动那一条 · 退回框：全是自己的类（按钮用 kit 原样）" },
-  "src/frontend/ui/views/plan.module.css": { stacked: true, why: "计划页：给 kit 建的按钮 · 开关 · 状态点挂本页的版位类" },
-  "src/frontend/ui/plan-refs.module.css": { stacked: false, why: "编号后面那枚淡色标题，只挂在正文里那一处按钮上，不叠别的类" },
-  "src/frontend/ui/views/session-find.module.css": { stacked: false, why: "会话内查找面板本体（外框 .session-find 只在 styles.css 管位置，不叠这些类）" },
-  "src/frontend/ui/usage-hud.module.css": { stacked: false, why: "状态栏「上下文」chip 与它的浮层：只挂自己的哈希类（chip 本身叠在 kit chip 的哈希类上，不是全局类）" },
-  "src/frontend/ui/rot-order.module.css": { stacked: false, why: "会话账号面板的顺序与那一块的版式：只挂自己的哈希类；按钮 · 小窗 · 提示条是 kit 的" },
-  "src/frontend/ui/rot-board.module.css": { stacked: false, why: "设置窗「轮换」栏（策略一行与提示会话面板也用）：只挂自己的哈希类（`el()` 的挂类写成 `(e) => (e.className = s.x)`，量具认得出）；按钮 · 下拉 · 开关是 kit 的，上面加挂的版位类也是本文件的哈希类" },
-  "src/frontend/ui/acct-session.module.css": { stacked: false, why: "换号条 · 停发提示：只挂自己的哈希类（提示条本身是 kit 的警告条）" },
-  "src/frontend/ui/tab-quota.module.css": { stacked: false, why: "tab 标题后 `停发` 那一格：只挂自己的哈希类（不叠全局类）" },
-  "src/frontend/ui/acct.module.css": { stacked: true, why: "状态栏账号按钮 `.acctChip` 叠在全局 `.status-account` 上（account-chip.ts 里 btn.className 同时挂两样）；面板里经小工具函数挂的类量具认不出挂到哪，按「叠」算" },
-  "src/frontend/ui/views/history.module.css": { stacked: true, why: "历史页根上同时挂全局 `history-view`、搜索框挂 `history-search`（只当截图 / 端到端找它的钩子，全局 CSS 里没有这两条）" },
-  "src/frontend/ui/cards/run-card.module.css": { stacked: false, why: "派出卡（`cards/subagent.ts`）：卡 / 卡头 / 结果只挂自己的哈希类（里面的徽标与图标是 kit 的哈希类）" },
-  "src/frontend/ui/composer.module.css": { stacked: false, why: "消息流底下的输入框（`composer.ts`）：外框 / 一行 / 框 / 结局那一句只挂自己的哈希类（附件那一排 · 队列那一排各是自己的 module）" },
-  "src/frontend/ui/cards/brief.module.css": { stacked: false, why: "派活的那段话（`cards/brief.ts`）：框 / 抬头 / 正文只挂自己的哈希类（收起与否走 `data-clamped`）" },
-  "src/frontend/ui/views/agent-window.module.css": { stacked: false, why: "agent 窗口（`views/agent-window.ts`）：标题区 · 说明 · 小片 · 结束线只挂自己的哈希类；滚动容器挂全局 `.stream`，不叠这些类" },
-  "src/frontend/ui/live-card.module.css": { stacked: false, why: "活卡（`live-card-view.ts` 画）：卡 / 顶上那行 / 正文只挂自己的哈希类（不叠全局类）" },
-  "src/frontend/ui/needs-panel.module.css": { stacked: false, why: "「需手动」浮层里的那几行（`needs-panel.ts`）：只挂自己的哈希类（外框是 kit 浮层，按钮 · 状态点 · 图标是 kit 的）" },
-  "src/frontend/ui/login-drawer.module.css": { stacked: false, why: "登录抽屉的内容（`login-drawer.ts`）：只挂自己的哈希类（外框是 kit 抽屉，按钮 · 输入框 · 红条是 kit 的，输入框包在本文件的一格里）" },
-  "src/frontend/ui/answer-block.module.css": { stacked: false, why: "答题块（`answer-block.ts`）：只挂自己的哈希类（按钮是 kit 的，数字键那一格按属性认、不叠类）" },
-  "src/frontend/ui/attach-row.module.css": { stacked: false, why: "输入行上方那一排附件（`attach-row.ts`）：chip 与目标框只挂自己的哈希类（［＋］· ✕ ·［重试］是 kit 按钮）" },
-  "src/frontend/ui/queue-row.module.css": { stacked: false, why: "输入框上方那一排输入队（`queue-row.ts`）：每行只挂自己的哈希类（［撤回］是 kit 按钮）" },
-  "src/frontend/ui/said-edit.module.css": { stacked: false, why: "编辑已发的一句（`said-edit.ts`）：编辑框与选项只挂自己的哈希类（按钮 · 单选是 kit 的；卡上「编辑」与淡掉不经本文件）" },
-  "src/frontend/ui/cards/attach-strip.module.css": { stacked: false, why: "人说的那一句带的附件（`cards/attach-strip.ts`）：缩略图与 chip 只挂自己的哈希类，挂在气泡里、不叠在全局卡片类上" },
-  "src/frontend/ui/session-head.module.css": { stacked: false, why: "会话头（`session-head.ts`）：只挂自己的哈希类" },
-  "src/frontend/ui/views/terminals-view.module.css": { stacked: true, why: "顶层「终端」视图（`views/terminals-view.ts`）：行标题叠全局 `one-line`（单行省略只住全局那一处）" },
-  "src/frontend/ui/terminal-page.module.css": { stacked: false, why: "底部抽屉终端页（`terminal-page.ts`）：只挂自己的哈希类" },
-  "src/frontend/ui/md-view.module.css": { stacked: false, why: "正文排版器（md-view.ts）：根 · 提示块 · 任务项 · 脚注 · code · 高亮那一截只挂自己的哈希类（`x.className = s.…` 与 `el(tag, s.…)`）；代码块外壳与工具条挂全局 `.code-block` 那一套，在另几个元素上、不叠" },
-  "src/frontend/ui/terminal-screen.module.css": { stacked: false, why: "终端画面那块 `pre`（`terminal-screen.ts::screenPre`）：只挂自己的哈希类；版位与滚动归外面那一格（终端页的类 / 浮层的全局类，在另一个元素上）" },
+  "src/frontend/ui/features/plan/views/plan-bits.module.css": { stacked: false, why: "计划页小件：阶段框与类色那几档，全是自己的类" },
+  "src/frontend/ui/features/screens/screens.module.css": { stacked: false, why: "顶层「屏幕」视图（名单 ＋ 一格）：只挂自己的哈希类，通用部件经 kit" },
+  "src/frontend/ui/features/plan/views/plan-new.module.css": { stacked: false, why: "新计划框：外框是 kit 表单对话框，里面全是自己的类（下拉 · 输入框 · 分段按钮用 kit 原样）" },
+  "src/frontend/ui/features/plan/views/plan-cell.module.css": { stacked: true, why: "一格详情：给 kit 建的按钮 · 徽标 · 提示条挂本页的版位类" },
+  "src/frontend/ui/features/plan/views/plan-review.module.css": { stacked: false, why: "计划需手动那一条 · 退回框：全是自己的类（按钮用 kit 原样）" },
+  "src/frontend/ui/features/plan/views/plan.module.css": { stacked: true, why: "计划页：给 kit 建的按钮 · 开关 · 状态点挂本页的版位类" },
+  "src/frontend/ui/features/plan/plan-refs.module.css": { stacked: false, why: "编号后面那枚淡色标题，只挂在正文里那一处按钮上，不叠别的类" },
+  "src/frontend/ui/features/sessions/history/views/session-find.module.css": { stacked: false, why: "会话内查找面板本体（外框 .session-find 只在 styles.css 管位置，不叠这些类）" },
+  "src/frontend/ui/features/accounts/quota/usage-hud.module.css": { stacked: false, why: "状态栏「上下文」chip 与它的浮层：只挂自己的哈希类（chip 本身叠在 kit chip 的哈希类上，不是全局类）" },
+  "src/frontend/ui/features/accounts/rotation/rot-order.module.css": { stacked: false, why: "会话账号面板的顺序与那一块的版式：只挂自己的哈希类；按钮 · 小窗 · 提示条是 kit 的" },
+  "src/frontend/ui/features/accounts/rotation/rot-board.module.css": { stacked: false, why: "设置窗「轮换」栏（策略一行与提示会话面板也用）：只挂自己的哈希类（`el()` 的挂类写成 `(e) => (e.className = s.x)`，量具认得出）；按钮 · 下拉 · 开关是 kit 的，上面加挂的版位类也是本文件的哈希类" },
+  "src/frontend/ui/features/accounts/acct-session.module.css": { stacked: false, why: "换号条 · 停发提示：只挂自己的哈希类（提示条本身是 kit 的警告条）" },
+  "src/frontend/ui/features/sessions/tab-hold.module.css": { stacked: false, why: "tab 标题后 `停发` 那一格：只挂自己的哈希类（不叠全局类）" },
+  "src/frontend/ui/features/accounts/acct.module.css": { stacked: true, why: "状态栏账号按钮 `.acctChip` 叠在全局 `.status-account` 上（account-chip.ts 里 btn.className 同时挂两样）；面板里经小工具函数挂的类量具认不出挂到哪，按「叠」算" },
+  "src/frontend/ui/features/sessions/history/views/history.module.css": { stacked: true, why: "历史页根上同时挂全局 `history-view`、搜索框挂 `history-search`（只当截图 / 端到端找它的钩子，全局 CSS 里没有这两条）" },
+  "src/frontend/ui/features/sessions/record/cards/run-card.module.css": { stacked: false, why: "派出卡（`cards/subagent.ts`）：卡 / 卡头 / 结果只挂自己的哈希类（里面的徽标与图标是 kit 的哈希类）" },
+  "src/frontend/ui/features/sessions/record/composer.module.css": { stacked: false, why: "消息流底下的输入框（`composer.ts`）：外框 / 一行 / 框 / 结局那一句只挂自己的哈希类（附件那一排 · 队列那一排各是自己的 module）" },
+  "src/frontend/ui/features/sessions/record/cards/brief.module.css": { stacked: false, why: "派活的那段话（`cards/brief.ts`）：框 / 抬头 / 正文只挂自己的哈希类（收起与否走 `data-clamped`）" },
+  "src/frontend/ui/features/sessions/views/agent-window.module.css": { stacked: false, why: "agent 窗口（`views/agent-window.ts`）：标题区 · 说明 · 小片 · 结束线只挂自己的哈希类；滚动容器挂全局 `.stream`，不叠这些类" },
+  "src/frontend/ui/features/sessions/record/live-card.module.css": { stacked: false, why: "活卡（`live-card-view.ts` 画）：卡 / 顶上那行 / 正文只挂自己的哈希类（不叠全局类）" },
+  "src/frontend/ui/features/sessions/asks/needs-panel.module.css": { stacked: false, why: "「需手动」浮层里的那几行（`needs-panel.ts`）：只挂自己的哈希类（外框是 kit 浮层，按钮 · 状态点 · 图标是 kit 的）" },
+  "src/frontend/ui/features/accounts/login-drawer.module.css": { stacked: false, why: "登录抽屉的内容（`login-drawer.ts`）：只挂自己的哈希类（外框是 kit 抽屉，按钮 · 输入框 · 红条是 kit 的，输入框包在本文件的一格里）" },
+  "src/frontend/ui/features/sessions/asks/answer-block.module.css": { stacked: false, why: "答题块（`answer-block.ts`）：只挂自己的哈希类（按钮是 kit 的，数字键那一格按属性认、不叠类）" },
+  "src/frontend/ui/features/sessions/record/attach-row.module.css": { stacked: false, why: "输入行上方那一排附件（`attach-row.ts`）：chip 与目标框只挂自己的哈希类（［＋］· ✕ ·［重试］是 kit 按钮）" },
+  "src/frontend/ui/features/sessions/record/pending-tail.module.css": { stacked: false, why: "消息流末尾的待发气泡（`pending-tail.ts`）：只挂自己的哈希类（气泡在 CSS 里 composes 全局 `said-bubble`，长相只住那一处）" },
+  "src/frontend/ui/features/sessions/record/queue-row.module.css": { stacked: false, why: "输入框上方那一排输入队（`queue-row.ts`）：每行只挂自己的哈希类（［撤回］是 kit 按钮）" },
+  "src/frontend/ui/features/sessions/record/said-edit.module.css": { stacked: false, why: "编辑已发的一句（`said-edit.ts`）：编辑框与选项只挂自己的哈希类（按钮 · 单选是 kit 的；卡上「编辑」与淡掉不经本文件）" },
+  "src/frontend/ui/features/sessions/record/cards/attach-strip.module.css": { stacked: false, why: "人说的那一句带的附件（`cards/attach-strip.ts`）：缩略图与 chip 只挂自己的哈希类，挂在气泡里、不叠在全局卡片类上" },
+  "src/frontend/ui/features/sessions/session-head.module.css": { stacked: false, why: "会话头（`session-head.ts`）：只挂自己的哈希类" },
+  "src/frontend/ui/features/sessions/terminals/views/terminals-view.module.css": { stacked: true, why: "顶层「终端」视图（`views/terminals-view.ts`）：行标题叠全局 `one-line`（单行省略只住全局那一处）" },
+  "src/frontend/ui/features/sessions/terminals/terminal-page.module.css": { stacked: false, why: "底部抽屉终端页（`terminal-page.ts`）：只挂自己的哈希类" },
+  "src/frontend/ui/features/sessions/record/md-view.module.css": { stacked: false, why: "正文排版器（md-view.ts）：根 · 提示块 · 任务项 · 脚注 · code · 高亮那一截只挂自己的哈希类（`x.className = s.…` 与 `el(tag, s.…)`）；代码块外壳与工具条挂全局 `.code-block` 那一套，在另几个元素上、不叠" },
+  "src/frontend/ui/features/sessions/terminals/terminal-screen.module.css": { stacked: false, why: "终端画面那块 `pre`（`terminal-screen.ts::screenPre`）：只挂自己的哈希类；版位与滚动归外面那一格（终端页的类 / 浮层的全局类，在另一个元素上）" },
   "src/frontend/ui/kit/dock.module.css": { stacked: false, why: "底部抽屉件：只挂自己的哈希类（网格那一格的 id 由主窗口挂，不是类）" },
-  "src/frontend/ui/record-file-notice.module.css": { stacked: false, why: "tab 顶上「记录文件不见了 / 已从头重读」那一句：只挂自己的哈希类 `.notice`（不叠全局类）" },
-  "src/frontend/ui/tab-group-rename.module.css": { stacked: false, why: "组头就地改名的输入框只挂自己的哈希类" },
-  "src/frontend/ui/tab-group.module.css": { stacked: true, why: "拖放反馈：引导线点亮叠在全局 `.tab-group-list` 上、出栏取消叠在 `.tab-drag-ghost` 上、落下淡出叠在 `.tab` 上；插入线与小标签只挂自己的哈希类" },
+  "src/frontend/ui/features/sessions/record/record-file-notice.module.css": { stacked: false, why: "tab 顶上「记录文件不见了 / 已从头重读」那一句：只挂自己的哈希类 `.notice`（不叠全局类）" },
+  "src/frontend/ui/features/sessions/tab-group-rename.module.css": { stacked: false, why: "组头就地改名的输入框只挂自己的哈希类" },
+  "src/frontend/ui/features/sessions/tab-group.module.css": { stacked: true, why: "拖放反馈：引导线点亮叠在全局 `.tab-group-list` 上、出栏取消叠在 `.tab-drag-ghost` 上、落下淡出叠在 `.tab` 上；插入线与小标签只挂自己的哈希类" },
   "src/frontend/ui/kit/icon.module.css": { stacked: false, why: "图标件：svg 只挂自己的哈希类" },
   "src/frontend/ui/kit/badge.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/banner.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/button.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
+  "src/frontend/ui/kit/paste-block.module.css": { stacked: false, why: "待贴块：只挂自己的哈希类" },
+  "src/frontend/ui/kit/row-editor.module.css": { stacked: false, why: "一排按钮的编辑清单：只挂自己的哈希类" },
   "src/frontend/ui/kit/chip.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/dialog.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/drawer.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
@@ -803,8 +807,8 @@ const MODULE_STACKING: Record<string, { stacked: boolean; why: string }> = {
   "src/frontend/ui/kit/select.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/popover.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/split-button.module.css": { stacked: false, why: "通用组件（拆分按钮，暂定）：只挂自己的哈希类" },
-  "src/frontend/ui/views/session-viewer.module.css": { stacked: false, why: "只读查看器的外框（头 · 工具行 · 底一行）：只挂自己的哈希类；判据找元素用 `data-role`" },
-  "src/frontend/ui/find-strip.module.css": { stacked: false, why: "会话内查找（框 ＋ 命中清单）：只挂自己的哈希类；判据找元素用 `data-role`" },
+  "src/frontend/ui/features/sessions/record/views/session-viewer.module.css": { stacked: false, why: "只读查看器的外框（头 · 工具行 · 底一行）：只挂自己的哈希类；判据找元素用 `data-role`" },
+  "src/frontend/ui/features/sessions/history/find-strip.module.css": { stacked: false, why: "会话内查找（框 ＋ 命中清单）：只挂自己的哈希类；判据找元素用 `data-role`" },
   "src/frontend/ui/kit/progress.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/skeleton.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
   "src/frontend/ui/kit/status-dot.module.css": { stacked: false, why: "通用组件：只挂自己的哈希类" },
@@ -1088,9 +1092,9 @@ describe("图标：打进产物的只有用到的那几个", () => {
   });
 
   it("登记的每个名字都有人用，用到的都登记了", () => {
-    // 用到 ＝ 导入图标件的生产文件里以字面量写出那个名字（`icon("x")`、按态取名的表、`icon: "x"` 这几形都是字面量）。
+    // 用到 ＝ 导入图标件（或命令面板：`Command.icon` 就是图标名）的生产文件里以字面量写出那个名字（`icon("x")`、按态取名的表、`icon: "x"` 这几形都是字面量）。
     const used = new Set<string>();
-    const importsIcon = /from "(?:\.\.?\/)+(?:kit\/)?icon"/;
+    const importsIcon = /from "(?:\.\.?\/)+(?:(?:kit\/)?icon|views\/command-bar)"/;
     for (const f of productionTsFiles()) {
       if (f.file.endsWith("kit/icon.ts") || !importsIcon.test(f.text)) continue;
       for (const m of f.text.matchAll(/"(\w+)"/g)) if (names.includes(m[1])) used.add(m[1]);

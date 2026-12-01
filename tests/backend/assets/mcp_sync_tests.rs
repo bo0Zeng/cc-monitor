@@ -411,7 +411,7 @@ fn the_shared_set_is_read_under_the_one_key_the_account_side_writes() {
         fam("fake", "CCM_FAKE_A", "fakea", true),
         fam("fake2", "CCM_FAKE_B", "fakeb", false),
     ];
-    let door = crate::assets::aliases::test_support::HomeDoor(home.clone());
+    let door = crate::control::sessions::launch::aliases::test_support::HomeDoor(home.clone());
     sync_among(&door, &reg).expect("同步一趟");
     let store = std::fs::read_to_string(home.join(relay_route_core::ACCOUNTS_MCP_REL))
         .expect("共享集合落了盘");

@@ -1,10 +1,10 @@
 //! 账号域判据里引到上层的那几条（登录盯防接上帧面宿主那一份号目录读法 · 额度显示态读成帧面那一行）：
 //! 账号域是独立的包（`backend-accounts`）、够不到上层 ⇒ 挂在主 crate（`cross/accounts.rs`）。其余账号域的判据住各自模块底下。
 
-use crate::accounts::quota::nodes::{LoginWatch, Node, Nodes, Source};
+use crate::accounts::rotation::nodes::{LoginWatch, Node, Nodes, Source};
 use std::path::{Path, PathBuf};
 
-// ── 登录盯防（`quota::nodes`）接上 `faces::rotation_face::account_dirs` ─────────────────────────
+// ── 登录盯防（`rotation::nodes`）接上 `faces::accounts::rotation::rotation_face::account_dirs` ─────────────────────────
 
 /// 等一件这个来源的节点（别的来源的跳过）；到期没来 ⇒ `None`。
 fn wait_for(rx: &mut tokio::sync::broadcast::Receiver<Node>, want: Source) -> Option<Node> {
@@ -51,8 +51,12 @@ fn a_login_file_or_the_manifest_changing_sends_a_logins_node() {
     let (home, manifest, z) = library_home("acct");
     let tx: Nodes = tokio::sync::broadcast::channel(64).0;
     let mut rx = tx.subscribe();
-    let w =
-        LoginWatch::start(&home, &tx, crate::faces::rotation_face::account_dirs()).expect("watch");
+    let w = LoginWatch::start(
+        &home,
+        &tx,
+        crate::faces::accounts::rotation::rotation_face::account_dirs(),
+    )
+    .expect("watch");
     assert!(w.armed());
     std::fs::write(z.join(".credentials.json"), "{\"x\":1}").expect("creds");
     assert!(
@@ -67,7 +71,7 @@ fn a_login_file_or_the_manifest_changing_sends_a_logins_node() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-// ── 额度显示态（`quota::show`）读成帧面那一行（`faces::quota_read`）─────────────────────────────
+// ── 额度显示态（`quota::show`）读成帧面那一行（`faces::accounts::quota::quota_read`）─────────────────────────────
 
 mod show_rows {
     use crate::accounts::quota::facts::Kind;
@@ -141,14 +145,15 @@ mod show_rows {
             .into(),
             history: Default::default(),
             reread_failed: Default::default(),
+            reread_miss: None,
         }
     }
 
     /// ★ 更细的窗口（窗口键带 `:`）紧跟 7d 各出一行（`rows`）：名字照窗口键（`7d:opus` ⇒「7d opus」，原名不上屏）·
-    /// 值带语气（快满 warn · 用满 fail）· ↻ · 距今；重置已过 ⇒「读取中」/「已重置」、不写旧数与那一刻。不算用量的窗口（超额）不另出行。
+    /// 值带语气（快满 warn · 用满 fail）· ↻ · 距今；重置已过 ⇒「读取中」/「未读到」、不写旧数与那一刻。不算用量的窗口（超额）不另出行。
     #[test]
     fn finer_windows_each_get_a_row_after_7d() {
-        use cmd_wire::quota::Cell;
+        use cmd_wire::accounts::quota::Cell;
         let mut o = observed();
         o.reading.windows.push(win("overage", 1.0, LATER));
         o.reading
@@ -156,17 +161,17 @@ mod show_rows {
             .push(win("seven_day_sonnet", 0.5, EARLIER));
         let key = |w: &str| crate::agents::claudecode::quota::key_of(w);
         let clock = crate::common::time::TextClock::new(NOW, &crate::common::time::Tz::default());
-        let mut sh = show(Some((&o.reading, o.seen_at)), facts(Kind::Sub), NOW, &slot);
+        let mut sh = show(Some(&o), facts(Kind::Sub), NOW, &slot);
         sh.windows = windows_of(&o, &key, NOW);
-        let a = crate::faces::quota_read::account_of(
-            crate::faces::quota_read::Seen {
+        let a = crate::faces::accounts::quota::quota_read::account_of(
+            crate::faces::accounts::quota::quota_read::Seen {
                 agent: o.agent.clone(),
                 account: o.account.clone(),
                 seen_at: o.seen_at,
                 reading: o.reading.clone(),
                 show: sh,
-                warm: crate::accounts::quota::rules::decide::WarmVerdict::Send(
-                    crate::accounts::quota::rules::decide::WarmWhy::NoWindow,
+                warm: crate::accounts::rotation::rules::decide::WarmVerdict::Send(
+                    crate::accounts::rotation::rules::decide::WarmWhy::NoWindow,
                 ),
             },
             &clock,
@@ -205,8 +210,8 @@ mod show_rows {
                 ],
                 &vec![
                     plain(tier("sonnet")),
-                    // 夹具那一家（`claude`）注册表里认不出、查不了用量 ⇒「已重置」，不写旧数与那一刻。
-                    plain(copy_core::copy_text("acct.window.reset", &[])),
+                    // 夹具那一家（`claude`）注册表里认不出、查不了用量 ⇒「未读到」，不写旧数与那一刻。
+                    plain(copy_core::copy_text("acct.window.unread", &[])),
                 ],
             ]
         );

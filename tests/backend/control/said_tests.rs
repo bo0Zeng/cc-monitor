@@ -1,8 +1,8 @@
 //! 那几条命令被拒时的那一句（各条命令自己的「码 → 句」表）：金样里的每个码各一句、两两不同、句子里没有原话；
 //! 后端知道的对象（会话名 · 收件人）在句子里。
 
-use super::cc_bus::wire as bus_wire;
-use super::{kill, terminal_follow, terminals_wire};
+use crate::bus::wire as bus_wire;
+use crate::sessions::terminals::{kill, terminal_follow, terminals_wire};
 use crate::wire::spec::Settle as _;
 
 fn golden(file: &str) -> serde_json::Value {
@@ -114,7 +114,7 @@ fn the_wire_layer_keeps_the_handlers_sentence() {
         ("bus-list", "failed"),
         ("accounts-add", "bad_args"),
     ] {
-        let f = crate::wire::spec::fail(code, "处理器那句".to_string());
+        let f = crate::common::said::Said::new(code, "处理器那句".to_string());
         let out = f.settle(cmd);
         assert_eq!(out.said, "处理器那句", "{cmd}/{code}");
     }

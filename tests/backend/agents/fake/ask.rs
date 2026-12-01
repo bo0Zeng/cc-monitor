@@ -18,7 +18,7 @@ pub const ASK: AskFace = AskFace {
     gate: Some(GATE),
     overridden: Some(overridden),
     read,
-    decide,
+    decide: Some(decide),
     cannot,
     stop_on_deny: false,
     heard,

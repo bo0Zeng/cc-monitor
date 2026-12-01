@@ -133,6 +133,12 @@ impl Budget {
     }
 }
 
+/// 这根线程上装着的总期限剩时为 0（没装 ⇒ 否）：下层把「这一发到点」交上来时，调用方凭它分「这条命令的期限用完了」
+/// 与「那一发自己卡住、期限还有剩」。
+pub fn budget_spent() -> bool {
+    Span::here().is_some_and(|s| s.remaining().is_none())
+}
+
 impl Drop for Budget {
     fn drop(&mut self) {
         SPAN.set(self.prev);
@@ -455,7 +461,7 @@ impl Child {
         if self.no_console_window {
             os::no_console_window(&mut c);
         }
-        tmux_fence::apply(&self.program, &self.envs, &mut c);
+        tmux_fence::apply(&self.program, &self.args, &self.envs, &mut c);
         c
     }
 
@@ -649,7 +655,10 @@ impl Child {
         let mut said = String::new();
         let ended = loop {
             match rx.recv_timeout(ends.saturating_duration_since(now())) {
-                Ok(Reply::Ready) => return Ok(Started::Ready { pid }),
+                Ok(Reply::Ready) => {
+                    reap_later(child);
+                    return Ok(Started::Ready { pid });
+                }
                 Ok(Reply::Said(s)) => said.push_str(&s),
                 Ok(Reply::End) | Err(RecvTimeoutError::Disconnected) => break true,
                 Err(RecvTimeoutError::Timeout) => break false,
@@ -661,7 +670,10 @@ impl Child {
                     code: st.code(),
                     said,
                 },
-                _ => Started::Stuck { pid, said },
+                _ => {
+                    reap_later(child);
+                    Started::Stuck { pid, said }
+                }
             });
         }
         // 回信管道读到头：它在退（或自己关了管道还跑着 ⇒ 宽限内等不到就算卡住）。
@@ -682,6 +694,14 @@ impl Child {
     pub fn exec_replace(self, started: &dyn Fn(u32)) -> Result<i32, ChildFail> {
         os::exec_replace(self.command(), started)
     }
+}
+
+/// 放手的那一个（[`Started::Ready`] · [`Started::Stuck`]）由一条线程等它退、收尸（结果不要）：起的那一方活着，它退了就不会留成僵尸。
+/// 等的是它退出那一下本身（不是节拍、不设期限）；这条线程随它退而退。
+fn reap_later(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        child.wait().discard(Why::Reap);
+    });
 }
 
 /// [`Child::detach_until_ready`] 的回信管道里「起好了」那一行。
@@ -815,6 +835,126 @@ impl Child {
         })
     }
 }
+
+/// [`Child::bound`] 起的那个长寿子进程：自成进程组 · 三格标准句柄都空 · 起它的那一方没了它跟着没（Linux 父进程死亡信号）。
+/// 拿着它的那一方一直在：等它退（[`Bound::exited`]，不收尸）、请它收（[`Bound::terminate`]）、收尸（[`Bound::reap`]）。
+/// **放手即收**：`Drop` ⇒ 杀整组、收尸（同 [`Streaming`]）。只在 Linux 上起得来（屏那一家只在 Linux 开）。
+pub struct Bound {
+    child: std::process::Child,
+    group: os::Group,
+    /// 收过尸没有：收过之后组号可能已不归它，不再对它发信号。
+    reaped: bool,
+}
+
+// 见 [`Streaming`] 那一句：Windows 的组里是内核句柄，不认线程。
+unsafe impl Send for Bound {}
+
+impl Child {
+    /// 起一个跟着本进程活的长寿子进程（屏进程带着的 Xvfb · openbox · x11vnc）。起它的那条线程要活到它收掉为止：
+    /// 父进程死亡信号认的是起它的那条线程。非 Linux ⇒ `Unsupported`，不起。
+    pub fn bound(self) -> Result<Bound, ChildFail> {
+        if !cfg!(target_os = "linux") {
+            return Err(ChildFail::of_spawn(std::io::ErrorKind::Unsupported.into()));
+        }
+        let mut cmd = self.command();
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        os::own_group(&mut cmd);
+        die_with_parent(&mut cmd);
+        let child = cmd.spawn().map_err(ChildFail::of_spawn)?;
+        let group = os::Group::adopt(&child);
+        Ok(Bound {
+            child,
+            group,
+            reaped: false,
+        })
+    }
+}
+
+impl Bound {
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// 一个只等它退出（不收尸）的口：交给另一条线程阻塞调（它退了就回）；收尸仍归拿着 [`Bound`] 的那一方。
+    pub fn exited(&self) -> impl FnOnce() + Send + 'static {
+        let pid = self.child.id();
+        move || exited_unreaped_pid(pid)
+    }
+
+    /// 请整组收尾（SIGTERM）。收过尸的不发。
+    pub fn terminate(&self) {
+        if !self.reaped {
+            terminate_group(self.child.id());
+        }
+    }
+
+    /// 整组 SIGKILL（请它收过了、宽限之后还在的那一下）。收过尸的不发。
+    pub fn kill(&self) {
+        if !self.reaped {
+            self.group.kill();
+        }
+    }
+
+    /// 收尸：等它退，交回退出码（被信号收掉 ⇒ `None`）。先 [`Bound::terminate`] 再调就是「请它收、等它收」。
+    pub fn reap(&mut self) -> Option<i32> {
+        let code = self.child.wait().ok().and_then(|s| s.code());
+        self.reaped = true;
+        code
+    }
+}
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        if !self.reaped {
+            self.group.kill();
+            self.child.wait().discard(Why::Reap); // 组已杀，收不了尸也没有更好的补救
+        }
+    }
+}
+
+/// 起它的那一方（那条线程）没了 ⇒ 内核给它 SIGKILL（Linux `PR_SET_PDEATHSIG`）；别的平台什么都不做。
+#[cfg(target_os = "linux")]
+fn die_with_parent(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // 起它的那一方的 pid（fork 之前取）：设好信号之后父进程已经换了 ⇒ 父进程在 fork 与 prctl 之间没了，不起。
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: 钩子在 fork 之后、exec 之前的子进程里跑，只调异步信号安全的 `prctl` · `getppid`，不分配、不碰锁。
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            Ok(())
+        })
+    };
+}
+
+#[cfg(not(target_os = "linux"))]
+fn die_with_parent(_cmd: &mut Command) {}
+
+#[cfg(unix)]
+fn exited_unreaped_pid(pid: u32) {
+    os::exited_unreaped_pid(pid);
+}
+
+#[cfg(not(unix))]
+fn exited_unreaped_pid(_pid: u32) {}
+
+#[cfg(unix)]
+fn terminate_group(pid: u32) {
+    // SAFETY: 对一个还没收尸的直接子进程的组发 SIGTERM（组号仍被它占着，不会落到别的组上）。
+    unsafe {
+        libc::kill(-(pid as libc::pid_t), libc::SIGTERM);
+    }
+}
+
+#[cfg(not(unix))]
+fn terminate_group(_pid: u32) {}
 
 enum Ev {
     Piped(
@@ -1700,3 +1840,7 @@ pub(crate) fn plain_line(raw: &[u8]) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../../tests/backend/platform/child_reap_tests.rs"]
+mod reap_tests;

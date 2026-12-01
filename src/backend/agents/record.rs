@@ -9,14 +9,14 @@
 //! 不在这一形里的：链（上一条是谁 —— 主线外清单另给，`mainline`）· 会话事实（分叉血缘、用量、花费 —— `history-facts`）· 原文（线上不带）。
 
 //!
-//! 形状住 `cmd-wire`（[`cmd_wire::record`]，手机按同一份解）；这里是后端在它上面做的事（造记录 · 类别；钟面由出口那一层写，`wire::stamp`）；认不出那一行的一句住 `face_core::record`（手机解不开的那一条也写这一句），摘录的截法跟形状一起住 `cmd-wire`。
+//! 形状住 `cmd-wire`（[`cmd_wire::sessions::record`]，手机按同一份解）；这里是后端在它上面做的事（造记录 · 类别；钟面由出口那一层写，`wire::stamp`）；认不出那一行的一句住 `face_core::record`（手机解不开的那一条也写这一句），摘录的截法跟形状一起住 `cmd-wire`。
 
-pub use cmd_wire::record::excerpt_of;
-use cmd_wire::record::UserText;
-pub use cmd_wire::record::{Block, Body, Record, ReplyError, TitleBy, UnreadWhy};
+pub use cmd_wire::sessions::record::excerpt_of;
+use cmd_wire::sessions::record::UserText;
+pub use cmd_wire::sessions::record::{Block, Body, Record, ReplyError, TitleBy, UnreadWhy};
 pub use face_core::record::unread_body;
 
-pub use cmd_wire::record::Draw;
+pub use cmd_wire::sessions::record::Draw;
 
 /// 助手那一行的内容块：正文块解析成块树（[`Block::Prose`]，两家适配层都经它，解析只有 `md_core::parse` 一处）；别的块照原样。
 pub(crate) fn reply_blocks(blocks: Vec<Block>) -> Vec<Block> {
@@ -120,12 +120,13 @@ fn made(
     }
 }
 
-/// 报错 / 重试的原因一词（服务器过载 · 额度满 · 网络中断 · 需登录 · 上下文超长 · 原因不明）：两端照摆的那几句都经它，只住这一处。
+/// 报错 / 重试的原因一词（服务器过载 · 额度满 · 余额不足 · 网络中断 · 需登录 · 上下文超长 · 原因不明）：两端照摆的那几句都经它，只住这一处。
 pub fn reason_word(reason: crate::agents::ApiReason) -> String {
     use crate::agents::ApiReason;
     match reason {
         ApiReason::Overloaded => copy_core::copy_text("apiError.reason.overloaded", &[]),
         ApiReason::Quota => copy_core::copy_text("apiError.reason.quota", &[]),
+        ApiReason::Billing => copy_core::copy_text("apiError.reason.billing", &[]),
         ApiReason::Network => copy_core::copy_text("apiError.reason.network", &[]),
         ApiReason::Auth => copy_core::copy_text("acct.tag.login", &[]),
         ApiReason::Context => copy_core::copy_text("apiError.reason.context", &[]),
@@ -163,7 +164,7 @@ impl From<UserText> for Heard {
 
 impl Heard {
     /// 来话那一形：说话的是谁 ＋ 正文原文（`doc` 留给 [`Heard::said`] 解）。
-    pub fn of(speaker: cmd_wire::record::Speaker, body: Option<String>) -> Self {
+    pub fn of(speaker: cmd_wire::sessions::record::Speaker, body: Option<String>) -> Self {
         Heard {
             who: UserText::of(speaker),
             body,
@@ -172,7 +173,7 @@ impl Heard {
 
     /// 线上那一形：来话的正文解析成块树，两家适配层都经它（解析只有 `md_core::parse` 一处）。
     pub fn said(self) -> UserText {
-        use cmd_wire::record::Speaker;
+        use cmd_wire::sessions::record::Speaker;
         let Heard { mut who, body } = self;
         if let (
             Speaker::AgentMessage { doc, .. }
@@ -189,7 +190,7 @@ impl Heard {
 
 /// 另一个会话的来话写好抬头那一句。
 fn said_title(mut body: Body) -> Body {
-    use cmd_wire::record::Speaker;
+    use cmd_wire::sessions::record::Speaker;
     if let Body::Said { who, .. } = &mut body {
         if let Speaker::PeerSession { from, title, .. } = &mut who.speaker {
             *title = Some(crate::common::cells::Words(copy_core::copy_text(
@@ -203,7 +204,7 @@ fn said_title(mut body: Body) -> Body {
 
 /// 人在这条里说了话：人打的字 · 斜杠命令 · `!` 命令。
 fn human_of(body: &Body) -> bool {
-    use cmd_wire::record::Speaker;
+    use cmd_wire::sessions::record::Speaker;
     matches!(
         body,
         Body::Said { who, .. }
@@ -213,7 +214,7 @@ fn human_of(body: &Body) -> bool {
 
 /// 画成哪一形。思考的空串是「没写进记录」（线上约定），照画成一步；空的正文不算。
 fn draw_of(body: &Body, retry: Option<&RetryFacts>) -> Draw {
-    use cmd_wire::record::{Speaker, ToolCard};
+    use cmd_wire::sessions::record::{Speaker, ToolCard};
     let some = |b: bool| if b { Draw::Card } else { Draw::None };
     match body {
         Body::Said {

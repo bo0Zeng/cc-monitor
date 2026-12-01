@@ -9,7 +9,10 @@
 # 模拟器：经 tests/mobile-smoke/emu.sh 起（无头 · KVM · 私有 adb 口 · 自己一个封了内存的 scope；AVD 目录照它的 CCM_SMOKE_AVD_HOME），
 #   收场（连中途红了）关掉、停那个私有 adb。两个口都要给（不落默认口），同 emu.sh。模拟器上的数只作相对比较。
 # 接真机：设 CCM_BP_DEVICE=1 不起模拟器，用 adb 连着的那一台（多台时设 ANDROID_SERIAL）。
-# 先把要的包编好再跑（编译照本仓的编译锁排队；本脚本跑在模拟器上，不持锁）。
+# 经开发调度派到有模拟器的编译机（模拟器连同 gradle 一起记在这一趟的申请上）：
+#   devsched --req "cpus=8 mem=24 need=kvm,android,jdk,cargo,nodejs" -- env CCM_SMOKE_ADB_PORT=5141 CCM_SMOKE_EMU_PORT=5644 bash src/mobile/scripts/baseline-profile.sh gen
+#   远端那一趟写的仓文件不回本机（调度只拉回它的项目配置点名的那几份）：录出来的 baseline-prof.txt 留在编译机那棵树里。
+# 仓根的 node_modules 没装好（送去编译机的树不带它；app 包要里面的 noVNC）⇒ 先经 tests/scripts/node-modules-ready.sh 装上。
 set -euo pipefail
 mobile=$(cd "$(dirname "$0")/.." && pwd)
 root=$(cd "$mobile/../.." && pwd)
@@ -19,6 +22,7 @@ case "${1:-}" in
   bench) task=(:baselineprofile:connectedBenchmarkMinifiedAndroidTest) ;;
   *) echo "用法：baseline-profile.sh gen|bench" >&2; exit 2 ;;
 esac
+bash "$root/tests/scripts/node-modules-ready.sh" "$root" >&2
 cd "$mobile"
 # shellcheck disable=SC1091
 . ./scripts/env.sh >/dev/null

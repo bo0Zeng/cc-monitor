@@ -253,3 +253,38 @@ fn the_key_file_path_uses_the_home_directorys_own_separator() {
         std::path::Path::new("/home/user/.cc-monitor/relay-key")
     );
 }
+
+/// 路由钥匙：`/s/` 地址插的是那一条路由从根钥匙派生的那一把（不是根钥匙、不落盘），门上只给它开那一条 `/s/` 路由；
+/// 别的号 · `/t/` 拿它都进不去。
+#[test]
+fn a_substitute_url_carries_its_own_route_key_and_the_door_opens_only_that_route() {
+    let home = std::env::temp_dir().join(format!("ccm-route-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    seed_test_home(&home);
+    let url = "http://127.0.0.1:8788/s/codex/acct-c";
+    let keyed = keyed_with_key_on_disk(&home, url).expect("插得上");
+    let seg = keyed
+        .strip_prefix("http://127.0.0.1:8788/")
+        .and_then(|r| r.split('/').next())
+        .expect("钥匙段")
+        .to_string();
+    assert_ne!(seg, TEST_KEY, "`/s/` 地址里插的是根钥匙");
+    assert!(relay_route_core::key_shape_ok(&seg));
+    assert_eq!(
+        route_key_on_disk(&home, url).as_deref(),
+        Some(seg.as_str()),
+        "shell 那一行与 exec 插的不是同一把"
+    );
+    let check = route_check(test_key());
+    assert!(
+        check(&seg, "/s/codex/acct-c/v1/responses"),
+        "那一条路由不认它"
+    );
+    assert!(!check(&seg, "/s/codex/acct-d/v1/responses"), "别的号也认它");
+    assert!(!check(&seg, "/t/codex/acct-c/v1/responses"), "`/t/` 也认它");
+    assert!(
+        !check(TEST_KEY, "/s/codex/acct-c/v1/responses"),
+        "根钥匙当路由钥匙认了"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}

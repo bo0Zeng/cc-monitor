@@ -63,11 +63,17 @@ fn a_token_count_with_rate_limits_reads_as_two_windows() {
         (w[0].resets_at, w[1].resets_at),
         (Some(1_794_150_000), Some(1_794_600_000))
     );
-    assert_eq!(slot_of(&w[0].name), Some(cmd_wire::quota::SLOT_5H));
-    assert_eq!(slot_of(&w[1].name), Some(cmd_wire::quota::SLOT_7D));
+    assert_eq!(
+        slot_of(&w[0].name),
+        Some(cmd_wire::accounts::quota::SLOT_5H)
+    );
+    assert_eq!(
+        slot_of(&w[1].name),
+        Some(cmd_wire::accounts::quota::SLOT_7D)
+    );
     assert_eq!(
         key_of(&w[1].name).as_deref(),
-        Some(cmd_wire::quota::SLOT_7D)
+        Some(cmd_wire::accounts::quota::SLOT_7D)
     );
 }
 
@@ -116,16 +122,16 @@ fn every_window_has_a_key_named_by_its_length() {
 #[test]
 fn a_window_length_near_five_hours_or_a_week_counts_as_that_slot() {
     for (name, slot) in [
-        ("299m", Some(cmd_wire::quota::SLOT_5H)),
-        ("314m", Some(cmd_wire::quota::SLOT_5H)),
-        ("10079m", Some(cmd_wire::quota::SLOT_7D)),
-        ("9600m", Some(cmd_wire::quota::SLOT_7D)),
-        ("285m", Some(cmd_wire::quota::SLOT_5H)),
-        ("315m", Some(cmd_wire::quota::SLOT_5H)),
+        ("299m", Some(cmd_wire::accounts::quota::SLOT_5H)),
+        ("314m", Some(cmd_wire::accounts::quota::SLOT_5H)),
+        ("10079m", Some(cmd_wire::accounts::quota::SLOT_7D)),
+        ("9600m", Some(cmd_wire::accounts::quota::SLOT_7D)),
+        ("285m", Some(cmd_wire::accounts::quota::SLOT_5H)),
+        ("315m", Some(cmd_wire::accounts::quota::SLOT_5H)),
         ("284m", None),
         ("316m", None),
-        ("9576m", Some(cmd_wire::quota::SLOT_7D)),
-        ("10584m", Some(cmd_wire::quota::SLOT_7D)),
+        ("9576m", Some(cmd_wire::accounts::quota::SLOT_7D)),
+        ("10584m", Some(cmd_wire::accounts::quota::SLOT_7D)),
         ("9575m", None),
         ("10585m", None),
         ("1440m", None),

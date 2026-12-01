@@ -17,7 +17,55 @@ fn path_上先找到的是我们那一份_不报_别的那一份_报() {
     let s = stale_ccm(&h, p.to_str(), false).unwrap();
     assert_eq!(s.path, other.join("ccm").display().to_string());
     assert!(!s.needs_root, "家目录底下的不用 sudo");
+    assert!(!s.ours, "没有身份戳的那份不是 cc-monitor 放的");
     let _ = std::fs::remove_dir_all(&h);
+}
+
+/// 先找到的那份是不是 cc-monitor 放的，只看它字节里的身份戳：带戳 ⇒ 我们的旧的一份；不带（别的程序叫 ccm）· 读不了 ⇒ 不是。
+/// 要不要 root 只看它所在目录这个用户写不写得了：家目录外、写得了 ⇒ 不要；家目录里、写不了 ⇒ 要。
+#[test]
+#[cfg(unix)]
+fn 先找到的_ccm_带身份戳才是我们的_要不要_root_看目录写不写得了() {
+    let h = test_home::scratch("ccm-stamp");
+    let outside = test_home::scratch("ccm-outside");
+    let stamped = format!(
+        "\x7fELF...{}0123abcd{}...",
+        deploy_contract::STAMP_OPEN,
+        deploy_contract::STAMP_CLOSE
+    );
+    let find = |dir: &Path| stale_ccm(&h, dir.to_str(), false).expect("该报");
+    // 家目录外、目录写得了、带戳 ⇒ 我们的旧的、不要 root。
+    std::fs::write(outside.join("ccm"), &stamped).unwrap();
+    let s = find(&outside);
+    assert!(s.ours, "带身份戳的没认出来");
+    assert!(!s.needs_root, "目录这个用户写得了，却要 sudo");
+    // 别的程序叫 ccm（没戳）⇒ 不是我们的。
+    std::fs::write(outside.join("ccm"), "#!/bin/sh\necho other tool\n").unwrap();
+    assert!(!find(&outside).ours, "没戳的当成了我们的");
+    // 戳的界标之间是空的 ⇒ 不算戳。
+    std::fs::write(
+        outside.join("ccm"),
+        format!(
+            "{}{}",
+            deploy_contract::STAMP_OPEN,
+            deploy_contract::STAMP_CLOSE
+        ),
+    )
+    .unwrap();
+    assert!(!find(&outside).ours, "空戳当成了我们的");
+    // 家目录底下、目录写不了 ⇒ 要 root（root 自己跑这条判据时什么都写得了，那一句不判）。
+    let ro = h.join("ro-bin");
+    std::fs::create_dir_all(&ro).unwrap();
+    std::fs::write(ro.join("ccm"), &stamped).unwrap();
+    test_home::set_dir_mode(&ro, 0o555);
+    let s = find(&ro);
+    assert!(s.ours);
+    if crate::platform::paths::current_uid() != 0 {
+        assert!(s.needs_root, "家目录底下写不了的目录，没要 sudo");
+    }
+    test_home::set_dir_mode(&ro, 0o755);
+    let _ = std::fs::remove_dir_all(&h);
+    let _ = std::fs::remove_dir_all(&outside);
 }
 
 #[test]
@@ -287,13 +335,13 @@ impl crate::common::door::Door for HomeOnly {
     fn delete(
         &self,
         _: cmd_wire::files::FilesDeleteReq,
-    ) -> Result<cmd_wire::batch::BatchReply, crate::common::said::Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, crate::common::said::Said> {
         unreachable!("只问家目录")
     }
     fn copy(
         &self,
         _: cmd_wire::files::FilesCopyReq,
-    ) -> Result<cmd_wire::batch::BatchReply, crate::common::said::Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, crate::common::said::Said> {
         unreachable!("只问家目录")
     }
     fn mkdir(
@@ -317,7 +365,7 @@ impl crate::common::door::Door for HomeOnly {
     fn chmod(
         &self,
         _: cmd_wire::files::FilesChmodReq,
-    ) -> Result<cmd_wire::batch::BatchReply, crate::common::said::Said> {
+    ) -> Result<cmd_wire::files::batch::BatchReply, crate::common::said::Said> {
         unreachable!("只问家目录")
     }
 }
@@ -471,7 +519,7 @@ fn 收信钩子要加的那一段照注入的注册表那一家的_skill_根() {
         .clone();
     let scripts = skills.join("cc-bus").join("scripts");
     std::fs::create_dir_all(&scripts).unwrap();
-    std::fs::write(scripts.join(crate::assets::cc_bus_hooks::PROGRAM), b"").unwrap();
+    std::fs::write(scripts.join(backend_control::bus::hooks::PROGRAM), b"").unwrap();
     let reg = [
         crate::agents::Adapter {
             assets: Some(fake::ASSETS_USER_SKILLS),
@@ -500,7 +548,7 @@ fn 收信钩子信任的整份照注入的注册表那一家并() {
     let skills = home.join("skills");
     let scripts = skills.join("cc-bus").join("scripts");
     std::fs::create_dir_all(&scripts).unwrap();
-    std::fs::write(scripts.join(crate::assets::cc_bus_hooks::PROGRAM), b"").unwrap();
+    std::fs::write(scripts.join(backend_control::bus::hooks::PROGRAM), b"").unwrap();
     std::fs::create_dir_all(home.join("a")).unwrap();
     std::fs::create_dir_all(home.join("b")).unwrap();
     let hooks_a = home.join("a").join("fake-settings.json");
@@ -512,7 +560,7 @@ fn 收信钩子信任的整份照注入的注册表那一家并() {
     .unwrap();
     std::fs::write(home.join("a").join(TRUST_FILE_A), "other = x\n").unwrap();
     let at = home.clone();
-    let report = crate::assets::cc_bus_hooks::answer_among(
+    let report = backend_control::bus::hooks::answer_among(
         two_footprint_families(),
         Some(&home),
         &move |k| at.join(if k == "fake" { "a" } else { "b" }),
@@ -601,4 +649,37 @@ fn 各家的家照注入的注册表取() {
         vec![("alpha", std::path::PathBuf::from("/x/alpha-home"))],
         "没照注入的那一份注册表取各家的家"
     );
+}
+
+/// 启动文件里跟别名同名的函数照注入的注册表认：替身家是默认起的那一家 ⇒ 别名以它的 wrapper 起名，启动文件里同名的函数报成冲突；
+/// 照生产那一份合别名清单就认不出这个名字、一件不报。POSIX 那一形的启动文件只在 unix 上读。
+#[cfg(unix)]
+#[test]
+fn 同名函数照注入的注册表合的别名清单认() {
+    use backend_control::sessions::launch::aliases::test_support::HomeDoor;
+    let h = test_home::scratch("clash-reg");
+    let reg = [crate::agents::fake::family_row(
+        "fake",
+        "CCM_FAKE_A",
+        "fakewrap",
+        true,
+        || None,
+    )];
+    let door = HomeDoor(h.clone());
+    let name = backend_control::sessions::launch::aliases::load_among(&reg, &door)
+        .expect("读得出")
+        .book
+        .profiles
+        .iter()
+        .find(|p| p.builtin)
+        .map(|p| p.name.clone())
+        .expect("替身家有内置别名");
+    std::fs::write(h.join(".bashrc"), format!("{name}() {{ :; }}\n")).unwrap();
+    let got: Vec<String> = facts(&door, &reg, Vec::new())
+        .clashes
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    let _ = std::fs::remove_dir_all(&h);
+    assert_eq!(got, [name], "没照注入的那一份注册表认同名函数");
 }

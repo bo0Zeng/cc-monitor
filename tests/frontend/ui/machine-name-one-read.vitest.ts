@@ -1,9 +1,11 @@
 /**
- * 界面里「这台叫什么」只有一个读口：`machineName(origin)`，照那台机器成品的 `name`（本机远端同一条路）。
+ * 一句话里称呼一台机器（终端页头 · 终端输入「发给 …」）只经一个读口：`machineName(origin)`，照那台机器成品的 `name`
+ * （本机远端同一条路）。会话那几格（标签栏 · 会话头 · 批量菜单 · 命令面板）的机器是另一条路：照会话脸上的机器那一枚
+ * （后端盖的，本机的脸不带 ⇒ 不写），判在 `machine-badge.vitest.ts` · `session-commands-machine.vitest.ts`，不读这个口。
  *
- * 喂两台成品（远端 devbox 叫「工作站 B」、本机叫「laptop」）之后，会话头 · 终端页头 · 终端输入「发给 …」
- * 三处写的都是成品里的名字，不写键（devbox）、不按本机 / 远端另挑字。标签悬停卡那一行摆的是会话事实里那台写好的
- * 「在哪」那一句（`whereLine`，判据在 `tabs.vitest.ts`），不读这个口。设置窗去处那一个改叫 `machinePageOf`，
+ * 喂两台成品（远端 devbox 叫「工作站 B」、本机叫「laptop」）之后，终端页头 · 「发给 …」
+ * 两处写的都是成品里的名字，不写键（devbox）、不按本机 / 远端另挑字。标签悬停卡那一行摆的是会话事实里那台写好的
+ * 「在哪」那一句（`whereLine`，判据在 `tabs-facts.vitest.ts`），不读这个口。设置窗去处那一个改叫 `machinePageOf`，
  * `settings-dest` 不再有 `machineOf` 这个名字。
  *
  * 夹具只造结构（sid · 路径），不采会话正文。
@@ -11,16 +13,12 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
-import type { Tab } from "../../../src/frontend/ui/tab-model";
-import { SessionHead } from "../../../src/frontend/ui/session-head";
-import { TerminalPage, type TerminalReads } from "../../../src/frontend/ui/terminal-page";
+import type { Tab } from "../../../src/frontend/ui/features/sessions/tab-model";
+import { TerminalPage, type TerminalReads } from "../../../src/frontend/ui/features/sessions/terminals/terminal-page";
 import { liveFace } from "../../test-support/session-faces";
 import * as settingsDest from "../../../src/frontend/ui/settings-dest";
 
 vi.mock("../../../src/frontend/ui/terminal-front", () => ({ terminalFrontAvailable: vi.fn(() => false) }));
-
-const NOW = Date.parse("2026-10-05T12:00:00Z");
-const NO_SWITCHING = { active: () => null, facts: () => new Promise<never>(() => {}), send: vi.fn(), unavailable: () => null, reread: vi.fn(), toast: vi.fn() };
 
 function tab(sid: string, origin: string, over: Partial<Tab> = {}): Tab {
   return {
@@ -59,14 +57,6 @@ beforeAll(() => {
   for (const c of CASES) noteMachine(c.origin, { name: c.name, offlineSaid: "" });
 });
 
-function headText(t: Tab): string {
-  const host = { active: () => t, openCwd: vi.fn(), front: vi.fn(), view: vi.fn(), find: vi.fn(), more: vi.fn(), resume: vi.fn(), reconnect: vi.fn(), planMark: () => null, menuItem: () => null, displayItems: () => [], tabOf: () => null, switchTo: vi.fn(), switching: NO_SWITCHING };
-  const h = new SessionHead(host);
-  document.body.appendChild(h.el);
-  h.render(NOW);
-  return h.el.textContent ?? "";
-}
-
 async function terminalText(t: Tab): Promise<string> {
   const reads: TerminalReads = {
     follow: vi.fn((_o, _terminal, events) => {
@@ -85,16 +75,12 @@ async function terminalText(t: Tab): Promise<string> {
   return page.el.textContent ?? "";
 }
 
-describe("机器叫法只读那台成品里的名字", () => {
+describe("终端页称呼机器只读那台成品里的名字", () => {
   for (const c of CASES) {
-    it(`★ ${c.origin}：会话头 · 终端页头 · 「发给 …」写成品名字「${c.name}」`, async () => {
-      const t = tab(c.sid, c.origin);
-      const texts = { head: headText(t), terminal: await terminalText(t) };
-      for (const [where, text] of Object.entries(texts)) {
-        expect(text, `${where} 写成品名字`).toContain(c.name);
-        if (c.key !== null) expect(text, `${where} 不写键`).not.toContain(c.key);
-      }
-      expect(texts.terminal.split(c.name).length - 1, "终端页头与「发给 …」两处都写").toBeGreaterThanOrEqual(2);
+    it(`★ ${c.origin}：终端页头 · 「发给 …」写成品名字「${c.name}」`, async () => {
+      const text = await terminalText(tab(c.sid, c.origin));
+      if (c.key !== null) expect(text, "不写键").not.toContain(c.key);
+      expect(text.split(c.name).length - 1, "终端页头与「发给 …」两处都写").toBeGreaterThanOrEqual(2);
     });
   }
 

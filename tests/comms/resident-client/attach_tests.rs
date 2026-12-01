@@ -91,6 +91,66 @@ async fn a_backend_that_refuses_the_attach_line_is_old() {
     ));
 }
 
+/// 读回话那一处：新旧原样 · `malformed-attach` ⇒ 旧（「拒成 malformed 就当旧」只在 `reply_or_old` 判）· 拒成别的原样交回。
+#[test]
+fn a_reply_reads_as_the_relation_and_only_malformed_reads_as_old() {
+    assert_eq!(
+        reply_or_old(r#"{"attach":"ok","relation":"newer"}"#),
+        Ok((Relation::Newer, false))
+    );
+    assert_eq!(
+        reply_or_old(r#"{"attach":"refused","reason":"malformed-attach"}"#),
+        Err(AttachFail::Old)
+    );
+    assert_eq!(
+        reply_or_old(r#"{"attach":"refused","reason":"unreachable"}"#),
+        Err(AttachFail::Refused("unreachable".into()))
+    );
+}
+
+/// 只问新旧那一行：带 `probe` 与手上这一版，别的格不带。
+#[test]
+fn the_probe_line_carries_probe_and_mine_only() {
+    assert_eq!(
+        probe_line("p8c-mine"),
+        "{\"attach\":true,\"mine\":\"p8c-mine\",\"probe\":true}\n"
+    );
+}
+
+/// 只问新旧那一问的回话 ⇒ 新旧（判定在那台）：回话里那一格原样（没带 ⇒ 不可比）· `malformed-attach` ⇒ 旧（同握手一处判）·
+/// 拒成别的 · 不是回话 ⇒ 不可比，逐格。
+#[test]
+fn a_probe_reply_reads_as_the_relation() {
+    let ok = |relation: Option<Relation>| {
+        AttachReply::Ok {
+            relation,
+            deflate: false,
+        }
+        .line()
+    };
+    let refused = |reason: &str| {
+        AttachReply::Refused {
+            reason: reason.to_string(),
+        }
+        .line()
+    };
+    for (line, want) in [
+        (ok(Some(Relation::Older)), Relation::Older),
+        (ok(Some(Relation::Newer)), Relation::Newer),
+        (ok(Some(Relation::Same)), Relation::Same),
+        (ok(None), Relation::Incomparable),
+        (refused(REFUSE_MALFORMED), Relation::Older),
+        (
+            refused(cmd_wire::attach::REFUSE_ABSENT),
+            Relation::Incomparable,
+        ),
+        ("{\"kind\":\"hello\"}\n".to_string(), Relation::Incomparable),
+        (String::new(), Relation::Incomparable),
+    ] {
+        assert_eq!(probe_relation(&line), want, "{line:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_silent_peer_is_cut_at_the_handshake_deadline() {
     let s = peer(&[]).await;

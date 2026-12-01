@@ -196,16 +196,10 @@ fn drawn_files() -> Vec<(String, String)> {
 /// 人群里每一份文件的字面量里出现过的非 ASCII 字符。
 fn label_chars() -> std::collections::BTreeSet<char> {
     let mut set = std::collections::BTreeSet::new();
-    // 窗口上的字搬进了文案表（`src/shared/copy/table.json`），源码里只剩
+    // 窗口上的字搬进了文案表（`src/shared/copy/table/` 底下各份的并），源码里只剩
     //   `copy_text("key", …)` ⇒ 「窗口会画出去的字」= 源码字面量 ＋ 这些调用取的表条目原文。
     //   只数字面量的话，抽完表之后这条会对着一个缩水的人群相等（它真画出去的字没被数到）。
-    let table: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            guard_core::addr::filewin_src_root().join("../../../shared/copy/table.json"),
-        )
-        .expect("读不到文案表"),
-    )
-    .expect("文案表不是 JSON");
+    let table: serde_json::Value = serde_json::json!({ "entries": copy_core::table() });
     let entries = table["entries"].as_object().expect("文案表没有 entries");
     for (_, src) in drawn_files() {
         for s in string_literals(&src) {
@@ -234,9 +228,20 @@ fn label_chars() -> std::collections::BTreeSet<char> {
             set.extend(zh.chars().filter(|c| !c.is_ascii()));
         }
     }
-    // 后端写好、窗口照画的那几句（种类 · 「类型」那一列 · 预览 / 看图 / 编辑那几道门不许时那一句）。
+    // 后端写好、窗口照画的那几句（种类 · 「类型」那一列 · 预览 / 看图 / 编辑那几道门不许时那一句 ·
+    //   搜索状态行 · 算大小结局那一句：`files/index.rs` · `files/size.rs` 写好，窗口照摆 ·
+    //   存大文本没成那一句：`control/files/text_relay.rs` 写好，编辑页照摆 ·
+    //   断线条「离线 · 采样于 …」后半句：列目录回包的 `seen`，`common/last_seen_store.rs` 写好，窗口照摆）。
+    const BACKEND_DRAWN: [&str; 6] = [
+        "beFilesKind.",
+        "beFilesOpen.",
+        "beFilesFind.status.",
+        "beFilesSize.outcome.",
+        "beFilesText.",
+        "beLastSeen.said.sampled",
+    ];
     for (key, e) in entries {
-        if key.starts_with("beFilesKind.") || key.starts_with("beFilesOpen.") {
+        if BACKEND_DRAWN.iter().any(|p| key.starts_with(p)) {
             set.extend(
                 e["zh"]
                     .as_str()
@@ -431,7 +436,11 @@ fn the_probe_equals_every_non_ascii_char_in_the_window_labels() {
         // 现扫出的字数本身没有对错：变了说明窗口标签动过，增减的是哪几个字看下面那条两向差集。
         // 330 → 332：命令栏成品没到时那一句「正在查询可用操作…」（`rsFilewinSelect.menu.asking`）多了「正」「询」。
         // 332 → 335：通道那一句「待处理命令已达上限 · 未执行 · 稍后重试」（本侧在等的满了）多了「理」「令」「稍」。
-        335,
+        // 335：搜索状态行 · 算大小那几句改由后端写好，窗口照摆；人群照文案表的键前缀把它们算进来（「仅」「扫」）。
+        // 335：存大文本没成那一句（`beFilesText.*`）后端写好、编辑页照摆，照键前缀进人群（「段」）。
+        // 335：断线条的「采样于 …」改由后端写好（`beLastSeen.said.sampled`），窗口照摆，照键进人群（字不增不减）。
+        // 339：对外用语统一（11-29）改写后窗口那几句多了「创」「功」「磁」「误」；探针（`fonts.rs` 的 `PROBE`）要补这四个字，下面两向相等那一条在补上之前红。
+        339,
         "现扫出 {} 个不同的非 ASCII 字符：数变了说明窗口标签动过，连着下面那条两向差集一起看\
          （只钉字数的话，`−1 ＋1` 那种改动会安安静静地过去）",
         scanned.len()
@@ -488,7 +497,11 @@ fn without_a_cjk_font_the_probe_is_almost_entirely_unrenderable() {
         // 11-08 现打 324：少的九个汉字随上传 · 下载那几行字删了（交 侧 分 往 比 经 继 续 途）。
         // 11-10 现打 326：多的「正」「询」（命令栏成品没到时那一句「正在查询可用操作…」），两个都是汉字、不装字体都画不出。
         // 11-12 现打 329：多的「理」「令」「稍」（通道那一句「待处理命令已达上限」），三个都是汉字、不装字体都画不出。
-        329,
+        // 11-24 现打 329：「仅」「扫」回到探针（后端写好、窗口照摆的搜索状态行 · 算大小结局那一句也算窗口画的字）。
+        // 11-24 现打 328：少的「段」（存大文本交本机后端，「存到段 N / M 时中断」不在窗口里了）。
+        // 11-25 现打 329：「段」回到探针（存大文本没成那一句后端写好、编辑页照摆，照键前缀算进来）。
+        // 11-29 现打 333：多的「创」「功」「磁」「误」（窗口标签换词），四个都是汉字、不装字体都画不出。
+        333,
         "比例字体下画不出的字数变了（探针 {} 字）：重新量，这个数不许由探针字数算出来（两侧同源就退化成恒真）",
         PROBE.chars().count()
     );
@@ -497,7 +510,10 @@ fn without_a_cjk_font_the_probe_is_almost_entirely_unrenderable() {
         // 现打：比比例少一个，就是 `→`（它住 `Hack`，只在等宽这条链上）。10-31 现打 332（同比例那格多「请」「求」）；11-08 现打 323（同比例那格少九个）。
         // 11-10 现打 325（同比例那格多「正」「询」）。
         // 11-12 现打 328（同比例那格多「理」「令」「稍」）。
-        328,
+        // 11-24 现打 328（同比例那格「仅」「扫」回来）；随后 327（同比例那格少「段」）。
+        // 11-25 现打 328（同比例那格「段」回来）。
+        // 11-29 现打 332（同比例那格多「创」「功」「磁」「误」）。
+        332,
         "等宽字体下画不出的字数变了（探针 {} 字）：重新量，连「比比例那一格少几个、少的是哪几个」一起核",
         PROBE.chars().count()
     );

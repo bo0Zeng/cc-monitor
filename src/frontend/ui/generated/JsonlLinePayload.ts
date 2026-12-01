@@ -20,10 +20,10 @@ export type JsonlLinePayload = { session_id: string, cwd: string | null, path: s
  */
 origin: Machine, 
 /**
- * 这一行的通用记录 —— 那台后端的成品（`cmd-wire/src/record.rs::Record`，ts-rs 从共享 crate 导出），
+ * 这一行的通用记录 —— 那台后端的成品（`cmd-wire/src/sessions/record/mod.rs::Record`，ts-rs 从共享 crate 导出），
  * monitor **原样转交、一个字段都不读**。
  */
-record: import("./LineRecord").LineRecord, 
+record: import("./sessions/LineRecord").LineRecord, 
 /**
  * `[skipped_from, seq)` 这些行号 monitor **连着见过、都不可显示**（照占号、不出 payload）⇒
  * 前端可以把它们记成见过，去重集合成区间、段数不再随会话长度涨。缺 = 没有这一段或不确知（不猜）。
@@ -42,4 +42,8 @@ rid?: string,
  * 这一行是补历史带来的（开页时 / 那台晚连上时把宣告那一刻已有的记录补过来，monitor 那一侧的旁路快照），不是刚写进来的。
  * 界面据它只把**刚写进来的**人话当成「用户刚敲的」（自动跟到那个 tab），不按时刻猜。刚写进来的 ⇒ 省略。
  */
-catch_up?: boolean, };
+catch_up?: boolean, 
+/**
+ * 读记录时插件给这一行附的格（那台后端 `record_cells` 的成品，原样转交）：卡上的格口交给登了的插件。没有 ⇒ 省略。
+ */
+cells?: Array<import("./sessions/RecordCell").RecordCell>, };

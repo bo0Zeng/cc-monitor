@@ -632,3 +632,322 @@ fn w8_a_linked_creds_file_is_written_through_to_what_it_points_at() {
     assert!(side_files(&shared).is_empty(), "那一份旁边留了旁名");
     std::fs::remove_dir_all(&base).ok();
 }
+
+/// 整份写之后收回只给本人只对自家文件：自家那一份放宽过 ⇒ 写后收回 0600；
+/// 凭据 · MCP 登录文件（agent 的文件）原来是什么模式写后还是什么模式；agent 那一份原来不在 ⇒ 出生即只给本人。
+#[cfg(unix)]
+#[test]
+fn w9_only_our_own_files_are_taken_back_to_owner_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |p: &Path| std::fs::metadata(p).expect("meta").permissions().mode() & 0o777;
+    let set = |p: &Path, m: u32| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).expect("改模式")
+    };
+    let base = test_home::scratch("w9");
+    let own = Own::issue_data_at(&base);
+    let dir = own.root().expect("根");
+    let ours = dir.join("x.json").expect("名");
+    std::fs::write(ours.as_path(), b"old").unwrap();
+    set(ours.as_path(), 0o644);
+    let held = own.lock(&dir).expect("锁");
+    own.write(&ours, &held, b"new").expect("写");
+    drop(held);
+    assert_eq!(mode(ours.as_path()), 0o600, "自家那一份放宽着没收回");
+
+    let acct = base.join("acct");
+    std::fs::create_dir_all(&acct).unwrap();
+    std::fs::write(acct.join("creds.json"), b"old").unwrap();
+    set(&acct.join("creds.json"), 0o644);
+    std::fs::write(acct.join("logins.json"), b"old").unwrap();
+    set(&acct.join("logins.json"), 0o640);
+    let c = own
+        .account_creds(&acct, "creds.json", None, None, None)
+        .expect("句柄");
+    let held = c.lock().expect("目录锁");
+    c.write(&held, b"new").expect("写");
+    drop(held);
+    let f = own
+        .mcp_logins_file(&acct, "logins.json", &[])
+        .expect("句柄");
+    let held = f.lock().expect("目录锁");
+    f.write(&held, b"new").expect("写");
+    drop(held);
+    assert_eq!(
+        (
+            mode(&acct.join("creds.json")),
+            mode(&acct.join("logins.json"))
+        ),
+        (0o644, 0o640),
+        "写 agent 的文件改了它的模式"
+    );
+    assert_eq!(std::fs::read(acct.join("creds.json")).unwrap(), b"new");
+
+    let fresh = own
+        .account_creds(&acct, "fresh.json", None, None, None)
+        .expect("句柄");
+    let held = fresh.lock().expect("目录锁");
+    fresh.write(&held, b"x").expect("写");
+    drop(held);
+    assert_eq!(
+        mode(&acct.join("fresh.json")),
+        0o600,
+        "新建的那一份不是只给本人"
+    );
+
+    // 凭据是链接：照的是链接指着的那一份的模式，写完那一份模式不变、链接原样。
+    let shared = base.join("shared.json");
+    std::fs::write(&shared, b"old").unwrap();
+    set(&shared, 0o644);
+    std::os::unix::fs::symlink(&shared, acct.join("linked.json")).unwrap();
+    let linked = own
+        .account_creds(&acct, "linked.json", None, None, None)
+        .expect("句柄");
+    let held = linked.lock().expect("目录锁");
+    linked.write(&held, b"new").expect("写");
+    drop(held);
+    assert_eq!(mode(&shared), 0o644, "链接指着的那一份模式被改了");
+    assert!(std::fs::symlink_metadata(acct.join("linked.json"))
+        .unwrap()
+        .is_symlink());
+
+    // 自家那一份经流式写同样收回。
+    let streamed = dir.join("s.json").expect("名");
+    std::fs::write(streamed.as_path(), b"old").unwrap();
+    set(streamed.as_path(), 0o644);
+    let held = own.lock(&dir).expect("锁");
+    own.write_streamed(&streamed, &held, |w| std::io::Write::write_all(w, b"new"))
+        .expect("写");
+    drop(held);
+    assert_eq!(
+        mode(streamed.as_path()),
+        0o600,
+        "流式写的自家那一份放宽着没收回"
+    );
+    assert!(side_files(&acct).is_empty(), "号目录里留了旁名");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// 原子写卡在哪一步 ⇒ 那一句：落盘那一步（换上去了、目录项没落稳）报的是目标、用写不进那一句；建 · 写旁名报旁名。
+#[test]
+fn a6_the_settle_step_names_the_target_not_the_side_file() {
+    use platform_core::atomic::{AtomicFail, Stage};
+    let (path, tmp) = (Path::new("/d/x.json"), Path::new("/d/x.json.1.tmp"));
+    let fail = |stage| AtomicFail {
+        stage,
+        err: std::io::Error::from(std::io::ErrorKind::Other),
+    };
+    let settle = write_failed(path, tmp, fail(Stage::Settle));
+    assert!(
+        settle.said.contains("/d/x.json") && !settle.said.contains(".tmp"),
+        "{settle:?}"
+    );
+    assert!(settle.raw.is_some(), "系统原话没进详情：{settle:?}");
+    let wrote = write_failed(path, tmp, fail(Stage::WriteTmp));
+    assert!(wrote.said.contains("x.json.1.tmp"), "{wrote:?}");
+}
+
+/// 目录锁放不掉那一下进日志（造 `Own` 时登的那只回报口），带系统原话。
+#[test]
+fn a7_a_lock_that_would_not_let_go_is_logged() {
+    let lines = test_meters::heard(|| lock_release_failed(&std::io::Error::other("放不掉")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("WARN") && l.contains("放不掉")),
+        "放锁失败没进日志：{lines:?}"
+    );
+}
+
+// ── 写回器（不拿墙钟：此刻由判据给；数「写了几次」看回来的字节数）────────────────────────────
+
+/// 一个临时家、`c/` 那一层与里面一份 `x.json`，连一只照 `v` 出字节的手（判据改 `v` 就是改内存那一份）。
+fn wb_fixture(
+    tag: &str,
+) -> (
+    std::path::PathBuf,
+    Own,
+    OwnPath,
+    OwnPath,
+    Arc<Mutex<Vec<u8>>>,
+    Body,
+) {
+    let base = test_home::scratch(tag);
+    std::fs::create_dir_all(&base).unwrap();
+    let own = Own::issue_data_at(&base);
+    let dir = own.path("c").unwrap();
+    own.ensure_dir(&dir).unwrap();
+    let file = dir.join("x.json").unwrap();
+    let v = Arc::new(Mutex::new(b"{\"n\":0}".to_vec()));
+    let at = Arc::clone(&v);
+    let body: Body = Arc::new(move || Some(at.lock().unwrap().clone()));
+    (base, own, dir, file, v, body)
+}
+
+/// ★ 没开 ⇒ 登记 N 次一个字节不落、冲刷也不落。
+#[test]
+fn wb1_unarmed_writes_nothing() {
+    let (base, own, dir, file, v, body) = wb_fixture("wb1");
+    for i in 0..5u64 {
+        *v.lock().unwrap() = format!("{{\"n\":{i}}}").into_bytes();
+        assert_eq!(
+            own.write_back(
+                std::slice::from_ref(&dir),
+                &file,
+                1_000,
+                i * 10_000,
+                Arc::clone(&body)
+            ),
+            None
+        );
+    }
+    assert_eq!(own.flush_write_back(), 0);
+    assert!(!file.as_path().exists(), "没开写回器也落盘了");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// ★ 开着：去抖窗口里脏 N 次 ⇒ 写 1 次（头一回当场写）；过了窗口再脏 ⇒ 再 1 次；字节一样 ⇒ 0 次；
+/// 没到点留着的脏 ⇒ 冲刷时落 1 次、落的是最后那一份；冲刷过不脏 ⇒ 再冲刷 0 次；旁名不留。
+#[test]
+fn wb2_one_write_per_window_same_bytes_skip_and_flush_lands_the_rest() {
+    let (base, own, dir, file, v, body) = wb_fixture("wb2");
+    own.arm_write_back();
+    let mut writes = 0;
+    for i in 0..10u64 {
+        *v.lock().unwrap() = format!("{{\"n\":{i}}}").into_bytes();
+        writes += u32::from(
+            own.write_back(
+                std::slice::from_ref(&dir),
+                &file,
+                1_000,
+                100 + i,
+                Arc::clone(&body),
+            )
+            .is_some(),
+        );
+    }
+    assert_eq!(writes, 1, "窗口里脏 10 次只该写 1 次");
+    assert_eq!(std::fs::read(file.as_path()).unwrap(), b"{\"n\":0}");
+    // 过了窗口、字节跟上一回写下的不一样 ⇒ 写；最后那一份就是此刻内存里的。
+    assert!(own
+        .write_back(
+            std::slice::from_ref(&dir),
+            &file,
+            1_000,
+            2_000,
+            Arc::clone(&body)
+        )
+        .is_some());
+    assert_eq!(std::fs::read(file.as_path()).unwrap(), b"{\"n\":9}");
+    // 过了窗口、字节没变 ⇒ 不写。
+    assert_eq!(
+        own.write_back(
+            std::slice::from_ref(&dir),
+            &file,
+            1_000,
+            4_000,
+            Arc::clone(&body)
+        ),
+        None
+    );
+    // 窗口里又变了 ⇒ 留着脏；冲刷落下最后那一份。
+    *v.lock().unwrap() = b"{\"n\":42}".to_vec();
+    assert_eq!(
+        own.write_back(
+            std::slice::from_ref(&dir),
+            &file,
+            1_000,
+            4_100,
+            Arc::clone(&body)
+        ),
+        None
+    );
+    assert_eq!(own.flush_write_back(), 1);
+    assert_eq!(std::fs::read(file.as_path()).unwrap(), b"{\"n\":42}");
+    assert_eq!(own.flush_write_back(), 0, "冲刷过就不脏了");
+    assert!(side_files(dir.as_path()).is_empty(), "缓存写留下了旁名");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// ★ 记过装回那一份的指纹、要写的一样 ⇒ 不写（盘上那一份文件节点不换）。
+#[test]
+fn wb3_what_was_loaded_is_not_written_back_unchanged() {
+    let (base, own, dir, file, _v, body) = wb_fixture("wb3");
+    own.arm_write_back();
+    std::fs::write(file.as_path(), b"{\"n\":0}").unwrap();
+    let before = std::fs::metadata(file.as_path())
+        .unwrap()
+        .modified()
+        .unwrap();
+    own.write_back_seen(std::slice::from_ref(&dir), &file, 1_000, b"{\"n\":0}");
+    assert_eq!(
+        own.write_back(std::slice::from_ref(&dir), &file, 1_000, 0, body),
+        None
+    );
+    assert_eq!(
+        std::fs::metadata(file.as_path())
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// ★ 冲刷的次序：按名登记的照先后、同名只调后登的那一手 → 脏的缓存 → 账本压实；没开 ⇒ 一手都不调。
+#[test]
+fn wb4_flush_runs_named_exits_then_caches_then_compactions() {
+    let (base, own, dir, file, _v, body) = wb_fixture("wb4");
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let say = |s: &'static str| -> AtExit {
+        let log = Arc::clone(&log);
+        Arc::new(move || log.lock().unwrap().push(s.to_string()))
+    };
+    own.on_exit("a", say("a-old"));
+    own.on_exit("b", say("b"));
+    own.on_exit("a", say("a"));
+    let jfile = dir.join("x.journal").unwrap();
+    let seen = Arc::clone(&log);
+    let probe = file.as_path().to_path_buf();
+    own.compact_at_exit(
+        &jfile,
+        Arc::new(move || {
+            let landed = probe.exists();
+            seen.lock()
+                .unwrap()
+                .push(format!("compact cache-landed={landed}"));
+        }),
+    );
+    own.write_back(std::slice::from_ref(&dir), &file, 1_000, 0, body);
+    assert_eq!(own.flush_write_back(), 0, "没开不冲刷");
+    assert!(log.lock().unwrap().is_empty(), "没开也调了退出口");
+    own.arm_write_back();
+    assert_eq!(own.flush_write_back(), 1);
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["a", "b", "compact cache-landed=true"]
+            .map(String::from)
+            .to_vec()
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// ★ 没开写回器时登记的（常驻起来之前的那一截）· 那几层还不在 ⇒ 开了之后冲刷时建好那几层、落下。
+#[test]
+fn wb5_a_slot_registered_before_arming_lands_and_makes_its_dirs_on_flush() {
+    let base = test_home::scratch("wb5");
+    std::fs::create_dir_all(&base).unwrap();
+    let own = Own::issue_data_at(&base);
+    let a = own.path("a").unwrap();
+    let b = a.join("b").unwrap();
+    let file = b.join("x.json").unwrap();
+    let body: Body = Arc::new(|| Some(b"{}".to_vec()));
+    assert_eq!(
+        own.write_back(&[a.clone(), b.clone()], &file, 1_000, 0, body),
+        None
+    );
+    assert!(!a.as_path().exists(), "没开就建了目录");
+    own.arm_write_back();
+    assert_eq!(own.flush_write_back(), 1);
+    assert_eq!(std::fs::read(file.as_path()).unwrap(), b"{}");
+    std::fs::remove_dir_all(&base).ok();
+}

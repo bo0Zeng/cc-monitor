@@ -28,9 +28,7 @@ pub mod asks;
 pub(crate) mod app_server;
 // 按轮分叉（`thread/fork` 叉到那一轮为止）。
 pub(crate) mod branch;
-// 一次性跑一件活（`codex exec`，结果写进结果文件）。
-pub(crate) mod exec;
-// 报用量（`account/rateLimits/read`）与开窗那一句。
+// 报用量（`account/rateLimits/read`）与开窗那一问（走「问一句」）。
 pub(crate) mod usage;
 // 足迹面：各号碰的那几份 · cc-bus 的 Stop 钩子那一格（只诊断不写）。
 pub mod footprint;
@@ -138,7 +136,8 @@ pub(crate) const LAUNCH: crate::agents::LaunchFace = crate::agents::LaunchFace {
     launcher_alias: Some(resume::LAUNCHER_ALIAS),
     resume_token: resume::RESUME_TOKEN,
     resume_short: None,
-    preset_sid: None,
+    // 接着上一条是子命令形 `resume --last`（照 `resume_token` 认）；`-c` 在这一家是配置项，不报。
+    continue_flags: &[],
     // `codex [OPTIONS] [PROMPT]` · `codex resume [SESSION_ID] [PROMPT]`：位置参数的第一句；它的记录要第一句进去才建。
     first_prompt_arg: true,
     // 档名 ⇒ `-a <策略> -s <沙箱>`；会话中途投 `/permissions` 那一句直接切。
@@ -161,8 +160,6 @@ pub(crate) const LAUNCH: crate::agents::LaunchFace = crate::agents::LaunchFace {
     model_switch: Some(resume::MODEL_SWITCH),
     // 它也有双击 Esc（回到上一句重编辑），按法与屏都和 Claude 那一套不同、没实测过 ⇒ 不申报，编辑已发的一句照实回「不支持」。
     rewind: None,
-    // `codex exec`：跑完就退，最后那段话写进结果文件（参数与依据见 [`exec`]）。一件活不铸来处 ⇒ 中转照地址里交的那个号认。
-    task: Some(exec::TASK),
 };
 
 /// 本 agent 在这台机器上的 home 目录 —— **只答"它该在哪"，不答"在不在"**。
@@ -196,8 +193,9 @@ pub(crate) const ASSETS: super::AssetFace = super::AssetFace {
     plugins: assets::plugins,
     plugin_cells: Some(assets::PLUGIN_CELLS),
     session_scan: assets::session_scan,
-    // 内置斜杠命令的简介要文案表里的键，还没登 ⇒ 先不列。
-    builtin_commands: &[],
+    builtin_commands: assets::BUILTIN_COMMANDS,
+    // Codex 的 Skill 在输入框里打 `$名字` 叫，`/` 叫不到 ⇒ 补全列表不列。
+    skills_slash: false,
 };
 
 /// MCP 读面（注册表 `Adapter.mcp` 那一格的值）：读法住 [`mcp`]。Codex 不在盘上记「要登录」⇒ 没有那份文件；
@@ -230,6 +228,8 @@ pub const ADAPTER: super::Adapter = super::Adapter {
     launch: Some(LAUNCH),
     compact_request: Some(resume::COMPACT_REQUEST),
     clear_request: Some(resume::CLEAR_REQUEST),
+    // 空输入框里以 `!` 开头 ⇒ Shell mode：当场跑、不调模型，一轮在跑时与那一轮并行。
+    shell_prefix: Some("!"),
     local: None,
     live: LIVE,
     asks: Some(asks::FACE),

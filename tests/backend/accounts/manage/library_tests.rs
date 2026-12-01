@@ -9,34 +9,33 @@ use std::fs;
 
 /// 清单的扫描本体摊成行：首行 meta、其后每号一行（不并 apikey 表）。下面几条判的是扫描（读 manifest · 判安全 · 判鉴权），不是哪一个出口。
 fn list_accounts(accts: &Path) -> Vec<String> {
-    let (meta, rows) = scan_accounts_among(crate::agents::REGISTRY, accts, &|_, _| false);
+    let (meta, rows) = scan_accounts_among(crate::agents::REGISTRY, accts, None, &|_| false);
     let mut out = vec![serde_json::to_string(&meta).unwrap()];
-    out.extend(rows.iter().map(|r| serde_json::to_string(r).unwrap()));
+    out.extend(rows.iter().map(|(r, _)| serde_json::to_string(r).unwrap()));
     out
 }
 
-/// 清单成品回成 `Value` 好按键看（帧里那一份写法）；盖住 `super::*` 里的同名口。
+/// 清单成品（生产注册表、按起的那一家 `agent` 过滤）回成 `Value` 好按键看（帧里那一份写法）。
 /// key 表那几行照帧面宿主那样交进去（照账号 id 找那一行的掩码与端点）。
-fn list_product_with(
+fn product_of(
     accts_dir: &Path,
     home: Option<&Path>,
     rows: &[String],
-    keys: &[crate::accounts::upstream_select::file_face::KeyFact],
+    keys: &[crate::accounts::relay::file_face::KeyFact],
     agent: &str,
-    table_agent: &str,
     relay_running: bool,
 ) -> serde_json::Value {
-    serde_json::to_value(super::list_product_with(
+    serde_json::to_value(super::list_product_among(
+        crate::agents::REGISTRY,
         accts_dir,
         home,
         rows,
         &|id| {
             keys.iter()
                 .find(|k| k.id == id)
-                .map(|k| (k.masked.clone(), k.base_url.clone()))
+                .and_then(|k| k.base_url.clone())
         },
-        agent,
-        table_agent,
+        Some(agent),
         relay_running,
     ))
     .unwrap()
@@ -91,13 +90,14 @@ fn list_accounts_happy_path() {
 #[test]
 fn list_accounts_degrades_gracefully() {
     let root = test_home::scratch("degrade");
-    // 缺文件
+    // 缺文件 ＝ 没启用（正常状态）：没有说不清那一句，界面不说「读失败」。
     let m = meta(&list_accounts(&root.join("nope")));
     assert_eq!(m["enabled"], false);
-    assert!(copy_core::copy_matches(
-        "beAccountsQuery.loadManifest.unreadable",
-        m["error"].as_str().unwrap()
-    ));
+    assert!(
+        m["error"].is_null(),
+        "没有清单却给了说不清那一句：{}",
+        m["error"]
+    );
     // 坏 JSON
     let a = root.join("bad");
     write_manifest(&a, "{not json");
@@ -419,10 +419,10 @@ fn one_bad_account_does_not_kill_the_list() {
 
 // ---- 12. Z01：账号 0（configDir 键缺席）----
 
-/// 缺 `configDir` = 账号 0。它的 config dir 就是共享库 ⇒ 登录态查那儿；
-/// 帧里 `configDir` 出 **null**（下游据此「不注入 CLAUDE_CONFIG_DIR」）。
+/// 缺 `configDir` = 账号 0：留着；帧里 `configDir` 出 **null**（下游据此「不注入 CLAUDE_CONFIG_DIR」）。
+/// 清单的 `sharedStore` 不是它的号目录（号目录照那一家的共享根按家推，`oauth::store::kind_of`）。
 #[test]
-fn account_zero_is_kept_and_probes_shared_store() {
+fn account_zero_is_kept_and_shared_store_is_not_its_dir() {
     let root = test_home::scratch("acct0");
     let shared = root.join("claude");
     fs::create_dir_all(&shared).unwrap();
@@ -448,12 +448,11 @@ fn account_zero_is_kept_and_probes_shared_store() {
     );
     assert_eq!(zero["mode"], "bare");
     assert_eq!(zero["exists"], true, "「裸起」这个状态永远可达");
-    assert_eq!(zero["loggedIn"], false, "共享库里还没凭据");
-
+    // 登录态照那一家的共享根按家推（[`account_zero_probes_its_familys_shared_root_under_home_not_shared_store`]）：这里没交家 ⇒ 不知道。
     fs::write(shared.join(".credentials.json"), "{}").unwrap();
     let lines = list_accounts(&accts);
     let zero: serde_json::Value = serde_json::from_str(&lines[2]).unwrap();
-    assert_eq!(zero["loggedIn"], true, "共享库凭据 = 账号 0 已登录");
+    assert_eq!(zero["loggedIn"], false, "照 sharedStore 认了号目录");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -478,10 +477,10 @@ fn empty_config_dir_is_not_account_zero() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// manifest 没写 sharedStore 时，账号 0 的登录态是「不知道」⇒ false，
+/// 家说不出时，账号 0 的号目录说不出、登录态是「不知道」⇒ false，
 /// **不得假装已登录**，也不得因此把账号 0 丢掉。
 #[test]
-fn account_zero_without_shared_store_is_not_logged_in() {
+fn account_zero_without_home_is_not_logged_in() {
     let root = test_home::scratch("acct0nostore");
     let accts = root.join("accts");
     write_manifest(
@@ -493,6 +492,101 @@ fn account_zero_without_shared_store_is_not_logged_in() {
     let zero: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
     assert_eq!(zero["loggedIn"], false);
     assert_eq!(zero["configDir"], serde_json::Value::Null);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 成品里名叫 `name` 的那一行。
+fn row_named<'a>(product: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    product["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == name)
+        .unwrap_or_else(|| panic!("{name} 不在成品里"))
+}
+
+/// ★ 账号 0 的号目录照那一家的共享根按家推（同换号 · 额度探测，`oauth::store::kind_of`），清单的 `sharedStore` 不算：
+/// `sharedStore` 那里有凭据、家底下那一家的共享根里没有 ⇒ 未登录；家底下有了 ⇒ 已登录。家说不出 ⇒ 不知道、照假交。
+#[test]
+fn account_zero_probes_its_familys_shared_root_under_home_not_shared_store() {
+    let root = test_home::scratch("acct0home");
+    let elsewhere = root.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join(".credentials.json"), "{}").unwrap();
+    let accts = root.join("accts");
+    write_manifest(
+        &accts,
+        &format!(
+            r#"{{"version":1,"sharedStore":{s:?},"accounts":[{{"name":"0","mode":"bare"}}]}}"#,
+            s = elsewhere.to_string_lossy()
+        ),
+    );
+    let cc = "claude-code";
+    let got = product_of(&accts, Some(&root), &[], &[], cc, false);
+    assert_eq!(
+        row_named(&got, "0")["loggedIn"],
+        false,
+        "照 sharedStore 认了号目录"
+    );
+    let reg = crate::agents::REGISTRY;
+    let kind = crate::agents::account_kind_among(reg, None).expect("缺省那一家");
+    let shared = (crate::agents::accounts_face_among(reg, kind)
+        .unwrap()
+        .shared_root)(&root);
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(shared.join(".credentials.json"), "{}").unwrap();
+    let got = product_of(&accts, Some(&root), &[], &[], cc, false);
+    assert_eq!(
+        row_named(&got, "0")["loggedIn"],
+        true,
+        "家底下的共享根有凭据"
+    );
+    let got = product_of(&accts, None, &[], &[], cc, false);
+    assert_eq!(
+        row_named(&got, "0")["loggedIn"],
+        false,
+        "家说不出 ⇒ 不知道，不假装已登录"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// ★ Codex 的账号 0 探 `<家>/.codex`（那一家的共享根），跟换号 · 额度探测同一取法：订阅凭据在 ⇒ 已登录；
+/// 那里只放 key ⇒ 目录 key 号、按量号。
+#[test]
+fn a_codex_account_zero_probes_dot_codex_under_home() {
+    let root = test_home::scratch("acct0codex");
+    let accts = root.join("accts");
+    fs::create_dir_all(root.join("claude-shared")).unwrap();
+    write_manifest(
+        &accts,
+        &format!(
+            r#"{{"version":1,"sharedStore":{s:?},"accounts":[{{"name":"0","mode":"bare","agent":"codex"}}]}}"#,
+            s = root.join("claude-shared").to_string_lossy()
+        ),
+    );
+    let codex = crate::agents::codex::AGENT_KIND;
+    let home_codex = root.join(".codex");
+    fs::create_dir_all(&home_codex).unwrap();
+    fs::write(
+        home_codex.join("auth.json"),
+        serde_json::json!({"tokens": {"access_token": "a"}}).to_string(),
+    )
+    .unwrap();
+    let got = product_of(&accts, Some(&root), &[], &[], codex, false);
+    let zero = row_named(&got, "0");
+    assert_eq!(zero["loggedIn"], true, "Codex 账号 0 没去 <家>/.codex 探");
+    assert_eq!(zero["authKind"], acct_core::AUTH_KIND_SUBSCRIPTION);
+    fs::write(
+        home_codex.join("auth.json"),
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-zero-key"}).to_string(),
+    )
+    .unwrap();
+    let got = product_of(&accts, Some(&root), &[], &[], codex, false);
+    assert_eq!(
+        row_named(&got, "0")["authKind"],
+        acct_core::AUTH_KIND_API_KEY,
+        "<家>/.codex 只放 key ⇒ 目录 key 号"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -1101,10 +1195,16 @@ fn the_auth_dimension_has_exactly_one_computation_path() {
         1,
         "生产段里 `auth_ready(` 出现了不止一次 —— 要么有了第二条计算路径，要么该收进 acct-core"
     );
+    // 号的种类（号目录 · 目录 key 号 · 按量号）只问 `oauth::store::kind_of`，本文件不自己分类。
     assert_eq!(
         prod.matches("auth_kind_from_manifest(").count(),
+        0,
+        "生产段里自己分类了 —— 号的种类只问 `oauth::store::kind_of`"
+    );
+    assert_eq!(
+        prod.matches("oauth::store::kind_of(").count(),
         1,
-        "生产段里 `auth_kind_from_manifest(` 出现了不止一次"
+        "生产段里问号的种类不是恰一处"
     );
     assert_eq!(
         prod.matches("auth_ready: ready").count(),
@@ -1156,10 +1256,10 @@ fn production_text() -> String {
 /// 🔴 **主语就是「本文件」，不是「backend 全体」**：
 /// 本条的分母是 `include_str!("../../../../src/backend/accounts/manage/library.rs")` 的生产段 —— **一个文件**，
 /// 与测试名里那个 `this_module` 逐字对齐。
-/// ⚠ backend 里**还有别处**在读 `/proc/<pid>/environ`，都在 `control/identity_tag.rs`：
+/// ⚠ backend 里**还有别处**在读 `/proc/<pid>/environ`，都在 `control/sessions/terminals/identity_tag/mod.rs`：
 /// `TMUX_PANE`（身份广播那一面）与 `CCM_RBIND_TOKEN`（启动期令牌，值是**敏感数据**）。
 /// 它们**都不在本条视野里**，有自己那一把尺子：
-/// `control::identity_tag::tests::the_env_keys_this_file_reads_are_exactly_two_named_constants`。
+/// `control::sessions::terminals::identity_tag::tests::the_env_keys_this_file_reads_are_exactly_two_named_constants`。
 /// 两把尺子各量一个文件，不是同一条铁律的两个住址。别把这一格读成「全后端只读两个键」。
 ///
 /// 守的性质：`/proc/<pid>/environ` 只抠**两个常量键**（`ANTHROPIC_BASE_URL` 只折成 `viaRelay` 一个布尔），键名**不许成为一维参数**。
@@ -1272,7 +1372,7 @@ fn c4c_fixture(tag: &str, with_zero: bool) -> (PathBuf, PathBuf) {
 fn the_list_product_carries_exactly_what_the_scan_reads() {
     let (root, accts) = c4c_fixture("c4c-same", true);
     let cli = list_accounts(&accts);
-    let product = list_product_with(&accts, None, &[], &[], "claude-code", "claude-code", false);
+    let product = product_of(&accts, None, &[], &[], "claude-code", false);
     let keys: Vec<&String> = product.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["accounts", "meta", "notice"], "成品顶层键集合变了");
     let cli_meta = meta(&cli);
@@ -1297,6 +1397,7 @@ fn the_list_product_carries_exactly_what_the_scan_reads() {
             o.remove("newSession").is_some(),
             "帧面每个号带进不进新建会话的选号表"
         );
+        assert!(o.remove("removeAsk").is_some(), "帧面每个号带删号确认框");
     }
     assert_eq!(
         product["meta"], cli_meta,
@@ -1330,12 +1431,11 @@ fn the_list_product_merges_this_machines_apikey_table_per_agent() {
             .cloned()
             .unwrap()
     };
-    let merged = list_product_with(
+    let merged = product_of(
         &accts,
         None,
         &["acct-b".to_string()],
         &[],
-        "claude-code",
         "claude-code",
         false,
     );
@@ -1356,28 +1456,11 @@ fn the_list_product_merges_this_machines_apikey_table_per_agent() {
         .cloned()
         .unwrap();
     assert_eq!(a["authKind"], acct_core::AUTH_KIND_SUBSCRIPTION);
-    for (rows, table_agent, why) in [
-        (
-            vec!["acct-b".to_string()],
-            "codex",
-            "表是别家的：这个号不借它",
-        ),
-        (Vec::new(), "claude-code", "空表"),
-        (
-            vec!["acct-z".to_string()],
-            "claude-code",
-            "表里的 id 对不上任何号",
-        ),
+    for (rows, why) in [
+        (Vec::new(), "空表"),
+        (vec!["acct-z".to_string()], "表里的 id 对不上任何号"),
     ] {
-        let b = row_b(&list_product_with(
-            &accts,
-            None,
-            &rows,
-            &[],
-            "claude-code",
-            table_agent,
-            false,
-        ));
+        let b = row_b(&product_of(&accts, None, &rows, &[], "claude-code", false));
         assert_eq!(b["authKind"], acct_core::AUTH_KIND_SUBSCRIPTION, "{why}");
         assert_eq!(b["authReady"], false, "{why}");
     }
@@ -1388,7 +1471,7 @@ fn the_list_product_merges_this_machines_apikey_table_per_agent() {
 #[test]
 fn the_list_product_says_when_account_zero_is_missing() {
     let (root, accts) = c4c_fixture("c4c-nozero", false);
-    let v = list_product_with(&accts, None, &[], &[], "claude-code", "claude-code", false);
+    let v = product_of(&accts, None, &[], &[], "claude-code", false);
     let n = v["notice"].as_str().expect("缺账号 0 却没出那一句");
     assert!(
         n.contains(copy_core::copy_static!(
@@ -1396,29 +1479,27 @@ fn the_list_product_says_when_account_zero_is_missing() {
         )),
         "{n}"
     );
-    let off = list_product_with(
-        &root.join("nope"),
-        None,
-        &[],
-        &[],
-        "claude-code",
-        "claude-code",
-        false,
-    );
+    let off = product_of(&root.join("nope"), None, &[], &[], "claude-code", false);
     assert_eq!(off["meta"]["enabled"], false);
     assert!(off["notice"].is_null(), "没启用谈不上缺账号 0");
     let _ = fs::remove_dir_all(&root);
 }
 
-/// 金样那份 apikey 表：`acct-b` 一行（key ＋ 端点）· `acct-a` 一行只有端点（订阅号不带出去）。经真读口 `key_facts_at` 读回。
-fn golden_key_facts(root: &Path) -> Vec<crate::accounts::upstream_select::file_face::KeyFact> {
+/// 金样那份 apikey 表：`acct-b` 一行（端点；它的 key 在号目录那一格）· `acct-a` 一行只有端点（订阅号不带出去）。经真读口 `key_facts_at` 读回。
+fn golden_key_facts(root: &Path) -> Vec<crate::accounts::relay::file_face::KeyFact> {
     let p = root.join("apikey-credentials.json");
     fs::write(
         &p,
         r#"{"accounts":{"acct-b":{"api_key":"sk-ant-0123456789-a1b2","base_url":"https://api.example.com"},"acct-a":{"base_url":"https://x.example.com"}}}"#,
     )
     .unwrap();
-    crate::accounts::upstream_select::file_face::key_facts_at(&p)
+    // key 只住号目录那一格（Claude：`.claude.json` 的 `primaryApiKey`）：掩码照它，表里那一格不算。
+    fs::write(
+        root.join("accts").join("acct-b").join(".claude.json"),
+        r#"{"primaryApiKey":"sk-ant-0123456789-a1b2"}"#,
+    )
+    .unwrap();
+    crate::accounts::relay::file_face::key_facts_at(&p)
 }
 
 /// ★★ API 号带出那台表里的掩码（只留末四位）与端点；订阅号 · 表里没它 · 只配了端点没配 key 的那一格是 `null`；
@@ -1427,12 +1508,11 @@ fn golden_key_facts(root: &Path) -> Vec<crate::accounts::upstream_select::file_f
 fn the_list_product_carries_each_api_accounts_masked_key_and_address() {
     let (root, accts) = c4c_fixture("c4c-keys", true);
     let facts = golden_key_facts(&root);
-    let v = list_product_with(
+    let v = product_of(
         &accts,
         Some(&root.join("home")),
         &["acct-b".to_string()],
         &facts,
-        "claude-code",
         "claude-code",
         false,
     );
@@ -1461,15 +1541,7 @@ fn the_list_product_carries_each_api_accounts_masked_key_and_address() {
         "meta 里还有 home：{}",
         v["meta"]
     );
-    let under = list_product_with(
-        &accts,
-        Some(&root),
-        &[],
-        &[],
-        "claude-code",
-        "claude-code",
-        false,
-    );
+    let under = product_of(&accts, Some(&root), &[], &[], "claude-code", false);
     let b = under["accounts"]
         .as_array()
         .unwrap()
@@ -1490,13 +1562,12 @@ fn the_list_product_carries_each_api_accounts_masked_key_and_address() {
             "账号 0 没有号目录 ⇒ 显示形也是 null"
         );
     }
-    // 表里没有它那一行 ⇒ 两格 null（照样是 api-key 号）。
-    let none = list_product_with(
+    // 没交 key 表那几格 ⇒ 端点 null；掩码照号目录那一格（照样是 api-key 号）。
+    let none = product_of(
         &accts,
         None,
         &["acct-b".to_string()],
         &[],
-        "claude-code",
         "claude-code",
         false,
     );
@@ -1508,7 +1579,9 @@ fn the_list_product_carries_each_api_accounts_masked_key_and_address() {
         .cloned()
         .unwrap();
     assert!(
-        b["keyMasked"].is_null() && b["endpointHost"].is_null() && none["meta"]["home"].is_null()
+        b["keyMasked"] == "••••••••a1b2"
+            && b["endpointHost"].is_null()
+            && none["meta"]["home"].is_null()
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -1530,12 +1603,11 @@ fn each_account_row_carries_its_written_kind_line() {
             .map(|a| a["kindLine"].clone())
             .unwrap()
     };
-    let routed = list_product_with(
+    let routed = product_of(
         &accts,
         None,
         &["acct-b".to_string()],
         &golden_key_facts(&root),
-        "claude-code",
         "claude-code",
         false,
     );
@@ -1554,12 +1626,11 @@ fn each_account_row_carries_its_written_kind_line() {
         format!("{sub}{sep}{}", copy_text("acct.tag.login", &[])),
         "订阅没登录 ⇒ 需登录"
     );
-    let bare = list_product_with(
+    let bare = product_of(
         &accts,
         None,
         &["acct-b".to_string()],
         &[],
-        "claude-code",
         "claude-code",
         false,
     );
@@ -1577,13 +1648,12 @@ fn the_endpoint_host_is_written_once_and_the_kind_line_reuses_it() {
         r#"{"accounts":{"acct-b":{"api_key":"sk-ant-0123456789-a1b2","base_url":"https://gw.example.com:8443/v1?x=1#f"}}}"#,
     )
     .unwrap();
-    let facts = crate::accounts::upstream_select::file_face::key_facts_at(&p);
-    let v = list_product_with(
+    let facts = crate::accounts::relay::file_face::key_facts_at(&p);
+    let v = product_of(
         &accts,
         None,
         &["acct-b".to_string()],
         &facts,
-        "claude-code",
         "claude-code",
         false,
     );
@@ -1612,12 +1682,11 @@ fn the_endpoint_host_is_written_once_and_the_kind_line_reuses_it() {
 fn the_account_products_match_the_cross_language_golden() {
     let (root, accts) = c4c_fixture("c4c-golden", true);
     let got = serde_json::json!({
-        "accounts-list": list_product_with(
+        "accounts-list": product_of(
             &accts,
             Some(&root.join("home")),
             &["acct-b".to_string()],
             &golden_key_facts(&root),
-            "claude-code",
             "claude-code",
             true,
         ),
@@ -1854,16 +1923,144 @@ fn the_machine_product_matches_the_cross_language_golden() {
 #[test]
 fn the_list_meta_says_who_becomes_default_once_the_default_is_removed() {
     let (root, accts) = c4c_fixture("next-default", false);
-    let product = list_product_with(&accts, None, &[], &[], "claude-code", "claude-code", false);
+    let product = product_of(&accts, None, &[], &[], "claude-code", false);
     assert_eq!(product["meta"]["nextDefault"], serde_json::json!("b"));
     let empty = test_home::scratch("next-default-none");
-    let none = list_product_with(&empty, None, &[], &[], "claude-code", "claude-code", false);
+    let none = product_of(&empty, None, &[], &[], "claude-code", false);
     assert!(
         none["meta"]["nextDefault"].is_null(),
         "没有清单却答出了接班的号"
     );
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(&empty);
+}
+
+/// 新号有哪几档模型名映射（`meta.newSlots`）：建号不说是哪一家 ⇒ 缺省那一家（`agents::default_kind`），档位照适配层那一格
+/// （`agents::model_slots`，同每个号那一行的 `modelSlots`）；建号表单照它画，界面不自己推是哪一家。没有清单也照样给（建号在前）。
+#[test]
+fn the_list_meta_carries_the_default_familys_slots_for_a_new_account() {
+    let want = serde_json::json!(crate::agents::model_slots(crate::agents::default_kind()));
+    assert!(
+        want.as_array().is_some_and(|a| !a.is_empty()),
+        "缺省那一家一档映射都没有，判据成空真"
+    );
+    let (root, accts) = c4c_fixture("new-slots", false);
+    let product = product_of(&accts, None, &[], &[], "claude-code", false);
+    assert_eq!(product["meta"]["newSlots"], want);
+    let empty = test_home::scratch("new-slots-none");
+    let none = product_of(&empty, None, &[], &[], "claude-code", false);
+    assert_eq!(none["meta"]["newSlots"], want, "没有清单时没给新号的档位");
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&empty);
+}
+
+/// ★★ 账号块那一形（`meta.face`）· 号色开不开（`meta.colorsActive`）· 机器行那一句（`meta.summary`）都是成品写好的，界面照摆：
+/// 没清单 ⇒ 没启用、号色关、「没启用」那一句；金样每一形 ⇒ 有号就 `ready`，号色照能选的号够不够两个，那一句照号数与默认号。
+#[test]
+fn the_list_meta_says_the_block_face_the_colors_and_the_machine_line() {
+    let empty = test_home::scratch("faces-none");
+    let none = product_of(&empty, None, &[], &[], "claude-code", false);
+    assert_eq!(
+        none["meta"]["face"],
+        serde_json::json!("notEnabled"),
+        "没清单却不是没启用"
+    );
+    assert_eq!(none["meta"]["colorsActive"], serde_json::json!(false));
+    assert_eq!(
+        none["meta"]["summary"],
+        serde_json::json!(copy_text("accountChip.label.disabled", &[])),
+        "没启用那一句"
+    );
+    let _ = fs::remove_dir_all(&empty);
+    let golden = account_default_golden();
+    for (i, case) in golden["cases"].as_array().unwrap().iter().enumerate() {
+        let what = case["what"].as_str().unwrap();
+        let (root, accts) = golden_library(&format!("faces{i}"), case);
+        let product = product_of(&accts, None, &[], &[], "claude-code", false);
+        let n = product["accounts"].as_array().unwrap().len();
+        let picks = case["selectable"].as_array().unwrap().len();
+        assert_eq!(
+            product["meta"]["face"],
+            serde_json::json!(if n > 0 { "ready" } else { "notEnabled" }),
+            "{what}：账号块那一形"
+        );
+        assert_eq!(
+            product["meta"]["colorsActive"],
+            serde_json::json!(picks >= 2),
+            "{what}：能选的号 {picks} 个"
+        );
+        let n_text = n.to_string();
+        let want = match case["effectiveDefault"].as_str() {
+            _ if n == 0 => copy_text("accountChip.label.disabled", &[]),
+            Some(d) => copy_text(
+                "machineList.summary.accounts",
+                &[("n", &n_text), ("name", d)],
+            ),
+            None => copy_text("machineList.summary.count", &[("n", &n_text)]),
+        };
+        assert_eq!(
+            product["meta"]["summary"],
+            serde_json::json!(want),
+            "{what}：机器行那一句"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+/// ★ 三格的判法本身（[`list_faces`]，扫描与并没登录各过一次）：做不了多账号 ⇒「<系统> · 单账号」（系统照交进来的那台的）；
+/// 有号没默认号 ⇒「账号 N」；能选的号恰两个才开号色，一个不开；没启用的那台号数不算。
+#[test]
+fn the_three_meta_cells_follow_one_rule() {
+    let base = || ListMeta {
+        enabled: true,
+        manifest_path: String::new(),
+        updated_at: None,
+        count: 3,
+        error: None,
+        unsupported: None,
+        next_default: None,
+        effective_default: None,
+        new_slots: Vec::new(),
+        face: cmd_wire::accounts::AccountsFace::NotEnabled,
+        colors_active: false,
+        summary: String::new(),
+    };
+    let mut m = base();
+    list_faces_on(&mut m, &[true, false, false], "linux");
+    assert_eq!(m.face, cmd_wire::accounts::AccountsFace::Ready);
+    assert!(!m.colors_active, "能选的号只一个就开了号色");
+    assert_eq!(
+        m.summary,
+        copy_text("machineList.summary.count", &[("n", "3")])
+    );
+    let mut m = base();
+    list_faces_on(&mut m, &[true, true, false], "linux");
+    assert!(m.colors_active, "能选的号两个没开号色");
+    let mut m = ListMeta {
+        enabled: false,
+        unsupported: Some("夹具·做不了".into()),
+        ..base()
+    };
+    list_faces_on(&mut m, &[], "windows");
+    assert_eq!(m.face, cmd_wire::accounts::AccountsFace::NotEnabled);
+    // 清单在、号也有，这台却做不了多账号 ⇒ 仍是没启用那一形（与「单账号」那一句不打架）。
+    let mut m = base();
+    m.unsupported = Some("夹具·做不了".into());
+    list_faces_on(&mut m, &[true, true, true], "windows");
+    assert_eq!(m.face, cmd_wire::accounts::AccountsFace::NotEnabled);
+    assert_eq!(
+        m.summary,
+        copy_text("machineList.summary.single", &[("os", "Windows")])
+    );
+    let mut m = base();
+    m.count = 0;
+    list_faces_on(&mut m, &[], "linux");
+    assert_eq!(
+        m.face,
+        cmd_wire::accounts::AccountsFace::NotEnabled,
+        "启用了却一个号都没有"
+    );
+    assert_eq!(m.summary, copy_text("accountChip.label.disabled", &[]));
 }
 
 /// 「现在重启 cc-monitor」那一问（`appExit`）：这台后端选了随 cc-monitor 退出一起停 ⇒ 这台的会话 ＋ 账上全部转发都会断；
@@ -1925,8 +2122,7 @@ fn the_list_product_says_who_is_selectable_and_who_is_the_default() {
     for (i, case) in cases.iter().enumerate() {
         let what = case["what"].as_str().unwrap();
         let (root, accts) = golden_library(&format!("dflt{i}"), case);
-        let product =
-            list_product_with(&accts, None, &[], &[], "claude-code", "claude-code", false);
+        let product = product_of(&accts, None, &[], &[], "claude-code", false);
         let got: Vec<&str> = product["accounts"]
             .as_array()
             .unwrap()
@@ -1974,7 +2170,7 @@ fn the_list_product_says_who_goes_into_the_new_session_picker() {
             p = inplace.display()
         ),
     );
-    let product = list_product_with(&accts, None, &[], &[], "claude-code", "claude-code", false);
+    let product = product_of(&accts, None, &[], &[], "claude-code", false);
     let cell = |name: &str| {
         product["accounts"]
             .as_array()
@@ -2025,16 +2221,8 @@ fn the_new_session_picker_lists_only_the_launching_familys_accounts() {
         crate::agents::fake::family_row("beta", "CCM_B_DIR", "b", false, || None),
     ];
     let cells = |agent: &str| {
-        let mut l = super::list_product_among(
-            &reg,
-            &accts,
-            None,
-            &[],
-            &|_| None,
-            Some(agent),
-            agent,
-            false,
-        );
+        let mut l =
+            super::list_product_among(&reg, &accts, None, &[], &|_| None, Some(agent), false);
         with_sign_in(&mut l, |_| Some(crate::agents::fake::SHOW_CODE_FACE));
         l.accounts
             .iter()
@@ -2056,40 +2244,57 @@ fn the_new_session_picker_lists_only_the_launching_familys_accounts() {
 }
 
 /// ★★ 徽章一格只出自这一处（`badge_of`，界面照抄）：原地模式 · API key 号按「key 表里有没有它那一行」×「这台的中转在不在」·
-/// 账号 0 的 API key 号说不出有没有那一行 ⇒ 同「没配上」那一句 · 订阅号按登录了没有。
+/// 表里没有那一行、号目录里有 key（目录 key 号）⇒「key 在号目录」、不警示、跟中转在不在无关；表里有那一行照表那一行说 ·
+/// 账号 0 的 API key 号说不出有没有那一行 ⇒ 同「没配上」那一句（是目录 key 号的照目录 key 号说） · 订阅号按登录了没有。
 #[test]
 fn the_badge_is_written_by_the_core() {
     let t = |k: &str| copy_core::copy_text(k, &[]);
-    let b = |in_place, api, ready, routed, running| {
-        let x = badge_of(in_place, api, ready, routed, running);
+    let b = |in_place, api, ready, routed, dir_key, running| {
+        let x = badge_of(in_place, api, ready, routed, dir_key, running);
         (x.text.0, x.warn)
     };
     assert_eq!(
-        b(true, true, true, Some(true), true),
+        b(true, true, true, Some(true), true, true),
         (t("accounts.badge.inPlace"), true)
     );
     assert_eq!(
-        b(false, true, false, Some(true), true),
+        b(false, true, false, Some(true), false, true),
         (t("accounts.badge.apikeyRelayed"), false)
     );
     assert_eq!(
-        b(false, true, false, Some(true), false),
+        b(false, true, false, Some(true), false, false),
         (t("accounts.badge.apikeyRelayDown"), true)
     );
     assert_eq!(
-        b(false, true, false, Some(false), true),
+        b(false, true, false, Some(false), false, true),
         (t("accounts.badge.apikeyNoEndpoint"), true)
     );
     assert_eq!(
-        b(false, true, false, None, true),
+        b(false, true, false, None, false, true),
         (t("accounts.badge.apikeyNoEndpoint"), true)
     );
+    let in_dir = (t("accounts.badge.apikeyInDir"), false);
+    assert_ne!(in_dir.0, t("accounts.badge.apikeyNoEndpoint"));
+    for running in [true, false] {
+        assert_eq!(b(false, true, true, Some(false), true, running), in_dir);
+        assert_eq!(b(false, true, true, None, true, running), in_dir);
+    }
     assert_eq!(
-        b(false, false, false, None, true),
+        b(false, true, true, Some(true), true, true),
+        (t("accounts.badge.apikeyRelayed"), false),
+        "表里有那一行照表那一行说"
+    );
+    assert_eq!(
+        b(false, true, true, Some(true), true, false),
+        (t("accounts.badge.apikeyRelayDown"), true),
+        "表里有那一行、中转不在 ⇒ 照表那一行说中转未运行"
+    );
+    assert_eq!(
+        b(false, false, false, None, false, true),
         (t("acct.tag.login"), true)
     );
     assert_eq!(
-        b(false, false, true, None, false),
+        b(false, false, true, None, false, false),
         (t("accounts.badge.signedIn"), false)
     );
 }
@@ -2348,7 +2553,7 @@ fn sign_out_and_status_follow_each_rows_own_family() {
     );
 }
 
-// 换模型写的那份设置共不共用（帧面那一句经 `faces::session_model_face`）那一条挂主 crate：`accounts_query_on_upper_tests.rs`。
+// 换模型写的那份设置共不共用（帧面那一句经 `faces::sessions::session_model_face`）那一条挂主 crate：`accounts_query_on_upper_tests.rs`。
 
 /// 金样那一形（一行账号归属的 JSON）⇒ 结构体：`machine_product` 只看活着与走不走中转两格。
 fn row_of(line: &str) -> Option<SessionAccount> {
@@ -2517,7 +2722,8 @@ fn the_listed_accounts_carry_their_family() {
             r = root.display()
         ),
     );
-    let (_, rows) = scan_accounts_among(crate::agents::REGISTRY, &accts, &|_, _| false);
+    let (_, rows) = scan_accounts_among(crate::agents::REGISTRY, &accts, None, &|_| false);
+    let rows: Vec<ScannedAccount> = rows.into_iter().map(|(r, _)| r).collect();
     let family = |n: &str| {
         rows.iter()
             .find(|a| a.name == n)
@@ -2604,7 +2810,8 @@ fn logged_in_looks_only_at_the_credentials_file_that_family_declares() {
         })
         .to_string(),
     );
-    let (_, rows) = scan_accounts_among(&reg, &accts, &|_, _| false);
+    let (_, rows) = scan_accounts_among(&reg, &accts, None, &|_| false);
+    let rows: Vec<ScannedAccount> = rows.into_iter().map(|(r, _)| r).collect();
     let logged = |n: &str| rows.iter().find(|r| r.name == n).map(|r| r.logged_in);
     assert_eq!(logged("w"), Some(true), "那一家声明的那一份在");
     assert_eq!(logged("o"), Some(false), "只有别家那一名的凭据文件");
@@ -2662,16 +2869,7 @@ fn a_row_says_mcp_logins_are_not_shared_only_for_a_family_that_does_not_share_th
         }),
         ..row
     }];
-    let fake = super::list_product_among(
-        &reg,
-        &accts,
-        None,
-        &[],
-        &|_| None,
-        Some("fake"),
-        "fake",
-        false,
-    );
+    let fake = super::list_product_among(&reg, &accts, None, &[], &|_| None, Some("fake"), false);
     let row = fake
         .accounts
         .iter()
@@ -2681,7 +2879,7 @@ fn a_row_says_mcp_logins_are_not_shared_only_for_a_family_that_does_not_share_th
         row.mcp_logins.as_ref().map(|w| w.0.as_str()),
         Some(copy_text("accounts.fact.mcpLoginsNotShared", &[]).as_str())
     );
-    let claude = list_product_with(&accts, None, &[], &[], "claude-code", "claude-code", false);
+    let claude = product_of(&accts, None, &[], &[], "claude-code", false);
     let f = claude["accounts"]
         .as_array()
         .unwrap()
@@ -2775,7 +2973,8 @@ fn an_account_of_an_unknown_family_says_so_instead_of_an_empty_name() {
         true,
         || None,
     )];
-    let (_, lines) = super::scan_accounts_among(&reg, &accts, &|_, _| false);
+    let (_, lines) = super::scan_accounts_among(&reg, &accts, None, &|_| false);
+    let lines: Vec<ScannedAccount> = lines.into_iter().map(|(r, _)| r).collect();
     let of = |n: &str| lines.iter().find(|a| a.name == n).expect("那一行照出");
     assert_eq!(
         of("0").label,
@@ -2784,5 +2983,248 @@ fn an_account_of_an_unknown_family_says_so_instead_of_an_empty_name() {
     assert_eq!(of("0").agent, None);
     assert_eq!(of("n").label, "n");
     assert_eq!(of("n").agent, None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// ★ 上游说令牌不认的号并成没登录（`with_relogin`）：订阅号 ⇒ 没就绪 · 徽章需登录 · 选不了 · 为什么写需登录，盘上那一份登录还在；
+/// 之后 `with_sign_in` 照它给登录键。按量号 · 没被点名的号原样。
+#[test]
+fn an_account_refused_upstream_is_folded_into_needing_login() {
+    let mut l = test_support::list(vec![
+        test_support::row("q"),
+        test_support::row("ok"),
+        test_support::row_with("k", |a| a.auth_kind = acct_core::AUTH_KIND_API_KEY.into()),
+    ]);
+    with_relogin(&mut l, |a| a.name == "q" || a.name == "k");
+    with_sign_in(&mut l, |_| Some(crate::agents::fake::SHOW_CODE_FACE));
+    let need = copy_text("acct.tag.login", &[]);
+    let q = &l.accounts[0];
+    assert!(!q.scanned.auth_ready && !q.scanned.selectable && q.scanned.logged_in);
+    assert_eq!(
+        (q.badge.text.0.as_str(), q.badge.warn),
+        (need.as_str(), true)
+    );
+    assert_eq!(
+        q.unselectable.as_ref().map(|w| w.0.clone()),
+        Some(need.clone())
+    );
+    assert!(q.login, "只差登录 ⇒ 给登录键");
+    assert!(needs_login(&q.scanned));
+    let ok = &l.accounts[1];
+    assert!(
+        ok.scanned.selectable && ok.scanned.auth_ready && !ok.login,
+        "没被点名的原样"
+    );
+    let k = &l.accounts[2];
+    assert!(k.scanned.auth_ready, "按量号不归这一判");
+}
+
+/// ★ 会话的配置目录（`session_home`）：持着它、启动时刻核过的那个进程设了配置目录 ⇒ 那个目录那一家的家；没设 ⇒ 那一家的默认家；
+/// 环境是空的（读不出）· 活会话表里没有这条 ⇒ `None`（不猜）。
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sessions_config_dir_is_read_from_the_process_that_holds_it() {
+    let home = test_home::scratch("sesshome");
+    let homes = crate::agents::IntoHomes::into_homes(&home);
+    let pids = homes[0].pidfile_dir().expect("这一家有 pidfile 目录");
+    fs::create_dir_all(&pids).unwrap();
+    let cfg = home.join("acct-b");
+    let spawn = |env: &dyn Fn(&mut std::process::Command)| {
+        let mut c = std::process::Command::new("sleep");
+        c.arg("30");
+        env(&mut c);
+        let child = c.spawn().expect("起一个 sleep");
+        wait_exec_done(child.id(), "sleep");
+        child
+    };
+    let mut kids = vec![
+        spawn(&|c| {
+            c.env("CLAUDE_CONFIG_DIR", &cfg);
+        }),
+        spawn(&|c| {
+            c.env_remove("CLAUDE_CONFIG_DIR");
+        }),
+        spawn(&|c| {
+            c.env_clear();
+        }),
+    ];
+    for (child, sid) in kids.iter().zip(["s-dir", "s-bare", "s-empty"]) {
+        let ticks = proc_starttime(child.id()).expect("起始时刻");
+        fs::write(
+            pids.join(format!("{}.json", child.id())),
+            format!(
+                r#"{{"pid":{},"sessionId":"{sid}","kind":"interactive","procStart":"{ticks}"}}"#,
+                child.id()
+            ),
+        )
+        .unwrap();
+    }
+    let table = crate::history::live_table::now(&homes);
+    let got: Vec<Option<PathBuf>> = ["s-dir", "s-bare", "s-empty", "s-none"]
+        .iter()
+        .map(|sid| session_home(&table, sid))
+        .collect();
+    for c in &mut kids {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let _ = fs::remove_dir_all(&home);
+    let kind = table
+        .kind_of("s-dir")
+        .expect("活会话表认得出写 pidfile 的那一家");
+    assert_eq!(
+        got,
+        [
+            crate::agents::home_of(kind, Some(cfg.as_path()), false),
+            crate::agents::home_of(kind, None, false),
+            None,
+            None,
+        ]
+    );
+    assert!(got[0].is_some() && got[0] != got[1], "{got:?}");
+}
+
+/// ★ 号的种类：Codex 号目录里只放 `OPENAI_API_KEY`（目录 key 号）、清单没写 `authKind` ⇒ 按量号、就绪、选得了；
+/// 同一家 `tokens` 在的号 · key 是空串的号照旧是订阅号。key 是造的。
+#[test]
+fn a_codex_account_holding_only_a_key_in_its_directory_is_listed_as_a_key_account() {
+    let root = test_home::scratch("acctdirkey");
+    let accts = root.join("accts");
+    let put = |id: &str, doc: serde_json::Value| {
+        let d = root.join(id);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("auth.json"), doc.to_string()).unwrap();
+    };
+    put(
+        "k",
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key", "tokens": null}),
+    );
+    put(
+        "s",
+        serde_json::json!({"OPENAI_API_KEY": "sk-made-up-dir-key", "tokens": {"access_token": "a"}}),
+    );
+    put("e", serde_json::json!({"OPENAI_API_KEY": ""}));
+    write_manifest(
+        &accts,
+        &format!(
+            r#"{{"version":1,"accounts":[{{"name":"k","configDir":"{r}/k","agent":"codex"}},{{"name":"s","configDir":"{r}/s","agent":"codex"}},{{"name":"e","configDir":"{r}/e","agent":"codex"}}]}}"#,
+            r = root.display()
+        ),
+    );
+    let (_, rows) = scan_accounts_among(crate::agents::REGISTRY, &accts, None, &|_| false);
+    let rows: Vec<ScannedAccount> = rows.into_iter().map(|(r, _)| r).collect();
+    let row = |n: &str| rows.iter().find(|a| a.name == n).expect(n);
+    assert_eq!(row("k").auth_kind, acct_core::AUTH_KIND_API_KEY);
+    assert!(
+        row("k").auth_ready && row("k").selectable,
+        "目录 key 号该就绪、选得了"
+    );
+    assert_eq!(row("s").auth_kind, acct_core::AUTH_KIND_SUBSCRIPTION);
+    assert_eq!(row("e").auth_kind, acct_core::AUTH_KIND_SUBSCRIPTION);
+    // 清单成品：这台 key 表里没有它那一行、中转不在 ⇒ 徽标照目录 key 号说、不警示；掩码照号目录那一格（key 本体不出那一口）。
+    let codex = crate::agents::codex::AGENT_KIND;
+    let product = product_of(&accts, None, &[], &[], codex, false);
+    let k = product["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "k")
+        .expect("k 在成品里");
+    assert_eq!(
+        k["badge"]["text"],
+        copy_core::copy_text("accounts.badge.apikeyInDir", &[])
+    );
+    assert_eq!(k["badge"]["warn"], false);
+    assert_eq!(k["keyMasked"], "••••••••-key");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// ★ 删号确认框那一份（[`remove_ask`]，唯一一处判）：「删除」那一行 ＝ 登录信息 · 设置，号有命令名 ⇒ 再加「命令 a b」；
+/// 「保留」那一行 ＝ 运行中的会话；删的是默认号、有接班的 ⇒ 正文那一句，别的没有正文。
+#[test]
+fn the_remove_ask_lists_what_goes_and_what_stays() {
+    use cmd_wire::machine::InterruptRow;
+    let goes = |extra: &[String]| InterruptRow {
+        label: copy_text("rsFilewinWriteops.label.delete", &[]),
+        items: [
+            vec![
+                copy_text("acctPage.remove.login", &[]),
+                copy_text("mobDrawer.settings.aria", &[]),
+            ],
+            extra.to_vec(),
+        ]
+        .concat(),
+    };
+    let stays = InterruptRow {
+        label: copy_text("kit.interrupts.keep", &[]),
+        items: vec![copy_text("acctPage.remove.sessions", &[])],
+    };
+    let plain = super::test_support::row("work").scanned;
+    let ask = remove_ask(&plain, Some("home"), &[]);
+    assert_eq!(ask.body, None, "不是默认号却有正文");
+    assert_eq!(ask.rows, vec![goes(&[]), stays.clone()]);
+    let cmds = vec!["workcc".to_string(), "workcct".to_string()];
+    let ask = remove_ask(&plain, None, &cmds);
+    let names = copy_text("acctPage.remove.commands", &[("names", "workcc workcct")]);
+    assert_eq!(
+        ask.rows,
+        vec![goes(&[names]), stays.clone()],
+        "命令名那一项"
+    );
+    let def = super::test_support::row_with("work", |a| a.is_default = true).scanned;
+    assert_eq!(
+        remove_ask(&def, Some("home"), &[]).body,
+        Some(copy_text("acctPage.remove.next", &[("name", "home")])),
+        "删默认号、有接班的 ⇒ 那一句"
+    );
+    assert_eq!(remove_ask(&def, None, &[]).body, None, "没接班的不说");
+}
+
+/// ★ 清单成品每号都带删号确认框那一份（扫描末尾过一次）；宿主交进命令名之后（[`with_commands`]）那一号的命令名与确认框一起换，
+/// 别的号不动。
+#[test]
+fn the_list_carries_each_remove_ask_and_commands_refill_it() {
+    let golden = account_default_golden();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["accounts"].as_array().unwrap().len() >= 2)
+        .expect("金样里有两个号以上的一形");
+    let (root, accts) = golden_library("remove-ask", case);
+    let mut list = super::list_product_among(
+        crate::agents::REGISTRY,
+        &accts,
+        None,
+        &[],
+        &|_| None,
+        Some("claude-code"),
+        false,
+    );
+    let next = list.meta.next_default.clone();
+    for r in &list.accounts {
+        let want = remove_ask(&r.scanned, next.as_deref(), &[]);
+        assert_eq!(r.remove_ask, want, "{}：确认框那一份", r.scanned.name);
+        assert!(r.commands.is_empty(), "扫描不认识配置文件，不给命令名");
+    }
+    let first = list.accounts[0].scanned.name.clone();
+    let cmds = vec![format!("{first}cc")];
+    with_commands(&mut list, |name| {
+        if name == first {
+            cmds.clone()
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(list.accounts[0].commands, cmds);
+    assert_eq!(
+        list.accounts[0].remove_ask,
+        remove_ask(&list.accounts[0].scanned, next.as_deref(), &cmds),
+        "命令名进了确认框"
+    );
+    assert!(list.accounts[1].commands.is_empty());
+    let json = serde_json::to_value(&list.accounts[1]).unwrap();
+    assert!(json.get("commands").is_none(), "没命令名不上线：{json}");
+    assert!(json["removeAsk"]["rows"].is_array(), "{json}");
     let _ = fs::remove_dir_all(&root);
 }

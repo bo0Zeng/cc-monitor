@@ -11,7 +11,7 @@
 #   session_left(sid, life {is:ended})           —— 会话名消失 = 确证关了 → 后端裁「已结束」(归档边沿)
 # 离开「活」只这一帧（`session_left {sid, face}`），去向看 `face.life.is`、被顶替带 `by`；裁决住后端的会话账本
 # （`observe/session_ledger.rs`）。「标签挂着谁」直接问 tmux（经 shim）。
-# 前端 emitter→灰灯半场由单测(tabs.vitest.ts)+ 全链 GUI 跑覆盖;本脚本钉住后端边沿。
+# 前端 emitter→灰灯半场由单测(tabs-lifecycle.vitest.ts)+ 全链 GUI 跑覆盖;本脚本钉住后端边沿。
 # 红线:backend 零改动(只跑它) / 不碰真 ~/.claude(CLAUDE_CONFIG_DIR 隔离) / 不改 TMUX_LS_FMT。
 . "$(cd "$(dirname "$0")" && pwd)/sandbox-env.sh"  # 无条件清掉继承来的 CCM_* / CLAUDE* / ANTHROPIC_* / TMUX* / CC_BUS_*
 set -euo pipefail
@@ -188,7 +188,7 @@ else
   #   · 打标搬进了 **backend 自己**，而**本夹具跑的就是那个 backend**（上面 `$BACKEND`，
   #     PATH 上挂着 `-L <本趟私有名>` 的 tmux shim ⇒ 它的 `tmux` 打的正是本套件这台 server）：
   #     `observe/watcher.rs::process_session_added` 在冒名检查之后调
-  #     `crate::control::identity_tag::tag(pid, &sid)`；`tag()` 经 `/proc/<pid>/environ` 的
+  #     `crate::control::sessions::terminals::identity_tag::tag(pid, &sid)`；`tag()` 经 `/proc/<pid>/environ` 的
   #     `TMUX_PANE` 定位到会话（fake-claude 是 pane 里 `sh -c` 的子进程，`TMUX_PANE` 是继承来的、
   #     `exec sleep` 也不丢），比对现值不同就 `set-option -t <session_id> @ccm_sid <新 sid>`。
   #

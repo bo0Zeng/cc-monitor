@@ -5,17 +5,42 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SAID_EDIT_EVENT, SaidEdit, markEditable, type SaidAt, type SaidEditIo } from "../../../src/frontend/ui/said-edit";
-import { renderMessage, type RenderContext } from "../../../src/frontend/ui/cards";
-import type { RewindOptions } from "../../../src/frontend/ui/generated/RewindOptions";
-import type { Rewind } from "../../../src/frontend/ui/generated/Rewind";
-import type { LineRecord } from "../../../src/frontend/ui/generated/LineRecord";
-import type { PutEnd } from "../../../src/frontend/ui/session-queue";
-import { Outbox } from "../../../src/frontend/ui/outbox";
-import type { QueueCancelled } from "../../../src/frontend/ui/generated/QueueCancelled";
-import { ChanError } from "../../../src/comms/inward/chan";
+import { SAID_EDIT_EVENT, SaidEdit, markEditable, type SaidAt, type SaidEditIo } from "../../../src/frontend/ui/features/sessions/record/said-edit";
+import { renderMessage, type RenderContext } from "../../../src/frontend/ui/features/sessions/record/cards";
+import type { RewindOptions } from "../../../src/frontend/ui/generated/sessions/RewindOptions";
+import type { Rewind } from "../../../src/frontend/ui/generated/sessions/Rewind";
+import type { LineRecord } from "../../../src/frontend/ui/generated/sessions/LineRecord";
+import type { OutboxIo, OutboxMoved } from "../../../src/frontend/ui/features/sessions/record/session-queue";
+import { Outbox, type Failed } from "../../../src/frontend/ui/features/sessions/record/outbox";
+import type { OutboxEnd } from "../../../src/frontend/ui/generated/sessions/OutboxEnd";
+import type { OutboxShown } from "../../../src/frontend/ui/generated/sessions/OutboxShown";
+import { LS_KEYS } from "../../../src/frontend/ui/local-storage";
+
+type PutEnd = OutboxEnd | Failed;
+
+/** 假待发（本机后端那张桌子的替身）：命令各回缺省，成品由判据推（那条会话 devbox · s-1）。 */
+function productOutbox() {
+  let on: (m: OutboxMoved) => void = () => {};
+  const shown = (more: Partial<OutboxShown> = {}): OutboxShown => ({ machine: "devbox", sid: "s-1", rows: [], landed: [], editHeld: [], editUnclear: [], ends: [], ...more });
+  const io: OutboxIo = {
+    say: vi.fn(async (): Promise<OutboxEnd> => ({ at: "none", said: "no-answer" })),
+    withdraw: vi.fn(async () => ({ at: "ignored" as const })),
+    listed: vi.fn(async () => null),
+    ack: vi.fn(async () => null),
+    view: vi.fn(async () => shown()),
+    adopt: vi.fn(async () => ({ took: 0, dropped: 0 })),
+    watch: (f) => {
+      on = f;
+      return () => {};
+    },
+  };
+  const outbox = new Outbox(io);
+  outbox.start();
+  return { io, outbox, push: (more: Partial<OutboxShown>) => on({ got: new Map([["s-1", shown(more)]]), ask: [], all: false }) };
+}
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import s from "../../../src/frontend/ui/said-edit.module.css";
+import s from "../../../src/frontend/ui/features/sessions/record/said-edit.module.css";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
@@ -75,7 +100,7 @@ function rig(opts: { answers?: (RewindOptions | Error)[]; end?: PutEnd; hold?: b
       return new Promise<PutEnd>((r) => (release = r));
     }),
   };
-  return { io, sent, edit: new SaidEdit(io, opts.outbox ?? new Outbox(vi.fn(), vi.fn())), release: (e: PutEnd) => release?.(e) };
+  return { io, sent, edit: new SaidEdit(io, opts.outbox ?? productOutbox().outbox), release: (e: PutEnd) => release?.(e) };
 }
 
 const box = (): HTMLTextAreaElement => document.querySelector('[data-role="said-edit-box"]') as HTMLTextAreaElement;
@@ -86,8 +111,11 @@ const type = (t: string): void => {
   box().dispatchEvent(new Event("input"));
 };
 const key = (k: string, more: KeyboardEventInit = {}): void => {
-  box().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
+  box().dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true, ...more }));
 };
+// Esc 只经层栈那一处：起派发（同主窗口启动时）。
+dispatcher.applyOverrides({});
+dispatcher.start();
 
 beforeEach(() => localStorage.clear());
 
@@ -252,6 +280,25 @@ describe("编辑已发的一句 · 桌面", () => {
     expect(document.querySelectorAll('[data-role="said-edit-refused"]').length).toBe(1);
   });
 
+  it("★ 在飞时从那一排撤成了 ⇒ 框不收、字一个不少、不挂「待发」，主按钮回来可再送", async () => {
+    const { cards } = stream();
+    const r = rig({ hold: true });
+    r.edit.open(cards[1]!, AT);
+    type("撤回前改的字");
+    await flush();
+    btn("said-edit-confirm")!.click();
+    await flush();
+    r.release({ at: "cancelled" });
+    await flush();
+    expect(box()).not.toBeNull();
+    expect(box().value).toBe("撤回前改的字");
+    expect(cards[1]!.querySelector('[data-role="said-edit-pending"]')).toBeNull();
+    expect(btn("said-edit-confirm")!.dataset.busy).toBeUndefined();
+    const { cards: again } = stream();
+    rig().edit.open(again[1]!, AT);
+    expect(box().value, "草稿也留着").toBe("撤回前改的字");
+  });
+
   it("★ 没回执 / 期限到了 ⇒ 收框、草稿留着，气泡下一行小字「已改一版在待发」", async () => {
     const { cards } = stream();
     const { edit } = rig({ end: { at: "none", said: "那台断开" } });
@@ -265,6 +312,21 @@ describe("编辑已发的一句 · 桌面", () => {
     const { cards: again } = stream();
     rig().edit.open(again[1]!, AT);
     expect(box().value).toBe("又改");
+  });
+
+  it("★ 送没送进说不清 ⇒ 收框、草稿留着，气泡下一行照 beQueue.said.unclear（不说「在待发」）", async () => {
+    const { cards } = stream();
+    const { edit } = rig({ end: { at: "unclear" } });
+    edit.open(cards[1]!, AT);
+    type("改了一版");
+    await flush();
+    btn("said-edit-confirm")!.click();
+    await flush();
+    expect(box()).toBeNull();
+    expect(cards[1]!.querySelector('[data-role="said-edit-pending"]')!.textContent).toBe(copyText("beQueue.said.unclear"));
+    const { cards: again } = stream();
+    rig().edit.open(again[1]!, AT);
+    expect(box().value, "草稿留着").toBe("改了一版");
   });
 
   it("★ 不能选的那一项灰着、点不了，原因写在那一项同一行；退之前要知道的那一句写在选项下面", async () => {
@@ -341,20 +403,12 @@ describe("编辑已发的一句 · 桌面", () => {
   });
 });
 
-describe("编辑那一句上一版还撤着（同手机 SaidEdit）", () => {
-  const down = (): ChanError => new ChanError({ layer: "hop", at: { idx: 0, tag: "wait" }, reach: "Sent", why: "Overrun" }, "no-answer");
-  /** 上一回窗口里：编辑 AT 那一句确认过、没回执、点了撤、那一问还没答就重开了。 */
-  async function parkedEdit(): Promise<void> {
-    const first = new Outbox(async () => Promise.reject(down()), () => new Promise<QueueCancelled>(() => {}));
-    await first.say("devbox", "s-1", "改过的", [], { to: AT.id, how: "conversation", when: "now" });
-    void first.withdraw("devbox", "s-1", first.of("devbox", "s-1")[0]!.id);
-    await flush();
-  }
-
-  it("★ 重开后上一版仍撤着 ⇒［回退并发送］灰着、照那台成品的 rewindHeld 摆，回车不交", async () => {
-    await parkedEdit();
+describe("编辑那一句上一版还撤着（同手机 SaidEdit）：照待发成品的 editHeld", () => {
+  it("★ 成品说上一版还撤着 ⇒［回退并发送］灰着、照那台成品的 rewindHeld 摆，回车不交", async () => {
+    const p = productOutbox();
+    p.push({ editHeld: [AT.id] });
     const { cards } = stream();
-    const { edit, io } = rig({ outbox: new Outbox(vi.fn(), vi.fn(() => new Promise<QueueCancelled>(() => {}))) });
+    const { edit, io } = rig({ outbox: p.outbox });
     edit.machineChanged("devbox", { rewindHeld: "devbox rewind-held" });
     edit.open(cards[1]!, AT);
     await flush();
@@ -365,25 +419,64 @@ describe("编辑那一句上一版还撤着（同手机 SaidEdit）", () => {
     expect(io.send).not.toHaveBeenCalled();
   });
 
-  it("★ 接着问答撤成了 ⇒ 主按钮当场能点、那一句收掉；别的一句不受它连累", async () => {
-    await parkedEdit();
-    let answer: (v: QueueCancelled) => void = () => {};
-    const outbox = new Outbox(vi.fn(), vi.fn(() => new Promise<QueueCancelled>((r) => (answer = r))));
+  it("★ 成品里那一版不再撤着 ⇒ 主按钮当场能点、那一句收掉；别的一句不受它连累", async () => {
+    const p = productOutbox();
+    p.push({ editHeld: [AT.id] });
     const { cards } = stream();
-    const { edit } = rig({ outbox });
+    const { edit } = rig({ outbox: p.outbox });
     edit.machineChanged("devbox", { rewindHeld: "devbox rewind-held" });
     edit.open(cards[1]!, AT);
     await flush();
-    outbox.machineUp("devbox");
-    await flush();
-    expect(btn("said-edit-confirm")!.getAttribute("aria-disabled"), "正在问：仍撤着").toBe("true");
-    answer({ cancelled: true, said: "撤了", queue: { items: [], sent: [] } });
+    expect(btn("said-edit-confirm")!.getAttribute("aria-disabled"), "仍撤着").toBe("true");
+    p.push({ editHeld: [] });
     await flush();
     expect(btn("said-edit-confirm")!.getAttribute("aria-disabled")).not.toBe("true");
     expect(document.querySelector('[data-role="said-edit-held"]')).toBeNull();
+    p.push({ editHeld: [AT.id] });
     edit.close();
     edit.open(cards[0]!, { ...AT, id: "u-1" });
     await flush();
     expect(btn("said-edit-confirm")!.getAttribute("aria-disabled")).not.toBe("true");
   });
 });
+
+describe("编辑那一句上一版送没送进说不清（同手机 SaidEdit）：照待发成品的 editUnclear", () => {
+  it("★ 成品说上一版说不清 ⇒［回退并发送］灰着、上方照 beQueue.said.unclear 说，回车不交", async () => {
+    const p = productOutbox();
+    p.push({ editUnclear: [AT.id] });
+    const { cards } = stream();
+    const { edit, io } = rig({ outbox: p.outbox });
+    edit.open(cards[1]!, AT);
+    await flush();
+    expect(btn("said-edit-confirm")!.getAttribute("aria-disabled")).toBe("true");
+    expect(document.querySelector('[data-role="said-edit-held"]')?.textContent).toBe(copyText("beQueue.said.unclear"));
+    key("Enter");
+    btn("said-edit-confirm")!.click();
+    await flush();
+    expect(io.send).not.toHaveBeenCalled();
+  });
+
+  it("★ 在那一排撤掉它（成品里不再有）⇒ 主按钮当场能点、那一句收掉", async () => {
+    const p = productOutbox();
+    p.push({ editUnclear: [AT.id] });
+    const { cards } = stream();
+    const { edit } = rig({ outbox: p.outbox });
+    edit.open(cards[1]!, AT);
+    await flush();
+    expect(btn("said-edit-confirm")!.getAttribute("aria-disabled")).toBe("true");
+    p.push({ editUnclear: [] });
+    await flush();
+    expect(btn("said-edit-confirm")!.getAttribute("aria-disabled")).not.toBe("true");
+    expect(document.querySelector('[data-role="said-edit-held"]')).toBeNull();
+  });
+
+  it("结局到了（回执 · 已送进）⇒ 编辑的那一句的草稿清掉", async () => {
+    const p = productOutbox();
+    localStorage.setItem(LS_KEYS.saidEditDrafts, JSON.stringify({ "devbox\u0000s-1\u0000u-2": "改过的" }));
+    rig({ outbox: p.outbox });
+    p.push({ ends: [{ n: 1, id: "e", text: "改过的", rewindTo: AT.id, carried: false, what: { at: "sent" } }] });
+    await flush();
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.saidEditDrafts) ?? "{}")).toEqual({});
+  });
+});
+

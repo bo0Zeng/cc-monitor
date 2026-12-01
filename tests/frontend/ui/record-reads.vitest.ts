@@ -1,5 +1,5 @@
 /**
- * 记录读面（`src/frontend/ui/record-reads.ts`）交不交「折起那一行」那份声明。
+ * 记录读面（`src/frontend/ui/features/sessions/record/record-reads.ts`）交不交「折起那一行」那份声明。
  *
  * | 性质 | 判据 |
  * |---|---|
@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { readLines, readRange, readRecordById } from "../../../src/frontend/ui/record-reads";
+import { readLines, readRange, readRecordById } from "../../../src/frontend/ui/features/sessions/record/record-reads";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, type ChanCallArgs } from "../../test-support/chan-fake";
 import { copyText } from "../../../src/frontend/ui/copy-table";

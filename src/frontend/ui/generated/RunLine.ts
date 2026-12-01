@@ -2,7 +2,7 @@
 import type { Words } from "./Words";
 
 /**
- * 写好的一截字。随时钟变的那一截是会走的钟：`text` 里的 `{dur}` 是空位，出口照（此刻 − `from`）用共用的时长格式填；
- * 没有 `from` ⇒ 整句写好了，照抄。
+ * 一段已生成的文本。随时间变化的部分是动态计时：`text` 中的 `{dur}` 是占位符，出口按（当前时刻 − `from`）用共享的时长格式填入；
+ * 没有 `from` ⇒ 整句已生成，原样显示。
  */
 export type RunLine = { text: Words, from?: number, };

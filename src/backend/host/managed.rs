@@ -18,7 +18,7 @@ use super::tmux::seat::{seat_with, Seat};
 use super::TermRow;
 use crate::platform::fs::Own;
 
-/// 托管名单的家：上层起来那一下装一次（看守 `observe::watcher` · 一次性那一形 `stream::cli` · ccm 那一趟 `control::ccm`），
+/// 托管名单的家：上层起来那一下装一次（看守 `observe::watcher` · 一次性那一形 `stream::cli` · ccm 那一趟 `control::sessions::launch::ccm`），
 /// 之后名单与打标照它的数据目录。没装（判据）⇒ 名单空、不打标。
 static HOME: std::sync::OnceLock<Own> = std::sync::OnceLock::new();
 
@@ -119,7 +119,7 @@ pub fn take(id: &str, front: &str) -> std::io::Result<()> {
     hold::take(&sock(id)?, id, front)
 }
 
-/// 打标的结局（托管这一臂与 `control::identity_tag::tag_seen` 交回同一形）。
+/// 打标的结局（托管这一臂与 `control::sessions::terminals::identity_tag::tag_seen` 交回同一形）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tagged {
     /// 这条会话住在什么容器里（判不了 ⇒ 没有）。
@@ -253,7 +253,7 @@ fn hop_in(f: &home::Facts) -> Option<Hop> {
     })
 }
 
-/// **会话进程 `pid` 是不是 ccm 起的那一跳** —— 只此一处判（读不到终端的平台认前台 [`seat_in`] · 认起会话便条 `control::launch_account`）：
+/// **会话进程 `pid` 是不是 ccm 起的那一跳** —— 只此一处判（读不到终端的平台认前台 [`seat_in`] · 认起会话便条 `control::sessions::launch::launch_account`）：
 /// 就是它，或那一跳是包一层、`pid` 的父进程（`parent`）就是它 ⇒ 是；再往下的后代 ⇒ 不是（祖先里有它不顶替）。**纯函数**。
 pub fn is_the_hop(pid: u32, hop: Hop, parent: impl Fn(u32) -> Option<u32>) -> bool {
     pid == hop.pid || (hop.wrapped && parent(pid) == Some(hop.pid))

@@ -2,9 +2,9 @@
 //!
 //! 模板里 `{键}` 是一格、别的是原样的字；头一个 `|` 分左右两段。认不出的键原样留着那几个字（偏好页照 [`Template::unknown`] 标出来）。
 //! 模板空（去掉空白）⇒ 不留那一行（[`Template::shows`]）。字段表 [`FIELDS`] 只登记在这里：偏好页的说明 · 预览 · 瘦客户端都照它。
-//! 各格的值由上层凭盘现取（`faces::status_line_face`）；`holder` · `time` 由瘦客户端照它自己那一刻填。
+//! 各格的值由上层凭盘现取（`faces::sessions::terminals::status_line_face`）；`holder` · `time` 由瘦客户端照它自己那一刻填。
 
-use cmd_wire::quota::{SLOT_5H, SLOT_7D};
+use cmd_wire::accounts::quota::{SLOT_5H, SLOT_7D};
 use copy_core::copy_text;
 use std::collections::BTreeMap;
 

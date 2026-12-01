@@ -4,7 +4,7 @@
 //!   每处说改了什么、撤回在哪一页（页 · 栏 · 锚点，界面照它跳）。
 //! - `todo`：「待办」各件（[`super::chores`]）；其中「要装」那一类来自 [`needs_install`]：你自己装、cc-monitor 只查的那几样里，
 //!   这台**确实缺**的（查不动的不算缺，不报；tmux 一律可选、不进这里）；`required` ＝ 缺了起不了会话。
-//! - `tmux`：这台有没有 tmux（查不动 ⇒ `null`；与起新会话那一问同一个判法 `host::tmux::rows_here`）。
+//! - `tmux`：这台有没有 tmux（查不动 ⇒ `null`；与起新会话那一问同一个判法 `host::tmux::tmux_here`）。
 //! - `counts`：「待办」各类的件数（[`super::chores::counts`]）；跨台合计由本机后端 `chores-merge` 出，界面不自己数。
 //! - `rank`：几台排先后的键（设置窗那一页按它排各台）。
 //!
@@ -27,7 +27,7 @@ const OWN_HOME: &str = "~/.cc-monitor";
 /// 设置窗的一处：页 · 栏 · 锚点（与设置窗「带目的地打开」同一种形状；没有的那一格不出）。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct UndoAt {
     pub(crate) page: Cow<'static, str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -73,7 +73,7 @@ fn undo_of(tool_id: &str) -> Option<UndoAt> {
         // 接上终端那几行：别名与配置文件那一栏里「接上终端」那一行（卸载在那里）。
         "ccm" => Some(UndoAt::at("machine", "config", "connect-terminal")),
         // 扩展装进 `~/.claude/skills/` 的：扩展页卸载。
-        "cc-bus" | "skill-install" => Some(UndoAt::page("ext")),
+        "ccm-skill" | "skill-install" => Some(UndoAt::page("ext")),
         // 用户级 `PATH` 那一段：机器设置「配置」栏里那个开关（`ccm-user-path` 撤）。
         "ccm-user-path" => Some(UndoAt::tab("machine", "config")),
         _ => None,
@@ -83,17 +83,97 @@ fn undo_of(tool_id: &str) -> Option<UndoAt> {
 /// cc-monitor 写进用户文件的一处。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct ChangedFile {
     pub(crate) path: Cow<'static, str>,
     pub(crate) what: String,
     /// 撤回在哪（设置窗的页 · 栏 · 锚点）；没有 ⇒ `null`。
     pub(crate) undo: Option<UndoAt>,
-    /// 这一行就地有「撤回」：cc-monitor 改过的项目级 MCP 配置，整份回到改之前的原文（帧命令 `mcp-project-revert {file: path}`）。
+    /// 这一行就地那几颗按钮（cc-monitor 改过的项目级 MCP 配置才有；字与确认框的字都写好，界面照抄、照 `does` 接线）。
     /// 没有 ⇒ 线上不出这一格（足迹那几行的线上形不变）。
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(any(test, feature = "ts"), ts(optional, as = "Option<bool>"))]
-    pub(crate) revert: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        any(test, feature = "ts"),
+        ts(optional, as = "Option<Vec<ChangedAct>>")
+    )]
+    pub(crate) acts: Vec<ChangedAct>,
+}
+
+/// 「改过的用户文件」一行上的一颗按钮。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
+pub(crate) struct ChangedAct {
+    pub(crate) does: ChangedDo,
+    /// 按钮上的字。
+    pub(crate) label: String,
+    /// 点了先问的那一句（标题 · 动作名 · 后果）；不问 ⇒ `null`。
+    pub(crate) ask: Option<ChangedAsk>,
+}
+
+/// 那颗按钮做什么：`revert` ＝ 帧命令 `mcp-project-revert {file: path}` · `forget` ＝ `mcp-project-forget {file: path}`（都问那份文件所在的那一台）·
+/// `reveal` ＝ 在文件窗口里定位到那份文件。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ChangedDo {
+    Revert,
+    Forget,
+    Reveal,
+}
+
+/// 点了先问的那一句（写好的字）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
+pub(crate) struct ChangedAsk {
+    pub(crate) title: String,
+    pub(crate) action: String,
+    pub(crate) body: String,
+}
+
+/// 一份 cc-monitor 改过的项目级 MCP 配置那一行的按钮（判在这里，字在这里写）：撤得回 ⇒［撤回］（问一句：整份换回 · 删整份各说各的）；
+/// 之后被改过 ⇒［在文件窗口里打开］·［不再列出］（问一句：改之前那份原文一起丢）。
+fn acts_of(
+    path: &str,
+    revert: backend_control::machines::skill_ledger::ProjectRevert,
+) -> Vec<ChangedAct> {
+    use backend_control::machines::skill_ledger::ProjectRevert;
+    use copy_core::copy_text;
+    let revert_body = match revert {
+        ProjectRevert::Restore => copy_text("dataPage.revert.restoreBody", &[]),
+        ProjectRevert::Delete => copy_text("dataPage.revert.deleteBody", &[]),
+        ProjectRevert::ChangedSince => {
+            let forget = copy_text("dataPage.changed.forget", &[]);
+            return vec![
+                ChangedAct {
+                    does: ChangedDo::Reveal,
+                    label: copy_text("data.item.reveal", &[]),
+                    ask: None,
+                },
+                ChangedAct {
+                    does: ChangedDo::Forget,
+                    label: forget.clone(),
+                    ask: Some(ChangedAsk {
+                        title: copy_text("dataPage.forget.title", &[("path", path)]),
+                        action: forget,
+                        body: copy_text("dataPage.forget.body", &[]),
+                    }),
+                },
+            ];
+        }
+    };
+    let revert_word = copy_text("kit.act.revert", &[]);
+    vec![ChangedAct {
+        does: ChangedDo::Revert,
+        label: revert_word.clone(),
+        ask: Some(ChangedAsk {
+            title: copy_text("dataPage.revert.title", &[("path", path)]),
+            action: revert_word,
+            body: revert_body,
+        }),
+    }]
 }
 
 /// 足迹里这台确实缺的一样（「待办」里「要装」那一类的事实；不上线）。
@@ -110,7 +190,7 @@ pub(crate) struct Missing {
 /// 删了会丢（`truth`）还是能重建（`cache`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum OwnClass {
     Truth,
@@ -120,7 +200,7 @@ pub(crate) enum OwnClass {
 /// cc-monitor 在这台放的一样（家里那几样；本机那一问另有界面自己那几样）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub(crate) struct OwnItem {
     /// 闭集同 `relay_route_core::OWN_HOME_ENTRIES` ＋ `MONITOR_DATA_ENTRIES` ＋ `webview`。
     pub(crate) id: Cow<'static, str>,
@@ -144,7 +224,7 @@ pub(crate) struct OwnItem {
 /// `data-report` 的回包。也收（`Deserialize`）：本机后端替界面记的「上次值」按它核存档（`last_seen`）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(rename_all = "camelCase")]
 pub struct DataReport {
     pub(crate) changed_files: Vec<ChangedFile>,
@@ -172,31 +252,34 @@ fn changed(r: &SurfaceRow) -> Option<ChangedFile> {
         path: r.path_declared.clone(),
         what: r.tool_name.clone(),
         undo: undo_of(r.tool_id),
-        revert: false,
+        acts: Vec::new(),
     })
 }
 
-/// 「改过的用户文件」后面接上装记录里记着「cc-monitor 改过」的那几份项目级 MCP 配置，一份一行（路径是那份的绝对路径；撤回在那一行上）。
+/// 「改过的用户文件」后面接上 cc-monitor 改过的那几份项目级 MCP 配置（`skill_ledger::touched_now` 读好、判好的），
+/// 一份一行（路径是那份的绝对路径；那几颗按钮在那一行上 [`acts_of`]，撤不回的那一句接在 `what` 后面）。
 pub(crate) fn with_touched(
     mut out: DataReport,
-    touched: &std::collections::BTreeMap<String, crate::assets::skill_ledger::Touched>,
+    touched: Vec<backend_control::machines::skill_ledger::TouchedNow>,
 ) -> DataReport {
-    out.changed_files.extend(touched.iter().map(|(file, t)| {
+    use backend_control::machines::skill_ledger::ProjectRevert;
+    let sep = copy_core::copy_text("kit.text.sep", &[]);
+    out.changed_files.extend(touched.into_iter().map(|t| {
+        let mut what = copy_core::copy_text(
+            "dataPage.changed.projectMcp",
+            &[("names", &t.names.join(&sep))],
+        );
+        if t.revert == ProjectRevert::ChangedSince {
+            what = format!(
+                "{what}{sep}{}",
+                copy_core::copy_text("dataPage.changed.changedSince", &[])
+            );
+        }
         ChangedFile {
-            path: Cow::Owned(file.clone()),
-            what: copy_core::copy_text(
-                "dataPage.changed.projectMcp",
-                &[(
-                    "names",
-                    &t.names
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(&copy_core::copy_text("kit.text.sep", &[])),
-                )],
-            ),
+            acts: acts_of(&t.file, t.revert),
+            path: Cow::Owned(t.file),
+            what,
             undo: None,
-            revert: true,
         }
     }));
     out
@@ -274,13 +357,22 @@ fn probed(id: &'static str, at: &std::path::Path, path: String, dir: bool, truth
 }
 
 /// 这台家里那几样（契约里那一份 `relay_route_core::OWN_HOME_ENTRIES`）各一行：`path` 写成 `~/…`。
+/// 后面接退役名单（`relay_route_core::RETIRED_HOME_ENTRIES`）里盘上还在的那几样：删了不丢；不在的不列、不删。
 pub(crate) fn own_rows(home: &std::path::Path) -> Vec<OwnItem> {
+    let retired = relay_route_core::RETIRED_HOME_ENTRIES
+        .iter()
+        .map(|&(id, rel, dir)| {
+            let p = crate::platform::paths::home_join(home, rel);
+            probed(id, &p, format!("~/{rel}"), dir, false)
+        })
+        .filter(|r| r.exists);
     relay_route_core::OWN_HOME_ENTRIES
         .iter()
         .map(|&(id, rel, dir, truth)| {
             let p = crate::platform::paths::home_join(home, rel);
             probed(id, &p, format!("~/{rel}"), dir, truth)
         })
+        .chain(retired)
         .collect()
 }
 
@@ -338,6 +430,8 @@ fn own_what(id: &str) -> String {
         "listenDir" => copy_text("rsDataPaths.backend.listenDir", &[]),
         "policy" => copy_text("rsDataPaths.backend.policy", &[]),
         "prefs" => copy_text("rsDataPaths.backend.prefs", &[]),
+        "features" => copy_text("rsDataPaths.backend.features", &[]),
+        "plugins" => copy_text("rsDataPaths.backend.plugins", &[]),
         "machines" => copy_text("rsDataPaths.backend.machines", &[]),
         "profiles" => copy_text("rsDataPaths.backend.profiles", &[]),
         "profilesWritten" => copy_text("rsDataPaths.backend.profilesWritten", &[]),
@@ -351,9 +445,12 @@ fn own_what(id: &str) -> String {
         "assetCatalog" => copy_text("rsDataPaths.backend.assetCatalog", &[]),
         "quota" => copy_text("rsDataPaths.backend.quota", &[]),
         "rotation" => copy_text("rsDataPaths.backend.rotation", &[]),
+        "rotationJournal" => copy_text("rsDataPaths.backend.rotationJournal", &[]),
         "lineage" => copy_text("rsDataPaths.backend.lineage", &[]),
+        "lineageJournal" => copy_text("rsDataPaths.backend.lineageJournal", &[]),
         "sessionQueue" => copy_text("rsDataPaths.backend.sessionQueue", &[]),
         "ccBus" => copy_text("rsDataPaths.backend.ccBus", &[]),
+        "outcomes" => copy_text("rsDataPaths.backend.outcomes", &[]),
         "launchAccounts" => copy_text("rsDataPaths.backend.launchAccounts", &[]),
         "historyMetadata" => copy_text("rsDataPaths.backend.historyMetadata", &[]),
         "apikey" => copy_text("rsDataPaths.backend.apikey", &[]),
@@ -369,8 +466,15 @@ fn own_what(id: &str) -> String {
         "remoteListing" => copy_text("rsDataPaths.backend.remoteListing", &[]),
         "setGroups" => copy_text("rsDataPaths.backend.setGroups", &[]),
         "groupsOwed" => copy_text("rsDataPaths.backend.groupsOwed", &[]),
+        "outbox" => copy_text("rsDataPaths.backend.outbox", &[]),
         "strategies" => copy_text("rsDataPaths.backend.strategies", &[]),
         "hosts" => copy_text("rsDataPaths.backend.hosts", &[]),
+        "screens" => copy_text("rsDataPaths.backend.screens", &[]),
+        "translate" => copy_text("rsDataPaths.backend.translate", &[]),
+        // 退役名单（`relay_route_core::RETIRED_HOME_ENTRIES`）：同一句。
+        "retiredRotationUses" | "retiredRelayPassKey" | "retiredAutostart" => {
+            copy_text("rsDataPaths.backend.retired", &[])
+        }
         // 界面自己那几样（`relay_route_core::MONITOR_DATA_ENTRIES`）＋ 网页引擎那一行。
         "config" => copy_text("rsDataPaths.monitor.config", &[]),
         "autoLaunch" => copy_text("rsDataPaths.monitor.autoLaunch", &[]),

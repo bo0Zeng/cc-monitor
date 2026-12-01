@@ -73,7 +73,7 @@ SHIM
 chmod +x "$BIN/$LAUNCHER"
 # ③ ccm 本体上 PATH（渲染出来的串以 `ccm` 开头）。
 # ★ `ccm` 就是**后端二进制本体**（后端只有一个，没有单独的 bash 版 ccm）。
-#   软链的**名字是 `ccm`** —— `control::ccm::intercept` 认的就是 `argv[0]` 的 basename。
+#   软链的**名字是 `ccm`** —— `control::sessions::launch::ccm::intercept` 认的就是 `argv[0]` 的 basename。
 # 🔴 fail-closed：没 build 就响亮退出，不许静默回落到 PATH 上碰巧有的那一份。
 CCM_NATIVE="${CCM_E2E_BACKEND_BIN:-${CARGO_TARGET_DIR:-$REPO/.build/backend}/debug/cc-monitor-backend}"
 [ -x "$CCM_NATIVE" ] || {

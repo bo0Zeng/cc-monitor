@@ -76,6 +76,18 @@ const SYNC_ALLOWED: &[(&str, &str)] = &[
     ),
     ("chan/webview.rs::chan_want", "给订阅加额度：进程内计数"),
     (
+        "chan/webview.rs::chan_stream_bytes",
+        "往一条流写字节：交进程内那一份 Flows（不起进程、不等外面）",
+    ),
+    (
+        "chan/webview.rs::chan_stream_credit",
+        "给一条流加额度：进程内计数",
+    ),
+    (
+        "chan/webview.rs::chan_stream_shut",
+        "关一条流：在进程内的流表里摘一行、交那一份 Flows 收",
+    ),
+    (
         "config.rs::load_config",
         "读 monitor 自己几 KB 的 config.json（本机小文件，不起进程不连口）",
     ),

@@ -12,13 +12,19 @@ import { resolve } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { ExtSection } from "../../../../src/frontend/ui/settings/ext-section";
+import { ExtSection } from "../../../../src/frontend/ui/features/assets/settings/ext-section";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { chanArgsJson, chanReply, type ChanCallArgs } from "../../../test-support/chan-fake";
 import { REPO_ROOT } from "../../../test-support/repo-root";
 import { stripComments } from "../../../test-support/strip-comments";
 import { noteMachine } from "../../../../src/frontend/ui/ipc/chan-caller";
 import { LOCAL } from "../../../../src/frontend/ui/ipc/origin";
+import pb from "../../../../src/frontend/ui/kit/paste-block.module.css";
+import { PORTS } from "../../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../../src/frontend/ui/feature-ports";
+
+// 开文件窗口经各窗起步时装的口：照窗口那样装上。
+installPorts(PORTS);
 
 // 本机那一列的名字照表里那一台的成品 `name`（后端经 `machine_word` 写好），界面不自取、也不另走机器成品那条路：
 // 机器成品那边记一个不同的字，画出来的要是表里那一个。
@@ -237,16 +243,16 @@ describe("扩展页：表 · 抽屉 · 确认卡", () => {
     ]);
   });
 
-  it("★ 表头每台一列（列头是机器名）· 表下一行图例 · 连不上的那台整列半透明 ＋ 表上方一条", async () => {
+  it("★ 表头每台一列（列头是机器名）· 表下一行图例 · 连不上的那台整列半透明 ＋ 表上方一条（那一句照后端写好的，带时刻）", async () => {
     const list = listWith(demoMissing);
-    list.machines = [machines[0], { ...machines[1], reachable: false }];
+    list.machines = [machines[0], Object.assign({ ...machines[1], reachable: false }, { offlineSaid: "〈laptop 离线 · 记于 13:40〉" })];
     const s = await page([list]);
     const head = s.element.querySelector(".ext-head")!;
     expect([...head.querySelectorAll(".ext-col")].map((c) => [c.textContent, c.classList.contains("is-offline")])).toEqual([
       [HERE_NAME, false],
       ["laptop", true],
     ]);
-    expect(s.element.querySelector(".ext-offline")?.textContent).toBe(copyText("extPage.offline.bar", { machine: "laptop" }));
+    expect([...s.element.querySelectorAll(".ext-offline")].map((e) => e.textContent)).toEqual(["〈laptop 离线 · 记于 13:40〉"]);
     expect([...s.element.querySelectorAll('.ext-row[data-key="skill/demo"] .ext-dot')].map((d) => d.classList.contains("is-offline"))).toEqual([false, true]);
     expect([...s.element.querySelectorAll(".ext-legend-item")].map((i) => [glyph(i.querySelector(".ext-dot")!), i.textContent])).toEqual([
       ["icon:success", LEGEND[0].said],
@@ -469,6 +475,28 @@ describe("备注 · cc-bus 那一行", () => {
     expect(plain.element.querySelector(".ext-table .ext-drawer-section")).toBeNull();
   });
 
+  it("抽屉次序：头 · 备注 · 钩子 · 说明 · 详情 · 「装在哪」组头 · 每台一行（照机器表的次序）· 装的那张卡", async () => {
+    const r = { ...ccBus([here, demoMissing]), about: "说明那一句", detail: [{ label: "甲", value: "乙" }] };
+    const s = await page([listWith(demoMissing, [r as unknown as ReturnType<typeof row>])]);
+    open(s, "skill/cc-bus");
+    await settle();
+    const drawer = s.element.querySelector(".ext-drawer") as HTMLElement;
+    const parts = [...drawer.children].map((e) => e.classList[0]);
+    const machinesAt = parts.flatMap((p, i) => (p === "ext-machine" ? [i] : []));
+    expect(parts.filter((p, i) => p !== "ext-machine" || i === machinesAt[0])).toEqual([
+      "ext-drawer-head",
+      "ext-notes",
+      "ext-hooks",
+      "ext-drawer-about",
+      "ext-detail",
+      "ext-drawer-section",
+      "ext-machine",
+      "ext-card",
+    ]);
+    expect(machinesAt, "每台一行挨着排").toEqual(machinesAt.map((_, k) => machinesAt[0] + k));
+    expect(machinesAt.map((i) => drawer.children[i].textContent?.includes(machines[machinesAt.indexOf(i)].name))).toEqual(machines.map(() => true));
+  });
+
   it("备注：内置的照画在抽屉顶部；用户写 ⇒ 交本机后端记进目录 ⇒ 让它同步一趟各台、重读", async () => {
     const list = listWith(demoMissing, [ccBus([here, demoMissing])]);
     const s = await page([list, list, { ...list, rows: [...list.rows.slice(0, 2), ccBus([here, demoMissing], "我的话")] }]);
@@ -533,10 +561,10 @@ describe("备注 · cc-bus 那一行", () => {
     ]);
     expect(lines[0].querySelector(".ext-hook-state")?.className).toBe("ext-hook-state is-ok");
     expect(lines[0].querySelector(".ext-hook-state")?.textContent, "那一态照抄后端写好的那一句").toContain("台架：后端写好的那一态");
-    expect((lines[0].querySelector(".paste-block-out") as HTMLTextAreaElement).value).toBe(snippet);
-    expect(lines[0].querySelector(".paste-block-target")?.textContent).toContain("/h/a/hooks.json");
+    expect((lines[0].querySelector(`.${pb.pasteOut}`) as HTMLTextAreaElement).value).toBe(snippet);
+    expect(lines[0].querySelector(`.${pb.pasteTarget}`)?.textContent).toContain("/h/a/hooks.json");
     expect(lines[0].querySelector(".ext-hook-state")?.textContent, "那一家的名字照后端给的").toContain("甲");
-    expect(lines[1].querySelector(".paste-block-out")).toBeNull();
+    expect(lines[1].querySelector(`.${pb.pasteOut}`)).toBeNull();
     expect(lines[1].querySelector(".ext-hook-install-first")?.textContent).toBe(copyText("extPage.hooks.installFirst"));
   });
 
@@ -558,11 +586,11 @@ describe("备注 · cc-bus 那一行", () => {
     expect(trust.dataset.trust).toBe("untrusted");
     expect(trust.className).toBe("ext-hook-state is-bad");
     expect(trust.textContent).toContain("台架：信任那一句");
-    const outs = [...local.querySelectorAll(".paste-block-out")].map((x) => (x as HTMLTextAreaElement).value);
+    const outs = [...local.querySelectorAll(`.${pb.pasteOut}`)].map((x) => (x as HTMLTextAreaElement).value);
     expect(outs).toEqual([snippet, "k = v\n", snippet]);
-    expect([...local.querySelectorAll(".paste-block-target")].map((x) => x.textContent)[1]).toContain("/h/a/trust.txt");
+    expect([...local.querySelectorAll(`.${pb.pasteTarget}`)].map((x) => x.textContent)[1]).toContain("/h/a/trust.txt");
     expect((laptop.querySelector(".ext-hook-state[data-trust]") as HTMLElement).dataset.trust).toBe("trusted");
-    expect(laptop.querySelectorAll(".paste-block-out"), "对上了只给钩子那一段").toHaveLength(1);
+    expect(laptop.querySelectorAll(`.${pb.pasteOut}`), "对上了只给钩子那一段").toHaveLength(1);
   });
 
   it("cc-bus：跑不了它的那台（没有 tmux）⇒ 那一行只说这台不支持自动收信，不列钩子态、不给内容", async () => {
@@ -576,7 +604,7 @@ describe("备注 · cc-bus 那一行", () => {
     await settle();
     const laptop = [...s.element.querySelectorAll(".ext-hooks .ext-hook")][1];
     expect(laptop.querySelector(".ext-hook-unsupported")?.textContent).toBe(copyText("extPage.hooks.unsupported"));
-    expect(laptop.querySelectorAll(".ext-hook-state, .paste-block-out")).toHaveLength(0);
+    expect(laptop.querySelectorAll(`.ext-hook-state, .${pb.pasteOut}`)).toHaveLength(0);
   });
 });
 
@@ -799,13 +827,13 @@ describe("界面层零判定：扩展页不比较指纹、不读配置文件", (
   it("扩展页与它的读口两份源码里零处（正控：同一把尺子认得出一处现造的比较）", () => {
     expect(comparesFingerprints("if (a.digest === b.digest) x();")).toHaveLength(1);
     expect(comparesFingerprints("if (card.tokens.source !== t) x();")).toHaveLength(1);
-    for (const f of ["src/frontend/ui/settings/ext-section.ts", "src/frontend/ui/ext-reads.ts"]) {
+    for (const f of ["src/frontend/ui/features/assets/settings/ext-section.ts", "src/frontend/ui/features/assets/ext-reads.ts"]) {
       expect(comparesFingerprints(readFileSync(resolve(REPO_ROOT, f), "utf8")), f).toEqual([]);
     }
   });
 
   it("扩展页自己不直呼通道、不读文件：问什么都经那两份读口（钩子状态也是那台后端给的成品）", () => {
-    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/settings/ext-section.ts"), "utf8");
+    const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/assets/settings/ext-section.ts"), "utf8");
     expect([...src.matchAll(/chan\.call\(/g)]).toHaveLength(0);
     expect(src).not.toMatch(/files-peek|files-browse|read_text|settings\.json/);
   });
@@ -875,6 +903,29 @@ describe("两家同名：行上显家名 · 小标照家挑", () => {
     expect(ops()).toEqual([["<local>", "ext-hub-preview", { kind: "plugin", name: "demo", source: "demo@rack", to: ["laptop"], place: null }]]);
   });
 
+  it("★ 同名插件：给一行写备注 ⇒ 发出去带那一行的来源键；来源不明（旧对端，没有键）的那一行自成一行、显那一句，发出去不带来源", async () => {
+    const keyed = (note: string | null) => row("plugin", "demo", [here, demoMissing], { source: { key: "demo@rack", said: "〈来自乙〉" }, note });
+    const unknown = row("plugin", "demo", [here, demoMissing], { source: { said: "〈来源不明〉" } });
+    const lst = (note: string | null) => ({ machines, problems: [], legend: LEGEND, knownTitle: "〈认得〉", rows: [keyed(note), unknown] });
+    const s = await page([lst(null), lst(null), lst("乙的")]);
+    expect(s.element.querySelector('.ext-row[data-key="plugin/demo|"] .ext-source')?.textContent).toBe("〈来源不明〉");
+    open(s, "plugin/demo|demo@rack");
+    await settle();
+    (s.element.querySelector(".ext-notes button") as HTMLButtonElement).click();
+    const input = s.element.querySelector(".ext-note-input") as HTMLTextAreaElement;
+    input.value = "乙的";
+    input.dispatchEvent(new Event("input"));
+    invokeMock.mockClear();
+    (s.element.querySelector('.ext-notes [data-kind="primary"]') as HTMLButtonElement).click();
+    await settle();
+    expect(ops().filter(([, op]) => op === "ext-note-set")).toEqual([["<local>", "ext-note-set", { kind: "plugin", name: "demo", source: "demo@rack", text: "乙的" }]]);
+    open(s, "plugin/demo|");
+    invokeMock.mockClear();
+    pick(s, "laptop");
+    await settle();
+    expect(ops()).toEqual([["<local>", "ext-hub-preview", { kind: "plugin", name: "demo", to: ["laptop"], place: null }]]);
+  });
+
   it("★ 两家同名 MCP ⇒ 各取各家那一条小标（默认那一家那一条不带 agent）", async () => {
     const both = cell("same", [place(user, "same")]);
     const entry = (over: Record<string, unknown>) => ({ scope: "user", name: "tracker", server: {}, sourcePath: "/h/x", status: "unknown", loginIn: [], seenAt: null, mark: null, login: null, failed: null, ...over });
@@ -895,12 +946,12 @@ describe("两家同名：行上显家名 · 小标照家挑", () => {
   });
 
   it("界面里不出现任何一家的字面名（家名只照后端给的那一格画）", () => {
-    const src = stripComments(readFileSync(resolve(REPO_ROOT, "src/frontend/ui/settings/ext-section.ts"), "utf8"), "ts");
+    const src = stripComments(readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/assets/settings/ext-section.ts"), "utf8"), "ts");
     expect(src).not.toMatch(/claude|codex/i);
   });
 
   it("称呼一台只照表里的 `name`：源码里没有自判本机的那一支（columnName），也不另调 machineName", () => {
-    const src = stripComments(readFileSync(resolve(REPO_ROOT, "src/frontend/ui/settings/ext-section.ts"), "utf8"), "ts");
+    const src = stripComments(readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/assets/settings/ext-section.ts"), "utf8"), "ts");
     expect(src).not.toMatch(/\bcolumnName\b/);
     expect(src).not.toMatch(/\bmachineName\b/);
     // 反空真：读的那一格真在。

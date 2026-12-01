@@ -1,6 +1,6 @@
 // 机器页切到「别名与配置文件」那一栏 ⇒ 告诉那一栏里带 `data-config-shown` 的块（它们第一次收到才问那台）；切到「账号」不告诉。
 import { describe, it, expect } from "vitest";
-import { buildMachinePage } from "../../../../src/frontend/ui/settings/machine-page";
+import { buildMachinePage } from "../../../../src/frontend/ui/features/machines/settings/machine-page";
 import { CONFIG_SHOWN_EVENT } from "../../../../src/frontend/ui/settings/events";
 
 describe("机器页 · 别名与配置文件那一栏露出来", () => {

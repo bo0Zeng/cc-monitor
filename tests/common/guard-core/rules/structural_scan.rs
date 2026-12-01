@@ -307,7 +307,7 @@ const DETOUR_CEILING: usize = 0;
 
 /// 纯算子：今天的处数 `today` 有没有**越过**上限 `ceiling`；越了就回超出多少。
 ///
-/// 🔴 **单独成函数的理由与 `scanning_guard_registry::ratchet_backslide` 逐字同源**：
+/// 🔴 **单独成函数的理由**：
 /// 真树上今天 `today` 与 `ceiling` **都是 0** ⇒ 把 `>` 写成 `<` / `>=` / `!=`，
 /// **输出与判对了一模一样（绿）**。
 /// [`the_detour_reader_can_tell_a_new_one_from_none`] 拿**合成读数**把这一格钉住。
@@ -638,10 +638,7 @@ fn every_comment_stripping_transformer_is_registered() {
             "tmux_hook_tests.rs::prod_code",
             "backend 侧本地剥法（跨 crate 够不着 monitor 的 `guard_core`）",
         ),
-        (
-            "session_name_registry_tests.rs::production",
-            "**多语言**剥法（`.rs` 走共享原语，`.ts`/shell 各有注释语法）——共享原语只管 Rust",
-        ),
+        // 会话名产出点那份多语言剥法那一行摘了：`.ts` 改走共享的 TS 词法（`code_and_strings`），收口了。
         // 抽 `enum Refusal` 变体名的那一份摘了：调用行渲染器的判据重写，拒绝理由改成逐条手写字节钉，不再从定义里抽名。
         ("agents_tests.rs::golden_rows", "不是剥法：解析对拍表的行（随起会话事实的对拍从 monitor `agent_profile_parity_tests.rs` 搬进后端）"),
         // monitor 那一轨 gate2 对拍（解析金表行的那个函数）那一行摘了：随 monitor 侧的门删了。
@@ -671,6 +668,11 @@ fn every_comment_stripping_transformer_is_registered() {
                  注释行跳过是因为注释里的 `source` 不生效，不是要丢掉它们（`strip_comment_lines` 不回行号与原文）",
         ),
         // 剥 TS 行尾 `//` 的那一份（生产接线钉那组判据自带的）摘了：那组判据随载荷那一层一起删了。
+        (
+            "fixture_guard.rs::self_description",
+            "不是剥法，方向相反：取一份夹具自己说谁在读它的那一段（金样的 `说明` 格，或文本夹具开头那一串注释行），\
+                 留下的正是注释（`strip_comment_lines` 丢掉的那一半）",
+        ),
     ];
 
     let mut found: Vec<String> = Vec::new();
@@ -1484,8 +1486,11 @@ fn the_verb_scan_reads_production_only_and_is_not_vacuous() {
     );
     // 真树上打一发：这个动词在真文件里确实有命中（恒空的扫描买不到任何东西）。
     assert!(
-        fn_names_starting_with(&text("src/backend/control/deploy_plan.rs"), &["uninstall"])
-            .contains(&"uninstall".to_string()),
+        fn_names_starting_with(
+            &text("src/backend/control/machines/deploy_plan.rs"),
+            &["uninstall"]
+        )
+        .contains(&"uninstall".to_string()),
         "真树上扫不到后端 `deploy_plan.rs` 的 `uninstall` —— 剥法或遍历坏了"
     );
 }

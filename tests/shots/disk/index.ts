@@ -185,6 +185,9 @@ export interface QuotaSpec {
   resetsAt?: number;
   windows: QuotaWindowSpec[];
   overage?: { status?: "allowed" | "warning" | "rejected"; resetsAt?: number; disabled?: string; inUse: boolean };
+  /** 到点重读没成的那几窗（原名 ⇒ 它过了的那个重置时刻）· 最近一次没成（几点 · 第几次 · 为什么）。 */
+  rereadFailed?: Record<string, number>;
+  rereadMiss?: { at: number; tries: number; why: "login" | "unreachable" | "failed" };
 }
 
 export function putQuota(d: MachineDisk, entries: QuotaSpec[]): void {
@@ -201,6 +204,8 @@ export function putQuota(d: MachineDisk, entries: QuotaSpec[]): void {
         windows: e.windows.map((w) => ({ name: w.name, ...(w.used !== undefined ? { used: w.used } : {}), ...(w.resetsAt !== undefined ? { resetsAt: Math.round(w.resetsAt) } : {}) })),
         ...(e.overage ? { overage: { ...e.overage, ...(e.overage.resetsAt !== undefined ? { resetsAt: Math.round(e.overage.resetsAt) } : {}) } } : {}),
       },
+      ...(e.rereadFailed ? { rereadFailed: Object.fromEntries(Object.entries(e.rereadFailed).map(([k, v]) => [k, Math.round(v)])) } : {}),
+      ...(e.rereadMiss ? { rereadMiss: { ...e.rereadMiss, at: Math.round(e.rereadMiss.at) } } : {}),
     })),
   });
 }
@@ -348,8 +353,14 @@ export function putLineage(d: MachineDisk, parents: Record<string, string>, at: 
   d.files[".cc-monitor/lineage.json"] = json({ origins: {}, parents: Object.fromEntries(Object.entries(parents).map(([sid, parent]) => [sid, { parent, agent: "claude-code", at: Math.round(at) }])) });
 }
 
+// ── 那台关了哪几个插件（`<家>/.cc-monitor/features.json`：只记关了的；没有这份 ⇒ 全开）──
+
+export function putFeaturesOff(d: MachineDisk, off: string[]): void {
+  d.files[".cc-monitor/features.json"] = json({ off });
+}
+
 // ── 那台的偏好（`<家>/.cc-monitor/prefs.json`，第 1 版；只写给了的那几格，别的照后端缺省）──
 
 export function putPrefs(d: MachineDisk, prefs: Record<string, unknown>): void {
-  d.files[".cc-monitor/prefs.json"] = json({ version: 1, ...prefs });
+  d.files[".cc-monitor/prefs.json"] = json({ version: 2, ...prefs });
 }

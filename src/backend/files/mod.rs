@@ -2,7 +2,7 @@
 //!
 //! 读的那一族（`files-read`）：后端侧只读的文件面 —— 搜索（SFTP 只能递归 `READDIR`、N 次往返，协议里也没有常驻索引）及其同族的纯读
 //! （列目录 · 元数据 · 读文本 / 按块读 · 问 home · 算大小 · grep）。写面住 [`write`]（连 [`commit`] · [`extract`] · [`batch`] ·
-//! [`upload_chunks`]），SFTP 只做传输。上层只够得到这个包的 `pub` 项，门住命令那一层（`stream/inbound/files_*_face.rs`）。
+//! [`upload_chunks`]），SFTP 只做传输。上层只够得到这个包的 `pub` 项，门住 files 那个功能的帧面（`faces/files/files_*_face.rs`）。
 //!
 //! 读的那一族一个字节都不写：读盘只经 [`crate::platform::fs::Ro`]，拿不到写句柄（`readonly_guard` 另把整个后端的写盘形状钉成登记表）；
 //! 写面只经分派递进来的 `Face` 写。
@@ -87,7 +87,7 @@ fn path_of(p: &WirePath, which: &str) -> Result<std::path::PathBuf, Said> {
     if p.0.is_empty() {
         return Err(Said::new(
             "bad_path",
-            crate::common::contract::malformed(&format!("`{which}` is empty")),
+            crate::common::contract::malformed_said(&format!("`{which}` is empty")),
         ));
     }
     Ok(raw::to_path_buf(&p.0))
@@ -159,52 +159,129 @@ pub fn dir_changes() -> tokio::sync::broadcast::Receiver<String> {
 static LS_VIEWS: std::sync::LazyLock<crate::common::views::Views> =
     std::sync::LazyLock::new(|| crate::common::views::Views::new(browse_watch::MAX_BROWSE_WATCHES));
 
-/// 列好的一份：头 ＋ 逐条（名字, 那一条）。
-type Listed = (wire::LsHead, Vec<(String, wire::LsEntry)>);
+/// 排好、截好的一份：头 ＋ 逐条（名字, 还没读元数据的那一项）。
+type Picks = (wire::LsHead, Vec<(String, LsLazy)>);
 
 /// 此刻列好的那一份（交给备忘比：问一次只取一次）。
 struct LsNow {
     key: String,
-    now: std::cell::Cell<Option<Listed>>,
+    now: std::cell::Cell<Option<Picks>>,
 }
 
 impl crate::common::views::ViewSource for LsNow {
     type Head = wire::LsHead;
-    type Item = wire::LsEntry;
+    type Item = LsLazy;
     fn ask_key(&self) -> String {
         self.key.clone()
     }
-    fn now(&self) -> Listed {
+    fn now(&self) -> Picks {
         self.now.take().expect("一问只比一次")
+    }
+}
+
+/// 写一行要的那两样（看的那一台的时区 · 这台的家目录），一问里各行共用一份。
+type RowCtx = std::rc::Rc<(crate::common::time::Tz, Option<PathBuf>)>;
+
+/// 排好的一项，进了要的那一窗才读元数据、写钟面字（[`ls_row`]）：备忘比对只摘要这一窗，回包也只交这一窗 ⇒
+/// 两万项的目录只要一窗时，窗外那几项一个都不读。读过一次就留着（摘要与回包同一份）。
+struct LsLazy {
+    pick: std::cell::RefCell<Option<Picked>>,
+    row: std::cell::OnceCell<wire::LsEntry>,
+    ctx: RowCtx,
+}
+
+impl LsLazy {
+    fn row(&self) -> &wire::LsEntry {
+        self.row.get_or_init(|| {
+            let p = self.pick.borrow_mut().take().expect("一项只写一次");
+            ls_row(p, &self.ctx.0, self.ctx.1.as_deref())
+        })
+    }
+
+    fn into_row(self) -> wire::LsEntry {
+        self.row();
+        self.row.into_inner().expect("刚写过")
+    }
+}
+
+impl serde::Serialize for LsLazy {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.row().serialize(s)
     }
 }
 
 /// `files.ls` —— 列一个目录的直接子项，按手上那一份的记号答「没变 / 变了的那几行 / 整份」（[`crate::common::views`]）。
 fn ls(req: wire::LsReq, tz: &crate::common::time::Tz) -> Answer<wire::LsReply> {
     let key = format!(
-        "{}\0{}\0{}\0{}",
+        "{}\0{}\0{}\0{}\0{:?}\0{:?}",
         req.path.key(),
         serde_json::to_string(&req.sort.unwrap_or_default()).unwrap_or_default(),
         req.dirs_only.unwrap_or(false),
         limit_of(req.limit),
+        req.limit.is_some(),
+        req.after,
     );
     let (held, range) = (req.held.clone(), req.range);
-    let now = ls_now(req, tz, crate::platform::paths::home_dir())?;
+    let home = crate::platform::paths::home_dir();
+    let (head, picked) = ls_picked(req, home.clone())?;
+    let ctx: RowCtx = std::rc::Rc::new((tz.clone(), home));
+    let rows = picked
+        .into_iter()
+        .map(|p| {
+            let key = picked_key(&p);
+            let lazy = LsLazy {
+                pick: std::cell::RefCell::new(Some(p)),
+                row: std::cell::OnceCell::new(),
+                ctx: ctx.clone(),
+            };
+            (key, lazy)
+        })
+        .collect();
     let src = LsNow {
         key,
-        now: std::cell::Cell::new(Some(now)),
+        now: std::cell::Cell::new(Some((head, rows))),
     };
-    Ok(LS_VIEWS.answer(&src, held.as_ref(), range))
+    let p = LS_VIEWS.answer(&src, held.as_ref(), range);
+    // 这一问的时刻（离线时窗口照摆「采样于 …」）：不进备忘的摘要，没变的那一答也带。
+    let at = crate::common::time::now_ms();
+    let seen = crate::common::last_seen_store::seen_at(
+        at,
+        &crate::common::time::TextClock::new(at / 1000, tz),
+    );
+    Ok(cmd_wire::sync::Patch {
+        held: p.held,
+        whole: p.whole,
+        same: p.same,
+        order: p.order,
+        up: p.up.into_iter().map(|(k, v)| (k, v.into_row())).collect(),
+        head: p.head,
+        seen: Some(seen),
+    })
 }
 
 /// 此刻那一份：排好、截好的每一行（键 ＝ 末段名）＋ 头。`dirs_only` ⇒ 只列文件夹（含指向目录的链接），截断与计数都只数文件夹。
 /// 路径 `~` 开头的按家目录 `home` 照字节展开（[`crate::platform::paths::expand_tilde_from`]；家名不是 UTF-8 也照实带），
 /// 面包屑最后一段就是展开后的绝对路径。
+#[cfg(test)]
 fn ls_now(
     req: wire::LsReq,
     tz: &crate::common::time::Tz,
     home: Option<std::path::PathBuf>,
 ) -> Answer<(wire::LsHead, Vec<(String, wire::LsEntry)>)> {
+    let (head, picked) = ls_picked(req, home.clone())?;
+    let entries = picked
+        .into_iter()
+        .map(|p| ls_row(p, tz, home.as_deref()))
+        .map(|e| (e.name.key(), e))
+        .collect();
+    Ok((head, entries))
+}
+
+/// 同 [`ls_now`]，只是每一项还没读元数据、没写钟面字（[`LsLazy`] 进了要的那一窗才写）。
+fn ls_picked(
+    req: wire::LsReq,
+    home: Option<std::path::PathBuf>,
+) -> Answer<(wire::LsHead, Vec<Picked>)> {
     let dir = path_of(&req.path, "path")?;
     let dir = match dir.to_str() {
         Some(s) if s.starts_with('~') => {
@@ -285,15 +362,29 @@ fn ls_now(
     }
     let total = picked.len() as u64;
     picked.sort_by_cached_key(|p| ls_order(p, sort));
+    // 续页：从 `after` 那一项之后起；那一项此刻不在这份里 ⇒ 拒（不猜位置、不从头列）。
+    // 游标只是一行的键、不带问法：换了排法 · 只列文件夹之后照新问法那一项之后续，调用方换问法就不带 `after` 重问。
+    if let Some(after) = &req.after {
+        let Some(at) = picked.iter().position(|p| picked_key(p) == *after) else {
+            return Err(Said::new(
+                "bad_args",
+                crate::common::contract::malformed_said(
+                    "`after` names no entry of this listing (gone or renamed since); ask again without `after`",
+                ),
+            ));
+        };
+        picked.drain(..=at);
+    }
+    let more = picked.len() > limit;
     picked.truncate(limit);
-    let entries = picked
-        .into_iter()
-        .map(|p| ls_row(p, tz, home.as_deref()))
-        .map(|e| (e.name.key(), e))
-        .collect::<Vec<_>>();
+    // 调用方给了上限或游标、后面还有 ⇒ 交下一页的游标与「总数是准数」（整份读齐才排）；别的情形两格都缺。
+    let paged = more && (req.limit.is_some() || req.after.is_some());
+    let next = paged.then(|| picked.last().map(picked_key)).flatten();
     let head = wire::LsHead {
         shown: shown_of(&dir, home.as_deref()),
-        truncated: total > entries.len() as u64,
+        truncated: more,
+        exact: next.is_some().then_some(true),
+        next,
         up: dir.parent().map(|u| wire_path(raw::path_bytes(u))),
         crumbs: crumbs_of(&dir),
         total,
@@ -302,7 +393,12 @@ fn ls_now(
         by: sort.by,
         descending: descending(sort),
     };
-    Ok((head, entries))
+    Ok((head, picked))
+}
+
+/// 一项在回包里的键（`order` 里的那一个，也是续页游标 `after` · `next` 的值）：末段名的 [`WirePath::key`]。
+fn picked_key(p: &Picked) -> String {
+    WirePath(p.path.file_name().map(raw_name).unwrap_or_default()).key()
 }
 
 /// 列出来、还没排的一项（`num` ＝ 按大小 / 时间排时那一格，按名称 / 类型排时不读、恒 0）。
@@ -408,7 +504,9 @@ fn ls_row(
         mtime_full: None,
         link_dir: None,
         link_to: None,
+        hidden: false,
     };
+    row.hidden = class::hidden(row.name.bytes(), md.as_ref());
     if let Some(md) = md {
         row.size = Some(md.len());
         // 目录（含指向目录的链接）的大小是文件系统记账的数，不上屏：不写字。
@@ -610,6 +708,8 @@ fn find(req: wire::FindReq, tz: &crate::common::time::Tz) -> Answer<wire::FindRe
                         .mtime_secs
                         .map(|t| crate::common::time::mtime_texts_now(t, tz).0),
                     marks: pairs(&matcher.marks(&h.path)),
+                    // 索引里没有属性那一格 ⇒ 只按名字判。
+                    hidden: class::hidden(index::name_bytes(&h.path), None),
                 }
             })
             .collect(),
@@ -619,7 +719,6 @@ fn find(req: wire::FindReq, tz: &crate::common::time::Tz) -> Answer<wire::FindRe
         total_hits: r.total_hits as u64,
         truncated: r.truncated,
         scanned: r.scanned as u64,
-        index_age_secs: r.index_age_secs,
         index_missing: r.index_missing,
         stale: r.stale,
         index_root: r.index_root.as_deref().map(wire_path),
@@ -627,6 +726,8 @@ fn find(req: wire::FindReq, tz: &crate::common::time::Tz) -> Answer<wire::FindRe
         cover_root: r.cover_root.as_deref().map(wire_path),
         seq: req.seq,
         offset: offset as u64,
+        scope_text: index::scope_text(start.as_deref(), r.total_hits as u64),
+        fresh_text: index::fresh_text(r.index_missing, r.index_age_secs),
     })
 }
 /// `path` 相对 `root` 那一段（不在它底下 ⇒ 原样；就是它 ⇒ 最后一段名字）。
@@ -686,6 +787,8 @@ fn index_status() -> wire::IndexStatusReply {
         browse_watches: s.browse_watches as u64,
         browse_watch_cap: s.browse_watch_cap as u64,
         cold_first_build_secs: s.cold_first_build_secs,
+        hole_texts: index::hole_texts(s.truncated, s.entries, s.skipped_mounts),
+        unreadable_text: index::unreadable_text(s.unreadable_dirs),
     }
 }
 
@@ -812,7 +915,7 @@ pub fn file_sha256(path: &std::path::Path) -> std::io::Result<String> {
     }
 }
 
-/// `files.read.chunk`：`{path, offset, len}` → `{path, offset, size, eof, content: {b16}}`。
+/// `files.read.chunk`：`{path, offset, len}` → `{path, offset, size, eof}`，读回的那一块在 `content`（过线时是应答后面跟着的原样体）。
 /// 只读普通文件（不是 ⇒ `not_text`，与读族同一个码）；`offset` 越过末尾 ⇒ 空块、`eof: true`。
 fn read_chunk(req: wire::ReadChunkReq) -> Answer<wire::ReadChunkReply> {
     use std::io::Seek as _;
@@ -821,7 +924,7 @@ fn read_chunk(req: wire::ReadChunkReq) -> Answer<wire::ReadChunkReply> {
     if len == 0 || len > READ_CHUNK_MAX_BYTES.bytes {
         return Err(Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!(
+            crate::common::contract::malformed_said(&format!(
                 "`len` is {len}; accepted range 1..={}, not clamped",
                 READ_CHUNK_MAX_BYTES.bytes
             )),
@@ -871,7 +974,7 @@ fn read_chunk(req: wire::ReadChunkReq) -> Answer<wire::ReadChunkReply> {
         offset,
         size,
         eof: offset + buf.len() as u64 >= size,
-        content: wire::HexBytes(buf),
+        content: buf,
     })
 }
 
@@ -890,7 +993,7 @@ fn read_text(req: wire::ReadTextReq) -> Answer<wire::ReadTextReply> {
     if max == 0 || max > READ_TEXT_MAX_BYTES.bytes {
         return Err(Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!(
+            crate::common::contract::malformed_said(&format!(
                 "`max_bytes` is {max}; accepted range 1..={}, not clamped",
                 READ_TEXT_MAX_BYTES.bytes
             )),
@@ -995,7 +1098,14 @@ fn size_of(req: wire::SizeReq) -> Answer<wire::SizeReply> {
             &e,
         )
     })?;
+    // 句子里那个名字是给人看的那一串（`win_path_core::shown`，非 UTF-8 的字节变替换字符）：只给人读，
+    // 是本族「不做有损解码」的唯一一类例外；寻址仍走回包的 `path` 原始字节。
+    let tail = path
+        .file_name()
+        .map_or(path.as_path(), std::path::Path::new);
+    let name = win_path_core::shown(tail);
     Ok(wire::SizeReply {
+        said: size::said(&name, &m),
         path: wire_path(raw::path_bytes(&path)),
         bytes: m.bytes,
         size_text: copy_core::size_text(m.bytes),
@@ -1022,7 +1132,7 @@ fn grep_args(req: &wire::GrepReq) -> Result<(std::path::PathBuf, grep::GrepArgs)
     if needle.is_empty() || needle.len() > grep::NEEDLE_MAX_BYTES {
         return Err(Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!(
+            crate::common::contract::malformed_said(&format!(
                 "`needle` must be 1..={} bytes",
                 grep::NEEDLE_MAX_BYTES
             )),
@@ -1129,6 +1239,54 @@ pub async fn answer_grep_cancellable(req: wire::GrepReq) -> Answer<wire::GrepRep
         })
 }
 
+/// `files.case` —— 这个目录所在的那块盘比名字折不折大小写：读得出就照读的（[`case_folds_by`]），判不出照平台缺省（Windows · macOS 折）。
+fn case(req: wire::CaseReq) -> Answer<wire::CaseReply> {
+    let path = path_of(&req.path, "path")?;
+    let judged = case_folds_by(&path, &|p: &Path| node_of(p));
+    Ok(wire::CaseReply {
+        folds: judged.unwrap_or(Ro::CASE_FOLDS_BY_DEFAULT),
+    })
+}
+
+/// 一个路径（跟链接）落在哪个节点：`(设备号, 节点号)`；读不到 · 不是 unix ⇒ `None`。
+fn node_of(p: &Path) -> Option<(u64, u64)> {
+    let m = Ro::metadata(p).ok()?;
+    Some((Ro::dev(&m)?, Ro::ino(&m)?))
+}
+
+/// 判法：从末段往上找第一段带 ASCII 字母的，把那一段的字母大小写整段翻转，原路径与翻过的各读一次落在哪个节点 ——
+/// 同一个 ⇒ 折；翻过的不在 · 是另一个 ⇒ 不折；没有一段翻得出（全无字母 · 段不是 UTF-8 也不含 ASCII 字母）或原路径读不到 ⇒ `None`（判不出）。
+pub fn case_folds_by(path: &Path, node: &dyn Fn(&Path) -> Option<(u64, u64)>) -> Option<bool> {
+    let here = node(path)?;
+    let parts: Vec<&std::ffi::OsStr> = path.iter().collect();
+    let at = parts
+        .iter()
+        .rposition(|s| s.as_encoded_bytes().iter().any(u8::is_ascii_alphabetic))?;
+    let flipped: PathBuf = parts
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            if i != at {
+                return s.to_os_string();
+            }
+            let b: Vec<u8> = s
+                .as_encoded_bytes()
+                .iter()
+                .map(|c| {
+                    if c.is_ascii_lowercase() {
+                        c.to_ascii_uppercase()
+                    } else {
+                        c.to_ascii_lowercase()
+                    }
+                })
+                .collect();
+            // 只换了 ASCII 字母：别的字节原样，非 UTF-8 的段照原字节走。
+            raw::to_path_buf(&b).into_os_string()
+        })
+        .collect();
+    Some(node(&flipped).is_some_and(|n| n == here))
+}
+
 /// `files.home` —— 这台机器上「开在 home」那个起点。
 fn home() -> Answer<wire::FilesPathReply> {
     home_from(home_var())
@@ -1213,6 +1371,13 @@ impl Ask for wire::HomeReq {
     type Reply = wire::FilesPathReply;
     fn answer(self, _: &crate::common::time::Tz) -> Answer<wire::FilesPathReply> {
         home()
+    }
+}
+
+impl Ask for wire::CaseReq {
+    type Reply = wire::CaseReply;
+    fn answer(self, _: &crate::common::time::Tz) -> Answer<wire::CaseReply> {
+        case(self)
     }
 }
 

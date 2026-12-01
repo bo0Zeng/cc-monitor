@@ -145,7 +145,7 @@ pub(crate) fn ask_once(
                 Lifetime::JobKillOnClose,
                 StderrSink::Captured,
                 |c| {
-                    // 后端认的 argv 写在 `--` 右边（`control::ccm::route`）。
+                    // 后端认的 argv 写在 `--` 右边（`control::sessions::launch::ccm::route`）。
                     c.args(["--", flag.as_str()])
                         .stdin(std::process::Stdio::piped())
                         .stdout(std::process::Stdio::piped());

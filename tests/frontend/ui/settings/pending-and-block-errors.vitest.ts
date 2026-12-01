@@ -42,9 +42,9 @@ describe("（步 4）：异步失败落在那一块上，不再只打到状态�
 
   it("🔴 `RemoteSection.refresh()` 读配置失败 ⇒ 这一块自己的 banner 上写出原因", async () => {
     vi.resetModules();
-    vi.doMock("../../../../src/frontend/ui/remote-config", async () => {
+    vi.doMock("../../../../src/frontend/ui/features/machines/remote-config", async () => {
       const real = await vi.importActual<Record<string, unknown>>(
-        "../../../../src/frontend/ui/remote-config",
+        "../../../../src/frontend/ui/features/machines/remote-config",
       );
       return {
         ...real,
@@ -52,7 +52,7 @@ describe("（步 4）：异步失败落在那一块上，不再只打到状态�
         readRemoteConfig: () => Promise.reject(Object.assign(new Error("READ_BOOM"), { detail: "d-boom" })),
       };
     });
-    const { RemoteSection } = await import("../../../../src/frontend/ui/settings/remote-section");
+    const { RemoteSection } = await import("../../../../src/frontend/ui/features/machines/settings/remote-section");
     const sec = new RemoteSection({ headless: true });
     document.body.appendChild(sec.element);
     await tick();
@@ -64,6 +64,6 @@ describe("（步 4）：异步失败落在那一块上，不再只打到状态�
       "失败原因没有落在这一块上 —— 那它就只在状态栏上，离现场十万八千里",
     ).toContain("READ_BOOM");
     expect(banner!.className).toContain("settings-banner-show");
-    vi.doUnmock("../../../../src/frontend/ui/remote-config");
+    vi.doUnmock("../../../../src/frontend/ui/features/machines/remote-config");
   });
 });

@@ -9,6 +9,7 @@
 //! | 拒绝的形状与对人说的话 | | [`Refusal`] · [`Refusal::say`] |
 //! | 身份戳的格式（读它字节里那段，不跑它） | | [`STAMP_OPEN`] · [`STAMP_CLOSE`] · [`Marks`] · [`RemoteIdentity`] · [`identity_of_bytes`] · [`RemoteIdentity::of_ids`] · [`build_order`] · [`build_relation`] |
 //! | 装那一趟做了什么 | `IPC-PROTOCOL.md` 的 `deploy-install` | [`DeployAction`] |
+//! | 换进落点那一下回的那一行（连顺带装整套 ccm skill 的结局） | | [`PlacedLine`] · [`SkillsPlaced`] |
 //!
 //! 判定（那台要哪一格 · 表 B 承诺 · 换不换 · 落点那一份认不认 · 每台机器状态成品「态 ⇒ 字」）住后端 `deploy` crate 一家（`src/backend/deploy/`，桌面后端与手机同一份）；
 //! monitor 自举那一刻（本机后端还没起）问的是手上那份字节自己（帧命令 `place-verdict`，CLI 面自动派生）。
@@ -228,6 +229,10 @@ impl Key {
 /// 这一版带着的那几格字节落在哪：后端落点旁边的这一层目录（monitor 起来时落、本机后端装 · 卸时读），文件名是 [`Key::slot_name`]。
 pub const SLOTS_DIR: &str = "slots";
 
+/// 整份读一份后端字节（这一份自己 · 落点那一份 · 部署带着的那几格）最多多少字节：今天一份二十来 MB，留足十倍余量。
+/// 本机后端换落点 · 部署与手机核心装后端都照这一个数（超了怎么办由读的那一处配）。
+pub const BACKEND_BYTES_MAX: u64 = 256 << 20;
+
 /// 表 A 里「有产线」的格子（`release.yml` 真编得出字节的那几格；判据对着 `release.yml` 读）。
 pub const LINES: &[Key] = &[
     Key {
@@ -310,6 +315,26 @@ pub fn identity_of_bytes(bytes: &[u8], marks: Marks<'_>) -> RemoteIdentity {
         i = start;
     }
     RemoteIdentity::of_ids(ids)
+}
+
+// ═══ 换进落点那一下回的那一行（`--place-self`）════════════════════════════════════
+
+/// 新传上去的那一份换进落点成了回的那一行：`{"placed":true,"build_id":…,"skills":{…}}`。没有 `skills` 那一格 ⇒ 旧后端（不顺带装）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PlacedLine {
+    pub placed: bool,
+    pub build_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<SkillsPlaced>,
+}
+
+/// 换进落点之后顺带把这一份带着的整套 ccm skill 装到那台：装上了（写了哪几份）· 已是这一版（一个字节没写）· 没装成（原因；不挡换进落点）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SkillsPlaced {
+    Installed { written: Vec<String> },
+    Current,
+    Failed { why: String },
 }
 
 // ═══ 计划答话的形状 · 戳的序键（换不换是判定，住后端 `deploy` crate）══════════════

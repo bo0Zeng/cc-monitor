@@ -4,22 +4,28 @@
  * 会话面板那一块（提示 · 策略一行 · 顺序）的判据在 `rot-session.vitest.ts` · `rot-order.vitest.ts`。
  */
 import { describe, expect, it, vi } from "vitest";
-import { board, draftKey, type BoardActs, type BoardState } from "../../../src/frontend/ui/rot-board";
+import { board, draftKey, type BoardActs, type BoardState } from "../../../src/frontend/ui/features/accounts/rotation/rot-board";
 import { copyText } from "../../../src/frontend/ui/copy-table";
-import type { RotAccount } from "../../../src/frontend/ui/generated/RotAccount";
-import type { RotCell } from "../../../src/frontend/ui/generated/RotCell";
-import type { RotRow } from "../../../src/frontend/ui/generated/RotRow";
-import type { RotationStrategiesReply } from "../../../src/frontend/ui/generated/RotationStrategiesReply";
-import type { RotationViewReply } from "../../../src/frontend/ui/generated/RotationViewReply";
+import { dispatcher } from "../../../src/frontend/ui/keybindings/registry";
+import type { RotAccount } from "../../../src/frontend/ui/generated/accounts/RotAccount";
+import type { RotCell } from "../../../src/frontend/ui/generated/accounts/RotCell";
+import type { RotRow } from "../../../src/frontend/ui/generated/accounts/RotRow";
+import type { RotationStrategiesReply } from "../../../src/frontend/ui/generated/accounts/RotationStrategiesReply";
+import type { RotationViewReply } from "../../../src/frontend/ui/generated/accounts/RotationViewReply";
 
 const NOW = 1_800_000_000;
 const fact = (account: string, u5: number, u7: number, blocked = false): RotAccount => ({
   account,
   plate: { color: 5, label: account, text: account.slice(0, 2) },
-  full: u5 >= 100 ? ["5h"] : [],
+  meters: [
+    { key: "5h", label: "夹具·5h", used: u5, full: u5 >= 100 },
+    { key: "7d", label: "夹具·7d", used: u7, full: false },
+  ],
   kind: "sub",
-  w5h: { open: true, used: u5, resets: NOW + 3600 },
-  w7d: { open: true, used: u7 },
+  windows: [
+    { key: "5h", span: 18_000, open: true, used: u5, resets: NOW + 3600 },
+    { key: "7d", span: 604_800, open: true, used: u7 },
+  ],
   login: "ok",
   ...(blocked ? { blocked: { why: "used", text: "5h 用满 · 18:30 重置" } } : {}),
 });
@@ -45,7 +51,7 @@ function view(over: Partial<RotationViewReply> = {}): RotationViewReply {
   return {
     now: NOW,
     nowText: "14:30", title: null,
-    strategy: { id: "按权重轮换", description: "第一句说明\n第二句说明\n\n第二段", summary: "第一句说明", rev: "h:1", remove: { enabled: false, why: "夹具·新会话在用这份" }, forNew: true, tzUnknown: false, hand: false },
+    strategy: { id: "按权重轮换", description: "第一句说明\n第二句说明\n\n第二段", summary: "第一句说明", rev: "h:1", remove: { enabled: false, why: "夹具·新会话在用这份" }, plan: true, tzUnknown: false, hand: false },
     board: BOARD,
     start: "",
     current: "",
@@ -77,10 +83,10 @@ function view(over: Partial<RotationViewReply> = {}): RotationViewReply {
 
 const LIST: RotationStrategiesReply = {
   strategies: [
-    { id: "按权重轮换", description: "第一句说明\n第二句说明", summary: "第一句说明", rev: "h:1", remove: { enabled: false, why: "夹具·2 个会话在用", who: "夹具·会话一 · 夹具·会话二" }, forNew: true, tzUnknown: false, hand: false },
-    { id: "夜里省着用", description: "夜里那一句", summary: "夜里那一句", rev: "h:2", remove: { enabled: true }, forNew: false, tzUnknown: false, hand: true },
+    { id: "按权重轮换", description: "第一句说明\n第二句说明", summary: "第一句说明", rev: "h:1", remove: { enabled: false, why: "夹具·2 个会话在用", who: "夹具·会话一 · 夹具·会话二" }, plan: true, tzUnknown: false, hand: false },
+    { id: "夜里省着用", description: "夜里那一句", summary: "夜里那一句", rev: "h:2", remove: { enabled: true }, plan: false, tzUnknown: false, hand: true },
   ],
-  forNew: "按权重轮换",
+  plan: "按权重轮换",
   oldScripts: 0,
 };
 
@@ -89,7 +95,7 @@ function acts() {
     pick: vi.fn(),
     copy: vi.fn(),
     rename: vi.fn(),
-    forNew: vi.fn(),
+    plan: vi.fn(),
     remove: vi.fn(),
     create: vi.fn(),
     add: vi.fn(),
@@ -98,6 +104,7 @@ function acts() {
     open: vi.fn(),
     showFile: vi.fn(),
     setTz: vi.fn(),
+    act: vi.fn(),
     loadNew: vi.fn(),
     toggleOld: vi.fn(),
   } satisfies BoardActs;
@@ -123,7 +130,6 @@ describe("第一行与说明", () => {
 
   it("★ 第一行右边写「设置 · 那台」，没有［编辑策略］（策略就在这里改）", () => {
     const root = draw(view(), state(), acts());
-    expect(button(root, copyText("rot.top.edit"))).toBeUndefined();
     expect(root.textContent).toContain(copyText("rot.top.here", { machine: "夹具机" }));
   });
 
@@ -152,28 +158,29 @@ describe("第一行与说明", () => {
 describe("第一行：下拉与「⋯」", () => {
   const items = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')];
   const menu = (): string[] => items().map((e) => e.textContent ?? "");
-  it("★ 「⋯」：复制 · 改名 · 设为新会话用这份（已是 ⇒ 灰）· 删除（有会话在用 ⇒ 灰）· 新建策略 · 从文件添加；选中的是新会话用的 ⇒ 小标", () => {
+  it("★ 「⋯」：复制 · 改名 · 删除（有会话在用 ⇒ 灰）· 新建策略 · 从文件添加；没有「设为新会话用」「所有会话改用」（这台用哪份只在「本机用」）", () => {
     const a = acts();
     const root = draw(view(), state(), a);
-    expect(root.textContent).toContain(copyText("rot.tag.forNewHere"));
     root.querySelector<HTMLButtonElement>(`button[aria-label="${copyText("rot.more.label")}"]`)!.click();
     const said = menu();
-    for (const k of ["render.codeBlock.copy", "rot.more.rename", "rot.more.forNew", "rsFilewinWriteops.label.delete", "rot.more.create", "rot.more.add"] as const)
+    for (const k of ["render.codeBlock.copy", "rot.more.rename", "rsFilewinWriteops.label.delete", "rot.more.create", "rot.more.add"] as const)
       expect(said.some((t) => t.startsWith(copyText(k))), k).toBe(true);
+    expect(said, "只这五项").toHaveLength(5);
     const item = (k: Parameters<typeof copyText>[0]) => items().find((e) => e.textContent?.startsWith(copyText(k)))!;
-    expect(item("rot.more.forNew").disabled).toBe(true);
     expect(item("rsFilewinWriteops.label.delete").disabled).toBe(true);
     item("rot.more.create").click();
     expect(a.create).toHaveBeenCalledOnce();
   });
 
-  it("★ 下拉：每份带「新会话用」「手写」小标（后端给的）；末尾「新建策略…」", () => {
+  it("★ 下拉：本机用的那份带「本机用」小标 · 手写的带「手写」（后端给的）；末尾「新建策略…」；没有「不轮换」", () => {
     const a = acts();
     const root = draw(view(), state(), a);
     root.querySelector<HTMLButtonElement>(`button[aria-label="${copyText("rot.top.pick")}"]`)!.click();
     const said = menu();
     expect(said.find((t) => t.startsWith("夜里省着用"))).toContain(copyText("rot.tag.hand"));
     expect(said.find((t) => t.startsWith("按权重轮换"))).not.toContain(copyText("rot.tag.hand"));
+    expect(said.find((t) => t.startsWith("按权重轮换"))).toContain(copyText("rot.plan.label"));
+    expect(said.some((t) => t.startsWith(copyText("rot.none.label")))).toBe(false);
     items().find((e) => e.textContent === copyText("rot.more.create"))!.click();
     expect(a.create).toHaveBeenCalledOnce();
   });
@@ -198,26 +205,40 @@ describe("号色 · 号名照视图里那一格", () => {
 });
 
 describe("提示里的按钮", () => {
-  it("★ 出错 ⇒ 看代码（开后端给的那份文件）；时区不明 ⇒ 设时区（设成后端给的那个，悬停写设成哪个）；没给 ⇒ 不出按钮", () => {
+  it("★ 时区不明 ⇒ 设时区（设成后端给的那个，悬停写设成哪个）", () => {
     const a = acts();
-    const root = draw(
-      view({
-        hints: [
-          { hint: { k: "strategyError", error: { line: 12, msg: "Division by zero: 1 / 0" }, path: "/夹具/strategies/夜里省着用.rhai" }, tone: "fail", text: "出错那一句" },
-          { hint: { k: "tzUnknown", zone: "Asia/Shanghai" }, tone: "need", text: "时区那一句" },
-        ],
-      }),
-      state(),
-      a,
-    );
-    button(root, copyText("rot.hint.code"))!.click();
-    expect(a.showFile).toHaveBeenCalledWith("/夹具/strategies/夜里省着用.rhai");
+    const root = draw(view({ hints: [{ hint: { k: "tzUnknown", zone: "Asia/Shanghai" }, tone: "need", text: "时区那一句" }] }), state(), a);
     const tz = button(root, copyText("rot.hint.setTz"))!;
     expect(tz.title).toBe(copyText("rot.hint.setTzTip", { zone: "Asia/Shanghai" }));
     tz.click();
     expect(a.setTz).toHaveBeenCalledWith("Asia/Shanghai");
-    const bare = draw(view({ hints: [{ hint: { k: "strategyError", error: { msg: "文件没了" } }, tone: "fail", text: "夹具·出错那一句" }] }), state(), acts());
-    expect(button(bare, copyText("rot.hint.code"))).toBeUndefined();
+  });
+
+  it("★ 出错那一条的按钮照后端给齐的那张表：字 · 悬停照抄、先后照表，点了把那一格原样交出去；表空 ⇒ 不出按钮", () => {
+    const a = acts();
+    const rewrite = { k: "rewrite" as const };
+    const code = { k: "code" as const, path: "/夹具/strategies/夜里省着用.rhai" };
+    const err = {
+      hint: { k: "strategyError" as const, error: { line: 3, msg: "old ctx" } },
+      tone: "fail" as const,
+      text: "夹具·旧写法那一句",
+      acts: [
+        { does: rewrite, label: "夹具·重写", tip: "夹具·重写的悬停" },
+        { does: code, label: "夹具·看代码" },
+      ],
+    };
+    const root = draw(view({ hints: [err] }), state(), a);
+    const bs = [...root.querySelectorAll<HTMLButtonElement>('[data-rot-hint="strategyError"] button[data-rot-act]')];
+    expect(bs.map((b) => [b.textContent?.trim(), b.dataset.rotAct])).toEqual([
+      ["夹具·重写", "rewrite"],
+      ["夹具·看代码", "code"],
+    ]);
+    expect(bs[0].title).toBe("夹具·重写的悬停");
+    bs[0].click();
+    bs[1].click();
+    expect(a.act.mock.calls).toEqual([[err.acts[0]], [err.acts[1]]]);
+    const bare = draw(view({ hints: [{ ...err, acts: undefined }] }), state(), acts());
+    expect(bare.querySelectorAll('[data-rot-hint="strategyError"] button[data-rot-act]')).toHaveLength(0);
   });
 
   it("★ 出错那一条带复制详情（原话，后端给的）；别的提示没有", () => {
@@ -275,11 +296,20 @@ describe("号牌与点开一个号", () => {
   });
 
   it("★ 号牌上那条小计量画不画满照后端说的用满了的那几窗（不照用量自己比）", () => {
-    const v = view({ accounts: [{ ...fact("work", 94, 40), full: ["7d"] }, { ...fact("team", 100, 30), full: [] }, fact("lab", 35, 20)] });
+    const full = (a: RotAccount, keys: string[]): RotAccount => ({ ...a, meters: a.meters.map((m) => ({ ...m, full: keys.includes(m.key) })) });
+    const v = view({ accounts: [full(fact("work", 94, 40), ["7d"]), full(fact("team", 100, 30), []), fact("lab", 35, 20)] });
     const root = draw(v, state(), acts());
     const fills = (account: string) => [...root.querySelector<HTMLElement>(`[data-account="${account}"]`)!.querySelectorAll<HTMLElement>("i")].map((e) => e.dataset.full ?? "");
     expect(fills("work")).toEqual(["", "true"]);
     expect(fills("team")).toEqual(["", ""]);
+  });
+
+  it("★ 号有几窗画几条、窗名照后端写的：只有一窗 30 天的号画一条「30 天」", () => {
+    const codex: RotAccount = { ...fact("lab", 35, 20), meters: [{ key: "30d", label: "夹具·30 天", used: 42, full: false }], windows: [{ key: "30d", span: 2_592_000, open: true, used: 42 }] };
+    const root = draw(view({ accounts: [fact("work", 94, 40), fact("team", 100, 30), codex] }), state(), acts());
+    const rows = (account: string) => [...root.querySelector<HTMLElement>(`[data-account="${account}"]`)!.querySelectorAll<HTMLElement>("[data-win]")];
+    expect(rows("lab").map((r) => [r.dataset.win, r.querySelector("em")!.textContent])).toEqual([["30d", "夹具·30 天"]]);
+    expect(rows("work").map((r) => r.dataset.win)).toEqual(["5h", "7d"]);
   });
 
   it("★ 拖第 1 张松在第 3 张上 ⇒ 交「第 0 行挪到第 2 行前头」那个意图（怎么排是后端的）", () => {
@@ -292,6 +322,26 @@ describe("号牌与点开一个号", () => {
     document.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 240, clientY: 10 }));
     expect(a.edit.mock.calls).toEqual([[{ move: { from: 0, to: 2 } }]]);
     expect(a.open).not.toHaveBeenCalled();
+  });
+
+  it("★ 拖着号牌时系统取消（pointercancel）· 按 Esc ⇒ 收手：摘掉拿起的样子、不交意图；之后别处松手也不开号、不挪", () => {
+    dispatcher.applyOverrides({});
+    dispatcher.start();
+    for (const end of ["cancel", "esc"] as const) {
+      const a = acts();
+      const root = draw(view(), state(), a);
+      const cards = [...root.querySelectorAll<HTMLElement>("[data-account]")];
+      cards.forEach((c, k) => (c.getBoundingClientRect = () => ({ left: k * 100, right: k * 100 + 90, top: 0, bottom: 30, width: 90, height: 30, x: k * 100, y: 0, toJSON: () => ({}) })));
+      cards[0].dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 40, clientY: 10 }));
+      document.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 140, clientY: 10 }));
+      expect(cards[0].dataset.lifted, end).toBe("true");
+      if (end === "cancel") document.dispatchEvent(new MouseEvent("pointercancel", { bubbles: true }));
+      else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+      expect(cards[0].dataset.lifted, end).toBeUndefined();
+      document.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 240, clientY: 10 }));
+      expect(a.edit, end).not.toHaveBeenCalled();
+      expect(a.open, end).not.toHaveBeenCalled();
+    }
   });
 
   it("★ 点开 lab：那一行的字与格照回包（标签是后端挑好的字，跟总体的画虚线）；改开关 ⇒ 交「lab 那一行设这一格」", () => {

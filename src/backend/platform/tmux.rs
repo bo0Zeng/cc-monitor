@@ -1,5 +1,5 @@
 //! 这台的 tmux：**平台**这一维（编译期定死的 [`TMUX_PLATFORM`]）× **探针**那一维（扫 `PATH`）。
-//! 「这台机器上做不到哪些命令」（后端库根的 hello 那一格）· 起会话命令行的能力（`control::ccm::launcher_with`）·
+//! 「这台机器上做不到哪些命令」（后端库根的 hello 那一格）· 起会话命令行的能力（`control::sessions::launch::ccm::launcher_with`）·
 //! 能力账按 target 现推都从这里问，不另立一份平台知识。
 
 /// 与世界打交道的那一半 —— 给定 `PATH` 的值，`tmux` 在不在它上面。

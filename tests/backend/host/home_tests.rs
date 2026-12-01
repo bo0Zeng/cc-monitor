@@ -1,4 +1,5 @@
-//! 托管终端的家：同一个 id 的家里留着上一个托管进程的 `facts.json`（读不懂 · 比声明新）⇒ 占家那一下删掉，事实照写。
+//! 托管终端的家：同一个 id 的家里留着上一个托管进程的 `sock` · `facts.json`（读不懂 · 比声明新）⇒ 占家那一下删掉，事实照写；
+//! 占家拒了（id 不合 · `sock` 路径超上限）盘上一样不留；托管名单一个终端一行。
 
 use super::*;
 
@@ -85,4 +86,56 @@ fn the_host_listing_has_one_row_per_terminal() {
         listing(&[], at, &tz).trim_end(),
         copy_text("beHost.hosts.none", &[])
     );
+}
+
+/// 占家那一下 id 不合 · `sock` 路径超上限 ⇒ 拒，盘上一样都不留：数据根与 `hosts/` 都不建。
+#[test]
+fn a_refused_claim_leaves_no_data_root_and_no_hosts_dir() {
+    let (own, data) = super::super::run::test_support::sandbox_own("refused");
+    std::fs::remove_dir_all(&data).expect("先拿掉数据根");
+    for bad in ["", ".bin", "a/b", "..", "a b"] {
+        assert!(Home::claim(&own, bad).is_err(), "{bad:?} 该拒");
+        assert!(
+            !data.exists(),
+            "{bad:?}：拒了还建了数据根 {}",
+            data.display()
+        );
+    }
+    if own_chan::BOUND_AS_FILE {
+        let tag = format!("long-{}", "x".repeat(SOCK_PATH_MAX));
+        let (own, data) = super::super::run::test_support::sandbox_own(&tag);
+        std::fs::remove_dir_all(&data).expect("先拿掉数据根");
+        assert!(Home::claim(&own, "h1").is_err(), "sock 路径超上限该拒");
+        assert!(
+            !data.exists(),
+            "sock 太长拒了还建了数据根 {}",
+            data.display()
+        );
+    }
+}
+
+/// 上一个托管进程没收尾留下的 `sock` 与 `facts.json`：锁到了这一个手里 ⇒ 占家那一下两份都删掉，家目录留着、照样占得到。
+#[test]
+fn leftovers_of_the_previous_host_are_removed_when_the_lock_is_taken() {
+    let (own, data) = super::super::run::test_support::sandbox_own("leftovers");
+    let id = "hm-leftovers";
+    let dir = data.join(HOSTS).join(id);
+    std::fs::create_dir_all(&dir).expect("建上一个的家");
+    std::fs::write(dir.join(SOCK), b"").expect("留下上一个的套接字");
+    let previous = Facts {
+        id: id.into(),
+        name: "previous".into(),
+        ..Facts::default()
+    };
+    std::fs::write(
+        dir.join(FACTS),
+        serde_json::to_vec(&previous).expect("编上一个的事实"),
+    )
+    .expect("留下上一个的事实");
+    let home = Home::claim(&own, id).expect("占家");
+    assert!(!dir.join(SOCK).exists(), "上一个的套接字还在");
+    assert!(!dir.join(FACTS).exists(), "上一个的事实还在");
+    assert!(dir.is_dir(), "家目录该留着");
+    home.clear();
+    let _ = std::fs::remove_dir_all(&data);
 }

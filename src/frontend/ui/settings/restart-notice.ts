@@ -9,7 +9,7 @@
  */
 import { LS_KEYS, parseStored } from "../local-storage";
 import { copyText } from "../copy-table";
-import { restartNowButton } from "./restart-now";
+import { restartNowButton, type RestartDeps } from "./restart-now";
 
 type Listener = (reasons: string[]) => void;
 
@@ -95,12 +95,12 @@ function notify(): void {
  * 底部常驻条：只在有待生效改动时出现。不给「知道了」按钮（改动还没生效不会因为点了一下就不成立）；
  * 消失只有两个办法：真的重启，或把那一项拨回这次运行起来时的值。
  */
-export function createRestartBar(): HTMLElement {
+export function createRestartBar(restart: RestartDeps): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "settings-restart-bar";
   bar.setAttribute("role", "status");
   const text = document.createElement("span");
-  bar.append(text, restartNowButton());
+  bar.append(text, restartNowButton(restart));
   const render = (list: string[]): void => {
     bar.hidden = list.length === 0;
     text.textContent = list.length === 0 ? "" : copyText("restartNotice.render.pending", { n: list.length, list: list.join(copyText("kit.text.sep")) });

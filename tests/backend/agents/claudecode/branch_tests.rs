@@ -5,6 +5,17 @@
 //! `build_branch_records` 走祖先回溯、逐字段对齐原生 fork 形状、拒 sidechain 与未知 uuid；`is_plain_sid` 拒能拼出别的路径的 sid。
 
 use super::build_branch_records;
+use crate::agents::MemLines;
+
+/// 一串已解好的记录当一份源，从尾往前交给改写那一面；拒法投成那一句。
+fn branch(
+    lines: &[serde_json::Value],
+    message: &str,
+    src: &str,
+    new: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    build_branch_records(&mut MemLines::new(lines), message, src, new).map_err(|f| f.to_string())
+}
 // `find_session_file` 先过的那一把闸就是这一条，判据钉它。
 use shell_quote_core::session_id_ok as is_plain_sid;
 
@@ -83,7 +94,7 @@ fn native_shape_session() -> Vec<serde_json::Value> {
 #[test]
 fn branch_matches_native_fork_shape() {
     let lines = native_shape_session();
-    let out = build_branch_records(&lines, "u4", "SRC", "NEW").unwrap();
+    let out = branch(&lines, "u4", "SRC", "NEW").unwrap();
 
     // ① 祖先回溯，**不是**线性切片。
     //    线性切片会给出 9 条（多出 mode/u6/u7/ai-title/file-history-snapshot）。
@@ -152,7 +163,7 @@ fn branch_matches_native_fork_shape() {
 #[test]
 fn branch_output_is_stable_while_source_keeps_growing() {
     let base = native_shape_session();
-    let before = build_branch_records(&base, "u4", "SRC", "NEW").unwrap();
+    let before = branch(&base, "u4", "SRC", "NEW").unwrap();
 
     // 模拟：分叉之后对话继续，还顺手 ESC 回退出一条新旁支
     let mut grown = base.clone();
@@ -165,7 +176,7 @@ fn branch_output_is_stable_while_source_keeps_growing() {
         "timestamp":"t91","sessionId":"SRC"}),
     );
     grown.push(serde_json::json!({"type":"mode","sessionId":"SRC","mode":"plan"}));
-    let after = build_branch_records(&grown, "u4", "SRC", "NEW").unwrap();
+    let after = branch(&grown, "u4", "SRC", "NEW").unwrap();
 
     assert_eq!(
         before, after,
@@ -182,13 +193,13 @@ fn branch_rejects_sidechain_record() {
         "timestamp":"t8","sessionId":"SRC","isSidechain":true,
         "message":{"role":"assistant","content":"subagent"}}),
     );
-    let err = build_branch_records(&lines, "sc1", "SRC", "NEW").unwrap_err();
+    let err = branch(&lines, "sc1", "SRC", "NEW").unwrap_err();
     assert!(err.contains("sidechain"), "got: {err}");
 
     // 反向自检：`isSidechain: false` 是**正常会话的常态**（真机 244/244 条都带着这个键），
     // 按「字段存在即拒」会把所有正常会话拒光。
     assert!(
-        build_branch_records(&lines, "u4", "SRC", "NEW").is_ok(),
+        branch(&lines, "u4", "SRC", "NEW").is_ok(),
         "isSidechain:false 的记录必须照常可分叉"
     );
 }
@@ -211,7 +222,7 @@ fn sample_session() -> Vec<serde_json::Value> {
 fn branch_copies_ancestor_prefix_in_native_format() {
     let lines = sample_session();
     // 从分叉点 u4 建分支
-    let out = build_branch_records(&lines, "u4", "SRC", "NEWSID").unwrap();
+    let out = branch(&lines, "u4", "SRC", "NEWSID").unwrap();
     // 只保留祖先链 u1→u4（顺序、根→分叉点），排除分叉后 u5 与废弃兄弟 u6
     let uuids: Vec<&str> = out
         .iter()
@@ -238,7 +249,7 @@ fn branch_copies_ancestor_prefix_in_native_format() {
 fn branch_at_leaf_includes_whole_active_path() {
     let lines = sample_session();
     // 从活跃叶 u5 建分支 → 整条主干 u1..u5，废弃兄弟 u6 仍排除
-    let out = build_branch_records(&lines, "u5", "SRC", "N2").unwrap();
+    let out = branch(&lines, "u5", "SRC", "N2").unwrap();
     let uuids: Vec<&str> = out
         .iter()
         .map(|r| r.get("uuid").unwrap().as_str().unwrap())
@@ -249,13 +260,13 @@ fn branch_at_leaf_includes_whole_active_path() {
 #[test]
 fn branch_rejects_unknown_message_uuid() {
     let lines = sample_session();
-    let err = build_branch_records(&lines, "does-not-exist", "SRC", "N3").unwrap_err();
+    let err = branch(&lines, "does-not-exist", "SRC", "N3").unwrap_err();
     assert!(err.contains("not found"), "got: {err}");
 }
 
 #[test]
 fn branch_at_root_yields_single_clean_root() {
-    let out = build_branch_records(&sample_session(), "u1", "SRC", "N").unwrap();
+    let out = branch(&sample_session(), "u1", "SRC", "N").unwrap();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].get("uuid").unwrap(), "u1");
     assert!(
@@ -281,7 +292,7 @@ fn branch_nulls_dangling_root_parent() {
         .as_object_mut()
         .unwrap()
         .insert("parentUuid".into(), serde_json::json!("ghost-not-here"));
-    let out = build_branch_records(&lines, "u4", "SRC", "N").unwrap();
+    let out = branch(&lines, "u4", "SRC", "N").unwrap();
     let uuids: Vec<&str> = out
         .iter()
         .map(|r| r.get("uuid").unwrap().as_str().unwrap())
@@ -291,4 +302,76 @@ fn branch_nulls_dangling_root_parent() {
         out[0].get("parentUuid").unwrap().is_null(),
         "链断的新 root parentUuid 应置 null"
     );
+}
+
+/// 一份压缩过的会话：压缩之前 p0→p1→p2，压缩边界 b1（`parentUuid` 为空，`logicalParentUuid` 指回 p2），之后 c1→c2→c3。
+fn compacted_session() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({"type":"user","uuid":"p0","parentUuid":null,"sessionId":"SRC"}),
+        serde_json::json!({"type":"assistant","uuid":"p1","parentUuid":"p0","sessionId":"SRC"}),
+        serde_json::json!({"type":"user","uuid":"p2","parentUuid":"p1","sessionId":"SRC"}),
+        serde_json::json!({"type":"system","subtype":"compact_boundary","uuid":"b1","parentUuid":null,
+            "logicalParentUuid":"p2","sessionId":"SRC"}),
+        serde_json::json!({"type":"user","uuid":"c1","parentUuid":"b1","sessionId":"SRC"}),
+        serde_json::json!({"type":"assistant","uuid":"c2","parentUuid":"c1","sessionId":"SRC"}),
+        serde_json::json!({"type":"user","uuid":"c3","parentUuid":"c2","sessionId":"SRC"}),
+    ]
+}
+
+/// ★ 从尾往前读，读到这一串的根（压缩边界）就停：压缩之前的一行都不取。
+#[test]
+fn a_fork_after_the_compaction_stops_at_its_boundary() {
+    let lines = compacted_session();
+    let mut src = MemLines::new(&lines);
+    let out = build_branch_records(&mut src, "c2", "SRC", "N").unwrap();
+    let uuids: Vec<&str> = out.iter().map(|r| r["uuid"].as_str().unwrap()).collect();
+    assert_eq!(uuids, vec!["b1", "c1", "c2"]);
+    assert_eq!(src.pulled, 4, "c3 · c2 · c1 · b1 四行，压缩之前的不读");
+}
+
+/// ★ 分叉点在压缩之前 ⇒ 读到它那一段的根。
+#[test]
+fn a_fork_before_the_compaction_reads_back_to_its_own_root() {
+    let lines = compacted_session();
+    let mut src = MemLines::new(&lines);
+    let out = build_branch_records(&mut src, "p1", "SRC", "N").unwrap();
+    let uuids: Vec<&str> = out.iter().map(|r| r["uuid"].as_str().unwrap()).collect();
+    assert_eq!(uuids, vec!["p0", "p1"]);
+    assert_eq!(src.pulled, lines.len(), "读到文件头那一行为止");
+}
+
+/// ★ 同一 uuid 两行（至少一次送达留下的重复）⇒ 取靠前那一行，不论它在链的哪一处。
+#[test]
+fn the_first_of_two_lines_with_one_uuid_wins() {
+    let mut lines = sample_session();
+    lines.push(
+        serde_json::json!({"type":"assistant","uuid":"u2","parentUuid":"u1","timestamp":"late",
+        "sessionId":"SRC","message":{"role":"assistant","content":"dup"}}),
+    );
+    lines.push(
+        serde_json::json!({"type":"user","uuid":"u4","parentUuid":"u2","timestamp":"late",
+        "sessionId":"SRC"}),
+    );
+    let out = branch(&lines, "u4", "SRC", "N").unwrap();
+    let uuids: Vec<&str> = out.iter().map(|r| r["uuid"].as_str().unwrap()).collect();
+    assert_eq!(
+        uuids,
+        vec!["u1", "u2", "u3", "u4"],
+        "分叉点与链上都取靠前那一份"
+    );
+    assert_eq!(out[1]["timestamp"], "t2");
+    assert_eq!(out[3]["timestamp"], "t4");
+}
+
+/// 环防御：parentUuid 指回已走过的那一行 ⇒ 走到那里就停（读到文件头，不死循环），新根置空。
+#[test]
+fn a_parent_cycle_ends_the_walk() {
+    let lines = vec![
+        serde_json::json!({"type":"user","uuid":"a","parentUuid":"b","sessionId":"SRC"}),
+        serde_json::json!({"type":"user","uuid":"b","parentUuid":"a","sessionId":"SRC"}),
+    ];
+    let out = branch(&lines, "a", "SRC", "N").unwrap();
+    let uuids: Vec<&str> = out.iter().map(|r| r["uuid"].as_str().unwrap()).collect();
+    assert_eq!(uuids, vec!["b", "a"]);
+    assert!(out[0]["parentUuid"].is_null());
 }

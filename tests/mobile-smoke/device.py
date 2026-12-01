@@ -54,7 +54,7 @@ def shots(name):
     got = []
     for mode in ("no", "yes"):
         adb("shell", "cmd", "uimode", "night", mode)
-        time.sleep(2)
+        ui.pause(2)
         p = os.path.join(OUT, f"{name}-{'亮' if mode == 'no' else '暗'}.png")
         open(p, "wb").write(ui.adb("exec-out", "screencap", "-p").stdout)
         got.append(p)
@@ -197,7 +197,7 @@ def to_session(title):
     if not wait(title, 30):
         raise Red(f"会话列表里没有「{title}」")
     tap(title)
-    time.sleep(2)
+    ui.pause(2)
 
 
 def foreground():
@@ -208,7 +208,7 @@ def foreground():
 
 def home():
     adb("shell", "input", "keyevent", "3")
-    time.sleep(2)
+    ui.pause(2)
 
 
 # ── 准备：钥匙 ＋ 机器 ＋ 一条会话 ──
@@ -219,16 +219,16 @@ state = {}
 def prepare():
     key = open(os.path.join(BOX, "sshd", "client_ed25519")).read().splitlines()
     smoke.launch(fresh=True)
-    tap(t("mobIdentity.page.title")); time.sleep(1)
+    tap(t("mobIdentity.page.title")); ui.pause(1)
     smoke.open_import()
     tap(t("machineForm.field.name")); smoke.typed("smoke")
-    tap(t("mobIdentity.import.pem")); time.sleep(0.5)
+    tap(t("mobIdentity.import.pem")); ui.pause(0.5)
     smoke.type_key(key)
     tap(t("mobIdentity.import.ok"))
     ok = wait("SHA256:", 40)
     if not ok:
         raise Red("钥匙没导进来")
-    tap(t("mobKit.act.back")); time.sleep(1)
+    tap(t("mobKit.act.back")); ui.pause(1)
     smoke.add_host("devbox")
     smoke.drawer(t("mobDrawer.item.sessions"))
     if not wait_listed(45):
@@ -302,8 +302,8 @@ def background_case(label, enter, leave, lines=3, gap=4.0, hold=20.0):
     said = [f"{D} {label} {i}" for i in range(1, lines + 1)]
     for s in said:
         send(name, s)
-        time.sleep(gap)
-    time.sleep(hold)
+        ui.pause(gap, exact=True)
+    ui.pause(hold, exact=True)
     leave()
     after_pid = adb("shell", "pidof", PKG).strip()
     if BREAK == "reconnect":
@@ -364,12 +364,12 @@ def item2():
 
     def kill_in():
         adb("shell", "am", "kill", PKG)
-        time.sleep(1)
+        ui.pause(1)
         return ""
 
     def stop_in():
         adb("shell", "am", "force-stop", PKG)
-        time.sleep(1)
+        ui.pause(1)
         if adb("shell", "pidof", PKG).strip():
             raise Red("force-stop 之后进程还在")
         return ""
@@ -461,7 +461,7 @@ def item3():
     console_ok = base is not None and shaped is not None and shaped - base >= 800
     notes.append(f"控制台 delay 1000 改前 {base}ms 改后 {shaped}ms（{'管用' if console_ok else '不管用'}）")
     adb("emu", "gsm", "data", "off")
-    time.sleep(6)
+    ui.pause(6)
     cut = nc_ms()
     adb("emu", "gsm", "data", "on")
     nums["控制台 gsm data off 之后连上（ms）"] = cut
@@ -484,12 +484,12 @@ def item3():
     for secs in (15, 90):
         label = f"cut{secs}"
         cut_host(True)
-        time.sleep(2)
+        ui.pause(2)
         if nc_ms() is not None:
             cut_host(False)
             raise Red("断了之后模拟器照样连得通台架（没断成）")
         send(state["name"], f"{D} {label}")
-        time.sleep(secs)
+        ui.pause(secs, exact=True)
         if ui.find(f"替身收到：{D} {label}") is not None:
             cut_host(False)
             raise Red(f"断着网，「{D} {label}」的回答却上屏了（没断成）")
@@ -523,7 +523,7 @@ def add_host_via(name, host, port, jump=None):
     smoke.to_chat()
     smoke.drawer(t("mobDrawer.server.named", name=""))
     tap(t("mobHosts.fab.aria"))
-    time.sleep(1.5)
+    ui.pause(1.5)
     tap(t("machineForm.field.name")); smoke.typed(name)
     tap(t("machineForm.field.host")); smoke.typed(host)
     tap("22")
@@ -533,13 +533,13 @@ def add_host_via(name, host, port, jump=None):
     tap(t("machineForm.field.user")); smoke.typed(smoke.USER)
     smoke.hide_keyboard()
     adb("shell", "input", "swipe", "540", "1600", "540", "400", "400")
-    time.sleep(1)
+    ui.pause(1)
     tap("smoke")
     if jump:
         tap(f"{jump} ({smoke.host_alias()})")
-        time.sleep(0.5)
+        ui.pause(0.5)
     tap(t("rsFilewinShell.editor.save"))
-    time.sleep(2)
+    ui.pause(2)
 
 
 def files_listed(t0, secs):
@@ -573,12 +573,12 @@ def cut_and_back(label, secs, name):
     smoke.to_chat()
     to_session(state["slow_title"])
     cut_host(True)
-    time.sleep(2)
+    ui.pause(2)
     if nc_ms() is not None:
         cut_host(False)
         raise Red("断了之后模拟器照样连得通台架（没断成）")
     send(name, f"{D} {label}")
-    time.sleep(secs)
+    ui.pause(secs, exact=True)
     if BREAK == "reconnect":
         break_reconnect()
         rig("hop", "down")
@@ -673,7 +673,7 @@ def typed_in_terminal(path):
     """在开着的终端里敲一行 touch，台架家里 secs 内出现那个文件 ⇒ True。"""
     smoke.typed(f"touch {path}")
     adb("shell", "input", "keyevent", "66")
-    time.sleep(1.5)
+    ui.pause(1.5)
     return rig("ssh", f"test -e {path} && echo y").stdout.strip() == "y"
 
 
@@ -682,15 +682,15 @@ def item6():
     try:
         smoke.to_chat()
         smoke.drawer(t("main.cmd.openTerminals"))
-        time.sleep(4)
+        ui.pause(4)
         if not any(typed_in_terminal(f"~/work/{D}t6a") for _ in range(5)):
             raise Red("常驻后端起不来时终端一开始就打不进字（SSH 本身是通的）")
         cut_host(True)
-        time.sleep(2)
+        ui.pause(2)
         if nc_ms() is not None:
             cut_host(False)
             raise Red("断了之后模拟器照样连得通台架（没断成）")
-        time.sleep(30)
+        ui.pause(30, exact=True)
         cut_host(False)
         t0 = time.time()
         back, n = None, 0
@@ -720,11 +720,11 @@ def cold_offline():
     smoke.to_chat()
     adb("shell", "am", "force-stop", PKG)
     airplane(True)
-    time.sleep(3)
+    ui.pause(3)
     if nc_ms() is not None:
         raise Red("飞行模式下模拟器照样连得通台架（没断成）")
     adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
-    time.sleep(20)
+    ui.pause(20)
 
 
 def back_by_itself(label, ready):
@@ -785,7 +785,7 @@ def as_root():
     if adb("shell", "id", "-u").strip() == "0":
         return True
     adb("root")
-    time.sleep(2)
+    ui.pause(2)
     adb("wait-for-device")
     for _ in range(20):
         if adb("shell", "getprop", "sys.boot_completed").strip() == "1":

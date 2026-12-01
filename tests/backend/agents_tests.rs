@@ -131,7 +131,10 @@ fn the_launch_faces_agree_with_the_golden_table() {
             "resume_kind" => resume_kind_of(f.resume_token).to_string(),
             "nested_env" => f.nested_env.join(" "),
             "launch_args" => f.launch_args.join(" "),
-            "preset_sid" => f.preset_sid.unwrap_or_default().to_string(),
+            // 先定会话号的那个旗标住绑号那一格（`Bind::Preset { flag }`）。
+            "preset_sid" => preset_flag_among(REGISTRY, agent)
+                .unwrap_or_default()
+                .to_string(),
             // 每一档写成 `档名: 参数 参数`，档与档之间 ` · `。
             "permission" => f
                 .permission
@@ -186,19 +189,6 @@ fn exactly_one_family_is_the_default_and_exactly_one_owns_the_credentials_file()
         [crate::agents::default_kind()],
         "声明默认的不是恰一家：{defaults:?}"
     );
-    let owners: Vec<&str> = REGISTRY
-        .iter()
-        .filter_map(|a| a.upstream.as_ref())
-        .filter(|u| u.owns_credentials_file)
-        .map(|u| u.route_id)
-        .collect();
-    // 期望值手写（不从注册表现推）：声明 `owns_credentials_file` 那一格的恰是 `claude-code` 那一行的默认上游；
-    // 上游选择装表时照 `Upstreams::file_agent` 读的也是这一家（`upstream_select/table_tests` 那条钉着）。
-    assert_eq!(
-        owners,
-        ["claude-code"],
-        "声明拥有凭据文件的不是恰 claude-code 一家：{owners:?}"
-    );
 }
 
 /// ★★ 收 agent 名字的入口只有一种认法（`pick_kind_among`）：没写 / 写空 ⇒ 默认那一家；拼错 ⇒ 报错、列出认得的几家，**不落默认**。
@@ -221,6 +211,7 @@ fn an_agent_name_left_out_is_the_default_and_a_misspelled_one_is_refused() {
         launch,
         compact_request: None,
         clear_request: None,
+        shell_prefix: None,
         local: None,
         live: crate::agents::LiveBy::Unknown,
         asks: None,
@@ -321,7 +312,7 @@ fn the_resume_kind_column_matches_reality() {
 }
 
 /// ★ 一个家：嵌套会话标记这几个名字在后端生产段里只作为串字面量出现在 `agents/claudecode/resume.rs`（恰各一处），
-/// `control/ccm/` 零处（它按注册表读）；monitor 生产树零处（它读生成物）。异源：名字取自金样，不取自被测常量。
+/// `control/sessions/launch/ccm/` 零处（它按注册表读）；monitor 生产树零处（它读生成物）。异源：名字取自金样，不取自被测常量。
 #[test]
 fn the_launch_facts_are_spelled_in_one_place() {
     let rows = golden_rows();
@@ -540,13 +531,53 @@ fn render_family_said(registry: &[crate::agents::Adapter]) -> String {
     s
 }
 
-/// 生成 `src/frontend/ui/generated/agent-profile-table.ts`。
+/// 生成 `src/frontend/ui/generated/agent-profile-table.ts`（落点之外都在 [export_profile_table_to]）。
 #[test]
 fn export_bindings_agent_profile_table() {
-    let out =
-        guard_core::addr::repo_root().join("src/frontend/ui/generated/agent-profile-table.ts");
-    std::fs::write(&out, render_agent_profile_table())
-        .unwrap_or_else(|e| panic!("写不进 {}：{e}", out.display()));
+    export_profile_table_to(
+        &guard_core::addr::repo_root().join("src/frontend/ui/generated/agent-profile-table.ts"),
+    );
+}
+
+/// 家名表写到 [out]：盘上那一份已与现算的逐字节相同 ⇒ 不写、修改时刻不变（壳那棵 `include_str!` 它，写一次就整棵重编）；
+/// 不同 · 不在 ⇒ 写成现算的那一份。
+fn export_profile_table_to(out: &std::path::Path) {
+    let text = render_agent_profile_table();
+    if std::fs::read(out).is_ok_and(|was| was == text.as_bytes()) {
+        return;
+    }
+    std::fs::write(out, text).unwrap_or_else(|e| panic!("写不进 {}：{e}", out.display()));
+}
+
+/// ★ 家名表那一份内容没变就不写（对着导出那一下本身）：不在 ⇒ 写出来；相同 ⇒ 修改时刻不变；盘上换了别的 ⇒ 写回现算的。
+#[test]
+fn the_profile_table_is_written_only_when_it_changes() {
+    let dir = test_home::scratch("profile-table-write");
+    let out = dir.join("agent-profile-table.ts");
+    let want = render_agent_profile_table();
+    export_profile_table_to(&out);
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        want,
+        "不在 ⇒ 写出来"
+    );
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(&out)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    export_profile_table_to(&out);
+    assert_eq!(
+        std::fs::metadata(&out).unwrap().modified().unwrap(),
+        old,
+        "内容相同还写了一遍"
+    );
+    std::fs::write(&out, "stale\n").unwrap();
+    export_profile_table_to(&out);
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), want, "内容变了没写");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// ★ 家名表收注册表每一家（不只起会话那几家）：没有起会话面、行头声明了叫法的照抄；没声明的给照实那一句、不露 kind；
@@ -581,9 +612,9 @@ fn the_family_name_table_takes_every_row_head_not_only_launchable_ones() {
 fn ccm_makes_no_resume_decision_since_it_became_a_shell() {
     let src = guard_core::addr::repo_root().join("src/backend");
     let ccm: String = [
-        "control/ccm/mod.rs",
+        "control/sessions/launch/ccm/mod.rs",
         "wire/ccm_line/argv.rs",
-        "control/ccm/plan.rs",
+        "control/sessions/launch/ccm/plan.rs",
     ]
     .iter()
     .map(|f| std::fs::read_to_string(src.join(f)).unwrap_or_else(|e| panic!("读不到 {f}：{e}")))
@@ -596,7 +627,7 @@ fn ccm_makes_no_resume_decision_since_it_became_a_shell() {
     );
     assert!(
         !ccm.contains("fn resume_flag(") && !ccm.contains("beArgv.validate.noResume"),
-        "`control/ccm/` 又长出了 resume 的决定 —— ccm 只看不吃 `--resume`。"
+        "`control/sessions/launch/ccm/` 又长出了 resume 的决定 —— ccm 只看不吃 `--resume`。"
     );
 }
 
@@ -750,6 +781,7 @@ const fn accounts(config_file: &'static str) -> AccountsFace {
         shared_root,
         email_in: no_email,
         login: None,
+        api_key: None,
         sign_in: None,
         session_env: crate::agents::SessionEnvKeys {
             config_dir: "",
@@ -787,6 +819,7 @@ fn two_families() -> Vec<Adapter> {
         launch: None,
         compact_request: None,
         clear_request: None,
+        shell_prefix: None,
         local: None,
         live: crate::agents::LiveBy::Unknown,
         asks: None,
@@ -806,6 +839,7 @@ fn two_families() -> Vec<Adapter> {
                 plugin_cells: None,
                 session_scan: |_, _| crate::agents::SessionAssets::default(),
                 builtin_commands: &[],
+                skills_slash: false,
             },
             alpha_mcp,
             accounts("alpha.json"),
@@ -824,6 +858,7 @@ fn two_families() -> Vec<Adapter> {
                 plugin_cells: None,
                 session_scan: |_, _| crate::agents::SessionAssets::default(),
                 builtin_commands: &[],
+                skills_slash: false,
             },
             beta_mcp,
             accounts("beta.json"),
@@ -1028,7 +1063,6 @@ fn a_stored_route_name_becomes_a_route_id_in_one_place() {
     );
     assert_eq!(route_named("gone-agent"), None);
     assert!(usage_of(id).is_some());
-    assert!(login_of(id).is_some());
     assert!(quota_read_of(id).is_some());
     assert!(window_slot_of(id).is_some() && window_key_of(id).is_some());
 }
@@ -1355,4 +1389,71 @@ fn each_account_home_of_a_synth_history_family_lists_its_own_sessions() {
         "两个号各一份 ⇒ 各在自己的家底下"
     );
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ★ shell 前缀：注册表每一家都声明了、都是 `!`（逐行查，不点名哪一家）；认不出的家 ⇒ `None`；
+/// `shell_prefixes()` 去重后正是各家声明的那几个，没有前缀的家不列。
+#[test]
+fn every_family_declares_bang_as_its_shell_prefix() {
+    for a in REGISTRY {
+        assert_eq!(a.shell_prefix, Some("!"), "{} 的 shell 前缀", a.kind);
+        assert_eq!(shell_prefix_of(a.kind), Some("!"));
+    }
+    assert_eq!(shell_prefix_of("夹具·认不出"), None);
+    assert_eq!(shell_prefixes(), vec!["!"]);
+    let row = |p| Adapter {
+        shell_prefix: p,
+        ..crate::agents::fake::bare_row(crate::agents::fake::home)
+    };
+    let reg = [row(Some("!")), row(None), row(Some("$")), row(Some("!"))];
+    assert_eq!(
+        shell_prefixes_among(&reg),
+        vec!["!", "$"],
+        "去重、没有前缀的不列、照注册表的先后"
+    );
+}
+
+// ── 条目上写不写家名 · 一家的叫法（`unless_default` · `said_when_several` · `family_said_among`）────────
+
+/// ★ 默认那一家不写家名：是默认那一家 ⇒ 不写；别家 ⇒ 写它的 kind；没交默认那一家 ⇒ 都写。
+#[test]
+fn only_the_default_family_goes_unnamed() {
+    assert_eq!(unless_default("alpha", Some("alpha")), None);
+    assert_eq!(unless_default("beta", Some("alpha")), Some("beta"));
+    assert_eq!(unless_default("alpha", None), Some("alpha"));
+}
+
+/// ★ 一张单子每条写不写家的叫法：缺家的算默认那一家（明写它的与缺家的同一家）；认出来的家去重后不止一家 ⇒ 每条写各自的叫法，
+/// 只一家 ⇒ 都不写；没有默认那一家时缺家的算另一家、那几条不写。叫法照行头声明的，认不出 ⇒ 「未声明」那一句、不露 kind。
+#[test]
+fn families_are_named_on_a_list_only_when_it_holds_several() {
+    let registry = [
+        crate::agents::fake::family_row("alpha", "CCM_A_DIR", "a", true, || None),
+        crate::agents::fake::family_row("beta", "CCM_B_DIR", "b", false, || None),
+    ];
+    let a = crate::agents::fake::said_of("alpha").to_string();
+    let b = crate::agents::fake::said_of("beta").to_string();
+    assert_eq!(
+        said_when_several(&registry, Some("alpha"), &[None, Some("alpha")]),
+        vec![None, None],
+        "缺家的与明写默认那一家的是同一家 ⇒ 只一家、都不写"
+    );
+    assert_eq!(
+        said_when_several(
+            &registry,
+            Some("alpha"),
+            &[None, Some("beta"), Some("alpha")]
+        ),
+        vec![Some(a.clone()), Some(b.clone()), Some(a)],
+    );
+    assert_eq!(
+        said_when_several(&registry, None, &[None, Some("beta")]),
+        vec![None, Some(b)],
+        "没有默认那一家：缺家的算另一家、它那条不写"
+    );
+    assert_eq!(
+        family_said_among(&registry, "gamma"),
+        copy_core::copy_text("rsAgents.family.unsaid", &[])
+    );
+    assert!(!family_said_among(&registry, "gamma").contains("gamma"));
 }

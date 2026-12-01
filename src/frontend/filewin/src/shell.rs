@@ -84,8 +84,6 @@ type InlineDone = Arc<Mutex<Option<(u64, Result<String, super::source::Failed>)>
 ///
 /// ⚠ 它**只把 home 当一条缺省路径**，不去读 home 里的任何东西 —— 零次 `read_dir`。
 /// 拿不到 home 就退到 `.`（当前工作目录），**不猜一个路径出来**。
-/// 测试构建里不编：那里的选择框是答「没选」的替身，不弹系统框。
-#[cfg(not(test))]
 #[expect(
     clippy::disallowed_methods,
     reason = "本包取主目录只在这一处（用不了 `data_paths`），只当存盘框起始的目录"
@@ -256,7 +254,7 @@ pub struct FileWindow {
     plan_notice: Arc<Mutex<Option<String>>>,
     /// 🔴**「就是这个文件」** —— 要高亮的那一行的名字 ＋ 滚过去了没有。
     ///
-    /// 会话工具卡 → 文件跳转那一形（`src/frontend/ui/cards/index.ts::openRemoteFileInSftp`）靠它。
+    /// 会话工具卡 → 文件跳转那一形（`src/frontend/ui/features/sessions/record/cards/index.ts::openRemoteFileInSftp`）靠它。
     ///
     /// ⚠ 两个字段刻意分开：**高亮要一直留着**（一帧的高亮在连续重绘的窗口上等于看不见），
     /// 而**滚只滚一次**（每帧都滚就把用户自己的滚动按住了）。
@@ -453,7 +451,7 @@ impl FileWindow {
     }
 
     /// 此刻那一台的样子：断在哪一段 · 那台说做不到的那几条命令（接上时问到的能力事实）。
-    fn here(&self) -> cmd_wire::files::Here {
+    pub(super) fn here(&self) -> cmd_wire::files::Here {
         cmd_wire::files::Here {
             offline: self.gate.cut(),
             unavailable: self
@@ -485,6 +483,7 @@ impl FileWindow {
             picked: self.picked_rows().iter().map(Listed::ls_row).collect(),
             here: seen.here.clone(),
             plan: self.picked_owner().map(|(_, o)| o.label),
+            modes: None,
         };
         self.menu_seen = Some(seen);
         {
@@ -665,7 +664,7 @@ impl FileWindow {
             offer: Default::default(),
             trips: Vec::new(),
             edit_raw: None,
-            picker: super::picker::native(),
+            picker: super::picker::none(),
             pick_board: super::picker::PickBoard::default(),
             copy_prompt: None,
             machines: Vec::new(),
@@ -775,16 +774,42 @@ impl FileWindow {
                 // 带这一刻选的那一档走；换档会重列一趟，号 +1，这一趟落地时就作废了。
                 let by = self.sort;
                 h.spawn(async move {
+                    // 手上没有记号（进了一个新目录）⇒ 先只要头一窗、落地就画；头上的总数比这一窗多 ⇒ 同一趟带它的记号接着要整份。
+                    let first = held.is_none();
+                    let r = super::source::list_via_backend_at(
+                        &line,
+                        &origin,
+                        cwd.clone(),
+                        super::source::LS_LIMIT,
+                        by,
+                        held,
+                        first.then(super::source::first_window),
+                    )
+                    .await;
+                    // 余下那一趟先占一格在飞：头一窗落地减掉它那一格时，列表不在两趟之间闪成「列完了」。
+                    if first {
+                        l.hold_for_rest();
+                    }
+                    // 打不开那一句由落地那一处在判号那把锁里记（`store_listed_if_current`）。
+                    let landed = store_listed_if_current(&l, mine, r);
+                    if !first {
+                        return;
+                    }
+                    // 换了目录 · 重问过 · 整份已到手 ⇒ 不要余下的（`follow_on` 在判号那把锁里判），占的那一格还回去。
+                    let Some(held) = landed.then(|| l.follow_on(mine)).flatten() else {
+                        l.release_rest();
+                        return;
+                    };
                     let r = super::source::list_via_backend_at(
                         &line,
                         &origin,
                         cwd,
                         super::source::LS_LIMIT,
                         by,
-                        held,
+                        Some(held),
+                        None,
                     )
                     .await;
-                    // 打不开那一句由落地那一处在判号那把锁里记（`store_listed_if_current`）。
                     store_listed_if_current(&l, mine, r);
                 });
                 self.reload_plan(h, mine);

@@ -14,15 +14,18 @@ use super::{equal, rule};
 /// 原话变量的名字。
 const RAW_NAMES: &[&str] = &["e", "err", "stderr", "stdout", "out"];
 
+/// [`LEDGER`] 的处数之和；登在 `exit_debt_base_tests::CEILINGS`，对着与 main 的分叉点只许变小。
+const LEDGER_CAP: usize = 4;
+
 /// 今天还在的那几处（文件 → 处数），各带理由。改好一处就减一（两向相等：多了红、少了不减也红）。
 const LEDGER: &[(&str, usize, &str)] = &[
     (
-        "src/backend/control/session_open/mod.rs",
+        "src/backend/control/sessions/launch/session_open/mod.rs",
         1,
         "当 ccm 起自己那一趟：找不到自身可执行文件",
     ),
     (
-        "src/backend/faces/read_face.rs",
+        "src/backend/faces/sessions/record/read_face.rs",
         3,
         "读面开文件 / 序列化：待收进带原话的读法",
     ),
@@ -74,6 +77,12 @@ fn a_failure_sentence_is_never_the_raw_words_directly() {
             LEDGER.iter().map(|(f, n, _)| (f.to_string(), *n)),
         );
     });
+}
+
+/// 登记的处数之和就是 [`LEDGER_CAP`]（那个上限登在 `exit_debt_base_tests::CEILINGS`，对着分叉点只许变小）。
+#[test]
+fn the_ledger_adds_up_to_its_cap() {
+    assert_eq!(LEDGER.iter().map(|(_, n, _)| n).sum::<usize>(), LEDGER_CAP);
 }
 
 /// 正控：认得出那几形，认不出的不误报。

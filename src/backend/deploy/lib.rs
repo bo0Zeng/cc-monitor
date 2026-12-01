@@ -1,11 +1,11 @@
 //! **装 / 升级远端后端的判定与编排**：桌面与手机同一份。
 //!
-//! 照桌面五步走：① 出计划（[`plan`]）· ② 取字节 ＋ 自检 · ③ 放进暂存区 ＋ 读回（`ssh_dial::sftp::put_verified`）→ 那一份自己换进落点（`--place-self`）· ④ 判读回 ＋ 收拾残件 ·
+//! 照桌面五步走：① 出计划（[`plan`]）· ② 取字节 ＋ 自检 · ③ 放进暂存区（`ssh_dial::sftp::put_atomic`）＋ 核放对了（那台算的摘要对上就是；对不上或算不出才整份读回比）→ 那一份自己换进落点（`--place-self`）· ④ 判读回 ＋ 收拾残件 ·
 //! ⑤ 起常驻 / 换旧的（远端 ccm 自己的 `--resident-ensure [--replace]`；新旧由那台常驻后端回 attach 行时判）。
 //!
 //! 两端都调 [`install`]（①–④ 一趟，字节是宿主交来的一份文件，每一步那一句是 [`Step::said`]、结局那一句是 [`Plan::said`]）；⑤ 由宿主跑 `--resident-ensure --replace`
 //! （那一步那一句也是 [`Step::said`]）。卸载是 [`uninstall`]：同样只写暂存区，由传上去的那一份删落点那一份。
-//! - 桌面：本机常驻后端答帧命令 `deploy-install`（`control/deploy_plan.rs`，薄薄一层：入参 · 进度帧 · 回包形状 · 码），字节是 monitor 落成的文件；
+//! - 桌面：本机常驻后端答帧命令 `deploy-install`（`control/machines/deploy_plan.rs`，薄薄一层：入参 · 进度帧 · 回包形状 · 码），字节是 monitor 落成的文件；
 //! - 手机：mobcore 直接调，字节是 App 从包里解出来的那一份文件。
 //!
 //! 契约那一半（表 A 的键与行 · 戳格式 · 答话形状 · 落点路径）住 `deploy_contract` / `relay_route_core`；本 crate 只放判定与编排。
@@ -27,7 +27,7 @@ use ssh_dial::{Captured, DialRequest};
 
 mod install;
 pub mod machine;
-pub use install::{install, uninstall, Load, Place, Removed, Slot, Step, STAGED_STEM};
+pub use install::{digest_cmd, install, uninstall, Load, Place, Removed, Slot, Step, STAGED_STEM};
 
 /// 身份戳的两个界标（住契约 crate）。
 pub const MARKS: Marks<'static> = Marks {
@@ -308,6 +308,8 @@ pub struct Plan {
     pub action: DeployAction,
     /// 暂存区里上一趟部署没人要的件（家目录相对）；照删。列不出那个目录 ⇒ 空（下次再问）。
     pub leftovers: Vec<String>,
+    /// 换进落点那一下顺带装整套 ccm skill 的结局（那台回的那一行带的）；没换落点 · 旧后端不带 ⇒ `None`。
+    pub skills: Option<deploy_contract::SkillsPlaced>,
 }
 
 /// 落点那一份是谁：先 stat（没有 / 0 字节就不必再问），在就扫它字节里的身份戳。
@@ -333,7 +335,7 @@ async fn slot_of(facing: &dyn Facing, carried: &[Key], machine: &str) -> Result<
     let said = |r: Refusal| refused(&r, machine);
     let got = facing.exec(UNAME_CMD.to_string()).await.map_err(|e| {
         Said::new(
-            "unreachable",
+            cmd_wire::failed::UNREACHABLE,
             copy_text(
                 "rsSftp.deploy.unameFailed",
                 &[("machine", machine), ("why", &e)],
@@ -401,6 +403,7 @@ pub(crate) async fn plan_and_landing(
             expected,
             action,
             leftovers,
+            skills: None,
         },
         had_one,
     ))

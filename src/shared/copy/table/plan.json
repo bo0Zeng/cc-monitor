@@ -1,0 +1,1343 @@
+{
+  "entries": {
+    "main.cmd.planKeywords": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "plan pb planned-build 计划",
+      "args": []
+    },
+    "settingsPanel.pbDir.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "pb 路径",
+      "args": []
+    },
+    "settingsPanel.pbDir.placeholder": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "planned-build 根目录",
+      "args": []
+    },
+    "settingsPanel.pbDir.help": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "planned-build 根目录 · 填写后只用该目录 · 留空则用各 agent 插件中已安装的",
+      "args": []
+    },
+    "settingsPanel.pbDir.cleared": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已改用各 agent 插件中已安装的 planned-build",
+      "args": []
+    },
+    "settingsPanel.pbDir.saveFailed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "pb 路径未保存 · {why}",
+      "args": ["why"]
+    },
+    "bePlan.dump.noPythonHint": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "planned-build 要 python3",
+      "args": []
+    },
+    "bePlan.dump.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读计划超时 · {dur}",
+      "args": ["dur"]
+    },
+    "bePlan.face.shape": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取计划失败 · 内容无法解析",
+      "args": []
+    },
+    "bePlan.command.timedOut": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "pb {verb} 超时 · {dur}",
+      "args": ["verb", "dur"]
+    },
+    "bePlan.command.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "pb {verb} 失败 · 内部错误 · 退出码 {rc}",
+      "args": ["verb", "rc"]
+    },
+    "bePlan.command.noPage": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "pb render 未给出页面路径",
+      "args": []
+    },
+    "bePlan.command.noVerb": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "需要更新 · 计划不可用\nplanned-build 缺 {verb}",
+      "args": ["verb"]
+    },
+    "bePlan.command.humanOnly": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "pb {verb} 是用户命令 · 只许人发起 · 发起方带 agent 身份 · 未启动 pb",
+      "args": ["verb"]
+    },
+    "bePlan.command.noSlice": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "工作区里无仓库「{slice}」",
+      "args": ["slice"]
+    },
+    "bePlan.dump.notRun": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "planned-build 启动失败",
+      "args": []
+    },
+    "bePlan.dump.noDump": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "planned-build 缺 dump",
+      "args": []
+    },
+    "bePlan.dump.tooOld": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "需要更新 · 计划不可用",
+      "args": []
+    },
+    "bePlan.dump.exited": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读计划失败 · 内部错误 · 退出码 {rc}",
+      "args": ["rc"]
+    },
+    "bePlan.dump.unparsable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "planned-build 输出内容无法解析",
+      "args": []
+    },
+    "bePlan.dump.shape": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "需较新的 planned-build（输出形状 9 及以上） · 现为形状 {shape}",
+      "args": ["shape"]
+    },
+    "bePlan.dump.field": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "planned-build 输出缺「{field}」或类型不对",
+      "args": ["field"]
+    },
+    "bePlan.groups.unread": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "读取组失败 · {why}",
+      "args": ["why"]
+    },
+    "bePlan.new.repoAt": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "仓库 {dir}",
+      "args": ["dir"]
+    },
+    "bePlan.new.existing": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已有此片 · {domain} · 只切换",
+      "args": ["domain"]
+    },
+    "bePlan.new.existingBare": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "已有此片 · 只切换",
+      "args": []
+    },
+    "bePlan.face.noPb": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未安装 planned-build",
+      "args": []
+    },
+    "bePlan.face.pbDirGone": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "未找到 planned-build",
+      "args": []
+    },
+    "bePlan.face.pbDirGoneHint": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "pb 路径 {dir} 下无 planned-build · 改填 · 或清空以使用各 agent 插件中已安装的",
+      "args": ["dir"]
+    },
+    "bePlan.pbDir.missing": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 不存在",
+      "args": ["dir"]
+    },
+    "bePlan.pbDir.noEntry": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 下无 planned-build · 填它的根目录（含 skills/planned-build）",
+      "args": ["dir"]
+    },
+    "bePlan.pbDir.notRunnable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{dir} 里的 planned-build 运行失败 · {why}",
+      "args": ["dir", "why"]
+    },
+    "bePlan.pbDir.ok": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "可用 · planned-build 在 {dir}",
+      "args": ["dir"]
+    },
+    "bePlan.face.notWorkspace": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "不在 planned-build 工作区里",
+      "args": []
+    },
+    "bePlan.review.noHome": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "认可与退回未记下 · 主目录不存在",
+      "args": []
+    },
+    "bePlan.review.notRead": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该工作区未读过 · 先打开计划页",
+      "args": []
+    },
+    "bePlan.review.noSuchNeed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该条已不在需手动里 · 刷新计划后再看",
+      "args": []
+    },
+    "bePlan.review.notAckable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "agent 提问的条目需在会话里回答 · 不接受认可",
+      "args": []
+    },
+    "bePlan.review.noSuchCell": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "计划里无此节点 · 刷新计划后再看",
+      "args": []
+    },
+    "bePlan.review.noTarget": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "该节点无{role} · 需换一个接收方",
+      "args": ["role"]
+    },
+    "sessionState.planReturn.ended": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "会话已结束 · 复制此行 · 恢复会话后粘贴",
+      "args": []
+    },
+    "sessionState.planReturn.resume": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "{session} 已结束 · 发送时先恢复 · 此行作为第一句",
+      "args": ["session"]
+    },
+    "bePlan.return.unknown": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "无法识别负责的会话 · 复制此行自行粘贴",
+      "args": []
+    },
+    "bePlan.return.line": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "人 · {id} {title}：{text}",
+      "args": ["id", "title", "text"]
+    },
+    "bePlan.ask.line": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "看 {id}「{title}」：",
+      "args": ["id", "title"]
+    },
+    "bePlan.ask.lineBare": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "看 {id}：",
+      "args": ["id"]
+    },
+    "bePlan.ask.noSuchAlias": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "别名 {alias} 不可用 · {why}",
+      "args": ["alias", "why"]
+    },
+    "bePlan.ask.noTmux": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "向图提问的会话只能在 tmux 里启动 · 无 tmux",
+      "args": [],
+      "limited": ["tmux"]
+    },
+    "bePlan.ask.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "向图提问 · {title}",
+      "args": ["title"]
+    },
+    "bePlan.ask.runsAccount": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "账号 {account}（来自 {from}）",
+      "args": ["account", "from"]
+    },
+    "bePlan.ask.runsBase": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "不用账号（来自 {from}）",
+      "args": ["from"]
+    },
+    "bePlan.ask.runsGroup": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "进分组「{group}」",
+      "args": ["group"]
+    },
+    "bePlan.face.noView": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "无 agent 视角 · 刷新计划后再看",
+      "args": []
+    },
+    "bePlan.state.decided": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已定",
+      "args": []
+    },
+    "bePlan.state.removeValue": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "-{value}",
+      "args": ["value"]
+    },
+    "plan.page.search": {
+      "kind": "control",
+      "role": "占位",
+      "zh": "按标题找",
+      "args": []
+    },
+    "plan.page.whole": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "整张图",
+      "args": []
+    },
+    "plan.page.wholeHint": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "pb render · 在浏览器里开 pb 画的整张图",
+      "args": []
+    },
+    "plan.page.wholeRemote": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "只在本机",
+      "args": []
+    },
+    "plan.page.wholeOpened": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "整张图已在浏览器里打开",
+      "args": []
+    },
+    "plan.page.wholeFailed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "整张图打开失败",
+      "args": []
+    },
+    "plan.adopt.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "接过仓库…",
+      "args": []
+    },
+    "plan.adopt.hint": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "pb adopt · 把 {path} 交由 pb 按规则管理",
+      "args": ["path"]
+    },
+    "plan.adopt.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "接过「{slice}」的仓库",
+      "args": ["slice"]
+    },
+    "plan.adopt.action": {
+      "kind": "action",
+      "role": "确认框",
+      "zh": "接过仓库",
+      "args": []
+    },
+    "plan.adopt.body": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "之后 pb 按规则管理 {path} · 不能退回只做计划",
+      "args": ["path"]
+    },
+    "plan.adopt.switchNote": {
+      "kind": "body",
+      "role": "确认框",
+      "zh": "「{slice}」不是当前仓库 · 先切成它",
+      "args": ["slice"]
+    },
+    "plan.adopt.done": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "「{slice}」的仓库已接过 · {path}",
+      "args": ["slice", "path"]
+    },
+    "plan.adopt.switched": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "当前仓库改为「{slice}」",
+      "args": ["slice"]
+    },
+    "plan.adopt.failed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "接过仓库失败",
+      "args": []
+    },
+    "plan.sub.docsOnly": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "只做计划",
+      "args": []
+    },
+    "plan.sub.docsOnlyHint": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "pb 只管理图 · {path} 由外部修改、pb 不管理 · 接管仓库后按规则管理",
+      "args": ["path"]
+    },
+    "plan.auto.label": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "自动继续",
+      "args": []
+    },
+    "plan.auto.scope": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "管工作区 {ws} 的全部仓库：{list}",
+      "args": ["ws", "list"]
+    },
+    "plan.auto.cmds": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "开：pb continue · 关：pb pause",
+      "args": []
+    },
+    "plan.auto.what": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "开启时每轮结束后 agent 自行约下一轮 · 需人工盯着时关闭",
+      "args": []
+    },
+    "plan.auto.failed": {
+      "kind": "error",
+      "role": "原因格",
+      "zh": "切换失败 · {reason}",
+      "args": ["reason"]
+    },
+    "plan.sub.standing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "站在 {title}",
+      "args": ["title"]
+    },
+    "plan.sub.red": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{n} 条不通过",
+      "args": ["n"]
+    },
+    "plan.filter.open": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "未确认的",
+      "args": []
+    },
+    "plan.review.topDone": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "顶层全部已确认 · 需过目",
+      "args": []
+    },
+    "plan.review.topDoneWhat": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "顶层已确认 {done} / {of} · project 阶段「{phase}」",
+      "args": ["done", "of", "phase"]
+    },
+    "plan.review.red": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "不通过 · {rule} · 权力范围「{block}」",
+      "args": ["rule", "block"]
+    },
+    "plan.review.redFix": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "改法（pb 给的）：{fix}",
+      "args": ["fix"]
+    },
+    "plan.review.ask": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "agent 在此节点提问 · 等回答",
+      "args": []
+    },
+    "plan.review.askGo": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "去会话答",
+      "args": []
+    },
+    "sessionState.planReview.ended": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "负责人的会话已结束",
+      "args": []
+    },
+    "plan.review.endedWhat": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "根节点未确认 · 底下已确认 {done}/{of}",
+      "args": ["done", "of"]
+    },
+    "plan.review.endedOpen": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "根节点未确认",
+      "args": []
+    },
+    "plan.review.endedSub": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "负责人是 agent · 主会话也已结束",
+      "args": []
+    },
+    "plan.review.resume": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复会话",
+      "args": []
+    },
+    "plan.review.pos": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "需手动 {i} / {n}",
+      "args": ["i", "n"]
+    },
+    "plan.review.next": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "下一条",
+      "args": []
+    },
+    "plan.review.ack": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "认可",
+      "args": []
+    },
+    "plan.review.ackNote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "认可只记在 cc-monitor · 不写计划仓",
+      "args": []
+    },
+    "plan.review.acked": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已认可 · {what}",
+      "args": ["what"]
+    },
+    "plan.review.ackFailed": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "认可未记录",
+      "args": []
+    },
+    "plan.review.return": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "退回…",
+      "args": []
+    },
+    "plan.review.tell": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "说给负责的…",
+      "args": []
+    },
+    "plan.return.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "退回「{title}」",
+      "args": ["title"]
+    },
+    "plan.return.titleSend": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "说给负责的 · {title}",
+      "args": ["title"]
+    },
+    "plan.return.what": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "要改什么",
+      "args": []
+    },
+    "plan.return.to": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "发送给",
+      "args": []
+    },
+    "plan.return.roleOwner": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "负责的（权力范围「{block}」的负责人）",
+      "args": ["block"]
+    },
+    "plan.return.roleSigner": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "写得动它的（上一级）",
+      "args": []
+    },
+    "plan.return.noSigner": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "pb 未给 signer",
+      "args": []
+    },
+    "plan.return.noOwner": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "此节点无负责人",
+      "args": []
+    },
+    "plan.return.line": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "发送的一行",
+      "args": []
+    },
+    "plan.return.lineNote": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "只带事实 · agent 收到后如何处理由 pb 告知",
+      "args": []
+    },
+    "plan.return.send": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "退回",
+      "args": []
+    },
+    "plan.return.autoSwitched": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "默认项无法送达 · 改选上一级",
+      "args": []
+    },
+    "plan.return.copyLine": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制此行",
+      "args": []
+    },
+    "plan.return.sent": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已排进 {session} 的输入队",
+      "args": ["session"]
+    },
+    "plan.return.resumeSend": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复并退回",
+      "args": []
+    },
+    "plan.return.resumeTell": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "恢复并发送",
+      "args": []
+    },
+    "plan.return.copied": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已复制此行",
+      "args": []
+    },
+    "plan.bar.returned": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已退回 · 已发送给 {session} · {time} · 等对方在底下加节点或改正文",
+      "args": ["session", "time"]
+    },
+    "plan.bar.landedChild": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "退回已生效 · 底下新加「{title}」",
+      "args": ["title"]
+    },
+    "plan.bar.landedBody": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "退回已生效 · 正文已改",
+      "args": []
+    },
+    "plan.head.top": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "project",
+      "args": []
+    },
+    "plan.strip.sliceUnreadable": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "读取失败 · {reason}",
+      "args": ["reason"]
+    },
+    "plan.strip.stale": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "下面是 {time} 读到的",
+      "args": ["time"]
+    },
+    "plan.empty.text": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "无计划",
+      "args": []
+    },
+    "plan.empty.hint": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "会话的工作目录在 planned-build 工作区里时自动列出",
+      "args": []
+    },
+    "plan.empty.add": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "添加工作区…",
+      "args": []
+    },
+    "plan.empty.setPb": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "填 pb 路径…",
+      "args": []
+    },
+    "plan.fresh.title": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "{name} · {domain} · 无图",
+      "args": ["name", "domain"]
+    },
+    "plan.fresh.titleBare": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "{name} · 无图",
+      "args": ["name"]
+    },
+    "plan.fresh.hint": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "新会话发出下方交接说明以认领 project · 图随之出现",
+      "args": []
+    },
+    "plan.fresh.newSession": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新会话认领…",
+      "args": []
+    },
+    "plan.addWs.title": {
+      "kind": "title",
+      "role": "确认框",
+      "zh": "添加工作区",
+      "args": []
+    },
+    "plan.outline.label": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "计划大纲",
+      "args": []
+    },
+    "plan.outline.rootProgress": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{done}/{of} 已确认",
+      "args": ["done", "of"]
+    },
+    "plan.whyShort.nosign": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "待确认",
+      "args": []
+    },
+    "plan.whyShort.upper": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "等上一级",
+      "args": []
+    },
+    "plan.whyShort.inside": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{done}/{of}",
+      "args": ["done", "of"]
+    },
+    "plan.overview.top": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "顶层已确认 {done} / {of}",
+      "args": ["done", "of"]
+    },
+    "plan.overview.readAt": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读于 {time}",
+      "args": ["time"]
+    },
+    "plan.overview.progress": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "顶层进度",
+      "args": []
+    },
+    "plan.blocks.block": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "权力范围",
+      "args": []
+    },
+    "plan.blocks.owner": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "负责人",
+      "args": []
+    },
+    "plan.blocks.phase": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "阶段",
+      "args": []
+    },
+    "plan.blocks.at": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "站在",
+      "args": []
+    },
+    "plan.blocks.inside": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "底下已确认",
+      "args": []
+    },
+    "plan.who.sub": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{session} 的 agent",
+      "args": ["session"]
+    },
+    "plan.who.unknown": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法识别 · {id}",
+      "args": ["id"]
+    },
+    "plan.who.copied": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已复制完整 id",
+      "args": []
+    },
+    "plan.cell.blockRoot": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "权力范围「{block}」的根节点 · 负责人",
+      "args": ["block"]
+    },
+    "plan.cell.grower": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "负责它的",
+      "args": []
+    },
+    "plan.cell.toSession": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "切到会话",
+      "args": []
+    },
+    "plan.cell.design": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "要做成什么样",
+      "args": []
+    },
+    "plan.cell.inside": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "里面",
+      "args": []
+    },
+    "plan.cell.edges": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "连着的 · 连着它的",
+      "args": []
+    },
+    "plan.cell.files": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "管的文件",
+      "args": []
+    },
+    "plan.cell.agentView": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "agent 站在此节点看到的",
+      "args": []
+    },
+    "plan.cell.agentViewHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "pb 印给 agent 的一段",
+      "args": []
+    },
+    "plan.cell.idLine": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "跟 agent 说时用：",
+      "args": []
+    },
+    "plan.cell.copyId": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "复制编号",
+      "args": []
+    },
+    "plan.cell.copied": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已复制 {id}",
+      "args": ["id"]
+    },
+    "plan.edge.group": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{word} · {n}",
+      "args": ["word", "n"]
+    },
+    "plan.edge.out": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它{word}",
+      "args": ["word"]
+    },
+    "plan.edge.in": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{word}它的",
+      "args": ["word"]
+    },
+    "plan.edge.afterOut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它排在后面",
+      "args": []
+    },
+    "plan.edge.afterIn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "排在它后面的",
+      "args": []
+    },
+    "plan.edge.replacesOut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它替换",
+      "args": []
+    },
+    "plan.edge.replacesIn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "替换它的",
+      "args": []
+    },
+    "plan.file.state": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "对账",
+      "args": []
+    },
+    "plan.file.note": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "长度",
+      "args": []
+    },
+    "plan.file.also": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "也声明它的",
+      "args": []
+    },
+    "plan.cell.coversAll": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "管全部",
+      "args": []
+    },
+    "plan.cell.rings": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "圈",
+      "args": []
+    },
+    "plan.ring.in": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "圈住它的",
+      "args": []
+    },
+    "plan.ring.out": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它圈住的",
+      "args": []
+    },
+    "plan.group.clear": {
+      "kind": "aria",
+      "role": "读屏",
+      "zh": "取消按组筛选",
+      "args": []
+    },
+    "plan.group.none": {
+      "kind": "body",
+      "role": "空态",
+      "zh": "本组在当前片无认领的权力范围",
+      "args": []
+    },
+    "plan.new.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新计划…",
+      "args": []
+    },
+    "plan.new.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "新计划",
+      "args": []
+    },
+    "plan.new.switch": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "切换到此片",
+      "args": []
+    },
+    "plan.new.workspace": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "工作区",
+      "args": []
+    },
+    "plan.new.workspaceHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "向上未找到工作区时此目录成为工作区根",
+      "args": []
+    },
+    "plan.new.known": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已有工作区",
+      "args": []
+    },
+    "plan.new.cwd": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "会话的工作目录",
+      "args": []
+    },
+    "plan.new.pathHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "相对工作区根 · 最后一段是片名",
+      "args": []
+    },
+    "plan.new.domain": {
+      "kind": "control",
+      "role": "标签",
+      "zh": "领域",
+      "args": []
+    },
+    "plan.new.domainHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "建后不改",
+      "args": []
+    },
+    "plan.new.lineHint": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "之后在会话里 pb claim 认领此片",
+      "args": []
+    },
+    "plan.new.needPath": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需填路径",
+      "args": []
+    },
+    "plan.new.needDomain": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "需选领域",
+      "args": []
+    },
+    "plan.new.created": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已登记",
+      "args": []
+    },
+    "plan.edge.withOut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它连着",
+      "args": []
+    },
+    "plan.edge.withIn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "连着它的",
+      "args": []
+    },
+    "plan.edge.toOut": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "它指向",
+      "args": []
+    },
+    "plan.edge.toIn": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "指向它的",
+      "args": []
+    },
+    "plan.whyShort.undecided": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "待人定",
+      "args": []
+    },
+    "bePlan.command.adopted": {
+      "kind": "body",
+      "role": "说明",
+      "zh": "「{slice}」的仓库已接过",
+      "args": ["slice"]
+    },
+    "plan.state.evidencedBy": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "依据它的",
+      "args": []
+    },
+    "plan.state.pending": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "待执行",
+      "args": []
+    },
+    "plan.state.inner": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "有能力或模块子节点的 · 已确认由 pb 按底下节点自动加上",
+      "args": []
+    },
+    "plan.state.none": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未记状态",
+      "args": []
+    },
+    "plan.fileState.missing": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "缺",
+      "args": []
+    },
+    "plan.fileState.broken": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "坏",
+      "args": []
+    },
+    "plan.fileState.uncommitted": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未提交",
+      "args": []
+    },
+    "plan.audit.head": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "审图",
+      "args": []
+    },
+    "plan.audit.colWhat": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "审哪",
+      "args": []
+    },
+    "plan.audit.colBy": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "谁按的",
+      "args": []
+    },
+    "plan.audit.colResult": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "结果",
+      "args": []
+    },
+    "plan.audit.tree": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "{cell} 整棵",
+      "args": ["cell"]
+    },
+    "plan.audit.whole": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "整个仓库",
+      "args": []
+    },
+    "plan.audit.changed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "上次审图后的改动 · {n}",
+      "args": ["n"]
+    },
+    "plan.audit.person": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "人",
+      "args": []
+    },
+    "plan.audit.done": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "已审完 · 问题 {n}",
+      "args": ["n"]
+    },
+    "plan.audit.unfinished": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "未完成",
+      "args": []
+    },
+    "plan.audit.failed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法启动 · {why}",
+      "args": ["why"]
+    },
+    "plan.handoff.title": {
+      "kind": "title",
+      "role": "标题",
+      "zh": "交接说明",
+      "args": []
+    },
+    "plan.handoff.copy": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "复制交接说明",
+      "args": []
+    },
+    "plan.handoff.copied": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "已复制交接说明 · 认领码向上一级索取",
+      "args": []
+    },
+    "plan.handoff.none": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无交接说明 · {reason}",
+      "args": ["reason"]
+    },
+    "plan.takeover.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "新会话接手…",
+      "args": []
+    },
+    "plan.ask.open": {
+      "kind": "action",
+      "role": "按钮",
+      "zh": "向图提问…",
+      "args": []
+    },
+    "plan.ask.failed": {
+      "kind": "body",
+      "role": "toast",
+      "zh": "提问框打开失败",
+      "args": []
+    },
+    "plan.takeover.unbuilt": {
+      "kind": "body",
+      "role": "悬停",
+      "zh": "未建 · 下一趟 update 建好后可接手",
+      "args": []
+    },
+    "plan.check.unparsed": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "无法判定的节点 · {list}",
+      "args": ["list"]
+    },
+    "plan.check.unreadable": {
+      "kind": "body",
+      "role": "片段",
+      "zh": "读取失败 · {file}",
+      "args": ["file"]
+    }
+  }
+}

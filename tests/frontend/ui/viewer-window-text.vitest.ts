@@ -3,8 +3,8 @@
  * 系统标题 `{会话标题} · {状态} · {项目} · {机器}`（本机远端同一句），状态说不清写「状态不明」。
  */
 import { describe, it, expect } from "vitest";
-import { windowStatus, windowTitle } from "../../../src/frontend/ui/viewer-window-text";
-import type { HistoryRow } from "../../../src/frontend/ui/history-list-reads";
+import { windowStatus, windowTitle } from "../../../src/frontend/ui/features/sessions/record/viewer-window-text";
+import type { HistoryRow } from "../../../src/frontend/ui/features/sessions/history/history-list-reads";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";

@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { importSshHosts } from "../../../src/frontend/ui/ssh-config-reads";
+import { importSshHosts } from "../../../src/frontend/ui/features/machines/ssh-config-reads";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import { REPO_ROOT } from "../../test-support/repo-root";
 import { chanArgsJson, chanReply, NO_CHANNEL, type ChanCallArgs } from "../../test-support/chan-fake";

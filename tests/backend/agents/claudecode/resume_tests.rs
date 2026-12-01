@@ -122,7 +122,7 @@ fn every_mode_the_session_can_be_in_has_its_words() {
     ]);
     assert_eq!(known, in_records, "有字的档与记录里会写的档不是同一组");
     // 期望的字照键直接从文案表取（不经这一家给字的那条链）。
-    let table: serde_json::Value = serde_json::from_str(copy_core::TABLE_JSON).unwrap();
+    let table: serde_json::Value = serde_json::json!({ "entries": copy_core::table() });
     let said = |key: &str| table["entries"][key]["zh"].as_str().map(str::to_owned);
     for (m, key) in [
         ("default", "beAsk.choice.planManual"),

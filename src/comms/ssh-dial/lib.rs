@@ -10,19 +10,20 @@
 //!
 //! ```text
 //! 上行  stream / shell 时是原样写进 SSH channel 的字节；capture · forward 时不读（读到 EOF ＝ 对面走了）
-//! 下行  ack 之前只有一种行 {"stage":{…}}（[`StageRow`]，契约 `cmd_wire::dial`；阶段只经 [`stage`] 那几个构造函数造）：stages=true 时攒下的拨号阶段在 ack 之前一次写出；
+//! 下行  ack 之前只有一种行 {"stage":{…}}（[`StageRow`]，契约 `cmd_wire::machines::dial`；阶段只经 [`stage`] 那几个构造函数造）：stages=true 时攒下的拨号阶段在 ack 之前一次写出；
 //!       progress=true 时每过一步当场一行 {"stage":{"kind":"step","step":"tcp|banner|hostkey|auth|tunnel|channel"}}（[`step`]；不攒）
 //!       然后恰好一行 ack（DialAck，`\n` 结尾）
 //!       其后按用法：stream / shell 原样字节 · capture 一行 Captured 后结束 ·
 //!       forward 每接进一条连接一行 {"accepted":n}
 //! ```
 //!
-//! ack 把「断开」与「连上了但远端还没说话」分开；只带读的那一侧要的那几格（契约 `cmd_wire::dial::DialAck`）。
+//! ack 把「断开」与「连上了但远端还没说话」分开；只带读的那一侧要的那几格（契约 `cmd_wire::machines::dial::DialAck`）。
 //!
 //! # 边界
 //!
-//! - 竞速不错开起拨：本 crate 不许有「睡到点自己醒」的构件（后端那条 `no_timer_guard` 管到这里），RFC 8305 那 250 ms 的阶梯做不了 ⇒
+//! - 竞速不错开起拨（RFC 8305 那 250 ms 的阶梯做不了，本 crate 不许有「睡到点自己醒」的构件，后端那条 `no_timer_guard` 管到这里）：
 //!   所有地址同时起拨，首个握手成功者胜、其余立即丢弃；给的顺序（last-good 排首）只决定同时完成时谁先被看到。
+//! - 拨 SSH 那一跳的 TCP 经出网口的异步那一口（`egress::open_async`）开：拨号期限到了丢掉那一拨，停在 SYN 上的 socket 随之关掉。
 //! - 平台 cfg：android 不算 linux。平台分叉各臂穷举、不写「其余平台」那一臂，android 那一臂明写：漏了就编不过
 //!   （门禁 `androidbuild` · `mobile` 两格编手机两个 target）。
 
@@ -51,19 +52,15 @@ pub mod connect;
 pub mod env;
 pub mod known_hosts;
 pub mod machine;
+pub mod meter;
 pub mod pool;
 pub mod sftp;
 pub mod tcp_rtt;
 pub mod uses;
 
-/// 拨了必被拒、又不会被别人捡走的本机口（测试用）：本 crate 的判据与后端的测试档（经 `test-support`）共用这一份。
+/// 拨了必被拒、又不会被别人捡走的本机口（测试用）：本 crate 的判据与后端的测试档（经 `test-support`）共用出网口那一份。
 #[cfg(any(test, feature = "test-support"))]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "测试档的夹具：只在本机回环上绑一个口占着、不连出去"
-)]
-#[path = "../../../tests/backend/refusing_port.rs"]
-pub mod refusing_port;
+pub use egress::refusing_port;
 
 #[cfg(test)]
 #[path = "../../../tests/backend/ssh_dial_support.rs"]
@@ -77,16 +74,16 @@ mod features_tests;
 #[path = "../../../tests/backend/ssh_dial_stage_tests.rs"]
 mod stage_tests;
 
-/// 契约错的那一句（`detail`：英文诊断，不进表、不上句子，记一行日志）：拨号核心自己与手机核心用。
-/// 那一串怎么拼、怎么拆住 `copy_core::said`（[`copy_core::said::malformed_said`] · `parts`）；后端那一层有自己记日志的那一口（`common/contract.rs`）。
-pub fn malformed(detail: &str) -> String {
+/// 契约错交整份 [`Said`]（`detail`：英文诊断）：拨号核心自己与手机核心用。记一行日志；拼那一份只经 [`copy_core::said::malformed_said`]
+/// （那一句只有「请求格式不对」，诊断进原话）；码由调用处定。后端那一层有自己记日志的那一口（`common/contract.rs`）。
+pub fn malformed_said(detail: &str) -> Said {
     tracing::warn!("contract: malformed request: {detail}");
     copy_core::said::malformed_said(detail)
 }
 
-/// 线上那几样（地址 · 阶段 · ack · 收全的结果）住契约（`cmd_wire::dial`），读它的那一侧同一份。
+/// 线上那几样（地址 · 阶段 · ack · 收全的结果）住契约（`cmd_wire::machines::dial`），读它的那一侧同一份。
 /// 拨号请求那几样（[`DialRequest`] · [`JumpHop`] · [`Use`] · [`PtyOpts`] · [`CaptureOpts`] · [`ForwardSpec`]）也住那里：界面 · 手机交的就是那一份。
-pub use cmd_wire::dial::{
+pub use cmd_wire::machines::dial::{
     CaptureOpts, Captured, DialAck, DialRequest, Endpoint, ForwardSpec, JumpHop, PtyOpts, Stage,
     StageRow, Use,
 };
@@ -106,6 +103,9 @@ pub struct DialFail {
     pub key_type: Option<String>,
     /// 「钥匙变了」时库里同类型那一把的指纹（没有 ⇒ 空串；没因钥匙被拒 ⇒ `None`）。
     pub expected_fingerprint: Option<String>,
+    /// 发出去没有：`true` ⇒ exec 请求已交出去、那台没明说拒（没答复就断 · stdin 写到一半断），那台可能已在跑（结局三态的「不知道」）；
+    /// `false` ⇒ 能证明那条命令没到那台跑。只 [`crate::uses`] 定它。
+    pub maybe_sent: bool,
 }
 
 /// 没够着那一台的那几个原因码（解析 · 拨不通 · 到期限一步都没动 · 跳板那一台断了）。
@@ -126,6 +126,7 @@ pub fn opened_ack(fingerprint: Option<String>) -> DialAck {
         key_type: None,
         expected_fingerprint: None,
         unreached: false,
+        host_key_unknown: false,
     }
 }
 
@@ -139,6 +140,7 @@ pub fn failed_ack(f: DialFail) -> DialAck {
         key_type: f.key_type,
         expected_fingerprint: f.expected_fingerprint,
         unreached: unreached(f.reason),
+        host_key_unknown: f.reason == Some(Why::HostKeyUnknown),
     }
 }
 
@@ -163,6 +165,7 @@ pub fn fail(why: Said, fingerprint: Option<String>) -> DialFail {
         reason: None,
         key_type: None,
         expected_fingerprint: None,
+        maybe_sent: false,
     }
 }
 
@@ -186,6 +189,7 @@ pub fn why_of_stage(stage: &str) -> Why {
         "tcp" => Why::Unreachable,
         "timeout" => Why::Timeout,
         "hostkey" => Why::HostKey,
+        "host_key_unknown" => Why::HostKeyUnknown,
         _ => Why::Other,
     }
 }

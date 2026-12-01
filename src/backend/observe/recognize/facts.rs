@@ -7,7 +7,7 @@
 //! **到达序不是对话序**（重放是尾块先到）、**不完整**（重放缓冲每个会话只留尾部 `REPLAY_TAIL_KEEP` 条 ⇒
 //! F5 之后长会话的分叉血缘看不见、agent / 改动文件只剩尾巴那一截）、每个 tab 各攒一份（那三个病）。
 //! 所以由本文件读一遍文件算出来，经帧命令 `history-facts`（宿主 `read_face.rs`）出成品，
-//! 界面经通道直接问、按形状收（`src/frontend/ui/session-reads.ts`），**本机与远端同一条路**。
+//! 界面经通道直接问、按形状收（`src/frontend/ui/features/sessions/session-reads.ts`），**本机与远端同一条路**。
 //!
 //! # 续算住哪
 //!
@@ -27,7 +27,7 @@
 //! | `lastSay` | 文件序最后一段代理那侧正文的头一个非空行，至多 [`SAY_CHARS`] 字 |
 //! | `pending[].state` / `.why` | 每次现判（[`settle_pending`]）：那台说在等的正是这一步 ⇒ `awaiting` · 有活进程持着这条会话 ⇒ `running` · 否则 `unclear`（不当它在跑），`why` 说为什么判不了（[`UnclearWhy`]） |
 //! | `retries` | 一串相邻的上游重试（一拍的 `Retry`）按首条的 id 记一件，结局看它后面第一条代理那侧 / 人发的（不是注入、不带工具结果）用户那侧（[`RetryOutcome`]）；别的系统记录不算下文。原因与次数取一串里最后一条说了的，首末两条的时刻记下（[`RetrySeen`]，累加在 `retryLog`）；出口那一下照结局写整句（[`settle_retries`]）。文件序，至多 [`RETRY_KEEP`] 件 |
-//! | `needs` | 那台 pidfile 说在等（[`PidWait`]）⇒ 配上 `pending` 判种类（[`needs_of`]）；每次现查，不累加 |
+//! | `needs`（不上线） | 那台 pidfile 说在等（[`PidWait`]）⇒ 配上 `pending` 判种类（[`needs_of`]）；每次现查，不累加；状态一句照它配、经会话脸出 |
 //! | `bg_tasks`（不上线） | 后台命令（适配层翻好的 [`crate::agents::BgMark`]）：起了一条 ⇒ 记下（工具调用 id · 命令原样 · 那条记录的 `timestamp`）；拿到任务号 ⇒ 补上；收场通知 / 当场回的结果出错 ⇒ 摘。文件序，至多 [`BG_KEEP`] 条 |
 //! | `background` | 那台 pidfile 说「一轮停了、后台命令还在跑」⇒ 状态一句（[`background_of`]）；每次现查，不累加 |
 //! | `mcp` | 适配层 `agents::mcp_said_of` 说的三张表（要登录 · 断开 · 还在连），每张以文件序最后一次写它的那一条为准；按名字排 |
@@ -44,8 +44,8 @@
 use crate::agents::beat::{contains, one_line, Act, Beat, Side, StopWhy, Watch};
 use crate::common::cells::Words;
 use crate::wire::needs::NeedAt;
-use cmd_wire::needs::NeedsBase;
-pub use cmd_wire::needs::{Needs, NeedsKind};
+use cmd_wire::sessions::asks::needs::NeedsBase;
+pub use cmd_wire::sessions::asks::needs::{Needs, NeedsKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -68,13 +68,13 @@ pub(crate) const HANDED_BACK_KEEP: usize = 500;
 pub(crate) const QUIET_KINDS_KEEP: usize = 16;
 /// 改动文件集至多留多少条（超 ⇒ 丢最久没碰的）。回包有上限：
 /// 1000 条 × 路径长（百来字节）≈ 140 KB；实际会话里多不过几十条。
-pub(crate) const TOUCHED_FILES_KEEP: usize = 1000;
+pub const TOUCHED_FILES_KEEP: usize = 1000;
 
 /// 一份会话的事实（**帧面成品的形状，键名一字不差**；跨语言金样 `tests/__fixtures__/session-reads.golden.json`）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct SessionFacts {
     /// 源会话 sid；不是分叉来的 ⇒ 缺。后端自己用（起 `forkedLine` · 锁定首条），不出帧：两端只摆写好的那一行。
     #[serde(skip)]
@@ -129,7 +129,10 @@ pub struct SessionFacts {
     pub pending: Vec<PendingCall>,
     /// 最后一段正文的头一行（悬停卡「它最后一句」）。
     pub last_say: Option<LastSay>,
-    /// **需手动**：那台说在等、等的是什么（不累加，每次现查）。不在等 ⇒ `null`。
+    /// **需手动**：那台说在等、等的是什么（不累加，每次现查）。不在等 ⇒ `None`。
+    /// 不上线：状态一句（[`line_of`]）照它配，经会话脸 `needs` 出；`sessions-needs` 那一份另起。
+    #[serde(skip)]
+    #[cfg_attr(any(test, feature = "ts"), ts(skip))]
     pub needs: Option<Needs>,
     /// 交回了的子运行（子 agent 的 id，文件序、去重）：同一个子运行的收场通知以交回为准，只报一次（[`settle_notices`] 读）。
     /// 不上线，骨架落它（[`skel`]）。
@@ -163,18 +166,18 @@ pub struct SessionFacts {
     pub background: Option<Background>,
     /// **答题口没接上**：ccm 起这条会话时挂不上答题 hook（用户自己给的会话级设置读不出 / 形状不认）· 不是 ccm 起的、持着它的进程身上看不出挂过 ⇒ 写好的那一句
     /// （「这条会话只能在终端里答批准」；不累加，每次按持着它的进程现查）。接上了 / 判不了 ⇒ `None`。
-    /// 不上线：那一句经 `needs.manualText` 出。
+    /// 不上线：那一句经会话脸 `needs.manualText` 出。
     #[serde(skip)]
     #[cfg_attr(any(test, feature = "ts"), ts(skip))]
     pub answer_off: Option<Words>,
-    /// **无人答时自动答**：会话注解里那一格设的几分钟（`control::asks` 判只管提问）；关 ⇒ `null`。不累加，每次现读。
+    /// **无人答时自动答**：会话注解里那一格设的几分钟（`control::sessions::asks` 判只管提问）；关 ⇒ `null`。不累加，每次现读。
     pub auto_answer: Option<u32>,
-    /// 那一格可选的几档（档位与字一起，`control::asks::auto_choices` 写；此刻那一格不在几档里 ⇒ 多列一项）。菜单照列，勾在 `min == autoAnswer` 那一项。
+    /// 那一格可选的几档（档位与字一起，`control::sessions::asks::auto_choices` 写；此刻那一格不在几档里 ⇒ 多列一项）。菜单照列，勾在 `min == autoAnswer` 那一项。
     /// 不累加，每次现给。
     #[serde(default)]
-    pub auto_answer_choices: Vec<cmd_wire::needs::AutoChoice>,
-    /// 上一条请求怎么收的场（[`cmd_wire::needs::AskEnd`]：写好的那一句 · 留不留着；这条会话下一次挂上请求才换掉）；没有 ⇒ `null`。不累加，每次现查。
-    pub ask_end: Option<cmd_wire::needs::AskEnd>,
+    pub auto_answer_choices: Vec<cmd_wire::sessions::asks::needs::AutoChoice>,
+    /// 上一条请求怎么收的场（[`cmd_wire::sessions::asks::needs::AskEnd`]：写好的那一句 · 留不留着；这条会话再挂上一条请求那一下就清掉）；没有 ⇒ `null`。不累加，每次现查。
+    pub ask_end: Option<cmd_wire::sessions::asks::needs::AskEnd>,
     /// 这个会话里那一家说有毛病的 MCP 服务器（要登录 · 断开 · 还在连），按名字排；没列的不等于连上了。
     pub mcp: Vec<McpTrouble>,
     /// 由谁启动（会话血缘里它的主会话）；不是谁起的 ⇒ `null`。不累加，每次现查。
@@ -200,6 +203,7 @@ pub struct SessionFacts {
 /// （不活 ⇒ `None` ⇒ 没有这一句）；`needs` ＝ 此刻在等的那一份（[`Needs`]：等的种类与何时起等）。字是定格的、不带时长（推出去的帧不因钟走而变）；时长只在会走的那一截里，由出口按此刻填。
 /// 在等 ⇒ 等的种类（会走的：已等多久；悬停句：等的那一步）；在跑 ⇒ 调用的那一步（会走的：跑了多久；悬停句：那一步）；
 /// 闲着 ⇒ 空闲（会走的：完成多久前；悬停句：最后一句）；后台 ⇒ 后台那一句（悬停句：最后一句）。拿不到时刻 ⇒ 不带会走的。
+/// 在等 ⇒ 配上的那一份 `needs` 跟着这一句交出（脸上 `needs` 只从这里来，定格的：不带已等多久）；别的态不带。
 pub fn line_of(
     activity: Option<crate::agents::SessionActivity>,
     f: &SessionFacts,
@@ -275,12 +279,20 @@ pub fn line_of(
         }
     };
     // 待答请求那一样：在等人、配好的那一份交了 `ask`（界面答不答得了只在 `Asked::manual` 判过一次，这里只读结果）。
-    let asks = a == A::NeedsYou && needs.is_some_and(|n| n.ask().is_some());
+    // 在等人 ⇒ 配上的那一份跟这一句走（抄进脸上 `needs`）；别的态不带。
+    let needs = needs.filter(|_| a == A::NeedsYou);
+    // 定格：已等多久每读一次都不同（先答序也跟着它）⇒ 这一句里不带，先答序照「不知道等了多久」那一档；起点 `since_ms` 照留。
+    let needs = needs.map(|n| {
+        let mut n = n.clone();
+        n.waited_ms = None;
+        n.rank = needs_rank(n.kind, None);
+        n
+    });
     Some(crate::wire::StateLine {
         text,
         clock,
         peek,
-        asks,
+        needs,
     })
 }
 
@@ -288,21 +300,21 @@ pub fn line_of(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct Kin {
     pub sid: String,
     pub title: String,
     /// 此刻这条会话的整份脸。
     pub face: crate::wire::SessionFace,
     /// 隐藏那一格；不隐藏 ⇒ `null`（格恒在）。
-    pub hidden: Option<cmd_wire::session::Hidden>,
+    pub hidden: Option<cmd_wire::sessions::session::Hidden>,
 }
 
 /// 认不出、又不成卡的那几行（会话事实 `quietUnread`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct QuietUnread {
     /// 「无法识别 N 行（类型：a · b）」。
     pub text: Words,
@@ -316,7 +328,7 @@ pub struct QuietUnread {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct BgTask {
     /// 起它的那次工具调用 id。
     pub call: String,
@@ -338,7 +350,7 @@ pub struct BgTask {
     ts(
         export,
         rename = "FactsBackground",
-        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")
+        export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")
     )
 )]
 pub struct Background {
@@ -459,7 +471,7 @@ fn note_background(f: &mut SessionFacts, kind: &str, v: &Value, at: Option<&Stri
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct McpTrouble {
     pub name: String,
     /// `needsLogin` · `failed` · `pending`（[`crate::agents::McpStatus`] 的这三种）。
@@ -475,7 +487,7 @@ pub struct McpTrouble {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct TokenUse {
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
     pub input: u64,
@@ -514,7 +526,7 @@ pub struct LastRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct RetryRun {
     /// 这一串首条重试记录的 `uuid`（界面那条细条就挂在它上面）。
     pub id: String,
@@ -532,7 +544,7 @@ pub struct RetryRun {
 pub struct RetrySeen {
     pub(crate) id: String,
     pub(crate) outcome: RetryOutcome,
-    pub(crate) reason: cmd_wire::record::ApiReason,
+    pub(crate) reason: cmd_wire::sessions::record::ApiReason,
     pub(crate) attempt: Option<u32>,
     pub(crate) max: Option<u32>,
     pub(crate) since_ms: Option<i64>,
@@ -543,7 +555,7 @@ pub struct RetrySeen {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct NoticeRun {
     /// 这一组首条那条记录的 id（界面那一张就挂在它上面）。
     pub id: String,
@@ -572,7 +584,7 @@ pub struct NoticeLog {
 pub(crate) struct NoticeSeen {
     pub(crate) id: String,
     pub(crate) task: Option<String>,
-    pub(crate) end: Option<cmd_wire::record::TaskEnd>,
+    pub(crate) end: Option<cmd_wire::sessions::record::TaskEnd>,
     pub(crate) at_ms: Option<i64>,
 }
 
@@ -580,7 +592,7 @@ pub(crate) struct NoticeSeen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub enum RetryOutcome {
     Retrying,
     Recovered,
@@ -592,7 +604,7 @@ pub enum RetryOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct PendingCall {
     /// 工具调用 id（等它的 `tool_result` 来摘）。
     pub id: String,
@@ -619,7 +631,7 @@ pub struct PendingCall {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub enum UnclearWhy {
     NoWriter,
     Untracked,
@@ -630,7 +642,7 @@ pub enum UnclearWhy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub enum StepWait {
     Running,
     Awaiting,
@@ -668,7 +680,7 @@ pub fn settle_pending(f: &mut SessionFacts, tracked: bool) {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct LastSay {
     pub text: String,
     /// 那条记录的 `timestamp` 原样；没有 ⇒ `null`。
@@ -714,7 +726,7 @@ pub fn needs_of(
         Some(W::Dialog) => (NeedsKind::Choose, None),
     };
     let waited_ms = wait.since_ms.map(|t| wait.read_at_ms.saturating_sub(t));
-    // 配不配挂着的请求在顶层壳（`faces::read_face` 查常驻进程那一份登记表，经 [`dress_ask_with`] 配）；
+    // 配不配挂着的请求在顶层壳（`faces::sessions::record::read_face` 查常驻进程那一份登记表，经 [`dress_ask_with`] 配）；
     // 还没配之前就是「只能在终端里答」那一句（此刻没有挂着的请求可答）。
     let needs = Needs::new(
         NeedsBase {
@@ -739,7 +751,7 @@ pub fn needs_of(
     Some(needs)
 }
 
-/// 会话的 `needs` 配上挂着的待答请求 `ask`（最早挂上的那一条；登记表住常驻进程，`control::asks`，由顶层壳查好交进来）：
+/// 会话的 `needs` 配上挂着的待答请求 `ask`（最早挂上的那一条；登记表住常驻进程，`control::sessions::asks`，由顶层壳查好交进来）：
 /// 有、界面答得了 ⇒ `needs.ask` 是它；有、界面答不了（[`crate::agents::asks::Asked::manual`]，挡着终端、那一家又认不得终端里那个框的那一种）⇒ `ask: null`、`manualText` 是那一句（「在终端里答」）；
 /// pidfile 没说在等就照它补出一份（从挂上那一刻起等）。pidfile 说在等却没有 ⇒ `ask: null`、`manualText` 写好「只能在终端里答」。
 /// 挂着请求 ⇒ 种类与抬头照那条请求（[`asked_needs`]），pidfile 也在等时不例外：那时只有起点与已等多久照 pidfile（脸上那一句同一个起点），
@@ -914,14 +926,14 @@ const MANUAL_RANK: u64 = (NEEDS_BY_DANGER.len() as u64 + 2) * NEEDS_TIER_SPAN;
 
 /// **一台的需手动整份**（`sessions-needs` 的回包，唯一一处拼）：在等的会话（各带 `needs.rank`）· 计划里要人看的每一条
 /// （`plan` ＝ [`NeedAt`] 那几条）· 会话外的（`manual`：读不出 ⇒ 那一句，那一截不列）。
-/// 排好：照 `rank`，并列照交进来的先后。纯计算。
+/// 排好：照 `rank`，并列照交进来的先后；盖上答出这一刻（`sentAt`）。
 pub fn needs_list(
-    sessions: Vec<cmd_wire::needs::NeedsRow>,
+    sessions: Vec<cmd_wire::sessions::asks::needs::NeedsRow>,
     plan: &[NeedAt],
-    manual: Result<Vec<cmd_wire::needs::ManualItem>, String>,
-    ended: Vec<cmd_wire::needs::AskEndRow>,
-) -> cmd_wire::needs::NeedsList {
-    use cmd_wire::needs::NeedsItem;
+    manual: Result<Vec<cmd_wire::sessions::asks::needs::ManualItem>, String>,
+    ended: Vec<cmd_wire::sessions::asks::needs::AskEndRow>,
+) -> cmd_wire::sessions::asks::needs::NeedsList {
+    use cmd_wire::sessions::asks::needs::NeedsItem;
     let mut items: Vec<NeedsItem> = sessions
         .into_iter()
         .map(|r| NeedsItem::Session {
@@ -947,24 +959,26 @@ pub fn needs_list(
         Err(why) => Some(Words(why)),
     };
     items.sort_by_key(face_core::needs::rank_of);
-    cmd_wire::needs::NeedsList {
+    cmd_wire::sessions::asks::needs::NeedsList {
         items,
         ended,
         manual_unreadable,
+        // 答出这一份那一刻（会话那几项的已等由出口照它与 `sinceMs` 算）。
+        sent_at: Some(crate::common::time::now_ms()),
     }
 }
 
-/// **需手动那一行会走的那一句的唯一一处**（[`cmd_wire::needs::NeedsClock`]）：同会话状态一句在等那一态的写法，种类那一格分别是 `text` 与 `head`，
+/// **需手动那一行会走的那一句的唯一一处**（[`cmd_wire::sessions::asks::needs::NeedsClock`]）：同会话状态一句在等那一态的写法，种类那一格分别是 `text` 与 `head`，
 /// 已等多久留 `{dur}`；不知道等了多久 ⇒ `None`。
-fn needs_clock(n: &Needs) -> Option<cmd_wire::needs::NeedsClock> {
-    n.waited_ms?;
+fn needs_clock(n: &Needs) -> Option<cmd_wire::sessions::asks::needs::NeedsClock> {
+    n.since_ms?;
     let line = |kind: &Words| {
         Words(copy_core::copy_text(
             "sessionFace.state.waiting",
             &[("kind", &kind.0), ("waited", DUR_SLOT)],
         ))
     };
-    Some(cmd_wire::needs::NeedsClock {
+    Some(cmd_wire::sessions::asks::needs::NeedsClock {
         text: line(&n.text),
         head: line(&n.head),
     })
@@ -974,7 +988,7 @@ fn needs_clock(n: &Needs) -> Option<cmd_wire::needs::NeedsClock> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct UsageFact {
     /// `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`（后端写字用，不上线，骨架落它）。
     #[serde(skip)]
@@ -1230,7 +1244,7 @@ pub(crate) fn drop_off_notices(f: &mut SessionFacts, off: &std::collections::Has
 
 /// 出口那一下照累加的通知组与此刻的 `handed_back` 写 [`SessionFacts::notices`]（组头的钟面照看的那一台的时区写）。
 pub fn settle_notices(f: &mut SessionFacts, tz: &crate::common::time::Tz) {
-    use cmd_wire::record::TaskEnd;
+    use cmd_wire::sessions::record::TaskEnd;
     let back = &f.handed_back;
     f.notices = f
         .notice_log
@@ -1651,6 +1665,18 @@ fn note_user(f: &mut SessionFacts, beat: &Beat) {
         f.pending.retain(|p| !results.contains(&p.id.as_str()));
     } else {
         f.pending.clear();
+    }
+}
+
+impl SessionFacts {
+    /// 通知组的累加到了 [`NOTICE_KEEP`]：更早的可能已丢（照累加的那一份判，不照出口剔过的 `notices`）。
+    pub fn notices_at_bound(&self) -> bool {
+        self.notice_log.runs.len() >= NOTICE_KEEP
+    }
+
+    /// 改动文件集到了 [`TOUCHED_FILES_KEEP`]：更早碰过的可能已丢。
+    pub fn touched_at_bound(&self) -> bool {
+        self.touched_files.len() >= TOUCHED_FILES_KEEP
     }
 }
 

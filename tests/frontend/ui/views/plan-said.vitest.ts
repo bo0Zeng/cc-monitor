@@ -8,11 +8,11 @@ vi.mock("../../../../src/frontend/ui/copy-table", () => ({
   copyText: (k: string, a?: Record<string, unknown>) => (a ? `${k}(${Object.entries(a).map(([x, y]) => `${x}=${String(y)}`).join(",")})` : k),
 }));
 
-import { PlanView } from "../../../../src/frontend/ui/views/plan.ts";
-import { CellDetail } from "../../../../src/frontend/ui/views/plan-cell.ts";
-import { cellTarget, topTarget } from "../../../../src/frontend/ui/views/plan-review.ts";
-import { fileTone } from "../../../../src/frontend/ui/views/plan-model.ts";
-import type { PlanAudit, PlanBlock, PlanCell, PlanNeed, PlanSlice, PlanWho } from "../../../../src/frontend/ui/plan-reads.ts";
+import { PlanView } from "../../../../src/frontend/ui/features/plan/views/plan.ts";
+import { CellDetail } from "../../../../src/frontend/ui/features/plan/views/plan-cell.ts";
+import { cellTarget, topTarget } from "../../../../src/frontend/ui/features/plan/views/plan-review.ts";
+import { fileTone } from "../../../../src/frontend/ui/features/plan/views/plan-model.ts";
+import type { PlanAudit, PlanBlock, PlanCell, PlanNeed, PlanSlice, PlanWho } from "../../../../src/frontend/ui/features/plan/plan-reads.ts";
 
 const who = (extra: Partial<PlanWho> = {}): PlanWho => ({ id: "a1b2c3d4e5f6a7b8", kind: "unknown", sid: null, needs: null, face: null as unknown as PlanWho["face"], label: "后端·认不出", ...extra });
 

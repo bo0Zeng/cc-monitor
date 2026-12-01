@@ -2,7 +2,6 @@
 //! 像不像哪一家的家目录（里面有没有哪一家的记录树，布局住 `agents/` 那一家：[`crate::agents::records_root_among`]）。
 //! 只读：stat 两次，回写好的那一句（能用 ⇒ `null`），界面照抄。
 
-use crate::common::contract::malformed;
 use crate::common::said::Said;
 use crate::platform::fs::Ro;
 use serde::{Deserialize, Serialize};
@@ -11,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// `agent-home-check` 的入参。
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 #[serde(deny_unknown_fields)]
 pub struct AgentHomeCheckReq {
     /// 要查的目录：绝对路径，或 `~` 打头（`~` · `~/…` · `~\…`，按这台家目录展开）。
@@ -21,7 +20,7 @@ pub struct AgentHomeCheckReq {
 /// `agent-home-check` 的回包。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/machines/")))]
 pub struct AgentHomeCheck {
     /// 不能用 ⇒ 写好的那一句（不在 · 不是目录 · 没有会话记录，带用户交来的原样路径）；能用 ⇒ `null`。
     pub(crate) said: Option<crate::common::cells::Words>,
@@ -81,18 +80,18 @@ pub(crate) fn answer_check_with(
 ) -> Result<AgentHomeCheck, Said> {
     let raw = req.path.as_str();
     if raw.is_empty() {
-        return Err(Said::new(
-            "bad_args",
-            malformed("`path` must be a non-empty string"),
-        ));
+        return Err(
+            crate::common::contract::malformed_said("`path` must be a non-empty string")
+                .coded("bad_args"),
+        );
     }
     // 家目录说不出 ⇒ 原样，落到下面「不是绝对路径」那一条。
     let path = crate::platform::paths::expand_tilde_from(raw, home.as_deref());
     if !path.is_absolute() {
-        return Err(Said::new(
-            "bad_args",
-            malformed(&format!("`path` is not absolute: {raw}")),
-        ));
+        return Err(crate::common::contract::malformed_said(&format!(
+            "`path` is not absolute: {raw}"
+        ))
+        .coded("bad_args"));
     }
     let said = match verdict(registry, &path) {
         Verdict::Ok => return Ok(AgentHomeCheck { said: None }),

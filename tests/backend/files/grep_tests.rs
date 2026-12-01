@@ -164,6 +164,148 @@ fn every_bound_stops_the_walk_and_says_which() {
     std::fs::remove_dir_all(&base).ok();
 }
 
+/// 一份大的二进制排在前面：读它至多 [`BINARY_SNIFF_LEN`] 字节就跳过，计进预算的只是读过的那些，后面的文本照样搜得到。
+#[test]
+fn a_big_binary_costs_only_its_sniff_and_the_text_after_it_is_still_searched() {
+    let base = temp_root("bigbin");
+    let t = base.join("t");
+    std::fs::create_dir_all(&t).unwrap();
+    let mut bin = vec![b'x'; 1 << 20];
+    bin[0] = 0;
+    std::fs::write(t.join("a.bin"), &bin).unwrap();
+    let text = b"x\nfind the needle\n";
+    std::fs::write(t.join("b.txt"), text).unwrap();
+    let caps = Caps {
+        file_max_bytes: 2 << 20,
+        total_max_bytes: 64 << 10,
+    };
+    let g = search_with(
+        &t,
+        &args("needle"),
+        &AtomicBool::new(false),
+        |_| Some(1),
+        caps,
+    )
+    .unwrap();
+    assert_eq!(
+        (g.hits.len(), g.skipped_binary, g.stopped),
+        (1, 1, Stopped::Done),
+        "二进制整份算进了预算（或整份读了），后面的文本没搜到"
+    );
+    assert_eq!(
+        g.bytes,
+        (BINARY_SNIFF_LEN + text.len()) as u64,
+        "读进来的字节该是二进制的开头那一截 ＋ 那份文本"
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// 文本读了开头那一截、余下的放不进预算 ⇒ 停在字节那一道，读过的那一截照实计进去，这一份不算看过。
+#[test]
+fn a_text_whose_rest_does_not_fit_the_budget_stops_after_its_head() {
+    let base = temp_root("textbudget");
+    let t = base.join("t");
+    std::fs::create_dir_all(&t).unwrap();
+    std::fs::write(t.join("a.txt"), vec![b'x'; 12 << 10]).unwrap();
+    let caps = Caps {
+        file_max_bytes: 1 << 20,
+        total_max_bytes: 10 << 10,
+    };
+    let g = search_with(
+        &t,
+        &args("needle"),
+        &AtomicBool::new(false),
+        |_| Some(1),
+        caps,
+    )
+    .unwrap();
+    assert_eq!(
+        (g.stopped, g.files, g.bytes),
+        (Stopped::Bytes, 0, BINARY_SNIFF_LEN as u64)
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// 与逐位置比的朴素找法在一批小字母表的串上逐条相等（KMP 的失配表在重复多的串上最容易错）。
+#[test]
+fn the_finder_agrees_with_the_naive_search_on_many_small_inputs() {
+    let naive = |hay: &[u8], n: &[u8], ci: bool| -> Option<usize> {
+        if n.is_empty() {
+            return Some(0);
+        }
+        (0..hay.len().checked_sub(n.len())? + 1).find(|&i| {
+            let w = &hay[i..i + n.len()];
+            if ci {
+                w.eq_ignore_ascii_case(n)
+            } else {
+                w == n
+            }
+        })
+    };
+    // 固定种子的线性同余：每次跑同一批。
+    let mut s: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = |m: u64| {
+        s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (s >> 33) % m
+    };
+    let alpha = b"aAbB";
+    for _ in 0..4000 {
+        let hl = next(24) as usize;
+        let nl = next(7) as usize;
+        let hay: Vec<u8> = (0..hl).map(|_| alpha[next(4) as usize]).collect();
+        let needle: Vec<u8> = (0..nl).map(|_| alpha[next(4) as usize]).collect();
+        for ci in [false, true] {
+            assert_eq!(
+                Finder::new(&needle, ci).find(&hay),
+                naive(&hay, &needle, ci),
+                "{:?} 里找 {:?}（忽略大小写 {ci}）",
+                String::from_utf8_lossy(&hay),
+                String::from_utf8_lossy(&needle)
+            );
+        }
+    }
+}
+
+/// 找子串是线性的：最坏输入（一长串 `a` 里找 `a…ab`）上比较步数不超过 2×行长；几种对得上 · 对不上的位置逐条等于手写。
+#[test]
+fn finding_a_needle_takes_linear_steps_even_on_the_worst_input() {
+    let hay = vec![b'a'; 1 << 16];
+    let mut needle = vec![b'a'; NEEDLE_MAX_BYTES - 1];
+    needle.push(b'b');
+    let mut steps = 0u64;
+    assert_eq!(
+        Finder::new(&needle, false).find_counting(&hay, &mut steps),
+        None
+    );
+    assert!(
+        steps <= 2 * hay.len() as u64,
+        "比较了 {steps} 步，行长 {}：不是线性的",
+        hay.len()
+    );
+    // （行, 找什么, 忽略大小写, 第一处在哪）
+    type Case = (&'static [u8], &'static [u8], bool, Option<usize>);
+    let cases: [Case; 9] = [
+        (b"abcabcabd", b"abcabd", false, Some(3)),
+        (b"aabaabaaab", b"aaab", false, Some(6)),
+        (b"xxNeEdLe", b"needle", true, Some(2)),
+        (b"xxNeEdLe", b"needle", false, None),
+        (b"needle", b"needle", false, Some(0)),
+        (b"needl", b"needle", false, None),
+        (b"abc", b"", false, Some(0)),
+        (b"", b"a", false, None),
+        (b"ABABAC", b"abac", true, Some(2)),
+    ];
+    for (hay, needle, ci, want) in cases {
+        assert_eq!(
+            Finder::new(needle, ci).find_counting(hay, &mut 0),
+            want,
+            "{:?} 里找 {:?}（忽略大小写 {ci}）",
+            String::from_utf8_lossy(hay),
+            String::from_utf8_lossy(needle)
+        );
+    }
+}
+
 #[test]
 fn a_raised_cancel_flag_stops_before_reading_anything() {
     let base = temp_root("cancel");

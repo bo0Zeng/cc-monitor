@@ -9,10 +9,10 @@
 //! （`read-only` / `workspace-write`）· `-m` ＝ `--model`（`SharedCliOptions`）。
 //! 挂在核心起会话那个包（`backend-control`）自己的测试树：适配层那个包够不到这一层，这里够得着 Codex 那一行。
 
-use crate::ccm::plan::{self, Env, Plan};
 use crate::ccm_line::argv::Parsed;
-use crate::launch_account::Settled;
-use crate::launch_render::{self as lr, ccm_invocation::test_support, Act, Here};
+use crate::sessions::launch::ccm::plan::{self, Env, Plan};
+use crate::sessions::launch::launch_account::Settled;
+use crate::sessions::launch::launch_render::{self as lr, ccm_invocation::test_support, Act, Here};
 use backend_agents::codex::{ADAPTER, AGENT_KIND};
 
 const SID: &str = "0000c0de-0000-4000-8000-0000000000a8";
@@ -25,7 +25,12 @@ fn owned(v: &[&str]) -> Vec<String> {
 
 /// 选的档 · 模型 ⇒ 交给 Codex 的那几个参数：走核心起会话那一处的拼法（`session_open::launch_args`），喂的是 Codex 这一行。
 fn picked(mode: &str, model: &str) -> Vec<String> {
-    crate::session_open::launch_args(ADAPTER.launch.as_ref(), Some(mode), Some(model), None)
+    crate::sessions::launch::session_open::launch_args(
+        ADAPTER.launch.as_ref(),
+        Some(mode),
+        Some(model),
+        None,
+    )
 }
 
 /// 那一行 `ccm …`（argv 形，本机直路、号不表态）喂给 ccm 解析、再算计划 ⇒ 直路最终 exec 的那一串。

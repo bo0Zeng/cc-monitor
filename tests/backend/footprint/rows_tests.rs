@@ -565,11 +565,11 @@ fn either_host_keeps_the_glob_match() {
         meta: &|_| None, // 目录本身 stat 不到也不影响 glob 走 list
         list: &|_| Some(names.clone()),
     };
-    let ccbus = TOOLS.iter().find(|t| t.id == "cc-bus").unwrap();
+    let ccbus = TOOLS.iter().find(|t| t.id == "ccm-skill").unwrap();
     let (carrier, glob) = ccbus
         .carrier_touches()
-        .find(|(_, f)| f.path.contains('*'))
-        .expect("cc-bus 应有一条 glob touch");
+        .find(|(_, f)| f.path == "~/.local/bin/cc-*")
+        .expect("整套那一条应有一条 ~/.local/bin/cc-* 的 glob touch");
     assert_eq!(glob.host, HostScope::Either, "前提：这条是 Either");
     let r = resolve_touched_path(
         Vantage::Monitor,
@@ -669,14 +669,14 @@ fn every_host_declaration_is_pinned() {
         //    放下去的（`local_backend::install_local_ccm_entry`），远端那台上没有它。
         ("ccm", "~/.cc-monitor/bin/ccm*", Client),
         ("ccm", "~/.bashrc", Remote),
-        // cc-bus 的 `installable` 翻成 true 之后，
-        // 「装得了就必须申报装到哪」当场要它 —— 部署真正写的就是这个目录。
-        // `Either`：装的口只有本机一个，但 cc-bus 本身跟着 Claude Code 走
-        // （与下面三条同一条理由，别只因为「装口在本机」就标 Client）。
-        ("cc-bus", "~/.claude/skills/cc-bus", Either),
-        // 钩子诊断真有本机+远端两条路径（`diagnose_local_/remote_cc_bus_hooks`）
-        ("cc-bus", "~/.claude/settings.json", Either),
-        ("cc-bus", "~/.local/bin/cc-*", Either),
+        // 整套 ccm skill 装成的那几个目录（常驻 `ccm` 与各插件单开的 `ccm-…` · cc-bus）：
+        // 「装得了就必须申报装到哪」—— 装口真正写的就是这几个目录。
+        // `Either`：整套跟着 Claude Code 走（装在哪台的 skills 根就在哪台）。
+        ("ccm-skill", "~/.claude/skills/ccm*", Either),
+        ("ccm-skill", "~/.claude/skills/cc-bus", Either),
+        // 钩子诊断真有本机+远端两条路径（`control::bus::hooks::diagnose` 本机那一路与经那台后端那一路）
+        ("ccm-skill", "~/.claude/settings.json", Either),
+        ("ccm-skill", "~/.local/bin/cc-*", Either),
         // 收件箱在后端自己的数据目录 `~/.cc-monitor/cc-bus/`，不另记一行。
         // 账号库：哪台机器的后端建它就在哪台（本机远端同一条路）→ 两端皆可。
         ("accounts", "~/.cc-monitor/accounts/", Either),

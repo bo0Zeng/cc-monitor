@@ -51,8 +51,8 @@ const moduleCss = files.filter((f) => f.file.endsWith(".module.css"));
 
 /** ② 右侧按钮组：文件 · 选择器 · 是什么。 */
 const FIXED_BUTTONS: [string, string, string][] = [
-  ["session-head.module.css", ".shExtra", "会话头［恢复 ▾］那一格"],
-  ["session-head.module.css", ".shActs", "会话头右侧按钮"],
+  ["features/sessions/session-head.module.css", ".shExtra", "会话头［恢复 ▾］那一格"],
+  ["features/sessions/session-head.module.css", ".shActs", "会话头右侧按钮"],
   ["styles.css", ".tab-trail", "标签页行尾徽标"],
   ["kit/fold.module.css", ".foldTitle", "折叠块标题（窄了让摘要先省略，标题不挤成竖排）"],
 ];

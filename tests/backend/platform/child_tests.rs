@@ -237,7 +237,7 @@ fn pass_own_has_exactly_one_production_caller_and_it_starts_the_resident() {
     }
     assert_eq!(
         hits,
-        vec![("control/resident.rs".to_string(), 1)],
+        vec![("control/machines/resident.rs".to_string(), 1)],
         "自有环境（监听口 · 钥匙文件 · 诊断文件）只许起常驻后端那一处显式交"
     );
 }
@@ -1135,7 +1135,7 @@ fn the_tmux_fence_stops_when_it_cannot_make_its_socket_dir() {
     // 根是一份普通文件 ⇒ 底下建不出目录。闸只看交给它的程序名；命令只配、不起（程序是 `true`）。
     let r = std::panic::catch_unwind(|| {
         let mut c = std::process::Command::new("true");
-        tmux_fence::apply_under(&file, OsStr::new("tmux"), &[], &mut c);
+        tmux_fence::apply_under(&file, OsStr::new("tmux"), &[], &[], &mut c);
         c.get_envs()
             .find(|(k, _)| *k == "TMUX_TMPDIR")
             .and_then(|(_, v)| v.map(|v| v.to_os_string()))
@@ -1145,4 +1145,194 @@ fn the_tmux_fence_stops_when_it_cannot_make_its_socket_dir() {
         "闸建不出 socket 目录却照样放行（交下去的 TMUX_TMPDIR = {:?}）",
         r.ok().flatten()
     );
+}
+
+/// 闸给这一发配的那一格：`Some(Some(v))` 设了 · `Some(None)` 摘了 · `None` 没碰。
+fn fence_env(c: &Command, k: &str) -> Option<Option<OsString>> {
+    c.get_envs()
+        .find(|(n, _)| *n == k)
+        .map(|(_, v)| v.map(OsStr::to_os_string))
+}
+
+/// 照这几格参数过一道闸（程序名 `tmux`；socket 目录建在这一份判据自己的临时目录底下；命令只配、不起）。
+fn fenced(args: &[&str], envs: &[(OsString, Option<OsString>)]) -> Command {
+    let base = test_home::scratch("fence-args");
+    let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    let mut c = Command::new("true");
+    tmux_fence::apply_under(&base, OsStr::new("tmux"), &args, envs, &mut c);
+    c
+}
+
+/// 已用全局选项 `-S` 给了 socket 路径的 tmux 闸不改：不设 `TMUX_TMPDIR`、不摘 `TMUX`。
+/// `-L name` 不算：它的 socket 落在 `TMUX_TMPDIR` 底下，照样闸住（落进闸的目录，碰不到用户 `/tmp/tmux-<uid>/` 里同名的那台）。
+/// 只认子命令之前的全局选项：`capture-pane -S -100` 的 `-S` 是起始行，`-f -S` · `-L S` 的 `-S` / `S` 是值，这几发照样落进闸。
+#[test]
+fn the_tmux_fence_leaves_a_tmux_given_its_own_socket_path_alone() {
+    for args in [
+        &["-S", "/x/own.sock", "ls"][..],
+        &["-S/x/own.sock", "ls"],
+        &["-2u", "-S", "/x/own.sock", "attach"],
+        &["-uS/x/own.sock"],
+        &["-f", "/dev/null", "-S", "/x/own.sock", "ls"],
+        &["-L", "own", "-S", "/x/own.sock", "ls"],
+    ] {
+        let c = fenced(args, &[]);
+        assert_eq!(
+            fence_env(&c, "TMUX_TMPDIR"),
+            None,
+            "{args:?} 给了自己的 socket 路径，闸却改了 TMUX_TMPDIR"
+        );
+        assert_eq!(
+            fence_env(&c, "TMUX"),
+            None,
+            "{args:?} 给了自己的 socket 路径，闸却碰了 TMUX"
+        );
+    }
+    for args in [
+        &["-L", "own", "ls"][..],
+        &["-Lown", "ls"],
+        &["-uL", "own"],
+        &["-L", "S", "ls"],
+        &["-LS", "ls"],
+        &["-f", "-S", "ls"],
+        &["capture-pane", "-p", "-S", "-100"],
+        &["-f", "-L", "ls"],
+        &["-f/x/S.conf", "ls"],
+        &["-fL", "ls"],
+        &["-T", "S", "ls"],
+        &["-uc", "-S", "ls"],
+        &["ls", "-L", "x"],
+        &["--", "-L", "x"],
+        &[],
+    ] {
+        let c = fenced(args, &[]);
+        assert!(
+            matches!(fence_env(&c, "TMUX_TMPDIR"), Some(Some(_))),
+            "{args:?} 是裸 tmux，闸却放了过去"
+        );
+    }
+}
+
+/// `-L name` 被闸改了：交下去的 `TMUX_TMPDIR` 是闸在它的根底下建好的那个目录，`-L` 的 socket 落在那里面。
+#[test]
+fn a_tmux_named_by_dash_l_lands_in_the_fence_dir() {
+    let base = test_home::scratch("fence-dash-l");
+    let mut c = Command::new("true");
+    tmux_fence::apply_under(
+        &base,
+        OsStr::new("tmux"),
+        &[
+            OsString::from("-L"),
+            OsString::from("own"),
+            OsString::from("ls"),
+        ],
+        &[],
+        &mut c,
+    );
+    let dir = match fence_env(&c, "TMUX_TMPDIR") {
+        Some(Some(v)) => std::path::PathBuf::from(v),
+        other => panic!("-L own 没被闸改（TMUX_TMPDIR = {other:?}）"),
+    };
+    assert!(
+        dir.starts_with(&base) && dir.is_dir(),
+        "TMUX_TMPDIR {} 不是闸在 {} 底下建好的目录",
+        dir.display(),
+        base.display()
+    );
+    assert_eq!(
+        fence_env(&c, "TMUX"),
+        Some(None),
+        "-L own 被改了却没摘 TMUX"
+    );
+}
+
+/// 调用方自己交了 `TMUX_TMPDIR` ⇒ 闸不改：不另设、不摘 `TMUX`；经 `Child` 配出来的那一发交下去的是调用方那一份。
+#[test]
+fn the_tmux_fence_leaves_a_caller_given_tmux_tmpdir_alone() {
+    let given = [(
+        OsString::from("TMUX_TMPDIR"),
+        Some(OsString::from("/x/caller")),
+    )];
+    let c = fenced(&["ls"], &given);
+    assert_eq!(
+        fence_env(&c, "TMUX_TMPDIR"),
+        None,
+        "调用方交了 TMUX_TMPDIR，闸却另设了一份"
+    );
+    assert_eq!(
+        fence_env(&c, "TMUX"),
+        None,
+        "调用方交了 TMUX_TMPDIR，闸却碰了 TMUX"
+    );
+    let c = Child::new("tmux")
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMUX_TMPDIR", "/x/caller")
+        .arg("ls")
+        .command();
+    assert_eq!(
+        fence_env(&c, "TMUX_TMPDIR"),
+        Some(Some(OsString::from("/x/caller"))),
+        "经 Child 起的 tmux 交下去的不是调用方那一份 TMUX_TMPDIR"
+    );
+}
+
+/// 闸改的那一发起之前摘掉 `TMUX` · `TMUX_PANE`（`$TMUX` 压过 `TMUX_TMPDIR`）：真起一个子进程，它的环境里没有这两格、
+/// `TMUX_TMPDIR` 是闸建好的那个目录。
+#[cfg(unix)]
+#[test]
+fn a_fenced_tmux_starts_without_tmux_or_tmux_pane() {
+    let base = test_home::scratch("fence-strip");
+    let mut c = Command::new("env");
+    c.env("TMUX", "/x/tmux-0/default,1,0")
+        .env("TMUX_PANE", "%1");
+    tmux_fence::apply_under(&base, OsStr::new("tmux"), &[], &[], &mut c);
+    let out = c.output().expect("起 env");
+    let seen = String::from_utf8_lossy(&out.stdout);
+    let names: Vec<&str> = seen
+        .lines()
+        .filter_map(|l| l.split_once('=').map(|(k, _)| k))
+        .collect();
+    assert!(
+        !names.contains(&"TMUX"),
+        "闸放下去的子进程还看得见 TMUX：{seen}"
+    );
+    assert!(
+        !names.contains(&"TMUX_PANE"),
+        "闸放下去的子进程还看得见 TMUX_PANE：{seen}"
+    );
+    let dir = seen
+        .lines()
+        .find_map(|l| l.strip_prefix("TMUX_TMPDIR="))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| panic!("闸没交 TMUX_TMPDIR：{seen}"));
+    assert!(
+        dir.starts_with(&base) && dir.is_dir(),
+        "TMUX_TMPDIR {} 不是闸在 {} 底下建好的目录",
+        dir.display(),
+        base.display()
+    );
+}
+
+/// `budget_spent()`：没装答否；装了、用完答是；总期限还有剩而一发子进程自己过了它的期限答否（调用方凭它分这两种到点）。
+#[cfg(unix)]
+#[test]
+fn budget_spent_tells_a_spent_command_budget_from_a_child_that_stuck_on_its_own() {
+    std::thread::spawn(|| {
+        assert!(!budget_spent(), "没装总期限却答用完了");
+        {
+            let _b = Budget::start(Deadline::millis(0));
+            assert!(budget_spent(), "总期限是零却答没用完");
+        }
+        let _b = Budget::start(Deadline::secs(60));
+        let r = Child::new("sh")
+            .args(["-c", "sleep 5"])
+            .run(Deadline::millis(100));
+        assert!(
+            matches!(r, Err(ChildFail::TimedOut { .. })),
+            "该自己超时：{r:?}"
+        );
+        assert!(!budget_spent(), "总期限还剩着，一发自己卡住却答用完了");
+    })
+    .join()
+    .expect("线程");
 }

@@ -9,7 +9,6 @@
 //! - 共享集合那份文件与备份都 0600（里面有 MCP 的密钥）：新建时先落一份空的、改权限、再写内容。
 //! - 说出去的每一句只有号名、名字与路径，不带任何定义里的值。
 
-use super::layout;
 use super::mcp_share::{self, Seen, Servers, Store};
 use super::model::Manifest;
 use super::scan::{item_at, join, Unread};
@@ -23,11 +22,8 @@ use copy_core::copy_text;
 use serde_json::Value;
 use std::path::Path;
 
-/// 共享集合那份小文件的读取上限：超了这一趟同步整个失败，照实回错。
-const MAX_SMALL_BYTES: Cap = Cap {
-    bytes: 8 * 1024 * 1024,
-    over: Over::HardError,
-};
+/// 共享集合那份小文件的读取上限：只住声明表那一行（`relay_route_core::ACCOUNTS_MCP_FILE`）。
+const MAX_SMALL_BYTES: Cap = relay_route_core::ACCOUNTS_MCP_FILE.row.cap;
 /// 改写某个号的配置文件之前那份原文放在备份目录下的哪一层（每个号一份 `<号><配置文件名>`）。
 const BACKUP_SUBDIR: &str = "accounts-mcp";
 /// 各号配置文件的读取上限（它被项目历史与 MCP 配置撑大，同适配层读它时的那个量级）：超了跳过那个号、说是哪一份。
@@ -119,19 +115,30 @@ pub(crate) fn read_text(p: &str, cap: Cap) -> Result<Option<String>, crate::comm
 /// 这台的账号库清单（各号之间同步 · 预标信任 · 别名都照它的具名号 `Manifest::managed`：名字与号目录过了写侧那一关）。
 /// `None` = 这台没有账号库 / 做不了多账号。家照原样拼（家名不是 UTF-8 也不转字符串一道）；家说不出 ⇒ 照实拒（判只在 `under_home`）。
 pub fn manifest_in(home: impl AsRef<Path>) -> Result<Option<Manifest>, Said> {
-    if layout::face().is_none() || crate::platform::acct_view::multi_account_supported().is_err() {
+    manifest_in_among(REGISTRY, home)
+}
+
+/// [`manifest_in`] 照给定注册表判这台做不做得了多账号：清单里不写家的号归的那一家（共享库那一家）要有账号面
+/// （[`crate::agents::account_kind_among`] 只认有账号面的那几家，说不出 ⇒ 没有）。
+pub fn manifest_in_among(
+    registry: &[Adapter],
+    home: impl AsRef<Path>,
+) -> Result<Option<Manifest>, Said> {
+    if crate::agents::account_kind_among(registry, None).is_none()
+        || crate::platform::acct_view::multi_account_supported().is_err()
+    {
         return Ok(None);
     }
     let mpath =
         crate::platform::paths::under_home(Some(home.as_ref()), relay_route_core::ACCOUNTS_DIR_REL)
-            .map_err(|s| crate::wire::spec::fail("refused", s))?
+            .map_err(|s| crate::common::said::Said::new("refused", s))?
             .join(super::scan::MANIFEST_FILE);
     // 读不动那一句只带路径与原因词；原话进复制详情。
     let m = match super::scan::manifest_at(&mpath) {
         Ok(None) => return Ok(None),
         Ok(Some(m)) => m,
-        Err(Unread::Io(s)) => return Err(crate::wire::spec::fail("io_failed", s)),
-        Err(Unread::Bad(s)) => return Err(crate::wire::spec::fail("refused", s)),
+        Err(Unread::Io(s)) => return Err(crate::common::said::Said::new("io_failed", s)),
+        Err(Unread::Bad(s)) => return Err(crate::common::said::Said::new("refused", s)),
     };
     Ok(Some(m))
 }
@@ -183,7 +190,7 @@ pub(crate) fn load_store(home: &str, reg: &[Adapter]) -> Result<(Store, Option<S
         )
     };
     let store_raw = read_text(&spath, MAX_SMALL_BYTES)
-        .map_err(|e| crate::wire::spec::fail("io_failed", e.wrap(say)))?;
+        .map_err(|e| crate::common::said::Said::new("io_failed", e.wrap(say)))?;
     let store = match &store_raw {
         Some(t) => Store::parse(t, store_key(reg)).map_err(|e| {
             Said::new(
@@ -375,7 +382,7 @@ pub(crate) fn lock(home: &str) -> Result<Option<crate::platform::lock::DirLock>,
     if item_at(&accts).exists() {
         crate::platform::lock::hold(Path::new(&accts))
             .map(Some)
-            .map_err(|e| crate::wire::spec::fail("io_failed", e))
+            .map_err(|e| crate::common::said::Said::new("io_failed", e))
     } else {
         Ok(None)
     }
@@ -407,16 +414,16 @@ fn run(
     asker: Asker,
     decide: &StoreDecide<'_>,
 ) -> Result<AccountMcpView, Said> {
-    let home = super::scan::home(d).map_err(|e| Said::new("io_failed", e))?;
+    let home = super::scan::home(d).map_err(|e| e.recoded("io_failed"))?;
     let _held = lock(&home)?;
-    let Some(m) = manifest_in(&home)? else {
+    let Some(m) = manifest_in_among(reg, &home)? else {
         return Ok(AccountMcpView::default());
     };
     let h = load(&home, &m, reg, fam)?;
     if h.store.paused {
         return match asker {
             Asker::Auto => Ok(paused_view(&h)),
-            Asker::Asked => Err(crate::wire::spec::fail(
+            Asker::Asked => Err(crate::common::said::Said::new(
                 "refused",
                 copy_text("beAcctMcpShare.sync.paused", &[]),
             )),
@@ -545,7 +552,7 @@ fn merged(out: Option<AccountMcpView>, v: AccountMcpView) -> AccountMcpView {
 /// 帧命令作用的那一家（缺省那一家）；没有一家同步 MCP ⇒ 拒（同没有账号库）。
 fn main_or_refuse(reg: &[Adapter]) -> Result<Family, Said> {
     main_family(reg).ok_or_else(|| {
-        crate::wire::spec::fail("refused", copy_text("beAcctMcpShare.sync.noLibrary", &[]))
+        crate::common::said::Said::new("refused", copy_text("beAcctMcpShare.sync.noLibrary", &[]))
     })
 }
 
@@ -553,11 +560,11 @@ fn main_or_refuse(reg: &[Adapter]) -> Result<Family, Said> {
 /// 停 ⇒ 之后各号各管各的，已经同步过去的一条不删；开 ⇒ 落下那一格之后立刻同步一趟（停着那段时间各号改的照三方对照采纳，
 /// 两边都改了的照常列出来等挑）。已经是那一态 ⇒ 不写，照答。
 pub fn set_sync(d: &dyn Door, on: bool) -> Result<AccountMcpView, Said> {
-    let home = super::scan::home(d).map_err(|e| Said::new("io_failed", e))?;
+    let home = super::scan::home(d).map_err(|e| e.recoded("io_failed"))?;
     {
         let _held = lock(&home)?;
         let Some(m) = manifest_in(&home)? else {
-            return Err(crate::wire::spec::fail(
+            return Err(crate::common::said::Said::new(
                 "refused",
                 copy_text("beAcctMcpShare.sync.noLibrary", &[]),
             ));
@@ -627,8 +634,8 @@ fn whole(
     // 也一样（落下的那一家照留）。只读那一问照常整笔报，没有账号库 ⇒ 空。
     let written = done.is_some();
     let here = super::scan::home(d)
-        .map_err(|e| Said::new("io_failed", e))
-        .and_then(|home| Ok(manifest_in(&home)?.map(|m| (home, m))));
+        .map_err(|e| e.recoded("io_failed"))
+        .and_then(|home| Ok(manifest_in_among(reg, &home)?.map(|m| (home, m))));
     let here = match here {
         Ok(Some(h)) => Ok(h),
         Ok(None) if !written => return Ok(AccountMcpView::default()),
@@ -684,7 +691,7 @@ fn known(store: &Store, seen: &[Seen], name: &str) -> Result<(), Said> {
     if anywhere {
         Ok(())
     } else {
-        Err(crate::wire::spec::fail(
+        Err(crate::common::said::Said::new(
             "not_found",
             copy_text("beAcctMcpShare.name.unknown", &[("name", name)]),
         ))
@@ -706,9 +713,9 @@ fn asked(
                 .into_iter()
                 .find(|f| f.kind == k)
                 .ok_or_else(|| {
-                    crate::wire::spec::fail(
+                    crate::common::said::Said::new(
                         "bad_args",
-                        crate::common::contract::malformed(&format!(
+                        crate::common::contract::malformed_said(&format!(
                             "agent `{k}` does not share MCP servers here"
                         )),
                     )
@@ -779,9 +786,11 @@ pub fn pick_among(
 /// 回缺省那一家这一趟的应答（装记录那一步照它的备注说装没装上，别家的备注不进来）。
 pub fn put(d: &dyn Door, name: &str, def: &Value) -> Result<AccountMcpView, Said> {
     if name.trim().is_empty() || !def.is_object() {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("a server needs a name and an object definition"),
+            crate::common::contract::malformed_said(
+                "a server needs a name and an object definition",
+            ),
         ));
     }
     let done = asked(d, REGISTRY, None, &|s, seen| {
@@ -800,7 +809,7 @@ pub fn mcp_look(kind: &str) -> crate::agents::McpLook {
 /// [`mcp_look`] 照给定注册表（足迹那一趟交它取的那一份）：号与没设账号时的家都照它取。
 pub fn mcp_look_among(registry: &[Adapter], kind: &str) -> crate::agents::McpLook {
     let mut homes = crate::platform::paths::home_dir()
-        .and_then(|h| manifest_in(h).ok().flatten())
+        .and_then(|h| manifest_in_among(registry, h).ok().flatten())
         .map(|m| account_homes(&m, registry, kind))
         .unwrap_or_default();
     let bare = crate::agents::adapter_among(registry, kind).and_then(|a| (a.home)());

@@ -13,18 +13,19 @@
 //!
 //! # 钥匙怎么到 agent 手里（不在本文件，但本文件的住址是它的另一半）
 //!
-//! 插哪一把全仓只按地址的路由定（[`KeyKind::for_url`]：`/s/` ⇒ 全权 · `/t/` ⇒ **只许直通那一把**，[`pass_of`] 从根钥匙派生），
-//! 与哪一家无关；那一家的注入格（`agents::Inject`）只管地址放进环境变量还是参数。`ccm` 在最终 exec 那一处读这个文件、
-//! 插好那一把（经本文件 [`keyed_with_key_on_disk`]）。非得经 shell 那一趟：`/s/` 的钥匙段写成**读这个文件的命令替换**
-//! `$(cat ~/<KEY_FILE_REL>)`，`/t/` 照字面写只许直通那一把（`control/ccm/plan.rs`，shell 写法出自 `platform/shell/posix.rs::home_file_between`）。
-//! ⇒ 全权那一把只从这个文件进 API 号会话的 agent 进程自己的 env；交给终端的那一行、`tmux send-keys` 的 argv、shell 历史、线上帧里都没有它。
-//! 只许直通那一把会进打印出来的那一行、别名预览、那一家的 argv 与它自己的日志，也进「直接敲的也走中转」要用户自己贴的那一段
-//! —— 它只开得了 `/t/`（永不代入凭据），见 `comms_outward::door`。
+//! 插哪一把全仓只按地址的路由定（[`KeyKind::for_url`]：`/s/` ⇒ **那一条路由的路由钥匙**（[`route_of`]）· `/t/` ⇒ **只许直通那一把**（[`pass_of`]），
+//! 都从根钥匙派生）；那一家的注入格（`agents::Inject`）管地址放进环境变量还是参数，地址只能进参数的那一家走 `/s/` 不插
+//! （`accounts::relay::endpoint::key_rides_in_address`：它照号目录里自己的 key 发 `Authorization: Bearer`，门上照真 key 认）。`ccm` 在最终 exec 那一处读这个文件、
+//! 插好那一把（经本文件 [`keyed_with_key_on_disk`]）；`--ccm-print` 那一行照字面写同一把（[`route_key_on_disk`] · [`pass_key_on_disk`]），
+//! 非得经 shell 的那一趟把插好钥匙的地址经 sh 的环境交、不进 `sh -c` 的参数，别名预览那一帧只出掩码。
+//! ⇒ 根钥匙不进任何地址：打印出来的那一行、`tmux send-keys` 的 argv、那一家的 argv 与它自己的日志、shell 历史、线上帧里都没有它。
+//! 漏出去的派生钥匙只开得了它那一个范围：只许直通那一把只开 `/t/`（它进门的那一发只在带着池子里一个号的令牌时才换号，否则不代入凭据：`accounts::relay` 的 `may_swap`），路由钥匙只开它自己那一条 `/s/` 路由，见 `comms_outward::door`。
 //!
-//! # 一把根钥匙，两个范围
+//! # 一把根钥匙，三个范围
 //!
-//! 盘上只有一份文件（全权那一把，根钥匙）。只许直通那一把**不落盘**：从根钥匙派生（[`pass_of`]：`HMAC-SHA256(根钥匙, "ccm-relay/t")`
-//! 的 64 位小写十六进制）—— 门上与 `ccm` 插地址用的是同一个函数。漏出去的那一把推不回根钥匙。
+//! 盘上只有一份文件（全权那一把，根钥匙；门上照收，地址里不插它）。只许直通那一把与各条 `/s/` 路由的路由钥匙都**不落盘**：
+//! 从根钥匙派生（[`pass_of`]：`HMAC-SHA256(根钥匙, "ccm-relay/t")`；[`route_of`]：`HMAC-SHA256(根钥匙, "ccm-relay/s/<家>/<号>")`，
+//! 都是 64 位小写十六进制）—— 门上与 `ccm` 插地址用的是同一个函数。漏出去的那一把推不回根钥匙。
 //! 两半的相对路径是同一个 const（共享 crate `relay_route_core::KEY_FILE_REL`）。
 
 use crate::platform::fs::Own;
@@ -50,17 +51,17 @@ pub(crate) fn door_check(k: SecretKey) -> comms_outward::KeyCheck {
     Box::new(move |seg| k.matches(seg))
 }
 
-/// 哪一个范围的钥匙。盘上只有全权那一把（根钥匙）；只许直通那一把从它派生（[`pass_of`]）。
+/// 地址里插哪一个范围的钥匙（都从根钥匙派生，根钥匙不进地址）：只许直通（[`pass_of`]）· 那一条路由的路由钥匙（[`route_of`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyKind {
-    /// 全权（`/s/` 与 `/t/`）。
-    Full,
     /// 只许直通（`/t/`）。
     Pass,
+    /// 那一条 `/s/` 路由的那一把（[`route_of`]）：只开它自己那一条路由。`/s/` 地址插的是它，根钥匙不进地址。
+    Route,
 }
 
 impl KeyKind {
-    /// 一条构造口产物（不带钥匙）该插哪一把：`/s/` ⇒ 全权；`/t/` ⇒ 只许直通（`/t/` 用不上全权那一把）。认不出 ⇒ `None`。
+    /// 一条构造口产物（不带钥匙）该插哪一把：`/s/` ⇒ 那一条路由的路由钥匙；`/t/` ⇒ 只许直通。认不出 ⇒ `None`。
     pub fn for_url(url: &str) -> Option<KeyKind> {
         use relay_route_core::RouteMode;
         if !relay_route_core::base_url_shape_ok(url) {
@@ -72,7 +73,7 @@ impl KeyKind {
             .into_iter()
             .find(|m| path.starts_with(m.prefix()))
             .map(|m| match m {
-                RouteMode::Substitute => KeyKind::Full,
+                RouteMode::Substitute => KeyKind::Route,
                 RouteMode::Passthrough => KeyKind::Pass,
             })
     }
@@ -92,12 +93,66 @@ pub(crate) fn pass_of(full: &SecretKey) -> SecretKey {
         .expect("HMAC-SHA256 的 32 字节写成 64 位小写十六进制，形状恒对")
 }
 
-/// 根钥匙 ⇒ 那个范围的那一把。
-pub(crate) fn scoped(full: SecretKey, kind: KeyKind) -> SecretKey {
-    match kind {
-        KeyKind::Full => full,
-        KeyKind::Pass => pass_of(&full),
+/// 派生路由钥匙时标签的前缀（后接路由那一截 `s/<家>/<号>`；换了它，已经发出去的 `/s/` 地址全部作废）。
+const ROUTE_LABEL: &str = "ccm-relay/";
+
+/// 一条目标（以 `/` 开头）那一条 `/s/` 路由那一截：`s/<家>/<号>`（来处段 · 真路径不算）。不是 `/s/` · 段不全 ⇒ `None`。
+fn route_of_target(target: &str) -> Option<String> {
+    let mut it = target.strip_prefix('/')?.split('/');
+    let (mode, agent, account) = (it.next()?, it.next()?, it.next()?);
+    let s = relay_route_core::RouteMode::Substitute.prefix();
+    (format!("/{mode}/") == s && !agent.is_empty() && !account.is_empty())
+        .then(|| format!("{mode}/{agent}/{account}"))
+}
+
+/// 路由钥匙：`HMAC-SHA256(根钥匙, "ccm-relay/s/<家>/<号>")` 的 64 位小写十六进制。门上与插地址同一个函数（纯函数）。
+pub(crate) fn route_of(full: &SecretKey, route: &str) -> SecretKey {
+    let k = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, plain(full).as_bytes());
+    let tag = ring::hmac::sign(&k, format!("{ROUTE_LABEL}{route}").as_bytes());
+    key_from_text(&crate::common::digest::to_hex(tag.as_ref()))
+        .expect("HMAC-SHA256 的 32 字节写成 64 位小写十六进制，形状恒对")
+}
+
+/// 门上路由钥匙那一口（`comms_outward::RouteCheck`）：照目标里那一条 `/s/` 路由现派生，比对定长时间。不是 `/s/` ⇒ 不认。
+pub(crate) fn route_check(full: SecretKey) -> comms_outward::RouteCheck {
+    Box::new(move |seg, rest| {
+        route_of_target(rest).is_some_and(|r| route_of(&full, &r).matches(seg))
+    })
+}
+
+/// 门上那三把的比对口（全权 · 只许直通 · 路由），都从这一把根钥匙来。
+pub(crate) fn door_keys(full: SecretKey) -> comms_outward::Keys {
+    let for_routes = key_from_text(plain(&full)).expect("根钥匙读进来时形状已核过");
+    comms_outward::Keys {
+        pass: door_check(pass_of(&full)),
+        route: route_check(for_routes),
+        full: door_check(full),
     }
+}
+
+/// 根钥匙 ⇒ 那个范围的那一把（路由钥匙要那一条路由：`target` 是地址里口之后那一截）。
+pub(crate) fn scoped(full: SecretKey, kind: KeyKind, target: &str) -> Option<SecretKey> {
+    Some(match kind {
+        KeyKind::Pass => pass_of(&full),
+        KeyKind::Route => route_of(&full, &route_of_target(target)?),
+    })
+}
+
+/// 一条构造口产物口之后那一截（`/s/…` · `/t/…`）。
+fn target_of(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("http://127.0.0.1:")?;
+    Some(&rest[rest.find('/')?..])
+}
+
+/// 这台盘上根钥匙派生出来的那一条 `/s/` 路由的路由钥匙的串（渲那一行时插它）；不是 `/s/` 地址 · 读不到 ⇒ `None`（**只读**）。
+pub fn route_key_on_disk(home: &Path, url: &str) -> Option<String> {
+    route_key_for_url(&read_key(&key_file(home)?)?, url)
+}
+
+/// 这把根钥匙派生出来的、那条 `/s/` 地址那一条路由的路由钥匙的串；不是 `/s/` 地址 ⇒ `None`。
+pub(crate) fn route_key_for_url(full: &SecretKey, url: &str) -> Option<String> {
+    let route = route_of_target(target_of(url)?)?;
+    Some(plain(&route_of(full, &route)).to_string())
 }
 
 /// 这台的钥匙文件在 `home` 底下的那一份：分隔符照 `home` 自己的写法拼（[`crate::platform::paths::join_under`]），
@@ -134,7 +189,7 @@ const DOC: crate::common::own_state::Doc<String> =
 /// 钥匙文件不在 / 形状不对 / 地址不是构造口产物 ⇒ `None`。
 pub fn keyed_with_key_on_disk(home: &Path, url: &str) -> Option<String> {
     let kind = KeyKind::for_url(url)?;
-    let key = scoped(read_key(&key_file(home)?)?, kind);
+    let key = scoped(read_key(&key_file(home)?)?, kind, target_of(url)?)?;
     relay_route_core::keyed_base_url(url, plain(&key))
 }
 

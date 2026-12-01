@@ -1,4 +1,4 @@
-//! **格目录**：核心出的每件成品有哪些格、各是值还是写好的字（金样 `tests/__fixtures__/cells-catalog.golden.json`；原先的帧命令 `cells-catalog` 没有调用方，删了）。
+//! **格目录**：核心出的每件成品有哪些格、各是值还是写好的字（金样 `tests/__fixtures__/cells-catalog.golden.json`；没有帧命令出它）。
 //!
 //! 出口据它写自己的声明（要哪几格），不读核心代码就知道「有没有那一格」（`src/doc/ARCHITECTURE.md` §「核心与适配层」）。
 //!
@@ -21,54 +21,11 @@ use crate::common::cells::{TONE_TYPE, WORDS_TYPE};
 use serde::ser::{self, Serialize};
 use std::collections::BTreeMap;
 
-/// 走查序列化器产出的一棵树：与 `serde_json::Value` 同构，多带「这一格的 Rust 类型是什么标记」。
-#[derive(Debug, Clone)]
-pub(crate) enum Node {
-    Leaf {
-        ty: &'static str,
-        mark: Mark,
-        s: Option<String>,
-    },
-    Seq(Vec<Node>),
-    /// `data` ＝ 以 id 为键的表（`BTreeMap` · 透传的 JSON 对象）；否则是结构体 / 拍平的结构体。
-    Map {
-        data: bool,
-        entries: Vec<(String, Node)>,
-    },
-    /// 可缺的格在样本里是缺的（`None`）。
-    Absent,
-}
-
-/// 一个叶子格的类型标记。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mark {
-    Plain,
-    Words,
-    Tone,
-    Code,
-}
-
-/// 走查失败（只在样本写坏时出现：键不是字符串）。
-#[derive(Debug)]
-pub(crate) struct Fault(String);
-
-impl std::fmt::Display for Fault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for Fault {}
-impl ser::Error for Fault {
-    fn custom<T: std::fmt::Display>(msg: T) -> Self {
-        Fault(msg.to_string())
-    }
-}
-
-/// 一份样本：走查出来的树 ＋ 同一个值经 `serde_json` 写出来的样子（判据拿两者对：走查器没走歪）。
-pub(crate) type Specimen = Result<(Node, serde_json::Value), Fault>;
+// 走查树 · 样本 · 成品行的形状住登记形状那一份（`Feature` 的 `products` 要它，wire 够不着本包）。
+pub use crate::wire::spec::{Fault, Mark, Node, Product, Specimen};
 
 /// 把一个值走成 [`Node`]，并照线上那样写一遍。
-pub(crate) fn node_of<T: Serialize + ?Sized>(v: &T) -> Specimen {
+pub fn node_of<T: Serialize + ?Sized>(v: &T) -> Specimen {
     let wire = serde_json::to_value(v).map_err(|e| Fault(e.to_string()))?;
     Ok((v.serialize(NodeSer)?, wire))
 }
@@ -84,7 +41,7 @@ fn leaf(ty: &'static str) -> Node {
 /// 走查序列化器：每种 serde 数据形变成 [`Node`] 的一种。
 pub(crate) struct NodeSer;
 
-/// 按一团记的结构体（类型名）：整块是一格 `object`，不往里分格。助手正文的块树（`cmd_wire::md::Doc`）是递归的一棵，
+/// 按一团记的结构体（类型名）：整块是一格 `object`，不往里分格。助手正文的块树（`cmd_wire::sessions::record::md::Doc`）是递归的一棵，
 /// 两端整块交给排版器，形状由它自己的跨语言金样（`md-core.golden.json`）钉。
 const WHOLE: &[&str] = &["Doc"];
 
@@ -395,14 +352,14 @@ impl ser::SerializeStructVariant for VariantSer<MapSer> {
 
 /// 目录里的一格。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub(crate) struct Cell {
-    pub(crate) path: String,
-    pub(crate) kind: &'static str,
+pub struct Cell {
+    pub path: String,
+    pub kind: &'static str,
     #[serde(rename = "type")]
-    pub(crate) ty: &'static str,
+    pub ty: &'static str,
 }
 
-fn join(a: &str, b: &str) -> String {
+pub fn join(a: &str, b: &str) -> String {
     if a.is_empty() {
         b.to_string()
     } else {
@@ -411,7 +368,7 @@ fn join(a: &str, b: &str) -> String {
 }
 
 /// 判别格挑出的那一种：列表项 `a[]` ⇒ `a[k=v]`；别处 ⇒ 在后面接 `{k=v}`（根上就是 `{k=v}`）。
-pub(crate) fn picked(path: &str, k: &str, v: &str) -> String {
+pub fn picked(path: &str, k: &str, v: &str) -> String {
     match path.strip_suffix("[]") {
         Some(base) => format!("{base}[{k}={v}]"),
         None => format!("{path}{{{k}={v}}}"),
@@ -419,7 +376,7 @@ pub(crate) fn picked(path: &str, k: &str, v: &str) -> String {
 }
 
 /// 一条路径里的每一处挑法：（挑法前那一截 · 是不是列表 · 键 · 值 · 挑法后那一截）。
-pub(crate) fn picks(path: &str) -> Vec<(String, bool, String, String, String)> {
+pub fn picks(path: &str) -> Vec<(String, bool, String, String, String)> {
     let mut out = Vec::new();
     for (i, open) in path.char_indices() {
         let close = match open {
@@ -445,7 +402,7 @@ pub(crate) fn picks(path: &str) -> Vec<(String, bool, String, String, String)> {
 }
 
 /// 去掉一处挑法后的路径（列表的挑法退回 `[]`）。
-pub(crate) fn unpicked(prefix: &str, list: bool, rest: &str) -> String {
+pub fn unpicked(prefix: &str, list: bool, rest: &str) -> String {
     if list {
         format!("{prefix}[]{rest}")
     } else if prefix.is_empty() {
@@ -506,7 +463,7 @@ pub(crate) fn last_seg(path: &str) -> String {
 }
 
 /// 这一格是不是判别格：成品登记了（它所在的那一层 · 键）。
-pub(crate) fn is_tag(tags: &[(&str, &str)], at: &str, key: &str) -> bool {
+pub fn is_tag(tags: &[(&str, &str)], at: &str, key: &str) -> bool {
     let seg = last_seg(at);
     tags.iter().any(|(p, k)| *p == seg && *k == key)
 }
@@ -593,19 +550,8 @@ fn put(
     }
 }
 
-/// 一件成品。
-pub struct Product {
-    /// 成品名（声明里 `cells` 的键）。帧是帧的 `kind`。
-    pub name: &'static str,
-    /// 判别格：（它所在那一层的最后一段 · 键）—— 这件成品里按哪几格分种类。只认这里登记的：
-    /// 同叫 `kind`，`who.speaker.kind` 是判别格、`runs.*.kind` 是普通的值。根上那一层的段是空串。
-    pub(crate) tags: &'static [(&'static str, &'static str)],
-    /// 样本：每个可缺的格都填上（互斥的几格各在一份样本里填）、每个列表都不空、每种变体各一个。
-    pub(crate) specimens: fn() -> Vec<Specimen>,
-}
-
 /// 一件成品的格（按路径排）＋ 样本里的洞。
-pub(crate) fn cells_of(p: &Product) -> (Vec<Cell>, Vec<String>) {
+pub fn cells_of(p: &Product) -> (Vec<Cell>, Vec<String>) {
     let mut out = BTreeMap::new();
     let mut holes = Vec::new();
     for s in (p.specimens)() {
@@ -626,703 +572,303 @@ pub(crate) fn cells_of(p: &Product) -> (Vec<Cell>, Vec<String>) {
     (hoist(out).into_values().collect(), holes)
 }
 
-/// 全部成品（目录的次序）。
-pub const PRODUCTS: &[Product] = &[
-    Product {
-        name: "record",
-        tags: &[
-            ("", "t"),
-            ("blocks[]", "type"),
-            ("content[]", "type"),
-            ("speaker", "kind"),
-            ("answer", "kind"),
-        ],
-        specimens: specimens::record,
-    },
-    Product {
-        name: "facts",
-        tags: &[],
-        specimens: specimens::facts,
-    },
-    Product {
-        name: "needs_row",
-        tags: &[],
-        specimens: specimens::needs_row,
-    },
-    Product {
-        name: "index_row",
-        tags: &[],
-        specimens: specimens::index_row,
-    },
-    Product {
-        name: "read_row",
-        tags: &[],
-        specimens: specimens::read_row,
-    },
-    // 会话三帧：第二个前端（手机）照下面点名的格逐格读，缺一格整帧当坏帧丢（会话列表有、点进去空白）——
-    // 这几格就是它的冻结表（只此一处登记）。`container` · `pid` 不在内。
-    // `lines` 10-12 挪出这一帧（read8a：宣告不等预读，行数改由读完那一帧 `session_primed` 带）：手机从来没读过它，只有桌面壳在读、同一刀跟上。
-    Product {
-        name: "session_added",
-        tags: &[],
-        specimens: specimens::session_added,
-    },
-    Product {
-        name: "session_status",
-        tags: &[],
-        specimens: specimens::session_status,
-    },
-    Product {
-        name: "session_left",
-        tags: &[],
-        specimens: specimens::session_left,
-    },
-    // 额度账（`quota-read`）：手机照每号写好的几行 · 5h 那一格 · 开窗那一句与号名表读。
-    Product {
-        name: "quota_read",
-        tags: &[],
-        specimens: specimens::quota_read,
-    },
-    // 历史清单（`history-list`）：手机照每行写好的标题 · 时刻 · 段头与注解三格读。
-    Product {
-        name: "history_list",
-        tags: &[],
-        specimens: specimens::history_list,
-    },
-    // 组（`groups-read`）：手机会话列表按组分段照段头的组名 · 计数那几句与组员读。
-    Product {
-        name: "groups_read",
-        tags: &[],
-        specimens: specimens::groups_read,
-    },
-];
+/// 超预算截了一处列表之后怎么接着要：写进回包根上 `cut` 那一格的 `resume`（一个词，不是句子）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resume {
+    /// 命令收 `limit` · `after`：照 `kept` 给 `limit`，再把回包里那张列表的 `next` 原样交给 `after` 往下翻。
+    Limit,
+    /// 命令不翻页：用显式的声明（`view.cells` / `view.omit`）挑窄一点再问。
+    View,
+}
 
-/// 各件成品的样本。全用成品自己的类型造（编译器管住字段齐全；`None` / 空列表由判据管）。
-mod specimens {
-    use super::{node_of, Specimen};
-    use crate::agents::record::{Block, Body, Record, ReplyError, TitleBy};
-    use crate::agents::PlanTitleExt as _;
-    use crate::agents::{
-        Answer, AskOption, AskQuestion, ChildRunTag, LineDiff, LineDiffKind, LineDiffRow,
-        McpStatus, ResultKind, SaidPart, SessionActivity, Speaker, StepAsk, StepBody, StepResult,
-        TextFold, ToolCard, ToolStep, UserText,
-    };
-    use crate::common::cells::Words;
-    use crate::observe::recognize::facts::{
-        LastSay, LimitFrom, McpTrouble, Needs, NeedsKind, PendingCall, RetryOutcome, RetryRun,
-        SessionFacts, StepWait, TokenUse, UnclearWhy, UsageFact,
-    };
-    use crate::observe::recognize::index_row::IndexRow;
-    use crate::wire::{Frame, Life, SessionContainer, SessionFace};
-    use crate::wire::{FrameMake as _, SessionFaceExt as _};
-    use std::collections::BTreeMap;
-
-    fn s(v: &str) -> String {
-        v.to_string()
-    }
-    fn some(v: &str) -> Option<String> {
-        Some(v.to_string())
-    }
-    fn one<T>(k: &str, v: T) -> BTreeMap<String, T> {
-        BTreeMap::from([(k.to_string(), v)])
-    }
-
-    fn speakers() -> Vec<Speaker> {
-        vec![
-            Speaker::Human,
-            Speaker::SlashCommand {
-                name: s("n"),
-                args: s("a"),
-            },
-            Speaker::BashInput { command: s("c") },
-            Speaker::BashOutput {
-                stdout: s("o"),
-                stderr: s("e"),
-                stdout_fold: Some(fold()),
-                stderr_fold: Some(fold()),
-            },
-            Speaker::CommandOutput,
-            Speaker::TaskNotification {
-                task_id: some("t"),
-                status: some("s"),
-                summary: some("m"),
-                tool_use_id: some("u"),
-                end: Some(cmd_wire::record::TaskEnd::Done),
-                row: Some(Words(s("r"))),
-            },
-            Speaker::AgentMessage {
-                from: some("f"),
-                name: some("n"),
-                handback: true,
-                doc: Some(md_core::parse("b")),
-            },
-            Speaker::PeerSession {
-                from: some("f"),
-                doc: Some(md_core::parse("b")),
-                title: Some(Words(s("t"))),
-            },
-            Speaker::Coordinator {
-                doc: Some(md_core::parse("b")),
-            },
-            Speaker::AgentTask,
-            Speaker::System { body: some("b") },
-            Speaker::CompactSummary {
-                title_text: Some(Words(s("t"))),
-            },
-            Speaker::Interrupt,
-            Speaker::ToolResult,
-        ]
-    }
-
-    fn who(speaker: Speaker) -> UserText {
-        UserText {
-            speaker,
-            text: s("x"),
-            parts: vec![SaidPart {
-                text: s("p"),
-                fold: Some(fold()),
-            }],
+impl Resume {
+    pub fn word(self) -> &'static str {
+        match self {
+            Resume::Limit => "limit",
+            Resume::View => "view",
         }
-    }
-
-    fn fold() -> TextFold {
-        TextFold {
-            shown: 1,
-            total: 2,
-            more: Words(s("m")),
-        }
-    }
-
-    /// 行差：结果那一份带真行号；调用那一份从入参算，不知道在文件第几行（行号恒缺，`NEVER_WRITTEN` 登记）。
-    /// 降级那一句只有调用那一份会带（结果那一份不自己逐行比，同样登记）。
-    fn diff(numbered: bool) -> LineDiff {
-        LineDiff {
-            rows: vec![LineDiffRow {
-                kind: LineDiffKind::Add,
-                text: s("a"),
-                old_no: numbered.then_some(1),
-                new_no: numbered.then_some(1),
-            }],
-            shown: 1,
-            truncated: true,
-            added: 1,
-            removed: 1,
-            stat: Words(s("+1 −1")),
-            notice: (!numbered).then(|| Words(s("cells capped"))),
-            show_all_text: Some(Words(s("show all"))),
-        }
-    }
-
-    fn result(answer: Answer) -> StepResult {
-        StepResult {
-            ok: true,
-            rejected: true,
-            lines: Some(1),
-            added: Some(1),
-            removed: Some(1),
-            files: Some(1),
-            answer: Some(answer),
-            exit_code: Some(0),
-            error: Some(Words(s("x"))),
-            file: some("/f"),
-            patch: Some(diff(true)),
-            text: Words(s("t")),
-            preview: some("p"),
-            chars: Some(1),
-            kind: Some(ResultKind::Handback),
-            result_text: Some(Words(s("r"))),
-        }
-    }
-
-    fn rec(body: Body) -> Record {
-        let mut r = crate::agents::record::record(
-            s("agent").into(),
-            s("r"),
-            some("2026-10-09T00:00:00Z"),
-            body,
-        );
-        r.time_text = Some(Words(s("08:00")));
-        r.at_ms = Some(1_791_504_000_000);
-        r
-    }
-
-    pub(super) fn record() -> Vec<Specimen> {
-        let image = Block::Image {
-            media_type: s("image/png"),
-            bytes: 1,
-            at: 0,
-            n: 0,
-        };
-        let mut out: Vec<Record> = vec![
-            rec(Body::Said {
-                who: who(Speaker::Human),
-                blocks: vec![
-                    Block::text(s("t")),
-                    Block::tool_result(
-                        s("c"),
-                        vec![Block::text(s("t")), image.clone()],
-                        false,
-                        copy_core::size_text,
-                    ),
-                    image,
-                ],
-                results: one("c", result(Answer::Approved)),
-                cwd: some("/w"),
-                attachments: Vec::new(),
-            }),
-            rec(Body::Said {
-                who: who(Speaker::Human),
-                blocks: vec![Block::text(s("t"))],
-                results: one(
-                    "c",
-                    result(Answer::Picked {
-                        options: vec![s("o")],
-                    }),
-                ),
-                cwd: some("/w"),
-                attachments: Vec::new(),
-            }),
-            rec(Body::Reply {
-                blocks: vec![
-                    crate::agents::record::prose("t"),
-                    crate::agents::beat::thinking(s("t")),
-                    Block::ToolUse {
-                        id: s("c"),
-                        name: s("Bash"),
-                        input: serde_json::json!({}),
-                    },
-                ],
-                auto_reply: false,
-                cards: one("c", ToolCard::Command),
-                steps: [
-                    (
-                        s("c"),
-                        ToolStep {
-                            tool: s("Bash"),
-                            arg: some("ls"),
-                            path: true,
-                            note: some("n"),
-                            file: some("/f"),
-                            body: Some(StepBody::Command { line: s("l") }),
-                            known: true,
-                            text: Some(Words(s("t"))),
-                            ask: Some(StepAsk::Questions {
-                                questions: vec![AskQuestion {
-                                    header: some("h"),
-                                    question: s("q"),
-                                    multi: true,
-                                    options: vec![AskOption {
-                                        label: s("l"),
-                                        description: some("d"),
-                                    }],
-                                }],
-                            }),
-                        },
-                    ),
-                    (
-                        s("d"),
-                        ToolStep {
-                            tool: s("ExitPlanMode"),
-                            arg: some("a"),
-                            path: true,
-                            note: some("n"),
-                            file: some("/f"),
-                            body: Some(StepBody::Changes { diff: diff(false) }),
-                            known: true,
-                            text: Some(Words(s("t"))),
-                            ask: Some(StepAsk::Plan {
-                                doc: md_core::parse("p"),
-                                title: crate::agents::PlanTitle::written(),
-                            }),
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                runs: one(
-                    "c",
-                    ChildRunTag {
-                        label: s("l"),
-                        kind: some("k"),
-                    },
-                ),
-                error: Some(ReplyError {
-                    status: Some(529),
-                    title: Words(s("t")),
-                }),
-            }),
-            rec(Body::Retry {
-                text: Some(Words(s("r"))),
-            }),
-            rec(Body::Title {
-                text: s("t"),
-                by: TitleBy::Agent,
-            }),
-        ];
-        for sp in speakers() {
-            out.push(rec(Body::Said {
-                who: who(sp),
-                blocks: vec![Block::text(s("t"))],
-                results: one("c", result(Answer::Approved)),
-                cwd: some("/w"),
-                attachments: Vec::new(),
-            }));
-        }
-        // 认不出的一行：两个原因各一个（`why` 是闭集的词，样本各给一种）。
-        for why in [
-            crate::agents::record::UnreadWhy::UnknownType,
-            crate::agents::record::UnreadWhy::ParseFailed,
-        ] {
-            out.push(rec(face_core::record::unread_body(why, some("k"), "{}")));
-        }
-        out.iter().map(node_of).collect()
-    }
-
-    pub(super) fn facts() -> Vec<Specimen> {
-        let kinds = [
-            NeedsKind::Approve,
-            NeedsKind::Answer,
-            NeedsKind::Plan,
-            NeedsKind::Unknown,
-        ];
-        kinds
-            .into_iter()
-            .map(|kind| {
-                let f = SessionFacts {
-                    forked_from: some("src"),
-                    touched_files: vec![s("/f")],
-                    touched_text: Some(s("t")),
-                    usage: Some(UsageFact::new(
-                        1,
-                        some("m"),
-                        1,
-                        (200_000, LimitFrom::Observed),
-                    )),
-                    model_text: Some(Words(s("m"))),
-                    model_pick: some("m"),
-                    project_dir: some("/w"),
-                    cwd_shown: Some(Words(s("~/w"))),
-                    project_name: some("w"),
-                    agent: Some("agent".into()),
-                    writers: vec![1],
-                    writers_line: Some(Words(s("w"))),
-                    forked_line: Some(Words(s("f"))),
-                    where_line: Some(Words(s("w"))),
-                    pending: vec![PendingCall {
-                        id: s("c"),
-                        name: s("Bash"),
-                        what: some("ls"),
-                        at: some("t"),
-                        at_ms: Some(0),
-                        state: StepWait::Unclear,
-                        why: Some(UnclearWhy::NoWriter),
-                        text: Some(Words(s("t"))),
-                        why_text: Some(Words(s("w"))),
-                    }],
-                    last_say: Some(LastSay {
-                        text: s("t"),
-                        at: some("t"),
-                        at_ms: Some(0),
-                    }),
-                    // 判不出种类的那一份界面答不了（`manualText`），别的答得了（`ask`）：互斥的两格各有一份填。
-                    needs: Some(needs(kind, kind != NeedsKind::Unknown)),
-                    handed_back: vec![s("a")],
-                    retries: vec![RetryRun {
-                        id: s("r"),
-                        outcome: RetryOutcome::Recovered,
-                        text: Words(s("r")),
-                    }],
-                    notices: vec![crate::observe::recognize::facts::NoticeRun {
-                        id: s("n"),
-                        members: vec![s("n")],
-                        hidden: vec![s("n")],
-                        head: Some(Words(s("h"))),
-                        failed: true,
-                    }],
-                    notice_log: Default::default(),
-                    permission_mode: some("default"),
-                    permission_mode_text: Some(Words(s("p"))),
-                    tokens: Some(TokenUse {
-                        input: 1,
-                        output: 1,
-                        cache_read: 1,
-                        cache_write5m: 1,
-                        cache_write1h: 1,
-                        requests: 1,
-                        text: Words(s("1")),
-                        last: None,
-                    }),
-                    bg_tasks: vec![crate::observe::recognize::facts::BgTask {
-                        call: s("c"),
-                        task: some("b"),
-                        cmd: some("make"),
-                        at: some("t"),
-                    }],
-                    background: Some(crate::observe::recognize::facts::Background {
-                        text: Words(s("t")),
-                        clock: Some(crate::observe::recognize::facts::Clock {
-                            text: Words(s("t")),
-                            from: 1,
-                        }),
-                        what: Some(Words(s("make"))),
-                        count: 1,
-                        tone: crate::common::cells::Tone::Busy,
-                    }),
-                    answer_off: Some(Words(s("o"))),
-                    auto_answer: Some(1),
-                    auto_answer_choices: vec![cmd_wire::needs::AutoChoice {
-                        min: 1,
-                        text: Words(s("m")),
-                    }],
-                    ask_end: Some(cmd_wire::needs::AskEnd {
-                        said: Words(s("a")),
-                        stays: true,
-                    }),
-                    mcp: [McpStatus::NeedsLogin, McpStatus::Failed, McpStatus::Pending]
-                        .into_iter()
-                        .map(|status| McpTrouble {
-                            name: s("m"),
-                            status,
-                            detail: some("e"),
-                            at: some("t"),
-                        })
-                        .collect(),
-                    started_by: Some(crate::observe::recognize::facts::Kin {
-                        sid: s("k"),
-                        title: s("t"),
-                        face: SessionFace::of(Life::Live {
-                            activity: Some(SessionActivity::Working),
-                            host: None,
-                        })
-                        .housed_in(Some(
-                            &crate::wire::SessionContainer::Tmux {
-                                terminal: Some(s("t")),
-                            },
-                        )),
-                        hidden: crate::history::session_hidden::judge(
-                            &crate::history::session_hidden::Facts {
-                                hide: Some(crate::history::history_annotations::Hide::On),
-                                ..Default::default()
-                            },
-                        ),
-                    }),
-                    children: vec![crate::observe::recognize::facts::Kin {
-                        sid: s("k"),
-                        title: s("t"),
-                        face: SessionFace::of(Life::Live {
-                            activity: Some(SessionActivity::Working),
-                            host: None,
-                        })
-                        .housed_in(Some(
-                            &crate::wire::SessionContainer::Tmux {
-                                terminal: Some(s("t")),
-                            },
-                        )),
-                        hidden: crate::history::session_hidden::judge(
-                            &crate::history::session_hidden::Facts {
-                                hide: Some(crate::history::history_annotations::Hide::On),
-                                ..Default::default()
-                            },
-                        ),
-                    }],
-                    quiet_unread: Some(crate::observe::recognize::facts::QuietUnread {
-                        text: Words(s("q")),
-                        count: 1,
-                        kinds: vec![s("k")],
-                    }),
-                    started_by_text: Some(Words(s("p"))),
-                    children_text: Some(Words(s("c"))),
-                    retry_log: Vec::new(),
-                };
-                node_of(&f)
-            })
-            .collect()
-    }
-
-    pub(super) fn read_row() -> Vec<Specimen> {
-        vec![node_of(&crate::observe::query::body::ReadRow {
-            end: Some(1),
-            hash: 1,
-            record: Some(serde_json::json!({})),
-            cwd: some("/w"),
-        })]
-    }
-
-    /// `sessions-needs` 的一行：会话 id ＋ 那一份 `needs`（与 `facts.needs` 同一个类型）。
-    pub(super) fn quota_read() -> Vec<Specimen> {
-        vec![node_of(&crate::faces::quota_read::specimen())]
-    }
-
-    pub(super) fn history_list() -> Vec<Specimen> {
-        vec![node_of(&crate::history::history_list::specimen())]
-    }
-
-    pub(super) fn groups_read() -> Vec<Specimen> {
-        vec![node_of(&crate::history::groups::specimen())]
-    }
-
-    /// 需手动那一份：先是「答不了」那一态，`answered` ⇒ 经写口配上那一条（`ask` 与 `manualText` 只经两个写口改）。
-    fn needs(kind: NeedsKind, answered: bool) -> Needs {
-        let mut n = Needs::new(
-            cmd_wire::needs::NeedsBase {
-                kind,
-                tool: some("Bash"),
-                call: some("c"),
-                what: some("ls"),
-                text: Words(s("t")),
-                head: Words(s("h")),
-                head_code: some("ls"),
-                rank: 1,
-                waited_ms: Some(1),
-                since_ms: Some(1),
-            },
-            Words(s("m")),
-        );
-        if answered {
-            n.answer_with(
-                crate::agents::asks::specimen(),
-                Words(s("h")),
-                Some(Words(s("p"))),
-            );
-        }
-        n
-    }
-
-    /// 答得了 · 答不了各一份（`ask` 与 `manualText` 互斥）。
-    pub(super) fn needs_row() -> Vec<Specimen> {
-        [true, false].into_iter().map(needs_row_of).collect()
-    }
-
-    fn needs_row_of(answered: bool) -> Specimen {
-        node_of(&crate::observe::accounts_query::NeedsRow {
-            sid: s("s"),
-            label: crate::common::cells::Words("t".into()),
-            needs: needs(NeedsKind::Approve, answered),
-            hidden: crate::history::session_hidden::judge(&crate::history::session_hidden::Facts {
-                hide: Some(crate::history::history_annotations::Hide::On),
-                ..Default::default()
-            }),
-        })
-    }
-
-    pub(super) fn index_row() -> Vec<Specimen> {
-        let row = IndexRow {
-            o: 0,
-            n: 1,
-            t: Some(crate::agents::record::RecordClass::Said),
-            u: some("u"),
-            sc: true,
-            dr: crate::agents::record::Draw::Card,
-            hu: true,
-            ch: 1,
-            cj: 1,
-            pl: 1,
-            cb: 1,
-            cl: 1,
-            fd: 1,
-            x: some("x"),
-            ts: some("t"),
-        };
-        vec![node_of(&row)]
-    }
-
-    /// 名字是起出来的那一形（整行标题带项目）。
-    fn named() -> crate::wire::NameFace {
-        crate::history::search_rules::name_face(&crate::history::search_rules::LabelFacts {
-            title: some("t"),
-            project_dir: some("/w"),
-            ..Default::default()
-        })
-    }
-
-    fn added(activity: SessionActivity) -> Frame {
-        Frame::SessionAdded(crate::wire::SessionAdded {
-            sid: s("s"),
-            agent_kind: "agent".to_string(),
-            background: true,
-            cwd: some("/w"),
-            project_dir: some("/w"),
-            name: some("n"),
-            path: some("/p"),
-            face: crate::wire::SessionFace::of(crate::wire::Life::Live {
-                activity: Some(activity),
-                host: None,
-            })
-            .under(some("b"))
-            .housed_in(Some(&crate::wire::SessionContainer::Tmux {
-                terminal: Some(s("t")),
-            })),
-            name_face: named(),
-            hidden: crate::history::session_hidden::judge(&crate::history::session_hidden::Facts {
-                hide: Some(crate::history::history_annotations::Hide::On),
-                ..Default::default()
-            }),
-            container: Some(SessionContainer::Tmux {
-                terminal: some("tmux-1-1"),
-            }),
-            pid: 1,
-        })
-    }
-
-    const ACTIVITIES: [SessionActivity; 4] = [
-        SessionActivity::Working,
-        SessionActivity::NeedsYou,
-        SessionActivity::Idle,
-        SessionActivity::BackgroundWork,
-    ];
-
-    pub(super) fn session_added() -> Vec<Specimen> {
-        ACTIVITIES.into_iter().map(|a| node_of(&added(a))).collect()
-    }
-
-    pub(super) fn session_status() -> Vec<Specimen> {
-        ACTIVITIES
-            .into_iter()
-            .map(|a| {
-                node_of::<Frame>(&Frame::SessionStatus(crate::wire::SessionStatus {
-                    sid: s("s"),
-                    face: crate::wire::SessionFace::of(crate::wire::Life::Live {
-                        activity: Some(a),
-                        host: None,
-                    })
-                    .under(some("b"))
-                    .housed_in(Some(&crate::wire::SessionContainer::Tmux {
-                        terminal: Some(s("t")),
-                    }))
-                    .saying(Some(crate::wire::StateLine {
-                        text: Words(s("t")),
-                        clock: Some(crate::observe::recognize::facts::Clock {
-                            text: Words(s("t {dur}")),
-                            from: 1,
-                        }),
-                        peek: Some(Words(s("p"))),
-                        asks: false,
-                    })),
-                    name_face: named(),
-                    path: some("p"),
-                }))
-            })
-            .collect()
-    }
-
-    pub(super) fn session_left() -> Vec<Specimen> {
-        // 已结束那一形带上顶替它的那条（`face.life.by` 露得出来）；可重连 · 记录已不在没有这一格。
-        [
-            (Life::Reconnectable, None),
-            (Life::Ended, some("s2")),
-            (Life::Gone, None),
-        ]
-        .into_iter()
-        .map(|(l, by)| node_of(&Frame::session_left(s("s"), l, by, some("b"))))
-        .collect()
     }
 }
 
-// 整份目录 · 冻结格：判据与主 crate 的 `build_id_guard`（冻结格指纹）读。
+/// 一件成品给 agent 的那一份挑法：去哪几格（路径写法同声明），超预算时按先后截哪几处列表、各怎么续。
+/// 写成「去哪几格」而不是「留哪几格」：核心以后加的格（`next` · `total` · `exact` · `pages` 这一类）默认留着。
+pub struct AgentPick {
+    pub product: &'static str,
+    pub omit: &'static [&'static str],
+    pub cut: &'static [(&'static str, Resume)],
+}
+
+/// **agent 挑法**（具名预设 `view: "agent"`，`project.rs` 照它投）：格目录里每件成品一行（判据钉：不多不少、每条路径都在目录里、每格语气都去掉）。
+/// 去的是只给界面的格：按钮能不能点 · 灯 · 语气与排好的行 · 悬停说明 · 排序 · 同一事实的重复写法（时刻留写好的字）· 表单与说明 · 增量同步记号；
+/// 留后续调用要用的 id · 版本格 · 状态值（`life`）· 一句状态字（`line`）· 时刻字 · 数量与翻页格 · 失败的码与原话。
+pub const AGENT: &[AgentPick] = &[
+    AgentPick {
+        product: "record",
+        omit: &[
+            "at",
+            "atMs",
+            "draw",
+            "{t=said}.blocks[type=tool_result].content",
+            "{t=said}.who.parts[].fold",
+            "{t=said}.who.speaker{kind=bashOutput}.stdoutFold",
+            "{t=said}.who.speaker{kind=bashOutput}.stderrFold",
+            "{t=said}.results.*.patch.showAllText",
+            "{t=said}.results.*.patch.shown",
+            "{t=reply}.blocks[type=thinking].preview",
+            "{t=reply}.steps.*.body.diff.showAllText",
+            "{t=reply}.steps.*.body.diff.shown",
+            "{t=unread}.tone",
+        ],
+        cut: &[],
+    },
+    AgentPick {
+        product: "facts",
+        omit: &[
+            "children[].face.can",
+            "children[].face.dot",
+            "children[].face.tone",
+            "children[].face.tip",
+            "children[].face.order",
+            "children[].face.name",
+            "startedBy.face.can",
+            "startedBy.face.dot",
+            "startedBy.face.tone",
+            "startedBy.face.tip",
+            "startedBy.face.order",
+            "startedBy.face.name",
+            "background.tone",
+            "usage.contextTone",
+            "autoAnswerChoices",
+            "cwdShown",
+            "lastSay.atMs",
+            "pending[].atMs",
+        ],
+        cut: &[
+            ("children[]", Resume::Limit),
+            ("notices[]", Resume::Limit),
+            ("touchedFiles[]", Resume::Limit),
+            ("pending[]", Resume::View),
+        ],
+    },
+    AgentPick {
+        product: "needs_row",
+        omit: &[
+            "needs.tone",
+            "needs.rank",
+            "needs.ask.choices[].look",
+            "needs.ask.choices[].row",
+        ],
+        cut: &[],
+    },
+    AgentPick {
+        product: "index_row",
+        omit: &[],
+        cut: &[],
+    },
+    AgentPick {
+        product: "read_row",
+        omit: &[],
+        cut: &[],
+    },
+    AgentPick {
+        product: "session_added",
+        omit: &[
+            "face.can",
+            "face.dot",
+            "face.tone",
+            "face.tip",
+            "face.order",
+        ],
+        cut: &[],
+    },
+    AgentPick {
+        product: "session_status",
+        omit: &[
+            "face.can",
+            "face.dot",
+            "face.tone",
+            "face.tip",
+            "face.order",
+            "face.needs.tone",
+            "face.needs.rank",
+            "face.needs.ask.choices[].look",
+            "face.needs.ask.choices[].row",
+        ],
+        cut: &[],
+    },
+    AgentPick {
+        product: "session_left",
+        omit: &[
+            "face.can",
+            "face.dot",
+            "face.tone",
+            "face.tip",
+            "face.order",
+        ],
+        cut: &[],
+    },
+    AgentPick {
+        product: "history_list",
+        omit: &[
+            "up.*.face.can",
+            "up.*.face.dot",
+            "up.*.face.tone",
+            "up.*.face.tip",
+            "up.*.face.order",
+            "up.*.face.name",
+            "up.*.can",
+            "up.*.deleteAsk",
+            "up.*.archive.label",
+            "up.*.archive.failed",
+            "up.*.sectionText",
+            "up.*.spanText",
+            "up.*.reveal",
+            "up.*.at",
+            "up.*.agentTag",
+            "head.info.groups",
+            "held",
+            "same",
+            "whole",
+            "order",
+        ],
+        // `up` 是以 id 为键的表、先后在 `order` 里：出口截续不上，靠命令自己的 `range: {from, limit}` 翻页。
+        cut: &[],
+    },
+    AgentPick {
+        product: "groups_read",
+        omit: &[
+            "groups[].can",
+            "groups[].counts[].dot",
+            "groups[].members[].face.can",
+            "groups[].members[].face.dot",
+            "groups[].members[].face.tone",
+            "groups[].members[].face.tip",
+            "groups[].members[].face.order",
+            "pinned[].face.can",
+            "pinned[].face.dot",
+            "pinned[].face.tone",
+            "pinned[].face.tip",
+            "pinned[].face.order",
+            "bar[].face.can",
+            "bar[].face.dot",
+            "bar[].face.tone",
+            "bar[].face.tip",
+            "bar[].face.order",
+        ],
+        // 组员住在每一组里：照先后截会把前面的组截空、后面的原样，不登。
+        cut: &[("pinned[]", Resume::View)],
+    },
+    AgentPick {
+        product: "quota_read",
+        omit: &[
+            "accounts[].rows",
+            "accounts[].windows",
+            "accounts[].usage",
+            "accounts[].slots[].tone",
+            "accounts[].slots[].perPctText",
+            "accounts[].warm.at",
+            "unseen[].rows",
+            "unseen[].usage.tone",
+            "unseen[].warm.at",
+            "verdict.tone",
+        ],
+        cut: &[],
+    },
+    AgentPick {
+        product: "rotation_view",
+        omit: &[
+            "can",
+            "foot",
+            "strategy.remove",
+            "strategy.description",
+            "hints[].tone",
+            "hints[].acts",
+            "board.all[].help",
+            "board.all[].min",
+            "board.all[].max",
+            "board.all[].lead",
+            "board.all[].under",
+            "board.all[].segs[].tip",
+            "board.rows[].hover",
+            "board.rows[].marks",
+            "board.rows[].cells[].help",
+            "board.rows[].cells[].min",
+            "board.rows[].cells[].max",
+            "board.rows[].cells[].lead",
+            "board.rows[].cells[].under",
+            "board.rows[].cells[].segs[].tip",
+            "lineup[].movable",
+            "join.choices",
+            "accounts[].plate.color",
+            "pool[].plate.color",
+            "timeline.ticks",
+            "log[].saw",
+        ],
+        // 换号记录先旧后新：截末尾会把最近的截掉，不登；要少几条用命令自己的 `limit`（回包带 `logPage`）。
+        cut: &[],
+    },
+    AgentPick {
+        product: "files_ls",
+        omit: &[
+            "held",
+            "same",
+            "whole",
+            "order",
+            "up.*.mtime_full",
+            "up.*.class",
+            "up.*.gates",
+        ],
+        // `up` 是以 id 为键的表：靠命令自己的 `limit` · `after`（`head.info.next`）翻页。
+        cut: &[],
+    },
+    AgentPick {
+        product: "terminals_list",
+        omit: &["terminals[].can"],
+        cut: &[("terminals[]", Resume::View)],
+    },
+    AgentPick {
+        product: "ext_list",
+        omit: &["legend", "knownTitle", "rows[].kindSaid", "rows[].about"],
+        cut: &[("rows[]", Resume::View)],
+    },
+    AgentPick {
+        product: "data_report",
+        omit: &[
+            "rank",
+            "todo[].tone",
+            "todo[].tag",
+            "todo[].diff",
+            "todo[].go",
+            "changedFiles[].acts",
+            "changedFiles[].undo",
+            "own[].label",
+        ],
+        cut: &[
+            ("todo[]", Resume::View),
+            ("changedFiles[]", Resume::View),
+            ("own[]", Resume::View),
+        ],
+    },
+];
+
+/// 照线上形写的样本：一份 JSON 经那件成品自己的 `Deserialize` 解成它的 Rust 类型，再交走查（[`node_of`]）。
+/// 回包类型住在别的包里、各格私有、没有现成造法的那几件成品用它；样本本身住各功能自己的帧面文件（这里不认功能）。
+/// 解不成（类型多了一格必填的、改了名）⇒ 那一份样本报洞，格目录判据红；解得成、写回来却与原样不同
+/// （键名写错被 `#[serde(default)]` 吞了、多写了类型不收的格）⇒ 同样报洞。
+pub fn from_wire<T: serde::Serialize + serde::de::DeserializeOwned>(
+    v: serde_json::Value,
+) -> Specimen {
+    let t: T = serde_json::from_value(v.clone()).map_err(|e| Fault(e.to_string()))?;
+    let (node, wire) = node_of(&t)?;
+    if wire != v {
+        return Err(Fault(format!(
+            "specimen does not round-trip: given {v}, written back {wire}"
+        )));
+    }
+    Ok((node, wire))
+}
+
+// 整份目录 · 冻结格：主 crate 的格目录判据与 `build_id_guard`（冻结格指纹）读；成品的全集在登记处，判据挂在主 crate（`cross/faces.rs`）。
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../../../tests/backend/faces/cells_catalog_support.rs"]
 pub mod test_support;
-
-#[cfg(test)]
-#[path = "../../../tests/backend/faces/cells_catalog_tests.rs"]
-mod tests;

@@ -39,8 +39,10 @@ sealed interface StreamItem {
 }
 
 /**
- * 过程照后端 `history-turns` 的分段折（大折叠，同桌面 `turn-fold.ts`）：每段 `after` 那一条的卡后面插一行过程，
- * 管到 `until` 那一条为止（`until` 没有 ⇒ 到尾）的卡收进去；哪几条露着、怎么分段、行上的字全是后端给的，手机不按卡型判、不自己划段。
+ * 过程照后端 `history-turns` 的分段折（大折叠，同桌面 `turn-fold.ts` 的查表）：哪张卡归哪段照每段的 `ids` 查（后端划段那一处写好的
+ * 成员；不在任何一段的卡露着，主线外的记录不在任何一段里），过程行插在那一段 `after` 那一条的卡后面；`after` 不在流里（只拉了后半截）
+ * ⇒ 插在那一段头一张在流里的卡前面；一张都不在 ⇒ 不画。没有记录 id 的单元（本机还没进记录的那一句）夹在同一段的两张卡之间 ⇒
+ * 跟着那一段，否则露着。哪几条露着、怎么分段、行上的字全是后端给的，手机不按卡型判、不自己划段。
  * 开合是「在看什么」：按 `after` 记在调用方，这里只照它排（[open] 里有 ⇒ 段里的卡接在过程行后面）。
  */
 object TurnFolds {
@@ -51,70 +53,50 @@ object TurnFolds {
     ): List<StreamItem> {
         val folds = turns.flatMap { it.folds }
         if (folds.isEmpty()) return units.map { StreamItem.Card(it) }
+        val byMember = HashMap<String, FoldSegment>()
+        for (f in folds) for (id in f.ids) byMember[id] = f
         val byAfter = folds.associateBy { it.after }
-        val out = ArrayList<StreamItem>(units.size)
-        val cur: FoldSegment? = head(units, folds)
-        cur?.let { out += StreamItem.Process(it, it.after in open) }
-        walk(out, units, 0, cur, byAfter, open)
-        return out
-    }
-
-    /**
-     * 从上一份往下重折：[prev] 是拿 [prevUnits] · [prevFolds] · 同一份 [open] 折出来的。它最后一行过程之前的那几项原样留着（同一个实例），
-     * 只从那一段的头往下折 —— 前提是那一段之前的单元没换（同一个实例）、分段没变；不满足 ⇒ 整份折。结果与 [fold] 一样。
-     * 分段在时间上一段接一段、不交叠：最上面那一段（`after` 还没拉到的）不会因为尾巴上来了新的而换。
-     */
-    fun foldTail(
-        prev: List<StreamItem>,
-        prevUnits: List<RenderUnit>,
-        prevFolds: List<FoldSegment>,
-        units: List<RenderUnit>,
-        turns: List<TurnRow>,
-        open: Set<String>,
-    ): List<StreamItem> {
-        val folds = turns.flatMap { it.folds }
-        val k = prev.indexOfLast { it is StreamItem.Process }
-        val after = (prev.getOrNull(k) as? StreamItem.Process)?.fold?.after ?: return fold(units, turns, open)
-        // 那一段在分段里排第几：它之前的分段一样、它自己还在（字可以变）。
-        val at = prevFolds.indexOfFirst { it.after == after }
-        val same = at >= 0 && folds.size > at && folds[at].after == after && (0 until at).all { folds[it] == prevFolds[it] }
-        // 那一段从哪张卡之后起：`after` 那一条的最后一张卡之后；那之前的单元要原样。
-        val j = if (same) units.indexOfLast { it.sourceUuid == after } + 1 else 0
-        val kept = j in 1..prevUnits.size && prevUnits.getOrNull(j)?.sourceUuid != after && (0 until j).all { units[it] === prevUnits[it] }
-        if (!kept) return fold(units, turns, open)
-        val byAfter = folds.associateBy { it.after }
-        val cur = folds[at]
-        val out = ArrayList<StreamItem>(prev.size + units.size - prevUnits.size + 1)
-        out.addAll(prev.subList(0, k))
-        out += StreamItem.Process(cur, cur.after in open)
-        walk(out, units, j, cur, byAfter, open)
-        return out
-    }
-
-    /** 从第 [from] 张卡起往下折进 [out]（[start] ＝ 那张卡之前生效的那一段）。 */
-    private fun walk(
-        out: MutableList<StreamItem>,
-        units: List<RenderUnit>,
-        from: Int,
-        start: FoldSegment?,
-        byAfter: Map<String, FoldSegment>,
-        open: Set<String>,
-    ) {
-        var cur = start
-        for (i in from until units.size) {
+        val of = owners(units, byMember)
+        val present = units.mapNotNullTo(HashSet()) { it.sourceUuid }
+        val out = ArrayList<StreamItem>(units.size + folds.size)
+        val drawn = HashSet<String>()
+        for (i in units.indices) {
             val u = units[i]
+            val seg = of[i]
+            // `after` 不在流里：那一段的行插在它头一张卡前面。
+            if (seg != null && seg.after !in present && drawn.add(seg.after)) out += StreamItem.Process(seg, seg.after in open)
+            if (seg == null || seg.after in open) out += StreamItem.Card(u, seg?.after)
+            // 这一条的最后一张卡之后：它是某一段的 `after` ⇒ 插那一行。
             val id = u.sourceUuid
-            // 一条记录的头一张卡：段到 `until` 为止；本机还没进记录的那一句也不入段。
-            val firstOfRecord = i == 0 || units[i - 1].sourceUuid != id
-            if (cur != null && firstOfRecord && ends(cur, id)) cur = null
-            if (cur == null || cur.after in open) out += StreamItem.Card(u, cur?.after)
-            // 这一条的最后一张卡之后：它是某一段的 `after` ⇒ 插那一行、往下的卡归那一段。
-            val next = byAfter[id].takeIf { i == units.lastIndex || units[i + 1].sourceUuid != id }
-            if (next != null) {
-                cur = next
-                out += StreamItem.Process(next, next.after in open)
-            }
+            val next = id?.let(byAfter::get)?.takeIf { i == units.lastIndex || units[i + 1].sourceUuid != id }
+            if (next != null && drawn.add(next.after)) out += StreamItem.Process(next, next.after in open)
         }
+        return out
+    }
+
+    /** 每个单元归哪一段（查 `ids`）；没有记录 id 的跟着前后两张同一段的卡，否则露着。 */
+    private fun owners(
+        units: List<RenderUnit>,
+        byMember: Map<String, FoldSegment>,
+    ): Array<FoldSegment?> {
+        val of = arrayOfNulls<FoldSegment>(units.size)
+        var prev: FoldSegment? = null
+        var pending = -1
+        for (i in units.indices) {
+            val id = units[i].sourceUuid
+            if (id == null) {
+                if (pending < 0) pending = i
+                continue
+            }
+            val seg = byMember[id]
+            if (pending >= 0 && seg != null && seg === prev) {
+                for (j in pending until i) of[j] = seg
+            }
+            pending = -1
+            of[i] = seg
+            prev = seg
+        }
+        return of
     }
 
     /** 卡 [key] 收在哪一段过程里（那一段的 `after`）；露着 · 不在 ⇒ `null`。跳到一条之前先展开它（记成手动开）。 */
@@ -126,26 +108,6 @@ object TurnFolds {
         val all = turns.flatMapTo(HashSet()) { t -> t.folds.map { it.after } }
         return fold(units, turns, all).firstNotNullOfOrNull { (it as? StreamItem.Card)?.takeIf { c -> c.unit.key == key }?.fold }
     }
-
-    /**
-     * 只拉了后半截：最上面那一段的 `after` 还没拉到 ⇒ 过程行画在已拉到的最上面、开头那几张卡归它。那一段是分段（文件序）里
-     * 头一个 `after` 已拉到的段之前的最后一段，且它管到的地方落在拉到的这一截里；之后的段（轮次比卡先到的新一轮）不算。
-     */
-    private fun head(
-        units: List<RenderUnit>,
-        folds: List<FoldSegment>,
-    ): FoldSegment? {
-        val top = units.firstOrNull()?.sourceUuid ?: return null
-        val present = units.mapNotNullTo(HashSet()) { it.sourceUuid }
-        val seg = folds.takeWhile { it.after !in present }.lastOrNull() ?: return null
-        return seg.takeIf { (it.until == null || it.until in present) && !ends(it, top) }
-    }
-
-    /** 记录 [id]（`null` ＝ 本机还没进记录的那一句）不归 [seg]：它是那一段的 `until`（后端除最后一轮的尾段外每段都给）。 */
-    private fun ends(
-        seg: FoldSegment,
-        id: String?,
-    ): Boolean = id == null || id == seg.until
 
     /** 过程行的两行：第一行 plain 那几截（过程 · 计数），第二行 now · need · fail 那几截（行首；右端那一截另画）。分行只看语气。 */
     fun lines(fold: FoldSegment): Pair<List<TurnPart>, List<TurnPart>> = fold.parts.partition { it.tone == Tone.PLAIN }

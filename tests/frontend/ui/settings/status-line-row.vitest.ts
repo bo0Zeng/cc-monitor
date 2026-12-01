@@ -43,7 +43,7 @@ vi.mock("../../../../src/frontend/ui/ipc/chan-caller", () => ({
   },
 }));
 
-import { statusLineRow } from "../../../../src/frontend/ui/settings/status-line-row";
+import { statusLineRow } from "../../../../src/frontend/ui/features/sessions/terminals/settings/status-line-row";
 
 const settle = async () => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));

@@ -65,6 +65,9 @@ internal object Wires {
             "unsupported" to null,
             "nextDefault" to null,
             "effectiveDefault" to null,
+            "face" to "ready",
+            "colorsActive" to true,
+            "summary" to "",
         ) + set
 
     /** `history-facts` 的回包。 */

@@ -7,7 +7,7 @@
 //! 下面第一节讲的是「经池子那四条 SFTP 命令调下去」—— **那是上一版**。窗口成了独立进程、
 //! 后端写面（`files-mkdir` / `files-delete` / `files-rename` / `files-chmod`，F1 落的）上线之后，
 //! 新建目录 · 改名经 [`apply_remote_coded`] 一件一条，删除 · 改权限经 [`apply_all`] 一组一条
-//! （照 `batch_core::delete_plan` · `chmod_plan` 出请求）：`root` ＝ 那一行所在的目录，
+//! （照 `cmd_wire` 的请求类型拼入参，一组交本机后端跑）：`root` ＝ 那一行所在的目录，
 //! `rel` ＝ 名字（后端路径解析按段判 `rel`）。
 //! ⚠ 下面讲池子那几节的每一句都当成**历史**读（`guard_write`、车道预算、池里那条连接）。
 //!
@@ -78,9 +78,9 @@
 //!   `files-delete`（连同里面全部内容；后端逐条目过路径解析 —— 树里的会话文件照删）。
 //!   原话「`sftp_delete` 的 `is_dir` 走的是 `remove_dir`，递归要一条新的池命令」是 SFTP 那一版的事。
 //! - ✅~~改权限没有「当前是多少」可显示~~：后端 `files-stat` 从此送 `mode`（unix 权限位低 12 位，
-//!   非 unix 缺席）⇒ 框一摆出来就逐项问一次（[`ModeProbe`] · [`probe_modes`]），答回来之后框上说现值
-//!   （[`mode_readout`]），只有一项或各项相同时**预填**那个值（它是读回来的，不是猜的；用户直接点确认 = 原样不变）。
-//!   问不到 ⇒ 照旧空着开、说「读不到现在的权限」—— 不猜。
+//!   非 unix 缺席）⇒ 框一摆出来就逐项问一次，再带着现值问本机后端 `files-menu`（[`ModeProbe`] · [`probe_box`]），
+//!   框的标题 · 底下那一行 · 预填照回包 `chmod` 摆（[`ModeReadout::of`]）；只有一项或各项相同时后端才给预填（读回来的，不是猜的）。
+//!   读不到 ⇒ 后端说「读不到现在的权限」、不预填 —— 不猜。
 //! - ✅~~多选只有删除~~：多选也给「权限」（一个框、一个八进制数、出 N 件、一次问完）。
 //! - ✅~~有损名一律不许写~~：带着原始字节（`Listed::raw_name`）的有损名能改名 · 删除 · 改权限（相对段发原始字节）；
 //! 进有损名目录 · 复制 / 编辑 / 算大小有损名也做了（窗口发路径改走 `source::RemotePath`，
@@ -193,8 +193,8 @@ impl WriteOp {
 
 /// 一件一条命令的写操作：新建目录 · 改名 —— [`apply_remote_coded`] 只收这两样。
 ///
-/// 删除 · 改权限**不在这里**：哪怕只一项也是一组，照 `batch_core::delete_plan` · `chmod_plan`
-/// 出请求（[`apply_all`]，批量那一路与手机用的同一份），不另拼。
+/// 删除 · 改权限**不在这里**：哪怕只一项也是一组，交本机后端跑
+/// （[`apply_all`]，`files-batch-run`）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SingleOp {
     /// 同 [`WriteOp::Mkdir`]。
@@ -289,9 +289,9 @@ pub enum Applied {
     /// 新建目录 · 改名：落点。
     Path(cmd_wire::files::FilesPathReply),
     /// 删（`files-delete` 一组一项的那一项）。
-    Deleted(cmd_wire::batch::BatchOutcome),
+    Deleted(cmd_wire::files::batch::BatchOutcome),
     /// 改权限（同上；`before` 撤销用）。
-    Chmod(cmd_wire::batch::BatchOutcome),
+    Chmod(cmd_wire::files::batch::BatchOutcome),
 }
 
 /// 尾段：有损名发原始字节，否则发那一串。
@@ -347,9 +347,9 @@ pub async fn apply_remote_coded(
     reply.map(Applied::Path)
 }
 
-/// 真做准做的那一摞：删除 · 改权限按同一个根（同一个权限位）收成一组一条命令（带票：做到一半断了带同一张票再问，
-/// 删一整棵树也撤得了 —— 有目录要删 ⇒ 「进度」里一行，那一行的「停」发 `files-batch-stop`）；新建 · 改名一件一条。
-/// 交回逐件的成败与那一件的应答（改权限的 `before` 撤销要用）。
+/// 真做准做的那一摞：删除 · 改权限按同一个根（同一个权限位）收成一组一条命令，交本机后端跑（`files-batch-run`，带票：
+/// 做到一半断了同一张票再问，删一整棵树也撤得了 —— 有目录要删 ⇒ 「进度」里一行，那一行的「停」发 `files-batch-stop`）；新建 · 改名一件一条。
+/// 交回逐件的成败与那一件的应答，以及撤销改权限要做的那几件（回包里现成的 `undo` 那几组，撤不全 ⇒ 空）。
 pub async fn apply_all(
     line: &Line,
     origin: &Origin,
@@ -357,24 +357,25 @@ pub async fn apply_all(
     root_raw: Option<&[u8]>,
     progress: &super::progress::Progress,
     dir: &str,
-    machine: &str,
-) -> Vec<(WriteOp, Result<Applied, super::source::Failed>)> {
+) -> (
+    Vec<(WriteOp, Result<Applied, super::source::Failed>)>,
+    Vec<WriteOp>,
+) {
+    use super::batch::{Kind, Phase};
     use cmd_wire::files as w;
+    use cmd_wire::files::batch::{BatchEnd, BatchJob, BatchOrder, ItemState};
     let root = |shown: String| match root_raw {
         Some(r) => w::WirePath(r.to_vec()),
         None => w::WirePath::from(shown.as_str()),
     };
     let mut out = Vec::with_capacity(ops.len());
-    // 一组：(动词, 根, 权限位) ⇒ 那几件。
-    let mut groups: Vec<((batch_core::Verb, String, String), Vec<WriteOp>)> = Vec::new();
+    let mut undo = Vec::new();
+    // 一组：(哪一样, 根, 权限位) ⇒ 那几件。
+    let mut groups: Vec<((Kind, String, String), Vec<WriteOp>)> = Vec::new();
     for op in ops {
         let key = match &op {
-            WriteOp::Delete { path, .. } => {
-                (batch_core::Verb::Delete, parent_dir(path), String::new())
-            }
-            WriteOp::Chmod { path, mode, .. } => {
-                (batch_core::Verb::Chmod, parent_dir(path), mode.clone())
-            }
+            WriteOp::Delete { path, .. } => (Kind::Delete, parent_dir(path), String::new()),
+            WriteOp::Chmod { path, mode, .. } => (Kind::Chmod, parent_dir(path), mode.clone()),
             WriteOp::Mkdir { dir, name } => {
                 let one = SingleOp::Mkdir {
                     dir: dir.clone(),
@@ -398,36 +399,42 @@ pub async fn apply_all(
             None => groups.push((key, vec![op])),
         }
     }
-    for ((verb, at, mode), group) in groups {
-        // 每一件 ⇒ (相对段, 名字, 是不是整棵删)。
-        let items: Vec<(w::WirePath, String, bool)> = group
-            .iter()
-            .filter_map(|op| match op {
-                WriteOp::Delete { path, raw, is_dir } => Some((
-                    rel_wire(remote_basename(path), raw.as_deref()),
-                    remote_basename(path).to_string(),
-                    *is_dir,
-                )),
-                WriteOp::Chmod { path, raw, .. } => Some((
-                    rel_wire(remote_basename(path), raw.as_deref()),
-                    remote_basename(path).to_string(),
-                    false,
-                )),
-                _ => None,
-            })
-            .collect();
-        let tree = items.iter().any(|(_, _, dir)| *dir);
-        let plan = match verb {
-            batch_core::Verb::Delete => batch_core::delete_plan(root(at), &items, machine),
-            _ => {
-                let rows: Vec<(w::WirePath, String)> = items
-                    .into_iter()
-                    .map(|(rel, name, _)| (rel, name))
-                    .collect();
-                batch_core::chmod_plan(root(at), &rows, &mode, machine)
+    for ((kind, at, mode), group) in groups {
+        let rels = group.iter().filter_map(|op| match op {
+            WriteOp::Delete { path, raw, .. } | WriteOp::Chmod { path, raw, .. } => {
+                Some(rel_wire(remote_basename(path), raw.as_deref()))
             }
+            _ => None,
+        });
+        let order = match kind {
+            Kind::Delete => BatchOrder::FilesDelete(w::FilesDeleteReq {
+                root: root(at),
+                items: rels
+                    .zip(&group)
+                    .map(|(rel, op)| w::DeleteItem {
+                        rel,
+                        recursive: matches!(op, WriteOp::Delete { is_dir: true, .. })
+                            .then_some(true),
+                        expect: None,
+                    })
+                    .collect(),
+                ticket: None,
+            }),
+            _ => BatchOrder::FilesChmod(w::FilesChmodReq {
+                root: root(at),
+                items: rels.map(|rel| w::ChmodItem { rel }).collect(),
+                mode,
+                ticket: None,
+            }),
         };
-        let board = super::batch::BatchBoard::new(plan);
+        let tree = group
+            .iter()
+            .any(|op| matches!(op, WriteOp::Delete { is_dir: true, .. }));
+        let job = BatchJob {
+            machine: cmd_wire::Machine::named(origin.to_string()),
+            order,
+        };
+        let board = super::batch::BatchBoard::new(job, kind);
         if tree {
             progress.add(
                 super::progress::Trip::Batch {
@@ -438,24 +445,34 @@ pub async fn apply_all(
                 None,
             );
         }
-        super::batch::go(line.clone(), origin.clone(), origin.clone(), board.clone()).await;
+        super::batch::go(line.clone(), origin.clone(), board.clone()).await;
         let phase = board.phase();
+        if let Phase::Ended(run) = &phase {
+            undo.extend(run.undo.iter().flat_map(undo_ops));
+        }
         for (i, op) in group.into_iter().enumerate() {
             let r = match &phase {
-                batch_core::Phase::Ended(reply) => {
-                    match reply.outcomes.iter().find(|o| o.key == i.to_string()) {
-                        Some(o) if o.state == cmd_wire::batch::ItemState::Done => Ok(match verb {
-                            batch_core::Verb::Chmod => Applied::Chmod(o.clone()),
-                            _ => Applied::Deleted(o.clone()),
-                        }),
-                        Some(o) => Err(super::source::one_of(only_one(reply, o))
-                            .err()
-                            .unwrap_or_default()),
-                        None => Err(super::source::Failed::from(reply.said.clone())),
+                Phase::Ended(run) => match &run.end {
+                    BatchEnd::Done { reply } => {
+                        match reply.outcomes.iter().find(|o| o.key == i.to_string()) {
+                            Some(o) if o.state == ItemState::Done => Ok(match kind {
+                                Kind::Chmod => Applied::Chmod(o.clone()),
+                                _ => Applied::Deleted(o.clone()),
+                            }),
+                            Some(o) => Err(super::source::one_of(only_one(reply, o))
+                                .err()
+                                .unwrap_or_default()),
+                            None => Err(super::source::Failed::from(reply.said.clone())),
+                        }
                     }
-                }
-                batch_core::Phase::Failed(f) => Err(f.clone()),
-                _ => Err(super::source::Failed::from(copy_text(
+                    BatchEnd::Failed { failed } => Err(failed.clone()),
+                    BatchEnd::Dropped => Err(super::source::Failed::from(copy_text(
+                        "reason.op.cancelled",
+                        &[],
+                    ))),
+                },
+                Phase::Refused(f) => Err(f.clone()),
+                Phase::Running => Err(super::source::Failed::from(copy_text(
                     "reason.op.cancelled",
                     &[],
                 ))),
@@ -463,15 +480,36 @@ pub async fn apply_all(
             out.push((op, r));
         }
     }
-    out
+    (out, undo)
+}
+
+/// 回包里撤销那一组（改权限）⇒ 撤销要做的那几件：根底下每一项改回那一组的权限位（照入参原样拆，不另判）。
+fn undo_ops(job: &cmd_wire::files::batch::BatchJob) -> Vec<WriteOp> {
+    let cmd_wire::files::batch::BatchOrder::FilesChmod(req) = &job.order else {
+        return Vec::new();
+    };
+    req.items
+        .iter()
+        .map(|it| WriteOp::Chmod {
+            path: String::from_utf8_lossy(
+                cmd_wire::files::WirePath::child(req.root.bytes(), it.rel.bytes()).bytes(),
+            )
+            .into_owned(),
+            mode: req.mode.clone(),
+            // 名字不是 UTF-8 ⇒ 带着那一段的原始字节（给人看的路径有损，寻址照字节）。
+            raw: std::str::from_utf8(it.rel.bytes())
+                .is_err()
+                .then(|| it.rel.bytes().to_vec()),
+        })
+        .collect()
 }
 
 /// 一组里没成的那一项 ⇒ 只有它的那一份回包（借 [`super::source::one_of`] 拆出码 · 那一句 · 详情）。
 fn only_one(
-    reply: &cmd_wire::batch::BatchReply,
-    o: &cmd_wire::batch::BatchOutcome,
-) -> cmd_wire::batch::BatchReply {
-    cmd_wire::batch::BatchReply {
+    reply: &cmd_wire::files::batch::BatchReply,
+    o: &cmd_wire::files::batch::BatchOutcome,
+) -> cmd_wire::files::batch::BatchReply {
+    cmd_wire::files::batch::BatchReply {
         outcomes: vec![o.clone()],
         said: reply.said.clone(),
     }
@@ -494,6 +532,12 @@ pub fn delete_op(r: &Listed) -> WriteOp {
 ///
 /// ⚠ 与后端那一侧无关：后端那几条都在阻塞档、开跑之后打不断；这个数只管「窗口等多久」。
 pub const WRITE_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// 本机后端在一问里搬一整份（存大文本 · 拉图）那一问等多久：[`WRITE_BUDGET`] ＋ 按
+/// [`cmd_wire::files::RELAY_FLOOR_BPS`] 搬完 `bytes` 字节要的秒数（向上取整）。
+pub fn by_bytes(bytes: u64) -> std::time::Duration {
+    WRITE_BUDGET + std::time::Duration::from_secs(bytes.div_ceil(cmd_wire::files::RELAY_FLOOR_BPS))
+}
 
 /// 后端写面「落点名被占了」那个码（后端 `files/write.rs::EXISTS`，判据读两侧源码钉相等）：
 /// 就地改名 / 新建据它在那一格下面说「x 已存在」，不把系统那句长话搬上来。
@@ -559,6 +603,8 @@ pub struct WritePrompt {
     pub grid: [Option<bool>; 9],
     /// 改权限那个框逐项读回来的现值（与 `targets` 同序；`None` ＝ 那一项没读到）。勾里有「—」时据它逐项算新值。
     pub known: Vec<Option<u32>>,
+    /// 改权限那个框的标题：本机后端随菜单交（`DeskMenu::chmod`），落进来之前空着。
+    pub title: String,
 }
 
 impl WritePrompt {
@@ -571,6 +617,7 @@ impl WritePrompt {
             prefilled: false,
             grid: [None; 9],
             known: Vec::new(),
+            title: String::new(),
         }
     }
 
@@ -590,11 +637,12 @@ impl WritePrompt {
             prefilled: false,
             grid: [None; 9],
             known: Vec::new(),
+            title: String::new(),
         }
     }
 
     /// **改权限**那个框（一项或多项）：N 项共用一个八进制数，出 N 件，走「一次问完」。
-    /// 摆出来时**空着**；现值由 [`ModeProbe`] 逐项问回来之后再说、再预填（[`mode_readout`]）。
+    /// 摆出来时**空着**；现值由 [`ModeProbe`] 逐项问回来之后再说、再预填（标题 · 那一行 · 预填照本机后端那一框，[`ModeReadout::of`]）。
     ///
     /// ⚠ 空摞 ⇒ 一个 `targets` 为空的框（[`Self::to_ops`] 会拒它，不会出零件却说「做完了」）。
     pub fn for_chmod_many(dir: &str, rows: &[&Listed]) -> Self {
@@ -618,6 +666,7 @@ impl WritePrompt {
             prefilled: false,
             grid: [None; 9],
             known: Vec::new(),
+            title: String::new(),
         }
     }
 
@@ -626,13 +675,8 @@ impl WritePrompt {
         match &self.kind {
             // 就地那一格没有标题（画在列表那一行里）。
             PromptKind::Mkdir | PromptKind::Rename { .. } | PromptKind::NewFile => String::new(),
-            PromptKind::Chmod { targets } => batch_core::chmod_title(&match targets.as_slice() {
-                [_] => vec![self.src_name.clone()],
-                many => many
-                    .iter()
-                    .map(|t| remote_basename(&t.path).to_string())
-                    .collect(),
-            }),
+            // 改权限那一框的标题随菜单交（[`apply_prefill`] 落进来）。
+            PromptKind::Chmod { .. } => self.title.clone(),
         }
     }
 
@@ -833,30 +877,42 @@ pub(super) fn clean_name(t: &str) -> String {
 // 改权限那个框的**现值**
 // ═══════════════════════════════════════════════════════════════════════
 
-/// 框上那一行说的现值，以及要不要预填。**纯函数**（判据直接喂它）。
+/// 改权限那一框此刻摆什么：标题 · 底下那一行 · 预填都是本机后端随菜单交的成品（`DeskMenu::chmod`），窗口照摆；
+/// 逐项读回来的现值留在这里（九格与「—」那几位据它算）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModeReadout {
-    /// 框上那一行（「现在是 644」/「这几项现在的权限不一样」/「读不到现在的权限」）。
+    pub title: String,
+    /// 框上那一行（现值 · 各项不一样 · 读不到 · 问不成那一句）。
     pub line: String,
-    /// 预填进那一栏的八进制串；`None` = 不预填（各项不同 / 读不到）。
+    /// 预填进那一栏的八进制串；`None` = 不预填。
     pub prefill: Option<String>,
-    /// 逐项读回来的现值（原样；九格与「—」那几位据它算）。
+    /// 逐项读回来的现值（原样）。
     pub modes: Vec<Option<u32>>,
 }
 
-/// 逐项读回来的权限位（`None` = 那一项没读到）⇒ 框上怎么说。
-///
-/// - 全读到且都一样 ⇒ 「现在是 644」，预填 `644`（一项就是这一形）；
-/// - 全读到但不一样 ⇒ 「这几项现在的权限不一样」，不预填（填哪一个都是替用户挑）；
-/// - 有一项没读到 ⇒ 「读不到现在的权限」，不预填 —— **不猜**：预填一个猜出来的值而用户直接点确认 = 静默改坏权限；
-/// - 空摞 ⇒ 同「读不到」（框本身会被 [`WritePrompt::to_ops`] 拒，不会走到这里）。
-pub fn mode_readout(modes: &[Option<u32>]) -> ModeReadout {
-    // 那一行与预填照 `batch_core::mode_line`（手机那一框同一份）；九格要的逐项现值留在这里。
-    let batch_core::ModeLine { line, prefill } = batch_core::mode_line(modes);
-    ModeReadout {
-        line,
-        prefill,
-        modes: modes.to_vec(),
+impl ModeReadout {
+    /// 带着 `modes` 问本机后端那一趟的结局 ⇒ 框上摆什么。回包里没有那一框（这一件此刻做不了）⇒ 底下那一行说成品里改权限那一行的为什么；
+    /// 问不成 ⇒ 说没成那一句；都不预填。
+    pub fn of(modes: Vec<Option<u32>>, got: Result<cmd_wire::files::DeskMenu, String>) -> Self {
+        let (title, line, prefill) = match got {
+            Ok(m) => match m.chmod {
+                Some(c) => (c.title, c.line, c.prefill),
+                None => (
+                    String::new(),
+                    m.act(cmd_wire::files::Action::Chmod)
+                        .and_then(|s| s.why.clone())
+                        .unwrap_or_default(),
+                    None,
+                ),
+            },
+            Err(why) => (String::new(), why, None),
+        };
+        Self {
+            title,
+            line,
+            prefill,
+            modes,
+        }
     }
 }
 
@@ -883,6 +939,30 @@ pub async fn probe_modes(line: &Line, origin: &Origin, paths: &[String]) -> Vec<
     out
 }
 
+/// 改权限那一框的一趟：逐项读现值（[`probe_modes`]），再带着它们问一次本机后端 `files-menu`（`picked` ＝ 框里那几行的原行，与读的次序一致），
+/// 框上摆的照回包（[`ModeReadout::of`]）。
+pub async fn probe_box(
+    line: &Line,
+    origin: &Origin,
+    picked: Vec<cmd_wire::files::LsEntry>,
+    here: cmd_wire::files::Here,
+) -> ModeReadout {
+    let paths: Vec<String> = picked
+        .iter()
+        .map(|e| String::from_utf8_lossy(&e.path.0).into_owned())
+        .collect();
+    let modes = probe_modes(line, origin, &paths).await;
+    let req = cmd_wire::files::FilesMenuReq {
+        picked,
+        here,
+        plan: None,
+        modes: Some(modes.clone()),
+    };
+    let got =
+        super::source::ask_typed(line, &Origin::local(), &req, super::transfer::PROBE_BUDGET).await;
+    ModeReadout::of(modes, got.map_err(|f| f.said))
+}
+
 /// 现值那一趟的共享落点（UI 线程读，tokio 那条写）。带一个**代数**：框换了（又摆了一个），
 /// 上一个框那一趟晚到的答案不许落到新框上。形状照 [`WriteBoard`]（含「敲窗口的手」）。
 #[derive(Clone, Default)]
@@ -893,7 +973,7 @@ pub struct ModeProbe {
 #[derive(Default)]
 struct ModeProbeInner {
     gen: u64,
-    got: Option<Vec<Option<u32>>>,
+    got: Option<ModeReadout>,
     ctx: Option<egui::Context>,
 }
 
@@ -907,13 +987,13 @@ impl ModeProbe {
     }
 
     /// 答案到了。代数对不上（框已经换了）⇒ 丢掉。
-    pub fn land(&self, gen: u64, modes: Vec<Option<u32>>) {
+    pub fn land(&self, gen: u64, got: ModeReadout) {
         let ctx = {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if g.gen != gen {
                 return;
             }
-            g.got = Some(modes);
+            g.got = Some(got);
             g.ctx.clone()
         };
         if let Some(c) = ctx {
@@ -932,8 +1012,7 @@ impl ModeProbe {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .got
-            .as_deref()
-            .map(mode_readout)
+            .clone()
     }
 }
 
@@ -941,6 +1020,7 @@ impl ModeProbe {
 ///
 /// 只在「还没处理过」且「那一栏是空的」时填；填与不填都记「处理过了」—— 用户后来清空那一栏，不再被塞回去。
 pub fn apply_prefill(p: &mut WritePrompt, r: &ModeReadout) {
+    p.title = r.title.clone();
     if p.prefilled {
         return;
     }
@@ -1050,40 +1130,6 @@ pub fn receipt_of(
     None
 }
 
-/// 改权限做成的那几件（件 · 应答）→ 撤销它们要做的那几件：按后端回的 `before` 并组（`batch_core::undo_groups`）；
-/// 有一件读不到 `before` ⇒ 一件都不给撤（撤不全就不给撤销，不猜）。不是改权限的那几件不看。
-pub fn chmod_undo(done: &[(WriteOp, Applied)]) -> Vec<WriteOp> {
-    let chmods: Vec<(&WriteOp, Option<u32>)> = done
-        .iter()
-        .filter_map(|(op, r)| match (op, r) {
-            (WriteOp::Chmod { .. }, Applied::Chmod(o)) => Some((op, o.before)),
-            _ => None,
-        })
-        .collect();
-    let idx: Vec<(usize, Option<u32>)> = chmods
-        .iter()
-        .enumerate()
-        .map(|(i, (_, b))| (i, *b))
-        .collect();
-    let Some(groups) = batch_core::undo_groups(&idx) else {
-        return Vec::new();
-    };
-    let chmods = &chmods;
-    groups
-        .into_iter()
-        .flat_map(|(mode, ix)| {
-            ix.into_iter().filter_map(move |i| match chmods[i].0 {
-                WriteOp::Chmod { path, raw, .. } => Some(WriteOp::Chmod {
-                    path: path.clone(),
-                    mode: mode.clone(),
-                    raw: raw.clone(),
-                }),
-                _ => None,
-            })
-        })
-        .collect()
-}
-
 impl WriteBoard {
     /// 摆出问题，并交出「答复送哪儿」那一头。
     pub fn ask(&self, ops: Vec<WriteOp>) -> tokio::sync::oneshot::Receiver<Vec<WriteOp>> {
@@ -1133,7 +1179,7 @@ impl WriteBoard {
                 None
             } else {
                 receipt_of(&outcome, &done, &undo).map(|(text, undo)| {
-                    let copy = batch_core::copy_many(&text, &outcome.failed);
+                    let copy = copy_failed(&text, &outcome.failed);
                     (text, undo, copy)
                 })
             };
@@ -1275,6 +1321,23 @@ impl WriteBoard {
             None => {}
         }
     }
+}
+
+/// 回执那一句底下几件各自的失败 ⇒ 复制出去的整段（每件「名字：那一句」＋ 它的详情；排法住 `copy_core::detail::many`）；没一件带详情 ⇒ `None`。
+fn copy_failed(head: &str, items: &[(String, super::source::Failed)]) -> Option<String> {
+    let segs: Vec<(String, String)> = items
+        .iter()
+        .map(|(name, f)| {
+            (
+                copy_text(
+                    "rsFilewinProgress.detail.failedOne",
+                    &[("name", name), ("why", &f.said)],
+                ),
+                f.detail.clone(),
+            )
+        })
+        .collect();
+    copy_core::detail::many(head, &segs)
 }
 
 #[cfg(test)]

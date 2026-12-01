@@ -1,4 +1,4 @@
-//! `files/write.rs` 的行为判据（挂在命令那一层 `stream/inbound/files_write_face.rs`：问法走 `wire::typed::take` 与门） —— **钉住那两道围栏**。
+//! `files/write.rs` 的行为判据（门住 `faces/files/files_write_face.rs`，判据挂在命令那一层 `stream/inbound/mod.rs`：问法走 `wire::typed::take` 与门） —— **钉住那两道围栏**。
 //!
 //! # 🔴 守的要求
 //!
@@ -38,7 +38,7 @@
 //!    本族只判「围栏在不在、拦不拦得住」。
 
 use crate::common::said::Said;
-use crate::files::write::test_support::{keep_mode, rename_entry_as, swap_seq};
+use crate::files::write::test_support::{keep_mode, overwrite_text, rename_entry_as, swap_seq};
 use crate::files::write::*;
 use crate::files::SHA256_HEX_LEN;
 use crate::platform::fs::Face;
@@ -54,13 +54,12 @@ const PORT: SessionPort = SessionPort {
 /// 判据这一侧的回答：成功交 JSON，失败交 [`Said`]。
 pub(crate) type Answer = Result<serde_json::Value, Said>;
 
-/// 一份 JSON 入参经 `typed::take` 解成 `R`（形状不对 ⇒ `bad_args`，解码器那一句进 `said`），交 `body`，回包序列化成 JSON。
+/// 一份 JSON 入参经 `typed::take` 解成 `R`（形状不对 ⇒ `bad_args`，那一份失败整份交出），交 `body`，回包序列化成 JSON。
 pub(crate) fn via<R: serde::de::DeserializeOwned, T: serde::Serialize>(
     args: &serde_json::Value,
     body: impl FnOnce(R) -> Result<T, Said>,
 ) -> Answer {
-    let req = crate::wire::typed::take::<R>(args)
-        .map_err(|f| Said::new("bad_args", crate::common::contract::joined(f.said, f.raw)))?;
+    let req = crate::wire::typed::take::<R>(args).map_err(|f| f.coded("bad_args"))?;
     body(req).map(|r| serde_json::to_value(r).expect("回包总能序列化"))
 }
 
@@ -98,7 +97,7 @@ pub(crate) fn ask(wire_name: &str, args: &serde_json::Value) -> Answer {
         // 聊天附件那两条：工作目录由命令那一层按会话读；这里只问「形状不对 ⇒ 落在哪个码」，工作目录给空的（读不出 ⇒ `no_session`）。
         "session-attachment-commit" => via(
             args,
-            |r: cmd_wire::attachment::SessionAttachmentCommitReq| {
+            |r: cmd_wire::sessions::record::attachment::SessionAttachmentCommitReq| {
                 crate::files::commit::session_attachment::commit_here(
                     &Face::issue(),
                     std::path::Path::new(""),
@@ -106,16 +105,19 @@ pub(crate) fn ask(wire_name: &str, args: &serde_json::Value) -> Answer {
                 )
             },
         ),
-        "session-attachment-drop" => {
-            via(args, |r: cmd_wire::attachment::SessionAttachmentDropReq| {
+        "session-attachment-drop" => via(
+            args,
+            |r: cmd_wire::sessions::record::attachment::SessionAttachmentDropReq| {
                 crate::files::commit::session_attachment::drop_one(
                     &Face::issue(),
                     std::path::Path::new(""),
                     &r.id,
                 )
-                .map(|removed| cmd_wire::attachment::SessionAttachmentDropReply { removed })
-            })
-        }
+                .map(|removed| {
+                    cmd_wire::sessions::record::attachment::SessionAttachmentDropReply { removed }
+                })
+            },
+        ),
         other => panic!("`{other}` 不是文件管理写的那几条"),
     }
 }
@@ -1610,7 +1612,7 @@ fn copy_refuses_its_shapes_and_is_reachable_on_the_command_face() {
     )
     .expect("命令面上一趟干净的复制被拒了");
     // 回包就是那一份线上类型（多一格 · 少一格都解不回来）。
-    serde_json::from_value::<cmd_wire::batch::BatchOutcome>(v)
+    serde_json::from_value::<cmd_wire::files::batch::BatchOutcome>(v)
         .expect("`files-copy` 那一项的结局照类型解得回来");
     assert_eq!(std::fs::read(root.join("c.md")).expect("c"), b"A");
     std::fs::remove_dir_all(&base).ok();
@@ -2380,7 +2382,7 @@ fn deleting_a_session_takes_only_a_sid_and_removes_exactly_that_file() {
     // 找不到 ⇒ 说「记录已不在」；sid 形状不对 ⇒ 说「目标无效」（不把英文原话递上句子）。
     assert_eq!(
         crate::agents::claudecode::paths::session_file_for_delete_in(&home, sid).unwrap_err(),
-        copy_core::copy_text("beClaudePaths.delete.notFound", &[("id", sid)])
+        copy_core::copy_text("beSessionDelete.delete.notFound", &[("id", sid)])
     );
     for bad in ["../x", "a/b", "", "x.jsonl"] {
         let got = delete_session_with(bad, |s| {
@@ -2392,7 +2394,7 @@ fn deleting_a_session_takes_only_a_sid_and_removes_exactly_that_file() {
         );
         assert_eq!(
             crate::agents::claudecode::paths::session_file_for_delete_in(&home, bad).unwrap_err(),
-            copy_core::copy_text("beClaudePaths.delete.badId", &[("id", bad)]),
+            copy_core::copy_text("beSessionDelete.delete.badId", &[("id", bad)]),
             "`{bad}`"
         );
     }
@@ -3127,7 +3129,7 @@ fn what_the_file_face_creates_inside_the_own_home_is_only_for_the_owner() {
     let exe = std::env::current_exe().expect("测试二进制自己的路径");
     let st = std::process::Command::new(exe)
         .args([
-            "stream::inbound::files_write_face::write_tests::own_home_child_entry_point",
+            "stream::inbound::write_tests::own_home_child_entry_point",
             "--exact",
             "--ignored",
             "--test-threads=1",

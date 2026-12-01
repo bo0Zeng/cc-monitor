@@ -27,6 +27,38 @@ pub trait Command: 'static {
     type Req: serde::de::DeserializeOwned + 'static;
     type Reply: serde::Serialize + 'static;
     type Err: Codes;
+    /// 请求那一行后面跟着的原样体（行协议，`resident_client::line`）交进入参。缺省不收：带了体 ⇒ `bad_args`。
+    /// 收体的那条（`files-stage-chunk`）覆写：体装进它的内容那一格（`cmd_wire::files::Carries`），没带 ⇒ `bad_args`。
+    fn body_in(_req: &mut Self::Req, body: Option<Vec<u8>>) -> Result<(), Said> {
+        match body {
+            None => Ok(()),
+            Some(_) => Err(crate::common::said::Said::new(
+                "bad_args",
+                crate::common::contract::malformed_said("this command takes no body"),
+            )),
+        }
+    }
+    /// 回包里那一格拿出来，跟在应答那一行后面原样走。缺省不交；交体的那条（`files-read-chunk`）覆写。
+    fn body_out(_reply: &mut Self::Reply) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+/// 收体的那条：体装进入参的内容那一格；没带 ⇒ `bad_args`（[`Command::body_in`] 的覆写都经它）。
+pub fn body_into<R: cmd_wire::files::Carries>(
+    req: &mut R,
+    body: Option<Vec<u8>>,
+) -> Result<(), Said> {
+    let Some(body) = body else {
+        return Err(crate::common::said::Said::new(
+            "bad_args",
+            crate::common::contract::malformed_said(
+                "this command takes its content as the body after the line, and none came",
+            ),
+        ));
+    };
+    req.put_body(body);
+    Ok(())
 }
 
 /// `impl Command` 里那三格从入参类型的 `cmd_wire::Call` 取：`by_call!(入参);`。
@@ -56,8 +88,8 @@ pub trait Codes: Sized {
     const ALL: &'static [&'static str];
     /// 投出去的那一份。
     fn into_said(self) -> Said;
-    /// 下层交上来的码 ⇒ 这一条的那个变体（只认不带 `data` 的那几种）；不在码表里 ⇒ 原样交回那一句（调用方定落哪一格）。
-    fn of_code(code: &str, said: String) -> Result<Self, String>;
+    /// 下层交上来的码 ⇒ 这一条的那个变体（只认不带 `data` 的那几种），那一份失败原样装进去；不在码表里 ⇒ 原样交回（调用方定落哪一格）。
+    fn of_code(code: &str, said: Said) -> Result<Self, Said>;
     /// 带 `data` 的那几个码（声明次序）。读它的只有形状指纹与协议参考（测试档）。
     const DATA: &'static [&'static str];
     /// 那几个码的 `data` 类型：元组，与 [`Codes::DATA`] 逐位对上（[`Each`] ＝ 每个码都带同一形）。测试档拿它算形状指纹与协议参考
@@ -65,27 +97,26 @@ pub trait Codes: Sized {
     type Data;
 }
 
-/// 同 [`of_fail`]，交成闭包（`map_err` 那一格）：句子后面跟着的契约诊断先拆进原话（[`crate::wire::spec::fail`]）。
-pub fn of_fail_with<E: Codes>(fallback: fn(String) -> E) -> impl Fn(Said) -> E {
+/// 同 [`of_fail`]，交成闭包（`map_err` 那一格）：码缺 ⇒ 兜底码，再经 `Said::new` 定码。
+pub fn of_fail_with<E: Codes>(fallback: fn(Said) -> E) -> impl Fn(Said) -> E {
     move |f| {
         let code = cmd_wire::failed::Failed::code_or_fallback(f.code.clone());
-        of_fail(crate::wire::spec::fail(&code, f), fallback)
+        of_fail(crate::common::said::Said::new(&code, f), fallback)
     }
 }
 
 /// 下层那一份失败（码 ＋ 那一句 ＋ 原话）⇒ 这一条的错误枚举：码在这一条的码表里 ⇒ 照交；不在 ⇒ 落 `fallback`
 /// （这一条自己的那一格失败：资产域那扇门把文件管理那一族的码原样交上来，外层命令的码表不必都有），那一句照旧，原码与原话进原话。
-/// 原话跟着那一句走（[`crate::common::contract::joined`]），投出去时照原样拆回复制详情。
-pub fn of_fail<E: Codes>(f: Said, fallback: fn(String) -> E) -> E {
+/// 变体装的就是那一份 [`Said`]：原话 · 别台写好的复制详情（`written`）· `data` 原样跟着，投出去只换码；落兜底那一格不带下层的 `data`（形状归那个码）。
+pub fn of_fail<E: Codes>(f: Said, fallback: fn(Said) -> E) -> E {
     let code = cmd_wire::failed::Failed::code_or_fallback(f.code.clone());
-    let (message, raw) = (f.said.clone(), f.raw.clone());
-    E::of_code(&code, crate::common::contract::joined(f.said, f.raw)).unwrap_or_else(|_| {
+    E::of_code(&code, f).unwrap_or_else(|mut f| {
         tracing::warn!("typed: 下层回了码表里没有的码 `{code}`，落这一条自己的那一格");
-        let lower = match raw {
-            Some(r) => format!("{code}: {message}\n{r}"),
-            None => format!("{code}: {message}"),
-        };
-        fallback(crate::common::contract::joined(message, Some(lower)))
+        let raw = f.raw.take();
+        // 下层那个码的 `data` 形状不归兜底那一格。
+        f.data = None;
+        let lower = format!("{code}: {}", f.said);
+        fallback(f.and_raw(Some(&lower)).and_raw(raw.as_deref()))
     })
 }
 
@@ -93,14 +124,16 @@ pub fn of_fail<E: Codes>(f: Said, fallback: fn(String) -> E) -> E {
 /// 码表外的码先落 `fallback` 那一格再查表（同投出去时的码）。
 pub fn of_fail_said<E: Codes>(
     f: Said,
-    fallback: fn(String) -> E,
+    fallback: fn(Said) -> E,
     said: impl FnOnce(&str) -> Option<String>,
 ) -> E {
     let code = cmd_wire::failed::Failed::code_or_fallback(f.code.clone());
     let code = if E::ALL.contains(&code.as_str()) {
         code
     } else {
-        cmd_wire::failed::Failed::code_or_fallback(fallback(String::new()).into_said().code)
+        cmd_wire::failed::Failed::code_or_fallback(
+            fallback(Said::from(String::new())).into_said().code,
+        )
     };
     let f = match said(&code) {
         Some(s) => f.retold(s),
@@ -109,7 +142,7 @@ pub fn of_fail_said<E: Codes>(
     of_fail(f, fallback)
 }
 
-/// 文件管理面（同 `faces::launch_account_face::Files`）：生产那一份住 `stream/inbound`（`LocalFiles`），由命令表那一行递进来
+/// 文件管理面（同 `faces::accounts::launch_account_face::Files`）：生产那一份住 `stream/inbound`（`LocalFiles`），由命令表那一行递进来
 /// —— 写面只有 `stream/inbound/` 够得着（`readonly_guard` 第三层），本文件不点它的名。
 pub type Files = &'static (dyn crate::common::door::Door + Sync);
 
@@ -117,7 +150,7 @@ pub type Files = &'static (dyn crate::common::door::Door + Sync);
 /// 按引起这一趟的请求时区与写句柄造一份。
 pub type Hub = fn(&crate::common::time::Tz, &crate::platform::Own) -> std::sync::Arc<dyn Here>;
 
-/// 这台自己的那几条内层命令（生产 = `stream/inbound/doors.rs::LocalFrames`：本进程 `REGISTRY` 的 `run`，限那几条）。
+/// 这台自己的那几条内层命令（生产 = `stream/inbound/doors.rs::LocalFrames`：本进程编进来的命令的 `run`，限那几条）。
 /// 资产域的枢纽（`assets::hub`）经它问这台自己；实现在命令表那一层，这里只是那一口的形状。
 pub trait Here: Send + Sync {
     fn ask(
@@ -178,7 +211,8 @@ impl<N: Needs> Cx<N> {
     }
 }
 
-/// 声明一条命令的错误枚举：每个变体带那一句（同 [`crate::wire::spec::fail`]：契约错的诊断跟在句子后面 ⇒ 拆进原话），码就是右边那个字面量。
+/// 声明一条命令的错误枚举：每个变体装那一份失败（[`Said`]：那一句 · 原话 · 别台写好的复制详情；本地造的写 `"…".into()`，
+/// 码就是右边那个字面量（投出去经 `Said::new` 定码）；投出去只换码。
 /// 按码定了 `data` 形状的那几个码写成 `Var = "code" => 类型`：变体多带那一份，投出去时进失败信封的 `data`。
 /// 码表恒以 `bad_args` 打头、枚举里恒有 `BadArgs`：入参解不出来是每条 typed 命令都会回的（[`take`]），
 /// 入参解得出、组合不对（「两个里恰好给一个」那一类）的由处理器自己回 `BadArgs`。
@@ -193,10 +227,10 @@ macro_rules! codes {
     (@munch $attrs:tt $vis:tt $name:ident [$($vars:tt)*] [$($arms:tt)*] [$($codes:tt)*] [$($of:tt)*] [$($dat:tt)*]
         $(#[$vm:meta])* $var:ident = $code:literal => $data:ty $(, $($rest:tt)*)?) => {
         $crate::typed::codes!(@munch $attrs $vis $name
-            [$($vars)* $(#[$vm])* $var(String, $data),]
+            [$($vars)* $(#[$vm])* $var(::backend_common::said::Said, $data),]
             [$($arms)* $name::$var(said, data) => match ::serde_json::to_value(&data) {
-                Ok(d) => $crate::spec::fail($code, said).with_data(d),
-                Err(_) => $crate::spec::fail($code, said),
+                Ok(d) => ::backend_common::said::Said::new($code, said).with_data(d),
+                Err(_) => ::backend_common::said::Said::new($code, said),
             },]
             [$($codes)* $code,]
             [$($of)*]
@@ -207,8 +241,8 @@ macro_rules! codes {
     (@munch $attrs:tt $vis:tt $name:ident [$($vars:tt)*] [$($arms:tt)*] [$($codes:tt)*] [$($of:tt)*] [$($dat:tt)*]
         $(#[$vm:meta])* $var:ident = $code:literal $(, $($rest:tt)*)?) => {
         $crate::typed::codes!(@munch $attrs $vis $name
-            [$($vars)* $(#[$vm])* $var(String),]
-            [$($arms)* $name::$var(said) => $crate::spec::fail($code, said),]
+            [$($vars)* $(#[$vm])* $var(::backend_common::said::Said),]
+            [$($arms)* $name::$var(said) => ::backend_common::said::Said::new($code, said),]
             [$($codes)* $code,]
             [$($of)* ($code, $var)]
             [$($dat)*]
@@ -224,7 +258,7 @@ macro_rules! codes {
                 clippy::allow_attributes,
                 reason = "宏展开的每一条命令各一份：不是每条命令都有「组合不对」这一种（码表里它恒在，解入参那一步），写成 `expect` 必有几份落空 ⇒ 这一处只能 `allow`"
             )]
-            BadArgs(String),
+            BadArgs(::backend_common::said::Said),
             $($vars)*
         }
         impl $crate::typed::Codes for $name {
@@ -235,7 +269,7 @@ macro_rules! codes {
                 clippy::allow_attributes,
                 reason = "宏展开的每一条命令各一份：没有自己失败码的命令只剩兜底那一臂，有的那几条不剩，写成 `expect` 必有几份落空 ⇒ 这一处只能 `allow`"
             )]
-            fn of_code(code: &str, said: String) -> Result<Self, String> {
+            fn of_code(code: &str, said: ::backend_common::said::Said) -> Result<Self, ::backend_common::said::Said> {
                 Ok(match code {
                     "bad_args" => $name::BadArgs(said),
                     $($ocode => $name::$ovar(said),)*
@@ -244,7 +278,7 @@ macro_rules! codes {
             }
             fn into_said(self) -> ::backend_common::said::Said {
                 match self {
-                    $name::BadArgs(said) => $crate::spec::fail("bad_args", said),
+                    $name::BadArgs(said) => ::backend_common::said::Said::new("bad_args", said),
                     $($arms)*
                 }
             }
@@ -276,6 +310,9 @@ pub struct Typed {
     /// 拿不拿文件管理写句柄（[`super::spec::needs::Face`]）：判据拿它对写面登记的命令表。
     #[cfg(any(test, feature = "test-support"))]
     pub face: bool,
+    /// 拿不拿本端写句柄（[`super::spec::needs::End`]）：判据拿它对登记行上的 `.local_only()`。
+    #[cfg(any(test, feature = "test-support"))]
+    pub end: bool,
     /// 按声明把能力交进去、装成交出去跑的那一份（帧面硬臂 ⇒ `None`）。
     pub go: fn(&super::spec::Hands) -> Option<super::spec::Prepared>,
     /// 生成类型与形状指纹用（测试档）：本包填 `None`，登记那一行在主 crate 的测试档补上（`test_support::Shaped`）。
@@ -356,22 +393,33 @@ pub fn take<R: serde::de::DeserializeOwned>(args: &serde_json::Value) -> Result<
         let raw = e.to_string();
         tracing::warn!("contract: bad_args deserialization failed: {raw}");
         let detail = sanitize_de_error::<R>(&v, &raw);
-        crate::wire::spec::fail("bad_args", crate::common::contract::malformed(&detail))
+        crate::common::said::Said::new("bad_args", crate::common::contract::malformed_said(&detail))
     })
 }
 
-/// 本体那一份 ⇒ 结局：失败照码表投；零出参的回包（`()` ⇒ `null`）不带 `data`。
+/// 信封 ⇒ 入参：`args` 照类型收（[`take`]），跟在那一行后面的体照这一条的声明收（[`Command::body_in`]）。
+fn take_req<C: Command>(r: &mut Request) -> Result<C::Req, Said> {
+    let mut req = take::<C::Req>(&r.args)?;
+    C::body_in(&mut req, r.body.take())?;
+    Ok(req)
+}
+
+/// 本体那一份 ⇒ 结局：失败照码表投；零出参的回包（`()` ⇒ `null`）不带 `data`；交体的那条把那一格拿出来当体（[`Command::body_out`]）。
 fn settle<C: Command>(got: Result<C::Reply, C::Err>) -> Outcome {
-    let reply = got.map_err(Codes::into_said)?;
+    let mut reply = got.map_err(Codes::into_said)?;
+    let body = C::body_out(&mut reply);
     let v = super::spec::wire(&reply)?;
-    Ok((!v.is_null()).then_some(v))
+    Ok(cmd_wire::frame::Answer {
+        data: (!v.is_null()).then_some(v),
+        body,
+    })
 }
 
 /// 按声明交能力 → 解入参 → 本体 → 回包（阻塞档在调用方那条阻塞线程上跑完）。
 fn go<C: Handle>(h: &super::spec::Hands, how: How) -> Option<super::spec::Prepared> {
     let needs = <C::Needs as Needs>::give(h)?;
-    let run = move |r: Request| async move {
-        let req = take::<C::Req>(&r.args)?;
+    let run = move |mut r: Request| async move {
+        let req = take_req::<C>(&mut r)?;
         let cx = Cx::<C::Needs> {
             tz: r.tz,
             called: r.called,
@@ -409,13 +457,14 @@ pub fn answer<C: Command>(
     run: impl FnOnce(C::Req) -> Result<C::Reply, C::Err>,
 ) -> crate::wire::Frame {
     match take::<C::Req>(args).and_then(|req| settle::<C>(run(req))) {
-        Ok(data) => crate::wire::Frame::Reply(crate::wire::Reply {
+        Ok(a) => crate::wire::Frame::Reply(crate::wire::Reply {
             id: id.to_string(),
             ok: true,
             code: None,
             said: None,
             detail: None,
-            data,
+            data: a.data,
+            body: a.body,
         }),
         Err(f) => f.into_reply(id.to_string(), C::NAME),
     }
@@ -429,9 +478,9 @@ where
     F: FnOnce(C::Req, Cx) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<C::Reply, C::Err>> + Send + 'static,
 {
-    Box::new(move |r: Request| {
+    Box::new(move |mut r: Request| {
         Box::pin(async move {
-            let req = take::<C::Req>(&r.args)?;
+            let req = take_req::<C>(&mut r)?;
             let cx = Cx {
                 tz: r.tz,
                 called: r.called,
@@ -458,8 +507,8 @@ where
     C: Command,
     F: FnOnce(C::Req, Cx) -> Result<C::Reply, C::Err> + Send + 'static,
 {
-    Box::new(move |r: Request| {
-        let req = take::<C::Req>(&r.args)?;
+    Box::new(move |mut r: Request| {
+        let req = take_req::<C>(&mut r)?;
         let cx = Cx {
             tz: r.tz,
             called: r.called,
@@ -511,10 +560,14 @@ const fn spec<C: Command, N: Needs>(
         places: &[],
         cap: None,
         cli: super::spec::Cli::Open,
+        local_only: false,
+        write: None,
         run: Typed {
             how,
             #[cfg(any(test, feature = "test-support"))]
             face: N::FACE,
+            #[cfg(any(test, feature = "test-support"))]
+            end: N::END,
             go,
             #[cfg(any(test, feature = "test-support"))]
             shaped: None,
@@ -527,3 +580,8 @@ const fn spec<C: Command, N: Needs>(
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../../../tests/backend/wire/typed_support.rs"]
 pub mod test_support;
+
+// 下层那份失败经错误枚举原样过去。
+#[cfg(test)]
+#[path = "../../../tests/backend/wire/typed_said_tests.rs"]
+mod said_tests;

@@ -1,5 +1,5 @@
-//! 计划读面的夹具：一份照 pb 0.7.2（`pb dump` 形状 8）写的合成 dump 与 `pb dump --node` · 一个假 pb 插件（入口脚本把夹具原样吐出来，并记下自己被怎么起的）。
-//! 键与值的写法照 pb 0.7 的 `pb dump` 字段表（只对键的形状，不抄任何工作区的内容）。
+//! 计划读面的夹具：一份照 pb 0.8.1（`pb dump` 形状 9）写的合成 dump 与 `pb dump --node` · 一个假 pb 插件（入口脚本把夹具原样吐出来，并记下自己被怎么起的）。
+//! 键与值的写法照 pb 0.8 的 `pb dump` 字段表（只对键的形状，不抄任何工作区的内容）；块的 id 是划出它的那一块的编号（形状 9 起）。
 //! 合成工作区：两个仓库 `alpha`（软件，登记在 `repos/alpha`）· `beta`（研究，只做计划、仓库还不在）；名字与正文全是合成的（「甲功能」之类），
 //! 不引 pb 仓与任何真工作区的文件。工作区根在常量里写成占位 `/synthetic/ws`，[`dump`] 换成交进来的那个。
 //!
@@ -134,7 +134,7 @@ fn node(
 
 fn alpha() -> Value {
     let top = ("project", Some(MAIN), Some(MAIN));
-    let a2 = ("A2", Some(SUB), Some(SUB));
+    let a2 = ("P3", Some(SUB), Some(SUB));
     let none = json!([]);
     let in_a1 = ["A3", "A4"];
     let mut a1 = node(
@@ -244,7 +244,7 @@ fn alpha() -> Value {
         None,
         &["A2-1", "A2-2"],
         edges(&[], &[], &[], &[], &["src/shared.txt"], none.clone()),
-        ("A2", Some(SUB), Some(MAIN)),
+        ("P3", Some(SUB), Some(MAIN)),
         &["A4", "P3"],
     );
     a2n["files"] = json!([{"path": "src/shared.txt", "file_check": "present", "note": "6 字", "chars": 6, "bytes": 6}]);
@@ -382,13 +382,13 @@ fn alpha() -> Value {
              "phase": "开发", "current_node": "A1-2", "listed": true,
              "handoff": "你负责 alpha 的 project：先 pb claim project <认领码>，再 pb where。认领码只在人登记这个仓库与重发时印出来；丢了请人敲 `pb reissue project`",
              "handoff_error": null},
-            {"id": "A2", "root_nodes": ["A2"], "dir": ".planned-build/alpha/A2", "assignee": SUB,
+            {"id": "P3", "title": "做乙功能", "items": [], "root_nodes": ["A2"], "dir": ".planned-build/alpha/P3", "assignee": SUB,
              "first_claimed_at": "2026-01-01T10:00:00+00:00", "created_at": "2026-01-01T09:00:00+00:00",
              "phase": "回看", "current_node": "A2-1", "listed": true,
-             "handoff": "你负责 alpha 的 A2 乙功能：先 pb claim A2 <认领码>，再 pb where。认领码只在划出与重发时印出来；丢了找上一级重发",
+             "handoff": "你负责 alpha 的 P3 做乙功能：先 pb claim P3 <认领码>，再 pb where。认领码只在划出与重发时印出来；丢了找上一级重发",
              "handoff_error": null}
         ],
-        "pending_scopes": [{"id": "A7", "root_nodes": ["A7"]}],
+        "pending_scopes": [{"id": "P5", "root_nodes": ["A7"], "waiting_on": []}],
         "unowned": {"paths": ["src/stray.txt"], "error": null},
         "check": {
             "read_errors": [{"file": ".planned-build/alpha/图.md", "line": 71, "message": "元数据那一行写不对：`with A1` 少了冒号"}],
@@ -402,7 +402,7 @@ fn alpha() -> Value {
         "pending_sets": [
             {"source": "A1-5", "target": "A1-2", "value": "已签收", "op": "add", "blocked_reason": null, "blocked_code": null, "rule": null},
             {"source": "A2-2", "target": "A2", "value": "已签收", "op": "add",
-             "blocked_reason": "源节点在 A2 那个权力范围（还划出着）：等上一级删掉划出那一项",
+             "blocked_reason": "源节点在 P3 那个权力范围（还划出着）：交回：上一级看过之后删掉排期里 P3 那一块再 update",
              "blocked_code": "source_delegated", "rule": null}
         ],
         "pending_replaces": [],
@@ -412,7 +412,7 @@ fn alpha() -> Value {
              "started_at": "2026-01-01T08:00:00+00:00", "tree": "A1", "in_scopes": null, "due": 6,
              "nodes": ["A1", "A1-1", "A1-2", "A1-3", "A1-4", "A1-5"], "status": "done", "failed_reason": null, "check": 1, "findings": 3},
             {"file": ".planned-build/.临时/审图/alpha/20260101-100000-agent.md", "by": "agent", "who": SUB,
-             "started_at": "2026-01-01T10:00:00+00:00", "tree": null, "in_scopes": ["A2"], "due": 2,
+             "started_at": "2026-01-01T10:00:00+00:00", "tree": null, "in_scopes": ["P3"], "due": 2,
              "nodes": ["A2", "A2-1"], "status": "failed", "failed_reason": "审图 agent 起不来", "check": 0, "findings": null}
         ]
     })
@@ -462,7 +462,7 @@ fn beta() -> Value {
 /// 一份 dump，工作区根是 `workspace`。
 pub fn dump(workspace: &str) -> Value {
     json!({
-        "pb": "0.7.2", "shape": 8, "workspace": workspace, "current_repo": "alpha", "auto_continue": false,
+        "pb": "0.8.1", "shape": 9, "workspace": workspace, "current_repo": "alpha", "auto_continue": false,
         "domains": [research(), software()],
         "repos": [alpha(), beta()]
     })
@@ -471,14 +471,14 @@ pub fn dump(workspace: &str) -> Value {
 /// `pb dump --node alpha A1-2` 那一份。
 pub fn node_view(workspace: &str) -> Value {
     json!({
-        "pb": "0.7.2", "shape": 8, "workspace": workspace, "repo": "alpha", "id": "A1-2",
+        "pb": "0.8.1", "shape": 9, "workspace": workspace, "repo": "alpha", "id": "A1-2",
         "agent_view": "── A1-2 甲的写出（模块 · — · 元数据写在 .planned-build/alpha/图.md）\n> id: A1-2 | kind: 模块 | with: A1 | after: A1-1 | to: A9\n> file: src/write.txt\n\n照 A1-1 读进来的写出去。\n\nA1-2 的边 3 条\n  A1-2 --with--> A1 · A1 住 .planned-build/alpha/图.md\n待执行 1 条：\n  A1-5 sets A1-2 已签收\nA1-2 底下下一个可用编号：A1-2-1"
     })
 }
 
 /// `pb dump --node alpha A9` 那一份（图上没有的节点，带 `error`）。
 pub fn node_view_missing(workspace: &str) -> Value {
-    json!({"pb": "0.7.2", "shape": 8, "workspace": workspace, "repo": "alpha", "id": "A9", "error": "A9 不在 alpha 的图上"})
+    json!({"pb": "0.8.1", "shape": 9, "workspace": workspace, "repo": "alpha", "id": "A9", "error": "A9 不在 alpha 的图上"})
 }
 
 /// 同一份，只是 alpha 顶层算活的那几个（A1 · A2 · A7）都记成了已签收（顶层全签收 ⇒ 要人过目那一条）。
@@ -524,7 +524,7 @@ pub fn who(id: &str) -> crate::plan::Whose {
     use crate::plan::{Live, Whose};
     let live = Some(Live {
         activity: Some(crate::agents::SessionActivity::NeedsYou),
-        needs: Some(cmd_wire::needs::NeedsKind::Approve),
+        needs: Some(cmd_wire::sessions::asks::needs::NeedsKind::Approve),
         housed: None,
     });
     match id {
@@ -641,7 +641,7 @@ while True:
     .unwrap();
     std::fs::write(
         root.join("domains.json"),
-        json!({"pb": "0.7.2", "shape": 8, "workspace": null, "domains": [research(), software()]})
+        json!({"pb": "0.8.1", "shape": 9, "workspace": null, "domains": [research(), software()]})
             .to_string(),
     )
     .unwrap();

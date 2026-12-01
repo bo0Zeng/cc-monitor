@@ -26,7 +26,7 @@ async function doorsHit(file: string, extra = ""): Promise<string[]> {
   return [...new Set([...fatal, ...result.messages.filter((m) => RULES.has(m.ruleId ?? "")).map((m) => m.message)])];
 }
 
-const LEAF = join(UI, "last-seen.ts");
+const LEAF = join(UI, "features/machines/footprint/last-seen.ts");
 const COMMS = join(REPO_ROOT, "src", "comms", "inward", "chan.ts");
 const fn = (body: string) => `export function _lintProbe(o: string, r: any): unknown { ${body} }`;
 
@@ -44,7 +44,7 @@ const CASES: ReadonlyArray<readonly [string, string, string, string | null]> = [
   ["JSON.parse 在别处", LEAF, fn("return JSON.parse(o);"), "JSON.parse"],
   ["JSON.parse 在线上字节的家", join(UI, "ipc", "decode.ts"), fn("return JSON.parse(o);"), null],
   ["JSON.parse 在本地存储的家", join(UI, "local-storage.ts"), fn("return JSON.parse(o);"), null],
-  ["别处引 changedItems", LEAF, 'import { changedItems as ci } from "./changed-stream";\nexport const _ci = ci;', "changedItems"],
+  ["别处引 changedItems", LEAF, 'import { changedItems as ci } from "../../../changed-stream";\nexport const _ci = ci;', "changedItems"],
   ["视图引 bindEvents", join(UI, "views", "command-bar.ts"), 'import { bindEvents } from "../events.ts";\nexport const _b = bindEvents;', "bindEvents"],
   ["主窗口引 bindEvents", join(UI, "main.ts"), 'export { bindEvents as _b } from "./events";', null],
   ["串里拼 &&", LEAF, fn('return "cd x && exec y";'), "shell 串"],
@@ -53,17 +53,17 @@ const CASES: ReadonlyArray<readonly [string, string, string, string | null]> = [
   ["代码里的 a && b 不算 · 给人看的话不算", LEAF, fn('return o && r ? "已拉起 tmux attach" : /[\'"]/.test(o) && "x";'), null],
   ["TS 起会话兜底一族的名字", LEAF, fn("return posixQuote(o);"), "兜底"],
   ["别处发 session-open", LEAF, fn('return callTyped(o, "session-open", r);'), "session-open.ts"],
-  ["session-open 在它的家里发", join(UI, "session-open.ts"), fn('return callTyped(o, "session-open", r);'), null],
+  ["session-open 在它的家里发", join(UI, "features/sessions/launch/session-open.ts"), fn('return callTyped(o, "session-open", r);'), null],
   ["别处问 sessions-where", LEAF, fn('return callTyped(o, "sessions-where", r);'), "sessions-where.ts"],
   ["界面拿 tmux 名单自己判", LEAF, fn("return listTmux(o);"), "自己判"],
   ["界面判起会话挑哪个号", LEAF, fn("return withAccount(o, null, r);"), "自己判"],
   ["线上 named 从别处出", LEAF, fn('return { kind: "named", name: o };'), "launch-account.ts"],
-  ["线上 named 从它的家出", join(UI, "launch-account.ts"), fn('return { kind: "named", name: o };'), null],
+  ["线上 named 从它的家出", join(UI, "features/sessions/launch/launch-account.ts"), fn('return { kind: "named", name: o };'), null],
   ["直比 LOCAL", LEAF, fn("return o === LOCAL;"), "是不是本机"],
   ["反着写、比 <local> 字面量", LEAF, fn('return "<local>" !== o;'), "是不是本机"],
   ["经属性访问比", LEAF, fn("return o == r.LOCAL;"), "是不是本机"],
   ["case 上的 LOCAL", LEAF, fn("switch (o) { case LOCAL: return 1; default: return 0; }"), "是不是本机"],
-  ["别名导入 LOCAL", LEAF, 'import { LOCAL as HERE } from "./ipc/origin";\nexport const _h = HERE;', "不起别名导入"],
+  ["别名导入 LOCAL", LEAF, 'import { LOCAL as HERE } from "../../../ipc/origin";\nexport const _h = HERE;', "不起别名导入"],
   ["LOCAL 当参数传不算", LEAF, fn("return r(LOCAL, o);"), null],
   ["比本机在 origin.ts 里", join(UI, "ipc", "origin.ts"), fn("return o === LOCAL;"), null],
   ["界面写会话状态转移", LEAF, fn("return nextState(o, r);"), "状态转移"],
@@ -73,7 +73,7 @@ const CASES: ReadonlyArray<readonly [string, string, string, string | null]> = [
   ["confirm 问要不要干，不算", LEAF, fn('return confirm("删掉？");'), null],
   ["在跑只读一格", LEAF, fn("return r.life.is;"), "只在 face-can.ts 读"],
   ["在跑只读一格（可缺链 · 下标）", LEAF, fn('return r?.life?.is ?? r.life["is"];'), "只在 face-can.ts 读"],
-  ["在跑那一格在它的家里读", join(UI, "face-can.ts"), fn("return r.life.is;"), null],
+  ["在跑那一格在它的家里读", join(UI, "features/sessions/face-can.ts"), fn("return r.life.is;"), null],
   ["拿状态点推说不清", LEAF, fn('return r.dot === "unknown" ? 1 : 0;'), "状态点"],
   ["状态点当一格比、不推三元不算", LEAF, fn('return r.dot === "unknown";'), null],
   ["别处挂对话框角色", LEAF, fn('r.setAttribute("role", "alertdialog"); return 0;'), "kit/"],
@@ -89,10 +89,15 @@ const CASES: ReadonlyArray<readonly [string, string, string, string | null]> = [
   ["本地 el() 函数声明", LEAF, fn("function el(t: string) { return t; } return el(o);"), "kit/el.ts"],
   ["本地 el() 箭头函数", LEAF, fn("const el = (t: string) => t; return el(o);"), "kit/el.ts"],
   ["叫 el 的变量不是建元素的函数，不算", LEAF, fn("const el = document.activeElement; return el;"), null],
+  ["别处建原生下拉（createElement）", LEAF, fn('return document.createElement("select");'), "kit/select.ts"],
+  ["别处建原生下拉（el）", LEAF, fn('return el("select", "x");'), "kit/select.ts"],
+  ["建别的元素不算", LEAF, fn('return document.createElement("button");'), null],
+  ["叫 select 的串当别的用不算", LEAF, fn('return o === "select";'), null],
+  ["下拉在 kit 里建", join(UI, "kit", "select.ts"), fn('return document.createElement("select");'), null],
   ["别处读 loggedIn", LEAF, fn("return r.loggedIn;"), "selectable"],
   ["别处按串读 authReady", LEAF, fn('return r["authReady"];'), "selectable"],
   ["别处解构 authKind", LEAF, fn("const { authKind: k } = r; return k;"), "selectable"],
-  ["鉴权格在 accounts.ts 里", join(UI, "accounts.ts"), fn("return r.authKind;"), null],
+  ["鉴权格在 accounts.ts 里", join(UI, "features/accounts/accounts.ts"), fn("return r.authKind;"), null],
 ];
 
 describe("「只一个口」那几条由 eslint 守", () => {

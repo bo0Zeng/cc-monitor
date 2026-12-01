@@ -2,7 +2,7 @@
  * 几杆秤共用的**语料构造器**（骨架外框的真浏览器探针 `tests/evidence/skel-probe-entry.ts` · 秤 6）。
  *
  * 它做的事只有一件：`通用记录 → 真实卡片 DOM`，走的是生产的总分发器
- * `renderMessage(rec, ctx)`（`src/frontend/ui/cards/index.ts`），不是手搭 DOM。
+ * `renderMessage(rec, ctx)`（`src/frontend/ui/features/sessions/record/cards/index.ts`），不是手搭 DOM。
  *
  * # 语料从哪来
  *
@@ -41,8 +41,8 @@ import { withTimeText } from "../../test-support/time-text";
 import {
   renderMessage,
   buildStepsCard,
-} from "../../../src/frontend/ui/cards/index";
-import type { LineRecord, RenderContext } from "../../../src/frontend/ui/cards/index";
+} from "../../../src/frontend/ui/features/sessions/record/cards/index";
+import type { LineRecord, RenderContext } from "../../../src/frontend/ui/features/sessions/record/cards/index";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 
 export interface CorpusItem {

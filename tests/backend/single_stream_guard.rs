@@ -31,6 +31,9 @@
 //!    那个数是 D 审计实测「500ms 内应答 70789 条 / 实时行 4 条」之后加的。
 //!    每连接一个 writer 之后，这条预算要**按连接算**。
 //!
+//! 同一张表里另有写者的帧边界两行：`stream/writer.rs` 往流上写字节只一处（`write_all(`），
+//! 紧跟着说「一帧完了」也只一处（`end_frame()`，压缩那一形照它切刀）。
+//!
 //! # ★ 第 2 格那根针钉的是「通道的诞生点」，两条
 //!
 //! **不数类型名。** 数 `mpsc::Receiver<Frame>` 在生产段里出现几次的话，`stream/writer.rs::writer_task` 的形参
@@ -139,12 +142,13 @@ mod tests {
     /// ⚠ 通道那一条扩人群治不了：它钉的是通道的**诞生点**（`mpsc::channel::<Frame>(`），不数类型名。
     ///
     /// ⚙ 全 crate 那个数**可以大于**文件内那个数，而且大得有名有姓 —— 逐条在说法里写清多出来的是谁。
-    const PINS: &[(&str, &str, usize, usize, &str)] = &[
+    /// `None` ＝ 锚点是通用名字（如 `write_all(`），全 crate 数它不说明任何事，只数主场。
+    const PINS: &[(&str, &str, usize, Option<usize>, &str)] = &[
         (
             "stream/entry.rs",
             "writer_task(",
             2,
-            2,
+            Some(2),
             "出方向的写者**一条载体一个**：stdio 那条 + 常驻那条。\
              第三处意味着同一个进程里同时有两条流在写 —— 那正是 fan-out 的入口，\
              而两条流各自记各自的丢帧账 之后，那本账就不再是「这台机丢了几帧」。\
@@ -154,9 +158,9 @@ mod tests {
             "stream/entry.rs",
             "inbound::spawn(",
             2,
-            2,
+            Some(2),
             "入方向 reader 同样**一条载体一个**。多一处 = 多一个能发 `launch`/`kill` 的对端，\
-             而 `inbound::REGISTRY` 的取消登记表是**一份**（按 id 去重），两个对端会撞 id。\
+             而入方向的取消登记表是**一份**（按 id 去重），两个对端会撞 id。\
              ⇒ 全 crate 也是 2（`wire.rs` 头注里那一处提及是 `///` 行，被 `production_code` 剥掉）。",
         ),
         // `busy.swap(true` 那一行摘了：多客户之后不再有「谁拿到那一张牌」。
@@ -164,7 +168,7 @@ mod tests {
             "observe/watcher.rs",
             "mpsc::unbounded_channel::<(Frame, usize)>(",
             1,
-            1,
+            Some(1),
             "观测帧**每条连接一个消费者**，钉在那条通道的**诞生点**上：`watcher::frame_channel` 里那一句\
              （按字节记账，`WatcherPoke::attach` 每接一条连接走一次），**全 crate 只此一处造观测通道**。\
              `tokio` 的 `Receiver` 不可 clone ⇒ 一条通道**至多**一个消费端 ⇒ 一条连接至多一个消费端；\
@@ -186,7 +190,7 @@ mod tests {
             "stream/entry.rs",
             "mpsc::channel::<Frame>(",
             2,
-            2,
+            Some(2),
             "应答通道**一条载体一条**：stdio 那条 + 常驻那条（与 `writer_task(` 那条针的 2 同源）。\
              第 3 处 = 又造了一条搬 `Frame` 的通道（turbofish 那一形）⇒ 回来重判它是哪一种。",
         ),
@@ -194,7 +198,7 @@ mod tests {
             "wire/listen.rs",
             "Admit::Stream",
             1,
-            2,
+            Some(2),
             "「交出流」这一档**全 crate 只此一处产出**（`listen::admit` 的那一臂）。\
              ⇒ 全 crate 2 = 那一处产出 + 进程入口（`stream/entry.rs`）里 `match` 的**模式**那一处。\
              第 3 处 = 有人绕过 `admit()` 自己造了一个 `Admit::Stream`，也就是有第二条路能拿到流。\
@@ -205,10 +209,27 @@ mod tests {
             "stream/writer.rs",
             "REPLY_BURST",
             2,
-            2,
+            Some(2),
             "让位预算是「两条通道对**一个** writer」（常量 1 处 + 比较 1 处）。\
              每连接一个 writer 之后这条预算要按连接算 —— 那时本行的数会变，正好逼人回来重判。\
              ⇒ 全 crate 也是 2：这条预算**不许有第二个家**。",
+        ),
+        (
+            "stream/writer.rs",
+            "write_all(",
+            1,
+            None,
+            "写者往流上写字节**只此一处**（`write_frame` 里写一整帧：一行，或一行连它的体）。\
+             压缩那一形靠写者说「一帧完了」才切刀（`end_frame`）⇒ 第二处写 = 有字节不在任何一帧里、\
+             或一帧被拆成两次写，那一刀就落不对地方。全 crate 不数：`write_all(` 是通用名字，别处写文件 · 套接字都用它。",
+        ),
+        (
+            "stream/writer.rs",
+            "end_frame()",
+            1,
+            Some(1),
+            "一帧一刀：紧跟在那一处 `write_all(` 后面说「一帧完了」，**全 crate 只此一处**。\
+             第二处 = 帧边界有了第二个说法 ⇒ 回来重判它跟着的是哪一次写。",
         ),
     ];
 
@@ -234,20 +255,20 @@ mod tests {
     ///
     /// 〔08-27，回修当天被本仓自己的判据逮到，如实留档〕本函数第一版是裸递归 `read_dir`
     /// ＋ 一张 `SKIPPED_BY_NAME` 自摘表，**当场被 monitor 侧的
-    /// `scanning_guard_registry::no_new_guard_walks_the_tree_without_excluding_itself` 打红**
-    /// （它是一条**递减棘轮**：存量清单只许变短）。
+    /// `scanning_guard_registry::test_sections_never_walk_dirs_bare` 打红**
+    /// （测试段裸遍历零容忍）。
     /// 那条判据的理由逐字：「判据在自己的登记表 / 注释 / 常量里找到自己 ⇒ **恒绿**，
     /// audit-0805 实测五次，**五次都不是被判据变红发现的**」。
     /// ⚠ **本模块今天够不上那一形的后果，这句话别写成现在时**：
-    /// `PINS` 那六个锚点确实逐字住在本文件里，但它们住在 `#[cfg(test)] mod tests` 内 ——
-    /// `production_code` 把整块剥掉，本模块的生产段只剩 **15 字节**、六个锚点**各 0 处**（现打）。
+    /// `PINS` 的锚点确实逐字住在本文件里，但它们住在 `#[cfg(test)] mod tests` 内 ——
+    /// `production_code` 把整块剥掉，本模块的生产段只剩 **15 字节**、每个锚点**各 0 处**（现打）。
     /// ⇒ 走 `scan_tree!` 的理由**不是**「它今天会拿自己的登记表把自己喂饱」，而是：
     /// **摘除这件事不许靠人记得去写那张自摘表**（⚠ 而宏的按构造自摘在本仓也**不生效** ——
     /// 判据一律由 `#[path]` 挂进生产树 ⇒ `file!()` 给的是带 `..` 的折返路径 ⇒ 后缀比不命中）。
     /// ⇒ 让本模块不进自己语料的是**住址**：它在 `tests/backend/`，而这里扫的是
     /// `src/backend`。走 `scan_tree!` 买到的是「遍历口径只有一份」＋「住址错时当场 panic」。
     ///
-    /// ⚠ 把自己加进那张存量清单是**放宽**（一行都不许放宽已有判据）—— 那边一个字都不加。
+    /// ⚠ 那边没有存量清单可加（裸遍历零容忍），一行都不许放宽。
     ///
     /// 递归这件事由 `scan_tree!` 自己保证；`no_timer_guard::backend_sources` 头注记着
     /// 不递归的实测后果：**目录没有扩展名于是被整个跳过**，护栏一行业务代码都没扫还全绿。
@@ -302,7 +323,7 @@ mod tests {
         //   不在这里扫的 `src/backend` 那棵树里。
         // ★ 它认得出的一形：有人把语料根扩到含 `tests/` 而没想过本模块会跟着进来。
         //   本模块整份内容在 `#[cfg(test)] mod tests` 里，`production_code` 整块剥掉，
-        //   生产段里 `PINS` 那六个锚点**各 0 处**
+        //   生产段里 `PINS` 的每个锚点**各 0 处**
         //   ⇒ 就算它进了语料，下面那个循环一处也不会多数出来，**会出声的只有本格**。
         assert!(
             !corpus
@@ -313,12 +334,15 @@ mod tests {
              本格从来不靠它。要查的是**语料根**：本模块住 `tests/backend/`，\
              而 [`crate_sources`] 扫的是 `src/backend` ⇒ 多半是有人把根扩到含 `tests/` 了。\
              ★ 本格认的是**语料面把判据自己收进来了**这件事本身，\
-             不是「`PINS` 里那六个锚点会多数出来」：\
-             本模块的生产段今天只有 15 字节、六个锚点各 0 处（09-01 现打），\
+             不是「`PINS` 里的锚点会多数出来」：\
+             本模块的生产段只有 15 字节、每个锚点各 0 处，\
              进了语料也一处都不会多算 —— 会出声的只有本格。"
         );
 
         for (home, needle, _file_want, crate_want, why) in PINS {
+            let Some(crate_want) = crate_want else {
+                continue;
+            };
             let per_file: Vec<(String, usize)> = corpus
                 .iter()
                 .map(|(rel, code)| (rel.clone(), code.matches(needle).count()))
@@ -330,7 +354,7 @@ mod tests {
                 "\n全 crate 里 `{needle}` 有 {got} 处，登记的是 {crate_want} 处（主场 `{home}`）。\n\
                  分布：{per_file:?}\n\
                  登记说法：{why}\n\
-                 ★ **这多半不是 bug，是提醒**：明确不做「多客户端的流」。\n\
+                 ★ **这多半不是 bug，是提醒**：照登记说法重判（单流那几行：明确不做「多客户端的流」）。\n\
                  ⚠ 本条与上面那条的差别就是**人群**：那条只看主场文件，本条看全 crate ——\n\
                  「在别处新开一条更松的路」只有本条看得见（`D1` `重-5` 的那一格）。"
             );
@@ -375,7 +399,7 @@ mod tests {
         guard_core::assert_block_comment_model_holds(&[&roots[0], &roots[1]], 62, 500);
     }
 
-    /// ★ 正题：三处「恰好一个客户端」的锚点**逐个按次数**对上。
+    /// ★ 正题：`PINS` 里每个锚点（三处「恰好一个客户端」＋ 写者的帧边界）**逐个按次数**对上。
     #[test]
     fn the_single_stream_shape_is_still_exactly_one_client() {
         for (file, needle, want, _crate_want, why) in PINS {
@@ -391,7 +415,7 @@ mod tests {
                 got, *want,
                 "\n`{file}` 里 `{needle}` 有 {got} 处，登记的是 {want} 处。\n\
                  登记说法：{why}\n\
-                 ★ **这多半不是 bug，是提醒**：明确不做「多客户端的流」——\n\
+                 ★ **这多半不是 bug，是提醒**：照登记说法重判。单流那几行：明确不做「多客户端的流」——\n\
                  fan-out 与 丢帧账的重新定义留给**第二个要「流」的客户端**出现那天。\n\
                  真到了那天：先立件，把那本账重新定义清楚，再回来改这张表；\n\
                  只是重构动到了这几处：把新的数与理由一起写进来。"
@@ -412,8 +436,8 @@ mod tests {
             );
             // 全 crate 那个数**不许小于**主场那个数 —— 小于就说明这两列有一列是编的。
             assert!(
-                *crate_want >= *want,
-                "`{file}` / `{needle}`：全 crate 登记 {crate_want} 处 < 主场 {want} 处 —— \
+                crate_want.is_none_or(|c| c >= *want),
+                "`{file}` / `{needle}`：全 crate 登记 {crate_want:?} 处 < 主场 {want} 处 —— \
                  两列里必有一列不是量出来的"
             );
             assert!(

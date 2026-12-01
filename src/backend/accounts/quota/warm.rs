@@ -1,16 +1,16 @@
 //! ★ 开窗：号的 5 小时窗由第一发触发 —— 用那个号发一句最短的话，让它开始计时。实现只这一处，两个入口：
-//! 策略交回的 `warm`（判完由 `upstream_select::turn` 交来 [`kick`]，另起线程发、不等、不挡这一发）·
+//! 一判照事实挑出的 `warm`（执行那一判的那一处经开窗那一口交来 [`kick`]，另起线程发、不等、不挡这一发）·
 //! 帧命令 `quota-warm`（quota-warm skill 经 `--resident-call` · AI 按需调，等那一发说完再答；只在常驻里答，命令行面没有它）。
 //!
-//! - **怎么发**：本二进制当 ccm 跑 `ccm <适配层那几个参数> -- --account <号> --cwd <家里不出会话的目录> --no-rotation`
-//!   （参数住适配层 [`crate::agents::warm_of`]）⇒ 走本机中转（额度账由中转记下）· 这一发不轮换 · 不进历史页与会话列表。
+//! - **怎么发**：问一句（[`crate::history::ask_once`]，最便宜那一档 · [`send_by`] 说问什么）⇒ 中转在跑时经它走（额度账由中转记下）·
+//!   这一发不轮换 · 不进历史页与会话列表；这里不起进程。
 //! - **同一个号 15 分钟内只发成一次**（[`AGAIN`]，判与命令共用常驻进程里这一本 [`book`]；命令因此列在 `stream::cli::STREAM_ONLY`）：认下就记「发出的时刻」，
 //!   发完再记「回来的重置时刻」（额度账里那个号 5 小时窗的重置时刻；没读到 ⇒ 空）。**成了才占**：那一发没成 ⇒ 当场放开、记下几点 · 为什么
 //!   （命令回包的 `failed` 照它说），不自动重发，下一次谁叫谁发。
-//! - 收哪几个号（订阅号 · 发得出去 · 5 小时窗没在计时）由判那一侧定（[`crate::accounts::quota::rules::decide::warm_verdict`]）；
+//! - 收哪几个号（订阅号 · 发得出去 · 5 小时窗没在计时）由判那一侧定（[`crate::accounts::rotation::rules::decide::warm_verdict`]）；
 //!   命令那一形不判这一条：人或 AI 点名要发就发（15 分钟那一条照样管）。
 
-use crate::platform::child::{Child, Deadline};
+use crate::platform::child::Deadline;
 use crate::platform::fs::Own;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -18,7 +18,7 @@ use std::sync::Mutex;
 /// 同一个号两次开窗至少隔这么久。
 pub(crate) const AGAIN: u64 = 15 * 60;
 
-/// 那一发的期限（起 ccm、它起那一家的程序、问一次上游）。
+/// 那一问的期限（起 ccm、它起那一家的程序、问一次上游）。
 const SEND_WITHIN: Deadline = Deadline::secs(120);
 
 /// 命令那一形的总期限（分派那一层装；略长于那一发）。
@@ -110,7 +110,7 @@ pub(crate) fn book() -> &'static Warm {
     BOOK.get_or_init(Default::default)
 }
 
-/// ★ 判完交来的 `warm`（已照事实收过）：认下的各另起一条线程发一句，不等。
+/// ★ 判完交来的 `warm`（判那一侧照事实挑的）：认下的各另起一条线程发一句，不等。
 pub(crate) fn kick(agent: &str, accts: &[String], own: &Own, now: u64) {
     for a in book().claim(agent, accts, now) {
         let (route, acct, own) = (agent.to_string(), a.clone(), own.clone());
@@ -135,37 +135,6 @@ pub(crate) fn kick(agent: &str, accts: &[String], own: &Own, now: u64) {
 // 发不成的那一句（码 · 句子 · 原话）。
 use crate::common::said::Said;
 
-/// 交给 ccm 的那一行（不含程序本身）：`<适配层那几个参数> -- --account <号> --cwd <工作目录> --no-rotation`。
-pub(crate) fn line(
-    face: &crate::agents::WarmFace,
-    account: &str,
-    cwd: &std::path::Path,
-) -> Vec<std::ffi::OsString> {
-    use crate::ccm_line::argv::flag;
-    let mut v: Vec<std::ffi::OsString> = face.args.iter().map(Into::into).collect();
-    v.extend([flag::END, flag::ACCOUNT, account, flag::CWD].map(Into::into));
-    v.push(cwd.into());
-    v.push(flag::NO_ROTATION.into());
-    v
-}
-
-/// 路由 `route` 那一家没有开窗那一形时的那一句：路由名先照 `registry` 认回那一家、说它的叫法（认不出 ⇒ 照实那一句，不露路由名）。
-pub(crate) fn unsupported_among(registry: &[crate::agents::Adapter], route: &str) -> Said {
-    crate::wire::spec::fail(
-        "unsupported",
-        copy_core::copy_text(
-            "beQuotaWarm.agent.unsupported",
-            &[(
-                "agent",
-                &crate::agents::family_said_among(
-                    registry,
-                    crate::agents::kind_of_route_among(registry, route),
-                ),
-            )],
-        ),
-    )
-}
-
 /// 认下之后发那一句、记账（`kick` 的线程与命令都经它）。
 pub(crate) fn send_booked(agent: &str, account: &str, own: &Own) -> Result<Option<u64>, Said> {
     booked(agent, account, send(agent, account, own))
@@ -180,91 +149,66 @@ fn booked(agent: &str, account: &str, r: Result<Option<u64>, Said>) -> Result<Op
     r
 }
 
-/// 开窗起不来那一句的字：`beQuotaWarm.run.failed` 带原因词。
-fn run_failed_text(why: &str) -> String {
-    copy_core::copy_text("beQuotaWarm.run.failed", &[("why", why)])
-}
-
-/// 本程序路径取不到 · 开窗线程起不来那一句：原因词与原话同子进程起不来那一句，都经 [`crate::platform::child::spawn_said`]。
+/// 开窗线程起不来那一句：`beQuotaWarm.run.failed` 带原因词，原话经 [`crate::platform::child::spawn_said`]。
 fn run_failed(e: &std::io::Error) -> Said {
-    crate::wire::spec::fail(
+    crate::common::said::Said::new(
         "failed",
-        crate::platform::child::spawn_said(e, run_failed_text),
+        crate::platform::child::spawn_said(e, |why| {
+            copy_core::copy_text("beQuotaWarm.run.failed", &[("why", why)])
+        }),
     )
 }
 
-/// 那一发的子进程起不来 · 超时那一句：超时照原语那句；其余同 [`run_failed`]（经 `into_cmd_said`）。
-fn child_failed(e: crate::platform::child::ChildFail) -> Said {
-    let (code, said) = e.into_cmd_said("failed", run_failed_text);
-    crate::wire::spec::fail(code, said)
+/// 开窗那一句。
+const PROMPT: &str = "Reply with the single letter a.";
+
+/// 用 `account` 问一句（[`crate::history::ask_once`]）、等它说完；回额度账里那个号此刻的 5 小时窗重置时刻（没读到 ⇒ 空）。
+/// `route` ＝ 路由名（`claude-code` 一类）。这一家没有「问一句」那一形 ⇒ 不发；号不在账号库里 ⇒ ccm 自己拒（照它的原话报）。
+pub(crate) fn send(route: &str, account: &str, own: &Own) -> Result<Option<u64>, Said> {
+    send_by(route, account, own, |ask| {
+        crate::history::ask_once::ask_once(own, ask)
+    })
 }
 
-/// 用 `account` 发那一句、等它说完；回额度账里那个号此刻的 5 小时窗重置时刻（没读到 ⇒ 空）。
-/// `agent` ＝ 路由名（`claude-code` 一类）。这一家没有开窗那一形 ⇒ 不发；号不在账号库里 ⇒ ccm 自己拒（照它的原话报）。
-pub(crate) fn send(agent: &str, account: &str, own: &Own) -> Result<Option<u64>, Said> {
-    use copy_core::copy_text;
-    let face = crate::agents::route_named(agent)
-        .and_then(crate::agents::warm_of)
-        .ok_or_else(|| unsupported_among(crate::agents::REGISTRY, agent))?;
-    let cwd = super::probe::hidden_work_dir(own)?;
-    let me = std::env::current_exe().map_err(|e| run_failed(&e))?;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "开窗：起本二进制自己当 ccm 跑一发适配层登记的那一句（`--account` 点名、不轮换、期限 120 秒），被起的那一趟照样归本仓的守法管；不许加第二种用途"
-    )]
-    let mut child = crate::common::tmux_utf8::unnested(
-        Child::new(me)
-            .args(line(&face, account, cwd.as_path()))
-            .current_dir(cwd.as_path()),
-    );
-    for (k, v) in face.env_set {
-        child = child.env(k, v);
-    }
-    let out = child.run(SEND_WITHIN).map_err(child_failed)?;
-    if !out.status.success() {
-        let code = out
-            .status
-            .code()
-            .map_or_else(|| "-".to_string(), |c| c.to_string());
-        // 原话里带 claude 的输出至多这么多个字（截了接「…」）。
-        const SAID_CHARS: usize = 200;
-        let (err, std_out) = (
-            String::from_utf8_lossy(&out.stderr),
-            String::from_utf8_lossy(&out.stdout),
-        );
-        let said = copy_core::clip(
-            copy_core::first_line(&err)
-                .or_else(|| copy_core::first_line(&std_out))
-                .unwrap_or(""),
-            SAID_CHARS,
-        );
-        return Err(
-            crate::wire::spec::fail("failed", copy_text("beQuotaWarm.run.exit", &[]))
-                .and_raw(Some(&format!("exit {code}: {said}"))),
-        );
-    }
+/// [`send`] 交出去问的那一口换成 `ask`（生产只 [`send`] 一处，交 `history::ask_once`；判据交替身）：
+/// 那一问是 路由名 · 号（账号 0 ⇒ 这台本来那一份登录）· 最便宜那一档 · [`PROMPT`] · [`SEND_WITHIN`]。
+pub(crate) fn send_by(
+    route: &str,
+    account: &str,
+    own: &Own,
+    ask: impl FnOnce(&crate::history::ask_once::AskOnce<'_>) -> Result<String, Said>,
+) -> Result<Option<u64>, Said> {
+    ask(&crate::history::ask_once::AskOnce {
+        route,
+        account: (account != acct_core::BARE_ACCOUNT).then_some(account),
+        tier: crate::history::ask_once::Tier::Cheap,
+        prompt: PROMPT,
+        deadline: SEND_WITHIN,
+    })?;
     let quota =
         super::ledger::Ledger::at(own.root().map(|d| super::ledger::path_under(d.as_path())));
     Ok(resets_5h(
         &quota,
-        agent,
+        route,
         account,
         crate::common::time::now_secs(),
     ))
 }
 
-/// 额度账里那个号 5 小时窗的重置时刻：窗口照轮换事实那一处取（[`super::facts::current`] ＋ [`super::facts::pick`]；
-/// 窗口名 → 语义位照适配层）。
+/// 额度账里那个号 5 小时窗的重置时刻：窗口只照事实的证据（[`super::facts::current`] ＋ [`super::facts::pick`]；
+/// 窗口名 → 语义位照适配层）；那一窗过了重置（`Closed`，事实里不带重置）⇒ 不回。
 fn resets_5h(quota: &super::ledger::Ledger, agent: &str, account: &str, now: u64) -> Option<u64> {
     let slot = crate::agents::route_named(agent).and_then(crate::agents::window_slot_of)?;
     let o = super::facts::current(&quota.entry(agent, account)?, now);
-    super::facts::pick(&o.reading, cmd_wire::quota::SLOT_5H, now, &slot)?.resets_at
+    super::facts::pick(&o.reading, cmd_wire::accounts::quota::SLOT_5H, now, &slot)?
+        .resets_at
+        .filter(|t| *t > now)
 }
 
 /// `quota-warm` 的入参。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/accounts/")))]
 #[serde(deny_unknown_fields)]
 pub struct QuotaWarmReq {
     /// 哪一家（线上的 kind）。
@@ -276,7 +220,7 @@ pub struct QuotaWarmReq {
 /// `quota-warm` 的回包。
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/accounts/")))]
 pub struct Warmed {
     /// 哪一家（同入参）。
     pub(crate) agent: crate::agents::AgentKind,
@@ -297,7 +241,7 @@ pub struct Warmed {
 /// 没成的那一发：几点 · 为什么（那一句只带原因词）· 下层原话。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/accounts/")))]
 pub struct WarmFailed {
     /// 没成的那一刻（unix 秒）。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
@@ -317,8 +261,10 @@ crate::wire::typed::codes! {
         NotSent = "failed",
         /// 工作目录建不了。
         IoFailed = "io_failed",
-        /// 这一家没有开窗那一形。
+        /// 这一家没有「问一句」那一形。
         Unsupported = "unsupported",
+        /// 回话读不懂（那一形的 `read` 说的那一处进原话）。
+        Unreadable = "unreadable",
     }
 }
 
@@ -346,16 +292,18 @@ impl crate::wire::typed::Handle for QuotaWarm {
 /// `quota-warm` 本体：15 分钟内发成过 · 正在发 ⇒ 照那一次答、不发；否则发、等它说完（没成的那一发不挡）。
 fn answer(req: &QuotaWarmReq, own: &Own, now: u64) -> Result<Warmed, Said> {
     let route = crate::agents::pick_route(Some(&req.agent)).map_err(|_| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`agent` must be an agent kind such as \"claude\""),
+            crate::common::contract::malformed_said(
+                "`agent` must be an agent kind such as \"claude\"",
+            ),
         )
     })?;
     let agent = route.id();
     if !relay_route_core::account_ok(&req.account) {
-        return Err(crate::wire::spec::fail(
+        return Err(crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed("`account` must be an account id"),
+            crate::common::contract::malformed_said("`account` must be an account id"),
         ));
     }
     // 这一趟之前最近那一发没成的那一条（成了一次就清掉），照实带上。

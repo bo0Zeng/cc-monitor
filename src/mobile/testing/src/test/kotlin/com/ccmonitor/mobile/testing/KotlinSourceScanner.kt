@@ -51,6 +51,42 @@ object KotlinSourceScanner {
     fun codeOnlyDroppingLiterals(text: String): String = stripComments(text, keepLiterals = false)
 
     /**
+     * 与原文等长的骨架：注释与字面的内容逐字符换成空格（换行留着），代码原样。
+     *
+     * 给要按下标回原文切一段的判据用：在骨架上数括号 · 找 `=` · 看行尾，拿同一个下标去原文取。
+     */
+    fun skeletonOf(text: String): String = codeSkeleton(text)
+
+    /**
+     * [at] 处的 `(` · `{` · `[` 配对的那一个的下标（三种括号合起来数深度；字面与注释里的不算）；
+     * [at] 处不是开括号、或到文件尾都没配上 ⇒ `null`。
+     */
+    fun matchingBracket(
+        text: String,
+        at: Int,
+    ): Int? = matchingBracketInSkeleton(codeSkeleton(text), at)
+
+    /** 同 [matchingBracket]，骨架已由 [skeletonOf] 算好（一份文件里配许多对时不重算）。 */
+    fun matchingBracketInSkeleton(
+        skeleton: String,
+        at: Int,
+    ): Int? {
+        if (at !in skeleton.indices || skeleton[at] !in OPEN_BRACKETS) return null
+        var depth = 0
+        for (k in at until skeleton.length) {
+            when (skeleton[k]) {
+                in OPEN_BRACKETS -> depth++
+                in CLOSE_BRACKETS -> if (--depth == 0) return k
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    private const val OPEN_BRACKETS = "({["
+    private const val CLOSE_BRACKETS = ")}]"
+
+    /**
      * 一条字符串字面在源码里的位置与内容。
      *
      * @param line 起始引号所在行（1 起）。

@@ -42,9 +42,14 @@ pub fn par_in_order<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) 
     done.into_iter().map(|(_, r)| r).collect()
 }
 
-/// 这台机器上起几条（[`par_workers`] 按此刻可用的并行数算；问机器只此一处）。
+/// 这台机器上起几条（[`par_workers`] 按此刻可用的并行数算）。
 fn here() -> usize {
-    par_workers(std::thread::available_parallelism().ok().map(usize::from))
+    par_workers(cores_here())
+}
+
+/// 这台机器此刻可用的并行数（问机器只此一处；后端那一形的运行时照它开工作线程，`host/managed/run.rs`）。
+pub fn cores_here() -> Option<usize> {
+    std::thread::available_parallelism().ok().map(usize::from)
 }
 
 /// [`par_in_order`] 最多几条线程。

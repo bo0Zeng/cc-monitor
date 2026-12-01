@@ -5,9 +5,29 @@
 //! 挑格去格的本体在 `faces/project.rs`（只那一处）。
 
 use crate::common::said::Said;
-use crate::faces::project::{parse_view, project_reply, View};
+use crate::faces::project::{project_reply, Known, View};
+use crate::wire::spec::Product;
 use crate::wire::Request;
 use serde_json::Value;
+
+/// 这几个插件登的成品，照清单先后接起来。
+pub(crate) fn products_in(
+    list: &[crate::wire::spec::Feature],
+) -> impl Iterator<Item = &'static Product> + Clone + '_ {
+    list.iter().flat_map(|f| f.products)
+}
+
+/// 声明认得的成品与格：这台开着的插件登的成品（[`products_in`]）走一遍格目录（进程里头一次问时算一次）。
+/// 关了的插件，它的成品点了与没这件成品一样回 `bad_args`。
+pub(crate) fn known() -> &'static Known {
+    static K: std::sync::OnceLock<Known> = std::sync::OnceLock::new();
+    K.get_or_init(|| Known::of(products_in(super::registry::on())))
+}
+
+/// 照登记处认得的成品与格解一份声明（[`crate::faces::project::parse_view`]）。
+pub(crate) fn parse_view(v: &Value) -> Result<Option<View>, String> {
+    crate::faces::project::parse_view(v, known())
+}
 
 /// 这条命令的应答里成品住的那几处：它登记行上的 `places`（不认得的命令 ⇒ 空）。
 fn places_of(cmd: &str) -> &'static [(&'static str, &'static str)] {
@@ -41,11 +61,10 @@ pub(crate) fn plan_of(req: &Request) -> Result<Plan, Said> {
 /// [`plan_of`] 的本体（命令名与声明分开给：CLI 面在建请求之前就要拒）。
 pub(crate) fn plan_for(cmd: &str, view: &Value) -> Result<Plan, Said> {
     let refuse = |detail: String| {
-        crate::wire::spec::fail(
+        crate::common::said::Said::new(
             "bad_args",
-            crate::common::contract::malformed(&format!("{cmd}: {detail}")),
+            crate::common::contract::malformed_said(&format!("{cmd}: {detail}")),
         )
-        .and_raw(Some(&detail))
     };
     let Some(view) = parse_view(view).map_err(refuse)? else {
         return Ok(Plan::default());
@@ -56,19 +75,23 @@ pub(crate) fn plan_for(cmd: &str, view: &Value) -> Result<Plan, Said> {
         .into_iter()
         .filter(|p| !places.iter().any(|(_, q)| q == p))
         .collect();
+    // 这条命令不出成品 ⇒ 点了成品的、具名预设（不点名成品）都拒（不当没说）；空声明 ＝ 全量，照收。
+    if places.is_empty() && (!stray.is_empty() || view.is_preset()) {
+        return Err(refuse(if stray.is_empty() {
+            format!("`{cmd}` takes no view")
+        } else {
+            format!("`{cmd}` takes no view (view names {})", stray.join(", "))
+        }));
+    }
     if !stray.is_empty() {
         return Err(refuse(format!(
             "view names {} but `{cmd}` carries {}",
             stray.join(", "),
-            if places.is_empty() {
-                "no product".to_string()
-            } else {
-                places
-                    .iter()
-                    .map(|(_, q)| *q)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            }
+            places
+                .iter()
+                .map(|(_, q)| *q)
+                .collect::<Vec<_>>()
+                .join(", ")
         )));
     }
     Ok(Plan {
@@ -125,7 +148,8 @@ impl StreamView {
         let Some((_, places)) = STREAM_PLACES.iter().find(|(k, _)| *k == kind) else {
             return;
         };
-        if !places.iter().any(|(_, q)| self.0.products().contains(q)) {
+        // 点名了那件成品，或具名预设的挑法表里有它（预设不点名成品）。
+        if !places.iter().any(|(_, q)| self.0.touches(q)) {
             return;
         }
         project_reply(frame, places, &self.0);

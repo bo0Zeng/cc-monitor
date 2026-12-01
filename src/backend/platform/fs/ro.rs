@@ -249,6 +249,31 @@ impl Ro {
             None
         }
     }
+
+    /// 这台的盘缺省比名字折不折大小写（Windows · macOS 缺省折）：测不出时都照它，只住这一处
+    /// （`files-case` 判不出时的答 · 两台之间搬落本机时比名字）。
+    pub const CASE_FOLDS_BY_DEFAULT: bool = cfg!(any(windows, target_os = "macos"));
+
+    /// unix 的节点号（与 [`Ro::dev`] 合起来认「是不是同一个文件」：`files-case` 翻转大小写后比它）。别的平台 ⇒ `None`。
+    #[cfg_attr(
+        unix,
+        expect(
+            clippy::disallowed_methods,
+            reason = "读盘的唯一住址：从已读的元数据取节点号"
+        )
+    )]
+    pub fn ino(m: &Metadata) -> Option<u64> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            Some(m.ino())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = m;
+            None
+        }
+    }
 }
 
 /// 整份读遇到最后一段是链接时：跟到目标 · 不读。
@@ -287,15 +312,7 @@ fn over_cap(path: &Path, cap: Cap, size: Option<u64>) -> Said {
     if cap.over == Over::SkipAndSay {
         tracing::warn!(path = %path.display(), cap = cap.bytes, ?size, "超出读上限，跳过");
     }
-    let c = cap.bytes.to_string();
-    match size {
-        Some(n) => copy_text(
-            "beFs.readRegularCapped.tooBigSized",
-            &[("cap", &c), ("size", &n.to_string())],
-        ),
-        None => copy_text("beFs.readRegularCapped.tooBig", &[("cap", &c)]),
-    }
-    .into()
+    copy_core::over_cap_text(cap.bytes, size).into()
 }
 
 /// 剥掉 UTF-8 BOM 再解；解不开 ⇒「内容无法解析」，解析器原话进 `raw`。

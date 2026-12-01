@@ -1,4 +1,4 @@
-//! 一个进程跟它 `TMUX_PANE` 那个窗格的关系：**判法只此一处**（打标 `control::identity_tag` 与「谁在显示这条会话」
+//! 一个进程跟它 `TMUX_PANE` 那个窗格的关系：**判法只此一处**（打标 `control::sessions::terminals::identity_tag` 与「谁在显示这条会话」
 //! `observe::session_terminals` 都问这里；托管终端那一臂 —— 打标 `host::managed::tag_pid_at` 与观测面 `host::managed::terminal_ends_at`
 //! 同经 `host::managed` 的 `seat_in` —— 经 [`seat_with`] 只换「首领是不是这个宿主的」那一样；读不到终端的平台（Windows · macOS）
 //! 那一臂不经这里，照 ccm 起的那一跳认）。

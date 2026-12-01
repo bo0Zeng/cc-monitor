@@ -1,17 +1,19 @@
 //! 额度账：这台每个号最近一次看到的额度快照 ＋ 看到的时刻，落 `~/.cc-monitor/quota.json`。
 //!
 //! - 同一种事实两个来源：中转经手的回包头（上游选择的 `observe` 交到 [`record_seen`]，来源 `headers`）· 官方客户端报的用量
-//!   （帧命令 `quota-probe` 交到 [`record_probe`]，来源 `usage`）。两者记进同一条账：**按窗口合并**（同名窗口新的盖旧的，
-//!   别的窗口留着），每个窗口记自己几点、从哪看到的；状态 · 被拒 · 卡在哪 · 超额那几格只有回包头说得出，只随它变。
-//! - 两个写者（常驻里的中转 · 一次性的 CLI）可能在两个进程里：「读盘 → 合并 → 原子替换」只在 [`write_merged`] 一处、在跨进程锁里做，
-//!   谁也冲不掉谁的窗口。常驻那份内存账在用的那一刻比一次盘上的戳（不定时）：别人写过就读进来合并。
+//!   （帧命令 `quota-probe` 交到 [`record_probe`]，来源 `usage`）。两者记进同一条账：**按窗口合并**（同名窗口新的盖旧的，只有用量同一窗里取大 —— 不退款，小的是后发先到；
+//!   别的窗口留着），每个窗口记自己几点、从哪看到的；状态 · 被拒 · 卡在哪 · 超额那几格只有回包头说得出，只随它变 ——
+//!   只有一处例外：官方客户端后来又报了一份带窗的用量 ⇒ 被拒那一记不再作数（上游这一回答过了，用满的那几窗照窗判）。
+//! - 两个写者（常驻里的中转 · 一次性的 CLI）可能在两个进程里：「读盘 → 合并 → 原子替换」只在 [`merge_under`] 一处、在跨进程锁里做，
+//!   谁也冲不掉谁的窗口（中转那一路只试那把锁、不等；本进程落的盯目录那一口认得出，[`landed_here`]）。常驻那份内存账在用的那一刻比一次盘上的戳（不定时）：别人写过就读进来合并。
 //! - 「变了」只看显示得出来的几格（各窗口取整的百分比 · 重置时刻 · 状态 · 被拒 · 卡在哪 · 超额）：变了才推一帧、才立刻落盘；
-//!   没变的观测只刷新内存里的时刻，盘上那份的时刻至多落后 [`PERSIST_EVERY`] 秒。
+//!   没变的观测只刷新内存里的时刻（本进程照落点记着没落的那几条，`quota-read` 叠着它读），盘上那份的时刻至多落后 [`SEEN_FLUSH`] 秒；
+//!   正常退出时 [`flush_seen`] 落一次（状态文件不去抖）。
 //! - 很久没流量的号照实只有「最后一次看到是几点」，不编。
 //! - 每个窗口另记「1% ≈ 多少用量」（[`Observed::per_pct`]）：只有中转那一路量得出（[`super::spend`]），量出来那一刻记下；
 //!   换了窗口照留（同一个号的 1% 一样大），量出来超过 [`PER_PCT_KEPT`] 秒就不作数（套餐可能换了）。
 
-use crate::agents::QuotaReading;
+use crate::agents::{QuotaReading, QuotaStatus};
 use crate::common::said::Said;
 use crate::platform::fs::{Own, Ro, Stamp};
 use copy_core::copy_text;
@@ -22,8 +24,8 @@ use std::sync::Mutex;
 
 pub const FILE_NAME: &str = relay_route_core::file_name_of(relay_route_core::QUOTA_LEDGER_REL);
 
-/// 显示没变时，盘上那份「看到的时刻」至多落后这么多秒。
-pub(crate) const PERSIST_EVERY: u64 = 60;
+/// 显示没变时，盘上那份「看到的时刻」至多落后这么多秒（取声明那一层的 `SEEN_FLUSH_MS`）；没落的那几条另在正常退出时落（[`flush_seen`]）。
+pub(crate) const SEEN_FLUSH: u64 = relay_route_core::SEEN_FLUSH_MS / 1000;
 
 /// 一个号的一条账。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,10 +51,92 @@ pub struct Observed {
     /// [`Observed::window_grid`]）。只在账上，不上 `quota-read`。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub history: BTreeMap<String, History>,
-    /// 到点重读没成的那几窗（窗口名 → 它过了的那个重置时刻）：显示照它写「已重置」、不再写「读取中」，到点那一处也不再问。
+    /// 到点重读没成的那几窗（窗口名 → 它过了的那个重置时刻）：显示照它写「未读到」、不再写「读取中」，到点那一处照 [`Self::reread_miss`] 退避再问。
     /// 只对那一刻作数：窗口读到了新的重置时刻 ⇒ 并账时那一记不留（[`merge`]）。只在账上，不上 `quota-read`。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reread_failed: BTreeMap<String, u64>,
+    /// 这号最近一次到点重读没成：几点 · 第几次 · 为什么（[`record_reread_failed`] 记的）。`reread_failed` 空了（读到新数）⇒ 一起消。
+    /// 只在账上，不上 `quota-read`（显示态照它写「为什么」）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reread_miss: Option<RereadMiss>,
+}
+
+/// 到点重读为什么没成。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RereadWhy {
+    /// 这号要重新登录（上游说令牌不认）。
+    Login,
+    /// 查用量那一发没在期限里说完（多半是网络不通）。
+    Unreachable,
+    /// 别的（退出码非零 · 读不懂 · 读回来那一窗没换）。
+    Failed,
+}
+
+/// 这号最近一次到点重读没成。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RereadMiss {
+    /// 没成那一刻（unix 秒）。
+    pub at: u64,
+    /// 连着没成了几次（读到新数归零）。
+    pub tries: u32,
+    pub why: RereadWhy,
+}
+
+/// 到点重读没成之后隔多久再问：5 分钟起、每次翻倍、至多 4 小时。
+pub const REREAD_AGAIN_FIRST: u64 = 5 * 60;
+/// 退避的上限。
+pub const REREAD_AGAIN_MAX: u64 = 4 * 3600;
+
+impl RereadMiss {
+    /// ★ 下一次几点再问（唯一算法）。
+    pub fn again_at(&self) -> u64 {
+        let n = self.tries.saturating_sub(1).min(16);
+        let wait = REREAD_AGAIN_FIRST
+            .saturating_mul(1u64 << n)
+            .min(REREAD_AGAIN_MAX);
+        self.at.saturating_add(wait)
+    }
+}
+
+/// 那一家（路由名）登记的窗口名 ⇒ 窗长；认不出那一家或那一窗 ⇒ 空。
+pub(crate) fn family_span(agent: &str) -> impl Fn(&str) -> Option<u64> {
+    let key = crate::agents::route_named(agent).and_then(crate::agents::window_key_of);
+    move |n: &str| key.and_then(|f| f(n)).and_then(|k| span_of_key(&k))
+}
+
+/// 窗口键 ⇒ 窗长（分档的 `7d:<档>` 照 `7d`）。
+pub(crate) fn span_of_key(key: &str) -> Option<u64> {
+    crate::common::time::key_secs(super::facts::group_of(key))
+}
+
+/// 回看期的下限：周窗的窗长。
+pub(crate) const LOOKBACK_FLOOR: u64 = 7 * 86_400;
+
+/// ★ 这号的回看期（秒）：账上这号看到过的最长那一窗的窗长（读数里的 ＋ 离开读数还在留的），至少 [`LOOKBACK_FLOOR`]。
+/// 额度账留「看到过」那一笔（[`merge`]）与事实判「这号有哪几窗」（[`super::facts::evidence`]）都照它，哪一窗在这段里都至少重置过一次。
+pub(crate) fn lookback(o: &Observed, span: &dyn Fn(&str) -> Option<u64>) -> u64 {
+    lookback_of(
+        o.reading
+            .windows
+            .iter()
+            .map(|w| w.name.as_str())
+            .chain(o.windows_seen.keys().map(String::as_str)),
+        span,
+    )
+}
+
+/// [`lookback`] 的本体：账上这号看到过的那几窗（原名）。
+pub(crate) fn lookback_of<'a>(
+    names: impl Iterator<Item = &'a str>,
+    span: &dyn Fn(&str) -> Option<u64>,
+) -> u64 {
+    names
+        .filter_map(span)
+        .max()
+        .unwrap_or(0)
+        .max(LOOKBACK_FLOOR)
 }
 
 /// 一个窗口换窗的历史：旧窗最后读到的用量（[`ENDS_KEPT`] 次）· 新窗头一次看到的时刻（[`OPENS_KEPT`] 次）；都照重置时刻排、旧的在前。
@@ -237,7 +321,7 @@ fn step(
 }
 
 /// 一个窗口的数从哪来 · 那份文件读到的三态：线上形住 `cmd-wire`（`quota-read` 带它们）。
-pub use cmd_wire::quota::{ReadState, Source};
+pub use cmd_wire::accounts::quota::{ReadState, Source};
 
 /// 一个窗口几点、从哪看到的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,16 +410,42 @@ impl Observed {
     }
 }
 
-/// ★ 合并的唯一判法：`add` 的窗口逐个并进 `into`（同名窗口看到得晚的那份留下，一样晚 ⇒ `add` 的；「1% ≈ 多少」同样量得晚的留下）；
+/// 同一窗（[`same_window`]）里 `a` 的用量比 `b` 的小：同一窗用量只增不减（上游不退款），小的那份是读数先后错位
+/// （几个会话同时发，后发先到），不作数。说不出用量 · 换了窗 ⇒ 否。
+fn below(a: &crate::agents::QuotaWindow, b: &crate::agents::QuotaWindow) -> bool {
+    matches!((a.used, b.used), (Some(u0), Some(u1)) if same_window(a, b) && u0 < u1 - 1e-9)
+}
+
+/// 这一份是回包头说拒了的（被拒那一记 · 状态拒）。
+fn rejected(r: &QuotaReading) -> bool {
+    r.refused || r.status == Some(QuotaStatus::Rejected)
+}
+
+/// ★ 合并的唯一判法：`add` 的窗口逐个并进 `into`（同名窗口看到得晚的那份留下，一样晚 ⇒ `add` 的；只有用量例外：
+/// 同一窗里取大（[`below`]；被拒那一份的用量不当底，[`rejected`]），走势只记往上走的那一步；「1% ≈ 多少」同样量得晚的留下）；
 /// `into` 里 `add` 没带的窗口照留，只有过了它自己的重置时刻、又不晚于 `add` 看到的那几格不留；
 /// `headers` ⇒ 状态 · 被拒 · 卡在哪 · 超额那几格也换成 `add` 的（只有回包头说得出它们）。
 pub(crate) fn merge(into: &mut Observed, add: &Observed, headers: bool) {
+    // 被拒那一份（回包头说拒了）带的用量不当取大的底：它不可靠（被拒之后上游报的同窗用量常比它小），
+    // 当底会把号压到换窗。这一边的数照「看到得晚的留下」。
+    let floor = |o: &Observed| !rejected(&o.reading);
+    let (into_floor, add_floor) = (floor(into), floor(add));
     let mut meta: BTreeMap<String, WindowSeen> = into
         .reading
         .windows
         .iter()
         .map(|w| (w.name.clone(), into.window_seen(&w.name)))
         .collect();
+    // 已离开读数、还在留的那几笔（回看期，[`lookback`]）：两边都照带，同一窗看到得晚的留下。
+    for (k, m) in into.windows_seen.iter().chain(&add.windows_seen) {
+        let in_reading = |o: &Observed| o.reading.windows.iter().any(|w| w.name == *k);
+        if in_reading(into) || in_reading(add) {
+            continue;
+        }
+        if meta.get(k).is_none_or(|old| old.at < m.at) {
+            meta.insert(k.clone(), *m);
+        }
+    }
     for w in &add.reading.windows {
         let m = add.window_seen(&w.name);
         // 带着走势来的（盘上那份 · 内存里那份）照它的；只有一发读数的照旧值推一步。
@@ -346,7 +456,34 @@ pub(crate) fn merge(into: &mut Observed, add: &Observed, headers: bool) {
                 .unwrap_or_else(|| step(old, w, m.at))
         };
         match into.reading.windows.iter_mut().find(|x| x.name == w.name) {
-            Some(_) if meta.get(&w.name).is_some_and(|old| old.at > m.at) => {}
+            Some(x) if meta.get(&w.name).is_some_and(|old| old.at > m.at) => {
+                // 看到得更早的那份：只收同一窗里更大的用量（同一窗只增不减），走势带着来的照它的；
+                // 单发读数 ⇒ 这个值头一次看到在 `m.at`：已记的小值在它之前就看到了 ⇒ 记成往上那一步，之后才看到的是错位读数、不算一步。
+                if add_floor && below(x, w) {
+                    let t = add.trend.get(&w.name).cloned().unwrap_or_else(|| {
+                        let old = into.trend.get(&w.name).cloned();
+                        match old {
+                            Some(t) if t.since < m.at => {
+                                let old_at = meta.get(&w.name).map_or(into.seen_at, |o| o.at);
+                                step(Some((x, Some(t), old_at)), w, m.at)
+                            }
+                            t => Trend {
+                                since: m.at,
+                                steps: t.map(|t| t.steps).unwrap_or_default(),
+                            },
+                        }
+                    });
+                    into.trend.insert(w.name.clone(), t);
+                    x.used = w.used;
+                }
+            }
+            Some(x) if into_floor && below(w, x) => {
+                // 看到得晚、同一窗里却更小（后发先到的回包）：用量与走势照已记的，只换重置时刻与几点 · 从哪看到。
+                let used = x.used;
+                *x = w.clone();
+                x.used = used;
+                meta.insert(w.name.clone(), m);
+            }
             Some(x) => {
                 let old_at = meta.get(&w.name).map_or(into.seen_at, |o| o.at);
                 let t = trend(Some((x, into.trend.get(&w.name).cloned(), old_at)));
@@ -370,7 +507,7 @@ pub(crate) fn merge(into: &mut Observed, add: &Observed, headers: bool) {
     }
     // 过了它自己的重置时刻、这一份新读数里又没有的窗口不再留（之后也没再见到它）：
     // 误记进来的一格（别的号的回包头）不会变成永久状态；换窗的历史照留。这里只管账上存不存；
-    // 显示与事实取哪几格只照 [`super::facts::current`]（它按此刻判、分来源），不照这里。
+    // 显示与事实取哪几格只照 [`super::facts::current`]（照证据：回看期里看到过的、最近一份报用量是全集），不照这里。
     let gone: Vec<String> = into
         .reading
         .windows
@@ -382,7 +519,6 @@ pub(crate) fn merge(into: &mut Observed, add: &Observed, headers: bool) {
         .collect();
     into.reading.windows.retain(|w| !gone.contains(&w.name));
     for n in &gone {
-        meta.remove(n);
         into.trend.remove(n);
     }
     for (k, h) in &add.history {
@@ -398,6 +534,13 @@ pub(crate) fn merge(into: &mut Observed, add: &Observed, headers: bool) {
             .iter()
             .any(|w| w.name == *k && w.resets_at == Some(*at))
     });
+    // 最近一次没成那一记跟着：新记的盖旧的；没有一窗还记着没成（读到了新数）⇒ 一起消。
+    if add.reread_miss.is_some() {
+        into.reread_miss = add.reread_miss;
+    }
+    if into.reread_failed.is_empty() {
+        into.reread_miss = None;
+    }
     for (k, p) in &add.per_pct {
         if into.per_pct.get(k).is_none_or(|q| q.at <= p.at) {
             into.per_pct.insert(k.clone(), *p);
@@ -410,12 +553,31 @@ pub(crate) fn merge(into: &mut Observed, add: &Observed, headers: bool) {
         into.reading.limiting.clone_from(&r.limiting);
         into.reading.resets_at = r.resets_at;
         into.reading.overage.clone_from(&r.overage);
+    } else if !add.reading.windows.is_empty() && add.seen_at > into.seen_at {
+        // 官方客户端后来又报了一份带窗的用量：上游这一回答过了，被拒那一记不再作数（用满的那几窗照窗判）。
+        into.reading.refused = false;
     }
     into.seen_at = into.seen_at.max(add.seen_at);
     let at = into.seen_at;
+    let windows = &into.reading.windows;
+    let kept = lookback_of(
+        windows
+            .iter()
+            .map(|w| w.name.as_str())
+            .chain(meta.keys().map(String::as_str)),
+        &family_span(&into.agent),
+    );
     into.windows_seen = meta
         .into_iter()
-        .filter(|(_, m)| !(m.at == at && m.from == Source::Headers))
+        .filter(|(k, m)| {
+            if windows.iter().any(|w| w.name == *k) {
+                // 读数里有的窗：与这一条同一刻、来自回包头的不写（没列 ＝ 这一样）。
+                !(m.at == at && m.from == Source::Headers)
+            } else {
+                // 离开读数的窗：最后看到那一刻起再留这号的回看期（[`lookback`]）。
+                at.saturating_sub(m.at) <= kept
+            }
+        })
         .collect();
 }
 
@@ -466,9 +628,12 @@ pub struct Ledger {
     path: Option<PathBuf>,
     state: Mutex<State>,
     /// 显示变了往哪发节点（生产是进程里那一条；判据各给自己的一条）。
-    nodes: super::nodes::Nodes,
+    nodes: crate::rotation::nodes::Nodes,
     /// 每发用量的累计（生产是进程里那一本，tap 口往里记；判据各开各的）。
     spend: std::sync::Arc<super::spend::Spend>,
+    /// 上游上一回说这号确定用不了（（家, 号）⇒ 哪一因，[`record_settled`] 记 · 清，[`record_answered`] 照答的那一发清，[`Ledger::settled`] 读）。只在内存：
+    /// 后端重起后头一发再撞一次，上游照实再说、同一发里换号。
+    settled: Mutex<BTreeMap<(String, String), crate::agents::Unusable>>,
 }
 
 impl Ledger {
@@ -476,7 +641,7 @@ impl Ledger {
     pub fn at(path: Option<PathBuf>) -> Self {
         Self::open(
             path,
-            super::nodes::bus().clone(),
+            crate::rotation::nodes::bus().clone(),
             super::spend::book().clone(),
         )
     }
@@ -484,7 +649,7 @@ impl Ledger {
     /// 在这个落点开账，节点发到给的那一条、用量记在给的那一本里（判据各给自己的，不跟并行的判据串）。
     pub(crate) fn open(
         path: Option<PathBuf>,
-        nodes: super::nodes::Nodes,
+        nodes: crate::rotation::nodes::Nodes,
         spend: std::sync::Arc<super::spend::Spend>,
     ) -> Self {
         let mut mem = BTreeMap::new();
@@ -504,7 +669,17 @@ impl Ledger {
             }),
             nodes,
             spend,
+            settled: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// 上游上一回说这号确定用不了的那一因（没说 · 后来清掉了 ⇒ `None`；怎么清见 [`record_answered`]）。
+    pub fn settled(&self, agent: &str, account: &str) -> Option<crate::agents::Unusable> {
+        self.settled
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(agent.to_string(), account.to_string()))
+            .copied()
     }
 
     /// 用的那一刻比一次盘上的戳：别人写过 ⇒ 读进来、按窗口并进内存（内存里中转那几格照旧 —— 回包头只有中转这一个写者）。
@@ -533,7 +708,7 @@ impl Ledger {
     }
 
     /// 发节点的那一条（判的缓存订它）。
-    pub(crate) fn nodes(&self) -> &super::nodes::Nodes {
+    pub(crate) fn nodes(&self) -> &crate::rotation::nodes::Nodes {
         &self.nodes
     }
 
@@ -543,8 +718,8 @@ impl Ledger {
     }
 
     /// 发一件事实的节点（被拒 · 续期失败由换号那一路调；显示变了由记账这里自己调）。
-    pub(crate) fn notify(&self, source: super::nodes::Source, sid: Option<&str>) {
-        super::nodes::emit(&self.nodes, source, sid);
+    pub(crate) fn notify(&self, source: crate::rotation::nodes::Source, sid: Option<&str>) {
+        crate::rotation::nodes::emit(&self.nodes, source, sid);
     }
 
     /// 那个号的最近一条（盘上别人写过 ⇒ 先并进来）。
@@ -558,7 +733,7 @@ impl Ledger {
 
     /// 显示变了：哪个会话的回包带来的（官方客户端报的 ⇒ 空，算外来的）。
     fn ring(&self, sid: Option<&str>) {
-        self.notify(super::nodes::Source::Reading, sid);
+        self.notify(crate::rotation::nodes::Source::Reading, sid);
     }
 
     /// 落了盘之后：戳跟上；内存那一条换成盘上合并好的那份（内存里那条没更新过才换）。
@@ -569,14 +744,184 @@ impl Ledger {
         }
         let key = (written.agent.clone(), written.account.clone());
         g.on_disk.insert(key.clone(), written.seen_at);
+        let seen = written.seen_at;
         if g.mem.get(&key).is_none_or(|m| m.seen_at <= written.seen_at) {
-            g.mem.insert(key, written);
+            g.mem.insert(key.clone(), written);
+        }
+        // 没落的那一条：落下的不比它旧 ⇒ 不再算数；比它旧（到点重读没成那一记不推时刻）⇒ 换成内存里合并好的那条。
+        if let Some(p) = self.path.as_deref() {
+            let mut u = unsaved().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(m) = u.get_mut(p) {
+                match m.get(&key).map(|e| e.seen_at) {
+                    Some(at) if at <= seen => {
+                        m.remove(&key);
+                    }
+                    Some(_) => {
+                        if let Some(e) = g.mem.get(&key) {
+                            m.insert(key, e.clone());
+                        }
+                    }
+                    None => {}
+                }
+                if m.is_empty() {
+                    u.remove(p);
+                }
+            }
+        }
+    }
+
+    /// 该落没落成：内存里那条记成没落的（退出时 [`flush_seen`] 再落）。
+    fn unsaved_after_miss(&self, key: &Key) {
+        let g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        self.keep_unsaved(&g, key);
+    }
+
+    /// 记下这个号还没落的那一条（内存里合并好的那条；只往后挪：已记着的更新就不换）。锁序：`state` → 没落的那一张。
+    fn keep_unsaved(&self, g: &State, key: &Key) {
+        let (Some(p), Some(e)) = (self.path.as_deref(), g.mem.get(key)) else {
+            return;
+        };
+        let mut u = unsaved().lock().unwrap_or_else(|e| e.into_inner());
+        let m = u.entry(p.to_path_buf()).or_default();
+        if m.get(key).is_none_or(|old| old.seen_at <= e.seen_at) {
+            m.insert(key.clone(), e.clone());
+        }
+    }
+
+    /// 该落的那一回没落成（数据根锁被别人攥着）：盘上那个号的时刻还记着 `now` ⇒ 退回 `was`。
+    fn unpersisted(&self, key: &Key, was: Option<u64>, now: u64) {
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if g.on_disk.get(key) == Some(&now) {
+            match was {
+                Some(at) => g.on_disk.insert(key.clone(), at),
+                None => g.on_disk.remove(key),
+            };
         }
     }
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
+}
+
+/// 本进程最后一回落在那个落点的：落完的戳 · 盯目录那一口该不该不响（中转回包那一路落的、落之前当中没别人写过）。
+struct Landed {
+    stamp: Option<Stamp>,
+    quiet: bool,
+}
+
+fn landed_by_us() -> &'static Mutex<std::collections::HashMap<PathBuf, Landed>> {
+    static LANDED: std::sync::OnceLock<Mutex<std::collections::HashMap<PathBuf, Landed>>> =
+        std::sync::OnceLock::new();
+    LANDED.get_or_init(Default::default)
+}
+
+/// ★ 此刻盘上那份是本进程中转回包那一路落的、落之前当中没别人写过：那一笔已发过读数节点，盯目录那一口照它不再当额度文件节点响
+/// （同 `rotation::rescan` 按戳去重）。官方客户端报的用量 · 到点重读没成那一记是事实变了，本进程落的也照旧响。
+pub fn landed_here(path: &Path) -> bool {
+    let now = Ro::stamp(path);
+    now.is_some()
+        && landed_by_us()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+            .is_some_and(|l| l.quiet && l.stamp == now)
+}
+
+/// 刚在锁里落完：记下这一回的戳；`was` ＝ 落之前盘上的戳，不是本进程上一回落的 ⇒ 当中有别人写过。
+/// `reading` ＝ 中转回包那一路落的。回当中没别人写过。
+fn note_landed(path: &Path, was: Option<Stamp>, reading: bool) -> bool {
+    let mut g = landed_by_us().lock().unwrap_or_else(|e| e.into_inner());
+    let alone = g.get(path).and_then(|l| l.stamp) == was;
+    g.insert(
+        path.to_path_buf(),
+        Landed {
+            stamp: Ro::stamp(path),
+            quiet: alone && reading,
+        },
+    );
+    alone
+}
+
+/// 本进程还没落的那几条（按落点 ⇒ 按号，每号最新合并好的那一条）：只差看见时刻的观测 · 该落没落成的。
+fn unsaved() -> &'static Mutex<std::collections::HashMap<PathBuf, BTreeMap<Key, Observed>>> {
+    static UNSAVED: std::sync::OnceLock<
+        Mutex<std::collections::HashMap<PathBuf, BTreeMap<Key, Observed>>>,
+    > = std::sync::OnceLock::new();
+    UNSAVED.get_or_init(Default::default)
+}
+
+/// ★ 本进程没落的那几条各并进盘上那份一次（常驻正常退出时调）：数据根锁只试不等（收场不卡在别人手里的锁上），
+/// 别人攥着 ⇒ `Err`、没落的照留。盘上那条已不比它旧（别的进程落过更新的）⇒ 不并。没有 ⇒ 不写、回 `false`；落了 ⇒ `true`。
+/// 读不懂 ⇒ `Err`、照留。
+pub fn flush_seen(own: &Own) -> Result<bool, Said> {
+    let Some(dir) = own.root() else {
+        return Ok(false);
+    };
+    let path = path_under(dir.as_path());
+    let pending = unsaved()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&path)
+        .unwrap_or_default();
+    if pending.is_empty() {
+        return Ok(false);
+    }
+    let disk: BTreeMap<Key, u64> = match read_at(&path) {
+        Read::Present(b) => b
+            .accounts
+            .into_iter()
+            .map(|e| ((e.agent, e.account), e.seen_at))
+            .collect(),
+        _ => BTreeMap::new(),
+    };
+    let mut wrote = false;
+    let mut left = BTreeMap::new();
+    let mut failed = None;
+    for (key, e) in pending {
+        if disk.get(&key).is_some_and(|at| *at >= e.seen_at) {
+            continue;
+        }
+        if failed.is_some() {
+            left.insert(key, e);
+            continue;
+        }
+        match try_write_merged(own, &e, true) {
+            Ok(Some(_)) => wrote = true,
+            Ok(None) => {
+                failed = Some(crate::rotation::lock_said(
+                    &dir,
+                    &std::io::ErrorKind::ResourceBusy.into(),
+                ));
+                left.insert(key, e);
+            }
+            Err(said) => {
+                failed = Some(said);
+                left.insert(key, e);
+            }
+        }
+    }
+    if !left.is_empty() {
+        let mut g = unsaved().lock().unwrap_or_else(|e| e.into_inner());
+        let m = g.entry(path).or_default();
+        for (k, e) in left {
+            m.entry(k).or_insert(e);
+        }
+    }
+    failed.map_or(Ok(wrote), Err)
+}
+
+/// ★ 把 [`flush_seen`] 登进写回器的退出口（名字 `quota-seen`；常驻起来时那一段调）：正常退出那一下落没落的看见时刻，出错只打日志。
+pub fn flush_seen_at_exit(own: &Own) {
+    let held = own.clone();
+    own.on_exit(
+        "quota-seen",
+        std::sync::Arc::new(move || {
+            if let Err(e) = flush_seen(&held) {
+                tracing::warn!("[quota] 退出时没落下额度账的看见时刻：{}", e.logged());
+            }
+        }),
+    );
 }
 
 /// 落点：数据目录 `data` 底下的 `quota.json`（数据目录与 API key 凭据同一个出处；文件名只在这里拼）。
@@ -615,8 +960,9 @@ pub fn record_seen(
         per_pct,
         history: BTreeMap::new(),
         reread_failed: BTreeMap::new(),
+        reread_miss: None,
     };
-    let (changed, persist, entry) = {
+    let (changed, persist, entry, was_on_disk) = {
         let mut g = ledger.state.lock().unwrap_or_else(|e| e.into_inner());
         ledger.refresh(&mut g);
         let old = g.mem.get(&key).cloned();
@@ -637,20 +983,77 @@ pub fn record_seen(
         let stale = g
             .on_disk
             .get(&key)
-            .is_none_or(|at| now.saturating_sub(*at) >= PERSIST_EVERY);
+            .is_none_or(|at| now.saturating_sub(*at) >= SEEN_FLUSH);
         let persist = ledger.path.is_some() && (changed || stale);
+        let was_on_disk = g.on_disk.get(&key).copied();
         if persist {
-            g.on_disk.insert(key, now);
+            g.on_disk.insert(key.clone(), now);
+        } else {
+            // 只差看见时刻：只记内存（退出时 [`flush_seen`] 落）。
+            ledger.keep_unsaved(&g, &key);
         }
-        (changed, persist, entry)
+        (changed, persist, entry, was_on_disk)
     };
     if persist {
-        match write_merged(own, &entry, true) {
-            Ok((written, at)) => ledger.landed(written, at),
-            Err(e) => tracing::warn!("[quota] {e}: {}", e.raw.as_deref().unwrap_or("")),
+        // 中转回包那一路：数据根锁只试不等（锁序照调度那一侧的规矩），别人攥着 ⇒ 这一回不落，盘上的时刻退回去（下一发照旧该落就落）。
+        match try_write_merged(own, &entry, true) {
+            Ok(Some((written, at))) => ledger.landed(written, at),
+            Ok(None) => {
+                ledger.unpersisted(&key, was_on_disk, now);
+                ledger.unsaved_after_miss(&key);
+            }
+            Err(e) => {
+                tracing::warn!("[quota] {e}: {}", e.raw.as_deref().unwrap_or(""));
+                ledger.unsaved_after_miss(&key);
+            }
         }
     }
     if changed {
+        ledger.ring(sid);
+    }
+}
+
+/// 记上（`Some`）或清掉（`None`）上游说这号确定用不了的那一因（中转那一侧照这一家译的结局交）。变了 ⇒ 发节点，池子照新事实重判。
+pub fn record_settled(
+    ledger: &Ledger,
+    agent: &str,
+    account: &str,
+    why: Option<crate::agents::Unusable>,
+    sid: Option<&str>,
+) {
+    let key = (agent.to_string(), account.to_string());
+    let before = {
+        let mut g = ledger.settled.lock().unwrap_or_else(|e| e.into_inner());
+        match why {
+            Some(w) => g.insert(key, w),
+            None => g.remove(&key),
+        }
+    };
+    if before != why {
+        ledger.ring(sid);
+    }
+}
+
+/// 上游答了这个号（按量号那一路，这一家译的 `Answered { charged }`）：凭据不认那一因任一答了就清（哪个端点答了都证明凭据认得）；
+/// 余额用完那一因只在扣费的那一发答了才清（不扣费的答了不证明扣得了费）。查与清在同一把锁里；变了 ⇒ 发节点。
+pub fn record_answered(
+    ledger: &Ledger,
+    agent: &str,
+    account: &str,
+    charged: bool,
+    sid: Option<&str>,
+) {
+    let key = (agent.to_string(), account.to_string());
+    let cleared = {
+        let mut g = ledger.settled.lock().unwrap_or_else(|e| e.into_inner());
+        let clears = match g.get(&key) {
+            Some(crate::agents::Unusable::Credentials) => true,
+            Some(crate::agents::Unusable::Billing) => charged,
+            None => false,
+        };
+        clears && g.remove(&key).is_some()
+    };
+    if cleared {
         ledger.ring(sid);
     }
 }
@@ -697,6 +1100,7 @@ pub fn record_probe(
         per_pct: BTreeMap::new(),
         history: BTreeMap::new(),
         reread_failed: BTreeMap::new(),
+        reread_miss: None,
     };
     let before = ledger.entry(agent, account);
     let (written, at) = write_merged(own, &probed, false)?;
@@ -710,20 +1114,24 @@ pub fn record_probe(
 
 /// 记「这几窗过了那一刻之后到点重读没成」（`reread` 那一处的写口）：窗口与数一格不动，只添那几记；一定落盘（落不了 ⇒ `Err`）。
 /// 并账时把它当成看到于时刻 0 的一份（不带窗口）：不挤掉任何一窗、不推「看到的时刻」。
+/// 这号另记最近一次没成（[`RereadMiss`]：`now` · 第几次（账上上一记的次数加一）· `why`），下一次几点再问照它退避。
 pub fn record_reread_failed(
     ledger: &Ledger,
     own: &Own,
     agent: &str,
     account: &str,
     failed: BTreeMap<String, u64>,
+    why: RereadWhy,
+    now: u64,
 ) -> Result<(), Said> {
     if ledger.path.is_none() {
         return Err(Said::from(copy_text("beQuotaLedger.read.noHome", &[])));
     }
     // 账上已没有这个号（问着的时候删了）⇒ 不记：这一记只并进已有的那一条，不凭它造出一个号。
-    if ledger.entry(agent, account).is_none() {
+    let Some(was) = ledger.entry(agent, account) else {
         return Ok(());
-    }
+    };
+    let tries = was.reread_miss.map_or(0, |m| m.tries).saturating_add(1);
     let mark = Observed {
         agent: agent.to_string(),
         account: account.to_string(),
@@ -741,6 +1149,11 @@ pub fn record_reread_failed(
         per_pct: BTreeMap::new(),
         history: BTreeMap::new(),
         reread_failed: failed,
+        reread_miss: Some(RereadMiss {
+            at: now,
+            tries,
+            why,
+        }),
     };
     let (written, at) = write_merged(own, &mark, false)?;
     ledger.landed(written, at);
@@ -759,31 +1172,66 @@ pub(crate) fn read_at(path: &Path) -> Read {
     DOC.read(path)
 }
 
-/// ★ 盘上那份的唯一写法：在跨进程锁里读盘 → 那个号那一条按窗口并进 `add`（[`merge`]；`headers` 同它）→ `O_EXCL` 临时文件 →
-/// 写满 → 原子挪过去 → 记下新的戳。读不懂的那份不覆盖。交回落盘的那一条与戳。
-fn write_merged(
-    own: &Own,
-    add: &Observed,
-    headers: bool,
-) -> Result<(Observed, Option<Stamp>), Said> {
+/// 落之前那一步：数据目录（不在就建）。
+fn data_dir(own: &Own) -> Result<crate::platform::fs::OwnPath, Said> {
     let dir = own
         .root()
         .ok_or_else(|| Said::from(copy_text("beQuotaLedger.read.noHome", &[])))?;
-    let file = path_under(dir.as_path());
-    let path = file.as_path();
     own.ensure_dir(&dir).map_err(|e| {
         Said::with_raw(
             copy_text(
                 "reason.fs.writeFailed",
                 &[
-                    ("path", &path.display().to_string()),
+                    ("path", &path_under(dir.as_path()).display().to_string()),
                     ("why", &copy_core::io_reason(e.kind())),
                 ],
             ),
             &e,
         )
     })?;
+    Ok(dir)
+}
+
+/// [`merge_under`]，等到拿到数据根锁为止（官方客户端那一路 · 到点重读没成那一记）。
+fn write_merged(
+    own: &Own,
+    add: &Observed,
+    headers: bool,
+) -> Result<(Observed, Option<Stamp>), Said> {
+    let dir = data_dir(own)?;
     let held = own.lock(&dir)?;
+    merge_under(own, &dir, &held, add, headers)
+}
+
+/// [`merge_under`]，数据根锁只试不等（中转回包那一路）：别人攥着 ⇒ `None`，这一回不落。
+fn try_write_merged(
+    own: &Own,
+    add: &Observed,
+    headers: bool,
+) -> Result<Option<(Observed, Option<Stamp>)>, Said> {
+    let dir = data_dir(own)?;
+    let held = own
+        .try_lock(&dir)
+        .map_err(|e| crate::rotation::lock_said(&dir, &e))?;
+    match held {
+        Some(held) => merge_under(own, &dir, &held, add, headers).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// ★ 盘上那份的唯一写法（`held` 是数据目录那把锁）：读盘 → 那个号那一条按窗口并进 `add`（[`merge`]；`headers` 同它）→
+/// `O_EXCL` 临时文件 → 写满 → 原子挪过去 → 记下新的戳（[`landed_here`] 照它认）。读不懂的那份不覆盖。
+/// 交回落盘的那一条与戳；落之前当中有别人写过 ⇒ 戳不交（那本账下一用照戳重读，把别人写的并进来）。
+fn merge_under(
+    own: &Own,
+    dir: &crate::platform::fs::OwnPath,
+    held: &crate::platform::fs::OwnLock,
+    add: &Observed,
+    headers: bool,
+) -> Result<(Observed, Option<Stamp>), Said> {
+    let file = path_under(dir.as_path());
+    let path = file.as_path();
+    let was = Ro::stamp(path);
     let mut book = match read_at(path) {
         Read::Absent => Book::default(),
         Read::Present(b) => b,
@@ -811,8 +1259,10 @@ fn write_merged(
     book.accounts.push(entry.clone());
     book.accounts
         .sort_by(|a, b| (&a.agent, &a.account).cmp(&(&b.agent, &b.account)));
-    DOC.write(own, &dir, &held, &book)?;
-    Ok((entry, Ro::stamp(path)))
+    DOC.write(own, dir, held, &book)?;
+    // 回包头那一来源（`headers`）只有中转回包那一路落：它记那一笔时已发过读数节点。
+    let alone = note_landed(path, was, headers);
+    Ok((entry, Ro::stamp(path).filter(|_| alone)))
 }
 
 /// 头一次看到的那一条：每个窗口从这一刻起记走势（已带着的照旧）。
@@ -839,6 +1289,27 @@ pub fn answer_of(path: Option<&Path>, now: u64) -> LedgerRead {
         Some(Read::Present(b)) => (ReadState::Present, None, b.accounts),
         Some(Read::Unreadable(e)) => (ReadState::Unreadable, Some(e), vec![]),
     };
+    // 本进程还没落的那几条叠上去：同一进程里看到的时刻不因没落而显陈。
+    let accounts = match path {
+        Some(p) => {
+            let g = unsaved().lock().unwrap_or_else(|e| e.into_inner());
+            let pending = g.get(p);
+            accounts
+                .into_iter()
+                .map(|mut o| {
+                    if let Some(u) =
+                        pending.and_then(|m| m.get(&(o.agent.clone(), o.account.clone())))
+                    {
+                        if u.seen_at > o.seen_at {
+                            merge(&mut o, u, true);
+                        }
+                    }
+                    o
+                })
+                .collect()
+        }
+        None => accounts,
+    };
     let (reason, detail) = crate::wire::detail::unreadable("quota-read", why.as_ref());
     LedgerRead {
         state,
@@ -846,7 +1317,7 @@ pub fn answer_of(path: Option<&Path>, now: u64) -> LedgerRead {
         detail,
         path: path.map(|p| p.display().to_string()),
         now,
-        // 窗口照轮换事实那一处取（[`super::facts::current`]：显示与事实不各判一份）；
+        // 每号那几窗只照事实的证据（[`super::facts::current`]：显示与事实不各判一份）；
         // 走势 · 历史只在账上（估「几点到」· 周剩几点 · 开窗取整用），不上线。
         accounts: accounts
             .into_iter()
@@ -874,3 +1345,7 @@ pub struct LedgerRead {
 #[cfg(test)]
 #[path = "../../../../tests/backend/accounts/quota/ledger_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/backend/accounts/quota/ledger_refusal_tests.rs"]
+mod refusal_tests;

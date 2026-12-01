@@ -51,14 +51,18 @@ impl TestEnv {
 }
 
 /// 夹具里不跑插件命令（要跑的那几条判据自己交记账的替身）。
-fn no_plugin_commands(_: &[String]) -> Result<crate::assets::plugin_exec::Ran, Said> {
-    Err(Said::new("io_failed", "判据里不跑插件命令".to_string()))
+fn no_plugin_commands(
+    _: &[String],
+) -> Result<crate::assets::plugin_exec::Ran, crate::platform::child::ChildFail> {
+    Err(crate::platform::child::ChildFail::Io(
+        std::io::Error::other("判据里不跑插件命令"),
+    ))
 }
-use crate::assets::aliases::test_support::HomeDoor;
 use crate::assets::asset_catalog::{Scanned, Snapshot, Visits};
 use crate::assets::hub::tests::{ap, pv};
 use crate::assets::mcp_sync::{Facts, There};
 use crate::common::said::Said;
+use crate::control::sessions::launch::aliases::test_support::HomeDoor;
 use crate::dial::remote_ask::{Remote, Table};
 use crate::wire::typed::Here;
 use std::future::Future;
@@ -124,6 +128,7 @@ fn snap(label: &str, assets: Vec<Asset>, projects: &[&str]) -> Snapshot {
         project_dirs: projects.iter().map(|p| p.to_string()).collect(),
         notes: BTreeMap::new(),
         shared_mcp: false,
+        ccm: None,
     }
 }
 
@@ -257,7 +262,7 @@ fn the_table_judges_every_cell_place_and_target() {
     let no_proj = format!("note:{}", n("beExt.note.noProject"));
     let want: Vec<(String, bool, Vec<String>)> = vec![
         (
-            "cc-bus".into(),
+            "ccm".into(),
             false,
             vec![
                 "missing:user=missing bring<here@user>@user [user /h/p✗ /shared✗]".into(),
@@ -323,7 +328,7 @@ fn the_table_judges_every_cell_place_and_target() {
         cc.known,
         Some(ExtKnown {
             from: n("beExt.from.builtin"),
-            note: Some(n("beExt.builtin.ccBus")),
+            note: Some(n("beExt.builtin.ccm")),
             hooks: true
         })
     );
@@ -467,12 +472,12 @@ impl M {
             registry: crate::agents::REGISTRY,
             user: Some(&skills),
         };
-        let record = |a: &crate::assets::skill_ledger::RecordReq| {
-            super::super::skill_ledger::record_at(
+        let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+            crate::control::machines::skill_ledger::record_at(
                 &crate::platform::fs::Own::issue_at(
                     ledger.parent().and_then(std::path::Path::parent).unwrap(),
                 ),
-                crate::assets::skill_install::Roots::here_with(Some(&skills)),
+                &crate::assets::skill_install::Roots::here_with(Some(&skills)).finder(),
                 a,
             )
         };
@@ -505,14 +510,18 @@ impl M {
             "mcp-sync-apply" => via(args, |r| {
                 super::super::mcp_sync_flow::answer_apply(&self.door(), &record, r)
             }),
-            "cc-bus-install-state" => {
-                Ok(serde_json::to_value(super::super::cc_bus_install::state_at(&skills)).unwrap())
-            }
-            "cc-bus-install" => {
-                super::super::cc_bus_install::install_at(&self.door(), &skills, &record)
-                    .map(|t| serde_json::to_value(t).unwrap())
-            }
-            other => Err(crate::wire::spec::fail(
+            "ccm-skill-state" => Ok(serde_json::to_value(
+                crate::control::machines::ccm_skill::state_at(&super::builtin_set(), &skills),
+            )
+            .unwrap()),
+            "ccm-skill-install" => crate::control::machines::ccm_skill::install_at(
+                &self.door(),
+                &super::builtin_set(),
+                &skills,
+                &record,
+            )
+            .map(|t| serde_json::to_value(t).unwrap()),
+            other => Err(crate::common::said::Said::new(
                 "unknown_command",
                 other.to_string(),
             )),
@@ -704,12 +713,12 @@ async fn a_skill_goes_to_the_other_machine_and_comes_back_off() {
     ua["token"] = card["token"].clone();
     let ledger = t.b.env.ledger.clone().unwrap();
     let skills = t.b.env.skills.clone().unwrap();
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        super::super::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &crate::platform::fs::Own::issue_at(
                 ledger.parent().and_then(std::path::Path::parent).unwrap(),
             ),
-            crate::assets::skill_install::Roots::here_with(Some(&skills)),
+            &crate::assets::skill_install::Roots::here_with(Some(&skills)).finder(),
             a,
         )
     };
@@ -787,12 +796,12 @@ async fn an_mcp_entry_goes_over_without_its_secret_and_comes_back_off() {
     ua["token"] = card["token"].clone();
     let ledger = t.b.env.ledger.clone().unwrap();
     let skills = t.b.env.skills.clone().unwrap();
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        super::super::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &crate::platform::fs::Own::issue_at(
                 ledger.parent().and_then(std::path::Path::parent).unwrap(),
             ),
-            crate::assets::skill_install::Roots::here_with(Some(&skills)),
+            &crate::assets::skill_install::Roots::here_with(Some(&skills)).finder(),
             a,
         )
     };
@@ -800,7 +809,7 @@ async fn an_mcp_entry_goes_over_without_its_secret_and_comes_back_off() {
     let list = t.list();
     assert_eq!(t.cell(&list, "m", 1).state, ExtState::Missing);
     assert!(
-        super::super::skill_ledger::load_at(&ledger)
+        crate::control::machines::skill_ledger::load_at(&ledger)
             .unwrap()
             .mcp
             .is_empty(),
@@ -885,7 +894,7 @@ async fn the_hub_refuses_a_target_the_table_greys_out() {
         ("mcp", "m", user.clone(), "beExt.note.userMcpReadOnly"),
         (
             "skill",
-            "cc-bus",
+            "ccm",
             json!({ "level": "project", "dir": t.b.proj.display().to_string() }),
             "beExt.target.builtinUserOnly",
         ),
@@ -910,7 +919,7 @@ async fn the_hub_refuses_a_target_the_table_greys_out() {
             .lock()
             .unwrap()
             .iter()
-            .any(|c| c == "mcp-sync-apply" || c.starts_with("cc-bus-install")),
+            .any(|c| c == "mcp-sync-apply" || c.starts_with("ccm-skill-")),
         "拒了还叫那台去写 / 去看 cc-bus"
     );
     let _ = std::fs::remove_dir_all(&base);
@@ -1039,12 +1048,12 @@ async fn an_mcp_entry_goes_global_into_the_shared_set_and_comes_back_off() {
     ua["token"] = ucard["token"].clone();
     let ledger = t.b.env.ledger.clone().unwrap();
     let skills = t.b.env.skills.clone().unwrap();
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        super::super::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &crate::platform::fs::Own::issue_at(
                 ledger.parent().and_then(std::path::Path::parent).unwrap(),
             ),
-            crate::assets::skill_install::Roots::here_with(Some(&skills)),
+            &crate::assets::skill_install::Roots::here_with(Some(&skills)).finder(),
             a,
         )
     };
@@ -1062,12 +1071,13 @@ async fn an_mcp_entry_goes_global_into_the_shared_set_and_comes_back_off() {
 #[test]
 fn a_note_travels_with_the_catalog_to_the_other_backend() {
     let (base, t) = two("note");
-    let key = asset_catalog::entry_key(None, ExtKind::Skill, "cc-bus");
-    let (ca, changed) = asset_catalog::update_noting(
+    let key = asset_catalog::entry_key(None, ExtKind::Skill, "ccm", None);
+    let (ca, changed) = asset_catalog::note_with(
+        &key,
+        "  先装钩子  ",
         &own_at(&t.a.cat),
-        t.a.scan(),
         "a",
-        (&key, "  先装钩子  "),
+        &|| t.a.scan(),
         101,
     )
     .unwrap();
@@ -1076,7 +1086,7 @@ fn a_note_travels_with_the_catalog_to_the_other_backend() {
         table(cat, &[])
             .rows
             .into_iter()
-            .find(|r| r.name == "cc-bus")
+            .find(|r| r.name == "ccm")
             .unwrap()
             .note
     };
@@ -1088,7 +1098,7 @@ fn a_note_travels_with_the_catalog_to_the_other_backend() {
         "备注没随目录到另一台"
     );
     let (cb, _) =
-        asset_catalog::update_noting(&own_at(&t.b.cat), t.b.scan(), "b", (&key, "改过了"), 102)
+        asset_catalog::note_with(&key, "改过了", &own_at(&t.b.cat), "b", &|| t.b.scan(), 102)
             .unwrap();
     let ca = t.a.refresh(Some(cb.machines.clone()));
     assert_eq!(
@@ -1097,13 +1107,13 @@ fn a_note_travels_with_the_catalog_to_the_other_backend() {
         "后写的那一条没压过前一条"
     );
     let (ca, _) =
-        asset_catalog::update_noting(&own_at(&t.a.cat), t.a.scan(), "a", (&key, ""), 103).unwrap();
+        asset_catalog::note_with(&key, "", &own_at(&t.a.cat), "a", &|| t.a.scan(), 103).unwrap();
     assert_eq!(row(&ca), None);
     let cb = t.b.refresh(Some(ca.machines.clone()));
     assert_eq!(row(&cb), None, "清掉的那一下没传过去");
     // 同样的字再存一次：目录不变（不扇出）。
     let (_, again) =
-        asset_catalog::update_noting(&own_at(&t.a.cat), t.a.scan(), "a", (&key, ""), 104).unwrap();
+        asset_catalog::note_with(&key, "", &own_at(&t.a.cat), "a", &|| t.a.scan(), 104).unwrap();
     assert!(!again);
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -1112,13 +1122,13 @@ fn a_note_travels_with_the_catalog_to_the_other_backend() {
 /// 装完那一格 ●（与本机后端带的那一版相同）、全局那一处可卸（装记录里有）。
 #[tokio::test]
 async fn cc_bus_installs_from_the_target_binary_and_shows_as_this_version() {
-    let (base, t) = two("cc-bus");
+    let (base, t) = two("ccm");
     let list = t.list();
-    let there = t.cell(&list, "cc-bus", 1);
+    let there = t.cell(&list, "ccm", 1);
     assert_eq!(there.state, ExtState::Missing);
     let (from, scope) = bring_of(&there);
     let args =
-        json!({ "kind": "skill", "name": "cc-bus", "from": from, "to": "laptop", "scope": scope });
+        json!({ "kind": "skill", "name": "ccm", "from": from, "to": "laptop", "scope": scope });
     let card = pv(&t.here, &args, &t.reach, &t.remote).await.expect("看卡");
     assert_eq!(card["unchanged"], false);
     assert_eq!(card["suspects"], json!([]), "那台原来没有 ⇒ 不用备份");
@@ -1130,14 +1140,10 @@ async fn cc_bus_installs_from_the_target_binary_and_shows_as_this_version() {
     assert_eq!(done["changed"], card["writes"]);
     assert_eq!(
         t.remote.1.lock().unwrap().clone(),
-        vec![
-            "cc-bus-install-state",
-            "cc-bus-install-state",
-            "cc-bus-install"
-        ],
+        vec!["ccm-skill-state", "ccm-skill-state", "ccm-skill-install"],
         "自带的那一个只问被写那台"
     );
-    let there = t.cell(&t.list(), "cc-bus", 1);
+    let there = t.cell(&t.list(), "ccm", 1);
     assert_eq!(there.state, ExtState::Same, "装完那一格没变 ●");
     assert_eq!(removable(&there), ExtLoc::User);
     let card = pv(&t.here, &args, &t.reach, &t.remote).await.unwrap();
@@ -1233,7 +1239,7 @@ fn a_foreign_skill_or_mcp_entry_is_backed_up_before_it_goes() {
     let dir = m.env.skills.clone().unwrap().join("mine");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("SKILL.md"), "mine\n").unwrap();
-    let record = |_: &crate::assets::skill_ledger::RecordReq| Ok(Default::default());
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| Ok(Default::default());
     let u = json!({ "kind": "skill", "name": "mine", "at": { "level": "user" } });
     let card = answer_uninstall_preview(&m.door(), &m.env, &u).unwrap();
     assert_eq!(card["recorded"], false);
@@ -1277,7 +1283,10 @@ fn a_foreign_skill_or_mcp_entry_is_backed_up_before_it_goes() {
     assert_eq!(card["backup"], Value::Null, "MCP 不另抄备份：{card}");
     let mut ua = u.clone();
     ua["token"] = card["token"].clone();
+    let count = || crate::platform::fs::Ro::read_dir(&backups).map_or(0, |d| d.count());
+    assert_eq!(count(), 1, "正控：skill 那一份挪进来了");
     let done = answer_uninstall_apply(&m.door(), &m.env, &record, &ua).expect("卸不掉");
+    assert_eq!(count(), 1, "MCP 也另抄了一份进备份目录");
     let after: Value =
         serde_json::from_str(&std::fs::read_to_string(m.proj.join(".mcp.json")).unwrap()).unwrap();
     assert_eq!(
@@ -1307,7 +1316,7 @@ fn a_path_that_is_not_utf8_is_refused_not_rewritten() {
     let base = temp("not-utf8");
     let odd = |p: &Path, b: &[u8]| p.join(std::ffi::OsStr::from_bytes(b));
     let u = json!({ "kind": "skill", "name": "mine", "at": { "level": "user" } });
-    let record = |_: &crate::assets::skill_ledger::RecordReq| Ok(Default::default());
+    let record = |_: &crate::control::machines::skill_ledger::RecordReq| Ok(Default::default());
     // 家名不是 UTF-8（skill 在它底下）· 家是字、skill 里一份文件名不是。
     for (shape, home, odd_file) in [
         ("家名", odd(&base, b"h\xff"), false),
@@ -1343,10 +1352,10 @@ fn removing_a_users_own_mcp_entry_is_recorded_and_revert_restores_the_bytes() {
     let m = machine(&base, "m");
     let ledger = m.env.ledger.clone().unwrap();
     let own = own_at(&ledger);
-    let record = |r: &crate::assets::skill_ledger::RecordReq| {
-        crate::assets::skill_ledger::record_at(
+    let record = |r: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &own,
-            crate::assets::skill_install::Roots::here_with(None),
+            &crate::assets::skill_install::Roots::here_with(None).finder(),
             r,
         )
     };
@@ -1359,7 +1368,7 @@ fn removing_a_users_own_mcp_entry_is_recorded_and_revert_restores_the_bytes() {
     ua["token"] = card["token"].clone();
     let done = answer_uninstall_apply(&m.door(), &m.env, &record, &ua).expect("卸不掉");
     assert_ne!(std::fs::read_to_string(&file).unwrap(), mine, "正控：删了");
-    let touched = crate::assets::skill_ledger::load_at(&ledger)
+    let touched = crate::control::machines::skill_ledger::load_at(&ledger)
         .unwrap()
         .touched;
     let path = done["path"].as_str().unwrap();
@@ -1367,7 +1376,7 @@ fn removing_a_users_own_mcp_entry_is_recorded_and_revert_restores_the_bytes() {
     crate::assets::mcp_sync_flow::revert_project(&m.door(), &ledger, &record, path)
         .expect("撤不回");
     assert_eq!(std::fs::read(&file).unwrap(), mine.as_bytes());
-    assert!(crate::assets::skill_ledger::load_at(&ledger)
+    assert!(crate::control::machines::skill_ledger::load_at(&ledger)
         .unwrap()
         .touched
         .is_empty());
@@ -1423,12 +1432,12 @@ async fn the_wire_matches_the_cross_language_golden() {
     ua["token"] = ucard["token"].clone();
     let ledger = t.b.env.ledger.clone().unwrap();
     let skills = t.b.env.skills.clone().unwrap();
-    let record = |a: &crate::assets::skill_ledger::RecordReq| {
-        super::super::skill_ledger::record_at(
+    let record = |a: &crate::control::machines::skill_ledger::RecordReq| {
+        crate::control::machines::skill_ledger::record_at(
             &crate::platform::fs::Own::issue_at(
                 ledger.parent().and_then(std::path::Path::parent).unwrap(),
             ),
-            crate::assets::skill_install::Roots::here_with(Some(&skills)),
+            &crate::assets::skill_install::Roots::here_with(Some(&skills)).finder(),
             a,
         )
     };
@@ -1623,7 +1632,7 @@ async fn a_done_that_does_not_parse_says_that_backend_differs() {
 
 // 第四手（batch8-6d）换形：每台多一格 `detail`（那一台的原话，进那一行的复制详情；没有 ⇒ `null`），这三份只多了这一格，其余逐字节同换形之前。
 const MANY_PREVIEW: &str = r#"{"machines":[{"card":{"config":null,"kind":"skill","name":"demo","path":"<BASE>/b/.claude/skills/demo","slots":[],"stop":null,"suspects":[],"tokens":{"source":"f8dce283cc18be65","target":"9c3ddcd3288c214b"},"unchanged":false,"writes":["SKILL.md"]},"detail":null,"error":null,"files":["<BASE>/b/.claude/skills/demo · SKILL.md"],"name":"laptop","to":"laptop"}],"place":{"level":"user"},"places":[{"at":{"level":"user"},"note":null,"ok":true},{"at":{"dir":"<BASE>/b/proj","level":"project"},"note":null,"ok":true}],"slots":[]}"#;
-const MANY_APPLY: &str = r#"{"machines":[{"detail":null,"done":{"changed":["SKILL.md"],"note":null,"path":"<BASE>/b/.claude/skills/demo"},"error":null,"name":"laptop","to":"laptop"}]}"#;
+const MANY_APPLY: &str = r#"{"machines":[{"detail":null,"done":{"changed":["SKILL.md"],"note":null,"path":"<BASE>/b/.claude/skills/demo"},"error":null,"name":"laptop","to":"laptop","unsure":false}]}"#;
 const MANY_NO_PLACE: &str = r#"{"machines":[{"card":null,"detail":null,"error":"勾选的机器无共同的可安装位置","files":[],"name":"laptop","to":"laptop"},{"card":null,"detail":null,"error":"勾选的机器无共同的可安装位置","files":[],"name":"本机","to":null}],"place":null,"places":[{"at":{"level":"user"},"note":"来源与目标相同","ok":false},{"at":{"dir":"<BASE>/b/proj","level":"project"},"note":"本机无此位置","ok":false},{"at":{"dir":"<BASE>/a/proj","level":"project"},"note":"laptop 无此位置","ok":false}],"slots":[]}"#;
 
 /// 解调用方给的 ExtLoc 失败时，拒绝体里不回显入参原值（哨兵串）。
@@ -1801,7 +1810,7 @@ fn a_declared_familys_plugin_is_removed_by_its_own_command() {
     // 替身家的写法（`shelf/widget`）与界面交来的光名字（`widget`）不同：删交的是那一家列出来的写法。
     let roster = RefCell::new("shelf/widget 1.0 on\n".to_string());
     let seen: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
-    let run = |argv: &[String]| -> Result<Ran, Said> {
+    let run = |argv: &[String]| -> Result<Ran, crate::platform::child::ChildFail> {
         seen.borrow_mut().push(argv.to_vec());
         Ok(Ran {
             code: Some(0),
@@ -1843,8 +1852,9 @@ fn a_declared_familys_plugin_is_removed_by_its_own_command() {
             &[("cmd", "fakeagent gadget drop shelf/widget")]
         )
     );
-    let noop =
-        |_: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> { Ok(Default::default()) };
+    let noop = |_: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
+        Ok(Default::default())
+    };
     let apply = |token: &str| -> ExtUninstallApplyReq {
         crate::wire::typed::take(&json!({ "kind": "plugin", "name": "widget",
                                           "source": "shelf/widget", "at": user, "token": token }))
@@ -1910,7 +1920,7 @@ fn a_plugin_is_uninstalled_by_its_rows_source_not_its_bare_name() {
     let d = temp("plugin-dup");
     let door = HomeDoor(d.clone());
     let seen: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
-    let run = |argv: &[String]| -> Result<Ran, Said> {
+    let run = |argv: &[String]| -> Result<Ran, crate::platform::child::ChildFail> {
         seen.borrow_mut().push(argv.to_vec());
         Ok(Ran {
             code: Some(0),
@@ -1933,8 +1943,9 @@ fn a_plugin_is_uninstalled_by_its_rows_source_not_its_bare_name() {
         run: &run,
     };
     let user = json!({ "level": "user" });
-    let noop =
-        |_: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> { Ok(Default::default()) };
+    let noop = |_: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
+        Ok(Default::default())
+    };
     // 不带来源 ⇒ 说不出是哪一条：入参错，一条删都不跑（不照光名字猜）。
     let bare: ExtUninstallReq =
         crate::wire::typed::take(&json!({ "kind": "plugin", "name": "widget", "at": user }))
@@ -2013,7 +2024,7 @@ fn a_known_extension_is_recommended_where_missing_and_shows_its_version_where_in
             (ExtKind::Skill, "code-picture".into(), Some(release.clone())),
             (
                 ExtKind::Skill,
-                "cc-bus".into(),
+                "ccm".into(),
                 Some(copy_text("beExt.from.builtin", &[]))
             ),
             (ExtKind::Skill, "a-skill".into(), None),
@@ -2089,7 +2100,7 @@ fn two_families_with_a_same_named_skill_are_two_rows_each_with_its_family() {
     );
     cat.visits.prev = 5;
     cat.known.insert(
-        asset_catalog::entry_key(Some("fake2"), ExtKind::Skill, "demo"),
+        asset_catalog::entry_key(Some("fake2"), ExtKind::Skill, "demo", None),
         9,
     );
     let list = table(&cat, &[]);
@@ -2178,8 +2189,9 @@ fn uninstall_follows_the_requested_family() {
     );
     let mut apply = args(Some("fake2"));
     apply["token"] = card["token"].clone();
-    let noop =
-        |_: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> { Ok(Default::default()) };
+    let noop = |_: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
+        Ok(Default::default())
+    };
     answer_uninstall_apply(&door, &family_env(&d, Some("fake2")), &noop, &apply)
         .expect("第二家那一份没卸成");
     assert!(!second.exists(), "第二家那一份还在");
@@ -2279,8 +2291,9 @@ fn uninstalling_a_project_mcp_edits_the_requested_familys_file() {
     );
     let mut apply = args.clone();
     apply["token"] = card["token"].clone();
-    let noop =
-        |_: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> { Ok(Default::default()) };
+    let noop = |_: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
+        Ok(Default::default())
+    };
     answer_uninstall_apply(&door, &env(Some("fake2")), &noop, &apply).expect("第二家那一条没卸成");
     assert_eq!(
         std::fs::read_to_string(&second).unwrap(),
@@ -2672,8 +2685,9 @@ fn uninstalling_a_second_familys_user_mcp_leaves_the_shared_set_alone() {
     assert_eq!((e.code.clone(), e.said.clone()), want, "看卡没照第二家拒");
     let mut apply = args.clone();
     apply["token"] = json!(crate::common::digest::fnv_digest(&before));
-    let noop =
-        |_: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> { Ok(Default::default()) };
+    let noop = |_: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
+        Ok(Default::default())
+    };
     let e =
         answer_uninstall_apply(&door, &env, &noop, &apply).expect_err("第二家的全局 MCP 也卸了");
     assert_eq!((e.code, e.said), want, "卸没照第二家拒");
@@ -2749,11 +2763,15 @@ fn only_plugins_its_family_lists_get_uninstall_and_bring() {
     assert_eq!(
         widget.source,
         Some(ExtSource {
-            key: "shelf/widget".into(),
+            key: Some("shelf/widget".into()),
             said: copy_text("beExt.row.source", &[("market", "m")]),
         })
     );
-    assert_eq!(row("bare").source, None, "没写法的那一行编了来源");
+    assert_eq!(
+        row("bare").source.as_ref().and_then(|s| s.key.as_deref()),
+        None,
+        "没写法的那一行编了来源"
+    );
 }
 
 /// ★ 同一个光名字在那一家装着两条（两个市场来的）⇒ 表上两行、不取第一条：各带各的来源（写法 · 市场），
@@ -2795,7 +2813,7 @@ fn same_name_plugins_from_two_markets_are_two_rows_each_with_its_source() {
         let key = format!("{market}/widget");
         let r = rows
             .iter()
-            .find(|r| r.source.as_ref().map(|s| s.key.as_str()) == Some(key.as_str()))
+            .find(|r| r.source.as_ref().and_then(|s| s.key.as_deref()) == Some(key.as_str()))
             .unwrap_or_else(|| panic!("没有来源 {key} 那一行"));
         assert_eq!(
             r.source.as_ref().map(|s| s.said.clone()),
@@ -2824,6 +2842,175 @@ fn same_name_plugins_from_two_markets_are_two_rows_each_with_its_source() {
     }
 }
 
+fn market_plugin(market: &str, keyed: bool) -> Asset {
+    let mut a = asset(ExtKind::Plugin, "widget", &format!("d-{market}"), None);
+    a.summary = json!({ "market": market, "version": "1.0", "from": "user" });
+    if keyed {
+        a.summary[crate::assets::plugin_exec::KEY] = json!(format!("{market}/widget"));
+    }
+    a
+}
+
+/// 同名插件几个来源各一行：备注与「新」照那一行的来源各记各的（条目键带来源键），写一行的备注别的行不跟着有。
+#[test]
+fn same_name_plugin_rows_keep_their_own_note_and_new_mark() {
+    let reg = crate::agents::fake::two_families();
+    let mut cat = asset_catalog::fresh("h".into());
+    cat.machines.insert(
+        "h".into(),
+        snap(
+            "me@h",
+            vec![market_plugin("shelf", true), market_plugin("rack", true)],
+            &[],
+        ),
+    );
+    let shelf = asset_catalog::entry_key(None, ExtKind::Plugin, "widget", Some("shelf/widget"));
+    let rack = asset_catalog::entry_key(None, ExtKind::Plugin, "widget", Some("rack/widget"));
+    assert_ne!(shelf, rack, "两个来源同一个键");
+    assert!(asset_catalog::note_known(&mut cat, 20));
+    assert_eq!(
+        cat.known
+            .keys()
+            .filter(|k| **k == shelf || **k == rack)
+            .count(),
+        2,
+        "{:?}",
+        cat.known
+    );
+    cat.known.insert(rack.clone(), 5);
+    cat.visits.prev = 10;
+    assert!(asset_catalog::set_note(&mut cat, &shelf, "架上那一个", 30));
+    let list = table_among(reg, &cat, &[]);
+    let row = |k: &str| {
+        list.rows
+            .iter()
+            .find(|r| r.source.as_ref().and_then(|s| s.key.as_deref()) == Some(k))
+            .unwrap_or_else(|| panic!("没有 {k} 那一行"))
+    };
+    assert_eq!(row("shelf/widget").note.as_deref(), Some("架上那一个"));
+    assert_eq!(
+        row("rack/widget").note,
+        None,
+        "别的来源那一行也带了这条备注"
+    );
+    assert!(row("shelf/widget").new, "后见到的那一个没标新");
+    assert!(!row("rack/widget").new, "早见到的那一个也标了新");
+    // 写口照行上的来源记：同一来源再写一回落在同一个键上。
+    let got = answer_note_among(
+        reg,
+        &ExtNoteReq {
+            kind: ExtKind::Plugin,
+            name: "widget".into(),
+            agent: None,
+            source: Some("rack/widget".into()),
+            text: "货架那一个".into(),
+        },
+        &|key, text| {
+            assert_eq!(key, rack, "写口落的键不是那一行的");
+            let mut c = cat.clone();
+            asset_catalog::set_note(&mut c, key, text, 40);
+            Ok(c)
+        },
+    )
+    .unwrap();
+    assert_eq!(got.note.as_deref(), Some("货架那一个"));
+}
+
+/// 新旧后端混着：旧对端的插件条目上没有那一家的写法 ⇒ 说不出来源，自成一行，那一行照实说「来源不明 · 那台后端是旧版」
+/// （不合进有写法的那一行：旧对端不认来源那一格）；有写法的那一行照旧带来源键。
+#[test]
+fn a_plugin_without_its_familys_key_says_its_source_is_unknown() {
+    let reg = crate::agents::fake::two_families();
+    let mut cat = asset_catalog::fresh("h".into());
+    cat.machines.insert(
+        "h".into(),
+        snap("me@h", vec![market_plugin("shelf", true)], &[]),
+    );
+    cat.machines.insert(
+        "old".into(),
+        snap("old", vec![market_plugin("shelf", false)], &[]),
+    );
+    let reach = vec![("old".to_string(), Some("old".to_string()))];
+    let list = table_among(reg, &cat, &reach);
+    let rows: Vec<&ExtRow> = list
+        .rows
+        .iter()
+        .filter(|r| r.kind == ExtKind::Plugin && r.name == "widget")
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let keyed = rows
+        .iter()
+        .find(|r| r.source.as_ref().and_then(|s| s.key.as_deref()) == Some("shelf/widget"))
+        .expect("有写法那一行没了");
+    assert_eq!(
+        keyed.cells[1].state,
+        ExtState::Missing,
+        "旧对端那一条合进来了"
+    );
+    let unknown = rows
+        .iter()
+        .find(|r| r.source.as_ref().is_some_and(|s| s.key.is_none()))
+        .expect("没写法那一行没说");
+    assert_eq!(
+        unknown.source.as_ref().unwrap().said,
+        copy_text("beExt.row.sourceUnknown", &[])
+    );
+    let wire = serde_json::to_value(unknown).unwrap();
+    assert_eq!(
+        wire["source"].get("key"),
+        None,
+        "线上多了一格空的写法：{wire}"
+    );
+}
+
+/// 离线那一台：那一列照上次同步来的那一份画，那一句由后端写好、带那一份记下的时刻（照看的那台的时区）；连着的不带。
+#[test]
+fn an_offline_column_says_when_its_snapshot_was_taken() {
+    let mut cat = asset_catalog::fresh("h".into());
+    cat.machines.insert("h".into(), snap("me@h", vec![], &[]));
+    let mut gone = snap("gpu-01", vec![], &[]);
+    gone.seen_at = 1_700_000_000;
+    cat.machines.insert("g".into(), gone);
+    cat.machines.insert("u".into(), snap("up", vec![], &[]));
+    let reach = vec![("up".to_string(), Some("u".to_string()))];
+    let clock = crate::common::time::TextClock::new(1_700_003_600, &Default::default());
+    let mut list = answer_list(
+        &ExtListReq::default(),
+        &|_| Ok((cat.clone(), vec![])),
+        &reach,
+    )
+    .unwrap();
+    assert!(
+        list.machines.iter().all(|m| m.offline_said.is_none()),
+        "正控：拼表那一步不写字"
+    );
+    say_offline(&mut list, &clock);
+    let said = |name: &str| {
+        list.machines
+            .iter()
+            .find(|m| m.name == name)
+            .unwrap_or_else(|| panic!("没有 {name}"))
+            .offline_said
+            .clone()
+    };
+    assert_eq!(
+        said("gpu-01"),
+        Some(copy_text(
+            "beExt.machine.offline",
+            &[
+                ("machine", "gpu-01"),
+                ("time", &clock.text(1_700_000_000).0)
+            ]
+        ))
+    );
+    assert_eq!(said("up"), None);
+    assert!(list
+        .machines
+        .iter()
+        .filter(|m| m.here)
+        .all(|m| m.offline_said.is_none()));
+}
+
 /// 卸项目级 MCP（主线 · 第二家同形）：先记账、再写文件 —— 记账写不进 ⇒ 那份配置一个字节不动、整趟照记账那一句报错。
 #[test]
 fn uninstalling_a_project_mcp_leaves_the_file_alone_when_the_ledger_cannot_record() {
@@ -2840,8 +3027,8 @@ fn uninstalling_a_project_mcp_leaves_the_file_alone_when_the_ledger_cannot_recor
     let card = answer_uninstall_preview(&door, &env, &args).expect("卸不了");
     let mut apply = args.clone();
     apply["token"] = card["token"].clone();
-    let refuse = |_: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> {
-        Err(crate::wire::spec::fail(
+    let refuse = |_: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
+        Err(crate::common::said::Said::new(
             "ledger_unreadable",
             Said::from("记不上".to_string()),
         ))
@@ -2874,10 +3061,10 @@ fn uninstalling_a_project_mcp_puts_the_record_back_when_the_file_cannot_be_writt
     let mut apply = args.clone();
     apply["token"] = card["token"].clone();
     let ops = std::cell::RefCell::new(Vec::new());
-    let record = |r: &crate::assets::skill_ledger::RecordReq| -> Result<_, Said> {
+    let record = |r: &crate::control::machines::skill_ledger::RecordReq| -> Result<_, Said> {
         ops.borrow_mut()
             .push(serde_json::to_value(r).unwrap()["op"].clone());
-        Ok(crate::assets::skill_ledger::RecordReply {
+        Ok(crate::control::machines::skill_ledger::RecordReply {
             prior: Some(Default::default()),
             ..Default::default()
         })

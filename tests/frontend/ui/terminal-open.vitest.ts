@@ -28,7 +28,7 @@ import {
   openTerminal,
   NoTerminalWindow,
   sayNoTerminal,
-} from "../../../src/frontend/ui/terminal-open";
+} from "../../../src/frontend/ui/features/sessions/terminals/terminal-open";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
 import {
   chanArgsJson,
@@ -195,8 +195,8 @@ describe("一个家", () => {
         .sort();
       expect(
         hits,
-        "有别处自己开终端了 —— 开终端只经 `src/frontend/ui/terminal-open.ts::openTerminal`",
-      ).toEqual(["src/frontend/ui/terminal-open.ts"]);
+        "有别处自己开终端了 —— 开终端只经 `src/frontend/ui/features/sessions/terminals/terminal-open.ts::openTerminal`",
+      ).toEqual(["src/frontend/ui/features/sessions/terminals/terminal-open.ts"]);
     },
   );
 });

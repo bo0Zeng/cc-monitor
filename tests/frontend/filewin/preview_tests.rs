@@ -27,17 +27,17 @@ impl Preview {
     }
 }
 
-/// 读得了图的那台合成后端（图走 `files-read-chunk`；没声明的命令不上账，数不到）。
+/// 读得了图的那台合成后端（图交本机后端 `files-pull`；没声明的命令不上账，数不到）。
 fn reads_images() -> FakeBackend {
     FakeBackend::new(
-        &["files-read-text", "files-read-chunk"],
+        &["files-read-text", "files-pull", "files-pull-part"],
         Declared::default(),
     )
 }
 
-/// 预览往线上发过几趟读（文本 `files-read-text` ＋ 图 `files-read-chunk`），照合成后端收到的那本账数。
+/// 预览往线上发过几趟读（文本 `files-read-text` ＋ 图 `files-pull`），照合成后端收到的那本账数。
 fn sent(wired: &Wired) -> usize {
-    wired.count("files-read-text") + wired.count("files-read-chunk")
+    wired.count("files-read-text") + wired.count("files-pull")
 }
 
 /// 等账上至少有 `n` 趟读（带上限，绝不挂死）；回账上那时的趟数。
@@ -444,7 +444,7 @@ fn same_size_new_text_with_more_lines_does_not_reuse_the_old_wrap() {
     );
 }
 
-/// 🔴 **图片超预览上限照实说为什么不显示**：超 [`IMAGE_MAX_BYTES`] 的图不读（线上零条 `files-read-chunk`），
+/// 🔴 **图片超预览上限照实说为什么不显示**：超 [`IMAGE_MAX_BYTES`] 的图不读（线上零条 `files-pull`），
 /// 面板上那一句说它多大、上限多少、指向头上的「查看」（查看页放得下）；头上「查看」「下载」都在。正控：恰好在上限上的那张照读。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_image_over_the_cap_says_why_it_is_not_shown() {

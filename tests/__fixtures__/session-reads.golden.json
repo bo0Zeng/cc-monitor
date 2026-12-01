@@ -47,7 +47,6 @@
     ],
     "modelPick": null,
     "modelText": null,
-    "needs": null,
     "notices": [
       {
         "failed": true,
@@ -272,6 +271,9 @@
             "after": "t-1",
             "afterLine": 0,
             "firstFail": null,
+            "ids": [
+              "t-2"
+            ],
             "parts": [
               {
                 "text": "过程",
@@ -299,6 +301,12 @@
               "tool": "u-1",
               "uuid": "t-4"
             },
+            "ids": [
+              "t-4",
+              "t-5",
+              "t-6",
+              "t-7"
+            ],
             "parts": [
               {
                 "text": "过程",
@@ -350,6 +358,9 @@
             "after": "t-9",
             "afterLine": 8,
             "firstFail": null,
+            "ids": [
+              "t-10"
+            ],
             "parts": [
               {
                 "text": "过程",

@@ -19,9 +19,9 @@ use std::sync::Mutex;
 // 有上限（`INVARIANTS §48.2`「脱离后不留僵尸」）：后端自己兜一个退出排空期限 [`DRAIN_DEADLINE`]（30 秒），到点仍没排空 ⇒
 // 记一行说哪几条没做完，然后退。这是后端零定时器让位的地方之一：远端后端在 SSH 断开那一刻没人叫它退、
 // 也没人给上限，阻塞在挂死文件系统上的那一条会把进程无限期留下。第二次停机信号 = 立刻退；机器页「停」等得比它久一点
-// （`--resident-stop` 的宽限期 `control/resident.rs::STOP_GRACE_MS`，35 秒），好让后端先把「哪几条没做完」说出来。
+// （`--resident-stop` 的宽限期 `control/machines/resident.rs::STOP_GRACE_MS`，35 秒），好让后端先把「哪几条没做完」说出来。
 
-/// 退出排空期限（**唯一**一个会让后端自己醒来的构件，只在收场时装一次）。
+/// 退出排空期限（收场时装一次的有界等待：排空等不到就不等了，不是节拍）。
 ///
 /// 取值 30 秒：在飞的阻塞写（存盘 ≤ 8 MiB · 递归删 ≤ 10 万条 · 一次 tmux）在正常盘上都是秒内；30 秒是它们的一个量级以上，
 /// 超过它多半是卡在挂死的文件系统 / 一个不回话的子进程上，再等也等不来。大文件同机复制（`files-copy`，不可取消）
@@ -310,6 +310,11 @@ where
             gave_up();
         }
         _ = writing => {}
+    }
+    // 正常退出的收场只此一处：排空之后、退出之前冲刷写回器（按名登记的 → 脏的缓存 → 账本压实；没开过 ⇒ 什么都不做）。
+    let landed = crate::platform::fs::Own::flush_armed();
+    if landed > 0 {
+        tracing::info!("退出前落下了 {landed} 份缓存");
     }
     // 必须显式 exit（不能让 runtime 自然 drop）：理由全文在 `stream/entry.rs::run` 末尾那段 —— stdin 的阻塞读会让 drop 永远等下去。
     std::process::exit(0)

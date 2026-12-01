@@ -7,13 +7,13 @@ use std::path::PathBuf;
 /// 而且知道它归谁」的账。
 const REGISTERED: &[(&str, &str, &str)] = &[
     (
-        "src/frontend/ui/views/agent-window.ts",
+        "src/frontend/ui/features/sessions/views/agent-window.ts",
         "ui-clock",
         "每分钟重画一次 agent 窗口的标题区（已跑 · 最近 · 等了多久都只写到分钟）。**不取数** —— 只按已有的运行表重画；\
              运行表走会话流的帧。关窗即清。",
     ),
     (
-        "src/frontend/ui/views/grid-monitor.ts",
+        "src/frontend/ui/features/sessions/views/grid-monitor.ts",
         "ui-clock",
         "1s 重绘一次网格。**不取数** —— 只把已有状态（相对时间等）重画；\
              取数走事件（`events.ts` 的帧）。这一类是后端那条护栏头注说的「正当周期行为」。",
@@ -23,7 +23,7 @@ const REGISTERED: &[(&str, &str, &str)] = &[
     // —— 收窄会漏掉「新加一个 `sleep 1` 在循环里」那种真轮询。代价是一次性的也要登记一行，
     // 而那正是「默认拒绝」想要的：新加一处就得回答它是哪一类。
     (
-        "src/backend/control/ccm/plan.rs",
+        "src/backend/control/sessions/launch/ccm/plan.rs",
         "one-shot",
         "`--ccm-print` 拼出的建会话那一串里，括号粘贴之后、补回车之前那一下 `sleep`（与真跑 `launch::PASTE_SETTLE` 同一个数，\
              由 `launch::create_steps` 的 `Step::Settle` 渲出）：一次送字之内两步之间等一下，不在任何循环里，送完就没了。",
@@ -81,7 +81,7 @@ fn the_other_half_of_the_sweep_still_has_a_home() {
 
 /// **明令不许有周期唤醒**的文件（把两处散文纪律变成机检）。
 const NO_PERIODIC_WAKE: &[(&str, &str)] = &[(
-    "src/frontend/ui/views/cc-bus-section.ts",
+    "src/frontend/ui/features/bus/views/cc-bus-section.ts",
     "头注写着「本文件里不得出现 setInterval / setTimeout 轮询 / 后台定时任务」",
 )];
 
@@ -126,17 +126,17 @@ fn is_periodic(line: &str, is_shell: bool) -> bool {
 ///
 /// ⚠ shell 脚本那一半是**遍历**，不是写死的文件名：写死的名单看不见新进仓的那棵树
 /// （一个每 0.5s 醒一次扫队列目录的长驻进程，就能在名单外面轮询而本表不红）。
-/// 同仓的 `shell_lint_registry`（扫描面含 `src/shared/cc-bus/scripts/*`）与
+/// 同仓的 `shell_lint_registry`（扫描面含 `src/shared/bus/scripts/*`）与
 /// `session_name_registry` 也是同一个人群 ⇒ 加一个脚本自动进人群，不用谁记得回来 push 一行。
 fn scan() -> Vec<(String, usize)> {
     let root = repo_root();
     let mut files = frontend_ts();
     files.extend(shared_scripts());
-    // 🔴 **容器路那段 shell 由 Rust 渲出来**（`control/ccm/plan.rs`）⇒ 收进人群，
+    // 🔴 **容器路那段 shell 由 Rust 渲出来**（`control/sessions/launch/ccm/plan.rs`）⇒ 收进人群，
     //    渲出去的 shell 里再长出 `sleep` 就当场要登记。
     //    ⚠ 它按 `is_shell` 那条针认（`contains("sleep ")`）—— 那正对：
     //    本表要认的是**那段 shell 里的 sleep**，不是 Rust 自己的节拍。
-    files.push(root.join("src/backend/control/ccm/plan.rs"));
+    files.push(root.join("src/backend/control/sessions/launch/ccm/plan.rs"));
     let mut out = Vec::new();
     for f in files {
         let rel = f
@@ -190,10 +190,11 @@ fn the_scan_actually_reads_the_frontend_and_ccm() {
     //   都不剥 ⇒ 这里**不许**断言「它剥掉了东西」（那不是它对 shell 语料的契约）。
     //   今天被抹掉的 9 行全是 shell 的 `*)` case 分支 —— 那是 `scan()` 在 ccm 上的
     //   真实行为，是另一件事，不是本条该钉的性质。
-    let ccm = fs::read_to_string(root.join("src/backend/control/ccm/plan.rs")).unwrap_or_default();
+    let ccm = fs::read_to_string(root.join("src/backend/control/sessions/launch/ccm/plan.rs"))
+        .unwrap_or_default();
     assert!(
         !guard_core::strip_comment_lines(&ccm).trim().is_empty(),
-        "剥注释后 `control/ccm/plan.rs` 一个非空白字节都不剩（原文 {} 字节）。两个可能的真因：\n\
+        "剥注释后 `control/sessions/launch/ccm/plan.rs` 一个非空白字节都不剩（原文 {} 字节）。两个可能的真因：\n\
              ① 剥法太狠（`strip_comment_lines` 坏了）⇒ `scan()` 此刻在扫空字符串；\n\
              ② 那份文件整份都成了注释行 —— 真发生了就说明文件换了个东西，本条要重新裁定。",
         ccm.len()
@@ -446,7 +447,7 @@ fn every_scheduling_call_site_carries_a_classification_mark() {
 /// # 钉的是什么
 ///
 /// 要求「**可以动ccm. 不要轮询**」＋「**ccm做到必须走backend**」。
-/// 身份通道 B 住后端（`src/backend/control/identity_tag.rs`，由它已有的 pidfile inotify 驱动），
+/// 身份通道 B 住后端（`src/backend/control/sessions/terminals/identity_tag/mod.rs`，由它已有的 pidfile inotify 驱动），
 /// 不在 ccm 里上 inotify（破「纯 POSIX shell、零第三方」，而 ccm 要部署到任意远端）。
 /// ⇒ 没有「每次醒来的代价」可量，本条钉的是「那条与会话同寿的循环真的没了」。
 ///
@@ -457,15 +458,17 @@ fn every_scheduling_call_site_carries_a_classification_mark() {
 /// 下面第二段断言正是靠它证明抽取器没有空转。
 #[test]
 fn the_identity_poller_is_gone_for_good() {
-    // 🔴 **语料是 `control/ccm/{mod,plan}.rs`**：容器路的那段 shell（send-keys
+    // 🔴 **语料是 `control/sessions/launch/ccm/{mod,plan}.rs`**：容器路的那段 shell（send-keys
     //    载荷与收尾）由这两份 Rust 渲出来 ⇒ 「与会话同寿的循环不许回来」
     //    这件事要盯的是**产出方**。剥注释用 Rust 那套。
     let root = repo_root();
     let raw: String = ["mod.rs", "plan.rs"]
         .iter()
         .map(|f| {
-            fs::read_to_string(root.join("src/backend/control/ccm").join(f))
-                .unwrap_or_else(|e| panic!("control/ccm/{f} 读不到 —— 路径变了就把这条一起改：{e}"))
+            fs::read_to_string(root.join("src/backend/control/sessions/launch/ccm").join(f))
+                .unwrap_or_else(|e| {
+                    panic!("control/sessions/launch/ccm/{f} 读不到 —— 路径变了就把这条一起改：{e}")
+                })
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -478,14 +481,14 @@ fn the_identity_poller_is_gone_for_good() {
         prod.len() < raw.len(),
         "剥法一个字节都没剥掉（进 {} 字节、出 {} 字节）。两个可能的真因，**别只查第一个**：\n\
              ① `production_code` 没生效 ⇒ 下面几条会被那两份文件的散文喂饱；\n\
-             ② `control/ccm/` 里一行注释都没有了 ⇒ 剥这一步已经没有意义，\n\
+             ② `control/sessions/launch/ccm/` 里一行注释都没有了 ⇒ 剥这一步已经没有意义，\n\
                 该连着下面几条一起重新裁定。",
         raw.len(),
         prod.len()
     );
     assert!(
         !prod.trim().is_empty(),
-        "剥完 `control/ccm/` 一个非空白字节都不剩（原文 {} 字节）。两个可能的真因：\n\
+        "剥完 `control/sessions/launch/ccm/` 一个非空白字节都不剩（原文 {} 字节）。两个可能的真因：\n\
              ① 剥法把整份文件吃掉了 ⇒ 下面几条此刻在扫空字符串，会零命中地绿；\n\
              ② 那两份文件整份都成了注释与空行 ⇒ 已经不是原来那个东西，本组判据要重新裁定。",
         raw.len()
@@ -495,8 +498,8 @@ fn the_identity_poller_is_gone_for_good() {
     for shape in ["while kill -0", "until kill -0", "while ! kill -0"] {
         assert!(
             !prod.contains(shape),
-            "`control/ccm/` 渲出去的 shell 里又出现了 `{shape}` —— 那是一条**与会话同寿**的循环。\n\
-                 身份通道 B 住后端（`control/identity_tag.rs`），\n\
+            "`control/sessions/launch/ccm/` 渲出去的 shell 里又出现了 `{shape}` —— 那是一条**与会话同寿**的循环。\n\
+                 身份通道 B 住后端（`control/sessions/terminals/identity_tag/mod.rs`），\n\
                  要求：「不要轮询」「ccm 做到必须走后端」。\n\
                  ⚠ 别把它当成「加个 sleep 兜一下更稳」——那正是这里要根除的东西：\n\
                  每会话一条、跑在**远端**机器上、与会话同寿。\n\

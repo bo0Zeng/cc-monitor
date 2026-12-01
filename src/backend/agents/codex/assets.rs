@@ -297,6 +297,12 @@ fn mcp_into(read: crate::agents::McpRead, project: Option<&str>, out: &mut Sight
     }));
 }
 
+/// 注册表 `AssetFace.builtin_commands`：Codex 自己 `/` 列表里、送一句字进去就能用的那几条里清空 · 压缩之外的
+/// （照真 codex 0.169 的列表核过；别的那几十条多是在终端里开选单的，app 里送过去看不见，不列）。
+/// `/clear` · `/compact` 照注册表那两格派生；`/model <名>` 收参数。
+pub(crate) const BUILTIN_COMMANDS: &[crate::agents::Builtin] =
+    &[crate::agents::Builtin::Init, crate::agents::Builtin::Model];
+
 /// 注册表 `AssetFace.session_scan`：那个号的 `$CODEX_HOME/skills` ＋ `~/.agents/skills` ＋ 工作目录到项目根每一层的两处。
 pub(crate) fn session_scan(project: Option<&Path>, config_root: &Path) -> SessionAssets {
     session_scan_at(

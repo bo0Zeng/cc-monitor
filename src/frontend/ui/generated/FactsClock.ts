@@ -2,6 +2,6 @@
 import type { Words } from "./Words";
 
 /**
- * 会走的一句：字里的 `{dur}` 填 现在 − `from`（epoch ms），由出口那一个读口填。
+ * 动态计时文本：其中的 `{dur}` 填入 当前时刻 − `from`（epoch ms），由出口的统一读取入口填写。
  */
 export type FactsClock = { text: Words, from: number, };

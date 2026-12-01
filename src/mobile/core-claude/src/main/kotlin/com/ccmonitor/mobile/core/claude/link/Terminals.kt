@@ -11,7 +11,7 @@ import com.ccmonitor.mobile.core.wire.gen.TerminalsListReq
 import com.ccmonitor.mobile.core.wire.gen.Whereabout
 
 /*
- * 那台的终端：列 · 抓屏 · 结束。都是那台核心的帧命令（`IPC-COMMANDS.md` 各节），
+ * 那台的终端：列 · 抓屏 · 结束。都是那台核心的帧命令（`src/shared/ccm/sessions.md` 各节），
  * 找哪个窗格、怎么附着全在那台（进终端那一行是 [SessionOpen] 的回包）；手机只拼入参，回包由嵌的 Rust 核心按 `cmd-wire` 那一份解过、装进 `link/wire/` 的声明类；
  * 句柄（`terminal`）不拼不解析，原样交回。
  */

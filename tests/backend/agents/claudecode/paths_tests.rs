@@ -158,3 +158,95 @@ fn deleting_a_record_file_finds_it_through_the_root_table_not_the_default_home()
         "根表上谁都没有 ⇒ 照实拒"
     );
 }
+
+/// ★ 删历史会话的围栏与那几句住核心（`agents::session_file_fenced`），这一家只递记录树的根 · 文件名 · 找文件那一步 · 形状那一问：
+/// 找不到 ⇒「记录已不在」；sid 形状不对 ⇒「目标无效」；嵌得更深的同名文件 ⇒ 形状不对；找文件那一步交出树外的一份 ⇒ 在目录之外；形状那一问答否 ⇒ 不像会话记录。
+#[test]
+fn the_delete_fence_and_its_words_live_in_the_core() {
+    let d = test_home::scratch("delete-fence-core");
+    let home = d.join("cfg");
+    let t = |k: &str, a: &[(&str, &str)]| copy_core::copy_text(k, a);
+    std::fs::create_dir_all(home.join("projects/-p/sub")).unwrap();
+    let ok = "0b6f7a52-1c3e-4c1e-9d55-3f0a2b7c8d91";
+    assert_eq!(
+        session_file_for_delete_in(&home, ok).unwrap_err(),
+        t("beSessionDelete.delete.notFound", &[("id", ok)])
+    );
+    assert_eq!(
+        session_file_for_delete_in(&home, "../x").unwrap_err(),
+        t("beSessionDelete.delete.badId", &[("id", "../x")])
+    );
+    // 找文件那一步交出嵌得更深的同名一份（子代理那种）⇒ 形状不对。
+    let deep = "1b6f7a52-1c3e-4c1e-9d55-3f0a2b7c8d91";
+    let deeper = home.join(format!("projects/-p/sub/{deep}.jsonl"));
+    std::fs::write(&deeper, "{}\n").unwrap();
+    let want = format!("{deep}.jsonl");
+    let rel = std::path::Path::new("-p").join("sub").join(&want);
+    assert_eq!(
+        crate::agents::session_file_fenced(
+            &home.join("projects"),
+            deep,
+            &want,
+            |_, _| Ok(deeper.clone()),
+            |_| true,
+        )
+        .unwrap_err(),
+        t(
+            "beSessionDelete.delete.wrongShape",
+            &[
+                ("id", deep),
+                ("want", &want),
+                ("path", &rel.display().to_string())
+            ]
+        )
+    );
+    // 找文件那一步交出树外的一份（这一家的找法坏了）⇒ 核心那一道照样拦：在目录之外。
+    let out = "2b6f7a52-1c3e-4c1e-9d55-3f0a2b7c8d91";
+    std::fs::create_dir_all(d.join("elsewhere")).unwrap();
+    let target = d.join(format!("elsewhere/{out}.jsonl"));
+    std::fs::write(&target, "{}\n").unwrap();
+    let real = Ro::canonicalize(&target).unwrap();
+    let root = Ro::canonicalize(home.join("projects")).unwrap();
+    assert_eq!(
+        crate::agents::session_file_fenced(
+            &home.join("projects"),
+            out,
+            &want_name(out),
+            |_, _| Ok(target.clone()),
+            |_| true,
+        )
+        .unwrap_err(),
+        t(
+            "beSessionDelete.delete.outsideRoot",
+            &[
+                ("id", out),
+                ("path", &real.display().to_string()),
+                ("root", &root.display().to_string())
+            ]
+        )
+    );
+    // 形状那一问答否 ⇒「不像会话记录」：核心那一道照调用方递的问法判，不自己认后缀。
+    let plain = "3b6f7a52-1c3e-4c1e-9d55-3f0a2b7c8d91";
+    let file = home.join(format!("projects/-p/{plain}.jsonl"));
+    std::fs::write(&file, "{}\n").unwrap();
+    let real = Ro::canonicalize(&file).unwrap();
+    assert_eq!(
+        crate::agents::session_file_fenced(
+            &home.join("projects"),
+            plain,
+            &want_name(plain),
+            crate::agents::claudecode::branch::find_session_file,
+            |_| false,
+        )
+        .unwrap_err(),
+        t(
+            "beSessionDelete.delete.notRecord",
+            &[("id", plain), ("path", &real.display().to_string())]
+        )
+    );
+    std::fs::remove_dir_all(&d).ok();
+}
+
+fn want_name(sid: &str) -> String {
+    format!("{sid}.jsonl")
+}

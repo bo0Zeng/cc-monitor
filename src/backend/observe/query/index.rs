@@ -6,7 +6,7 @@ use super::{digits, jlen, Pager};
 /// `history-index` 的入参。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 #[serde(deny_unknown_fields)]
 pub struct HistoryIndexReq {
     /// jsonl 路径（围栏同 `history-read`）。
@@ -36,7 +36,7 @@ fn gap(last: &mut i64, i: usize) -> u64 {
 /// 骨架索引的正文那五个数（五个全 0 的行不进表）。
 #[derive(Debug, Default, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub(crate) struct IndexBody {
     /// 行号差。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "Array<number>"))]
@@ -51,7 +51,7 @@ pub(crate) struct IndexBody {
 /// 骨架索引里用户输入的 uuid · 摘要 · 时刻（没有时刻 ⇒ 空串）：大纲清单从它出，跳过去时按 uuid 找卡、按行号物化。
 #[derive(Debug, Default, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub(crate) struct IndexInputs {
     /// 行号差。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "Array<number>"))]
@@ -72,7 +72,7 @@ pub(crate) struct IndexInputs {
 /// 界面照列收进骨架账本（`live-window.ts::SkeletonLedger.append`），跨语言金样钉两侧。
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/")))]
+#[cfg_attr(any(test, feature = "ts"), ts(export, export_to = concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/ui/generated/sessions/")))]
 pub struct HistoryIndex {
     /// 起点字节。
     #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
@@ -230,7 +230,7 @@ pub fn index_page(
     home: impl crate::agents::IntoHomes,
     req: HistoryIndexReq,
     cap: usize,
-) -> Result<HistoryIndex, String> {
+) -> Result<HistoryIndex, crate::common::said::Said> {
     let home_v = crate::agents::IntoHomes::into_homes(home);
     let home: &[crate::agents::AgentHome] = &home_v;
     let offset = req.offset.unwrap_or(0);

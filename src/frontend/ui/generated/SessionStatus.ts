@@ -11,10 +11,10 @@ export type SessionStatus = {
  */
 sid: string, 
 /**
- * 此刻这条会话的整份脸。
+ * 该会话当前的完整视图数据。
  */
 face: SessionFace, 
 /**
- * 这条会话的记录路径（同 `session_added` 那一格）：宣告之后才定下来 · 换了一份 ⇒ 带上最新的；没变 ⇒ 不上线。
+ * 该会话的记录路径（同 `session_added` 中的对应字段）：在 `session_added` 之后才确定 · 换成了另一个文件 ⇒ 携带最新路径；未变化 ⇒ 不上线。
  */
 path?: string, label: Words, title: Words, };

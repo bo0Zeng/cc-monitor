@@ -2,6 +2,7 @@
 //! 跑法换成记账的替身：一条真命令都不起。替身家的写法是 `shelf/<名>`（与光名字不同）：装 · 删交的、列出来比的都是它。
 
 use super::*;
+use crate::platform::child::ChildFail;
 use std::cell::RefCell;
 
 /// 记下每一跳的 argv，按次序回给定的结局（不够了 ⇒ 回最后那一个）。
@@ -17,7 +18,7 @@ impl Script {
             replies,
         }
     }
-    fn run(&self, argv: &[String]) -> Result<Ran, Said> {
+    fn run(&self, argv: &[String]) -> Result<Ran, ChildFail> {
         let i = self.seen.borrow().len();
         self.seen.borrow_mut().push(argv.to_vec());
         Ok(self.replies[i.min(self.replies.len() - 1)].clone())
@@ -126,6 +127,36 @@ fn a_family_without_plugin_cells_runs_nothing() {
     assert!(!declared(reg(), Some(&fake2)));
 }
 
+/// ★ 写法头一个字不是字母或数字（`--scope` 这一类会被那一家的插件命令当成选项）⇒ `bad_args`、一条都不跑，句子带那一家的叫法。
+#[test]
+fn a_spelling_that_does_not_start_with_a_letter_or_digit_runs_nothing() {
+    let family = crate::agents::family_said_among(reg(), "fake");
+    for key in ["--scope", "-x", "", "_a", "@m"] {
+        let s = Script::new(vec![ran(0, "", "")]);
+        for e in [
+            install(reg(), None, key, &|a| s.run(a)).map(|_| ()),
+            remove(reg(), None, key, &|a| s.run(a)).map(|_| ()),
+        ] {
+            let e = e.expect_err("写法不像插件名 ⇒ 拒");
+            assert_eq!(e.code.as_deref(), Some("bad_args"), "`{key}`");
+            assert_eq!(
+                e.said,
+                copy_core::copy_text("beExt.plugin.badKey", &[("family", &family), ("name", key)]),
+                "`{key}`"
+            );
+        }
+        assert!(s.seen().is_empty(), "`{key}` 竟然跑了：{:?}", s.seen());
+    }
+    let ok = Script::new(vec![ran(0, "", ""), ran(0, "shelf/widget 1.0 on\n", "")]);
+    install(reg(), None, "shelf/widget", &|a| ok.run(a)).expect("字母开头照跑");
+    let ok = Script::new(vec![ran(0, "", ""), ran(0, "", "")]);
+    remove(reg(), None, "shelf/widget", &|a| ok.run(a)).expect("字母开头照删");
+    assert_eq!(
+        ok.seen()[0],
+        argv(&["fakeagent", "gadget", "drop", "shelf/widget"])
+    );
+}
+
 /// 一条插件条目：带那一家的写法 `shelf/<名>`。
 fn plugin(
     name: &str,
@@ -226,4 +257,47 @@ fn a_family_whose_list_fails_has_all_its_plugins_left_unmarked_and_says_so() {
     }];
     assert!(mark_by_command(reg(), &mut none, &|a| idle.run(a)).is_empty());
     assert!(idle.seen().is_empty(), "没有插件也跑了列表");
+}
+
+/// ★ 插件命令没成的那四句（非 0 · 被停 · 起不来 · 列表读不懂）都说出是哪一家：扩展页顶上那条整页状态没有卡可依，「该家」说不出是谁。
+/// 超时那一句是原语的，不带家，不在这里钉。
+#[test]
+fn every_plugin_command_failure_names_its_family() {
+    let fam = crate::agents::fake::said_of("fake");
+    let names = |what: &str, e: Said| {
+        assert!(e.said.contains(fam), "{what} 没说出家名 {fam}：{}", e.said);
+    };
+    let s = Script::new(vec![ran(3, "", "x")]);
+    names(
+        "非 0",
+        install(reg(), None, "shelf/widget", &|a| s.run(a)).expect_err("非 0"),
+    );
+    let stopped = Ran {
+        code: None,
+        ..ran(0, "", "")
+    };
+    let s = Script::new(vec![stopped]);
+    names(
+        "被停",
+        remove(reg(), None, "shelf/widget", &|a| s.run(a)).expect_err("被停"),
+    );
+    let s = Script::new(vec![ran(0, "{\"installed\": []}", "")]);
+    names(
+        "读不懂",
+        listed(reg(), None, &|a| s.run(a)).expect_err("读不懂"),
+    );
+    let gone = |_: &[String]| -> Result<Ran, ChildFail> {
+        Err(ChildFail::NotFound(std::io::Error::from(
+            std::io::ErrorKind::NotFound,
+        )))
+    };
+    let e = install(reg(), None, "shelf/widget", &gone).expect_err("起不来");
+    assert_eq!(e.code.as_deref(), Some("io_failed"));
+    names("起不来", e);
+    let mut assets = vec![plugin("widget", None, None)];
+    let problems = mark_by_command(reg(), &mut assets, &gone);
+    assert!(
+        problems.iter().all(|p| p.contains(fam)) && problems.len() == 1,
+        "整页状态那一句没说出家名：{problems:?}"
+    );
 }

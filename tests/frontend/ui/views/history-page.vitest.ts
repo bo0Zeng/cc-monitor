@@ -1,5 +1,5 @@
 /**
- * 历史页（`src/frontend/ui/views/history.ts`）的判据。
+ * 历史页（`src/frontend/ui/features/sessions/history/views/history.ts`）的判据。
  *
  * 1. 开页即给焦点（R5W-H08）；问本机后端那一列（`history-browse`）：一问照手上的 ＋ 每台远端各一问带它的 `fresh`（慢的不挡别的）；
  *    几台在后端并好（行按 `at`、按今天 / 昨天 … 分段），界面照项画、不并不排。
@@ -22,7 +22,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 /** 查看器替身：只把宿主拼好的头摆出来（头里的按钮由历史页建，判据点的就是它们）、记下最后一次 `load` 与头下那一条。 */
 const viewerStub = vi.hoisted(() => ({ last: null as null | Record<string, unknown>, banner: null as HTMLElement | null }));
-vi.mock("../../../../src/frontend/ui/views/session-viewer", () => ({
+vi.mock("../../../../src/frontend/ui/features/sessions/record/views/session-viewer", () => ({
   viewerPath: (t: string) => Object.assign(document.createElement("span"), { textContent: t }),
   SessionViewer: class {
     element = document.createElement("div");
@@ -43,10 +43,10 @@ vi.mock("../../../../src/frontend/ui/views/session-viewer", () => ({
   },
 }));
 // 恢复交那台（`session-open`）：这里换成 spy，判的是交了什么；发 · 说 · 开窗住 `session-open.vitest.ts`。
-vi.mock("../../../../src/frontend/ui/session-open", () => ({ openSession: vi.fn().mockResolvedValue(true) }));
+vi.mock("../../../../src/frontend/ui/features/sessions/launch/session-open", () => ({ openSession: vi.fn().mockResolvedValue(true) }));
 // 那台的号由 `resumeAccounts` 现问（账号库 ＋ 额度账）；这里只替它答，菜单怎么摆用真的。
-vi.mock("../../../../src/frontend/ui/resume-menu", async (orig) => {
-  const real = await orig<typeof import("../../../../src/frontend/ui/resume-menu")>();
+vi.mock("../../../../src/frontend/ui/features/sessions/launch/resume-menu", async (orig) => {
+  const real = await orig<typeof import("../../../../src/frontend/ui/features/sessions/launch/resume-menu")>();
   return {
     ...real,
     resumeAccounts: vi.fn(async (_origin: string, f: { hasAccounts: boolean; agentName: string; last?: string }) =>
@@ -63,17 +63,17 @@ vi.mock("../../../../src/frontend/ui/resume-menu", async (orig) => {
     ),
   };
 });
-vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), undoToast: vi.fn() }));
+vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn(), undoToast: vi.fn(), failToast: vi.fn() }));
 vi.mock("../../../../src/frontend/ui/behavior", () => ({
   getBehavior: () => Promise.resolve({ resumeCommand: "" }),
 }));
-vi.mock("../../../../src/frontend/ui/remote-config", () => ({ resumeCommandFor: () => Promise.resolve("") }));
+vi.mock("../../../../src/frontend/ui/features/machines/remote-config", () => ({ resumeCommandFor: () => Promise.resolve("") }));
 
 import { invoke } from "@tauri-apps/api/core";
-import { HistoryView } from "../../../../src/frontend/ui/views/history";
+import { HistoryView } from "../../../../src/frontend/ui/features/sessions/history/views/history";
 import { toast } from "../../../../src/frontend/ui/kit/toast";
-import { openSession } from "../../../../src/frontend/ui/session-open";
-import { resumeAccounts } from "../../../../src/frontend/ui/resume-menu";
+import { openSession } from "../../../../src/frontend/ui/features/sessions/launch/session-open";
+import { resumeAccounts } from "../../../../src/frontend/ui/features/sessions/launch/resume-menu";
 import { chanArgsJson, chanReply, type ChanCallArgs } from "../../../test-support/chan-fake";
 import { answerAskDialog, askDialogText, noAskDialog } from "../../../test-support/ask-dialog-driver.ts";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
@@ -244,7 +244,7 @@ beforeEach(() => {
     searchAt: (o) =>
       o === LOCAL
         ? {
-            sessions: [{ agent: "claude", sessionId: "a", projectPath: "/w/p", projectName: "p", jsonlPath: "/x/a.jsonl", title: "标题 a", label: "标题 a", starred: false, hidden: null, updatedAt: NOW, hits: [{ uuid: "u1", tsMs: NOW, who: "〈谁〉", before: "**前", matched: "词", after: "`后`" }], moreHits: 0, hitsTruncated: false, isBg: false, face: goldenFace("ended"), can: { resume: "yes", accounts: true, fork: true, delete: "yes" } }],
+            sessions: [{ agent: "claude", sessionId: "a", projectPath: "/w/p", projectName: "p", jsonlPath: "/x/a.jsonl", title: "标题 a", label: "标题 a", starred: false, hidden: null, updatedAt: NOW, hits: [{ uuid: "u1", tsMs: NOW, who: "〈谁〉", before: "**前", matched: "词", after: "`后`" }], moreHits: 0, hitsTruncated: false, isBg: false, face: goldenFace("ended"), can: { resume: "yes", accounts: true, fork: true, delete: "yes" }, archive: null }],
             unreadable: 0,
             skipped: [],
           }
@@ -284,7 +284,13 @@ beforeEach(() => {
     }
     // 这一条恢复默认放在哪（那台答的；勾画在它上面）。
     if (c.op === "sessions-where") return chanReply({ results: (args.sids as string[]).map((sid) => ({ sid, standing: "none", names: [], terminals: [], run: "direct" })) });
-    if (c.op === "history-annotate") return chanReply({ entry: { starred: false, customTitle: null, hide: "on", updatedAt: 1 }, prev: null });
+    if (c.op === "history-annotate") return chanReply({ entry: { starred: false, customTitle: null, updatedAt: 1 }, prev_title: null });
+    // 进隐藏那一批：成了，撤销那一问是出隐藏（后端照规则写好的，界面原样交回）。
+    if (c.op === "sessions-batch") {
+      const op = args.op as { move?: { join: unknown } };
+      const undo = op.move?.join ? [{ op: { move: { join: null, leave: "hidden" } }, items: args.items }] : [];
+      return chanReply({ results: [], said: "S", failed: false, lines: [], copyDetail: "", windows: [], undo });
+    }
     if (c.op === "files-delete-session") return chanReply({ path: "/x" });
     if (c.op === "files-archive-session" || c.op === "files-unarchive-session") return chanReply(null);
     return undefined;
@@ -339,8 +345,10 @@ describe("一台没读到", () => {
     world.fail.add("dev");
     const v = await opened();
     expect(titles()).toEqual(["标题 a"]);
-    const msg = copyText("history.list.machineDown", { machine: "dev" });
+    // 那台读不成 ⇒ 机器名 ＋ 那台写好的 `read.why`，不自造「离线」那一句。
+    const msg = copyText("kit.text.machineSaid", { machine: "dev", said: "dev 读不出" });
     expect(document.body.textContent).toContain(msg);
+    expect(document.body.textContent).not.toContain(copyText("history.list.machineDown", { machine: "dev" }));
     invokeMock.mock.calls.length = 0;
     world.fail.clear();
     world.dev = [row({ sessionId: "b", at: NOW })];
@@ -444,13 +452,41 @@ describe("一台读不到 · 有上一次的副本", () => {
     expect(titles()).toEqual(["标题 a", "标题 b"]);
     const said = copyText("history.list.machineStale", { machine: "dev", at: "09:30" });
     expect(document.body.textContent).toContain(said);
-    expect(document.body.textContent).not.toContain(copyText("history.list.machineDown", { machine: "dev" }));
+    expect(document.body.textContent).not.toContain(copyText("kit.text.machineSaid", { machine: "dev", said: "dev 读不出" }));
     invokeMock.mock.calls.length = 0;
     world.stale.clear();
     byText("button", copyText("history.list.reconnect"))!.click();
     await flush();
     expect(syncs()).toBe(1);
     expect(document.body.textContent, "同步再成了还标着旧").not.toContain(said);
+    v.close();
+  });
+});
+
+describe("一台还在同步", () => {
+  it("★ 本机行已画、dev 的同步问还没答 ⇒ 列表顶一条「读取 dev…」；答了 ⇒ 撤下", async () => {
+    world.local = [row({ sessionId: "a" })];
+    world.dev = [row({ sessionId: "b", at: NOW - 120_000 })];
+    // dev 那一问（带它的 fresh）攥住不答，放了才照常答。
+    const gate = { open: (): void => {} };
+    const held = new Promise<void>((r) => (gate.open = r));
+    const base = invokeMock.getMockImplementation() as (cmd: string, a: unknown) => Promise<unknown>;
+    invokeMock.mockImplementation(async (cmd: string, a: unknown) => {
+      if (cmd === "chan_call") {
+        const c = a as ChanCallArgs;
+        if (c.op === "history-browse" && ((chanArgsJson(c) as { fresh: string[] }).fresh ?? []).includes("dev")) await held;
+      }
+      return base(cmd, a);
+    });
+    const v = await opened();
+    expect(titles().length, "本机行已画").toBeGreaterThan(0);
+    const said = copyText("history.list.reading", { machines: "dev" });
+    const reading = (): HTMLElement | null => document.querySelector('[data-role="machine-reading"]');
+    expect(reading()?.textContent).toBe(said);
+    gate.open();
+    await flush();
+    expect(reading(), "同步答了还说在读").toBeNull();
+    expect(document.body.textContent).not.toContain(said);
     v.close();
   });
 });
@@ -528,6 +564,29 @@ describe("内容搜索", () => {
     expect(body).toContain("改过的名");
     expect(body).toContain(copyText("history.row.hidden"));
     expect(document.querySelector('[role="option"] svg[data-icon="star"]'), "星标那一枚没画").not.toBeNull();
+    v.close();
+  });
+
+  it("★ 命中那一行的归档那一项照那台在命中行上带来的那一格画（同清单的行），点了照 archived 交那台", async () => {
+    world.local = [];
+    const base = world.searchAt;
+    world.searchAt = (o) => {
+      const r = base(o);
+      if (r === "down" || o !== LOCAL) return r;
+      return { ...r, sessions: r.sessions.map((x) => ({ ...x, archive: { archived: false, label: "核心·归档命中", failed: "核心·命中没成" } })) };
+    };
+    const v = await opened();
+    const input = document.querySelector<HTMLInputElement>(".history-search")!;
+    input.value = "词";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    document.querySelector<HTMLElement>('[role="option"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 3, clientY: 3 }));
+    const item = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((b) => b.textContent?.startsWith("核心·"));
+    expect(item?.textContent, "命中行带了归档那一格 ⇒ 菜单出那一句").toBe("核心·归档命中");
+    item!.click();
+    await flush();
+    expect(calls("files-archive-session")).toEqual([{ sid: "a" }]);
+    closeMenu();
     v.close();
   });
 });
@@ -721,6 +780,9 @@ describe("键盘与菜单", () => {
     await flush();
     expect(vi.mocked(openSession).mock.calls[0][1]).toMatchObject({ what: { kind: "resume", sid: "a" } });
     const v2 = await opened();
+    // 隐藏组的那一份记录由组的账给（标签栏那一份，wiring 交进来）；界面不写那个 id。
+    const HID = { id: "组账里的隐藏组", name: "N-隐藏组", made: 0, named: 0 };
+    v2.hiddenGroup = () => HID;
     const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((b) => b.textContent?.startsWith(label));
     const openMenuOn = (sid: string) => rows().find((r) => r.dataset.key?.endsWith(sid))!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 3, clientY: 3 }));
     openMenuOn("a");
@@ -730,13 +792,13 @@ describe("键盘与菜单", () => {
     openMenuOn("b");
     menuItem(copyText("history.menu.hide"))!.click();
     await flush();
-    expect(calls("history-annotate").at(-1)).toEqual({ sid: "b", patch: { hide: "on" } });
+    expect(calls("sessions-batch").at(-1)).toMatchObject({ op: { move: { join: HID, leave: null } }, items: [{ sid: "b" }] });
     const { undoToast } = await import("../../../../src/frontend/ui/kit/toast");
     expect(vi.mocked(undoToast)).toHaveBeenCalled();
-    // 撤销同标签栏那一处：照回包里改之前那一格交回去（原本没有单独设置 ⇒ `rule`，同一个交命令的口）。
+    // 撤销同标签栏那一处：照回包里那几问原样交回（写哪一格后端定，同一个交命令的口）。
     (vi.mocked(undoToast).mock.calls.at(-1)![1] as () => void)();
     await flush();
-    expect(calls("history-annotate").at(-1)).toEqual({ sid: "b", patch: { hide: "rule" } });
+    expect(calls("sessions-batch").at(-1)).toMatchObject({ op: { move: { join: null, leave: "hidden" } }, items: [{ sid: "b" }] });
     openMenuOn("a");
     menuItem(copyText("history.menu.rename"))!.click();
     // 改标题只有就地一种样子（A2-17-7-2）：不开对话框，那一行上浮出输入框，Enter 定。
@@ -1012,12 +1074,13 @@ describe("列表顶上的提示条 · 空着时说什么", () => {
     world.dev = [row({ sessionId: "b" })];
     world.notice.dev = "partial";
     const v = await opened();
-    expect(document.body.textContent).toContain(copyText("history.list.localFailed"));
-    expect(document.body.textContent).toContain(copyText("history.list.notice"));
+    // 各台那一条：机器名 ＋ 那台写好的那一句（读不成 `read.why` · 清单不全 `read.notice`）。
+    expect(document.body.textContent).toContain(copyText("kit.text.machineSaid", { machine: copyText("detail.label.local"), said: "<local> 读不出" }));
+    expect(document.body.textContent).toContain(copyText("kit.text.machineSaid", { machine: "dev", said: "partial" }));
+    expect(document.body.textContent).not.toContain("<local> ·");
     expect(document.body.textContent).not.toContain(copyText("history.list.truncated"));
     invokeMock.mock.calls.length = 0;
     world.fail.clear();
-    byText("[class*=strip], div", copyText("history.list.localFailed"));
     const retries = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === copyText("front.act.retry"));
     expect(retries).toHaveLength(2);
     retries[0].click();
@@ -1088,7 +1151,8 @@ describe("内容搜索的其余几态", () => {
     await flush();
     const body = document.body.textContent ?? "";
     expect(body, "空态那一句照核心写好的摆").toContain("核心·没有匹配");
-    expect(body).toContain(copyText("history.search.machineDown", { machine: "dev" }));
+    expect(body).toContain(copyText("kit.text.machineSaid", { machine: "dev", said: "dev 问不到" }));
+    expect(body).not.toContain(copyText("history.search.machineDown", { machine: "dev" }));
     expect(body).toContain("核心·codex 只按标题");
     expect(body).toContain("核心·读不动 2 份");
     invokeMock.mock.calls.length = 0;
@@ -1127,7 +1191,7 @@ describe("筛选浮层的其余几格 · 按项目收起与新建", () => {
     await flush();
     const box = (label: string) => byText("label", label)!.querySelector("input")!;
     expect(byText("label", "dev")!.textContent, "那一格只有机器名").toBe("dev");
-    expect(document.body.textContent, "列表顶上那条提示在").toContain(copyText("history.list.machineDown", { machine: "dev" }));
+    expect(document.body.textContent, "列表顶上那条提示在").toContain(copyText("kit.text.machineSaid", { machine: "dev", said: "dev 读不出" }));
     box("dev").click();
     await flush();
     invokeMock.mock.calls.length = 0;

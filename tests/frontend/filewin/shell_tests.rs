@@ -365,21 +365,23 @@ fn a_listing_in_flight_is_visible_as_loading() {
 // 第二刀 · ③ `§5.4d` 在窗口这一侧接得上吗
 // ════════════════════════════════════════════════════════════════════════
 
-/// 拖进来的本机路径 → 一组上传：**落点就是当前目录**，每一项的名字取 basename（标题与冲突框照它写）。
+/// 拖进来的本机路径 → 一组上传：**落点就是当前目录**，那一组记的是这一台（断开那一行写它）。
 #[test]
 fn dropped_paths_become_one_upload_group_into_the_current_directory() {
     let here = Source::remote(synth_cfg("r"));
-    let plan = crate::transfer::upload_plan(
+    let job = crate::transfer::upload_job(
         &here.origin(),
-        here.label(),
         &["/home/u/a.txt".to_string(), "/home/u/dir/b.bin".to_string()],
         "/srv/data",
         None,
     )
     .unwrap();
-    assert_eq!(plan.args["to_dir"], "/srv/data");
-    assert_eq!(plan.into.as_deref(), Some("/srv/data"));
-    assert_eq!(plan.names, vec!["a.txt", "b.bin"]);
+    assert_eq!(job.machine, cmd_wire::Machine::named(here.label()));
+    let cmd_wire::files::batch::BatchOrder::TransferCopy(req) = job.order else {
+        panic!("上传那一组不是两台之间搬");
+    };
+    assert_eq!(req.to_dir, cmd_wire::files::WirePath::from("/srv/data"));
+    assert_eq!(req.items.len(), 2);
 }
 
 /// 接不上就**出声**：没有运行时 ⇒ 不许静默吞掉一摞文件。
@@ -405,7 +407,11 @@ fn finishing_a_drop_round_triggers_exactly_one_reload() {
     assert!(!w.settle_trips(), "一趟都没跑却说要重列");
     let (_, up) = adopt_upload(&mut w);
     assert!(!w.settle_trips(), "还在传就重列了");
-    ended(&up, &[cmd_wire::batch::ItemState::Done], "已上传 1 项");
+    ended(
+        &up,
+        &[cmd_wire::files::batch::ItemState::Done],
+        "已上传 1 项",
+    );
     assert!(w.settle_trips(), "跑完一趟却不重列");
     assert!(!w.settle_trips(), "同一趟重列了第二次");
 }
@@ -1644,7 +1650,7 @@ async fn a_real_click_on_delete_walks_the_whole_chain_even_on_a_session_file() {
 /// 🔴🔴 **整条链一趟走完**：右键那一行、真点菜单上「下载」→ 系统存盘框被要起来（记下要下的是哪一项）。
 ///
 /// 判的是**接上了**：`frame_body` → `show_file_rows` → `RenderTally::menu_clicked` → `apply_menu_click` → 菜单
-/// → `perform` → `begin_pull` → `start_pick`，一跳不跳（测试构建里缺省的选择框答「没选」⇒ 什么都不起）。
+/// → `perform` → `begin_pull` → `start_pick`，一跳不跳（建窗缺省的选择框 `picker::none()` 答「没选」⇒ 什么都不起）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_real_click_on_download_asks_the_system_save_box() {
     use crate::download::DOWNLOAD_LABEL;
@@ -1757,6 +1763,7 @@ async fn a_real_click_on_edit_fires_the_read() {
                 "path": "/srv/data/app.conf",
                 "max_bytes": 8 * 1024 * 1024,
             },
+            "at": "edit-e2e",
         })],
         "线上那一行不是「那一行的路径 ＋ 窗口的编辑上限」"
     );
@@ -2752,22 +2759,113 @@ async fn a_save_over_a_file_someone_else_changed_asks_instead_of_overwriting() {
     assert_eq!(disk.lock().unwrap()[path], "theirs\n", "丢掉重开却动了盘");
 }
 
-/// 改权限那个框：没有运行时 / 没有通道 ⇒ 现值那一趟**当场**落「读不到」（框上说出来，不静默、不猜），
-/// 框照旧空着开。。
+/// 改权限那个框：没有运行时 / 没有通道 ⇒ 那一趟**当场**落没接上那一句（框上说出来，不静默、不猜），不预填、没有标题。
 #[test]
-fn gp1_a_chmod_box_without_a_line_says_the_current_mode_is_unreadable() {
+fn gp1_a_chmod_box_without_a_line_says_it_has_no_line() {
     let mut w = remote_window_with_rows("/srv/data", vec![file_row("a.bin")]);
     assert_eq!(w.mode_probe.readout(), None, "还没摆框就有了现值");
     assert!(w.begin_chmod_rows(&[0]), "权限框没摆出来");
     assert_eq!(
         w.mode_probe.readout(),
         Some(crate::writeops::ModeReadout {
-            line: copy_core::copy_static!("rsFilewinWriteops.mode.unreadable").to_string(),
+            title: String::new(),
+            line: crate::shell::NO_LINE.to_string(),
             prefill: None,
             modes: vec![None],
         })
     );
     assert_eq!(w.write_prompt().map(|p| p.text.as_str()), Some(""));
+}
+
+/// ★ 改权限框的字全照本机后端那一份（合成后端用 `menu_tweak` 编一套自己的字）：窗口逐项读 `files-stat`，带着读到的 `modes` 问 `files-menu`，
+/// 框的标题 · 底下那一行 · 预填恰是合成那几句，画出来的框上也是那几句。「复制为」的缺省名同样照回包 `copy_as`。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gp1_the_chmod_box_and_the_copy_as_name_are_what_the_menu_says() {
+    use crate::find::testing::{synth_fs, wire_up, Declared, FakeBackend};
+    let dir = format!("/srv/ccm-gp1-menu-{}", std::process::id());
+    synth_fs::remove_all(&dir);
+    let a = format!("{dir}/a.bin");
+    synth_fs::write(&a, b"x");
+    synth_fs::set_mode(&a, 0o640);
+    let mut be = FakeBackend::new(&["files-stat"], Declared::default());
+    be.menu_tweak = Some(|m| {
+        if let Some(c) = m.chmod.as_mut() {
+            c.title = "合成：改它".into();
+            c.line = "合成：此刻 640".into();
+            c.prefill = Some("600".into());
+        }
+        if m.copy_as.is_some() {
+            m.copy_as = Some("合成：另一名".into());
+        }
+    });
+    let wired = wire_up("gp1-menu", be).await;
+    let mut w = crate::find::testing::window_on(&wired, &dir);
+    *w.listing.rows.lock().unwrap() = vec![Listed::from(Row {
+        name: "a.bin".into(),
+        path: a.clone(),
+        is_dir: false,
+        size: 1,
+        lossy_name: false,
+    })];
+    assert!(w.begin_chmod_rows(&[0]), "权限框没摆出来");
+    let mut got = None;
+    for _ in guard_core::wall::rounds() {
+        got = w.mode_probe.readout();
+        if got.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let got = got.expect("到兜底上限框上还没有那一框的字");
+    assert_eq!(
+        (
+            got.title.as_str(),
+            got.line.as_str(),
+            got.prefill.as_deref()
+        ),
+        ("合成：改它", "合成：此刻 640", Some("600"))
+    );
+    let asked = wired
+        .menus
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .expect("没问 files-menu");
+    assert_eq!(
+        asked["modes"],
+        serde_json::json!([0o640]),
+        "问出去的 modes 不是逐项读回来的"
+    );
+    // 画一帧：框上恰是那几句，那一栏预填的是回包给的。
+    let ctx = egui::Context::default();
+    let paint = |w: &mut FileWindow, t: f64| {
+        crate::copy::testing::painted_text(&ctx, egui::vec2(1280.0, 800.0), t, Vec::new(), |ui| {
+            w.frame_body(ui)
+        })
+    };
+    let _ = paint(&mut w, 0.1);
+    let painted = paint(&mut w, 0.2);
+    for said in ["合成：改它", "合成：此刻 640"] {
+        assert!(
+            !crate::copy::testing::rects_of(&painted, said).is_empty(),
+            "框上没有「{said}」"
+        );
+    }
+    assert_eq!(w.write_prompt().map(|p| p.text.as_str()), Some("600"));
+    w.write_prompt = None;
+    // 「复制为」：缺省名照回包。
+    w.selection.clear();
+    pick_row(&mut w, 0);
+    assert!(
+        crate::find::testing::perform_now_async(&mut w, crate::select::Action::Copy).await,
+        "复制为框没摆出来"
+    );
+    assert_eq!(
+        w.copy_prompt().map(|p| p.new_name.as_str()),
+        Some("合成：另一名")
+    );
+    synth_fs::remove_all(&dir);
 }
 
 /// P2⁗：现值那一趟**真上线**：挂一台合成后端（它按合成盘上那一条答 `files-stat`，`mode` 取那一条的权限位），逐项问、按序交回；
@@ -3232,7 +3330,7 @@ async fn a_second_trip_of_the_same_kind_runs_beside_the_first_and_leaves_its_sto
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, s, _)| s == crate::transfer::CMD_TRANSFER)
+            .filter(|(_, s, _)| s == crate::transfer::tests::CMD_RUN)
             .count()
             < 2
         {
@@ -3255,14 +3353,14 @@ async fn a_second_trip_of_the_same_kind_runs_beside_the_first_and_leaves_its_sto
 
 /// 下载一项那一行（一组）：`name` 那一项从这一台到本机 `/tmp`。
 fn pull_board(w: &FileWindow, name: &str) -> (crate::progress::Trip, crate::batch::BatchBoard) {
-    let plan = crate::download::one_plan(
+    let job = crate::download::one_job(
         &w.source.origin(),
         cmd_wire::files::WirePath::from(format!("/srv/{name}").as_str()),
         name,
         &format!("/tmp/{name}"),
     )
     .unwrap();
-    let board = crate::batch::BatchBoard::new(plan);
+    let board = crate::batch::BatchBoard::new(job, crate::batch::Kind::Download);
     (
         crate::progress::Trip::Batch {
             board: board.clone(),
@@ -3283,7 +3381,7 @@ fn a_download_in_flight_can_be_stopped_from_its_row_in_the_progress_table() {
     let sent = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     {
         let sent = sent.clone();
-        board.set_stopper(std::sync::Arc::new(move || {
+        board.set_stopper(std::sync::Arc::new(move |()| {
             sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }));
     }
@@ -3400,7 +3498,7 @@ fn a_bad_name_is_explained_under_the_cell() {
 /// 有失败 ⇒ 自己摊开、红点亮着；人收起来红点还在，人自己再点开才算看过。
 #[test]
 fn a_transfer_outcome_is_not_lost_behind_a_collapsed_table() {
-    use cmd_wire::batch::ItemState;
+    use cmd_wire::files::batch::ItemState;
     let progress = crate::progress::Progress::default();
     let mut w = remote_window_with_rows("/srv/data", Vec::new());
     let (trip, pull) = pull_board(&w, "ok.bin");
@@ -3433,6 +3531,10 @@ fn a_transfer_outcome_is_not_lost_behind_a_collapsed_table() {
 #[test]
 fn revealing_a_hidden_file_shows_hidden_files_instead_of_calling_it_gone() {
     let mut w = remote_window_with_rows("/srv/data", vec![file_row("a.txt"), file_row(".env")]);
+    // 后端那一格（名字点开头算隐藏，同 `files/class.rs::hidden`）。
+    for r in w.listing.rows.lock().unwrap().iter_mut() {
+        r.hidden = r.name.starts_with('.');
+    }
     assert!(w.set_show_hidden(false));
     assert!(names(&w).iter().all(|n| n != ".env"));
     w.set_reveal(".env");
@@ -3820,19 +3922,26 @@ fn an_edit_page_that_was_refused_says_why_where_the_text_would_be() {
 }
 
 /// 一组 · 一摞上传开在这个标签页上（「进度」表里一行，记进这个标签页起的那几趟）。
-fn copy_plan() -> batch_core::Plan {
-    batch_core::Plan {
-        verb: batch_core::Verb::Copy,
-        cmd: "files-copy",
-        args: serde_json::json!({"root": "/srv", "items": [{}, {}]}),
-        names: vec!["a".into(), "b".into()],
-        into: Some("/srv/b".into()),
-        machine: "devbox".into(),
+fn copy_job() -> cmd_wire::files::batch::BatchJob {
+    let pair = |f: &str, t: &str| cmd_wire::files::CopyItem {
+        from: f.into(),
+        to: t.into(),
+    };
+    cmd_wire::files::batch::BatchJob {
+        machine: cmd_wire::Machine::named("devbox"),
+        order: cmd_wire::files::batch::BatchOrder::FilesCopy(cmd_wire::files::FilesCopyReq {
+            root: cmd_wire::files::WirePath::from("/srv"),
+            items: vec![pair("a", "b/a"), pair("b", "b/b")],
+            on_exists: None,
+            decide: None,
+            ticket: None,
+            single: None,
+        }),
     }
 }
 
 fn adopt_batch(w: &mut FileWindow) -> (u64, crate::batch::BatchBoard) {
-    let b = crate::batch::BatchBoard::new(copy_plan());
+    let b = crate::batch::BatchBoard::new(copy_job(), crate::batch::Kind::Copy);
     let id = w.adopt_trip(
         crate::progress::Trip::Batch {
             board: b.clone(),
@@ -3845,15 +3954,14 @@ fn adopt_batch(w: &mut FileWindow) -> (u64, crate::batch::BatchBoard) {
 }
 
 fn adopt_upload(w: &mut FileWindow) -> (u64, crate::batch::BatchBoard) {
-    let plan = crate::transfer::upload_plan(
+    let job = crate::transfer::upload_job(
         &w.source.origin(),
-        w.source.label(),
         &["/tmp/a.bin".to_string()],
         &w.cwd,
         None,
     )
     .unwrap();
-    let board = crate::batch::BatchBoard::new(plan);
+    let board = crate::batch::BatchBoard::new(job, crate::batch::Kind::Upload);
     let id = w.adopt_trip(
         crate::progress::Trip::Batch {
             board: board.clone(),
@@ -3865,15 +3973,8 @@ fn adopt_upload(w: &mut FileWindow) -> (u64, crate::batch::BatchBoard) {
     (id, board)
 }
 
-fn ended(b: &crate::batch::BatchBoard, states: &[cmd_wire::batch::ItemState], said: &str) {
-    b.set(batch_core::Phase::Ended(cmd_wire::batch::BatchReply {
-        outcomes: states
-            .iter()
-            .enumerate()
-            .map(|(i, s)| cmd_wire::batch::BatchOutcome::bare(i.to_string(), *s))
-            .collect(),
-        said: said.into(),
-    }));
+fn ended(b: &crate::batch::BatchBoard, states: &[cmd_wire::files::batch::ItemState], said: &str) {
+    crate::transfer::tests::land(b, states, said);
 }
 
 fn row_state(w: &FileWindow, id: u64) -> crate::progress::State {
@@ -3888,7 +3989,7 @@ fn row_state(w: &FileWindow, id: u64) -> crate::progress::State {
 /// 一组全成了 ⇒ 右下角一句回执（后端拼好的那一行，原样）；有没成的 ⇒ 不出回执（看「进度」表那一行）。上传一摞全成同理（那一行写的是几项）。
 #[test]
 fn a_group_that_fully_succeeds_says_so_in_a_toast() {
-    use cmd_wire::batch::ItemState;
+    use cmd_wire::files::batch::ItemState;
     let mut w = remote_window_with_rows("/srv/data", Vec::new());
     let mut landed = |w: &mut FileWindow, states: &[ItemState], said: &str| {
         let (_, b) = adopt_batch(w);
@@ -3936,7 +4037,7 @@ fn a_group_that_fully_succeeds_says_so_in_a_toast() {
 #[test]
 fn the_tab_lands_each_trip_on_the_ending_the_table_shows() {
     use crate::progress::State;
-    use cmd_wire::batch::ItemState;
+    use cmd_wire::files::batch::ItemState;
     let mut w = remote_window_with_rows("/srv/data", Vec::new());
     let (id, b) = adopt_batch(&mut w);
     assert!(!w.settle_trips(), "还在跑就收场了");
@@ -3974,7 +4075,7 @@ fn an_earlier_trip_landing_last_still_lands_on_its_own_tab() {
     let mut w = remote_window_with_rows("/srv/data", Vec::new());
     let (_, first) = adopt_upload(&mut w);
     let (_, second) = adopt_upload(&mut w);
-    use cmd_wire::batch::ItemState;
+    use cmd_wire::files::batch::ItemState;
     ended(&second, &[ItemState::Done], "已上传 1 项");
     assert!(w.settle_trips());
     assert_eq!(w.receipt.as_deref(), Some("已上传 1 项"));
@@ -4028,6 +4129,10 @@ fn a_held_listing_lands_only_what_changed_and_the_next_ask_carries_its_held() {
         order: None,
         up: Default::default(),
         head: None,
+        seen: Some(cmd_wire::cells::SeenAt {
+            at_ms: 7,
+            said: cmd_wire::cells::Words("采样于 那台".to_string()),
+        }),
     };
     let (mine, held) = l.start_held();
     assert_eq!(held, Some(cmd_wire::sync::Held("h2".to_string())));
@@ -4036,6 +4141,11 @@ fn a_held_listing_lands_only_what_changed_and_the_next_ask_carries_its_held() {
         names_of(&l.rows.lock().unwrap()),
         ["a", "b", "c"],
         "没变却动了那一屏"
+    );
+    assert_eq!(
+        l.seen.lock().unwrap().as_ref().map(|s| s.at_ms),
+        Some(7),
+        "没变的那一答带的「上次见到」照收（断线条照它摆）"
     );
     // 问不成 ⇒ 作废：手上那一份连同表头箭头（那台上一趟答的）一起。
     assert!(l.caret.lock().unwrap().is_some(), "头来过，箭头该有");
@@ -4115,7 +4225,7 @@ pub(crate) fn shell_module_production_code() -> String {
         .join("\n")
 }
 
-/// 复制到另一台：答完那一问 ⇒ 一条寻址本机的 `transfer-copy`（from ＝ 这一台 · to ＝ 落点那台 · 带票），撤与断开都认本机；
+/// 复制到另一台：答完那一问 ⇒ 一组寻址本机的 `files-batch-run`（一条 `transfer-copy`：from ＝ 这一台 · to ＝ 落点那台；带票），撤与断开都认本机；
 /// 此前寻址源那台、由壳补上源那台转给本机后端（壳不再截传输）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn copying_to_another_machine_is_one_local_transfer_copy_from_this_one() {
@@ -4131,12 +4241,11 @@ async fn copying_to_another_machine_is_one_local_transfer_copy_from_this_one() {
     assert!(w.begin_cross_rows(&[0]), "那一问没摆出来");
     w.cross_prompt.as_mut().unwrap().dir = "/home/u/in".into();
     assert!(w.confirm_cross(None), "答完那一问没起来");
-    let (at, mut args) = crate::transfer::tests::step_of(&log, crate::transfer::CMD_TRANSFER).await;
-    assert_eq!(at, cmd_wire::LOCAL, "复制到另一台没寻址本机");
-    assert!(args["ticket"].is_string(), "没带票：{args}");
-    args.as_object_mut().unwrap().remove("ticket");
+    let job = crate::transfer::tests::the_job(&log).await;
+    assert_eq!(job["machine"], serde_json::json!(w.source.label()));
+    assert_eq!(job["order"]["cmd"], "transfer-copy");
     assert_eq!(
-        args,
+        job["order"]["args"],
         serde_json::json!({
             "from": w.source.label(),
             "to": "gpu-01",
@@ -4267,6 +4376,7 @@ fn a_late_answer_to_an_older_ask_does_not_replace_the_current_product() {
             unavailable: Vec::new(),
         },
         plan: plan.map(str::to_string),
+        modes: None,
     };
     let (old, new) = (req(None), req(Some("第一片")));
     let (m_old, m_new) = (

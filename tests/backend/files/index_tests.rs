@@ -25,7 +25,8 @@ use super::test_support::resident_lock;
 /// 把常驻那一份清掉（判据之间复位用）。
 fn forget_resident() {
     if let Ok(mut g) = RESIDENT.write() {
-        *g = None;
+        g.home = None;
+        g.away = None;
     }
 }
 
@@ -851,6 +852,147 @@ fn location_is_the_parent_relative_to_the_search_start() {
     assert_eq!(location_of(b"/h/u/p/a.rs", None), b"/h/u/p");
 }
 
+/// 按大小排要每条命中的大小：同一份索引上先宽后窄两趟（像一个字一个字敲下去），问盘的次数等于第一趟命中的条数，
+/// 第二趟一次不问；按相关度排只问这一屏那几条。
+#[test]
+fn sorting_by_size_asks_the_disk_once_per_entry_not_once_per_keystroke() {
+    let _lock = resident_lock();
+    let fx = make_tree("metacount", 3, 40, 0);
+    let _serial = crate::files::index::test_support::serial();
+    rebuild_once(&fx.root).expect("本格独占跑");
+    let rootb = super::super::raw::path_bytes(&fx.root).to_vec();
+    let reads = std::cell::Cell::new(0usize);
+    let counting = |p: &[u8]| {
+        reads.set(reads.get() + 1);
+        read_meta(p)
+    };
+    let run = |q: &str, key: SortKey| {
+        let m = super::super::query::parse(q).unwrap();
+        find_with(
+            &FindArgs {
+                query: &m,
+                under: Some(&rootb),
+                home: None,
+                offset: 0,
+                limit: 5,
+                ticket: None,
+                sort: Sort { key, desc: false },
+            },
+            &counting,
+        )
+        .unwrap()
+    };
+    let wide = run("f00", SortKey::Size);
+    assert_eq!(wide.total_hits, 120, "夹具：三个目录各 40 份 f00xx");
+    assert_eq!(reads.get(), 120, "第一趟每条命中问一次盘");
+    let narrow = run("f001", SortKey::Size);
+    assert_eq!(narrow.total_hits, 30);
+    assert_eq!(
+        narrow.hits.len(),
+        5,
+        "窄的那一趟照样回一屏（问盘省了，答案不能少）"
+    );
+    assert_eq!(
+        reads.get(),
+        120,
+        "第二趟的命中都是第一趟问过的，却又问了盘（每敲一个字就把命中全 stat 一遍）"
+    );
+    // 记下的那两格算进常驻字节：每条 16。
+    assert_eq!(
+        status().resident_bytes,
+        fx.path_bytes_total + 5 * fx.entries + 16 * fx.entries
+    );
+    reads.set(0);
+    run("f00", SortKey::Relevance);
+    assert_eq!(reads.get(), 5, "按相关度排只该问这一屏那几条");
+}
+
+/// 窗口照 `cover_root` 重建：在家里一个目录与家外一棵树之间来回搜，各重建一趟就够，
+/// 家外那一趟不把家里那份顶掉（不然每换一边就把整棵家目录重走一遍）。
+#[test]
+fn searching_back_and_forth_between_home_and_outside_rebuilds_each_side_once() {
+    let _lock = resident_lock();
+    let home = make_tree("homeside", 2, 3, 0);
+    let away = make_tree("awayside", 1, 4, 0);
+    let _serial = crate::files::index::test_support::serial();
+    let homeb = super::super::raw::path_bytes(&home.root).to_vec();
+    let awayb = super::super::raw::path_bytes(&away.root).to_vec();
+    let sub = super::super::raw::path_bytes(&home.root.join("d0001")).to_vec();
+    let all = super::super::query::parse("").unwrap();
+    let mut rebuilds = 0usize;
+    let mut ask = |under: &[u8]| -> FindResult {
+        let args = FindArgs {
+            query: &all,
+            under: Some(under),
+            home: Some(&homeb),
+            offset: 0,
+            limit: 1000,
+            ticket: None,
+            sort: Sort::default(),
+        };
+        let r = find(&args).unwrap();
+        if !(r.index_missing || r.stale || r.out_of_index) {
+            return r;
+        }
+        let root = r.cover_root.clone().expect("说要重建却没给根");
+        rebuild_once_at(&super::super::raw::to_path_buf(&root), Some(&homeb)).expect("本格独占跑");
+        rebuilds += 1;
+        find(&args).unwrap()
+    };
+    for round in 0..2 {
+        let h = ask(&sub);
+        assert_eq!(
+            (h.total_hits, h.out_of_index),
+            (3, false),
+            "第 {round} 轮家里那个目录"
+        );
+        let a = ask(&awayb);
+        assert_eq!(
+            (a.total_hits, a.out_of_index),
+            (away.entries, false),
+            "第 {round} 轮家外那棵树"
+        );
+    }
+    assert_eq!(
+        status().entries,
+        away.entries,
+        "刚答的是家外那一趟，状态说的该是那一份"
+    );
+    let h = ask(&sub);
+    assert_eq!(h.total_hits, 3);
+    assert_eq!(
+        status().entries,
+        home.entries,
+        "刚答的是家里那一趟，状态说的该是家里那一份（条目数不因家外那趟变）"
+    );
+    assert_eq!(
+        rebuilds, 2,
+        "来回搜了五趟，重建该恰两趟（家里 · 家外各一趟）"
+    );
+    assert_eq!(
+        status().resident_bytes,
+        home.path_bytes_total + 5 * home.entries + away.path_bytes_total + 5 * away.entries,
+        "常驻字节该是两格合起来的"
+    );
+    // 浏览着家里那个目录：家外那一格答的那一趟不收它的子项。
+    crate::files::browse_watch::set_browsing(1, &[home.root.join("d0001")]);
+    let a = find(&FindArgs {
+        query: &all,
+        under: Some(&awayb),
+        home: Some(&homeb),
+        offset: 0,
+        limit: 1000,
+        ticket: None,
+        sort: Sort::default(),
+    })
+    .unwrap();
+    crate::files::browse_watch::set_browsing(1, &[]);
+    assert_eq!(
+        a.total_hits, away.entries,
+        "家里在看的目录混进了家外那一格的答案"
+    );
+}
+
 // ══════════════════════ 碰常驻状态只有一道门 ══════════════════════
 
 /// 一个 `#[test]` 块里会不会写常驻那两份（索引 · 浏览名单）。
@@ -861,7 +1003,11 @@ fn location_is_the_parent_relative_to_the_search_start() {
 /// `files/` 底下的判据 `use super::*`，入口是裸名 `answer(` / `answer_wire(`；别处要带 `files::test_support::`。
 fn touches_resident_state(chunk: &str, bare_entry: bool) -> bool {
     // 针拼出来：本文件自己的源码不该被当成一处调用。
-    let writers = [concat!("rebuild", "_once("), concat!("set_", "browsing(")];
+    let writers = [
+        concat!("rebuild", "_once("),
+        concat!("rebuild", "_once_at("),
+        concat!("set_", "browsing("),
+    ];
     if writers.iter().any(|w| chunk.contains(w)) {
         return true;
     }
@@ -991,4 +1137,53 @@ fn every_test_that_can_touch_the_resident_state_takes_the_one_lock() {
         !touches_resident_state("pub fn answer(name: &str) -> u32 {", true),
         "把函数定义当成了一处调用"
     );
+}
+
+/// 搜索状态行那几句由这里写（出口只摆）：起点那一级以下 · 几个；文件清单多久前（没建过 ⇒ 没建那一句）；
+/// 截了 · 没走进的挂载点（没有 ⇒ 空）；n 个目录无权限（没有 ⇒ 缺）。数各取两组、跨组缺席。
+#[test]
+fn the_status_texts_carry_the_numbers_and_say_nothing_for_zero() {
+    let t = |k: &str, a: &[(&str, &str)]| copy_core::copy_text(k, a);
+    assert_eq!(
+        scope_text(Some(b"/home/u/orders-service/"), 23),
+        t(
+            "beFilesFind.status.scope",
+            &[("scope", "orders-service"), ("n", "23")]
+        )
+    );
+    assert_eq!(
+        scope_text(Some(b"/"), 4),
+        t("beFilesFind.status.scope", &[("scope", "/"), ("n", "4")])
+    );
+    assert_eq!(
+        scope_text(None, 7),
+        t("beFilesFind.status.count", &[("n", "7")])
+    );
+    for secs in [1234u64, 7300] {
+        assert_eq!(
+            fresh_text(false, secs),
+            t(
+                "beFilesFind.status.age",
+                &[("age", &copy_core::short_duration(secs * 1000))]
+            )
+        );
+    }
+    assert_eq!(fresh_text(true, 0), t("beFilesFind.status.notBuilt", &[]));
+    assert_eq!(
+        hole_texts(true, 41, 3),
+        vec![
+            t("beFilesFind.status.truncated", &[("n", "41")]),
+            t("beFilesFind.status.skippedMounts", &[("n", "3")]),
+        ]
+    );
+    assert_eq!(
+        hole_texts(false, 41, 29),
+        vec![t("beFilesFind.status.skippedMounts", &[("n", "29")])]
+    );
+    assert!(hole_texts(false, 41, 0).is_empty());
+    assert_eq!(
+        unreadable_text(13),
+        Some(t("beFilesFind.status.holes", &[("n", "13")]))
+    );
+    assert_eq!(unreadable_text(0), None);
 }

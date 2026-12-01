@@ -33,8 +33,8 @@ vi.mock("../../../src/comms/inward/chan", async (importOriginal) => {
   };
 });
 const term = vi.hoisted(() => ({ openTerminal: vi.fn() }));
-vi.mock("../../../src/frontend/ui/terminal-open", async (orig) => ({
-  ...(await orig<typeof import("../../../src/frontend/ui/terminal-open")>()),
+vi.mock("../../../src/frontend/ui/features/sessions/terminals/terminal-open", async (orig) => ({
+  ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/terminals/terminal-open")>()),
   openTerminal: term.openTerminal,
 }));
 const clip = vi.hoisted(() => ({ writeClipboard: vi.fn() }));
@@ -45,16 +45,21 @@ vi.mock("../../../src/frontend/ui/kit/toast", () => toasts);
 const resync = vi.hoisted(() => ({ offerResyncRetry: vi.fn() }));
 vi.mock("../../../src/frontend/ui/resync", () => resync);
 const drawer = vi.hoisted(() => ({ openLoginDrawer: vi.fn() }));
-vi.mock("../../../src/frontend/ui/login-drawer", () => drawer);
+vi.mock("../../../src/frontend/ui/features/accounts/login-drawer", () => drawer);
 
-import { openSession, setLaunchSlots } from "../../../src/frontend/ui/session-open";
-import type { ArriveAsk } from "../../../src/frontend/ui/generated/ArriveAsk";
-import { NoTerminalWindow } from "../../../src/frontend/ui/terminal-open";
+import { openSession, setLaunchSlots } from "../../../src/frontend/ui/features/sessions/launch/session-open";
+import type { ArriveAsk } from "../../../src/frontend/ui/generated/sessions/ArriveAsk";
+import { NoTerminalWindow } from "../../../src/frontend/ui/features/sessions/terminals/terminal-open";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { machineName } from "../../../src/frontend/ui/ipc/chan-caller";
-import type { Landed } from "../../../src/frontend/ui/generated/Landed";
-import type { Opened } from "../../../src/frontend/ui/generated/Opened";
+import type { Landed } from "../../../src/frontend/ui/generated/sessions/Landed";
+import type { Opened } from "../../../src/frontend/ui/generated/sessions/Opened";
 import type { SessionOpenReq } from "../../../src/frontend/ui/generated/SessionOpenReq";
+import { PORTS } from "../../../src/frontend/ui/features/ports";
+import { installPorts } from "../../../src/frontend/ui/feature-ports";
+
+// 起会话框 · 恢复菜单 · 登录抽屉经各窗起步时装的口问对方功能：替身摆好之后照窗口那样装上。
+installPorts(PORTS);
 
 const RESUME: SessionOpenReq = { what: { kind: "resume", sid: "s-1" }, local: false };
 
@@ -71,7 +76,7 @@ const arrives = (): Record<string, unknown>[] => sent.filter((s) => s.op === "se
 
 /** 那台码表（生成的命令表里 `session-open` 那一行的 `code`）。 */
 function openCodes(): string[] {
-  const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/generated/TypedCommands.ts"), "utf8");
+  const src = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/generated/sessions/TypedCommands.ts"), "utf8");
   const row = src.split("\n").find((l) => l.includes('"session-open": {'));
   if (!row) throw new Error("生成的命令表里没有 session-open");
   const code = row.slice(row.indexOf("code:"));
@@ -263,6 +268,27 @@ describe("失败按码挑按钮，那一句是那台的原话", () => {
     refusal = { code: "record_gone", said: "不在", data: { field: null, unavailable: null } };
     await openSession("devbox", RESUME);
     expect(term.openTerminal).not.toHaveBeenCalled();
+  });
+
+  it("★ 转过去那一跳回 unsure（写出去之后断了）⇒ 不当拒：警示档说那一句、不带按钮（R35）", async () => {
+    refusal = { code: "unsure", said: "与 devbox 的链路中途中断 · 结果未知", data: null };
+    expect(await openSession("devbox", RESUME)).toBe(false);
+    expect(toasts.toast).toHaveBeenCalledTimes(1);
+    const [title, , opts] = toasts.toast.mock.calls[0];
+    expect(title).toBe("与 devbox 的链路中途中断 · 结果未知");
+    expect(opts.level).toBe("warn");
+    expect(opts.action).toBeUndefined();
+  });
+
+  it("★ 那台回 fork_unsure（叉了没等到回话）⇒ 警示档、不带按钮、不再发请求", async () => {
+    refusal = { code: "fork_unsure", said: "分叉结果未知 · 新会话可能已建成", data: { field: null, unavailable: null } };
+    const fork = { what: { kind: "new", agent: "codex", cwd: "/p", fork: { sid: "s-1", uuid: "u-1" } }, local: false } as unknown as SessionOpenReq;
+    expect(await openSession("devbox", fork)).toBe(false);
+    expect(sent.filter((s) => s.op === "session-open")).toHaveLength(1);
+    const [title, , opts] = toasts.toast.mock.calls[0];
+    expect(title).toBe("分叉结果未知 · 新会话可能已建成");
+    expect(opts.level).toBe("warn");
+    expect(opts.action).toBeUndefined();
   });
 });
 

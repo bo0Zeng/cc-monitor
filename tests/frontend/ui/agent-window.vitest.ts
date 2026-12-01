@@ -6,14 +6,22 @@
  * 真 `AgentWindow` ＋ 真卡；替身只在边上：会话那一行（`fetchList`）· 按运行读（`loadRunPage`）· 会话流（`followSession` 交来的运行表）· 窗口与事件。
  */
 import { liveFace } from "../../test-support/session-faces";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 import type { FollowEvent } from "../../../src/frontend/ui/events";
 import type { RunInfo } from "../../../src/frontend/ui/generated/RunInfo";
-import type { Doc } from "../../../src/frontend/ui/generated/Doc";
+import type { Doc } from "../../../src/frontend/ui/generated/sessions/Doc";
 
 const h = vi.hoisted(() => ({
   sink: null as ((e: unknown) => void) | null,
-  pages: [] as Array<{ rows: unknown[]; more?: boolean }>,
+  pages: [] as Array<{ rows: unknown[]; more?: boolean; fail?: boolean }>,
+  /** 那个子运行那份记录的骨架索引（一行一格：`o = seq × 100`）；`null` ⇒ 索引要不到（走按页续读）。 */
+  index: null as null | Array<Record<string, unknown>>,
+  /** 按偏移取回的正文：行号 ⇒ 那一条记录。 */
+  records: new Map<number, unknown>(),
+  /** 订上那一下就推来的头一帧（后端订阅时先交此刻那一份）；`null` ⇒ 订上不推，等用例自己推。 */
+  firstFrame: null as unknown,
+  /** 按偏移取正文这一回失败（取回时一次用掉）。 */
+  rangeFail: false,
   titles: [] as string[],
   opened: [] as Array<Record<string, unknown>>,
   emitted: [] as Array<[string, unknown]>,
@@ -45,27 +53,54 @@ vi.mock("../../../src/frontend/ui/ipc/commands", () => ({
     },
   },
 }));
-vi.mock("../../../src/frontend/ui/history-list-reads", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/history/history-list-reads", () => ({
   fetchList: () =>
     Promise.resolve({
       rows: [{ sessionId: "s1", face: liveFace("working"), jsonlPath: "/p/s1.jsonl", label: "主会话", untitled: false, agent: "claude", projectName: "proj" }],
     }),
 }));
-vi.mock("../../../src/frontend/ui/record-reads", () => ({
+vi.mock("../../../src/frontend/ui/features/sessions/record/record-reads", () => ({
   loadRunPage: (_o: unknown, _p: unknown, _w: unknown, from: number) => {
     const page = h.pages.shift() ?? { rows: [] };
+    if (page.fail) return Promise.reject(new Error("夹具·这一页没读到"));
     return Promise.resolve({ run: "a1", path: "/p/s1/a1.jsonl", rows: page.rows, end: from + page.rows.length, more: page.more ?? false });
   },
   readBranch: () => Promise.resolve({ off: [], runs: [], end: 0 }),
+  readRange: (_o: unknown, path: string, offset: number, until: number) => {
+    if (h.rangeFail) {
+      h.rangeFail = false;
+      return Promise.reject(new Error("夹具·这一段没取到"));
+    }
+    const out: unknown[] = [];
+    for (let seq = Math.ceil(offset / 100); seq * 100 < until; seq++) {
+      const record = h.records.get(seq);
+      if (record) out.push({ session_id: "s1", cwd: null, path, seq, origin: "<local>", record });
+    }
+    // 隔一拍才回（真的通道也是）：卡比 `pull` 那一趟晚落地，不把落地的先后掩盖掉。
+    return new Promise((r) => setTimeout(() => r(out), 0));
+  },
 }));
+vi.mock("../../../src/frontend/ui/features/sessions/session-reads", async (orig) => {
+  const { indexPages } = await import("../../test-support/pack-index");
+  return {
+    ...(await orig<typeof import("../../../src/frontend/ui/features/sessions/session-reads")>()),
+    readSessionIndex: (_o: unknown, _p: string, from: number) => {
+      if (h.index === null) return Promise.resolve({ available: false, reason: "夹具·没有索引", from, end: from, pages: [] });
+      const rows = h.index.filter((r) => (r.o as number) >= from);
+      const end = rows.length > 0 ? (rows[rows.length - 1]!.o as number) + 100 : from;
+      return Promise.resolve({ available: true, from, end, pages: rows.length > 0 ? indexPages(rows) : [] });
+    },
+  };
+});
 vi.mock("../../../src/frontend/ui/events", () => ({
   followSession: (_o: unknown, _sid: string, sink: (e: unknown) => void) => {
     h.sink = sink;
+    if (h.firstFrame !== null) sink(h.firstFrame);
     return Promise.resolve({ stop: () => {} });
   },
 }));
 
-import { AgentWindow } from "../../../src/frontend/ui/views/agent-window";
+import { AgentWindow } from "../../../src/frontend/ui/features/sessions/views/agent-window";
 import { copyText } from "../../../src/frontend/ui/copy-table";
 import { noteMachine } from "../../../src/frontend/ui/ipc/chan-caller";
 import { LOCAL } from "../../../src/frontend/ui/ipc/origin";
@@ -86,9 +121,13 @@ function say(uuid: string, body: string | Doc): unknown {
 /** 运行表那一帧里的一项还没写字的样子：`frame` 照后端那样写上状态字与名字（`observe::runs` 出帧那一下写）。 */
 type Bare = Omit<RunInfo, "status_text" | "label_text">;
 
-function frame(runs: Bare[]): void {
+function runsFrame(runs: Bare[]): FollowEvent {
   const dressed: RunInfo[] = runs.map((r) => ({ ...r, status_text: copyText(`runs.state.${r.state}`), label_text: r.label ?? copyText("beProfile.slot.agent") }));
-  h.sink?.({ t: "runs", payload: { sid: "s1", runs: dressed, ended: [], groups: { running: [], recent: [], older: [] } } } satisfies FollowEvent);
+  return { t: "runs", payload: { sid: "s1", runs: dressed, ended: [], groups: { running: [], recent: [], older: [] } } } satisfies FollowEvent;
+}
+
+function frame(runs: Bare[]): void {
+  h.sink?.(runsFrame(runs));
 }
 
 async function settle(): Promise<void> {
@@ -109,7 +148,81 @@ async function open(): Promise<{ w: AgentWindow; root: HTMLElement }> {
   return { w, root };
 }
 
-const RUN: Bare = { run: "a1", label: "审交互", kind: "general-purpose", tool: "t1", state: "running", started_ms: T0, active_ms: T0 + 60_000 };
+/** 台子的视口高（一维布局：时间线里一张卡 100 高，占位照它的内联高）。 */
+const VIEW = 800;
+/** 骨架索引的一行（第 `seq` 条：助手说的一段，建卡）。 */
+const fact = (seq: number): Record<string, unknown> => ({ o: seq * 100, n: 100, t: "reply", dr: "card", ch: 40 });
+/** 派出一个孙 agent 的那一条（调用 id `tool`）。 */
+const agentCallRow = (tool: string): unknown => ({
+  record: {
+    agent: "claude",
+    t: "reply",
+    id: `call-${tool}`,
+    at: "2026-10-01T10:02:00Z",
+    blocks: [{ type: "tool_use", id: tool, name: "Spawn", input: {} }],
+    model: "m",
+    autoReply: false,
+    cards: { [tool]: "agent" },
+    runs: { [tool]: { label: "孙", kind: "Explore" } },
+  },
+});
+/** `say` 交回的那一行里的记录（按偏移取回的那一形只要记录本身）。 */
+const recordOf = (row: unknown): unknown => (row as { record: unknown }).record;
+
+/**
+ * 开一扇走骨架的窗：那个子运行有 `n` 条（第 0 条是派活那段话），索引要得到；时间线里的东西照一维布局量
+ * （jsdom 没有布局：滚动容器的 rect 恒 `[0, VIEW]`，时间线里的孩子自上而下堆，卡 100 高、占位照内联高）。
+ */
+async function skeletonWindow(n: number, state: Bare["state"], before?: (w: AgentWindow) => void): Promise<{ root: HTMLElement; scroll: HTMLElement; body: HTMLElement }> {
+  h.index = Array.from({ length: n }, (_, s) => fact(s));
+  h.records = new Map(Array.from({ length: n }, (_, s) => [s, recordOf(s === 0 ? say("c0", "派活·开头") : say(`c${s}`, `第${s}条`))] as const));
+  h.pages = [{ rows: [], more: true }];
+  document.body.innerHTML = "";
+  const root = document.createElement("div");
+  const topbar = document.createElement("div");
+  const main = document.createElement("main");
+  const foot = document.createElement("div");
+  root.append(topbar, main, foot);
+  document.body.appendChild(root);
+  const w = new AgentWindow("s1", "a1", "<local>", { topbar, main, foot });
+  const scroll = root.querySelector<HTMLElement>(".session-viewer-stream")!;
+  const body = (): HTMLElement | null => root.querySelector<HTMLElement>('[data-role="run-body"]');
+  const heightOf = (e: Element): number => {
+    const hh = (e as HTMLElement).style.height;
+    return hh ? parseFloat(hh) : 100;
+  };
+  const total = (): number => [...(body()?.children ?? [])].reduce((a, c) => a + heightOf(c), 0);
+  let top = 0;
+  Object.defineProperty(scroll, "scrollTop", { configurable: true, get: () => top, set: (v: number) => (top = Math.max(0, Math.min(v, Math.max(0, total() - VIEW)))) });
+  Object.defineProperty(scroll, "scrollHeight", { configurable: true, get: () => total() });
+  Object.defineProperty(scroll, "clientHeight", { configurable: true, get: () => VIEW });
+  const rect = (y: number, hh: number): DOMRect => ({ top: y, bottom: y + hh, height: hh, left: 0, right: 100, width: 100, x: 0, y }) as DOMRect;
+  scroll.getBoundingClientRect = () => rect(0, VIEW);
+  const orig = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+    const b = body();
+    if (!b || this.parentElement !== b) return orig.call(this);
+    let y = -top;
+    for (const c of [...b.children]) {
+      if (c === this) return rect(y, heightOf(c));
+      y += heightOf(c);
+    }
+    return rect(0, 0);
+  };
+  onTestFinished(() => {
+    HTMLElement.prototype.getBoundingClientRect = orig;
+  });
+  // 订上那一下后端先交此刻那一份运行表（窗口知道它在跑还是收场了，再读记录）。
+  h.firstFrame = runsFrame([{ ...RUN, state }]);
+  before?.(w);
+  await w.start();
+  await settle();
+  await settle();
+  await settle();
+  return { root, scroll, body: body()! };
+}
+
+const RUN: Bare ={ run: "a1", label: "审交互", kind: "general-purpose", tool: "t1", state: "running", started_ms: T0, active_ms: T0 + 60_000 };
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -123,6 +236,10 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn() as unknown as Element["scrollIntoView"];
   h.sink = null;
   h.pages = [];
+  h.index = null;
+  h.records = new Map();
+  h.firstFrame = null;
+  h.rangeFail = false;
   h.titles = [];
   h.opened = [];
   h.emitted = [];
@@ -188,7 +305,7 @@ describe("agent 窗口", () => {
   it("它派出的 agent：一排小片，点了开那个孙 agent 自己的窗口", async () => {
     h.pages = [{ rows: [] }, { rows: [] }];
     const { root } = await open();
-    frame([RUN, { run: "g1", label: "孙", state: "done", parent: "a1" }, { run: "x9", label: "别人的", state: "running" }]);
+    frame([{ ...RUN, kids: ["g1"] }, { run: "g1", label: "孙", state: "done", parent: "a1" }, { run: "x9", label: "别人的", state: "running" }]);
     await settle();
     const chips = [...root.querySelectorAll<HTMLButtonElement>("button[data-run]")];
     expect(chips.map((c) => c.dataset.run)).toEqual(["g1"]);
@@ -275,6 +392,137 @@ describe("agent 窗口", () => {
     frame([RUN]);
     await settle();
     expect(root.querySelector('[data-role="run-card"]')?.classList.contains("search-hit-flash")).toBe(true);
+  });
+
+  it("★ 收场的长运行：一趟续读读满几页还没完 ⇒ 人滚到底附近就从读到的地方接着读，读得到最后一页；人在上面时不抢着读", async () => {
+    // 收场的运行不再来运行表变更：后半段只能靠人往下翻时接着读。
+    h.pages = [...Array.from({ length: 16 }, (_, i) => ({ rows: [say(`c${i}`, `第${i + 1}页`)], more: true })), { rows: [say("c16", "第十七页")] }];
+    document.body.innerHTML = "";
+    const root = document.createElement("div");
+    const topbar = document.createElement("div");
+    const main = document.createElement("main");
+    const foot = document.createElement("div");
+    root.append(topbar, main, foot);
+    document.body.appendChild(root);
+    const w = new AgentWindow("s1", "a1", "<local>", { topbar, main, foot });
+    const scroll = root.querySelector<HTMLElement>(".session-viewer-stream")!;
+    Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 5000 });
+    Object.defineProperty(scroll, "clientHeight", { configurable: true, value: 500 });
+    await w.start();
+    await settle();
+    frame([{ ...RUN, state: "done" }]);
+    await settle();
+    await settle();
+    expect(scroll.scrollTop, "收场的停在最上").toBe(0);
+    expect(root.textContent, "人在最上：不抢着往下读").not.toContain("第十七页");
+    scroll.scrollTop = 4500;
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    await settle();
+    expect(root.textContent).toContain("第十七页");
+  });
+
+  it("★ 收场的长运行：接着读的那一页没读到 ⇒ 人再滚到底附近还会再读，不就此停在半截", async () => {
+    h.pages = [...Array.from({ length: 8 }, (_, i) => ({ rows: [say(`c${i}`, `第${i + 1}页`)], more: true })), { rows: [], fail: true }, { rows: [say("c9", "最后一页")] }];
+    document.body.innerHTML = "";
+    const root = document.createElement("div");
+    const topbar = document.createElement("div");
+    const main = document.createElement("main");
+    const foot = document.createElement("div");
+    root.append(topbar, main, foot);
+    document.body.appendChild(root);
+    const w = new AgentWindow("s1", "a1", "<local>", { topbar, main, foot });
+    const scroll = root.querySelector<HTMLElement>(".session-viewer-stream")!;
+    Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 5000 });
+    Object.defineProperty(scroll, "clientHeight", { configurable: true, value: 500 });
+    await w.start();
+    await settle();
+    scroll.scrollTop = 4500;
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    expect(root.textContent).toContain(copyText("runs.timeline.failed"));
+    expect(root.textContent).not.toContain("最后一页");
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    await settle();
+    expect(root.textContent).toContain("最后一页");
+  });
+
+  it("★ 按视口取：收场的 200 条与 800 条运行开窗，建出来的卡一样多、都不过 60，建的是开头那几条；滚到底读到最后一条", async () => {
+    const built: number[] = [];
+    for (const n of [200, 800]) {
+      const { root, scroll, body } = await skeletonWindow(n, "done");
+      const cards = body.querySelectorAll("[data-id]").length;
+      built.push(cards);
+      expect(root.textContent, `${n} 条：派活那段话画着`).toContain("派活·开头");
+      expect(root.textContent, `${n} 条：最后一条不在页里`).not.toContain(`第${n - 1}条`);
+      scroll.scrollTop = scroll.scrollHeight - VIEW;
+      scroll.dispatchEvent(new Event("scroll"));
+      await settle();
+      await settle();
+      expect(root.textContent, `${n} 条：滚到底读到最后一条`).toContain(`第${n - 1}条`);
+      expect(body.querySelectorAll("[data-id]").length, `${n} 条：滚到底之后建过的卡仍有上界`).toBeLessThanOrEqual(60);
+    }
+    expect(built[0], "卡数不随条数涨").toBe(built[1]);
+    expect(built[0]).toBeGreaterThan(0);
+    expect(built[0]).toBeLessThanOrEqual(60);
+  });
+
+  it("★ 按视口取：在跑的开窗建的是尾巴；长了 3 条 ⇒ 人在底部当场画出来，人在上面只接成占位、滚回底部才画", async () => {
+    const { root, scroll, body } = await skeletonWindow(300, "running");
+    expect(root.textContent, "尾巴画着").toContain("第299条");
+    expect(root.textContent, "开头不建").not.toContain("派活·开头");
+    const grow = (from: number): void => {
+      for (let s = from; s < from + 3; s++) {
+        h.index!.push(fact(s));
+        h.records.set(s, recordOf(say(`c${s}`, `第${s}条`)));
+      }
+    };
+    scroll.scrollTop = scroll.scrollHeight - VIEW;
+    grow(300);
+    frame([{ ...RUN, state: "running", active_ms: T0 + 120_000 }]);
+    await settle();
+    await settle();
+    expect(root.textContent, "人在底部 ⇒ 新那 3 条画出来").toContain("第302条");
+    scroll.scrollTop = 0;
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    grow(303);
+    frame([{ ...RUN, state: "running", active_ms: T0 + 180_000 }]);
+    await settle();
+    await settle();
+    expect(root.textContent, "人在上面 ⇒ 不建卡").not.toContain("第305条");
+    expect(body.querySelectorAll("[data-id]").length).toBeLessThanOrEqual(60);
+    scroll.scrollTop = scroll.scrollHeight - VIEW;
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    await settle();
+    expect(root.textContent, "滚回底部 ⇒ 画出来").toContain("第305条");
+  });
+
+  it("★ 按视口取：一段正文没取到 ⇒ 那一句挂在时间线那一段后面（不夹进卡与占位之间），再滚到那里取到了 ⇒ 画出来、那一句摘掉", async () => {
+    h.rangeFail = true;
+    const { root, scroll, body } = await skeletonWindow(300, "running");
+    const err = root.querySelector<HTMLElement>(".block-agent-error");
+    expect(err?.textContent).toContain(copyText("runs.timeline.failed"));
+    expect(body.contains(err), "不在按行号排的那一段里").toBe(false);
+    expect(root.textContent).not.toContain("第299条");
+    scroll.scrollTop = scroll.scrollHeight - VIEW;
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    await settle();
+    expect(root.textContent).toContain("第299条");
+    expect(root.querySelector(".block-agent-error"), "取到了 ⇒ 摘掉").toBeNull();
+  });
+
+  it("★ 按视口取：要滚到的派出卡还没落地 ⇒ 落地了再闪；派出卡照运行表标状态", async () => {
+    const { root } = await skeletonWindow(300, "running", (w) => {
+      h.records.set(299, recordOf(agentCallRow("t9")));
+      w.showCard("t9");
+    });
+    const card = root.querySelector<HTMLElement>('[data-role="run-card"]');
+    expect(card, "派出卡落地了").not.toBeNull();
+    expect(card!.classList.contains("search-hit-flash"), "落地了再闪").toBe(true);
   });
 
   it("回到派出它的地方：主会话派的 ⇒ 交主窗口滚到那张派出卡", async () => {

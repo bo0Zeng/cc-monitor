@@ -2,11 +2,11 @@
 //! 线上字节不变由各金样钉着（transparent：序列化成的仍是那个串）。
 
 use super::AgentKind;
-use crate::listing::{HistoryGroup, HistoryRow, RawRow};
-use crate::needs::{LoginStartReq, ManualItem};
-use crate::record::Record;
-use crate::search::SessionHits;
-use crate::session::{ForkFacts, TermSession};
+use crate::sessions::asks::needs::{LoginStartReq, ManualItem};
+use crate::sessions::history::listing::{HistoryGroup, HistoryRow, RawRow};
+use crate::sessions::history::search::SessionHits;
+use crate::sessions::record::Record;
+use crate::sessions::session::{ForkFacts, TermSession};
 
 fn kind(_: &AgentKind) {}
 

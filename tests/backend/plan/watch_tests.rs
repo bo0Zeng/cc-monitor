@@ -54,12 +54,29 @@ fn only_the_plan_repo_and_declared_files_concern_us() {
     );
 }
 
-/// 等一帧这个工作区的推送，回它的摘要。
-fn next_rev(rx: &mut tokio::sync::broadcast::Receiver<Change>, ws: &str, what: &str) -> String {
+/// 等公共推送通道上一帧这个工作区的 `changed {plan}`，回它的摘要。
+fn next_rev(
+    rx: &mut tokio::sync::broadcast::Receiver<crate::wire::Changed>,
+    ws: &str,
+    what: &str,
+) -> String {
+    next_push(rx, ws, what).0
+}
+
+/// 等公共推送通道上一帧这个工作区的 `changed {plan}`，回它的（摘要 · 要你看的数）；别的判据推的帧跳过。
+fn next_push(
+    rx: &mut tokio::sync::broadcast::Receiver<crate::wire::Changed>,
+    ws: &str,
+    what: &str,
+) -> (String, u64) {
     let t0 = std::time::Instant::now();
     loop {
         match rx.try_recv() {
-            Ok((w, rev, _)) if w == ws => return rev,
+            Ok(crate::wire::Changed::Plan {
+                key,
+                rev: Some(rev),
+                body: Some(b),
+            }) if key == ws => return (rev, b.needs),
             Ok(_) => {}
             Err(_) => {
                 assert!(t0.elapsed() < guard_core::wall::CEILING, "{what}");
@@ -79,7 +96,7 @@ fn deleting_a_declared_file_in_a_slice_repo_rereads() {
     let doc = product(&d, "repos/alpha");
     let sp = spots(&doc);
     let reread: Reread = Arc::new(move |_p: &Path| Some((("r2".to_string(), 0), sp.clone())));
-    let mut rx = changes().subscribe();
+    let mut rx = crate::wire::pushed::changes().subscribe();
     let _w = watch(&d, spots(&doc), Some(("r1".into(), 0)), reread).unwrap();
     let ws = d.to_string_lossy().to_string();
     std::fs::remove_file(d.join("repos/alpha/src/read.txt")).unwrap();
@@ -107,7 +124,7 @@ fn the_watched_repos_follow_the_registered_path() {
         };
         Some(((rev, 0), moved.clone()))
     });
-    let mut rx = changes().subscribe();
+    let mut rx = crate::wire::pushed::changes().subscribe();
     let _w = watch(
         &d,
         spots(&product(&d, "repos/alpha")),
@@ -143,7 +160,7 @@ fn a_change_pushes_only_when_the_rev_moves() {
         };
         Some(((rev, 0), Spots::default()))
     });
-    let mut rx = changes().subscribe();
+    let mut rx = crate::wire::pushed::changes().subscribe();
     let _w = watch(&d, Spots::default(), Some(("r1".into(), 0)), reread).unwrap();
     let ws = d.to_string_lossy().to_string();
 
@@ -158,17 +175,7 @@ fn a_change_pushes_only_when_the_rev_moves() {
         std::thread::yield_now();
     }
     std::fs::write(d.join(".planned-build/.env"), "{}").unwrap();
-    let t1 = std::time::Instant::now();
-    let got = loop {
-        match rx.try_recv() {
-            Ok((w, rev, _)) if w == ws => break rev,
-            Ok(_) => {}
-            Err(_) => {
-                assert!(t1.elapsed() < guard_core::wall::CEILING, "摘要变了却没推");
-                std::thread::yield_now();
-            }
-        }
-    };
+    let got = next_rev(&mut rx, &ws, "摘要变了却没推");
     assert_eq!(got, "r2", "第一次重读摘要没变，不许推");
 }
 
@@ -178,22 +185,14 @@ fn a_change_in_the_need_count_alone_also_pushes() {
     let d = scratch("watch-needs");
     std::fs::create_dir_all(d.join(".planned-build/alpha")).unwrap();
     let reread: Reread = Arc::new(move |_p: &Path| Some((("r1".to_string(), 2), Spots::default())));
-    let mut rx = changes().subscribe();
+    let mut rx = crate::wire::pushed::changes().subscribe();
     let _w = watch(&d, Spots::default(), Some(("r1".into(), 1)), reread).unwrap();
     let ws = d.to_string_lossy().to_string();
     std::fs::write(d.join(".planned-build/alpha/图.md"), "x").unwrap();
-    let t0 = std::time::Instant::now();
-    let got = loop {
-        match rx.try_recv() {
-            Ok((w, rev, n)) if w == ws => break (rev, n),
-            Ok(_) => {}
-            Err(_) => {
-                assert!(t0.elapsed() < guard_core::wall::CEILING, "数变了却没推");
-                std::thread::yield_now();
-            }
-        }
-    };
-    assert_eq!(got, ("r1".to_string(), 2));
+    assert_eq!(
+        next_push(&mut rx, &ws, "数变了却没推"),
+        ("r1".to_string(), 2)
+    );
 }
 
 /// 一片声明了 `n` 份文件（分在几十层目录里，照 cc-monitor 那样几千份）的成品。

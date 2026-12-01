@@ -21,6 +21,8 @@
  */
 
 import { copyText } from "../copy-table";
+import { UI_FEATURES } from "../features";
+import { onAny, pickCell } from "../ui-feature";
 
 export type Category = "Tab" | "Term" | "App" | "Beh" | "Panel";
 
@@ -32,11 +34,12 @@ export type Category = "Tab" | "Term" | "App" | "Beh" | "Panel";
  * - `nav`：焦点在主区或标签页栏；
  * - `bare`：单键规则 —— 焦点在主区或标签页栏，且没有浮层 / 对话框 / 输入焦点。用户改成带修饰键的键 ⇒ 按 `any` 算；
  * - `bar`：焦点在标签页栏里（栏里的挪位 · 改名；带修饰键也只在栏里）；
- * - `session`：焦点在主区或会话的输入框里（回到底部：输入框里也按得到，这一下归我们、光标不动）。
+ * - `session`：焦点在主区或会话的输入框里（回到底部：输入框里也按得到，这一下归我们、光标不动）；
+ * - `rest`：会话页空闲 —— 焦点什么都不在，或就落在消息流容器本身上（Esc 离开输入框后焦点就在那里）；消息流里的按钮 · 链接 · 折叠头上不算。
  *
  * 作用范围不相交的几个动作可以分到同一个键上（`Alt+↑`：主区上一轮 · 栏里往上挪），按下时按焦点在哪取放行的那一个。
  */
-export type Scope = "any" | "idle" | "main" | "nav" | "bare" | "bar" | "session";
+export type Scope = "any" | "idle" | "main" | "nav" | "bare" | "bar" | "session" | "rest";
 
 export interface Action {
   /** 稳定 id，进 config 的 key */
@@ -59,70 +62,62 @@ export interface Action {
   readonly scope: Scope;
   /** 另一个固定的键（不进配置、改不了），例如菜单键之于 `Shift+F10`。 */
   readonly also?: string;
+  /** 接在表里哪一格（见 [`ActionCell`]）；不带 ⇒ 那个功能默认那一格。 */
+  readonly cell?: ActionCell;
 }
 
 /**
- * 全部 action 清单。**顺序 = 编辑器 UI 表格里的显示顺序**（同 category 内手工排）。
+ * 一个功能的动作在表里分几段时，后面几段的格名：`pages` 跟在「设置」后面（开某一页）· `start` 跟在开页那几条后面 · `panels` 表尾（底部面板）。
+ */
+export type ActionCell = "pages" | "start" | "panels";
+
+/** 各功能登的动作登的那个 `available`：第一次接进表时记在那个对象自己身上（本模块再求值也认得，`Symbol.for` 全局同一个）。 */
+const LISTED_KEY = Symbol.for("ccm.action.listedAvailable");
+const LISTED = {
+  has: (a: Action): boolean => Object.prototype.hasOwnProperty.call(a, LISTED_KEY),
+  set: (a: Action, v: boolean): void => void Object.defineProperty(a, LISTED_KEY, { value: v, enumerable: false }),
+  get: (a: Action): boolean | undefined => (a as unknown as Record<symbol, boolean | undefined>)[LISTED_KEY],
+};
+
+/**
+ * 登记处里那个功能登的动作（`features/index.ts`）：经 [`pickCell`] 按功能名与格名挑，接在表里那一格（登的那一个对象本身，不另拷）；
+ * 它的 `available` 换成现问：登的那个值 ＋ 那个功能有没有一台开着（[`onAny`]）——都不开 ⇒ 编辑器灰显、分派器不放行。
+ */
+const featureActions = (name: string, cell?: ActionCell): readonly Action[] =>
+  pickCell(UI_FEATURES, (f) => f.actions, name, cell).map((a) => {
+    // 登的那个值只取一回（本模块再求值时读到的已是换过的 getter，不能再当登的值）。
+    if (!LISTED.has(a)) LISTED.set(a, a.available);
+    const listed = LISTED.get(a)!;
+    Object.defineProperty(a, "available", { get: () => listed && onAny(name), configurable: true, enumerable: true });
+    if (!Object.prototype.hasOwnProperty.call(a, OFF_KEY)) Object.defineProperty(a, OFF_KEY, { get: () => !onAny(name), enumerable: false });
+    return a;
+  });
+
+/** 功能登的动作「那个插件各台都不开」那一问（第一次接进表时挂在那个对象上，`Symbol.for` 全局同一个）。 */
+const OFF_KEY = Symbol.for("ccm.action.pluginOff");
+
+/** 这个动作是不是登它的那个插件各台都不开（编辑器据此不列；公共的 · 预留的 ⇒ `false`）。 */
+export function pluginOff(a: Action): boolean {
+  return (a as unknown as Record<symbol, boolean | undefined>)[OFF_KEY] === true;
+}
+
+/**
+ * 全部 action 清单。**顺序 = 编辑器 UI 表格里的显示顺序**（同 category 内手工排）：各功能登的动作照功能名与格名接回原格。
  *
  * 加新 action 时：
- *  1. 这里加一条
- *  2. main.ts 里 `dispatcher.bind("<id>", callback)`
+ *  1. 公共的写在这里；归某个功能的登在它自己那份（`features/<f>/*-entries.ts`），这里按功能名（与格名）接
+ *  2. 绑处理函数：公共的在 main.ts，功能的在它的 `*-wiring.ts`（`dispatcher.bind("<id>", callback)`）
  *  3. （如果是预留）`available: false`〔预留位不留 —— 真做时再加〕
  */
-// 主视图不接受文本输入 ⇒ 导航多用单键；单键只在主区 / 标签页栏、没有浮层与输入焦点时生效（`Scope`）。
 export const ACTIONS: ReadonlyArray<Action> = [
-  // ===== Tab =====
-  { id: "tab.next", label: copyText("keybindingActions.tab.next"), category: "Tab", default: "BracketRight", available: true, scope: "bare" },
-  { id: "tab.prev", label: copyText("keybindingActions.tab.prev"), category: "Tab", default: "BracketLeft", available: true, scope: "bare" },
-  { id: "tab.jump-1", label: copyText("keybindingActions.tab.jump1"), category: "Tab", default: "Digit1", available: true, scope: "bare" },
-  { id: "tab.jump-2", label: copyText("keybindingActions.tab.jump2"), category: "Tab", default: "Digit2", available: true, scope: "bare" },
-  { id: "tab.jump-3", label: copyText("keybindingActions.tab.jump3"), category: "Tab", default: "Digit3", available: true, scope: "bare" },
-  { id: "tab.jump-4", label: copyText("keybindingActions.tab.jump4"), category: "Tab", default: "Digit4", available: true, scope: "bare" },
-  { id: "tab.jump-5", label: copyText("keybindingActions.tab.jump5"), category: "Tab", default: "Digit5", available: true, scope: "bare" },
-  { id: "tab.jump-6", label: copyText("keybindingActions.tab.jump6"), category: "Tab", default: "Digit6", available: true, scope: "bare" },
-  { id: "tab.jump-7", label: copyText("keybindingActions.tab.jump7"), category: "Tab", default: "Digit7", available: true, scope: "bare" },
-  { id: "tab.jump-8", label: copyText("keybindingActions.tab.jump8"), category: "Tab", default: "Digit8", available: true, scope: "bare" },
-  { id: "tab.jump-9", label: copyText("keybindingActions.tab.jump9"), category: "Tab", default: "Digit9", available: true, scope: "bare" },
-  { id: "tab.close-archived", label: copyText("sessionState.closeEnded.shortcut"), category: "Tab", default: "KeyW", available: true, scope: "bare" },
-  { id: "tab.open-cwd", label: copyText("tabBarView.tab.cwdHint"), category: "Tab", default: "KeyE", available: true, scope: "bare" },
-  { id: "tab.pop-out", label: copyText("history.menu.openWindow"), category: "Tab", default: "KeyN", available: true, scope: "bare" },
-  // 在当前标签页上开右键菜单（会话头「更多」是同一份菜单）。菜单键是固定的另一个键。
-  { id: "tab.context-menu", label: copyText("keybindingActions.tab.menu"), category: "Tab", default: "Shift+F10", available: true, scope: "nav", also: "ContextMenu" },
-  // 下一个待答请求（核心合好的那一列，在这里就能当场答完的）。带 Ctrl：任何时候都要能按到。
-  { id: "asks.next", label: copyText("tabBar.asks.hint"), category: "Tab", default: "Ctrl+KeyJ", available: true, scope: "any" },
-  // 下一个需手动（答不了的会话在前、计划项在后）：多半要去终端或别处，默认不绑（Ctrl+Shift+J 在 webview 里常是开发者工具，不抢）。
-  { id: "manual.next", label: copyText("tabBar.manual.hint"), category: "Tab", default: null, available: true, scope: "any" },
-  // 会话内查找（大纲在同一块面板里）：只搜当前 tab 这一份会话；跨全部会话的全文搜索在历史页里。
-  { id: "session.find", label: copyText("sessionHead.act.find"), category: "Tab", default: "Ctrl+KeyF", available: true, scope: "any" },
-  // 会话内查找的两个开关：范围「全部 ⇄ 用户」· 含工具输出与思考。只在焦点在查找面板 / 查找条里时由它自己认（`find-strip.ts`，不经全局派发）。
-  { id: "session.find-scope-user", label: copyText("keybindingActions.session.findScopeUser"), category: "Tab", default: "Alt+KeyU", available: true, scope: "any" },
-  { id: "session.find-tools", label: copyText("keybindingActions.session.findTools"), category: "Tab", default: "Alt+KeyT", available: true, scope: "any" },
-  // 调整会话头按钮（编辑浮层锚在会话头「⋯」下方；默认不绑键，命令面板 · 按钮排右键 ·「⋯」里都有）。
-  { id: "sessionHead.edit", label: copyText("keybindingActions.sessionHead.edit"), category: "Tab", default: null, available: true, scope: "any" },
-  // 过程默认展开 / 折起：完成的轮把过程折成一行，这一键全部摊开 / 全部收回。
-  { id: "session.toggle-process", label: copyText("keybindingActions.session.toggleProcess"), category: "Tab", default: "Ctrl+KeyO", available: true, scope: "any" },
-  // 上 / 下一轮（轮次刻度的键盘那一半）· 回到底部。
-  { id: "session.prev-turn", label: copyText("keybindingActions.session.prevTurn"), category: "Tab", default: "Alt+ArrowUp", available: true, scope: "main" },
-  { id: "session.next-turn", label: copyText("keybindingActions.session.nextTurn"), category: "Tab", default: "Alt+ArrowDown", available: true, scope: "main" },
-  { id: "session.to-bottom", label: copyText("keybindingActions.session.toBottom"), category: "Tab", default: "Ctrl+End", available: true, scope: "session" },
-  // 标签页栏里（焦点在栏里时）：挪一格（跨过组边界就进 / 出那个组；组头上 ＝ 整组挪）· 出组 · 与上一个成组 · 改名（标签页上改它的名、组头上改组名）。
-  { id: "tabBar.move-up", label: copyText("keybindingActions.tabBar.moveUp"), category: "Tab", default: "Alt+ArrowUp", available: true, scope: "bar" },
-  { id: "tabBar.move-down", label: copyText("keybindingActions.tabBar.moveDown"), category: "Tab", default: "Alt+ArrowDown", available: true, scope: "bar" },
-  { id: "tabBar.leave-group", label: copyText("tabMenu.collection.remove"), category: "Tab", default: "Alt+ArrowLeft", available: true, scope: "bar" },
-  { id: "tabBar.join-prev", label: copyText("keybindingActions.tabBar.joinPrev"), category: "Tab", default: "Alt+ArrowRight", available: true, scope: "bar" },
-  { id: "tabBar.rename", label: copyText("rsFilewinWriteops.label.rename"), category: "Tab", default: "F2", available: true, scope: "bar" },
-  // 焦点在主区与标签页栏之间轮（输入框里也能跳出来）。
-  { id: "tabBar.focus-cycle", label: copyText("keybindingActions.tabBar.focusCycle"), category: "Tab", default: "F6", available: true, scope: "any" },
-
-  // ===== Terminal =====
-  { id: "terminal.bring-front", label: copyText("terminal.head.front"), category: "Term", default: "Backquote", available: true, scope: "bare" },
+  // ===== Tab · Terminal =====（sessions 默认那一格）
+  ...featureActions("sessions"),
 
   // ===== App =====
   { id: "app.open-settings", label: copyText("mobDrawer.settings.aria"), category: "App", default: "Comma", available: true, scope: "bare" },
-  { id: "app.toggle-history", label: copyText("main.cmd.openHistory"), category: "App", default: "KeyH", available: true, scope: "bare" },
-  { id: "app.toggle-plan", label: copyText("plan.page.title"), category: "App", default: "KeyP", available: true, scope: "bare" },
-  // 新建会话（同栏顶「＋」：起在此刻那个标签页的那台、那个目录）。带 Ctrl：单键 N 是在新窗口打开。
-  { id: "app.new-session", label: copyText("main.cmd.newSession"), category: "App", default: "Ctrl+KeyN", available: true, scope: "any" },
+  ...featureActions("sessions", "pages"),
+  ...featureActions("plan"),
+  ...featureActions("sessions", "start"),
   { id: "app.open-command-bar", label: copyText("keybindingActions.app.commandBar"), category: "App", default: "Ctrl+KeyK", available: true, scope: "any" },
   { id: "app.keys", label: copyText("main.cmd.keys"), category: "App", default: "Shift+Slash", available: true, scope: "bare" },
   { id: "app.minimize", label: copyText("main.cmd.minimize"), category: "App", default: "Ctrl+KeyM", available: true, scope: "any" },
@@ -131,7 +126,8 @@ export const ACTIONS: ReadonlyArray<Action> = [
   { id: "app.zoom-out", label: copyText("main.cmd.zoomOut"), category: "App", default: "Ctrl+Minus", available: true, scope: "any" },
   { id: "app.zoom-reset", label: copyText("main.cmd.zoomReset"), category: "App", default: "Ctrl+Digit0", available: true, scope: "any" },
   { id: "app.toggle-tab-bar", label: copyText("keybindingActions.app.toggleTabBar"), category: "App", default: null, available: true, scope: "any" },
-  { id: "app.open-cc-bus", label: copyText("main.cmd.openCcBus"), category: "App", default: null, available: true, scope: "any" },
+  ...featureActions("bus"),
+  ...featureActions("screens"),
   { id: "overlay.close", label: copyText("keybindingActions.app.closeOverlay"), category: "App", default: "Escape", available: true, scope: "any" },
   // 撤销刚才那一步（最近一条还开着的撤销提示）。输入框里的 Ctrl+Z 归输入框。
   { id: "app.undo", label: copyText("kit.toast.undo"), category: "App", default: "Ctrl+KeyZ", available: true, scope: "idle" },
@@ -141,9 +137,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
   { id: "behavior.toggle-bring-monitor", label: copyText("keybindingActions.behavior.autoFront"), category: "Beh", default: null, available: true, scope: "any" },
 
   // ===== Panel =====
-  { id: "panel.toggle-tasks", label: copyText("tasksPanel.page.title"), category: "Panel", default: "KeyT", available: true, scope: "bare" },
-  { id: "panel.toggle-agents", label: copyText("beProfile.slot.agent"), category: "Panel", default: "KeyA", available: true, scope: "bare" },
-  { id: "panel.toggle-terminal", label: copyText("sessionHead.act.terminal"), category: "Panel", default: "Ctrl+Backquote", available: true, scope: "any" },
+  ...featureActions("sessions", "panels"),
 ] as const;
 
 /** 全部已注册 action 的 id 联合类型；调用方 `bind(id, ...)` 时 TS 检查拼写 */
@@ -174,6 +168,7 @@ export const SCOPE_LABEL: Record<Scope, string> = {
   bare: copyText("keys.scope.bare"),
   bar: copyText("keys.group.bar"),
   session: copyText("keys.scope.session"),
+  rest: copyText("keys.scope.rest"),
 };
 
 /** Category → 表头标签 */

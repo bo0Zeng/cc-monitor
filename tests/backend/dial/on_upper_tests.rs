@@ -46,7 +46,7 @@ fn run(m: Value, cmd: &str) -> Result<String, Said> {
 /// 流进 `terminal-ssh` 的远端命令的全部来路（起会话只有那一行 `ccm …`，就地 resume 那一格外层包一层 tmux）×
 /// 那一行的字节表的每一格 × 典型工作目录 ⇒ `(哪条, 渲出来的命令)`。渲不出来的（拒）不在里面。
 fn every_rendered_remote_command(cwds: &[&str]) -> Vec<(String, String)> {
-    use crate::control::launch_render::ccm_invocation::test_support as table;
+    use crate::control::sessions::launch::launch_render::ccm_invocation::test_support as table;
     let mut out = Vec::new();
     for c in table::cells() {
         for cwd in std::iter::once(c.1.cwd.clone()).chain(cwds.iter().map(|d| Some(d.to_string())))
@@ -173,11 +173,12 @@ async fn window_face(record: Option<&'static str>, raw: String) -> (Vec<u32>, bo
         "devbox",
         json!({ "terminals": [], "why": "detached", "tmux": true }).to_string(),
     )]);
-    let req: crate::faces::session_window_face::SessionWindowReq = serde_json::from_value(
-        json!({ "machine": "devbox", "sid": "0b9c3f2e-1111-4222-8333-944455556666" }),
-    )
-    .unwrap();
-    let got = crate::faces::session_window_face::answer_with(
+    let req: crate::faces::sessions::session_window_face::SessionWindowReq =
+        serde_json::from_value(
+            json!({ "machine": "devbox", "sid": "0b9c3f2e-1111-4222-8333-944455556666" }),
+        )
+        .unwrap();
+    let got = crate::faces::sessions::session_window_face::answer_with(
         &req,
         |_| unreachable!("远端会话不读本机的会话"),
         move || Ok(raw),
@@ -206,7 +207,7 @@ async fn window_face(record: Option<&'static str>, raw: String) -> (Vec<u32>, bo
 #[tokio::test]
 #[cfg(unix)]
 async fn a_resident_call_stops_waiting_once_the_asker_is_gone() {
-    use crate::control::resident::{call_while, stdout_gone};
+    use crate::control::machines::resident::{call_while, stdout_gone};
     use crate::platform::child::Deadline;
     let dh = std::env::temp_dir().join("ra-gone");
     let _ = std::fs::remove_dir_all(&dh);

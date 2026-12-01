@@ -846,11 +846,11 @@ body.settings-window-mode .settings-panel {
 
 .settings-data-item {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr auto auto auto auto auto;
   grid-template-areas:
-    "label  class  meta  open"
-    "desc   desc   desc  desc"
-    "path   path   path  path";
+    "label  class  meta  io    rate  open"
+    "desc   desc   desc  desc  desc  desc"
+    "path   path   path  path  path  path";
   gap: 2px 8px;
   padding: 6px 6px;
   border-top: 1px dashed var(--border-soft);
@@ -916,6 +916,26 @@ body.settings-window-mode .settings-panel {
 
 .settings-data-item.exists .settings-data-item-meta {
   color: var(--text-2);
+}
+
+.settings-data-item-io,
+.settings-data-item-rate {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-2);
+}
+
+.settings-data-item-io {
+  grid-area: io;
+}
+
+.settings-data-item-rate {
+  grid-area: rate;
+}
+
+.settings-data-item-io.grey,
+.settings-data-item-rate.grey {
+  color: var(--text-faint);
 }
 
 .settings-data-item-actions {
@@ -1004,11 +1024,6 @@ body.settings-window-mode .settings-panel {
   margin-top: 4px;
   font-size: var(--font-size-small);
   color: var(--warn);
-}
-
-.settings-input-select {
-  width: 220px;
-  cursor: pointer;
 }
 
 /* 单项"恢复默认"按钮：贴在每个 settings-row 右侧 */
@@ -1474,37 +1489,6 @@ body.settings-window-mode .settings-panel {
 
 .pf-dot-err {
   background: var(--error);
-}
-
-/* === T03 待贴文本统一组件 ===
-   三句话（贴到哪 / 怎么合并 / 怎样才生效）常驻屏幕而不是只在 toast 里闪一下；
-   warning 用 warn 色——它说的是"你选的形态与盘上现状冲突"，是需要看见的提醒。 */
-.paste-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 8px 0;
-}
-
-.paste-block-out {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-small);
-  width: 100%;
-  /* 迁移前 A3 是 <pre class="remote-wrapper-snippet">（`white-space: pre` + 横向滚动）。
-     换成 textarea 后默认软换行，29 行的 wrapper 片段会被折得很难读——把语义补回来。 */
-  white-space: pre;
-  overflow-x: auto;
-}
-
-.paste-block-target,
-.paste-block-merge,
-.paste-block-activation {
-  font-size: var(--font-size-small);
-  color: var(--text-faint);
-}
-
-.paste-block-target {
-  font-family: var(--font-mono);
 }
 
 /* === T07：分区块隔离的失败态 + B03/B04 补齐的 CSS ===
@@ -2129,16 +2113,6 @@ body.settings-window-mode .settings-panel {
   font-size: var(--font-size-mono);
 }
 
-.acct-detail-model {
-  width: 200px;
-  height: var(--control-h);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-s);
-  background: var(--field-bg);
-  color: var(--text);
-}
-
 .acct-detail-scope,
 .acct-detail-err {
   color: var(--text-2);
@@ -2175,6 +2149,31 @@ body.settings-window-mode .settings-panel {
 
 .acct-key-form > :last-child {
   grid-column: 1 / -1;
+}
+
+/* 鉴权方式 · 模型名映射（建号 · 改号同一组）：各占整行；建号表单里包一层 `.acct-new-wide`（hidden 切的是那一层）。 */
+.acct-auth,
+.acct-models {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+}
+
+.acct-new-wide {
+  grid-column: 1 / -1;
+}
+
+.acct-auth-note {
+  color: var(--text-2);
+  font-size: var(--font-size-small);
+  white-space: pre-line;
+}
+
+.acct-models-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-4);
 }
 
 .acct-new {

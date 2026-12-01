@@ -11,7 +11,7 @@
 //! - 判的是「做得到」这根轴的声明，不是「编得过」（门禁的 `winchk-backend` / `muslbuild`），更不是真机上跑得起来；
 //!   macOS 一列是纯声明（没有产线、没有编译门禁）。
 
-use crate::control::ccm::CCM_TMUX_CARRIED;
+use crate::control::sessions::launch::ccm::CCM_TMUX_CARRIED;
 use crate::platform::tmux::{TmuxPlatform, TMUX_PLATFORM};
 use std::collections::BTreeSet;
 
@@ -99,15 +99,15 @@ fn unavailable_on(t: Target) -> Vec<String> {
     .collect()
 }
 
-/// 那个 target 上的 `(面, 名)`：帧面 `inbound::REGISTRY` ＋ CLI 面闸门认的子命令（`stream::cli::is_subcommand`；经 `spec_for` 派生的跟着帧面那一条走）。
+/// 那个 target 上的 `(面, 名)`：帧面 `commands_in(FEATURES)` ＋ CLI 面闸门认的子命令（`stream::cli::is_subcommand`；经 `spec_for` 派生的跟着帧面那一条走）。
 fn faces_on(t: Target) -> BTreeSet<(&'static str, &'static str)> {
     let gone = unavailable_on(t);
     let off = |name: &str| gone.iter().any(|g| g == name);
-    let wire = crate::stream::inbound::REGISTRY
-        .iter()
-        .map(|s| s.name)
-        .filter(|n| !off(n))
-        .map(|n| ("wire-commands", n));
+    let wire =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .filter(|n| !off(n))
+            .map(|n| ("wire-commands", n));
     let cli = crate::stream::cli::tests::subcommands()
         .iter()
         .copied()
@@ -181,10 +181,10 @@ fn every_target_has_the_same_commands_except_the_registered_gaps() {
 // ══════════════ 机制声明的反方向：从实现那一侧对声明 ══════════════
 //
 // 上面那条现推只读声明 —— 声明漏一格，那条命令在 Windows 上就被现推成「做得到」，而两向相等照样绿。下面两条补这一向：
-// - **帧面**：`inbound::REGISTRY` 每条命令的处理器函数（`impl Handle for <类型>` 那一块），沿**函数级调用图**（[`fn_graph`]）
+// - **帧面**：`commands_in(FEATURES)` 每条命令的处理器函数（`impl Handle for <类型>` 那一块），沿**函数级调用图**（[`fn_graph`]）
 //   能不能走到一个**真起 `tmux`** 的函数（`Command::new("tmux")`，或经 `platform::shell::posix_shell` 起 shell 送 tmux 脚本的那一个）。
 //   够得着的 == 声明 `no_tmux` 的 ∪ 登记的「够得着但 tmux 只是可选的」。
-// - **ccm 面**：`control::ccm::CAPABILITIES` 每一条配一个最小探针 argv，经**真解析器 ＋ 真计划**（`argv::parse_layered` → `plan::build`，纯、不起进程）
+// - **ccm 面**：`control::sessions::launch::ccm::CAPABILITIES` 每一条配一个最小探针 argv，经**真解析器 ＋ 真计划**（`argv::parse_layered` → `plan::build`，纯、不起进程）
 //   看它落在哪条路上：容器 ⇒ 靠 tmux；直路 ⇒ 它在直路上必须**有效果**（计划与基线不同），否则它离了 tmux 什么都不做；
 //   接回按宿主分（托管名单在执行那一刻才认），计划层判不了 ⇒ 进例外表。
 //   靠 tmux 的 ∪ 登记的例外 == `CCM_TMUX_CARRIED`。
@@ -214,7 +214,7 @@ fn backend_tree() -> Tree {
         .collect()
 }
 
-/// `control/gate.rs` → `["control", "gate"]`；`files/mod.rs` → `["files"]`；`lib.rs` → `[]`。
+/// `control/sessions/terminals/gate.rs` → `["control", "sessions", "terminals", "gate"]`（模块路径 == 住址）；`files/mod.rs` → `["files"]`；`lib.rs` → `[]`。
 fn module_of(rel: &str) -> Vec<String> {
     let mut segs: Vec<String> = rel
         .trim_end_matches(".rs")
@@ -660,7 +660,37 @@ fn absolutize_in(
     segs: &[String],
 ) -> Option<Vec<String>> {
     match segs.first()?.as_str() {
-        "crate" => Some(segs[1..].to_vec()),
+        // `crate::a::…`：主包里就是 `a`；拆出去的包（`<包>/Cargo.toml` 在）里，`a` 是本包自己的模块 ⇒ `<包>::a`，
+        //   `a` 就是包名（`extern crate self as <包>`）⇒ `<包>`，否则是引进来的别的包（别名 == 它的目录名）⇒ `a`。
+        "crate" => {
+            let root = guard_core::addr::backend_src_root();
+            let own = me
+                .first()
+                .filter(|c| root.join(c.as_str()).join("Cargo.toml").is_file());
+            let first = segs.get(1)?;
+            Some(match own {
+                Some(c) if first == c => segs[1..].to_vec(),
+                Some(c)
+                    if root.join(c.as_str()).join(format!("{first}.rs")).is_file()
+                        || root
+                            .join(c.as_str())
+                            .join(first.as_str())
+                            .join("mod.rs")
+                            .is_file() =>
+                {
+                    std::iter::once(c.clone())
+                        .chain(segs[1..].iter().cloned())
+                        .collect()
+                }
+                _ => segs[1..].to_vec(),
+            })
+        }
+        // 别的包写全名：`backend_<包>::…` ⇒ `<包>::…`。
+        b if b.starts_with("backend_") && segs.len() > 1 => Some(
+            std::iter::once(b["backend_".len()..].to_string())
+                .chain(segs[1..].iter().cloned())
+                .collect(),
+        ),
         "super" | "self" => {
             let mut base = me.to_vec();
             let mut i = 0;
@@ -1011,6 +1041,33 @@ fn fn_graph(tree: &Tree) -> FnGraph {
         to.remove(at);
         edges.entry(at.clone()).or_default().extend(to);
     }
+    // 扩展点 `need_items`：sessions 那一口（`faces/sessions/history/need_items.rs` 的 `installed`）交的是进程入口装上的那一个
+    // （登记处照开着的插件汇成，函数指针，调用图看不见）⇒ 那一口连到各插件登记行 `need_items: Some(<路径>)` 点名的那个函数。
+    let slot = find(
+        &["faces/sessions/history/need_items.rs".to_string()],
+        "installed",
+        None,
+        false,
+    );
+    for (rel, src) in tree
+        .iter()
+        .filter(|(r, _)| r.starts_with("stream/inbound/registry/"))
+    {
+        for (i, _) in src.match_indices("need_items: Some(") {
+            let rest = &src[i + "need_items: Some(".len()..];
+            let Some(end) = rest.find(')') else { continue };
+            let segs: Vec<String> = rest[..end]
+                .split("::")
+                .map(|s| s.trim().to_string())
+                .collect();
+            let Some(p) = absolutize_in(&module_of(rel), &BTreeSet::new(), &segs) else {
+                continue;
+            };
+            for s in &slot {
+                edges.entry(s.clone()).or_default().extend(resolve(&p));
+            }
+        }
+    }
     let impls = per_file
         .into_iter()
         .map(|(rel, f)| (rel, f.impls))
@@ -1051,24 +1108,36 @@ fn reachable_fns(
     seen
 }
 
-/// 命令名 → 它的处理器函数（起点）。命令表各族（`stream/inbound/registry/*.rs`）里 typed 那几行
+/// 命令名 → 它的处理器函数（起点）。登记处各功能（`stream/inbound/registry/*.rs`，`mod.rs` 除外）里 typed 那几行
 /// （`typed::blocking::<路径>()` · `typed::asynchronous::<路径>()` · 帧面硬臂那一档 `typed::frame::<路径>()`）点名一个类型，
-/// 命令名从那个类型住的文件里它的 `impl Command for <类型>` 的 `const NAME` 读（异源：不读 `REGISTRY`）。
+/// 命令名从那个类型住的文件里它的 `impl Command for <类型>` 的 `const NAME` 读（异源：不读 `commands_in(FEATURES)`）。
 /// 起点：`impl … Handle for <类型>` 那一块里的函数（住哪份文件都算）；帧面硬臂那几条没有 `Handle`（本体在分派的硬臂里），
-/// 起点退成那个类型住的那份文件里的全部函数。
+/// 起点是那一臂点名叫到的、那个类型住的那份文件里的函数（[`hard_arm_roots`]）；点不出来的退成那份文件里的全部函数。
 fn handler_fns(
     tree: &Tree,
     g: &FnGraph,
 ) -> std::collections::BTreeMap<String, std::collections::BTreeSet<FnAt>> {
+    // 功能文件 ＝ `registry/mod.rs` 里写成 `pub(super) mod X;` 的那几份；私有的 `mod X;` 是插件绑定，不登命令。
+    let mod_rs = tree
+        .get("stream/inbound/registry/mod.rs")
+        .expect("后端树里没找到 `registry/mod.rs`");
     let families: Vec<&String> = tree
         .iter()
-        .filter(|(rel, _)| rel.starts_with("stream/inbound/registry/"))
+        .filter(|(rel, _)| {
+            rel.strip_prefix("stream/inbound/registry/")
+                .and_then(|f| f.strip_suffix(".rs"))
+                .is_some_and(|stem| {
+                    mod_rs
+                        .lines()
+                        .any(|l| l.trim() == format!("pub(super) mod {stem};"))
+                })
+        })
         .map(|(_, src)| src)
         .collect();
     assert!(
         tree.iter()
             .any(|(rel, _)| rel == "stream/inbound/registry/bus.rs"),
-        "后端树里没找到命令表族文件 `bus.rs`（找到 {} 份族文件）—— 遍历坏了",
+        "后端树里没找到登记处文件 `bus.rs`（找到 {} 份登记处文件）—— 遍历坏了",
         families.len()
     );
     let mods: std::collections::BTreeMap<Vec<String>, String> =
@@ -1076,8 +1145,8 @@ fn handler_fns(
     let mut out = std::collections::BTreeMap::new();
     for src in families {
         let at = src
-            .find("const SPECS: &[CommandSpec] = &[")
-            .expect("命令表族文件里锚不住 `SPECS`");
+            .find("const FEATURE: Feature = Feature {")
+            .expect("登记处文件里锚不住 `FEATURE`");
         let table = &src[at..];
         for ctor in [
             "typed::blocking::<",
@@ -1111,18 +1180,26 @@ fn handler_fns(
                     .map(|(rel, _)| rel)
                     .collect();
                 let prefix = format!("{ty}::");
-                let roots: std::collections::BTreeSet<FnAt> = g
-                    .bodies
-                    .keys()
-                    .filter(|(rel, k)| {
-                        if handle_files.is_empty() {
-                            *rel == file
-                        } else {
-                            handle_files.contains(&rel) && k.starts_with(&prefix)
-                        }
-                    })
-                    .cloned()
-                    .collect();
+                let arm = if handle_files.is_empty() {
+                    hard_arm_roots(tree, g, &file, &name)
+                } else {
+                    std::collections::BTreeSet::new()
+                };
+                let roots: std::collections::BTreeSet<FnAt> = if !arm.is_empty() {
+                    arm
+                } else {
+                    g.bodies
+                        .keys()
+                        .filter(|(rel, k)| {
+                            if handle_files.is_empty() {
+                                *rel == file
+                            } else {
+                                handle_files.contains(&rel) && k.starts_with(&prefix)
+                            }
+                        })
+                        .cloned()
+                        .collect()
+                };
                 out.insert(name, roots);
             }
         }
@@ -1130,8 +1207,75 @@ fn handler_fns(
     out
 }
 
+/// 帧面硬臂那一条的起点：分派（`stream/inbound/mod.rs` 的 `dispatch`）里 `arm::<命令名常量> =>`（或 `"<命令>" =>`）那一臂的文本里叫到的、住在那个类型那份文件里的函数。
+/// 那份文件里别的函数（别的入口叫的，如活会话表发布时叫的补记）不经这条命令，不算它的起点。
+/// 一臂 ＝ 臂头那一行起，到下一行缩进不深于臂头、又不是收括号的那一行为止（臂里嵌套的 match 缩进更深，不截断）。
+/// 认「叫到」只看名字宁多勿少：自由函数 `f` 前面不接标识符字符、后面接 `(`（全路径 · `use` 进来的短路径都算）；方法 `T::m` 照 `T::m(` 认。
+/// 分派里找不到那一臂、或那一臂叫不到那份文件里的函数 ⇒ 空，调用方退成整份文件。
+fn hard_arm_roots(
+    tree: &Tree,
+    g: &FnGraph,
+    file: &str,
+    name: &str,
+) -> std::collections::BTreeSet<FnAt> {
+    let none = std::collections::BTreeSet::new;
+    let Some(src) = tree.get("stream/inbound/mod.rs") else {
+        return none();
+    };
+    // 臂头照命令名常量写（`arm::<名字大写、`-` 换 `_`> =>`，常量住分派旁的 `mod arm`）；字面量那一形照认。
+    let konst = format!("arm::{} =>", name.to_uppercase().replace('-', "_"));
+    let literal = format!("\"{name}\" =>");
+    let Some(at) = src.find(&konst).or_else(|| src.find(&literal)) else {
+        return none();
+    };
+    let line_start = src[..at].rfind('\n').map_or(0, |i| i + 1);
+    let indent = at - line_start;
+    if !src[line_start..at].chars().all(char::is_whitespace) {
+        return none();
+    }
+    let rest = &src[at..];
+    let mut end = rest.len();
+    let mut off = 0;
+    for line in rest.split_inclusive('\n') {
+        let t = line.trim_start();
+        let depth = line.len() - t.len();
+        if off > 0 && !t.trim().is_empty() && depth <= indent && !t.starts_with(['}', ')', ']']) {
+            end = off;
+            break;
+        }
+        off += line.len();
+    }
+    let arm: String = rest[..end].chars().filter(|c| !c.is_whitespace()).collect();
+    let called = |k: &str| {
+        let needle = format!("{k}(");
+        arm.match_indices(&needle).any(|(i, _)| {
+            !arm[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    };
+    g.bodies
+        .keys()
+        .filter(|(rel, k)| rel == file && called(k))
+        .cloned()
+        .collect()
+}
+
 /// 够得着 tmux、却**不**声明 `no_tmux` 的命令 —— 逐条写理由（tmux 在它那里是可选的：问不到就降级，命令本身照做）。
 const REACHES_TMUX_WITHOUT_NO_TMUX: &[(&str, &str)] = &[
+    (
+        "screen-open",
+        "给了 operator ⇒ 经 sessions 的 session-open 在托管终端里起操作者会话：托管终端不要 tmux，够得着 tmux 的只是起会话那一路共用的列名单；起不来回 operator_failed、屏收掉，不半开",
+    ),
+    (
+        "screen-close",
+        "有操作者 ⇒ 经 sessions 的 sessions-stop 停它：列名单那一路够得着 tmux；停不成只记一行，照样关屏",
+    ),
+    (
+        "screen-launch",
+        "在屏上起程序经 sessions 起一个托管终端：托管终端不要 tmux，够得着 tmux 的只是起会话那一路共用的探法，没有 tmux 照样起",
+    ),
     (
         "plan-command",
         "计划 · 需手动那几问造「谁」的脸要问住处，住处经 host::Housing 问 tmux；tmux 不在 ⇒ 那一格写无法确定所在终端，其余照答",
@@ -1167,6 +1311,7 @@ const REACHES_TMUX_WITHOUT_NO_TMUX: &[(&str, &str)] = &[
     ("history-search-merge", "同上（几台的搜索并成一列）"),
     ("groups-here", "同上（分组里清单外的那几条活会话）"),
     ("groups-read", "同上（几台的分组并成一份）"),
+    ("groups-write", "同上（改名 · 解散先问各台的分组定发给哪几片）"),
     ("bus-send", "同上（引用图里经清单那几处够到；发消息本身不看宿主）"),
     ("session-self", "同上（引用图里经清单那几处够到；认自己是哪条不看宿主）"),
     (
@@ -1185,7 +1330,7 @@ const REACHES_TMUX_WITHOUT_NO_TMUX: &[(&str, &str)] = &[
     ),
     (
         "terminal-follow-ack",
-        "终端实时预览：帧面硬臂那一档，起点是 `control/terminal_follow.rs` 整份（与 `terminal-follow` 同住）；它自己只往订阅线程送一个回执、不起 tmux",
+        "终端实时预览：帧面硬臂那一档，起点是 `control/sessions/terminals/terminal_follow.rs` 整份（与 `terminal-follow` 同住）；它自己只往订阅线程送一个回执、不起 tmux",
     ),
     (
         "terminal-unfollow",
@@ -1249,16 +1394,16 @@ const REACHES_TMUX_WITHOUT_NO_TMUX: &[(&str, &str)] = &[
     ),
     (
         "profiles-resolve",
-        "设置窗合并预览的「等于」那一行：与 `ccm-print` 同一个 `control/ccm/mod.rs::plan_of`，经会话快照做铸名避让 —— \
+        "设置窗合并预览的「等于」那一行：与 `ccm-print` 同一个 `control/sessions/launch/ccm/mod.rs::plan_of`，经会话快照做铸名避让 —— \
          问不到 ⇒ 不退让、照算；它的能力是合并与渲计划，不是 tmux",
     ),
     (
         "profiles-read",
-        "配置文件整份：`tmux` 那一格问这台有没有 tmux（`faces/profiles_face.rs` 交 `host::tmux::tmux_here`），没 tmux ⇒ `tmux: false`、别的几格照答",
+        "配置文件整份：`tmux` 那一格问这台有没有 tmux（`faces/sessions/launch/profiles_face.rs` 交 `host::tmux::tmux_here`），没 tmux ⇒ `tmux: false`、别的几格照答",
     ),
     (
         "ccm-print",
-        "〔合并主线时本条当场点出〕W5-ALIAS 的别名预览：`control/ccm/mod.rs::plan_of` 经 \
+        "〔合并主线时本条当场点出〕W5-ALIAS 的别名预览：`control/sessions/launch/ccm/mod.rs::plan_of` 经 \
          `host::snapshot().taken_names().ok()` 问一次会话快照做铸名避让 —— 问不到 ⇒ `None` ⇒ 不退让\
          （`plan::build` 头注的诚实降级），预览照出；它的能力是渲计划，不是 tmux",
     ),
@@ -1289,14 +1434,14 @@ fn every_frame_command_that_can_reach_tmux_declares_no_tmux() {
         "真起 tmux 的函数里没有 `host/tmux.rs` 的 `child` —— 取法坏了：{spawners:?}"
     );
     let handlers = handler_fns(&tree, &graph);
-    let names: BTreeSet<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .map(|s| s.name)
-        .collect();
+    let names: BTreeSet<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|s| s.name)
+            .collect();
     assert_eq!(
         handlers.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         names,
-        "从源码里抽到的命令名与 `REGISTRY` 不一致 —— 抽块坏了"
+        "从源码里抽到的命令名与 `commands_in(FEATURES)` 不一致 —— 抽块坏了"
     );
     let unresolved: BTreeSet<&str> = handlers
         .iter()
@@ -1312,11 +1457,11 @@ fn every_frame_command_that_can_reach_tmux_declares_no_tmux() {
         .filter(|(_, from)| !reachable_fns(&graph, from).is_disjoint(&spawners))
         .map(|(n, _)| n.as_str())
         .collect();
-    let declared: BTreeSet<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .filter(|s| s.codes.contains(&crate::wire::NO_TMUX))
-        .map(|s| s.name)
-        .collect();
+    let declared: BTreeSet<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.codes.contains(&crate::wire::NO_TMUX))
+            .map(|s| s.name)
+            .collect();
     let excused: BTreeSet<&str> = REACHES_TMUX_WITHOUT_NO_TMUX
         .iter()
         .map(|(n, _)| *n)
@@ -1345,12 +1490,12 @@ fn every_frame_command_that_can_reach_tmux_declares_no_tmux() {
 const REACHES_HOSTED_BUT_NEEDS_TMUX: &[(&str, &str)] = &[
     (
         "set-launch",
-        "开头先问 tmux（`faces/session_set_face.rs::no_tmux`），确证没有就整条不做（一组只起在 tmux 里）；\
+        "开头先问 tmux（`faces/sessions/session_set_face.rs::no_tmux`），确证没有就整条不做（一组只起在 tmux 里）；\
          够得着托管口是起会话 · 读活会话那一段顺带的",
     ),
     (
         "plan-ask",
-        "开头先问 tmux（`faces/plan_ask_face.rs`：开口那句只跟 tmux），确证没有就不开框；\
+        "开头先问 tmux（`faces/plan/plan_ask_face.rs`：开口那句只跟 tmux），确证没有就不开框；\
          够得着托管口是读计划时造「谁」那张脸问住处（`host::Housing` 列托管终端）顺带的",
     ),
 ];
@@ -1372,11 +1517,11 @@ fn the_hosted_arm_list_is_the_no_tmux_commands_that_reach_the_hosted_port() {
         "托管口里没抽到 `capture` —— 取法坏了，下面两向相等恒假绿：{port:?}"
     );
     let handlers = handler_fns(&tree, &graph);
-    let declared: BTreeSet<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .filter(|s| s.codes.contains(&crate::wire::NO_TMUX))
-        .map(|s| s.name)
-        .collect();
+    let declared: BTreeSet<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .filter(|s| s.codes.contains(&crate::wire::NO_TMUX))
+            .map(|s| s.name)
+            .collect();
     let derived: BTreeSet<&str> = handlers
         .iter()
         .filter(|(n, _)| declared.contains(n.as_str()))
@@ -1424,6 +1569,35 @@ fn tmux_is_spawned_only_in_the_host_tmux_file() {
         tmux_spawning_files(&tree).into_iter().collect::<Vec<_>>(),
         vec!["x.rs".to_string(), "y.rs".to_string()]
     );
+}
+
+/// 🔴 扩展点 `need_items` 那一口在调用图上连到登记行点名的那个函数（合成树：登了 ⇒ 有这条边，没登 ⇒ 没有）。
+#[test]
+fn the_need_items_slot_links_to_what_the_registry_names() {
+    let tree = |line: &str| -> Tree {
+        [
+            (
+                "faces/sessions/history/need_items.rs",
+                "pub fn installed() {}\n",
+            ),
+            ("faces/plan/plan_face.rs", "pub fn need_slices() {}\n"),
+            ("stream/inbound/registry/plan.rs", line),
+        ]
+        .into_iter()
+        .map(|(r, s)| (r.to_string(), s.to_string()))
+        .collect()
+    };
+    let slot: FnAt = (
+        "faces/sessions/history/need_items.rs".into(),
+        "installed".into(),
+    );
+    let plan: FnAt = ("faces/plan/plan_face.rs".into(), "need_slices".into());
+    let on = fn_graph(&tree(
+        "const F: X = X { need_items: Some(crate::faces::plan::plan_face::need_slices), };\n",
+    ));
+    assert!(on.edges[&slot].contains(&plan), "{:?}", on.edges.get(&slot));
+    let off = fn_graph(&tree("const F: X = X { need_items: None, };\n"));
+    assert!(!off.edges.get(&slot).is_some_and(|e| e.contains(&plan)));
 }
 
 /// 🔴 正反两控：引用图在合成树上认得出 `use` 分组 / `super::` / `crate::` 链 / 子模块，也不乱连。
@@ -1520,6 +1694,54 @@ fn the_tmux_reach_ruler_reads_use_as_aliases() {
         edges["h.rs"].iter().collect::<Vec<_>>(),
         vec!["f.rs", "g/mod.rs"],
         "分组里的别名也要认：{edges:?}"
+    );
+}
+
+/// 🔴 正反两控：硬臂起点在合成树上——只取那一臂叫到的（全路径 · 短路径都认，名字是别的名字的尾巴不算）；
+/// 臂里嵌套的 match（`"y" =>` · `_ =>` 缩进更深）不截断；下一臂（不论臂头是串还是常量路径）与它前面的注释不算进来；找不到那一臂 ⇒ 空。
+#[test]
+fn the_hard_arm_roots_are_what_the_arm_calls_not_the_whole_file() {
+    let tree: Tree = [
+        ("lib.rs", "pub mod stream; pub mod asks;"),
+        (
+            "asks/mod.rs",
+            "pub struct Ask;\npub fn ask() {}\npub fn side() {}\nfn helper() {}\nfn never() {}",
+        ),
+        (
+            "stream/inbound/mod.rs",
+            "use crate::asks::helper;\n\
+             fn dispatch(c: &str) {\n    match c {\n        \"ask\" => {\n            match x {\n                \
+             \"y\" => {}\n                _ => {}\n            }\n            mask();\n            \
+             crate::asks::ask();\n            wrap(helper());\n        }\n        \
+             // 下一臂叫 side · never()\n        crate::K => crate::asks::side(),\n        \
+             \"plain\" => crate::asks::side(),\n        arm::BY_NAME => {\n            crate::asks::ask();\n        }\n        \
+             _ => never(),\n    }\n}",
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    let g = fn_graph(&tree);
+    let roots = |cmd: &str| -> Vec<String> {
+        hard_arm_roots(&tree, &g, "asks/mod.rs", cmd)
+            .into_iter()
+            .map(|(_, k)| k)
+            .collect()
+    };
+    assert_eq!(
+        roots("ask"),
+        ["ask", "helper"],
+        "硬臂起点该是那一臂叫到的那几个"
+    );
+    assert_eq!(roots("plain"), ["side"], "一臂到下一臂臂头为止");
+    assert_eq!(
+        roots("by-name"),
+        ["ask"],
+        "臂头照命令名常量写（`arm::BY_NAME`）⇒ 照样认得那一臂"
+    );
+    assert!(
+        roots("missing").is_empty(),
+        "分派里没有那一臂 ⇒ 空（调用方退成整份文件）"
     );
 }
 
@@ -1751,7 +1973,7 @@ const CCM_TMUX_EXCEPTIONS: &[(&str, bool, &str)] = &[
 #[test]
 fn every_ccm_capability_that_rides_tmux_is_declared_tmux_carried() {
     use crate::ccm_line::argv::{test_support::parse, Parsed};
-    use crate::control::ccm::plan::{build, Env, Plan};
+    use crate::control::sessions::launch::ccm::plan::{build, Env, Plan};
     use crate::cross_control::ccm_plan_tests::{library_of, product_row};
     use std::collections::BTreeSet;
     let env = Env {
@@ -1780,7 +2002,10 @@ fn every_ccm_capability_that_rides_tmux_is_declared_tmux_carried() {
             Err(d) => Err(d.0),
         }
     };
-    let caps: BTreeSet<&str> = crate::control::ccm::CAPABILITIES.iter().copied().collect();
+    let caps: BTreeSet<&str> = crate::control::sessions::launch::ccm::CAPABILITIES
+        .iter()
+        .copied()
+        .collect();
     let probed: BTreeSet<&str> = CCM_PROBES.iter().map(|(c, ..)| *c).collect();
     let excepted: BTreeSet<&str> = CCM_TMUX_EXCEPTIONS.iter().map(|(c, ..)| *c).collect();
     assert!(
@@ -1835,7 +2060,7 @@ fn every_ccm_capability_that_rides_tmux_is_declared_tmux_carried() {
     assert_eq!(
         want, declared,
         "\n真靠 tmux 的 ccm 能力（真解析器 ＋ 真计划现推，∪ 登记的例外）与 `CCM_TMUX_CARRIED` 不相等。\n\
-         多出来的（现推靠 tmux、却没登记）⇒ 🔴 没有 tmux 的平台上 `--ccm-probe` 会把它报成做得到 —— 补进 `control/ccm/mod.rs::CCM_TMUX_CARRIED`。\n\
+         多出来的（现推靠 tmux、却没登记）⇒ 🔴 没有 tmux 的平台上 `--ccm-probe` 会把它报成做得到 —— 补进 `control/sessions/launch/ccm/mod.rs::CCM_TMUX_CARRIED`。\n\
          少了的（登记了、现推却落在直路上且有效果）⇒ 那一行登记冤枉了它，或者它的依据在计划层看不见（进例外表写清）。"
     );
 }

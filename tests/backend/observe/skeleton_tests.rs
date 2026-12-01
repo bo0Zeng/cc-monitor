@@ -14,6 +14,15 @@ pub(crate) fn sandbox(tag: &str) -> (PathBuf, Own) {
     (d, own)
 }
 
+impl Skeletons {
+    /// 总字节上限 · 每落几份清一回另给（0 当 1）。
+    fn bounded(mut self, max_bytes: u64, sweep_every: u32) -> Self {
+        self.max_bytes = max_bytes;
+        self.sweep_every = sweep_every.max(1);
+        self
+    }
+}
+
 fn mark(len: u64, mtime: Option<u128>, cursor: u64) -> Mark {
     Mark {
         len,
@@ -85,17 +94,108 @@ fn small_records_are_not_kept_and_the_dir_is_capped() {
     let s = Skeletons::at(own, 0);
     // 上一个进程原子写到一半被杀留下的旁名：下一次落的时候删掉。
     let dir = d.join("data").join("cache").join("skeleton");
+    std::fs::write(d.join("first.jsonl"), b"").unwrap();
     s.store(&d.join("first.jsonl"), &0);
     let stale = dir.join("x.json.123.ThreadId(1).0.tmp");
     std::fs::write(&stale, b"half").unwrap();
     for i in 0..MAX_FILES + 3 {
-        s.store(&d.join(format!("r{i}.jsonl")), &i);
+        let rec = d.join(format!("r{i}.jsonl"));
+        std::fs::write(&rec, b"").unwrap();
+        s.store(&rec, &i);
     }
     assert!(!stale.exists(), "写到一半的旁名留着没删");
     let at = |i: usize| dir.join(format!("{}.json", digest(&d.join(format!("r{i}.jsonl")))));
     let kept = (0..MAX_FILES + 3).filter(|&i| at(i).is_file()).count();
     assert_eq!(kept, MAX_FILES, "份数没封顶");
     assert!(at(MAX_FILES + 2).is_file(), "刚写的那一份被删了");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 骨架目录除了份数还按总字节封顶：落满之后总字节在界内，刚落的那一份在。
+#[test]
+fn the_dir_is_capped_by_total_bytes_too() {
+    let (d, own) = sandbox("bytes");
+    let body = vec![7u32; 2000];
+    let dir = d.join("data").join("cache").join("skeleton");
+    let one = {
+        let s = Skeletons::at(own.clone(), 0);
+        // 名字与下面那几份一样长 ⇒ 一份骨架一样大。
+        let rec = d.join("bxx.jsonl");
+        std::fs::write(&rec, b"").unwrap();
+        s.store(&rec, &body);
+        let f = dir.join(format!("{}.json", digest(&key_of(&rec))));
+        let n = std::fs::metadata(&f).unwrap().len();
+        std::fs::remove_file(&f).unwrap();
+        n
+    };
+    let cap = one * 5 + one / 2;
+    let s = Skeletons::at(own, 0).bounded(cap, 1);
+    let mut last = PathBuf::new();
+    for i in 0..12 {
+        last = d.join(format!("b{i:02}.jsonl"));
+        std::fs::write(&last, b"").unwrap();
+        s.store(&last, &body);
+    }
+    let total: u64 = test_home::list(&dir)
+        .iter()
+        .map(|n| std::fs::metadata(dir.join(n)).unwrap().len())
+        .sum();
+    assert!(total <= cap, "总字节 {total} 超了上限 {cap}");
+    assert!(total >= one * 5, "删得比要的多：{total}");
+    assert!(
+        dir.join(format!("{}.json", digest(&key_of(&last))))
+            .is_file(),
+        "刚落的那一份被删了"
+    );
+    // 上限比一份还小 ⇒ 只剩刚落的那一份（它不删）。
+    let s = s.bounded(one / 2, 1);
+    let tiny = d.join("bzz.jsonl");
+    std::fs::write(&tiny, b"").unwrap();
+    s.store(&tiny, &body);
+    let left: Vec<String> = test_home::list(&dir)
+        .into_iter()
+        .filter(|n| n.ends_with(".json"))
+        .collect();
+    let mine = format!("{}.json", digest(&key_of(&tiny)));
+    assert_eq!(left, vec![mine]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 记录已不在的那几份骨架在收拾时清掉（每落 `sweep_every` 份清一回，头一回落的时候必清）；记录还在的留着、刚落的不删。
+#[test]
+fn skeletons_whose_record_is_gone_are_swept() {
+    let (d, own) = sandbox("sweep");
+    let dir = d.join("data").join("cache").join("skeleton");
+    let at = |p: &Path| dir.join(format!("{}.json", digest(&key_of(p))));
+    let keep = d.join("keep.jsonl");
+    let lose = d.join("lose.jsonl");
+    for p in [&keep, &lose] {
+        std::fs::write(p, b"").unwrap();
+    }
+    // 每一回都清：记录删了，下一次落之后它那一份就没了。
+    let s = Skeletons::at(own.clone(), 0).bounded(SKELETON_MAX_BYTES, 1);
+    s.store(&keep, &1);
+    s.store(&lose, &2);
+    let lose_at = at(&lose);
+    std::fs::remove_file(&lose).unwrap();
+    let next = d.join("next.jsonl");
+    std::fs::write(&next, b"").unwrap();
+    s.store(&next, &3);
+    assert!(!lose_at.exists(), "记录已不在的那一份没清");
+    assert!(at(&keep).is_file(), "记录还在的被清了");
+    assert!(at(&next).is_file(), "刚落的被清了");
+    // 每落 3 份才清一回：头一回清过，删掉的记录那一份到第三回之前还在。
+    let s = Skeletons::at(own, 0).bounded(SKELETON_MAX_BYTES, 3);
+    let gone = d.join("gone.jsonl");
+    std::fs::write(&gone, b"").unwrap();
+    s.store(&gone, &4);
+    let gone_at = at(&gone);
+    std::fs::remove_file(&gone).unwrap();
+    s.store(&keep, &5);
+    assert!(gone_at.is_file(), "没到清的那一回就清了");
+    s.store(&keep, &6);
+    s.store(&keep, &7);
+    assert!(!gone_at.exists(), "到了清的那一回没清");
     let _ = std::fs::remove_dir_all(&d);
 }
 

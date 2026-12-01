@@ -25,19 +25,19 @@ vi.mock("../../../../src/frontend/ui/ipc/commands", () => ({
     },
   },
 }));
-vi.mock("../../../../src/frontend/ui/file-window", () => ({
+vi.mock("../../../../src/frontend/ui/features/files/file-window", () => ({
   openFileWindow: (host: unknown, at: unknown) => (fileWin.push({ host, at }), Promise.resolve(true)),
 }));
 vi.mock("../../../../src/frontend/ui/kit/toast", () => ({ toast: vi.fn() }));
 
-import { DataSection, describeDataClass, systemOpenButton } from "../../../../src/frontend/ui/settings/data-section";
-import { ownBlock, openCell } from "../../../../src/frontend/ui/settings/own-block";
-import type { OwnItem } from "../../../../src/frontend/ui/settings/data-reads";
+import { DataSection, describeDataClass, systemOpenButton } from "../../../../src/frontend/ui/features/machines/footprint/settings/data-section";
+import { ownBlock, openCell } from "../../../../src/frontend/ui/features/machines/footprint/settings/own-block";
+import type { OwnItem } from "../../../../src/frontend/ui/features/machines/footprint/settings/data-reads";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 import { nonEmpty } from "../../../test-support/non-empty";
 import { stripComments } from "../../../test-support/strip-comments";
 
-const SRC = "src/frontend/ui/settings/data-section.ts";
+const SRC = "src/frontend/ui/features/machines/footprint/settings/data-section.ts";
 
 /** 源码里 `commands.X` 的全部 X，以及从非类型 import 拿进来的名字（按来源分）。 */
 function effectFace(src: string): { commands: string[]; imports: Record<string, string[]>; storageWrites: string[] } {
@@ -96,11 +96,11 @@ describe("数据位置：给路径，不给删 / 清空", () => {
     const face = effectFace(readFileSync(SRC, "utf8"));
     expect(face.commands).toEqual(["os_open"]);
     expect(face.imports).toEqual({
-      "../ipc/commands": ["commands"],
-      "../kit/toast": ["failToast"],
-      "../local-storage": ["enumeratePrefix"],
-      "../copy-table": ["copyText"], // 取文口：只读一张表，不是效应
-      "../kit/icon": ["icon"], // 画图标：不是效应
+      "../../../../ipc/commands": ["commands"],
+      "../../../../kit/toast": ["failToast"],
+      "../../../../local-storage": ["enumeratePrefix"],
+      "../../../../copy-table": ["copyText"], // 取文口：只读一张表，不是效应
+      "../../../../kit/icon": ["icon"], // 画图标：不是效应
     });
     expect(face.storageWrites).toEqual([]);
   });
@@ -142,7 +142,7 @@ describe("数据位置那几行照后端那一份画", () => {
     expect(labels, "显示名照抄后端的 label，界面不自己剥家那一段").toEqual(["台架名·config", "台架名·policy"]);
     const titles = [...block.querySelectorAll<HTMLElement>(".settings-data-item-path")].map((e) => e.title);
     expect(titles, "悬停照抄后端拼好的绝对路径").toEqual(["/台架绝对/config", "/台架绝对/policy"]);
-    for (const f of ["src/frontend/ui/settings/own-block.ts", SRC]) {
+    for (const f of ["src/frontend/ui/features/machines/footprint/settings/own-block.ts", SRC]) {
       expect(stripComments(readFileSync(f, "utf8"), "ts"), f).not.toContain("data.item.notCreated");
     }
   });
@@ -169,7 +169,7 @@ describe("数据位置那几行照后端那一份画", () => {
     const b = ownBlock(items, openCell({ offline: said })).querySelector<HTMLButtonElement>("button")!;
     expect(b.disabled).toBe(true);
     expect(b.title).toBe(said);
-    expect(stripComments(readFileSync("src/frontend/ui/settings/own-block.ts", "utf8"), "ts")).not.toContain("link.machine.readOnly");
+    expect(stripComments(readFileSync("src/frontend/ui/features/machines/footprint/settings/own-block.ts", "utf8"), "ts")).not.toContain("link.machine.readOnly");
     // 反向对照：连着的那台照常能点、点了交出的是后端写好的那条绝对路径。
     const got: string[] = [];
     const live = ownBlock(items, openCell({ open: (abs) => void got.push(abs) })).querySelector<HTMLButtonElement>("button")!;

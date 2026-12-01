@@ -52,6 +52,7 @@ async fn a_relayed_request_carries_the_askers_tz() {
             c.relay_until(
                 "ping",
                 serde_json::json!({}),
+                None,
                 v2.as_ref(),
                 "America/Los_Angeles",
                 tokio::time::Instant::now() + Duration::from_secs(5),
@@ -64,7 +65,7 @@ async fn a_relayed_request_carries_the_askers_tz() {
         assert_eq!(v["tz"], "America/Los_Angeles", "view={view:?}");
         assert_eq!(v.get("view"), view.as_ref());
         assert!(client.route_reply(v["id"].as_str().unwrap(), true, None, None, None, None));
-        assert_eq!(call.await.unwrap().unwrap(), None);
+        assert_eq!(call.await.unwrap().unwrap().data, None);
     }
 }
 
@@ -242,4 +243,90 @@ async fn ask_sends_the_calls_name_and_decodes_its_reply_type() {
             (other, _) => panic!("解码结局不对：{other:?}"),
         }
     }
+}
+
+/// 带体问一条：命令写出去是带体的一帧（`<n> <JSON>\n<体>`，体里有换行照原样）；应答那一行后面跟着的体原样交回请求方。
+#[tokio::test(start_paused = true)]
+async fn a_bodied_request_goes_out_as_a_bodied_frame_and_the_reply_body_comes_back_intact() {
+    use tokio::io::AsyncReadExt as _;
+    let (mine, theirs) = tokio::io::duplex(64 * 1024);
+    let client = park(mine).into_client(hello());
+    let mut peer = tokio::io::BufReader::new(theirs);
+    let sent: Vec<u8> = b"line one\nline two\n\x00\xff".to_vec();
+    let c = client.clone();
+    let body = sent.clone();
+    let call = tokio::spawn(async move {
+        c.exchange(
+            None,
+            "ping",
+            serde_json::json!({}),
+            Some(body),
+            None,
+            tokio::time::Instant::now() + Duration::from_secs(5),
+        )
+        .await
+    });
+    let mut head = String::new();
+    peer.read_line(&mut head).await.unwrap();
+    let (n, json) = head
+        .trim_end()
+        .split_once(' ')
+        .expect("带体的一行打头是体长与一个空格");
+    assert_eq!(n, sent.len().to_string());
+    let v: Value = serde_json::from_str(json).unwrap();
+    let mut got = vec![0u8; sent.len()];
+    peer.read_exact(&mut got).await.unwrap();
+    assert_eq!(got, sent, "体逐字节原样");
+    let back = b"\n\nreply body\xfe".to_vec();
+    let reply = cmd_wire::frame::Frame::<serde_json::Value>::Reply(cmd_wire::frame::Reply {
+        id: v["id"].as_str().unwrap().to_string(),
+        ok: true,
+        code: None,
+        said: None,
+        detail: None,
+        data: Some(serde_json::json!({"x": 1})),
+        body: Some(back.clone()),
+    });
+    assert!(deliver_answer(&client, reply).is_none());
+    let a = call.await.unwrap().unwrap();
+    assert_eq!(a.data, Some(serde_json::json!({"x": 1})));
+    assert_eq!(a.body, Some(back));
+}
+
+/// 那台回的应答体超过上限（读行交 `Framed::BodyOver`，那一行完好）⇒ 等它的那一问当场失败：码 `BODY_TOO_LARGE`、
+/// 那一句照文案表点名那台与上限；不等到期限（时钟停着、期限一小时，走超时就会是 `Timeout`）。
+/// 那一行不是应答、或 id 没人在等 ⇒ 不归任何一问（回 `false`，读循环照旧交 `Gap`）。
+#[tokio::test(start_paused = true)]
+async fn a_reply_whose_body_is_over_the_cap_fails_its_call_at_once() {
+    let (mine, theirs) = tokio::io::duplex(64 * 1024);
+    let client = park(mine).into_client(hello());
+    let mut peer = tokio::io::BufReader::new(theirs);
+    let c = client.clone();
+    let started = tokio::time::Instant::now();
+    let call = tokio::spawn(async move {
+        c.call("ping", serde_json::json!({}), Duration::from_secs(3600))
+            .await
+    });
+    let mut line = String::new();
+    peer.read_line(&mut line).await.unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    let id = v["id"].as_str().unwrap();
+    let over = crate::line::BODY_CAP.bytes + 1;
+    let reply = format!(r#"{{"kind":"reply","id":"{id}","ok":true}}"#);
+    assert!(client.body_over(&reply, over));
+    match call.await.unwrap() {
+        Err(CallError::Remote(f)) => {
+            assert_eq!(f.code, cmd_wire::BODY_TOO_LARGE);
+            assert!(!f.said.starts_with('〔'), "文案表里没有那一句：{}", f.said);
+            assert!(
+                f.said.contains(&crate::line::BODY_CAP.bytes.to_string()),
+                "那一句点名上限：{}",
+                f.said
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(3600), "走了超时");
+    assert!(!client.body_over(&reply, over), "已交过结局的 id 不再归谁");
+    assert!(!client.body_over(r#"{"kind":"line","id":"x"}"#, over));
 }

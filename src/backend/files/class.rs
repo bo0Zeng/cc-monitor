@@ -32,6 +32,26 @@ pub fn class_of_entry(name: &[u8], is_dir: bool, link: bool, link_dir: bool) -> 
     class_of_name(name, is_dir || (link && link_dir))
 }
 
+/// 算不算隐藏文件（`files-ls` · `files-find` 每行的 `hidden`）：名字点开头（`.` · `..` 不算）；Windows 上元数据带隐藏属性也算
+/// （没元数据 ⇒ 只看名字）。两端照摆、不自己判。
+pub fn hidden(name: &[u8], md: Option<&std::fs::Metadata>) -> bool {
+    let dotted = name.first() == Some(&b'.') && name != b"." && name != b"..";
+    dotted || md.is_some_and(hidden_attr)
+}
+
+/// Windows 的隐藏属性（`FILE_ATTRIBUTE_HIDDEN`）。
+#[cfg(windows)]
+fn hidden_attr(md: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    md.file_attributes() & 0x2 != 0
+}
+
+/// 别的平台没有隐藏属性。
+#[cfg(not(windows))]
+fn hidden_attr(_: &std::fs::Metadata) -> bool {
+    false
+}
+
 /// 按「类型」那一列排的键：链接自成一种，再扩展名。
 pub fn type_key(name: &[u8], is_dir: bool, link: bool) -> (FileClass, Option<String>) {
     let class = if link {

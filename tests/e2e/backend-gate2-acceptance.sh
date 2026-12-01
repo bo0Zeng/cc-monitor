@@ -2,8 +2,8 @@
 # **§34 Gate 2 在后端侧的真机行为验收**（真后端二进制 + 真 tmux server）。
 #
 # 与两条 Rust 轨道的分工：
-#   - 后端 `control/gate_rules.rs` 的单测断言「判定函数怎么答」；
-#   - 后端 `control/gate.rs` 的测试断言「对这张表答得一样」（monitor 那一轨随 monitor 侧的门删了）；
+#   - 后端 `control/sessions/terminals/gate_rules.rs` 的单测断言「判定函数怎么答」；
+#   - 后端 `control/sessions/terminals/gate.rs` 的测试断言「对这张表答得一样」（monitor 那一轨随 monitor 侧的门删了）；
 #   - **本脚本断言「真后端收到往一个终端里送字（`terminal-input`）之后，在真 tmux 上到底干了什么」。**
 #     送字与 `session-open` · 换号重启就地键入（`launch::run` 的 send-into 那一臂）过的是同一道门 `gate::admit_with`；
 #     后两条要一份真记录、键进去的是起 claude 的那一行（台架里不许起真 claude），所以真机这一轨借 `terminal-input` 走那道门。
@@ -68,7 +68,7 @@ trap cleanup EXIT
 #
 # 登记一条豁免：它走 `skipped()` 里记跳过（带理由）那一支 —— 不进 PASS，进 SKIP；没登记的记一条败。
 #   门禁不钉本套件的断言条数，只判退出码 ＋ `FAIL=0` ＋ `PASS > 0`；兜底那一行 `*) echo "" ;;` 由
-#   `tests/backend/control/gate_tests.rs::an_unregistered_skip_still_fails_the_gate2_suite` 钉着（兜底一回非空串，未登记的 skip 就成了豁免）。
+#   `tests/backend/control/sessions/terminals/gate_tests.rs::an_unregistered_skip_still_fails_the_gate2_suite` 钉着（兜底一回非空串，未登记的 skip 就成了豁免）。
 #
 waiver_reason() {
   case "$1" in

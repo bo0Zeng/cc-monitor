@@ -115,6 +115,27 @@ export const LOGIN_SCENES: Scene[] = [
     },
   ),
   scene(
+    "needs-panel-offline-empty",
+    "待答请求浮层 · 一台断开、读到的各台都没有",
+    "devbox 那一问够不着、读到的各台没有在等回答的会话：核心说这一列说不准 ⇒ 空了那一句写「已读到的各台无待答请求」（不说「无待答请求」），底部虚线照常说 devbox 够不着",
+    async () => {
+      await mainReady(ALL_TABS);
+      await sleep(400);
+      await click(`.tab-needs[data-col="answerable"]`);
+      await waitFor('[role="dialog"]');
+      await until(() => ((document.querySelector('[role="dialog"]')?.textContent ?? "").includes(copyText("needs.asks.emptyUnsure")) ? true : null), 60_000).catch(() => {
+        throw new Error("一台够不着、读到的各台都没有，浮层里一直没出「已读到的各台无待答请求」");
+      });
+      await sleep(600);
+    },
+    () => {
+      const w = defaultWorld();
+      for (const s of w.sessions) if (s.activity === "needs_you") s.activity = "idle";
+      w.hopDown = { devbox: ["sessions-needs"] };
+      return w;
+    },
+  ),
+  scene(
     "needs-panel-unreadable",
     "需手动浮层 · 清单无法读取",
     "gpu-01 回了话、账号库无法解析（会外那一截读不出）：入口不带数字、虚线框；面板照常列读到的，底部一条虚线说哪台无法读取（那一句在悬停里）",

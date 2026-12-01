@@ -20,7 +20,7 @@
 //! 「不知道」不装成已知：判不了活（合成历史没有 pidfile）⇒ `isLive: null`、那一组 `hasLive: null`；
 //! 注解读不到 / 读不懂 ⇒ 行照出（星标 · 隐藏按没有算），`notice` 说一句为什么。
 
-pub(crate) use cmd_wire::listing::{
+pub(crate) use cmd_wire::sessions::history::listing::{
     FailedDir, HistoryGroup, HistoryHead, HistoryListReq, HistoryRow, HistorySort as Sort, Listing,
     RawRow,
 };
@@ -121,6 +121,7 @@ fn session_row(
         asks: false,
         message_count_approx: r.message_count_approx,
         is_bg: r.is_bg,
+        once: r.is_once,
         starred: false,
         custom_title: None,
         launch_tab: None,
@@ -154,6 +155,7 @@ fn synth_row(kind: &str, s: &crate::agents::SynthSession, excerpt: String) -> Ra
         asks: false,
         message_count_approx: 0,
         is_bg: false,
+        once: false,
         starred: false,
         custom_title: None,
         launch_tab: None,
@@ -209,27 +211,47 @@ fn machine_listing_at(
     node: &crate::history::list_node::ListNode,
     housing: &crate::host::Housing,
 ) -> Result<Listing, Said> {
-    // 读之前放开清单的节点：此后再变的会话再响一次（这一份里没赶上的由下一帧叫回来重问）。
-    node.asked();
     let homes = crate::agents::local_homes();
+    let (tree, synth) = match only {
+        // 不按 sid 的那一问照成品出（[`Kept`]，放在架上）：只重核欠着的那几个会话。节点在读之前取：之后再响的进下一份。
+        // 扫在架的锁外（几问并着扫不互等）；没答成 ⇒ 架上不换、欠着的不销，下一问照样重核。
+        None => {
+            node.asked();
+            let fresh = node.take_moved();
+            let at = crate::history::listing::At::now();
+            KEPT.ask(fresh, |base, owed| {
+                let mut next = base.clone();
+                let tree = crate::history::listing::kept_tree(
+                    crate::agents::REGISTRY,
+                    &homes,
+                    owed,
+                    at,
+                    &mut next.tree,
+                )
+                .map_err(|e| Said::new("failed", e))?;
+                let Kept { tree: t, synth } = &mut next;
+                let rows = kept_synth(owed, t, at, synth);
+                Ok::<_, Said>((next, (tree, rows)))
+            })?
+        }
+        Some(_) => {
+            // 读之前放开清单的节点：此后再变的会话再响一次（这一份里没赶上的由下一帧叫回来重问）。
+            node.asked();
+            let tree = tree_for(&homes, only).map_err(|e| Said::new("failed", e))?;
+            (tree, synth_rows(&synth_now()))
+        }
+    };
     let live = crate::history::live_table::now(&homes);
-    let tree = tree_for(&homes, only).map_err(|e| Said::new("failed", e))?;
-    let synth: Vec<Synth> = crate::agents::history_faces()
-        .into_iter()
-        .map(|(k, f)| {
-            (
-                k,
-                (f.sessions)(&crate::agents::homes_of(k)),
-                f.excerpt,
-                crate::agents::run_faces(k),
-            )
-        })
-        .collect();
     let last = super::launch_book::last_accounts_at(crate::platform::paths::data_home().as_deref())
         .ok()
         .and_then(|l| serde_json::to_value(l.accounts).ok())
         .unwrap_or(Value::Null);
-    let mut listing = listing_from(tree.unwrap_or_default(), &synth, &live, &last);
+    let mut listing = listing_of(
+        tree.unwrap_or_default(),
+        synth.into_iter().map(|(_, r)| r).collect(),
+        &live,
+        &last,
+    );
     with_own_housing(&mut listing, housing);
     with_own_asks(&mut listing, |sid| {
         crate::history::needs_changed::pending_of(sid)
@@ -312,12 +334,13 @@ pub(crate) fn tree_for_among(
     Ok(Some(tree))
 }
 
-/// **这台隐藏要的那几样并进它自己那份清单**（同注解）：每行起会话时的 `--tab` · 主会话，整份带这台偏好那两格。
+/// **这台隐藏要的那几样并进它自己那份清单**（同注解）：每行起会话时的 `--tab` · 主会话 · 此刻活着的一次性会话（并上记录里说的），整份带这台偏好那两格。
 /// 单个那一格就是注解（[`with_own_annotations`]）；判定在 [`answer_from`]（`history/session_hidden.rs`）。
 pub(crate) fn with_own_rules(listing: &mut Listing, here: &crate::history::session_hidden::Here) {
     for r in &mut listing.rows {
         r.launch_tab = here.ledger.tabs.get(&r.session_id).cloned();
         r.parent = here.parent_of(&r.session_id).map(str::to_string);
+        r.once |= here.once.contains(&r.session_id);
     }
     listing.rules = here.rules;
 }
@@ -330,10 +353,174 @@ pub(crate) fn with_own_housing(listing: &mut Listing, housing: &crate::host::Hou
     }
 }
 
+/// 本台清单的成品（不按 sid 的那一问照它出）：记录树那一份（[`crate::history::listing::KeptTree`]）· 合成历史那一份。
+/// 两样同在一个架上（[`crate::history::listing::Shelf`]）：欠着的响一起记，两样照同一份扫、一起换上去。
+#[derive(Default, Clone)]
+struct Kept {
+    tree: crate::history::listing::KeptTree,
+    synth: KeptSynth,
+}
+
+static KEPT: std::sync::LazyLock<crate::history::listing::Shelf<Kept>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// 合成历史各家记录根底下往下看几层目录（Codex 的 `sessions/年/月/日` 是三层，留几层余量；更深的建删不进修改时刻那一比，靠整核兜）。
+const SYNTH_DEPTH: usize = 6;
+
+/// 合成历史各家那一份成品：各家记录根底下每个目录的修改时刻 · 成品行（哪一家 · 那一行）· 上一次整列在哪一刻。
+#[derive(Default, Clone)]
+struct KeptSynth {
+    marks: Option<Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>>,
+    rows: Vec<(&'static str, RawRow)>,
+    full_at: Option<u64>,
+}
+
+/// 此刻各家的合成历史（整列：各家枚举 · 第一句 · 运行面）。
+fn synth_now() -> Vec<Synth> {
+    crate::agents::history_faces()
+        .into_iter()
+        .map(|(k, f)| {
+            (
+                k,
+                (f.sessions)(&crate::agents::homes_of(k)),
+                f.excerpt,
+                crate::agents::run_faces(k),
+            )
+        })
+        .collect()
+}
+
+/// 各家记录根底下每个目录（连根）的修改时刻：建 · 删 · 改名一份记录都会让它所在的那个目录变；刚动过的（[`crate::history::listing::settled`]）记成拿不准 `None`。
+fn synth_marks(now_ms: u64) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    use crate::platform::fs::Ro;
+    fn walk(
+        dir: &std::path::Path,
+        depth: usize,
+        now_ms: u64,
+        out: &mut Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+    ) {
+        let Ok(meta) = Ro::metadata(dir) else { return };
+        if !meta.is_dir() {
+            return;
+        }
+        let mtime = meta
+            .modified()
+            .ok()
+            .filter(|m| crate::history::listing::settled(*m, now_ms));
+        out.push((dir.to_path_buf(), mtime));
+        if depth == 0 {
+            return;
+        }
+        let Ok(entries) = Ro::read_dir(dir) else {
+            return;
+        };
+        let mut subs: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .collect();
+        subs.sort();
+        for s in subs {
+            walk(&s, depth - 1, now_ms, out);
+        }
+    }
+    let mut out = Vec::new();
+    for (k, f) in crate::agents::history_faces() {
+        for root in (f.roots)(&crate::agents::homes_of(k)) {
+            walk(&root, SYNTH_DEPTH, now_ms, &mut out);
+        }
+    }
+    out
+}
+
+/// 合成历史那一份照成品出：各家记录根底下的目录都没变 · 没有不分会话的那一下 · 没到整核 · 响过的会话不是谁都不认识的 ⇒
+/// 照上一份，响过的那几行逐行重取（修改时刻 · 第一句）；否则整列。此刻有拿不准的目录 ⇒ 也整列。
+fn kept_synth(
+    moved: &crate::history::list_node::Moved,
+    tree: &crate::history::listing::KeptTree,
+    at: crate::history::listing::At,
+    k: &mut KeptSynth,
+) -> Vec<(&'static str, RawRow)> {
+    let marks = synth_marks(at.now_ms);
+    let stray = moved
+        .sids
+        .iter()
+        .any(|s| !tree.holds(s) && !k.rows.iter().any(|(_, r)| r.session_id == *s));
+    let whole = moved.all
+        || stray
+        || k.marks.as_ref() != Some(&marks)
+        || marks.iter().any(|(_, m)| m.is_none())
+        || crate::history::listing::full_due(k.full_at, at.now_ms);
+    if whole {
+        k.rows = synth_rows(&synth_now());
+        k.marks = Some(marks);
+        k.full_at = Some(at.now_ms);
+    } else if !moved.sids.is_empty() {
+        let faces = crate::agents::history_faces();
+        for &mut (kind, ref mut row) in k
+            .rows
+            .iter_mut()
+            .filter(|(_, r)| moved.sids.contains(&r.session_id))
+        {
+            let Some((_, f)) = faces.iter().find(|(fk, _)| *fk == kind) else {
+                continue;
+            };
+            let RawRow { jsonl_path, .. } = &*row;
+            let path = std::path::PathBuf::from(jsonl_path);
+            let s = crate::agents::SynthSession {
+                sid: row.session_id.clone(),
+                cwd: row.project_path.clone(),
+                mtime_ms: crate::platform::fs::Ro::mtime_ms(&path),
+                path,
+            };
+            *row = synth_row(
+                kind,
+                &s,
+                crate::history::search_rules::excerpt_of(&(f.excerpt)(&s.path)),
+            );
+        }
+    }
+    k.rows.clone()
+}
+
+/// 合成历史 ⇒ 清单的行（那一家答得出父的那几份是子运行的记录：不是会话，不进清单；父已不在的孤儿那一家答不出父 ⇒ 照独立会话列出）。
+fn synth_rows(synth: &[Synth]) -> Vec<(&'static str, RawRow)> {
+    let mut rows = Vec::new();
+    for (kind, sessions, excerpt, runs) in synth {
+        for s in sessions.iter().filter(|s| runs.owner(&s.path).is_none()) {
+            rows.push((
+                *kind,
+                synth_row(
+                    kind,
+                    s,
+                    crate::history::search_rules::excerpt_of(&excerpt(&s.path)),
+                ),
+            ));
+        }
+    }
+    rows
+}
+
 /// [`machine_listing`] 的可喂夹具那一半（记录树分好的目录 · 合成历史 · 判活 · 上次的号由调用方给；不并注解）。
+#[cfg(test)]
 pub(crate) fn listing_from(
     tree: Tree,
     synth: &[Synth],
+    live: &crate::history::live_table::LiveTable,
+    last: &Value,
+) -> Listing {
+    listing_of(
+        tree,
+        synth_rows(synth).into_iter().map(|(_, r)| r).collect(),
+        live,
+        last,
+    )
+}
+
+/// [`listing_from`] 的本体，合成历史那几行已经出好。
+fn listing_of(
+    tree: Tree,
+    synth: Vec<RawRow>,
     live: &crate::history::live_table::LiveTable,
     last: &Value,
 ) -> Listing {
@@ -349,16 +536,7 @@ pub(crate) fn listing_from(
             }),
         }
     }
-    for (kind, sessions, excerpt, runs) in synth {
-        // 那一家答得出父的那几份是子运行的记录（[`crate::agents::RunFaces::owner`]）：不是会话，不进清单；父已不在的孤儿那一家答不出父 ⇒ 照独立会话列出。
-        for s in sessions.iter().filter(|s| runs.owner(&s.path).is_none()) {
-            rows.push(synth_row(
-                kind,
-                s,
-                crate::history::search_rules::excerpt_of(&excerpt(&s.path)),
-            ));
-        }
-    }
+    rows.extend(synth);
     for r in &mut rows {
         r.last_account = last
             .get(&r.session_id)
@@ -387,6 +565,8 @@ crate::wire::typed::codes! {
         Unreachable = "unreachable",
         /// 问的是那一台、那台的常驻后端没在跑（不在那台起一个冷进程顶上）。
         ResidentAbsent = "resident_absent",
+        /// 问的那一台名字认不得（不是 `"<local>"`、机器列表里也没有）：那一句列出可选的名字。
+        UnknownMachine = "unknown_machine",
     }
 }
 
@@ -424,7 +604,7 @@ pub(crate) struct Ask {
 }
 
 fn bad(what: &str) -> Said {
-    Said::new("bad_args", crate::common::contract::malformed(what))
+    crate::common::contract::malformed_said(what).coded("bad_args")
 }
 
 /// 入参 ⇒ [`Ask`]：值域不对 ⇒ `bad_args`（先于任何 IO）。
@@ -506,14 +686,17 @@ struct Finished {
     face: crate::wire::SessionFace,
     /// 单个那一格（注解）：隐藏的判定在所有行都叫得出名字之后（[`answer_from`]），主会话的名字从同一份清单里取。
     hide: Option<crate::history::history_annotations::Hide>,
-    hidden: Option<cmd_wire::session::Hidden>,
+    hidden: Option<cmd_wire::sessions::session::Hidden>,
 }
 
 /// 一行 ⇒ 组员那一行的样子与复活那几格（与清单这一行同一处判，`history/groups.rs`）。
 pub(crate) fn member_facts(
     raw: RawRow,
     ann: Option<&Table>,
-) -> (crate::wire::SessionFace, cmd_wire::groups::MemberFacts) {
+) -> (
+    crate::wire::SessionFace,
+    cmd_wire::sessions::groups::MemberFacts,
+) {
     let f = finish_row(raw, ann);
     // 记录文件的路径照清单那一格原样交（解构取，同 [`row_of`]）。
     let RawRow {
@@ -524,7 +707,7 @@ pub(crate) fn member_facts(
         updated_at,
         ..
     } = f.raw;
-    let facts = cmd_wire::groups::MemberFacts {
+    let facts = cmd_wire::sessions::groups::MemberFacts {
         title: Words(f.label),
         cwd: (!project_path.is_empty()).then_some(project_path),
         record: (!record.is_empty()).then_some(record),
@@ -680,6 +863,7 @@ pub(crate) fn answer_from(
         f.hidden = crate::history::session_hidden::judge(&crate::history::session_hidden::Facts {
             hide: f.hide,
             launch: f.raw.launch_tab.as_ref(),
+            once: f.raw.once,
             bg: f.raw.is_bg,
             parent: parent.as_deref(),
             rules: listing.rules,
@@ -850,7 +1034,7 @@ fn groups_of(
                     project_path: v.project_path.clone(),
                     project_dir: v.project_dir.clone(),
                     count: 0,
-                    count_text: String::new(),
+                    count_text: Words::default(),
                     has_live: Some(false),
                     starred: false,
                     at_text: None,
@@ -883,8 +1067,10 @@ fn groups_of(
     let mut out: Vec<HistoryGroup> = ranked
         .into_iter()
         .map(|(mut g, last)| {
-            g.count_text =
-                copy_core::copy_text("history.group.count", &[("n", &g.count.to_string())]);
+            g.count_text = Words(copy_core::copy_text(
+                "history.group.count",
+                &[("n", &g.count.to_string())],
+            ));
             g.at_text = Some(crate::common::time::history_at_text(last, now_ms, tz));
             g.order = live_rank(&g) * 100_000_000_000_000
                 + i64::from(g.starred) * 10_000_000_000_000
@@ -902,7 +1088,7 @@ fn groups_of(
             project_path: String::new(),
             project_dir: f.project_dir.clone(),
             count: 0,
-            count_text: String::new(),
+            count_text: Words::default(),
             has_live: None,
             starred: false,
             at_text: None,
@@ -953,7 +1139,7 @@ pub fn specimen() -> Patch<HistoryHead, HistoryRow> {
             &crate::wire::WireLife::Ended { by: None },
             true,
         ),
-        archive: Some(cmd_wire::listing::RowArchive {
+        archive: Some(cmd_wire::sessions::history::listing::RowArchive {
             archived: true,
             label: w("a"),
             failed: w("f"),
@@ -975,7 +1161,7 @@ pub fn specimen() -> Patch<HistoryHead, HistoryRow> {
         project_path: s("/w"),
         project_dir: s("-w"),
         count: 1,
-        count_text: s("c"),
+        count_text: w("c"),
         has_live: Some(false),
         starred: false,
         at_text: Some(w("t")),
@@ -1009,6 +1195,7 @@ pub fn specimen() -> Patch<HistoryHead, HistoryRow> {
             .into_iter()
             .map(|r| (r.session_id.clone(), r))
             .collect(),
+        seen: None,
     }
 }
 

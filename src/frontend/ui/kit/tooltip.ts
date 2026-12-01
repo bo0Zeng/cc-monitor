@@ -45,7 +45,7 @@ export const CARD_CLOSE_MS = 120;
 /** 每条正显示着的提示怎么收（全局收起用：右键菜单弹出时）。 */
 const hiders = new Map<HTMLElement, () => void>();
 
-/** 收起此刻显示着的全部悬停提示（右键菜单 / 下拉弹出时调：提示不许压在菜单上）。 */
+/** 收起此刻显示着的全部悬停提示（右键菜单 / 下拉弹出时调：提示不许压在菜单上 · 每一下 Esc，层栈那一处调）。 */
 export function hideTooltips(): void {
   for (const [t, h] of [...hiders]) {
     if (t.isConnected) h();
@@ -198,9 +198,6 @@ export function attachTooltip(
   host.addEventListener("mouseleave", () => c.leave());
   host.addEventListener("focusin", () => c.arm(host, "focus"));
   host.addEventListener("focusout", () => c.hide());
-  host.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") c.hide();
-  });
 }
 
 /**
@@ -292,9 +289,6 @@ export function adoptNativeTitles(doc: Document = document): void {
     const from = hostOf(e.target);
     if (from && from !== hostOf(e.relatedTarget)) c.hide();
   }, true);
-  doc.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") c.hide();
-  }, true);
 }
 
 /**
@@ -342,7 +336,7 @@ const norm = (x: string): string => x.replace(/\s+/g, " ").trim();
 
 /** 可聚焦（读屏落焦点时要念名字）。 */
 function focusable(el: HTMLElement): boolean {
-  return el.matches("button, a[href], input, textarea, select, summary, [tabindex], [contenteditable=\"true\"]");
+  return el.matches("button, a[href], input, textarea, summary, [tabindex], [contenteditable=\"true\"]");
 }
 
 /** 不算 title 时的可访问名（accname 1.2 与 title 相关的那几步；名字来自内容取文字）。没有 ⇒ 空串。 */
@@ -351,7 +345,7 @@ function nameNotFromTitle(el: HTMLElement): string {
   if (by) return norm(by.split(/\s+/).map((id) => el.ownerDocument.getElementById(id)?.textContent ?? "").join(" "));
   const label = el.getAttribute("aria-label");
   if (label?.trim() && !(el.dataset.kitAria ?? "").includes("aria-label")) return norm(label);
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     return norm([...(el.labels ?? [])].map((l) => l.textContent ?? "").join(" "));
   }
   if (nameFromElsewhere(el)) return norm(el.textContent ?? "");

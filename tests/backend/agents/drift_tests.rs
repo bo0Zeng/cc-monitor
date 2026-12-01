@@ -197,3 +197,36 @@ fn the_families_only_name_their_faces() {
         }
     }
 }
+
+/// ★ 别的台交来的那一份（诊断信息收它）读回来与原来一样：带全部格的一份序列化再反序列化 ⇒ 相等。
+#[test]
+fn a_drift_report_reads_back_as_it_was_written() {
+    let r = DriftReport {
+        faces: vec![
+            DriftFaceReport {
+                face: "alpha".into(),
+                entries: vec![
+                    DriftEntry {
+                        key: "odd_type".into(),
+                        count: 3,
+                    },
+                    DriftEntry {
+                        key: OVERFLOW_KEY.into(),
+                        count: 1,
+                    },
+                ],
+            },
+            DriftFaceReport {
+                face: "beta".into(),
+                entries: vec![DriftEntry {
+                    key: EMPTY_KEY.into(),
+                    count: 2,
+                }],
+            },
+        ],
+        said: "夹具·一句".into(),
+    };
+    let back: DriftReport =
+        serde_json::from_str(&serde_json::to_string(&r).expect("写得出")).expect("读得回");
+    assert_eq!(back, r);
+}

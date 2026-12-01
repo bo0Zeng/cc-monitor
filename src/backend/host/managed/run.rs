@@ -49,7 +49,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Spec, Said> {
     let mut it = args.iter();
     let id = it.next().ok_or_else(|| bad("id"))?.clone();
     if !super::home::id_ok(&id) {
-        return Err(copy_text("beHost.home.badId", &[("id", &id)]).into());
+        return Err(copy_text("beHosted.home.badId", &[("id", &id)]).into());
     }
     let mut spec = Spec {
         name: id.clone(),
@@ -111,8 +111,6 @@ pub(super) async fn main(args: &[String], own: &Own) -> i32 {
 /// 在自己那一个单线程运行时（[`runtime`]）上跑完 [`main`]，交回进程退出码。
 /// 跑完不等阻塞池里还没回来的那几条（孙进程攥着终端时读伪终端那条回不来）：家已收、码已定，进程这就退。
 pub fn process(args: &[String], own: &Own) -> i32 {
-    // 远端 musl 版的分配器放回来的空页当场还给系统（同后端那一形的入口）。
-    crate::platform::return_freed_pages_at_once();
     match runtime() {
         Ok(rt) => {
             let code = rt.block_on(main(args, own));
@@ -150,12 +148,73 @@ pub(crate) const CAP_SHARE: u64 = 1024;
 /// 阻塞池上限：`RLIMIT_NPROC` 软上限与 cgroup `pids.max` 里小的那一样（没限的不算）的一小份（[`CAP_SHARE`]），
 /// 夹在 [`CAP_FLOOR`] 与 [`CAP_CEIL`] 之间；两样都读不到 ⇒ [`CAP_UNKNOWN`]。
 pub(crate) fn blocking_cap(nproc: Option<u64>, pids_max: Option<u64>) -> usize {
-    match nproc.into_iter().chain(pids_max).min() {
+    match quota_of(nproc, pids_max) {
         None => CAP_UNKNOWN,
         Some(q) => usize::try_from(q / CAP_SHARE)
             .unwrap_or(CAP_CEIL)
             .clamp(CAP_FLOOR, CAP_CEIL),
     }
+}
+
+/// 线程额度：`RLIMIT_NPROC` 软上限与 cgroup `pids.max` 里小的那一样（没限的不算；两样都没有 ⇒ 不知道）。
+fn quota_of(nproc: Option<u64>, pids_max: Option<u64>) -> Option<u64> {
+    nproc.into_iter().chain(pids_max).min()
+}
+
+/// 这个进程此刻的线程额度（托管进程那一形与后端那一形共用这一处读法）。
+pub fn thread_quota() -> Option<u64> {
+    quota_of(nproc_here(), pids_max_here())
+}
+
+/// 后端那一形的运行时只用线程额度的这么一份（余下的给中转连接 · 看守的子进程 · 它起的会话）。
+pub const BACKEND_SHARE: u64 = 8;
+/// 后端那一形工作线程的下限：`SpawnBlocking` 那一档的论证压在「不止一条」上。
+pub const BACKEND_MIN_WORKERS: usize = 2;
+/// 后端那一形阻塞池的下限：一条长的阻塞命令占着时，`tokio::fs` · stdout 写照样排得上（额度再小也照它，顶过额度那一份也照它）。
+/// 池里没有长占的：stdio 载体读 stdin 在它自己的线程上（`stream::entry::read_on_own_thread`）。
+pub const BACKEND_MIN_BLOCKING: usize = 2;
+/// 读不到额度时阻塞池的上限：照 tokio 的缺省（不凭空收小）。
+pub const BACKEND_BLOCKING_UNKNOWN: usize = 512;
+
+/// 后端那一形运行时的两样上限。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackendCaps {
+    /// 工作线程数。
+    pub workers: usize,
+    /// 阻塞池上限。
+    pub blocking: usize,
+}
+
+/// 后端那一形的运行时上限：额度的一份（[`BACKEND_SHARE`]）里，工作线程照核数、最多占四分之一，其余给阻塞池（顶 [`BACKEND_BLOCKING_UNKNOWN`]）；
+/// 工作线程不少于 [`BACKEND_MIN_WORKERS`]、阻塞池不少于 [`BACKEND_MIN_BLOCKING`]（顶过那一份也照下限）；读不到额度 ⇒ 工作线程照核数、阻塞池照 tokio 缺省。
+pub fn backend_caps(cores: usize, quota: Option<u64>) -> BackendCaps {
+    let Some(q) = quota else {
+        return BackendCaps {
+            workers: cores.max(BACKEND_MIN_WORKERS),
+            blocking: BACKEND_BLOCKING_UNKNOWN,
+        };
+    };
+    let budget = usize::try_from(q / BACKEND_SHARE).unwrap_or(usize::MAX);
+    let workers = cores.min(budget / 4).max(BACKEND_MIN_WORKERS);
+    let blocking = budget
+        .saturating_sub(workers)
+        .clamp(BACKEND_MIN_BLOCKING, BACKEND_BLOCKING_UNKNOWN);
+    BackendCaps { workers, blocking }
+}
+
+/// 后端那一形的运行时：多工作线程，照这台的线程额度封顶（[`backend_caps`]）。二进制入口（`main.rs`）只经它起后端那一形。
+pub fn backend_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    let cores = crate::common::par::cores_here().unwrap_or(1);
+    runtime_with(backend_caps(cores, thread_quota()))
+}
+
+/// 照给定的上限搭后端那一形的运行时。
+pub fn runtime_with(caps: BackendCaps) -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(caps.workers)
+        .max_blocking_threads(caps.blocking)
+        .build()
 }
 
 /// `/proc/self/limits` 里 `Max processes` 那一行的软上限（`unlimited` ⇒ 没限）。
@@ -271,8 +330,50 @@ struct Ctx {
     /// 收尾时取走、删掉。
     home: Mutex<Option<Home>>,
     facts: Mutex<Facts>,
-    /// 各端读那一半的任务（`bye` · 坏帧 ⇒ 掐掉）。
-    readers: Mutex<BTreeMap<u64, tokio::task::AbortHandle>>,
+    /// 各端读写两个任务（[`Conns`]）。
+    conns: Arc<Mutex<Conns>>,
+    /// 有一端走了（Hub 的 `gone`）：收连接停着的那一下等它（[`accept_loop`]）。
+    gone: tokio::sync::Notify,
+}
+
+/// 各端读写两个任务的表，按连接号：读那一半（`bye` · 坏帧 ⇒ 掐掉）· 写那一半（收尾时等它把 `ended` 写完）。
+#[derive(Default)]
+pub(crate) struct Conns {
+    readers: BTreeMap<u64, tokio::task::AbortHandle>,
+    writers: BTreeMap<u64, tokio::task::JoinHandle<()>>,
+}
+
+impl Conns {
+    /// 起一条连接的读写两个任务、登进表；任务完了各自从表里摘掉自己（表里只有还没完的）。
+    pub(crate) fn open<R, W>(conns: &Arc<Mutex<Conns>>, id: u64, read: R, write: W)
+    where
+        R: std::future::Future<Output = ()> + Send + 'static,
+        W: std::future::Future<Output = ()> + Send + 'static,
+    {
+        // 锁着起、锁着登：任务完了摘自己那一项也要拿这把锁 ⇒ 摘在登之后，不会留下一项已经完了的。
+        let mut t = locked(conns);
+        let c = Arc::clone(conns);
+        let reader = tokio::spawn(async move {
+            read.await;
+            locked(&c).readers.remove(&id);
+        });
+        let c = Arc::clone(conns);
+        let writer = tokio::spawn(async move {
+            write.await;
+            locked(&c).writers.remove(&id);
+        });
+        t.readers.insert(id, reader.abort_handle());
+        t.writers.insert(id, writer);
+    }
+
+    /// 表里此刻有的：读那一半的连接号 · 写那一半的连接号（判据看表）。
+    #[cfg(test)]
+    pub(crate) fn live(&self) -> (Vec<u64>, Vec<u64>) {
+        (
+            self.readers.keys().copied().collect(),
+            self.writers.keys().copied().collect(),
+        )
+    }
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -312,7 +413,8 @@ impl Ctx {
                 Effect::Attached(a) => self.update_facts(|f| f.attached = a),
                 Effect::Drop(id) => {
                     let more = locked(&self.hub).gone(id);
-                    if let Some(h) = locked(&self.readers).remove(&id) {
+                    self.gone.notify_one();
+                    if let Some(h) = locked(&self.conns).readers.remove(&id) {
                         h.abort();
                     }
                     self.apply(more);
@@ -446,7 +548,8 @@ pub(crate) async fn serve(
         rt: tokio::runtime::Handle::current(),
         home: Mutex::new(Some(home)),
         facts: Mutex::new(facts),
-        readers: Mutex::new(BTreeMap::new()),
+        conns: Arc::default(),
+        gone: tokio::sync::Notify::new(),
     });
 
     // 读伪终端：阻塞读，读到就算进屏、交各端；读到头 ⇒ 交 `eof`。
@@ -478,26 +581,25 @@ pub(crate) async fn serve(
         }
     });
     // 收连接：只收本人的（`own-chan` 核对端 uid）。
-    let writers: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> = Arc::default();
     let accept = {
         let ctx = Arc::clone(&ctx);
-        let writers = Arc::clone(&writers);
         tokio::spawn(async move {
-            loop {
-                let s = match listener.accept().await {
-                    Ok(own_chan::Accepted::Ours(s)) => s,
-                    Ok(own_chan::Accepted::Foreign(uid)) => {
-                        tracing::warn!("托管口：拒了一条别的账号的连接（uid {uid:?}）");
-                        continue;
+            let listener = &listener;
+            accept_loop(
+                || async move {
+                    match listener.accept().await {
+                        Ok(own_chan::Accepted::Ours(s)) => Ok(Some(s)),
+                        Ok(own_chan::Accepted::Foreign(uid)) => {
+                            tracing::warn!("托管口：拒了一条别的账号的连接（uid {uid:?}）");
+                            Ok(None)
+                        }
+                        Err(e) => Err(e),
                     }
-                    Err(e) => {
-                        tracing::warn!("托管口：收连接失败：{e}");
-                        continue;
-                    }
-                };
-                let w = serve_conn(&ctx, s);
-                locked(&writers).push(w);
-            }
+                },
+                &ctx.gone,
+                |s| serve_conn(&ctx, s),
+            )
+            .await;
         })
     };
     ready(&sock);
@@ -507,11 +609,11 @@ pub(crate) async fn serve(
     wait_briefly(eof_rx, LAST_LINES_MS).await;
     accept.abort();
     locked(&ctx.hub).child_exited(code);
-    let pending: Vec<_> = std::mem::take(&mut *locked(&writers));
-    for w in pending {
+    let Conns { readers, writers } = std::mem::take(&mut *locked(&ctx.conns));
+    for (_, w) in writers {
         wait_briefly(w, LAST_WRITE_MS).await;
     }
-    for (_, h) in std::mem::take(&mut *locked(&ctx.readers)) {
+    for (_, h) in readers {
         h.abort();
     }
     // 读伪终端那条线可能还攥着 `ctx`（孙进程攥着终端）：家照收（目录删掉、锁放掉）。
@@ -540,24 +642,196 @@ async fn wait_briefly<F: std::future::Future>(f: F, within_ms: u64) {
     }
 }
 
-/// 接一条连接：登记进账、起读写两个任务；交回写那一半的任务（收尾时等它把 `ended` 写完）。
-fn serve_conn(ctx: &Arc<Ctx>, s: own_chan::Stream) -> tokio::task::JoinHandle<()> {
+/// 收连接出错停收的兜底（毫秒）：等不到有一端走就过这么久再试一回（只在出错之后等这一次，不是节拍）。
+pub const ACCEPT_RETRY_MS: u64 = 1000;
+
+/// 收连接出错的这一阵：fd 用尽这一类错一直报，接着收就空转 ⇒ 出错就停收，等有一端走了（或兜底 [`ACCEPT_RETRY_MS`]）再收；
+/// 这一阵只说一次（带错的种类），接上一条算过去。纯的：等什么由用它的接受循环定（托管口：[`accept_loop`]）。
+#[derive(Debug, Default)]
+pub struct AcceptPause {
+    paused: bool,
+    streak: bool,
+}
+
+impl AcceptPause {
+    /// 收连接出错：停收；这一阵头一次 ⇒ 交要说的那一句。
+    pub fn failed(&mut self, e: &std::io::Error) -> Option<String> {
+        self.paused = true;
+        (!std::mem::replace(&mut self.streak, true)).then(|| {
+            format!(
+                "收连接失败（{:?}）：{e}；停收，等有一端走了或 {ACCEPT_RETRY_MS} 毫秒后再收",
+                e.kind()
+            )
+        })
+    }
+
+    /// 此刻停着收。
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    /// 等到了（有一端走了 · 兜底到点）：放开再收。这一阵还没算过去。
+    pub fn resume(&mut self) {
+        self.paused = false;
+    }
+
+    /// 接上一条：这一阵算过去；这一阵说过 ⇒ 真（该说一次缓过来了）。
+    pub fn accepted(&mut self) -> bool {
+        self.paused = false;
+        std::mem::replace(&mut self.streak, false)
+    }
+
+    /// 兜底那一下的时长。
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "收连接出错停收的兜底：只在出错之后等这一次（等不到有一端走），不是节拍；接受循环不再出错就不用它"
+    )]
+    pub fn retry() -> std::time::Duration {
+        std::time::Duration::from_millis(ACCEPT_RETRY_MS)
+    }
+}
+
+/// [`AcceptGate`] 要说的那一句：这一阵头一回出错（带错的种类）· 这一阵说过、接上一条缓过来了。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AcceptNews {
+    Failed(String),
+    Recovered,
+}
+
+/// 常驻口那一圈的停收：[`AcceptPause`] 那一份账，加上兜底那一刻（此刻 ＋ [`AcceptPause::retry`]）。
+/// 收连接 · 取此刻 · 睡到点 · 说的那一句都由用它的那一圈交，这里不碰钟（`I` 是那一圈的钟上的一刻）。
+/// [`AcceptGate::next`] 在 `select!` 里被别的臂抢先取消不丢账：停着照旧停着、兜底那一刻不变。
+#[derive(Debug)]
+pub struct AcceptGate<I> {
+    pause: AcceptPause,
+    retry_at: Option<I>,
+}
+
+impl<I> Default for AcceptGate<I> {
+    fn default() -> Self {
+        Self {
+            pause: AcceptPause::default(),
+            retry_at: None,
+        }
+    }
+}
+
+impl<I: Copy + std::ops::Add<std::time::Duration, Output = I>> AcceptGate<I> {
+    /// 此刻停着收。
+    pub fn paused(&self) -> bool {
+        self.pause.paused()
+    }
+
+    /// 有一条流走了（放出了它的 fd）⇒ 停着的当场放开再收。
+    pub fn stream_left(&mut self) {
+        self.pause.resume();
+        self.retry_at = None;
+    }
+
+    /// 收下一条：出错 ⇒ 停收、这一阵只说一次、记下兜底那一刻，停着时睡到那一刻再收；接上一条 ⇒ 这一阵算过去。
+    pub async fn next<T, A, AF, C, N, NF>(
+        &mut self,
+        mut accept: A,
+        clock: C,
+        nap: N,
+        mut say: impl FnMut(AcceptNews),
+    ) -> T
+    where
+        A: FnMut() -> AF,
+        AF: std::future::Future<Output = std::io::Result<T>>,
+        C: Fn() -> I,
+        N: Fn(I) -> NF,
+        NF: std::future::Future<Output = ()>,
+    {
+        loop {
+            if let Some(at) = self.retry_at.filter(|_| self.pause.paused()) {
+                nap(at).await;
+                self.stream_left();
+            }
+            match accept().await {
+                Ok(s) => {
+                    if self.pause.accepted() {
+                        say(AcceptNews::Recovered);
+                    }
+                    return s;
+                }
+                Err(e) => {
+                    if let Some(line) = self.pause.failed(&e) {
+                        say(AcceptNews::Failed(line));
+                    }
+                    self.retry_at = Some(clock() + AcceptPause::retry());
+                }
+            }
+        }
+    }
+}
+
+/// 收连接（`accept` 交一条 · 别的账号的交 `None`）：出错 ⇒ 照 [`AcceptPause`] 说、停收。
+pub(crate) async fn accept_loop<S, A, F>(
+    mut accept: A,
+    gone: &tokio::sync::Notify,
+    mut take: impl FnMut(S),
+) where
+    A: FnMut() -> F,
+    F: std::future::Future<Output = std::io::Result<Option<S>>>,
+{
+    let mut pause = AcceptPause::default();
+    loop {
+        if pause.paused() {
+            wait_for_an_end(gone).await;
+            pause.resume();
+        }
+        match accept().await {
+            Ok(s) => {
+                if pause.accepted() {
+                    tracing::info!("托管口：收连接缓过来了");
+                }
+                if let Some(s) = s {
+                    take(s);
+                }
+            }
+            Err(e) => {
+                if let Some(line) = pause.failed(&e) {
+                    tracing::warn!("托管口：{line}");
+                }
+            }
+        }
+    }
+}
+
+/// 收连接停着时等的那一下：有一端走了（`gone`），或兜底 [`AcceptPause::retry`] 到点。
+#[expect(
+    clippy::disallowed_methods,
+    reason = "收连接出错停收的兜底：只在出错之后等这一次（等不到有一端走），不是节拍；接受循环不再出错就不用它"
+)]
+async fn wait_for_an_end(gone: &tokio::sync::Notify) {
+    if tokio::time::timeout(AcceptPause::retry(), gone.notified())
+        .await
+        .is_err()
+    {
+        tracing::debug!("托管口：停收等到兜底，再试一回");
+    }
+}
+
+/// 接一条连接：登记进账、起读写两个任务登进 [`Conns`]（收尾时等写那一半把 `ended` 写完）。
+fn serve_conn(ctx: &Arc<Ctx>, s: own_chan::Stream) {
     let pid = own_chan::peer_pid(&s).ok();
     let (id, out) = locked(&ctx.hub).connect(pid, crate::common::time::now_ms() as i64);
     let (mut rd, mut wr) = tokio::io::split(s);
-    let reader = {
+    let read = {
         let ctx = Arc::clone(ctx);
-        tokio::spawn(async move {
+        async move {
             while let Ok(Some(f)) = wire::read_frame(&mut rd).await {
                 let eff = locked(&ctx.hub).frame(id, f, crate::common::time::now_ms() as i64);
                 ctx.apply(eff);
             }
             let eff = locked(&ctx.hub).gone(id);
+            ctx.gone.notify_one();
             ctx.apply(eff);
-        })
+        }
     };
-    locked(&ctx.readers).insert(id, reader.abort_handle());
-    tokio::spawn(async move { write_out(&out, &mut wr, frame_window).await })
+    let write = async move { write_out(&out, &mut wr, frame_window).await };
+    Conns::open(&ctx.conns, id, read, write);
 }
 
 /// 合帧的窗口（毫秒）：一端排着的只有 `out` 时，写那一半先等这么久再取，这段时间里来的 `out` 并成一帧（约每秒 60 帧）。

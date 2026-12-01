@@ -42,8 +42,6 @@ pub(crate) type LimitReplyOf = fn(u64, u64, Option<&str>) -> LimitReply;
 pub struct UsageFace {
     pub program: &'static str,
     pub args: &'static [&'static str],
-    /// 号的配置目录交给这一格；账号 0（默认配置目录）⇒ 摘掉它。
-    pub dir_env: &'static str,
     /// 起它时摘掉的（会盖掉那个号自己的登录的那几格）。
     pub env_remove: &'static [&'static str],
     /// 起它时设上的（如让输出里的时刻按 UTC 写）。
@@ -54,20 +52,6 @@ pub struct UsageFace {
     pub enough: Option<fn(&str) -> bool>,
     /// （标准输出, 此刻 unix 秒）→ 窗口；读不懂 ⇒ `Err(哪一处读不懂)`（不猜）。
     pub read: fn(&str, u64) -> Result<Vec<QuotaWindow>, String>,
-}
-
-/// 一家「开窗那一句」那一形：通用层（`accounts::quota::warm`）让本二进制当 ccm 跑 `ccm <args> -- --account <号> …`，
-/// `args` 是交给那一家程序的参数（模型 · 关掉工具与 MCP · 不落会话记录 · 换系统提示 · 那一句），只住适配层。
-#[derive(Debug, Clone, Copy)]
-pub struct WarmFace {
-    pub args: &'static [&'static str],
-    /// 起它时设上的（关掉思考 · 不发非必要的请求）。
-    pub env_set: &'static [(&'static str, &'static str)],
-}
-
-/// 路由第 1 段 → 那一家的「开窗那一句」那一形。
-pub fn warm_of(route: RouteId) -> Option<WarmFace> {
-    upstream_of(route).and_then(|u| u.warm)
 }
 
 /// 路由第 1 段 → 那一家的「报用量」那一形。
@@ -83,11 +67,6 @@ pub fn window_slot_of(route: RouteId) -> Option<fn(&str) -> Option<&'static str>
 /// 路由第 1 段 → 那一家的额度窗口键读法。
 pub fn window_key_of(route: RouteId) -> Option<fn(&str) -> Option<String>> {
     upstream_of(route).and_then(|u| u.window_key)
-}
-
-/// 路由第 1 段 → 那一家的订阅号登录格式。
-pub fn login_of(route: RouteId) -> Option<LoginFace> {
-    upstream_of(route).and_then(|u| u.login)
 }
 
 /// 一家的额度读法（见 [`DefaultUpstream::quota`]）。
@@ -110,8 +89,50 @@ pub fn quota_read_of(
     })
 }
 
+/// 中转交来的一发（只是观察到的事实）：请求的方法与路径 · 状态码 · 回包头 · 4xx 定长小回包的体（中转原样交、不读；别的回包是空的）。
+#[derive(Debug, Clone, Copy)]
+pub struct Reply<'a> {
+    /// 这一发请求的方法（原样）。
+    pub method: &'a str,
+    /// 这一发打的路径：路由段之后、查询串之前。哪个路径扣费只由那一家的译法认。
+    pub path: &'a str,
+    pub status: u16,
+    pub headers: &'a [(String, String)],
+    pub body: &'a [u8],
+}
+
+/// 确定用不了的那两因（上游这么说了、不会自己好，要人处理）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unusable {
+    /// 余额用完（要充值）。
+    Billing,
+    /// 凭据不被上游认（key 失效 · 被吊销）。
+    Credentials,
+}
+
+/// ★ 这一发对答它的那个号说明了什么（各家把自己上游的回包译成这一种；账号核心只认它，不认哪一家的码）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// 答了。`charged` ＝ 这一发是扣费的那一种（答了才证明这号此刻扣得了费）；不扣费的答了只证明凭据认得。
+    Answered { charged: bool },
+    /// 确定用不了、不会自己好。
+    Unusable(Unusable),
+    /// 暂时用不了：到 `until`（unix 秒）再说。
+    Paused { until: u64 },
+    /// 不知道：上游出错 · 过载 · 认不出的回包（说不清就说不知道：不说成被拒、不说成用满）。
+    Unknown,
+}
+
+/// 一家的回包译法（见 [`DefaultUpstream::outcome`]）：（这一发, 此刻 unix 秒）→ 结局。
+pub type OutcomeOf = fn(&Reply<'_>, u64) -> Outcome;
+
+/// 路由第 1 段 → 那一家的回包译法；那一家没声明 ⇒ `None`（核心当不知道）。
+pub fn outcome_of(route: RouteId) -> Option<OutcomeOf> {
+    upstream_of(route).and_then(|u| u.outcome)
+}
+
 /// 限流器对一发的结论（各家的值翻成这三档）：线上形住 `cmd-wire`（`quota-read` 带它）。
-pub use cmd_wire::quota::QuotaStatus;
+pub use cmd_wire::accounts::quota::QuotaStatus;
 
 /// 一个额度窗口此刻的样子。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -215,15 +236,18 @@ pub(crate) fn judged(
             .filter_map(|w| w.resets_at)
             .chain(said.then_some(r.resets_at).flatten())
             .max();
-        r.resets_at = held.or_else(|| {
-            let wait = header(headers, RETRY_AFTER)
-                .and_then(|v| v.parse::<f64>().ok())
-                .filter(|n| n.is_finite() && *n >= 0.0)
-                .map_or(REFUSED_BRIEFLY, |n| n.round() as u64);
-            Some(now.saturating_add(wait))
-        });
+        r.resets_at = held.or_else(|| Some(retry_at(headers, now)));
     }
     Some(r)
+}
+
+/// 回包说几点再试（唯一的读法：被拒没说重置 · 各家的「暂时用不了」都照它）：`retry-after` 秒之后；没有 ⇒ [`REFUSED_BRIEFLY`] 秒之后。
+pub fn retry_at(headers: &[(String, String)], now: u64) -> u64 {
+    let wait = header(headers, RETRY_AFTER)
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .map_or(REFUSED_BRIEFLY, |n| n.round() as u64);
+    now.saturating_add(wait)
 }
 
 #[cfg(test)]

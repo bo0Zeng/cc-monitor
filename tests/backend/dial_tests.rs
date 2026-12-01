@@ -227,7 +227,7 @@ fn the_request_line_is_read_with_snake_case_keys() {
 
 /// ack 一定是**一行**，而且以 `\n` 收尾 —— 读它的那一侧在 `read_line` 上等着它。
 /// **ack 的金样**：线上只出有读者的那几格（手机 `RustTransport` 读 ok · said · detail · fingerprint · key_type ·
-/// expected_fingerprint · unreached；后端转发读 ok · said）。多一格就是没人读的格（R7），少一格就是读的那一侧读空。
+/// expected_fingerprint · unreached · host_key_unknown；后端转发读 ok · said）。多一格就是没人读的格（R7），少一格就是读的那一侧读空。
 #[tokio::test]
 async fn the_ack_is_one_line_and_carries_only_the_cells_someone_reads() {
     async fn keys(ack: &DialAck) -> (serde_json::Value, Vec<String>) {
@@ -251,7 +251,7 @@ async fn the_ack_is_one_line_and_carries_only_the_cells_someone_reads() {
     assert_eq!(v["fingerprint"], "SHA256:x");
     assert_eq!(
         got,
-        ["fingerprint", "ok", "said", "unreached"],
+        ["fingerprint", "host_key_unknown", "ok", "said", "unreached"],
         "开成了的 ack：{v}"
     );
     let failed = ssh_dial::failed_ack(ssh_dial::DialFail {
@@ -261,6 +261,7 @@ async fn the_ack_is_one_line_and_carries_only_the_cells_someone_reads() {
         reason: Some(Why::Unreachable),
         key_type: Some("ssh-ed25519".into()),
         expected_fingerprint: Some(String::new()),
+        maybe_sent: false,
     });
     let (v, got) = keys(&failed).await;
     assert_eq!(
@@ -269,6 +270,7 @@ async fn the_ack_is_one_line_and_carries_only_the_cells_someone_reads() {
             "detail",
             "expected_fingerprint",
             "fingerprint",
+            "host_key_unknown",
             "key_type",
             "ok",
             "said",
@@ -290,6 +292,7 @@ fn stage_labels_map_to_the_closed_reason_set() {
         ("tcp", Why::Unreachable),
         ("timeout", Why::Timeout),
         ("hostkey", Why::HostKey),
+        ("host_key_unknown", Why::HostKeyUnknown),
         ("other", Why::Other),
         ("认不出的标签", Why::Other),
     ];
@@ -358,6 +361,8 @@ fn a_v2_request_reads_and_a_v1_request_still_reads() {
         ("shell", Use::Shell),
         // 只握着连接（手机「连上一台」那一形）。
         ("hold", Use::Hold),
+        // 画面（远端屏 `--screen-attach`，族里单拨的小窗口那一条）。
+        ("picture", Use::Picture),
     ] {
         let raw = format!(r#"{{"host":"h","port":1,"user":"u","key_path":null,"use":"{word}"}}"#);
         assert_eq!(parse_request(&raw).unwrap().use_, want);
@@ -446,7 +451,7 @@ fn the_dial_uses_named_in_production_are_exactly_these() {
         BTreeSet::from(["Use::", "\"use\""]),
         "有一种写法一处都没扫到 —— 扫描面塌了，下面的相等会在缩水的人群上成立"
     );
-    let want: BTreeSet<String> = ["stream", "capture", "forward", "shell", "hold"]
+    let want: BTreeSet<String> = ["stream", "capture", "forward", "shell", "hold", "picture"]
         .into_iter()
         .map(String::from)
         .collect();
@@ -454,7 +459,7 @@ fn the_dial_uses_named_in_production_are_exactly_these() {
 }
 
 /// ack 与阶段行的线上形状：ack 带 `v`/`uses`/`endpoint`；阶段行是 `{"stage":{"kind":…}}`，
-/// `kind` 是 camelCase 的字面量（契约 `cmd_wire::dial::Stage`，读的那一侧同一份）。
+/// `kind` 是 camelCase 的字面量（契约 `cmd_wire::machines::dial::Stage`，读的那一侧同一份）。
 #[tokio::test]
 async fn the_ack_and_the_stage_lines_have_the_shape_the_monitor_reads() {
     let mut buf: Vec<u8> = Vec::new();
@@ -1051,4 +1056,26 @@ fn a_key_path_written_with_a_tilde_is_read_under_the_home() {
         "报错句里的路径不是用户写的那一形：{said}"
     );
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// 组好的请求读不回来 · 照表组不成（契约错）：那一句只有「请求格式不对」，诊断进原话；传输那一趟（`sftp_named`）也整份交上去，不只交那一句。
+#[test]
+fn a_request_that_does_not_read_back_keeps_its_diagnostic_as_raw() {
+    let say = copy_core::copy_text("beContract.malformed.say", &[]);
+    let bad = read_request(&serde_json::json!({"use": 7})).unwrap_err();
+    assert_eq!(bad.said, say);
+    assert_eq!(bad.code.as_deref(), Some("bad_args"));
+    assert!(
+        bad.raw
+            .as_deref()
+            .unwrap_or_default()
+            .contains("dial request unreadable"),
+        "诊断没进原话：{bad:?}"
+    );
+    let named = sftp_named(&[], "nobody").map(|_| ()).unwrap_err();
+    assert_eq!(named.said, say);
+    assert!(
+        named.raw.as_deref().unwrap_or_default().contains("nobody"),
+        "传输那一趟丢了原话：{named:?}"
+    );
 }

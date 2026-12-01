@@ -39,7 +39,7 @@ fn the_list_carries_both_hosts_each_with_its_own_host() {
         &|| (vec![managed_row()], vec![("m-7f3a".to_string(), 10, 20)]),
     )
     .expect("名单");
-    let wire = serde_json::to_value(crate::control::terminals::list_reply(
+    let wire = serde_json::to_value(crate::control::sessions::terminals::list_reply(
         &rows,
         &clients,
         complete,
@@ -95,8 +95,8 @@ fn the_list_carries_both_hosts_each_with_its_own_host() {
 /// 终端窗口持有（看的这一端不是它）⇒ 同。
 #[test]
 fn the_bottom_line_starts_with_the_same_holder_sentence_as_the_list() {
-    use crate::control::terminals::input_of_row;
-    use cmd_wire::session::TermInput;
+    use crate::control::sessions::terminals::input_of_row;
+    use cmd_wire::sessions::session::TermInput;
     let listed = |input: Input| match input_of_row(&input, Some("desktop")) {
         TermInput::Held { holder } => holder.said,
         TermInput::Shared => panic!("托管那一行是 held"),
@@ -114,10 +114,13 @@ fn the_bottom_line_starts_with_the_same_holder_sentence_as_the_list() {
     assert!(held_line(Some(&other)).starts_with(&terminal));
 }
 
+/// 终端页往回看截在托管屏留的回滚行数上：要到它为止照给、不算截，多要一行就截到它、`capped`。
 #[test]
-fn the_scrollback_constant_matches_the_terminal_page_limit() {
-    assert_eq!(
-        crate::host::managed::screen::SCROLLBACK,
-        crate::control::terminals::MAX_SCROLLBACK as usize
-    );
+fn the_terminal_page_caps_scrollback_at_the_managed_screen_limit() {
+    use crate::control::sessions::terminals::scrollback_of;
+    use crate::host::managed::screen::SCROLLBACK;
+    let limit = SCROLLBACK as u64;
+    assert_eq!(scrollback_of(0), (0, false));
+    assert_eq!(scrollback_of(limit), (SCROLLBACK as u32, false));
+    assert_eq!(scrollback_of(limit + 1), (SCROLLBACK as u32, true));
 }

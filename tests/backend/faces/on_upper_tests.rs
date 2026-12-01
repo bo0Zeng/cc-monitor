@@ -1,8 +1,8 @@
-//! 帧面宿主判据里引到上层（命令表 `stream::inbound::REGISTRY` · 出口投影 `views::plan_for` · 走登记表跑一条）的那几条：
+//! 帧面宿主判据里引到上层（命令表 `commands_in(FEATURES)` · 出口投影 `views::plan_for` · 走登记表跑一条）的那几条：
 //! 帧面宿主是独立的包（`backend-faces`）、够不到上层 ⇒ 经 `cross/faces.rs` 挂主 crate。
 
 use crate::cross_wire::typed_tests::ask;
-use crate::faces::read_face::test_support::{answer_at, FAMILY};
+use crate::faces::sessions::record::read_face::test_support::{answer_at, FAMILY};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -151,24 +151,157 @@ fn a_projected_facts_reply_is_the_whole_one_minus_what_it_omits() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// ★ 具名预设 `view: "agent"` 走登记表真跑：三条读记录命令与事实回包照各自登记的成品住处去格 ——
+/// 工具结果正文 · 语气 · 按钮那几格一个不剩，id · 正文 · 条数都在；命令没登成品 ⇒ 拒（`bad_args`），不当没说。
+#[test]
+fn the_agent_preset_runs_through_the_registry_at_each_registered_place() {
+    let home = scratch("agent-preset");
+    let dir = home.join("projects").join("-p");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("s.jsonl");
+    let body = [
+        r#"{"type":"user","uuid":"u1","timestamp":"2026-01-02T03:04:05.000Z","message":{"role":"user","content":[{"type":"text","text":"ZQKEEP-asked"}]}}"#,
+        r#"{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-01-02T03:04:06.000Z","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"ZQKEEP-said"},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/w/f.txt"}}],"usage":{"input_tokens":3,"output_tokens":4}}}"#,
+        r#"{"type":"user","uuid":"u2","parentUuid":"a1","timestamp":"2026-01-02T03:04:07.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ZQKEEP-preview\nZQBODY-result"}]}}"#,
+    ]
+    .iter()
+    .map(|r| format!("{r}\n"))
+    .collect::<String>();
+    std::fs::write(&p, &body).unwrap();
+    let path = p.to_string_lossy().to_string();
+    let agent = json!("agent");
+    let cases: [(&str, serde_json::Value, &str); 3] = [
+        ("history-read", json!({"path": path}), "rows"),
+        ("history-page", json!({"path": path}), "lines"),
+        ("history-lines", json!({"path": path, "from": 0}), "lines"),
+    ];
+    for (cmd, args, key) in cases {
+        let full = answer_at(&home, cmd, &args, &Default::default()).unwrap();
+        let plan = crate::stream::inbound::views::plan_for(cmd, &agent)
+            .unwrap_or_else(|f| panic!("`{cmd}` 不收预设：{f:?}"));
+        let got = plan.apply(Some(full.clone())).unwrap();
+        let (t0, t1) = (full[key].to_string(), got[key].to_string());
+        assert!(
+            t0.contains("ZQBODY-result") && t0.contains("atMs"),
+            "`{cmd}` 夹具没打到：{t0}"
+        );
+        assert!(
+            !t1.contains("ZQBODY-result"),
+            "`{cmd}` 工具结果正文还在：{t1}"
+        );
+        assert!(!t1.contains("\"atMs\""), "`{cmd}` 重复的时刻还在：{t1}");
+        for m in ["ZQKEEP-asked", "ZQKEEP-said", "\"u1\"", "\"a1\""] {
+            assert!(t1.contains(m), "`{cmd}` 把 `{m}` 也去掉了：{t1}");
+        }
+        assert_eq!(
+            got[key].as_array().unwrap().len(),
+            full[key].as_array().unwrap().len()
+        );
+        assert!(got.get("cut").is_none(), "`{cmd}` 没超预算却截了");
+    }
+    // 事实回包整份就是那件成品
+    let facts = answer_at(
+        &home,
+        "history-facts",
+        &json!({"path": path}),
+        &Default::default(),
+    )
+    .unwrap();
+    let got = crate::stream::inbound::views::plan_for("history-facts", &agent)
+        .unwrap()
+        .apply(Some(facts.clone()))
+        .unwrap();
+    assert!(
+        facts.get("permissionModeText").is_some() || facts.get("usage").is_some(),
+        "夹具没打到：{facts}"
+    );
+    assert!(got["usage"].get("contextTone").is_none(), "{got}");
+    assert_eq!(got["agent"], facts["agent"]);
+    // 没登成品的命令带预设：拒（不当没说），码是 bad_args
+    let e = crate::stream::inbound::views::plan_for("rotation-facts", &agent)
+        .expect_err("没登成品的命令带预设该拒");
+    assert_eq!(e.code.as_deref(), Some("bad_args"), "{}", e.said);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// ★ 成品的住处：格目录里每件成品至少一条命令的登记行写着它住在哪；这几条整份回包就是那件成品的命令登对了；
+/// 写了住处的每条命令带 `view: "agent"` 与点它那件成品一格的显式声明都收（不拒成 `takes no view`）。
+#[test]
+fn every_catalog_product_lives_on_a_command_and_those_commands_take_views() {
+    use crate::stream::inbound::registry::{commands_in, FEATURES};
+    use crate::stream::inbound::views::{plan_for, products_in};
+    let whole = [
+        ("history-list", "history_list"),
+        ("quota-read", "quota_read"),
+        ("rotation-view", "rotation_view"),
+        ("files-ls", "files_ls"),
+        ("ext-list", "ext_list"),
+        ("ext-list-here", "ext_list"),
+        ("terminals-list", "terminals_list"),
+        ("data-report", "data_report"),
+    ];
+    for (cmd, product) in whole {
+        let spec = commands_in(FEATURES)
+            .find(|s| s.name == cmd)
+            .unwrap_or_else(|| panic!("命令表里没有 `{cmd}`"));
+        assert_eq!(spec.places, &[("", product)], "`{cmd}` 的成品住处");
+    }
+    // 还没有一条命令的登记行写着住处的成品（只许减）：住在推送帧里的那几件由 `STREAM_PLACES` 说；
+    // 需手动那一行 · 逐行索引 · 组的回包形状还没对着登记行核过。
+    const NO_COMMAND_YET: &[&str] = &["needs_row", "index_row", "groups_read"];
+    let in_frames = |name: &str| {
+        crate::stream::inbound::views::STREAM_PLACES
+            .iter()
+            .any(|(_, places)| places.iter().any(|(_, q)| *q == name))
+    };
+    for p in products_in(FEATURES) {
+        let homes: Vec<&str> = commands_in(FEATURES)
+            .filter(|s| s.places.iter().any(|(_, q)| *q == p.name))
+            .map(|s| s.name)
+            .collect();
+        if NO_COMMAND_YET.contains(&p.name) {
+            assert!(
+                homes.is_empty(),
+                "成品 {} 已有住处 {homes:?}，从豁免名单删掉",
+                p.name
+            );
+        } else {
+            assert!(
+                !homes.is_empty() || in_frames(p.name),
+                "成品 {} 没有一条命令（也没有一种推送帧）写着它的住处",
+                p.name
+            );
+        }
+        let cell = crate::faces::cells_catalog::cells_of(p).0[0].path.clone();
+        for cmd in homes {
+            for view in [json!("agent"), json!({"omit": {p.name: [cell.clone()]}})] {
+                assert!(
+                    plan_for(cmd, &view).is_ok(),
+                    "`{cmd}` 不收 {view}：{:?}",
+                    plan_for(cmd, &view).err()
+                );
+            }
+        }
+    }
+}
+
 // ── 轮换那一族 ──────────────────────────────────────────────────────────────────
 
 /// ★ 登记表里有第五版的全部命令，第三版那 15 条与会话草稿那两条一条都不在（不留别名）。
 #[test]
 fn the_registry_has_the_v5_rotation_commands_and_none_of_the_old_ones() {
-    let names: Vec<&str> = crate::stream::inbound::REGISTRY
-        .iter()
-        .map(|c| c.name)
-        .collect();
+    let names: Vec<&str> =
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
+            .map(|c| c.name)
+            .collect();
     for want in [
         "rotation-facts",
         "rotation-try",
         "rotation-strategies",
         "rotation-view",
         "rotation-settings",
-        "rotation-use",
-        "rotation-reload",
-        "rotation-for-new",
+        "rotation-plan",
+        "rotation-join",
         "rotation-temp",
         "rotation-use-now",
         "rotation-strategy-add",
@@ -181,6 +314,10 @@ fn the_registry_has_the_v5_rotation_commands_and_none_of_the_old_ones() {
         assert!(names.contains(&want), "缺 {want}");
     }
     for gone in [
+        "rotation-use",
+        "rotation-reload",
+        "rotation-for-new",
+        "rotation-use-all",
         "rotation-save",
         "rotation-revert",
         "rotation-configs-read",
@@ -190,7 +327,6 @@ fn the_registry_has_the_v5_rotation_commands_and_none_of_the_old_ones() {
         "rotation-default-set",
         "rotation-strategies-read",
         "rotation-strategy-try",
-        "rotation-plan",
         "rotation-session-read",
         "rotation-session-open",
         "rotation-session-edit",
@@ -207,8 +343,7 @@ fn the_registry_has_the_v5_rotation_commands_and_none_of_the_old_ones() {
 #[test]
 fn rotation_facts_and_try_are_registered_typed_with_their_codes() {
     let codes = |name: &str| {
-        crate::stream::inbound::REGISTRY
-            .iter()
+        crate::stream::inbound::registry::commands_in(crate::stream::inbound::registry::FEATURES)
             .find(|s| s.name == name)
             .unwrap_or_else(|| panic!("{name} 没登记"))
             .codes
@@ -355,7 +490,8 @@ fn plan_refs_takes_sid_texts_and_trees_and_answers_one_each() {
         "plan-refs",
         json!({"sid": "00000000-no-such-session", "texts": ["看 A1", "", "B2"], "docs": [tree]}),
     )
-    .unwrap();
+    .unwrap()
+    .data;
     assert_eq!(
         r,
         Some(json!({"workspace": null, "slice": null, "refs": [[], [], []], "docs": [null]}))

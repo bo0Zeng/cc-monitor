@@ -256,21 +256,21 @@ describe("S30 ⑥ transition 只许动白名单里那几个属性（件 9）", (
  * 为什么要登记而不是跳过：跳过 ＝「扫不到就绿」。多出一个推不出的元素要有人看见 —— 多出来的多半是词法器又错位了。
  */
 const HIDDEN_UNRESOLVED: Readonly<Record<string, string>> = {
-  "src/frontend/ui/answer-block.ts::this.el":
+  "src/frontend/ui/features/sessions/asks/answer-block.ts::this.el":
     "答题块本体 `this.el`（`s.abBlock`）—— 它写了 display:flex，CSS 里另有 `.abBlock[hidden]` 收住",
-  "src/frontend/ui/attach-row.ts::overlay":
+  "src/frontend/ui/features/sessions/record/attach-row.ts::overlay":
     "拖进来时的目标框（`s.attachDrop`）—— 它写了 display:flex，CSS 里另有 `.attachDrop[hidden]` 收住",
-  "src/frontend/ui/attach-row.ts::this.row":
+  "src/frontend/ui/features/sessions/record/attach-row.ts::this.row":
     "输入行上方那一排附件（`s.attachRow`）—— 它写了 display:flex，CSS 里另有 `.attachRow[hidden]` 收住",
-  "src/frontend/ui/composer.ts::this.el":
+  "src/frontend/ui/features/sessions/record/composer.ts::this.el":
     "输入框本体 `this.el`（`s.composer`）—— 它写了 display:flex，CSS 里另有 `.composer[hidden]` 收住",
-  "src/frontend/ui/queue-row.ts::this.el":
+  "src/frontend/ui/features/sessions/record/queue-row.ts::this.el":
     "输入框上方那一排输入队（`s.queueRow`）—— 它写了 display:flex，CSS 里另有 `.queueRow[hidden]` 收住",
-  "src/frontend/ui/find-strip.ts::row.state":
+  "src/frontend/ui/features/sessions/history/find-strip.ts::row.state":
     "命中行下那一句 `row.state`（`s.fsState`）—— 它写了 display:flex，CSS 里另有 `.fsState[hidden]` 收住",
-  "src/frontend/ui/find-strip.ts::state":
+  "src/frontend/ui/features/sessions/history/find-strip.ts::state":
     "命中行下那一句（`s.fsState`，建时的局部名）—— 它写了 display:flex，CSS 里另有 `.fsState[hidden]` 收住",
-  "src/frontend/ui/find-strip.ts::this.strip":
+  "src/frontend/ui/features/sessions/history/find-strip.ts::this.strip":
     "会话内查找的命中清单 `strip`（`s.fsStrip`）—— 它写了 display:flex，CSS 里另有 `.fsStrip[hidden]` 收住",
   "src/frontend/ui/kit/dialog.ts::err":
     "填值框的错误句 `err`（`s.error`）—— 开时收起",
@@ -286,101 +286,101 @@ const HIDDEN_UNRESOLVED: Readonly<Record<string, string>> = {
     "合流计数（`s.count`，建时的局部名）—— 建时收起",
   "src/frontend/ui/kit/toast.ts::same.countEl":
     "合流计数 `same.countEl`（`s.count`）—— 合进第二条时出现",
-  "src/frontend/ui/launch-slot.ts::this.panel":
+  "src/frontend/ui/features/sessions/launch/launch-slot.ts::this.panel":
     "占位标签页那一页 `this.panel`（`s.slotPanel`）—— 建时收起",
-  "src/frontend/ui/new-session-set.ts::note":
+  "src/frontend/ui/features/sessions/launch/new-session-set.ts::note":
     "一组页底那一句（存不成 · 读不出）`note`（`s.nsNote`）—— 建时收起",
-  "src/frontend/ui/new-session.ts::accountRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::accountRow.root":
     "「账号」那一行 `accountRow.root`（`s.nsRow`）—— 建时收起",
-  "src/frontend/ui/new-session.ts::aliasRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::aliasRow.root":
     "「别名」那一行 `aliasRow.root`（`s.nsRow`）—— 建时收起（那台有能用的别名才出）",
-  "src/frontend/ui/new-session.ts::machineRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::machineRow.root":
     "「机器」那一行 `machineRow.root`（`s.nsRow`）—— 问图时收起（机器锁在计划页那台）",
-  "src/frontend/ui/new-session.ts::sets.el":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::sets.el":
     "一组页 `sets.el`（`s.nsPage`，它写了 display:flex，`.nsPage[hidden]` 收住）—— 单个页露着时收起",
-  "src/frontend/ui/new-session.ts::single":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::single":
     "单个页 `single`（`s.nsPage`，同上）—— 一组页露着时收起",
-  "src/frontend/ui/new-session.ts::agentRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::agentRow.root":
     "「agent」那一行 `agentRow.root`（`s.nsRow`）—— 建时收起（那台能起的多于一家才出）",
-  "src/frontend/ui/new-session.ts::modelRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::modelRow.root":
     "「模型」那一行 `modelRow.root`（`s.nsRow`）—— 建时收起（那一家列了模型才出）",
-  "src/frontend/ui/new-session.ts::effortRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::effortRow.root":
     "「推理档」那一行 `effortRow.root`（`s.nsRow`）—— 建时收起（选的模型分档才出）",
-  "src/frontend/ui/new-session.ts::rotRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::rotRow.root":
     "「轮换」那一行 `rotRow.root`（`s.nsRow`）—— 建时收起（读得到那台的策略目录才出）",
-  "src/frontend/ui/new-session.ts::note":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::note":
     "一格下那一行说明 / 错误 `note`（`s.nsNote`）—— 建时收起",
-  "src/frontend/ui/new-session.ts::managedRadio.label":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::managedRadio.label":
     "「托管终端」那一张单选 `managedRadio.label`（`s.nsPlace`）—— 那台不能托管时收起",
-  "src/frontend/ui/new-session.ts::placeRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::placeRow.root":
     "「运行于」那一行 `placeRow.root`（`s.nsRow`，它写了 display:grid，`.nsRow[hidden]` 收住）—— 问图开的框里收起",
-  "src/frontend/ui/new-session.ts::moreRow":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::moreRow":
     "「更多」那一行 `moreRow`（`s.nsMoreRow`，自己不写 display）—— 问图开的框里收起",
-  "src/frontend/ui/new-session.ts::tmuxRadio.label":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::tmuxRadio.label":
     "「tmux 里」那一张单选 `tmuxRadio.label`（`s.nsPlace`）—— 那台没 tmux 时收起",
-  "src/frontend/ui/new-session.ts::tmuxRow.root":
+  "src/frontend/ui/features/sessions/launch/new-session.ts::tmuxRow.root":
     "「tmux 会话名」那一行 `tmuxRow.root`（`s.nsRow`）—— 放在终端窗口时收起",
-  "src/frontend/ui/settings/ext-section.ts::this.drawer":
+  "src/frontend/ui/features/assets/settings/ext-section.ts::this.drawer":
     "`this.drawer` —— 构造时收起",
-  "src/frontend/ui/settings/machine-aliases.ts::allowBtn":
+  "src/frontend/ui/features/machines/settings/machine-aliases.ts::allowBtn":
     "执行策略那一行的［允许］—— kit 按钮（类名在 `kit/button.ts` 里挂哈希类）；`kit/button.module.css` 里 `.btnButton[hidden] { display: none }` 管着它（判据在 `kit/components.vitest.ts`）",
-  "src/frontend/ui/settings/resume-select.ts::this.custom":
+  "src/frontend/ui/features/sessions/launch/settings/resume-select.ts::this.custom":
     "恢复命令下拉旁「自定义…」那一格 —— 类名 `settings-input settings-input-mono` 在构造器里挂，那两类不写 display",
-  "src/frontend/ui/settings/machine-launch-rows.ts::permRow":
+  "src/frontend/ui/features/machines/settings/machine-launch-rows.ts::permRow":
     "「新会话的权限档」那一行 —— `ccRow` 在别的文件里挂 `.machine-cc-row`；`settings.css` 里 `.machine-cc-row[hidden] { display: none }` 人工核过",
-  "src/frontend/ui/settings/machine-state.ts::el":
+  "src/frontend/ui/features/machines/settings/machine-state.ts::el":
     "`el` 是调用方交进来的问题行（列表那一行与卡头各一个 `.machine-problem`，跨文件）；`settings.css` 里 `.machine-problem[hidden] { display: none }` 人工核过",
-  "src/frontend/ui/settings/panel.ts::b.el":
-    "`b.el` —— `b` 来自 `this.perMachineBlocks` 数组，元素由各 section 自己建，跨文件",
+  "src/frontend/ui/features/machines/settings/machines-pages.ts::b.el":
+    "`b.el` —— `b` 来自 `this.perMachineBlocks` 数组，元素由设置面板与各 section 建，跨文件",
+  "src/frontend/ui/features/machines/settings/machines-pages.ts::this.perMachineFallbackHint":
+    "`this.perMachineFallbackHint` —— 类名由 `skeleton.ts::makeSkeleton` 挂，跨文件",
   "src/frontend/ui/settings/panel.ts::this.claudeDirRestart":
     "Claude 目录那一行下「重启 cc-monitor 后生效 ［现在重启］」—— 类名 `diag-restart` 在 `buildDataGroup` 里挂，那一类不写 display",
   "src/frontend/ui/settings/panel.ts::errorAt":
     "`errorAt` —— 参数，类名 `settings-row-error` 由调用方建的那一句挂",
-  "src/frontend/ui/settings/panel.ts::this.perMachineFallbackHint":
-    "`this.perMachineFallbackHint` —— 类名由 `skeleton.ts::makeSkeleton` 挂，跨文件",
   "src/frontend/ui/status-messages.ts::this.dot":
     "「消息」那一枚右上的琥珀点 `this.dot`（`s.smDot`）—— 建时收起；CSS 里另有 `.smDot[hidden]` 收住",
-  "src/frontend/ui/tab-hide.ts::tab":
+  "src/frontend/ui/features/sessions/tab-hide.ts::tab":
     "不是元素：`tab.hidden` 是会话的隐藏那一格（`Tab.hidden`，后端判好的 `{by, said}`），与 DOM 的 `hidden` 同名而已",
-  "src/frontend/ui/tab-bar-drag.ts::line":
+  "src/frontend/ui/features/sessions/tab-bar-drag.ts::line":
     "拖放的插入线 `line`（`s.dropLine`：fixed 定位、不写 display）—— 起拖时先收着，落点不画线（armed / 出栏 / 落在组头 / 压住）时收起",
-  "src/frontend/ui/terminal-page.ts::this.followBox":
+  "src/frontend/ui/features/sessions/terminals/terminal-page.ts::this.followBox":
     "终端页「回到最新」外面那一格 `this.followBox`（`s.termFollow`：只定位、不写 display）—— 贴着底时收起",
-  "src/frontend/ui/terminal-page.ts::this.liveTag":
+  "src/frontend/ui/features/sessions/terminals/terminal-page.ts::this.liveTag":
     "终端页头上「● 实时 / 实时连接中」`this.liveTag`（`s.termLive`：不写 display，圆点在 `::before` 上）—— 没在实时时收起",
-  "src/frontend/ui/terminal-page.ts::this.snapGroup":
+  "src/frontend/ui/features/sessions/terminals/terminal-page.ts::this.snapGroup":
     "终端页头上「画面几点 ＋ 重新看」那一组 `this.snapGroup`（`s.termSnap`：不写 display）—— 实时中整组收起",
-  "src/frontend/ui/terminal-page.ts::this.snapTag":
+  "src/frontend/ui/features/sessions/terminals/terminal-page.ts::this.snapTag":
     "终端页头上「仅快照」`this.snapTag`（`s.termTag`：不写 display）—— 那台能实时就收起",
-  "src/frontend/ui/views/agent-window.ts::this.pill":
+  "src/frontend/ui/features/sessions/views/agent-window.ts::this.pill":
     "「↓ 新内容」那一枚 `this.pill`（kit 按钮，再挂 `sv.svPill`）—— 没有新内容时收起",
-  "src/frontend/ui/views/plan-review.ts::resumeNote":
+  "src/frontend/ui/features/plan/views/plan-review.ts::resumeNote":
     "退回框里「接手已结束 · 送出时先恢复它」那一句 `resumeNote`（`s.rvNote`，自己不写 display）—— 选中的那一项不是已结束的会话时收起",
-  "src/frontend/ui/views/plan.ts::this.subEl":
+  "src/frontend/ui/features/plan/views/plan.ts::this.subEl":
     "计划页子头 `this.subEl`（`s.pvSub`：display 只写在 `:not([hidden])` 上）—— 没选中片 / 那一片读不成又没读好过时收起",
-  "src/frontend/ui/views/session-find.ts::this.box":
+  "src/frontend/ui/features/sessions/history/views/session-find.ts::this.box":
     "面板本体 `this.box`（`s.sfPanel`）—— 建时收起",
-  "src/frontend/ui/views/session-find.ts::this.outline.panel":
+  "src/frontend/ui/features/sessions/history/views/session-find.ts::this.outline.panel":
     "`this.outline.panel` —— 大纲清单那块，由 `UserInputPanel` 建（类 `.user-inputs`；`styles.css` 里那条规则头注逐字「绝不许出现 display」）",
-  "src/frontend/ui/views/session-find.ts::this.searchPane":
+  "src/frontend/ui/features/sessions/history/views/session-find.ts::this.searchPane":
     "「搜索」那一页 `this.searchPane`（`s.sfSearch`）—— 切到「大纲」时收起",
-  "src/frontend/ui/views/session-viewer.ts::head":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::head":
     "头 `head`（`sv.svHead`）—— 窗口那一形不画（细顶栏担）；它写了 display:flex，CSS 里另有 `.svHead[hidden]` 收住",
-  "src/frontend/ui/views/session-viewer.ts::this.bannerEl":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.bannerEl":
     "头下那一条 `bannerEl`（`sv.svBanner`）—— 没有错误条时收起",
-  "src/frontend/ui/views/session-viewer.ts::this.emptyEl":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.emptyEl":
     "0 条消息的空态那一格 `emptyEl`（`sv.svEmpty`）—— 有消息时收起；它写了 display:flex，CSS 里另有 `.svEmpty[hidden]` 收住",
-  "src/frontend/ui/views/session-viewer.ts::this.loadingEl":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.loadingEl":
     "读取中的骨架外层 `loadingEl`（`sv.svLoading`）",
-  "src/frontend/ui/views/session-viewer.ts::this.newPill":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.newPill":
     "「↓ 新内容」`newPill`（kit 按钮 ＋ `sv.svPill`）—— kit 按钮写了 display，CSS 里另有 `.svPill[hidden]` 收住",
-  "src/frontend/ui/views/session-viewer.ts::this.said.panel":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.said.panel":
     "「你说过的话」清单 `this.said.panel` —— 由 `UserInputPanel` 建（类 `.user-inputs`，`styles.css` 那条规则头注逐字「绝不许出现 display」）",
-  "src/frontend/ui/views/session-viewer.ts::this.streamEl":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.streamEl":
     "消息流 `streamEl`（`stream session-viewer-stream`，全局类）—— 0 条消息时让位给空态；`.stream` / `.session-viewer-stream` 都不写 display",
-  "src/frontend/ui/views/session-viewer.ts::this.toolsEl":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::this.toolsEl":
     "工具行 `toolsEl`（`sv.svTools`）—— 窗口那一形 Ctrl+F 才露；它写了 display:flex，CSS 里另有 `.svTools[hidden]` 收住",
-  "src/frontend/ui/views/session-viewer.ts::tools":
+  "src/frontend/ui/features/sessions/record/views/session-viewer.ts::tools":
     "工具行（`sv.svTools`，建时的局部名）—— 窗口那一形建时收起；它写了 display:flex，CSS 里另有 `.svTools[hidden]` 收住",
 } as const;
 

@@ -4,7 +4,7 @@
 //!
 //! 一趟的样子：节点 ─fork→ 垫片（`setsid` 当组长、父进程死亡信号 SIGTERM、收养孤儿）─fork→ 作业命令
 //! （同组、父进程死亡信号 SIGKILL）。节点被 SIGKILL ⇒ 垫片收到 SIGTERM ⇒ 把同组与同记号的进程一个个 SIGKILL 再退。
-//! 记号就是这趟 `DEVSCHED_SKIPPED` 的值：`setsid` 出组的（私有 tmux server 一类）照它从 `/proc/<pid>/environ` 认出来。
+//! 记号就是这趟 `DEVSCHED_JOB` 的值：`setsid` 出组的（私有 tmux server 一类）照它从 `/proc/<pid>/environ` 认出来。
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use crate::root::SKIPPED_VAR;
+use devsched_wire::JOB_VAR;
 
 // ════════════════ /proc ════════════════
 
@@ -33,24 +33,18 @@ pub struct ProcStat {
     pub start: u64,
 }
 
-pub fn parse_stat(pid: i32, s: &str) -> Option<ProcStat> {
-    // 名字在括号里、可能带空格与括号 ⇒ 从最后一个 ')' 往后数
-    let rest = &s[s.rfind(')')? + 1..];
-    let f: Vec<&str> = rest.split_ascii_whitespace().collect();
-    // f[0] = state（第 3 格）· f[1] ppid · f[2] pgrp · f[3] session · f[17] num_threads（第 20 格）· f[19] starttime（第 22 格）
+/// 读一个进程的 `/proc/<pid>/stat`：怎么切只在收场核心一处（`life_core::probe::parse_stat`），这里只换成节点用的整数宽度。
+pub fn stat(pid: i32) -> Option<ProcStat> {
+    let s = life_core::probe::stat(u32::try_from(pid).ok()?)?;
     Some(ProcStat {
         pid,
-        state: *f.first()?.as_bytes().first()?,
-        ppid: f.get(1)?.parse().ok()?,
-        pgrp: f.get(2)?.parse().ok()?,
-        session: f.get(3)?.parse().ok()?,
-        threads: f.get(17)?.parse().ok()?,
-        start: f.get(19)?.parse().ok()?,
+        state: u8::try_from(s.state).unwrap_or(b'?'),
+        ppid: i32::try_from(s.ppid).ok()?,
+        pgrp: i32::try_from(s.pgrp).ok()?,
+        session: i32::try_from(s.session).ok()?,
+        threads: s.threads,
+        start: s.start,
     })
-}
-
-pub fn stat(pid: i32) -> Option<ProcStat> {
-    parse_stat(pid, &fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// `/proc` 下此刻的各进程号。
@@ -84,9 +78,9 @@ pub fn environ_has(pid: i32, entry: &[u8]) -> bool {
     }
 }
 
-/// 一趟的记号：`DEVSCHED_SKIPPED=<那份文件>`。
+/// 一趟的记号：`DEVSCHED_JOB=<记号>`。
 pub fn tag_entry(tag: &OsStr) -> Vec<u8> {
-    let mut v = format!("{SKIPPED_VAR}=").into_bytes();
+    let mut v = format!("{JOB_VAR}=").into_bytes();
     v.extend_from_slice(tag.as_bytes());
     v
 }
@@ -185,17 +179,48 @@ pub fn wait_pid(pid: i32, nohang: bool) -> Option<Exit> {
     }
 }
 
-/// 收掉此刻退了的任何子进程（节点主循环用；收养来的孤儿也在这里收）。返回 (pid, 退出法)。
-pub fn reap_any() -> Vec<(i32, Exit)> {
+/// 收掉此刻退了的任何子进程（节点主循环用；收养来的孤儿也在这里收）。返回 (pid, 退出法, 它连它收过的子孙用掉的 CPU 毫秒)：
+/// 作业的组长是垫片，它收它底下的全部，所以垫片那一份就是这一趟整组的 CPU。
+pub fn reap_any() -> Vec<(i32, Exit, u64)> {
     let mut out = Vec::new();
     loop {
         let mut st = 0;
-        let r = unsafe { libc::waitpid(-1, &mut st, libc::WNOHANG) };
+        // SAFETY: wait4 只写我们给的两份
+        let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+        let r = unsafe { libc::wait4(-1, &mut st, libc::WNOHANG, &mut ru) };
         if r <= 0 {
             return out;
         }
-        out.push((r, Exit::from_status(st)));
+        let ms = |t: libc::timeval| t.tv_sec as u64 * 1000 + t.tv_usec as u64 / 1000;
+        out.push((r, Exit::from_status(st), ms(ru.ru_utime) + ms(ru.ru_stime)));
     }
+}
+
+/// 这几个组（组号或会话号是它们的）此刻各占多少：（常驻内存 KiB（`/proc/<pid>/statm` 的常驻页 × 页大小），线程数），同组相加。
+pub fn rss_in_groups(pgids: &[i32]) -> std::collections::HashMap<i32, (u64, u64)> {
+    let mut out = std::collections::HashMap::new();
+    if pgids.is_empty() {
+        return out;
+    }
+    // SAFETY: sysconf 只读
+    let page_kib = (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) / 1024) as u64;
+    for p in my_pids() {
+        let Some(st) = stat(p) else { continue };
+        let Some(g) = [st.pgrp, st.session]
+            .into_iter()
+            .find(|g| pgids.contains(g))
+        else {
+            continue;
+        };
+        let pages = fs::read_to_string(format!("/proc/{p}/statm"))
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .unwrap_or(0);
+        let e = out.entry(g).or_insert((0, 0));
+        e.0 += pages * page_kib;
+        e.1 += st.threads.max(1);
+    }
+    out
 }
 
 /// 让这个进程收养子孙里的孤儿（它们退了由我们回收，不留僵尸）。
@@ -217,8 +242,10 @@ pub struct JobSpec {
     pub nice: i32,
     /// 作业的 RLIMIT_NPROC 软限（账号线程数到这里内核就不给它 fork）；None ⇒ 不改。
     pub nproc_soft: Option<u64>,
-    /// 这趟的记号（`DEVSCHED_SKIPPED` 的值）。
+    /// 这趟的记号（`DEVSCHED_JOB` 的值）。
     pub tag: OsString,
+    /// 作业的 CPU 亲和收窄到这几个核（照线程额度压并行，见 par.rs）；空 ⇒ 不改。
+    pub cpus: Vec<usize>,
 }
 
 /// 起进程没成。
@@ -232,8 +259,8 @@ pub enum SpawnError {
 impl std::fmt::Display for SpawnError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SpawnError::NoProcess(e) => write!(f, "起不了进程：{e}"),
-            SpawnError::Other(e) => write!(f, "起作业没成：{e}"),
+            SpawnError::NoProcess(e) => write!(f, "无法启动进程：{e}"),
+            SpawnError::Other(e) => write!(f, "启动作业失败：{e}"),
         }
     }
 }
@@ -306,29 +333,57 @@ pub fn spawn_job(
     for (k, v) in &spec.env {
         c.env(k, v);
     }
-    c.env(SKIPPED_VAR, &spec.tag);
+    c.env(JOB_VAR, &spec.tag);
     let (soft, nice) = (spec.nproc_soft, spec.nice);
+    // 亲和那一份在这里备好：子进程里只调一次系统调用，不分配
+    let cpus = cpu_set(&spec.cpus);
     unsafe {
-        c.pre_exec(move || child_setup(parent, libc::SIGTERM, soft, nice, true));
+        c.pre_exec(move || {
+            child_setup(parent, libc::SIGTERM, soft, nice, true)?;
+            if let Some(set) = &cpus {
+                // 设不成照原样跑
+                libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), set);
+            }
+            Ok(())
+        });
     }
     let child = c.spawn().map_err(classify_spawn_error)?;
     // 不经 std 的 Child 等：回收统一由 wait_pid / reap_any 做
     Ok(child.id() as i32)
 }
 
-/// 起一个跟着节点活的常驻（sccache server）：新会话当组长、父进程死亡信号 SIGTERM、线程软限压到 `nproc_soft`（同作业）、
+/// 几个核号拼成一份亲和；空 ⇒ None（不改）。
+fn cpu_set(cpus: &[usize]) -> Option<libc::cpu_set_t> {
+    if cpus.is_empty() {
+        return None;
+    }
+    // SAFETY: cpu_set_t 全零就是空集；CPU_SET 只写这一份
+    unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        for &c in cpus.iter().filter(|c| **c < libc::CPU_SETSIZE as usize) {
+            libc::CPU_SET(c, &mut set);
+        }
+        Some(set)
+    }
+}
+
+/// 起一个跟着节点活的常驻服务：新会话当组长、父进程死亡信号 SIGTERM、线程软限压到 `nproc_soft`（同作业）、
 /// 环境只放 `env`、不带任何一趟的记号。
 /// 跟垫片一样要从活得跟节点一样久的线程里起。返回进程号（也是组号）；回收归 `reap_any`。
 pub fn spawn_detached(
-    exe: &Path,
+    argv: &[OsString],
     env: &[(OsString, OsString)],
     nproc_soft: Option<u64>,
     stdout: Stdio,
     stderr: Stdio,
 ) -> io::Result<i32> {
     let parent = std::process::id() as i32;
+    let Some((exe, args)) = argv.split_first() else {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "命令数组为空"));
+    };
     let mut c = Command::new(exe);
-    c.env_clear()
+    c.args(args)
+        .env_clear()
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(stdout)
@@ -340,6 +395,157 @@ pub fn spawn_detached(
         c.pre_exec(move || child_setup(parent, libc::SIGTERM, nproc_soft, 0, true));
     }
     Ok(c.spawn()?.id() as i32)
+}
+
+// ════════════════ 沙箱 ════════════════
+
+/// 作业套沙箱时挂哪几处（作业帧带 `sandbox` 时由帧循环填，都是绝对路径）。起沙箱的程序认 bubblewrap 的那套参数；
+/// 叫什么由主机表 `sandbox=<能力>` 给、照作业的 PATH 找，节点不认具体是哪个。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sandbox {
+    /// 节点的登记根：整份只读挂回（根常在家目录底下）
+    pub root: PathBuf,
+    /// 要遮掉的家目录（换成空的 tmpfs）；None ⇒ 不遮
+    pub home: Option<PathBuf>,
+    /// 可写的几份：树与树外产物目录 · 这一趟的临时目录 · `<根>/cache` · 内存盘里这个项目那一份
+    pub rw: Vec<PathBuf>,
+}
+
+/// 套上沙箱的命令：整台只读 → `/dev` 整个 · 新的 `/proc` → 私有的 `/tmp` · `/dev/shm` · `/run/user/<uid>`（空 tmpfs）→
+/// 家目录换成空的 → 节点 PATH 里落在家目录底下的段只读挂回 → 根只读挂回 → 可写的几份挂回（后挂的盖先挂的）。
+/// 根底下不在的可写目录先建；别的不在的源不挂（挂不在的源沙箱起不来）；家目录是 `/` 或不在 ⇒ 不遮。不开网络 · pid 命名空间
+/// （预热要联网；漏出组的私有 tmux server 照记号收、`/proc` 数进程照旧；作业照样能给本账号的进程发信号）。`prog` ＝ 起沙箱的那个程序。
+pub fn sandbox_argv(prog: &Path, sb: &Sandbox, cwd: &Path, argv: &[OsString]) -> Vec<OsString> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    // SAFETY: getuid 不会失败
+    let uid = unsafe { libc::getuid() };
+    let host = SandboxHost {
+        path: &path,
+        run_user: Some(PathBuf::from(format!("/run/user/{uid}"))),
+    };
+    sandbox_argv_on(prog, sb, cwd, argv, &host)
+}
+
+/// 拼沙箱命令时照的宿主那几样（[`sandbox_argv`] 照节点自己的；测试直接给）。
+pub struct SandboxHost<'a> {
+    /// 节点自己的 PATH（作业 PATH 的尾巴；环境作业的探针也照它找程序）
+    pub path: &'a OsStr,
+    /// 本账号的 `/run/user/<uid>`；不在的不遮
+    pub run_user: Option<PathBuf>,
+}
+
+/// [`sandbox_argv`] 照给定的宿主那几样拼。
+pub fn sandbox_argv_on(
+    prog: &Path,
+    sb: &Sandbox,
+    cwd: &Path,
+    argv: &[OsString],
+    host: &SandboxHost,
+) -> Vec<OsString> {
+    fn add(v: &mut Vec<OsString>, a: &[&OsStr]) {
+        v.extend(a.iter().map(|s| s.to_os_string()));
+    }
+    let s = OsStr::new;
+    let mut v: Vec<OsString> = vec![prog.into()];
+    add(&mut v, &[s("--ro-bind"), s("/"), s("/")]);
+    add(&mut v, &[s("--dev-bind"), s("/dev"), s("/dev")]);
+    add(&mut v, &[s("--proc"), s("/proc")]);
+    // 宿主的 /tmp · /dev/shm · 会话目录不给作业（那里有本账号 tmux · D-Bus 的套接字，只读挂载上也连得上）
+    for d in [Path::new("/tmp"), Path::new("/dev/shm")]
+        .into_iter()
+        .chain(host.run_user.as_deref())
+        .filter(|d| d.is_dir())
+    {
+        add(&mut v, &[s("--tmpfs"), d.as_os_str()]);
+    }
+    if let Some(h) = sb
+        .home
+        .as_deref()
+        .filter(|h| h.is_dir() && *h != Path::new("/"))
+    {
+        add(&mut v, &[s("--tmpfs"), h.as_os_str()]);
+        for (src, dest) in home_path_dirs(h, host.path) {
+            add(&mut v, &[s("--ro-bind"), src.as_os_str(), dest.as_os_str()]);
+        }
+    }
+    if sb.root.is_dir() {
+        let r = sb.root.as_os_str();
+        add(&mut v, &[s("--ro-bind"), r, r]);
+    }
+    // 根底下的可写目录（树外产物目录头一趟）这时还不在：根整份只读挂着，作业自己建不出来 ⇒ 挂之前先建
+    for p in sb
+        .rw
+        .iter()
+        .filter(|p| !p.exists() && p.starts_with(&sb.root))
+    {
+        let _ = fs::create_dir_all(p);
+    }
+    for p in sb.rw.iter().filter(|p| p.exists()) {
+        add(&mut v, &[s("--bind"), p.as_os_str(), p.as_os_str()]);
+    }
+    add(
+        &mut v,
+        &[
+            s("--die-with-parent"),
+            s("--chdir"),
+            cwd.as_os_str(),
+            s("--"),
+        ],
+    );
+    v.extend(argv.iter().cloned());
+    v
+}
+
+/// PATH 里落在家目录底下（不是家目录本身）、此刻是目录的段，与段里的链接解开后落在家目录别处的那个目录：家目录换空之后只读挂回，
+/// 装在 `~/.local/bin` 一类的程序作业里照样找得到。程序还要读家目录里别处的东西的（rustup 代理 · pipx 的 venv）照样读不到。
+/// 一项 ＝（挂的源：解开后的路径, 挂到哪：PATH 里写的那条）。
+fn home_path_dirs(home: &Path, path: &OsStr) -> Vec<(PathBuf, PathBuf)> {
+    let home_real = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let in_home = |d: &Path| {
+        (d.starts_with(home) && d != home) || (d.starts_with(&home_real) && d != home_real)
+    };
+    // 段本身也照解开后的比：字面在家目录底下、解开是家目录 · 它的上层 · 家目录外的（`<家>/..` · 指到 `/` 的链接）不挂
+    let real_in_home = |d: &Path| {
+        fs::canonicalize(d)
+            .ok()
+            .filter(|r| r.is_dir() && r.starts_with(&home_real) && *r != home_real)
+    };
+    let mut out: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (seg, real) in std::env::split_paths(path)
+        .filter(|d| d.is_absolute() && in_home(d))
+        .filter_map(|d| real_in_home(&d).map(|r| (d, r)))
+    {
+        let mut add = |src: PathBuf, dest: PathBuf| {
+            if !out.iter().any(|(_, d)| *d == dest) {
+                out.push((src, dest));
+            }
+        };
+        add(real.clone(), seg.clone());
+        for e in fs::read_dir(&seg).into_iter().flatten().flatten() {
+            if !e.file_type().is_ok_and(|t| t.is_symlink()) {
+                continue;
+            }
+            let Some(dir) = fs::canonicalize(e.path())
+                .ok()
+                .and_then(|r| r.parent().map(Path::to_path_buf))
+            else {
+                continue;
+            };
+            if in_home(&dir) && !dir.starts_with(&real) {
+                add(dir.clone(), dir);
+            }
+        }
+    }
+    out
+}
+
+/// 照一串 PATH 找一个能执行的程序（作业的 PATH：声明装的那份排在前头）；只认绝对目录。
+pub fn find_in_path(name: &str, path: &OsStr) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(path)
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(name))
+        .find(|p| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
 // ════════════════ 垫片 ════════════════
@@ -421,9 +627,9 @@ pub fn run_shim(argv: &[OsString]) -> i32 {
         }
     }
     become_subreaper();
-    let tag = std::env::var_os(SKIPPED_VAR);
+    let tag = std::env::var_os(JOB_VAR);
     let Some((prog, args)) = argv.split_first() else {
-        eprintln!("devsched-node --shim：没有命令");
+        eprintln!("devsched-node --shim：缺少命令");
         return 2;
     };
     let mut c = Command::new(prog);
@@ -444,7 +650,7 @@ pub fn run_shim(argv: &[OsString]) -> i32 {
                 Some(libc::ENOENT) => 127,
                 _ => 126,
             };
-            eprintln!("devsched-node：起不了 {}：{e}", prog.to_string_lossy());
+            eprintln!("devsched-node：无法启动 {}：{e}", prog.to_string_lossy());
             return code;
         }
     };
@@ -474,7 +680,7 @@ pub fn run_shim(argv: &[OsString]) -> i32 {
         // 命令没跑成：此刻（它的僵尸与它起的进程都还在）账号还贴着这趟的线 ⇒ 是内核在这趟的软限上拒了它，留记号给节点报「线程上限」
         if failed && near_line() {
             if let Some(t) = &tag {
-                let _ = fs::write(shim_atline_marker(t), "命令没跑成时账号贴着线");
+                let _ = fs::write(shim_atline_marker(t), "命令未能运行时账号线程数已达上限");
             }
         }
         let mut st = 0;
@@ -582,6 +788,29 @@ mod tests {
         false
     }
 
+    /// 一组的常驻内存是组里各进程相加：组里另起一个占着 ~40M 的，合计就多出这一截；不在名单里的组不报。
+    #[test]
+    fn rss_adds_up_over_the_group() {
+        let (lead, bg) = spawn_group(
+            // dd 读满 40M 的缓冲、往没人读的管道写时卡住：那 40M 一直常驻
+            "sleep 30 & a=$!; dd if=/dev/zero bs=40M count=1 2>/dev/null | sleep 30 & b=$!; echo $a $b; wait",
+            &[],
+        );
+        let t = Instant::now();
+        let mut got = 0;
+        while t.elapsed() < Duration::from_secs(10) {
+            got = rss_in_groups(&[lead]).get(&lead).map_or(0, |g| g.0);
+            if got > 35 * 1024 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(got > 35 * 1024, "组里合计只有 {got} KiB");
+        assert!(rss_in_groups(&[i32::MAX]).is_empty());
+        kill_group(lead, None, 0);
+        assert!(wait_gone(&bg));
+    }
+
     /// 起一个自成一组的 `sh -c`，印出后台那几个的进程号；返回 (组长, 后台的)。
     fn spawn_group(script: &str, env: &[(&str, &OsStr)]) -> (i32, Vec<i32>) {
         let mut c = Command::new("sh");
@@ -617,24 +846,22 @@ mod tests {
     }
 
     #[test]
-    fn parse_stat_handles_parens_in_name() {
-        let s = "42 (a (b) c) S 1 42 42 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 3 0 12345 0 0";
-        let st = parse_stat(42, s).unwrap();
-        assert_eq!(
-            (st.state, st.ppid, st.pgrp, st.session, st.threads, st.start),
-            (b'S', 1, 42, 42, 3, 12345)
-        );
-        assert!(parse_stat(1, "garbage").is_none());
+    fn stat_reads_this_process_through_the_core() {
+        let me = std::process::id() as i32;
+        let st = stat(me).expect("读得到自己");
+        assert_eq!(st.pid, me);
+        assert!(st.threads >= 1 && st.start > 0);
+        assert!(stat(-1).is_none());
     }
 
     #[test]
     fn kill_group_takes_whole_group_and_tagged_escapee() {
         // 记号带本进程号：几棵树同时跑这份测试时，别的那份按记号停的不是这一份的进程
-        let tag = OsString::from(format!("/x/t/{}/skipped", std::process::id()));
+        let tag = OsString::from(format!("/x/t/{}/job", std::process::id()));
         // 组里一个后台 sleep，另一个 setsid 出了组、只靠记号认
         let (leader, kids) = spawn_group(
             "sleep 300 & a=$!; setsid sleep 300 & b=$!; echo $a $b; wait",
-            &[(SKIPPED_VAR, tag.as_os_str())],
+            &[(JOB_VAR, tag.as_os_str())],
         );
         assert_eq!(kids.len(), 2);
         let escaped = kids[1];
@@ -657,18 +884,399 @@ mod tests {
         let d = TestDir::new("residue");
         let jobs = d.0.join("jobs");
         fs::create_dir_all(&jobs).unwrap();
-        let tag = OsString::from(d.0.join("t/zz01/skipped"));
-        let (leader, kids) = spawn_group(
-            "sleep 300 & echo $!; wait",
-            &[(SKIPPED_VAR, tag.as_os_str())],
-        );
+        let tag = OsString::from(d.0.join("t/zz01/job"));
+        let (leader, kids) =
+            spawn_group("sleep 300 & echo $!; wait", &[(JOB_VAR, tag.as_os_str())]);
         write_record(&jobs, "zz01", leader, &tag).unwrap();
         // 一份对不上的旧记录（组长早没了）也一并删掉
-        fs::write(jobs.join("old1"), "999999 1 /nowhere/skipped\n").unwrap();
+        fs::write(jobs.join("old1"), "999999 1 /nowhere/job\n").unwrap();
         assert!(clear_residue(&jobs) >= 1);
         wait_pid(leader, false);
         assert!(wait_gone(&kids));
         assert_eq!(fs::read_dir(&jobs).unwrap().count(), 0);
+    }
+
+    fn strs(v: &[OsString]) -> Vec<String> {
+        v.iter().map(|s| s.to_string_lossy().into_owned()).collect()
+    }
+
+    /// 测试里照的宿主事实：PATH 空、没有 `/run/user/<uid>`。
+    fn bare() -> SandboxHost<'static> {
+        SandboxHost {
+            path: OsStr::new(""),
+            run_user: None,
+        }
+    }
+
+    /// 挂的先后：整台只读 → /dev · /proc → 私有 /tmp ·（在就）/dev/shm → 家目录换空 → 根只读 → 可写的几份 → 命令。
+    #[test]
+    fn sandbox_argv_layers_home_root_and_rw_in_order() {
+        let d = TestDir::new("sbx-argv");
+        let (home, root) = (d.0.join("h"), d.0.join("h/r"));
+        let (tree, tmp) = (root.join("projects/p/tr"), root.join("t/ab12"));
+        for p in [&tree, &tmp] {
+            fs::create_dir_all(p).unwrap();
+        }
+        let sb = Sandbox {
+            root: root.clone(),
+            home: Some(home.clone()),
+            rw: vec![tree.clone(), tmp.clone()],
+        };
+        let mut got = strs(&sandbox_argv_on(
+            Path::new("/b/bwrap"),
+            &sb,
+            &tree,
+            &["cargo".into(), "test".into()],
+            &bare(),
+        ));
+        // /dev/shm 只在这台有时才遮；比之前先拿掉那一层
+        if Path::new("/dev/shm").is_dir() {
+            let at = got
+                .windows(2)
+                .position(|w| w[0] == "--tmpfs" && w[1] == "/dev/shm")
+                .expect("有 /dev/shm 就遮掉");
+            got.drain(at..at + 2);
+        }
+        let (h, r, t, m) = (
+            home.display().to_string(),
+            root.display().to_string(),
+            tree.display().to_string(),
+            tmp.display().to_string(),
+        );
+        let want: Vec<String> = [
+            "/b/bwrap",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev-bind",
+            "/dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+            "--tmpfs",
+            &h,
+            "--ro-bind",
+            &r,
+            &r,
+            "--bind",
+            &t,
+            &t,
+            "--bind",
+            &m,
+            &m,
+            "--die-with-parent",
+            "--chdir",
+            &t,
+            "--",
+            "cargo",
+            "test",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(got, want);
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// 那一段 `--tmpfs <p>` 在不在命令里。
+    fn tmpfs_of(got: &[String], p: &str) -> bool {
+        got.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == p)
+    }
+
+    /// 那一段 `<how> <p> <p>` 在不在命令里。
+    fn mounted(got: &[String], how: &str, p: &Path) -> bool {
+        let p = p.display().to_string();
+        got.windows(3)
+            .any(|w| w[0] == how && w[1] == p && w[2] == p)
+    }
+
+    /// 根外不在的可写目录不建、不挂；家目录是 `/` 或不在 ⇒ 不遮。
+    #[test]
+    fn sandbox_skips_missing_rw_and_root_home() {
+        let d = TestDir::new("sbx-skip");
+        let root = d.0.join("r");
+        fs::create_dir_all(&root).unwrap();
+        let sb = Sandbox {
+            root: root.clone(),
+            home: Some(PathBuf::from("/")),
+            rw: vec![d.0.join("nope")],
+        };
+        let got = strs(&sandbox_argv_on(
+            Path::new("bwrap"),
+            &sb,
+            &d.0,
+            &["true".into()],
+            &bare(),
+        ));
+        assert!(got.contains(&"--ro-bind".to_string()), "{got:?}");
+        assert!(!tmpfs_of(&got, "/"), "{got:?}");
+        assert!(!got.iter().any(|a| a.ends_with("/nope")), "{got:?}");
+        assert!(!d.0.join("nope").exists(), "根外的不替它建");
+        let gone = d.0.join("gone");
+        let sb = Sandbox {
+            home: Some(gone.clone()),
+            ..sb
+        };
+        let got = strs(&sandbox_argv_on(
+            Path::new("bwrap"),
+            &sb,
+            &d.0,
+            &["true".into()],
+            &bare(),
+        ));
+        assert!(!tmpfs_of(&got, &gone.display().to_string()), "{got:?}");
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// 根底下不在的可写目录（树外产物目录头一趟）挂之前先建、照样挂成可写。
+    #[test]
+    fn sandbox_creates_missing_rw_under_root_and_binds_it() {
+        let d = TestDir::new("sbx-mk");
+        let root = d.0.join("r");
+        let target = root.join("projects/p/target-ab");
+        fs::create_dir_all(root.join("projects/p")).unwrap();
+        let sb = Sandbox {
+            root: root.clone(),
+            home: None,
+            rw: vec![target.clone()],
+        };
+        let got = strs(&sandbox_argv_on(
+            Path::new("bwrap"),
+            &sb,
+            &root,
+            &["true".into()],
+            &bare(),
+        ));
+        assert!(target.is_dir(), "挂之前建好");
+        assert!(mounted(&got, "--bind", &target), "{got:?}");
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// 宿主的 /tmp 不共用（私有一份）· /dev/shm 在就遮 · 给了 /run/user/<uid> 就遮；根 · 可写的几份挂在它们之后。
+    #[test]
+    fn sandbox_hides_host_tmp_shm_and_user_runtime() {
+        let d = TestDir::new("sbx-tmp");
+        let (root, run_user) = (d.0.join("r"), d.0.join("run-user"));
+        for p in [&root, &run_user] {
+            fs::create_dir_all(p).unwrap();
+        }
+        let sb = Sandbox {
+            root: root.clone(),
+            home: None,
+            rw: vec![],
+        };
+        let host = SandboxHost {
+            path: OsStr::new(""),
+            run_user: Some(run_user.clone()),
+        };
+        let got = strs(&sandbox_argv_on(
+            Path::new("bwrap"),
+            &sb,
+            &root,
+            &["true".into()],
+            &host,
+        ));
+        assert!(tmpfs_of(&got, "/tmp"), "{got:?}");
+        assert!(!mounted(&got, "--bind", Path::new("/tmp")), "{got:?}");
+        assert!(tmpfs_of(&got, &run_user.display().to_string()), "{got:?}");
+        assert_eq!(
+            tmpfs_of(&got, "/dev/shm"),
+            Path::new("/dev/shm").is_dir(),
+            "{got:?}"
+        );
+        let at = |a: &str| got.iter().position(|x| x == a).unwrap();
+        let r = root.display().to_string();
+        assert!(
+            at(&r) > at(&run_user.display().to_string()),
+            "根挂在遮之后：{got:?}"
+        );
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// PATH 段字面上在家目录底下、解开后是家目录本身 · 它的上层 · 家目录外的（`<家>/..` · 指到 `/` 或家目录的链接）：一份都不挂，
+    /// 遮掉的家目录不会经它重新露出来。
+    #[test]
+    fn sandbox_path_dirs_never_reexpose_home() {
+        let d = TestDir::new("sbx-esc");
+        let home = d.0.join("h");
+        fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink("/", home.join("up")).unwrap();
+        std::os::unix::fs::symlink(&home, home.join("self")).unwrap();
+        let root = d.0.join("r");
+        fs::create_dir_all(&root).unwrap();
+        let path =
+            std::env::join_paths([home.join(".."), home.join("up"), home.join("self")]).unwrap();
+        let sb = Sandbox {
+            root: root.clone(),
+            home: Some(home.clone()),
+            rw: vec![],
+        };
+        let host = SandboxHost {
+            path: &path,
+            run_user: None,
+        };
+        let got = strs(&sandbox_argv_on(
+            Path::new("bwrap"),
+            &sb,
+            &root,
+            &["true".into()],
+            &host,
+        ));
+        let r = root.display().to_string();
+        let extra: Vec<&[String]> = got
+            .windows(3)
+            .filter(|w| w[0] == "--ro-bind" && w[1] != "/" && w[1] != r)
+            .collect();
+        assert!(extra.is_empty(), "{got:?}");
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// 节点 PATH 里落在家目录底下的段只读挂回（段里链接指到家目录别处的，连它所在的目录）；家目录本身 · 家目录外 · 不在的不挂。
+    #[test]
+    fn sandbox_rebinds_path_dirs_under_home_read_only() {
+        let d = TestDir::new("sbx-path");
+        let home = d.0.join("h");
+        let (bin, opt) = (home.join("bin"), home.join("opt/t/bin"));
+        for p in [&bin, &opt] {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::write(opt.join("t"), "").unwrap();
+        std::os::unix::fs::symlink(opt.join("t"), bin.join("t")).unwrap();
+        let root = d.0.join("r");
+        fs::create_dir_all(&root).unwrap();
+        let path = std::env::join_paths([
+            bin.clone(),
+            home.clone(),
+            PathBuf::from("/usr/bin"),
+            home.join("gone"),
+        ])
+        .unwrap();
+        let sb = Sandbox {
+            root: root.clone(),
+            home: Some(home.clone()),
+            rw: vec![],
+        };
+        let host = SandboxHost {
+            path: &path,
+            run_user: None,
+        };
+        let got = strs(&sandbox_argv_on(
+            Path::new("bwrap"),
+            &sb,
+            &root,
+            &["true".into()],
+            &host,
+        ));
+        let opt_real = fs::canonicalize(&opt).unwrap();
+        assert!(mounted(&got, "--ro-bind", &bin), "{got:?}");
+        assert!(mounted(&got, "--ro-bind", &opt_real), "{got:?}");
+        assert!(
+            !mounted(&got, "--ro-bind", &home),
+            "家目录本身不挂回：{got:?}"
+        );
+        assert!(
+            !mounted(&got, "--ro-bind", Path::new("/usr/bin")),
+            "{got:?}"
+        );
+        assert!(!got.iter().any(|a| a.ends_with("/gone")), "{got:?}");
+        // 挂在家目录换空之后、根之前
+        let at = |a: &str| got.iter().position(|x| x == a).unwrap();
+        let (h, b, r) = (
+            home.display().to_string(),
+            bin.display().to_string(),
+            root.display().to_string(),
+        );
+        assert!(at(&h) < at(&b) && at(&b) < at(&r), "{got:?}");
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// 相对目录 · 不能执行的跳过，取头一份能执行的；没有 ⇒ 没有。
+    #[test]
+    fn find_in_path_takes_the_first_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TestDir::new("sbx-path");
+        let (r, a, b, c) = (d.0.join("r"), d.0.join("a"), d.0.join("b"), d.0.join("c"));
+        for x in [&r, &a, &b, &c] {
+            fs::create_dir_all(x).unwrap();
+            fs::write(x.join("bw"), "").unwrap();
+        }
+        // 能执行的：相对目录里那份（排最前）· b · c；a 那份不能执行
+        for x in [&r, &b, &c] {
+            fs::set_permissions(x.join("bw"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // 相对写法指到同一个 r（从哪个工作目录起都一路 `..` 退到 `/`）：不往仓里放东西
+        let rel = PathBuf::from("../".repeat(64)).join(r.strip_prefix("/").unwrap());
+        assert!(rel.is_relative() && rel.join("bw").is_file());
+        let path = std::env::join_paths([&rel, &a, &b, &c]).unwrap();
+        assert_eq!(find_in_path("bw", &path), Some(b.join("bw")));
+        assert_eq!(find_in_path("nothere", &path), None);
+        let _ = fs::remove_dir_all(&d.0);
+    }
+
+    /// 真起 bwrap：树里写得进；根里别处写不进；遮掉的家目录里的文件读不到；宿主 /tmp 里的读不到、沙箱里写 /tmp 宿主那边没有。起不来 ⇒ 失败说判不了。
+    /// 门禁的测试格本身套在 bwrap 里，开了 AppArmor 限制的台上里面再起不了 bwrap ⇒ 平时不跑，在报 bwrap 能力的台上直接起：
+    /// `devsched --req need=bwrap -- cargo test -p devsched-node --lib -- --ignored sandboxed_job`。
+    #[test]
+    #[ignore = "要真起 bwrap，不能套在门禁的沙箱里：在报 bwrap 能力的台上带 --ignored 跑"]
+    fn sandboxed_job_cannot_write_outside_or_read_home() {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let bwrap = find_in_path("bwrap", &path)
+            .expect("判不了：PATH 里没有 bwrap（这条只在报 bwrap 能力的台判）");
+        let d = TestDir::new("sbx-real");
+        let (home, root) = (d.0.join("h"), d.0.join("h/r"));
+        let (tree, other) = (root.join("projects/p/tr"), root.join("projects/p/other"));
+        for p in [&tree, &other] {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::write(home.join("secret"), "s").unwrap();
+        // 宿主 /tmp 里一份（不在根与家目录底下）：沙箱里读不到；沙箱里往 /tmp 写的宿主那边没有
+        let host_tmp = d.0.join("hostfile");
+        fs::write(&host_tmp, "h").unwrap();
+        let inside_tmp = PathBuf::from(format!("/tmp/dn-sbx-{}", std::process::id()));
+        let sb = Sandbox {
+            root: root.clone(),
+            home: Some(home.clone()),
+            rw: vec![tree.clone()],
+        };
+        let script = format!(
+            "echo x > {t}/in && echo tree-ok; echo x > {o}/out 2>/dev/null && echo other-written; \
+             cat {h}/secret 2>/dev/null && echo home-read; cat {ht} 2>/dev/null && echo tmp-read; \
+             echo x > {it} 2>/dev/null; echo done",
+            t = tree.display(),
+            o = other.display(),
+            h = home.display(),
+            ht = host_tmp.display(),
+            it = inside_tmp.display()
+        );
+        let argv = sandbox_argv(
+            &bwrap,
+            &sb,
+            &tree,
+            &["sh".into(), "-c".into(), script.into()],
+        );
+        let out = Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            said.contains("done"),
+            "判不了：bwrap 起不来（{}）：{}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            said.contains("tree-ok") && tree.join("in").exists(),
+            "{said}"
+        );
+        assert!(
+            !said.contains("other-written") && !other.join("out").exists(),
+            "{said}"
+        );
+        assert!(!said.contains("home-read"), "{said}");
+        assert!(!said.contains("tmp-read"), "宿主的 /tmp 不共用：{said}");
+        assert!(!inside_tmp.exists(), "沙箱里写的 /tmp 落在私有那一份");
+        assert!(home.join("secret").exists(), "沙箱外的家目录照旧");
+        let _ = fs::remove_dir_all(&d.0);
     }
 
     #[test]

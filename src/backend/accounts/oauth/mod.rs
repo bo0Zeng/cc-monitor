@@ -12,7 +12,7 @@ pub(crate) mod store;
 pub(crate) mod writeback;
 
 use crate::agents::LoginFace;
-use crate::relay::Base;
+use backend_relay::Base;
 use copy_core::copy_text;
 use creds_core::token::{merge_tokens, refresh_body, secret_in};
 use creds_core::SecretKey;
@@ -32,11 +32,13 @@ impl TokenEndpoint {
         Self::at(face.token_url, deadline)
     }
 
-    /// 一个令牌端点地址（写不出 ⇒ `None`）。
+    /// 一个令牌端点地址（写不出 · 非回环的明文 http ⇒ `None`，不续）：续期那一发的请求体里是刷新令牌 ⇒
+    /// 「能不能用」同 key 表那一行（同一个谓词 `upstream_url_core::usable`；服务块不引上游选择，不经 `table::base_if_usable`），
+    /// 缺省端点与凭据里记的出处（Codex 的 issuer）都只经这里。
     pub fn at(url: &str, deadline: std::time::Duration) -> Option<Self> {
         let (scheme_host, rest) = split_url(url)?;
         Some(Self {
-            base: crate::relay::base_of(scheme_host).ok()?,
+            base: backend_relay::base_from(upstream_url_core::usable(scheme_host).ok()?),
             rest: rest.to_string(),
             deadline,
         })
@@ -315,7 +317,7 @@ fn fetch(
         return Err(Unusable::Busy);
     }
     let creds = store::creds_of(own, dir, face).map_err(Unusable::NotRenewed)?;
-    let mut later: Option<Renewed> = None;
+    let mut waiter = false;
     let r = match store::with_refresh_lock(&creds, face, |reclaimed, held| {
         refresh_locked(
             dir,
@@ -325,7 +327,7 @@ fn fetch(
             account,
             reclaimed,
             (&creds, held),
-            &mut later,
+            &mut waiter,
             logged,
         )
     }) {
@@ -333,9 +335,9 @@ fn fetch(
         Ok(store::Locked::Busy) => Err(Unusable::Busy),
         Err(why) => Err(Unusable::NotRenewed(why)),
     };
-    // 续期锁已经放了：写回交给等写锁放开的那一位（文件事件叫醒，有总期限）。
-    if let Some(renewed) = later {
-        writeback::defer(own, dir, face, account, renewed);
+    // 续期锁已经放了：写回交给等写锁放开的那一位（文件事件叫醒，有总期限）；新令牌在锁里已经登记进内存。
+    if waiter {
+        writeback::wait_for(own, dir, face, account);
     }
     r
 }
@@ -354,9 +356,13 @@ fn refresh_locked(
     account: &str,
     reclaimed: &store::Reclaimed,
     write: Writing<'_>,
-    later: &mut Option<Renewed>,
+    waiter: &mut bool,
     logged: &mut bool,
 ) -> Result<SecretKey, Unusable> {
+    // 前一位刚续成、写回还在等写锁 ⇒ 盘上还是旧的、它发出去的刷新令牌已作废：认内存里那份，不再续。
+    if let Some(r) = writeback::served(dir, face, now_ms) {
+        return r;
+    }
     let n = look(dir, face)?;
     let mut trail = Trail {
         reclaimed: reclaimed.0.clone(),
@@ -374,7 +380,14 @@ fn refresh_locked(
     let Some(posted) = n.refresh.as_ref() else {
         return Err(Unusable::Expired);
     };
-    let r = renew(face, endpoint, now_ms, &n, posted, &mut trail, write, later);
+    let mut later = None;
+    let r = renew(
+        face, endpoint, now_ms, &n, posted, &mut trail, write, &mut later,
+    );
+    // 续成了、写回碰上写锁：趁续期锁还持着登记进内存，锁一放排在后面的那一位进门就认得它。
+    if let Some(renewed) = later {
+        *waiter = writeback::hold(dir, renewed);
+    }
     let line = renew_line(account, &trail, &r);
     *logged = true;
     if r.is_ok() {
@@ -522,8 +535,8 @@ fn renew(
         plain.push(("scope", scope));
     }
     let body = refresh_body(&plain, ("refresh_token", posted));
-    let answer = crate::relay::fetch(
-        &crate::relay::open_here,
+    let answer = backend_relay::fetch(
+        &backend_relay::open_here,
         &endpoint.base,
         "POST",
         &endpoint.rest,
@@ -537,7 +550,10 @@ fn renew(
     if answer.status != 200 {
         trail.code = error_code(&answer.body);
         trail.why = Some("status".to_string());
-        return Err(if matches!(answer.status, 400 | 401) {
+        // 端点拒了刷新令牌（要重新登录）只认 401，或 400 且错误码是 `invalid_grant`；别的 400（请求不对这一类）是这一趟没续成。
+        let refused = answer.status == 401
+            || (answer.status == 400 && trail.code.as_deref() == Some("invalid_grant"));
+        return Err(if refused {
             Unusable::Refused(answer.status)
         } else {
             Unusable::NotRenewed(crate::common::said::Said::with_raw(

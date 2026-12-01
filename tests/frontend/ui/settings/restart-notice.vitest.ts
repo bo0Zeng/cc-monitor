@@ -15,17 +15,26 @@ import {
 } from "../../../../src/frontend/ui/settings/restart-notice";
 import { copyText } from "../../../../src/frontend/ui/copy-table";
 
-beforeEach(() => __resetRestartNoticeForTests());
+/** 面板交来的［现在重启］那一口（假口：什么都不断、重启记一笔）。 */
+const asked = vi.fn(async () => []);
+const restarted = vi.fn(async () => {});
+const RESTART = { ask: asked, restart: restarted };
+
+beforeEach(() => {
+  __resetRestartNoticeForTests();
+  asked.mockClear();
+  restarted.mockClear();
+});
 
 describe("restart-notice", () => {
   it("★ 没有改动时条不出现（不是显示一句空话）", () => {
-    const bar = createRestartBar();
+    const bar = createRestartBar(RESTART);
     expect(bar.hidden).toBe(true);
     expect(bar.querySelector("span")?.textContent).toBe("");
   });
 
   it("★ 有改动才出现，且**列出改了什么**（只说「有改动」用户没法判断要不要现在重启）", () => {
-    const bar = createRestartBar();
+    const bar = createRestartBar(RESTART);
     markRestartNeeded("远端机器配置");
     expect(bar.hidden).toBe(false);
     expect(bar.textContent).toContain("远端机器配置");
@@ -33,7 +42,7 @@ describe("restart-notice", () => {
   });
 
   it("多条改动都列出来，同一条重复标记只算一次", () => {
-    const bar = createRestartBar();
+    const bar = createRestartBar(RESTART);
     markRestartNeeded("远端机器配置");
     markRestartNeeded("远端机器配置");
     markRestartNeeded("诊断日志");
@@ -70,11 +79,20 @@ describe("restart-notice", () => {
   it("★ 条上**没有**「知道了」这类关闭按钮：唯一一颗是［现在重启］", () => {
     // 「改动还没生效」不会因为用户点一下就不成立。给关闭按钮 = 允许他把一个
     // 仍然为真的状态划掉，那正是 §12 那类事故的做法。
-    const bar = createRestartBar();
+    const bar = createRestartBar(RESTART);
     markRestartNeeded("x");
     const btns = [...bar.querySelectorAll("button")];
     expect(btns.map((b) => b.dataset.action)).toEqual(["restart-now"]);
     expect(btns[0].textContent).toBe(copyText("restartNow.bar.action"));
+  });
+
+  it("★ 条上的［现在重启］问的是面板交进来的那一口", async () => {
+    const bar = createRestartBar(RESTART);
+    markRestartNeeded("x");
+    bar.querySelector<HTMLButtonElement>("button")!.click();
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(restarted).toHaveBeenCalledTimes(1);
   });
 });
 

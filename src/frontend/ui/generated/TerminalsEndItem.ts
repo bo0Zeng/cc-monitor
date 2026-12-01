@@ -2,10 +2,10 @@
 import type { Machine } from "./Machine";
 
 /**
- * 「结束所选」那一批里的一项：哪台名单里的哪个终端（句柄）。
+ * 「结束所选」批量操作中的一项：哪台机器列表中的哪个终端（句柄）。
  */
 export type TerminalsEndItem = { machine: Machine, 
 /**
- * 名单里的那个句柄（`terminals-list` · 名单那一行的 `terminal`）。
+ * 列表中的句柄（`terminals-list` · 列表行的 `terminal`）。
  */
 terminal: string, };

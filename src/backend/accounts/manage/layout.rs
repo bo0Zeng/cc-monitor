@@ -46,6 +46,18 @@ fn is_identity(name: &str) -> bool {
     identity().iter().any(|(n, _, _)| *n == name)
 }
 
+/// 一个机密项（`IdentityClass::Secret`）此刻的权限位 `mode` 只给不只给本人：照 `creds_core::perm::judge` 判（判断只那一处），
+/// 核对与修复都问这里。快照只量了权限位、没量属主 ⇒ 属主那一半这里不判（递进去的属主就是本人），读凭据的那一口照句柄另量。
+/// 只看读写位：`0400` 也是只给本人；`0644` ⇒ 过宽，`how` 说宽在哪。
+pub(crate) fn secret_verdict(mode: u32) -> creds_core::perm::Verdict {
+    creds_core::perm::judge(&creds_core::perm::Protection::Unix {
+        mode: mode & 0o7777,
+        owner: 0,
+        owner_name: None,
+        me: 0,
+    })
+}
+
 fn secrets() -> Vec<&'static str> {
     identity()
         .into_iter()
@@ -598,7 +610,7 @@ fn link_missing(
     }
 }
 
-/// **账号库对齐**（常驻那一个起来时 · 核对之前 · 起会话之前做）：按需才建的那几个共享库里没有 ⇒ 建一份空的；
+/// **账号库对齐**（常驻那一个起来时 · 起会话之前做；核对只读、不对齐）：按需才建的那几个共享库里没有 ⇒ 建一份空的；
 /// 每个号照 [`share_items`] 缺的链补上（已知共享表里的一项共享库里新冒出来也在内；认不得的名字不链）。
 /// 只建目录 · 建链接 · 摘自己建的旧链（[`drop_own_stale`]）：号里已有的别的（指错的链接 · 自己的实体，按需目录的实体也算）
 /// 不动，挪实体是「修复」的事。接好之后再算 ⇒ 空计划（不写、不留备份）。
@@ -669,7 +681,7 @@ pub(crate) fn plan_repair(s: &Snapshot) -> Result<Plan, Said> {
             }
             for sec in secrets() {
                 if let Item::File { mode: Some(mo), .. } = d.get(sec) {
-                    if *mo != 0o600 {
+                    if secret_verdict(*mo) != creds_core::perm::Verdict::OwnerOnly {
                         plan.ops.push(Op::Chmod {
                             mode: 0o600,
                             at: join(c, sec),

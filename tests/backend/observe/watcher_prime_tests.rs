@@ -132,7 +132,7 @@ fn next_primed(ev: &std::sync::mpsc::Receiver<WatchEvent>) -> PrimeDone {
             .recv_timeout(guard_core::wall::CEILING)
             .expect("预读一直没交回")
         {
-            WatchEvent::Primed(d) => return d,
+            WatchEvent::Primed(Landed::Primed(d)) => return d,
             _ => continue,
         }
     }
@@ -423,7 +423,7 @@ fn prime_once(
     (read, got, off)
 }
 
-/// ⑥ 骨架落盘（数字节）：头一次接上照扫描图读整份、恰一遍（预读与之后界面那一问共用那一张；扫完落骨架，预读不另落）；
+/// ⑥ 骨架落盘（数字节）：头一次接上没骨架 ⇒ 数一遍行 ＋ 照扫描图解析整份一遍（预读与之后界面那一问共用那一张；扫完落骨架，预读不另落）；
 /// 重启后（新的一份读者、同一个骨架的家）记录没变 ⇒ 预读读 0 字节、行数与主线外清单跟整份读的一样；
 /// 改写过（同长）⇒ 整份；之后追加 k 字节 ⇒ 读 k ＋ 见证。
 #[test]
@@ -436,7 +436,12 @@ fn a_restart_reads_only_what_the_skeleton_has_not_seen() {
     let home = crate::observe::skeleton::Skeletons::at(own, 0);
 
     let (bytes, got, off) = prime_once(&rig, &home, &rec);
-    assert_eq!(bytes, body.len() as u64, "头一次读整份");
+    // 头一次没骨架 ⇒ 冷开：先数一遍行（不解析）交尾段，再整份解析一遍补齐 —— 各恰一遍。
+    assert_eq!(
+        bytes,
+        2 * body.len() as u64,
+        "头一次没有恰好数一遍 ＋ 解析一遍"
+    );
     assert_eq!(got, vec!["primed p-skel Some(45)".to_string()]);
     assert_eq!(off, ["u2", "a2"], "夹具的回退没认出来");
 
@@ -498,7 +503,7 @@ fn a_prime_hands_back_the_record_path_as_written_beside_its_key() {
         runs: None,
         scans: None,
     };
-    let (done, _) = prime_file_cursor("p-Case", job);
+    let (done, _, _) = prime_file_cursor("p-Case", job);
     assert_eq!(done.key, key);
     assert_eq!(done.path, rec, "交回的路径是键那一形");
 }
@@ -590,4 +595,139 @@ fn a_prime_from_the_scan_map_reads_the_root_in_hand_like_the_live_lines() {
     );
     assert_eq!(off(&primed), want, "扫描那一路与实时那一路出的不一样");
     std::fs::remove_dir_all(&scratch).ok();
+}
+
+/// 带一个派出又交回的子运行的链（结构性的假行）：[`chained`] 之后接派出 · 交回，再接假行。
+fn with_run(n: std::ops::Range<usize>) -> String {
+    let run = [
+        r#"{"type":"assistant","uuid":"ag1","parentUuid":"u3","timestamp":"2026-10-01T00:00:05.000Z","message":{"id":"m1","model":"m-x","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Agent","input":{"description":"L1","subagent_type":"k","prompt":"p"}}],"usage":{"input_tokens":3,"output_tokens":1}}}"#,
+        r#"{"type":"user","uuid":"rr1","parentUuid":"ag1","timestamp":"2026-10-01T00:00:06.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"done"}]},"toolUseResult":{"status":"completed","agentId":"w1","content":[{"type":"text","text":"done"}]}}"#,
+    ];
+    chained(0..0) + &run.join("\n") + "\n" + &lines(n)
+}
+
+/// 记录里又回退了一次：从 a1 重说（u3 那一截落到主线外）。
+const REWOUND: &str = "{\"type\":\"user\",\"uuid\":\"u6\",\"parentUuid\":\"a1\",\"timestamp\":\"2026-10-01T00:00:09.000Z\",\"message\":{\"role\":\"user\",\"content\":\"newest wording\"}}\n";
+
+/// ★ 冷开一份没骨架的大记录（数字节、不看墙钟）：读完那一帧交回时一个字节都没解析（只数过行），行号已定、内容帧就此放行；
+/// 这期间主线外清单不答、状态一句不算（不为它在本线程整份解析）；记录在这期间又长了（又回退了一次）。
+/// 补齐那一趟交回后：主线外清单 · 运行表与「整份读完再出」的那一份逐格相等，补的那一下不重发已出的行。
+#[test]
+fn a_cold_record_streams_from_its_count_and_fills_in_its_chain_and_runs_after() {
+    let mut rig = Rig::new("cold");
+    let sid = "p-cold";
+    let rec = rig.session(sid);
+    let body = with_run(0..300);
+    std::fs::write(&rec, &body).unwrap();
+    let (d, own) = crate::observe::skeleton::tests::sandbox("prime-cold");
+    let scans: &'static crate::observe::record_scan::RecordScans = Box::leak(Box::new(
+        crate::observe::record_scan::RecordScans::new(16, 64 << 20)
+            .with_skeletons(crate::observe::skeleton::Skeletons::at(own, 0)),
+    ));
+    let (ev_tx, _ev_rx) = std::sync::mpsc::channel::<WatchEvent>();
+    let mut state = rig.state();
+    state.scans = Some(scans);
+    // 池子满着 ⇒ 预读排着不交出去：由判据亲手跑那一趟，在两次交回之间插一手。
+    let mut pool = PrimePool::start(ev_tx);
+    pool.in_flight = usize::MAX;
+    state.pool = Some(pool);
+    let (tx, mut rx) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink = FrameSink::new(tx);
+    initial_session_scan(&rig.sessions, &mut state, &mut sink);
+    drain(&mut rx);
+    let job = state
+        .pool
+        .as_mut()
+        .unwrap()
+        .queue
+        .pop_front()
+        .expect("预读排着");
+    let all = (body.lines().count()) as u64;
+    let mut landed_at = Vec::new();
+    run_prime(job, &mut |l| match l {
+        Landed::Primed(d) => {
+            assert!(d.more, "没骨架的大记录没分两段");
+            // 解析也记在读的账上 ⇒ 数行读整份恰一遍 ＝ 一个字节都没解析。
+            assert_eq!(
+                scans.bytes_read(),
+                body.len() as u64,
+                "读完那一帧交回之前不止数了一遍行（或解析了记录）"
+            );
+            primed(d, &mut state, &mut sink);
+            {
+                use std::io::Write;
+                let mut f = std::fs::OpenOptions::new().append(true).open(&rec).unwrap();
+                f.write_all(REWOUND.as_bytes()).unwrap();
+            }
+            let at = scans.bytes_read();
+            process_jsonl(&rec, &mut state, &mut sink);
+            assert_eq!(
+                state.said_now(sid, Some(crate::agents::SessionActivity::Working)),
+                None,
+                "补齐之前说了状态一句"
+            );
+            assert!(
+                scans.bytes_read() - at < body.len() as u64,
+                "补齐之前为状态一句整份解析了（读了 {} 字节）",
+                scans.bytes_read() - at
+            );
+            landed_at.push(brief(&drain(&mut rx)));
+        }
+        Landed::Filled(d) => {
+            filled(d, &mut state, &mut sink);
+            landed_at.push(brief(&drain(&mut rx)));
+        }
+    });
+    assert_eq!(landed_at.len(), 2, "两段各交回一次");
+    assert_eq!(
+        landed_at[0],
+        vec![
+            format!("primed {sid} Some({all})"),
+            format!("line {sid} {all}")
+        ],
+        "读完那一帧之后接着出行，主线外清单 · 运行表都还没出"
+    );
+    let filled_kinds = &landed_at[1];
+    assert!(
+        !filled_kinds.iter().any(|k| k.starts_with("line")),
+        "补齐那一下重发了行：{filled_kinds:?}"
+    );
+    // 主线外清单只发给要了它的连接（这条没要）：补没补看账上那条链。
+    assert!(
+        filled_kinds.iter().any(|k| k == "session_runs"),
+        "补齐那一下没补运行表：{filled_kinds:?}"
+    );
+    assert!(
+        state.filling.is_empty() && state.later.is_empty(),
+        "补齐之后还挂着"
+    );
+
+    // 整份读完再出的那一份：同一份记录（含后来长的），不分段（没扫描图 ⇒ 预读自己按块读整份）。
+    let mut whole = rig.state();
+    let (tx2, _rx2) = frame_channel(CHANNEL_MAX_BYTES.as_len());
+    let mut sink2 = FrameSink::new(tx2);
+    initial_session_scan(&rig.sessions, &mut whole, &mut sink2);
+    let off = |s: &ReaderState| {
+        s.branches
+            .get(&path_key(&rec))
+            .map(|c| c.off().to_vec())
+            .unwrap_or_default()
+    };
+    assert_eq!(off(&state), off(&whole), "补齐的主线外清单跟整份读的不一样");
+    assert!(
+        off(&whole).iter().any(|u| u == "u3"),
+        "正控：后来那次回退要把 u3 落到主线外：{:?}",
+        off(&whole)
+    );
+    assert_eq!(
+        serde_json::to_value(state.runs_frame(sid)).unwrap(),
+        serde_json::to_value(whole.runs_frame(sid)).unwrap(),
+        "补齐的运行表跟整份读的不一样"
+    );
+    assert_eq!(
+        state.seqs.peek(&path_key(&rec).to_string_lossy()),
+        whole.seqs.peek(&path_key(&rec).to_string_lossy()),
+        "行号对不上"
+    );
+    std::fs::remove_dir_all(&d).ok();
 }

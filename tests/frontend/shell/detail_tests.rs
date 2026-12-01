@@ -1,4 +1,4 @@
-//! 壳这一端写的复制详情：远端拒绝补「本机」、本机拒绝不补；通道断了壳写全份；壳命令失败那一形。
+//! 壳这一端写的复制详情：远程拒绝补「本机」、本机拒绝不补；通道断了壳写全份；壳命令失败那一形。
 
 use super::*;
 use crate::origin::Origin;
@@ -214,10 +214,10 @@ fn error_type(sig: &str) -> Option<String> {
     None
 }
 
-/// 回通道那一形 `Fail` 的壳命令（失败照 `chan.ts::decodeFail` 解回三层）：`chan_call` · 聊天附件字节放进本机暂存区那一条（没成只回本侧 `ours` 那一层）。
-const FAILING_AS_CHANNEL: [&str; 2] = ["chan_call", "attach_stage"];
+/// 回通道那一形 `Fail` 的壳命令（失败照 `chan.ts::decodeFail` 解回三层）：`chan_call` 与开流的 `chan_stream`。
+const FAILING_AS_CHANNEL: [&str; 2] = ["chan_call", "chan_stream"];
 
-/// 壳命令的失败只一形：签名回 `Result` 的，错型只许交出去那一形 `cmd_wire::failed::Failed`（[`FAILING_AS_CHANNEL`] 那两条回通道那一形 `Fail`）。不合的那几条。
+/// 壳命令的失败只一形：签名回 `Result` 的，错型只许交出去那一形 `cmd_wire::failed::Failed`（[`FAILING_AS_CHANNEL`] 那一条回通道那一形 `Fail`）。不合的那几条。
 fn commands_failing_otherwise(prod: &str) -> Vec<String> {
     shell_commands(prod)
         .into_iter()
@@ -307,6 +307,61 @@ fn no_shell_error_is_a_formatted_lower_error() {
     );
 }
 
+/// 壳里自己写「本机 ? 本机那一词 : 名字」或拿线上那一串比本机的那几行（称呼一台只经 `copy_core::machine_word` · `local_machine`，判本机只经 `Origin::is_local`）。
+fn own_machine_words(prod: &str) -> Vec<usize> {
+    prod.lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            [
+                "\"detail.label.local\"",
+                "== cmd_wire::LOCAL",
+                "== LOCAL",
+                "!= cmd_wire::LOCAL",
+                "!= LOCAL",
+                "== crate::origin::LOCAL",
+                "LOCAL ==",
+                "\"<local>\"",
+            ]
+            .iter()
+            .any(|w| guard_core::contains_word(l, w))
+        })
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
+#[test]
+fn a_machine_is_called_and_told_local_in_one_place() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // 只留壳 `src/` 底下的文件（实测这一口会连 `src/frontend/filewin` 那一包的文件一起带回来，那一包不归这里）。
+    let files: Vec<_> = guard_core::scan_tree_excluding(&root, &["rs"], &[])
+        .into_iter()
+        .filter(|(p, _)| p.starts_with(&root))
+        .collect();
+    assert!(files.len() > 50, "扫描面塌了：{}", files.len());
+    let bad: Vec<String> = files
+        .iter()
+        .flat_map(|(p, text)| {
+            own_machine_words(&guard_core::strip_comment_lines(
+                &guard_core::production_code(text),
+            ))
+            .into_iter()
+            .map(move |n| format!("{}:{n}", p.display()))
+        })
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "这几处自己称呼本机 / 自己比本机（改调 `copy_core::machine_word` · `copy_core::local_machine` · `Origin::is_local`）：\n{}",
+        bad.join("\n")
+    );
+    assert_eq!(
+        own_machine_words(
+            "ok\n    copy_text(\"detail.label.local\", &[])\n    origin == cmd_wire::LOCAL\n    if LOCAL == o {}\n    x == \"<local>\"\n"
+        ),
+        vec![2, 3, 4, 5],
+        "正控没认出来 —— 量法坏了"
+    );
+}
+
 /// 打开日志那一下起不来：句子是「打开失败 · 原因词」，系统原话只进详情。
 #[test]
 fn a_failed_open_says_the_reason_and_keeps_the_raw_words_in_the_detail() {
@@ -369,7 +424,7 @@ fn naming_does_not_split_raw_words_that_look_like_items() {
     assert!(s.detail.ends_with(&raw), "原话被拆开了：{}", s.detail);
 }
 
-/// 通道宿主把对端的拒绝交出去之前（主界面与文件窗口同一口）：远端 ⇒ 体里那份详情补「本机」一行；本机 ⇒ 原样；别的层原样。
+/// 通道宿主把对端的拒绝交出去之前（主界面与文件窗口同一口）：远程 ⇒ 体里那份详情补「本机」一行；本机 ⇒ 原样；别的层原样。
 #[test]
 fn a_relayed_refusal_gets_the_local_line_once_at_the_host() {
     let wrote = format!("{}：io_failed", label("detail.label.code"));

@@ -33,7 +33,7 @@ pub(crate) struct Cells {
 }
 
 /// 一个号此刻的各条。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct SeenLogins {
     pub dir: String,
     /// `None` = 那份 MCP 登录文件不在或读不出来：这个号这一趟不参与，底不动。
@@ -42,7 +42,7 @@ pub(crate) struct SeenLogins {
 
 /// 要落的一下：把 `dir` 那个号的 `key` 那一条换成 `to`（`None` = 删掉这一条）。
 /// `if_rev` = 计划时看到的那一条的版本（`None` = 那时没有这一条）：落盘前盘上已经不是它 ⇒ 不写。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct LoginWrite {
     pub dir: String,
     pub key: String,
@@ -51,11 +51,50 @@ pub(crate) struct LoginWrite {
 }
 
 /// 一趟对照的结果。
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Clone, PartialEq, Default)]
 pub(crate) struct LoginPlan {
     pub writes: Vec<LoginWrite>,
     /// 假定 [`LoginPlan::writes`] 全落下了之后的底（没落下的那个号由执行器把底换回原来的）。
     pub base: LoginBase,
+}
+
+// 这三样里装着令牌（各条原文 · 要落的那一条 · 版本戳）：`{:?}` 只印号目录 · 键名与条数，不印值。
+
+impl std::fmt::Debug for SeenLogins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SeenLogins")
+            .field("dir", &self.dir)
+            .field(
+                "keys",
+                &self.now.as_ref().map(|m| m.keys().collect::<Vec<_>>()),
+            )
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for LoginWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginWrite")
+            .field("dir", &self.dir)
+            .field("key", &self.key)
+            .field("drop", &self.to.is_none())
+            .field("if_rev", &self.if_rev.is_some())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for LoginPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let base: Vec<(&String, Vec<&String>)> = self
+            .base
+            .iter()
+            .map(|(dir, m)| (dir, m.keys().collect()))
+            .collect();
+        f.debug_struct("LoginPlan")
+            .field("writes", &self.writes)
+            .field("base", &base)
+            .finish()
+    }
 }
 
 fn text<'a>(e: &'a Value, cell: &str) -> Option<&'a str> {

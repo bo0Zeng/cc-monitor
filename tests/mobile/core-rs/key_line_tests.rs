@@ -42,3 +42,17 @@ fn an_unreadable_line_says_so() {
     assert_eq!(key_line(""), unreadable);
     assert_eq!(key_line("ssh-ed25519 notbase64 t"), unreadable);
 }
+
+/// ECDSA 三条曲线各出各的名字；不在那几样里的照 ssh 名。
+#[test]
+fn each_curve_and_the_rest_get_their_names() {
+    use russh::keys::ssh_key::{Algorithm, EcdsaCurve};
+    let ec = |curve| algorithm_name(&Algorithm::Ecdsa { curve });
+    assert_eq!(ec(EcdsaCurve::NistP256), "ECDSA P-256");
+    assert_eq!(ec(EcdsaCurve::NistP384), "ECDSA P-384");
+    assert_eq!(ec(EcdsaCurve::NistP521), "ECDSA P-521");
+    assert_eq!(
+        algorithm_name(&Algorithm::SkEd25519),
+        Algorithm::SkEd25519.as_str()
+    );
+}

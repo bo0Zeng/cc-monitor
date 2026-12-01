@@ -475,7 +475,7 @@ fn branch_runs_are_spliced_at_the_frames_head_and_replayed() {
 /// 拼的时候中间缺过一截（`at` 比手上的长）⇒ 说不准，交 `at: 0`；没有的、会话离开了的 ⇒ `at: 0`；那台报完清单时不在了 ⇒ 摘。
 #[test]
 fn the_branch_list_on_hand_is_handed_back_across_a_lost_link_said_unclear() {
-    use cmd_wire::watch::BranchHeld;
+    use cmd_wire::sessions::record::watch::BranchHeld;
     let nothing = |sid: &str| BranchHeld {
         sid: sid.into(),
         ..Default::default()
@@ -537,7 +537,7 @@ fn the_branch_list_on_hand_is_handed_back_across_a_lost_link_said_unclear() {
 /// 落完账手上的与那台一致，只是多补了一点。
 #[test]
 fn a_branch_list_read_before_the_old_links_last_frame_still_ends_where_the_peer_is() {
-    use cmd_wire::watch::BranchHeld;
+    use cmd_wire::sessions::record::watch::BranchHeld;
     let pi = crate::origin::Origin::named("pi");
     let branch = |at: u64, ids: &[&str], sum: &str| In::Branch {
         origin: pi.clone(),

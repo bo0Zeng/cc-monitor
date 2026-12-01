@@ -4,7 +4,7 @@
 //!
 //! # 那个值**不住 monitor** —— 本模块只是去问、去交写
 //!
-//! 值住**后端所在那台机器**上（后端 `control/exit_policy.rs`，只有后端写）：值若住看客这一侧，
+//! 值住**后端所在那台机器**上（后端 `control/sessions/launch/exit_policy.rs`，只有后端写）：值若住看客这一侧，
 //! 一个 monitor 拿自己那份默认值就会悄悄改掉另一个 monitor 的行为。本模块只有三件：
 //! ① [`backend_exit_policy`] —— 问那台机器（界面画勾用）；
 //! ② [`set_backend_exit_policy`] —— 交那台机器写（界面改勾用），回写完读回的那一份；
@@ -55,30 +55,29 @@ async fn exit_policy_call<C: cmd_wire::Call>(
     budget: std::time::Duration,
 ) -> Result<C::Reply, String> {
     let local = origin.is_local();
+    // 一句话里怎么称呼这台：本机与远端的每一句都由同一处渲染，唯一不同的就是这个称呼（全产品一处：`copy_core::machine_word`）。
+    let word = copy_core::machine_word(origin);
     let origin_s = origin.to_string();
     let origin = origin_s.as_str();
     let Some(client) = inbound_client::local_client() else {
-        return Err(no_channel(origin));
+        return Err(no_channel(&word));
     };
     // 本机：这条连接的命令表先拦；别台：经本机后端转过去（认不认由那一端连那台的客户端判）。
     if local && !client.accepts(C::NAME) {
-        return Err(copy_core::backend_old(&machine_label(origin)));
+        return Err(copy_core::backend_old(&word));
     }
     let at = (!local).then_some(origin);
     let deadline = tokio::time::Instant::now() + budget;
     let got = client.ask(at, req, None, deadline).await.map_err(|e| {
-        route_call_error(&e, &machine_label(origin), |_code, message| {
+        route_call_error(&e, &word, |_code, message| {
             copy_text(
                 "rsBackendPolicy.call.failed",
                 // 对端那一句（原话在应答 detail 里，不在这一格）。
-                &[
-                    ("machine", &origin.to_string()),
-                    ("said", &message.to_string()),
-                ],
+                &[("machine", &word), ("said", &message.to_string())],
             )
         })
     })?;
-    got.map_err(|_| copy_core::reply_unreadable(&machine_label(origin)))
+    got.map_err(|_| copy_core::reply_unreadable(&word))
 }
 
 /// 〔`§3.3b ④`〕**monitor 退出臂在决定那一刻现问一次**：这台机器要不要跟着结束。
@@ -88,7 +87,7 @@ async fn exit_policy_call<C: cmd_wire::Call>(
 pub fn kill_on_exit_now(origin: &Origin) -> bool {
     let asked = tauri::async_runtime::block_on(exit_policy_call(
         origin,
-        &cmd_wire::exit_policy::ExitPolicyReadReq {},
+        &cmd_wire::sessions::launch::exit_policy::ExitPolicyReadReq {},
         EXIT_ASK_BUDGET,
     ));
     match asked {
@@ -118,7 +117,7 @@ pub fn kill_on_exit_now(origin: &Origin) -> bool {
 // 1. **backend 写不了盘，而放宽写盘口是第二档的事。**
 //    `src/backend/readonly_guard.rs` 的默认层禁掉本 crate 生产段里
 //    全部 `fs::write` / `File::create` / `OpenOptions` …，白名单**恰好一个模块**
-//    （`control/fork_write.rs`，`assert_eq!(whitelisted, 1)`）⇒ 在后端侧开第二个
+//    （`control/sessions/launch/fork_write.rs`，`assert_eq!(whitelisted, 1)`）⇒ 在后端侧开第二个
 //    写盘口 = 动一条相等断言 = **放宽**，而 `§0-7` 那张表把「零断言放宽」写进了第一档。
 // 2. **backend 说出口的话在「前端没开时」落不到任何地方。**
 //    `local_backend_host.rs::spawn_detached` 现打 `.stdout(Stdio::null())` + `.stderr(Stdio::null())`
@@ -382,9 +381,9 @@ pub fn death_detail(d: &Death) -> String {
 /// 界面上「最后一次」那一格：**判定 ＋ 退出状态那句人话**（如「崩溃 · 访问越界」；闭集里认得的码说人话、
 /// 认不出说「原因不明」，见 [`exit_code_said`]）。裸码不上这一格：它在死亡账那一行（`码=`）与复制详情里。
 ///
-/// 它替掉的是原来直接进界面的整条 [`ledger_line`]：那是**日志行格式**
-///（`[死亡账] origin=… 判定=… 退出状态=… —— …`），禁它进界面。
-/// 细节（证据、该怎么办）留在日志那一行里，界面上要看就去「日志」。
+/// 它替掉的是原来直接进这一格的整条 [`ledger_line`]：那是**日志行格式**
+///（`[死亡账] origin=… 判定=… 退出状态=… —— …`），不上屏上的句子与格。
+/// 那一行只在两处：monitor 自己的日志，与出错 toast 的复制详情里「原话」那一项（`ui_error.rs`，报 bug 时要的就是日志里那一行）。
 pub fn last_brief(d: &Death) -> String {
     copy_text(
         "rsBackendPolicy.death.brief",
@@ -609,15 +608,6 @@ pub fn health_face(h: &Health) -> HealthFace {
         ),
         why: None,
         detail,
-    }
-}
-
-/// 一句话里怎么称呼这台机器：本机与远端的每一句都由同一个 `format!` 渲染，唯一不同的就是这里回的称呼。
-fn machine_label(origin: &str) -> String {
-    if origin == cmd_wire::LOCAL {
-        copy_text("detail.label.local", &[])
-    } else {
-        origin.to_string()
     }
 }
 

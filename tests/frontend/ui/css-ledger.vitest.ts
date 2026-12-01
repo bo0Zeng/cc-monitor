@@ -23,9 +23,9 @@
  * | ④b | `no-descending-specificity` 的命中 == 登记的例外 | **两向相等**（多一条红、修掉一条也红） | 登记表条数 |
  *
  * 🔴 **本文件不装第五格（`#app` 布局根）—— 它有自己的家。**
- * 落地时它红在一个真缺陷上（`src/frontend/ui/tabs.ts` 的 `ensureArchiveUi()` 往 `#app` 插的
+ * 落地时它红在一个真缺陷上（`src/frontend/ui/features/sessions/tabs.ts` 的 `ensureArchiveUi()` 往 `#app` 插的
  * `.tab-archive` 是个没认领格子的 grid item，偷走消息流 35px，`S21 §6 ④` 有真引擎读数），
- * 而 `src/frontend/ui/tabs.ts` / `src/frontend/ui/styles.css` 这里都不改。
+ * 而 `src/frontend/ui/features/sessions/tabs.ts` / `src/frontend/ui/styles.css` 这里都不改。
  * **同一棵树上另一路（`S24`）把缺陷修了、并把那一格装成了 `tests/frontend/ui/app-grid-claims.vitest.ts`** ——
  * 而且形态比字面写法更对：钉的不是「子元素 == 那三个」（`.tab-archive` 在步 17
  * 之前还得在，钉集合会持续假红），是「**每个 in-flow 直接子元素都认领了一个声明过的具名区域**」。
@@ -87,7 +87,7 @@ import { productionCssFiles, productionKtFiles, productionTsFiles } from "../../
  * 量具会把**每一个**「模板里紧挨着 `${}` 的尾 token」都记成候选（现打 30 个）。
  * 里面有垃圾 —— 像铸 id 的 `` `c${Date.now().toString(36)}…` `` 这种模板
  * 会派生出一个 1 字符前缀 `c`，它能一口气"解释"掉 `code-bar` / `code-lang` / `code-copy` /
- * `ccm-alias-gen*` 共 7 个类，**而那 7 个其实各有真住址**（`src/frontend/ui/render.ts:77` 等）。
+ * `ccm-alias-gen*` 共 7 个类，**而那 7 个其实各有真住址**（`src/frontend/ui/features/sessions/record/render.ts:77` 等）。
  * 一个越宽的前缀能掩掉越多真死规则 ⇒ **白名单必须是人写的，且每条要有理由**。
  *
  * 🔴 **与上一轮那份「11 个前缀」清单的关系（这是最要紧的一条读数）**：
@@ -115,19 +115,19 @@ import { productionCssFiles, productionKtFiles, productionTsFiles } from "../../
 const ALLOWED_PREFIXES: readonly { prefix: string; why: string }[] = [
   {
     prefix: "agent-",
-    why: "`src/frontend/ui/agents-panel.ts::AgentsPanel.row` 把子运行的态直接拼成类名（running/done/failed/stopped/unknown）。态值来自后端的运行表。",
+    why: "`src/frontend/ui/features/sessions/agents-panel.ts::AgentsPanel.row` 把子运行的态直接拼成类名（running/done/failed/stopped/unknown）。态值来自后端的运行表。",
   },
   {
     prefix: "block-diff-",
-    why: "`src/frontend/ui/cards/diff.ts:311` 按 diff 行的增删拼 `block-diff-add` / `-del`。",
+    why: "`src/frontend/ui/features/sessions/record/cards/diff.ts:311` 按 diff 行的增删拼 `block-diff-add` / `-del`。",
   },
   {
     prefix: "pf-dot-",
-    why: "`src/frontend/ui/settings/port-forward.ts:142` 按端口转发的健康状态拼（ok/err）。",
+    why: "`src/frontend/ui/features/machines/settings/port-forward.ts:142` 按端口转发的健康状态拼（ok/err）。",
   },
   {
     prefix: "status-",
-    why: "`src/frontend/ui/tasks-panel.ts:177` 把任务态拼成类名（running/aborted/completed/in_progress/deleted）。态值直接来自会话记录，是**协议里的字符串**，前端不重新枚举。",
+    why: "`src/frontend/ui/features/sessions/record/tasks-panel.ts:177` 把任务态拼成类名（running/aborted/completed/in_progress/deleted）。态值直接来自会话记录，是**协议里的字符串**，前端不重新枚举。",
   },
 ];
 
@@ -282,8 +282,8 @@ const DANGLING: readonly string[] = [
   "cc-bus-status", "ccm-rc-block", "ctx-limits", "data-claude-dir",
   "data-machine", "data-page", "data-pane", "diag-fallback", "diag-page", "has-unread",
   "history-search", "kind-ls", "machine-aliases", "machine-conn-fp", "machine-conn-toggle", "machine-page",
-  "machine-page-local", "machine-page-sections", "machine-part-components", "machine-part-connection", "md", "paste-block-actions",
-  "paste-block-copy", "pf-close", "pf-start", "remote-config-unrecognized", "remote-machine-count", "remote-machine-local", "remote-machine-remove",
+  "machine-page-local", "machine-page-sections", "machine-part-components", "machine-part-connection", "md",
+  "pf-close", "pf-start", "remote-config-unrecognized", "remote-machine-count", "remote-machine-local", "remote-machine-remove",
   "settings-nav-badge", "settings-section", "status-agents", "status-tasks", "tab-dot",
   "tab-needs-kbd", "tasks-page", "text", "turn-tip",
 ];
@@ -334,23 +334,23 @@ describe("S25 ⓪ 量具自检（这些不过，下面四格全是空转）", ()
    * 第四条是死值验（它必须**说得出"不认识"**，不是把什么都判活）。
    */
   it("词法器对四种真实形状给出正确答案", () => {
-    // ① 嵌套模板 —— `src/frontend/ui/paste-block.ts:90` 的真形状
+    // ① 嵌套模板 —— 贴块挪进 kit 之前（`features/sessions/record/paste-block.ts`）那一行的形状
     const nested = 'x.className = `paste-block${spec.className ? ` ${spec.className}` : ""}`;';
     const t1 = scanStrings(nested).filter((t) => t.kind === "tpl");
     expect(t1.some((t) => t.kind === "tpl" && t.chunks[0]?.text === "paste-block" && t.chunks[0].hole)).toBe(true);
 
-    // ② 正则字面量里的引号 —— `src/frontend/ui/launcher-diagnostics.ts:149` 的真形状。
+    // ② 正则字面量里的引号 —— `src/frontend/ui/features/sessions/launch/launcher-diagnostics.ts:149` 的真形状。
     //    词法器若把 `/'/g` 里的引号当字符串开头，整份文件从此错位，后面的 className 全读不到。
     const rx = ["const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;", 'w.className = "ccm-alias-gen";'].join("\n");
     const got = scanStrings(rx).filter((t) => t.kind === "str" && t.value === "ccm-alias-gen");
     expect(got.length, "正则字面量把词法带错位了 —— 它后面的类名会平白变成死规则").toBe(1);
 
-    // ③ HTML 片段里的 class 属性 —— `src/frontend/ui/render.ts:77` 的真形状
+    // ③ HTML 片段里的 class 属性 —— `src/frontend/ui/features/sessions/record/render.ts:77` 的真形状
     const html = "const s = `<div class=\"code-bar\"><span class=\"code-lang\"></span></div>`;";
     const chunks = scanStrings(html).flatMap((t) => (t.kind === "tpl" ? t.chunks.map((c) => c.text) : []));
     expect(chunks.join("")).toContain('class="code-bar"');
 
-    // ④ 死值验：注释里的类名不许当成代码在用它（`src/frontend/ui/render.ts:49` 那条 JSDoc 的真形状）
+    // ④ 死值验：注释里的类名不许当成代码在用它（`src/frontend/ui/features/sessions/record/render.ts:49` 那条 JSDoc 的真形状）
     const commented = ['/** `<code class="language-X">` 只是散文 */', 'e.className = "real-one";'].join("\n");
     expect(stripCodeComments(commented)).not.toContain("language-X");
     expect(stripCodeComments(commented)).toContain("real-one");
@@ -714,7 +714,7 @@ describe("S25 ⑤ 层真包进去（件 2）", () => {
    * ⚠ 这是**存在性**钉子：买到「那几条声明在、而且在 `reset` 层里」，**买不到**它们在真窗口里
    * 让哪些控件变了样（要目视；静态普查的读数写在 `reset.css` 那条规则的注释里）。
    */
-  it("⑤c reset 层里有表单控件的最小重置（四种控件继承字体与颜色；button 抹底抹边）", () => {
+  it("⑤c reset 层里有表单控件的最小重置（三种控件继承字体与颜色；button 抹底抹边）", () => {
     const css = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/styles/reset.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ");
     const body = /@layer\s+reset\s*\{([\s\S]*)\}\s*$/.exec(css.trim())?.[1] ?? "";
     nonEmpty(body);
@@ -723,7 +723,7 @@ describe("S25 ⑤ 层真包进去（件 2）", () => {
       decls: m[2].replace(/\s+/g, " "),
     }));
     const find = (sel: string, decl: RegExp): boolean => rules.some((r) => r.sels.includes(sel) && decl.test(r.decls));
-    for (const el of ["button", "input", "select", "textarea"]) {
+    for (const el of ["button", "input", "textarea"]) {
       expect(find(el, /font:\s*inherit/), `reset 层里没有给 \`${el}\` 继承字体`).toBe(true);
       expect(find(el, /color:\s*inherit/), `reset 层里没有给 \`${el}\` 继承颜色`).toBe(true);
     }
@@ -747,7 +747,7 @@ describe("S25 ⑤ 层真包进去（件 2）", () => {
 //
 // 两件事绑在一起（「两件事都要做，不能只做一件」）：
 //   CSS 侧 —— 消息列的宿主 `.stream` 是名为 `stream` 的行内尺寸容器；
-//   JS 侧 —— `src/frontend/ui/height-estimate.ts` 的 `COL_W` 不再写死 780，而是在那个容器里实测。
+//   JS 侧 —— `src/frontend/ui/features/sessions/record/height-estimate.ts` 的 `COL_W` 不再写死 780，而是在那个容器里实测。
 // 本格钉这几条：
 //   ⑥a `.stream` 的规则里声明了 `container: stream / inline-size`（名字与轴都对）；
 //   ⑥b `COL_W` 真的是量出来的：它的初始化里建了 `.stream > .stream-content`、挂进 `#message-stream`、
@@ -767,7 +767,7 @@ function colWInit(src: string): string {
 
 describe("S25 ⑥ 容器查询取代写死宽度（件 5）", () => {
   const css = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ");
-  const est = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/height-estimate.ts"), "utf8");
+  const est = readFileSync(resolve(REPO_ROOT, "src/frontend/ui/features/sessions/record/height-estimate.ts"), "utf8");
 
   it("⑥a `.stream` 是名为 stream 的行内尺寸容器", () => {
     // ⚠ 前界用**后行断言**、不吃掉那个 `}`：相邻两条规则共用一个 `}`，吃掉它 ⇒ matchAll 每隔一条漏一条
@@ -815,7 +815,7 @@ describe("S25 ⑥ 容器查询取代写死宽度（件 5）", () => {
     };
     try {
       vi.resetModules();
-      const m = await import("../../../src/frontend/ui/height-estimate.ts");
+      const m = await import("../../../src/frontend/ui/features/sessions/record/height-estimate.ts");
       const facts = { o: 0, n: 1, t: "reply", dr: "card", ch: 460, cj: 60, pl: 1 } as const;
       const at400 = m.estimateFromFacts(facts, 400);
       const at780 = m.estimateFromFacts(facts, 780);

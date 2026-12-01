@@ -153,6 +153,25 @@ describe("机器状态成品的推送", () => {
     ]);
   });
 
+  it("★ 又接上（`seen`）· 漏了几格（`gap`）⇒ 整份重问；形状不对的那一帧不交给订的人、照漏了算整份重问", async () => {
+    const got: [string, MachineState][] = [];
+    onMachineState((o, m) => got.push([o, m]));
+    await flush();
+    reads.length = 0;
+    readReply = { machines: { box: up } };
+    sink!([{ t: "seen" }]);
+    await vi.waitFor(() => expect(reads).toEqual(["machine-read"]), { timeout: WALL_CEILING_MS });
+    await vi.waitFor(() => expect(got).toEqual([["box", up]]), { timeout: WALL_CEILING_MS });
+    sink!([{ t: "gap" }]);
+    await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: WALL_CEILING_MS });
+    got.length = 0;
+    readReply = { machines: { box: connecting } };
+    sink!([frame(5, ["不是一格"]), frame(6, { key: 7, body: keyRejected })]);
+    await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: WALL_CEILING_MS });
+    await vi.waitFor(() => expect(got).toEqual([["box", connecting]]), { timeout: WALL_CEILING_MS });
+    expect(got.some(([, m]) => m === keyRejected), "形状不对那一帧的体不交").toBe(false);
+  });
+
   it("★ 机器表本身变了（`changed {machines}`）⇒ 整份重问、那几句跟着换：摘掉的正是唯一没报完的那台，它不会再推一帧，「各台都报完」照样到", async () => {
     const lines = (allListed: boolean) => ({ line: "核心·首屏", hint: "", count: "核心·计数", allListed });
     readReply = { machines: { box: up }, empty: lines(false) };

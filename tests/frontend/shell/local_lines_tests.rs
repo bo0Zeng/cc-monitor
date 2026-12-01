@@ -13,6 +13,7 @@
 //! | F6 | 快照被撤时的补偿归档：本机不补、远端补 | — |
 //! | F7 | monitor 生产段里那套 watcher 的名字零命中（带正控） | — |
 //! | Q1 | 本机后端推来的 `changed` 走生产那一串（分派第一层 → 本机通道 → `consume` → 第二层）⇒ `<local>` 上各主题的 `changed/<主题>` 订阅逐格收到；交这一格的生产调用方只有分派第二层 | 期望手写；全仓生产段扫描，两向集合相等 |
+//! | Q2 | 本机那条路上带格的实时行（`Line.cells`）走生产那一串 ⇒ 会话流那一行带着同一份格；没附的那一行不带 | 期望手写 |
 //! | F8 | 真后端 × 生产 stdio 读循环 ⇒ 宣告带 `path`/`lines`、新行的 `seq` == 行号（`#[ignore]`，由 `tests/evidence/local-lines.py` 带二进制跑） | 两侧各是真实现 |
 
 use super::*;
@@ -600,4 +601,71 @@ fn both_paths_hand_changed_pushes_to_the_same_replay_entry() {
     for needle in ["replay.changed("] {
         assert_eq!(callers_of(needle), want, "`{needle}` 的生产调用方对不上");
     }
+}
+
+// ─── Q2 实时行上插件附的格 ⇒ 会话流那一格原样带着 ───────────────────────
+
+/// 手写线上帧走生产那一串（`decode` → 分派第一层 → 本机内容通道 → `consume` → 第二层 → 收口 → 会话流）：
+/// 后端在实时那一行上附了格（`Line.cells`，同读记录那几条行上的格）⇒ 订了这个会话的那条订阅收到的那一行带着同一份格；
+/// 没附的那一行不带这一格（期望手写）。
+#[tokio::test]
+async fn a_live_line_hands_its_cells_to_the_session_stream() {
+    use crate::chan::wire::Item as WItem;
+    use crate::event_replay::{EventReplay, ItemSink};
+    #[derive(Default)]
+    struct Rec(std::sync::Mutex<Vec<serde_json::Value>>);
+    impl ItemSink for Rec {
+        fn deliver(&self, _: &str, _: u64, items: Vec<WItem>) {
+            for i in items {
+                if let WItem::Frame { body, .. } = i {
+                    let v: serde_json::Value = serde_json::from_slice(&body.0).unwrap();
+                    if v.get("line").is_some() {
+                        self.0.lock().unwrap().push(v["line"].clone());
+                    }
+                }
+            }
+        }
+    }
+    const SID: &str = "q2-cells-s1";
+    let replay = std::sync::Arc::new(EventReplay::new());
+    let rec = std::sync::Arc::new(Rec::default());
+    replay.attach_sink(rec.clone());
+    replay.subscribe(
+        "w",
+        1,
+        &crate::origin::Origin::local(),
+        &format!("{}/{SID}", crate::event_replay::SESSION_LINES_KIND),
+        None,
+        16,
+    );
+    let cells = serde_json::json!([{"plugin": "translate",
+        "cells": [{"id": "r-1", "at": {"t": "prose", "b": 0, "s": 0}, "state": {"t": "same"}}]}]);
+    let reply = |id: &str| serde_json::json!({"agent": "claude", "id": id, "t": "reply", "blocks": [], "autoReply": false});
+    let with = serde_json::json!({"kind": "line", "session_id": SID, "path": "/p/q2.jsonl", "seq": 0,
+        "record": reply("r-1"), "byte_offset": 10, "cells": cells});
+    let without = serde_json::json!({"kind": "line", "session_id": SID, "path": "/p/q2.jsonl", "seq": 1,
+        "record": reply("r-2"), "byte_offset": 20});
+    let (tx, rx) = tokio::sync::mpsc::channel::<LocalItem>(16);
+    let consumer = tokio::spawn(crate::stream_source::consume(rx, replay.clone()));
+    for line in [with.to_string(), without.to_string()] {
+        let f = crate::stream_source::decode(&line).expect("手写帧解不出来");
+        if let Some(f) = crate::stream_source::route(&crate::origin::Origin::local(), None, f) {
+            tx.send(LocalItem::Frame(f)).await.unwrap();
+        }
+    }
+    drop(tx);
+    tokio::time::timeout(guard_core::wall::CEILING, consumer)
+        .await
+        .expect("本机消费者 5 秒没收摊")
+        .unwrap();
+    let got = rec.0.lock().unwrap().clone();
+    assert_eq!(got.len(), 2, "两行没都进会话流：{got:?}");
+    assert_eq!(
+        got[0]["cells"], cells,
+        "实时那一行带的格没交到会话流（分派第二层把格丢了）：{got:?}"
+    );
+    assert!(
+        got[1].get("cells").is_none(),
+        "没附格的那一行多出了格：{got:?}"
+    );
 }

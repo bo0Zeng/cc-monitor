@@ -7,7 +7,7 @@ import { LAUNCH_FAILED_SCREEN } from "../disk/screen";
 import type { Scene } from "./index";
 import { Refuse, type World } from "../fake/types";
 import { defaultWorld, LOCAL } from "../fake/world";
-import { byText, click, hover, key, mainReady, openTab, rightClick, sleep, type, waitFor } from "./helpers";
+import { byText, click, hover, key, mainReady, openTab, rightClick, sleep, type, until, waitFor } from "./helpers";
 import { emit } from "@tauri-apps/api/event";
 
 const ALL_TABS = 7;
@@ -40,6 +40,18 @@ function accountGoneWorld(): World {
   const w = remoteEndedWorld();
   w.ops["session-open"] = () => {
     throw new Refuse("account_unavailable", copyText("beLaunchAccount.unavailable.lastToDefault", { name: "personal", alt: "work" }), {
+      field: null,
+      unavailable: { requested: "personal", pinned: true, listKnown: true, alternative: "work", login: true },
+    });
+  };
+  return w;
+}
+
+/** 同 [`accountGoneWorld`]，那个号是掉了登录（上游说令牌不认）：那一句说需登录，给替代号与［登录…］。 */
+function accountNeedsLoginWorld(): World {
+  const w = remoteEndedWorld();
+  w.ops["session-open"] = () => {
+    throw new Refuse("account_unavailable", copyText("beLibrary.needsLogin.toDefault", { name: "personal", alt: "work" }), {
       field: null,
       unavailable: { requested: "personal", pinned: true, listKnown: true, alternative: "work", login: true },
     });
@@ -231,7 +243,7 @@ export const PANEL_SCENES: Scene[] = [
     await waitFor("#tab-bar [data-slot]");
     await sleep(600);
   }),
-  panel("panel-new-slot-missed", "起新会话 · 20s 未报到", "那台起好了、20 秒没看到会话报到：占位标签页变红点「未报到」，那一页是报错卡 —— tmux 会话在不在 ＋ 画面末几行 ＋［终端画面］［在终端里打开］（远端才有）［结束 tmux 会话］·［关闭标签页］；之后报到了照样换成真的", async () => {
+  panel("panel-new-slot-missed", "起新会话 · 20s 未报到", "那台起好了、20 秒没看到会话报到：占位标签页变红点「未报到」，那一页是报错卡 —— 标题 ＋ 等了多久 · tmux 会话名那一句 ＋ 画面末几行 ＋［再查一次］［终端画面］［终端］（远端才有）［结束会话…］·［关闭标签页］；之后报到了照样换成真的", async () => {
     await startNewSession();
     await waitFor("#tab-bar [data-slot][data-state=missed]");
     await sleep(600);
@@ -401,8 +413,10 @@ export const PANEL_SCENES: Scene[] = [
   panel("panel-history", "历史", "右上时钟：按项目列出本机与远端的历史会话", async () => {
     await mainReady(ALL_TABS);
     await click('[data-head="history"]');
-    await waitFor(".history-view");
-    await sleep(1200);
+    await waitFor('.history-view [role="option"]');
+    // 远端那几台各自同步完才答：列表顶那一条「还在读 <机器>」撤下了才是各台的行都在（不按固定时长等）。
+    await until(() => (document.querySelector('.history-view [data-role="machine-reading"]') === null ? true : null));
+    await sleep(300);
   }),
   panel("panel-cc-bus", "cc-bus 驾驶舱", "命令面板里打开「cc-bus 驾驶舱」：各台机器上 claude 实例之间的消息", async () => {
     await openCommandBar();
@@ -498,6 +512,15 @@ export const PANEL_SCENES: Scene[] = [
     await waitFor("#kit-toast-stack > [data-level=error]");
     await sleep(600);
   }, accountGoneWorld),
+  panel("panel-account-needs-login", "Resume · 上次用的号需登录", "同上，那个号掉了登录：那台说 personal 需登录、未启动，给「改用 work」与［登录…］，不起 Claude 让它自己弹 /login", async () => {
+    await mainReady(ALL_TABS);
+    await rightClick(await byText("#tab-bar .tab", "账单导出改成流式"));
+    await click(await byText("[role^=menuitem]", copyText("history.row.resume")));
+    await click(await byText("[role^=menuitem]", copyText("resumeMenu.run.direct")));
+    await click(await byText('[data-sub-open="true"] > [role="menu"] [role^=menuitem]', copyText("history.row.resume")));
+    await waitFor("#kit-toast-stack > [data-level=error]");
+    await sleep(600);
+  }, accountNeedsLoginWorld),
   panel("panel-batch-start-menu", "批量菜单 · 起会话", "Ctrl 点选两个 tab、右键：批量菜单里「在 tmux 里后台起 / 各开一个终端」", async () => {
     await mainReady(ALL_TABS);
     const tabs = document.querySelectorAll<HTMLElement>("#tab-bar .tab");

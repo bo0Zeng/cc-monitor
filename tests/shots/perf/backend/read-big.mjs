@@ -7,6 +7,9 @@
 //   node read-big.mjs <后端二进制> <HOME> <输出目录> [--phase cold|warm|grown] [--append 3000] [--live 3000]
 //     cold  ＝ 先删骨架目录（头一次开）· warm ＝ 骨架留着、记录没变（重启）· grown ＝ 骨架留着、起之前往大记录追加 `--append` 行
 //     --live N：问完之后往大记录一口气追加 N 行，量 N 帧 `line` 出完要多久、后端花了多少 CPU
+//     --reread：（跟在 --live 后面）截短再重写：把大记录截成 0、再按 4 MB 一块（块间隔 2 ms）把原样写回；
+//       从截短起到静下来（出过 `session_file_reread`、之后 1 秒没有新帧）量：每种帧收到几帧（界面收到的就是这些）·
+//       `line` 帧速率 · 后端 CPU · `overflow` 那几句（通道丢帧账）
 //     --ask [--ask-lines 20]：冷开那几问之后在同一个开着的进程里再问一组：切回 tab（尾段 600 行 · 骨架索引从 0，各 3 次）·
 //       会话内查找 `history-find`（不含 / 含工具，各 3 次：头一问与之后）· 全文搜索 `history-search`（同上）·
 //       追一行到出 `line` 帧的延迟（一次一行、隔 200 ms，量 `--ask-lines` 次）· 常驻
@@ -18,7 +21,7 @@
 // 读数里 `recordMb` 是后端进程这一趟从文件读进来的字节（/proc/<pid>/io 的 rchar，含骨架与其它小文件）；墙钟随机器负载抖，
 // 开头结尾各记一次 loadavg。
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -56,6 +59,7 @@ if (!bin || !home || !outDir) throw new Error("usage: read-big.mjs <后端二进
 const PHASE = opt("--phase", "cold");
 const APPEND = Number(opt("--append", 3000));
 const LIVE = Number(opt("--live", 0));
+const REREAD = argv.includes("--reread");
 const ASK = argv.includes("--ask");
 const ASK_LINES = Number(opt("--ask-lines", 20));
 // --strace：后端经 strace 起（只记 read / pread64，带路径），停下之后按文件合计读了多少字节 —— 墙钟会被拖慢，这一趟只看字节。
@@ -145,6 +149,10 @@ const waiting = new Map();
 const frameWaiters = [];
 let lines = 0;
 let primedLines = null;
+/** 每种帧收到几帧（应答不算）· 最后一帧的时刻 · `overflow` 那几句。 */
+const kinds = {};
+let lastFrameAt = 0;
+const overflows = [];
 createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", (raw) => {
   let f;
   try {
@@ -166,6 +174,9 @@ createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", (raw) =
     primedLines = f.lines ?? null;
   }
   if (f.kind === "line") lines++;
+  kinds[f.kind] = (kinds[f.kind] ?? 0) + 1;
+  lastFrameAt = now;
+  if (f.kind === "overflow") overflows.push(f.said);
   for (let i = frameWaiters.length - 1; i >= 0; i--) {
     if (frameWaiters[i]()) frameWaiters.splice(i, 1);
   }
@@ -275,6 +286,29 @@ if (LIVE > 0) {
   append(big, LIVE, "live");
   await Promise.race([until(() => lines - base >= LIVE), new Promise((r) => setTimeout(r, 60000))]);
   emit({ name: "live", appended: LIVE, got: lines - base, ms: +(performance.now() - s).toFixed(0), cpuMs: cpuMs() - c0 });
+}
+
+if (REREAD) {
+  const whole = readFileSync(big);
+  const k0 = { ...kinds };
+  const c0 = cpuMs();
+  const s = performance.now();
+  const fd = openSync(big, "r+");
+  ftruncateSync(fd, 0);
+  const CHUNK = 4 << 20;
+  for (let at = 0; at < whole.length; at += CHUNK) {
+    writeSync(fd, whole, at, Math.min(CHUNK, whole.length - at), at);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  closeSync(fd);
+  const writtenMs = performance.now() - s;
+  const reread = () => (kinds.session_file_reread ?? 0) > (k0.session_file_reread ?? 0);
+  await Promise.race([until(reread), new Promise((r) => setTimeout(r, 120000))]);
+  // 静下来：1 秒没有新帧（最多再等 120 秒）。
+  while (performance.now() - t0 - lastFrameAt < 1000 && performance.now() - s < 240000) await new Promise((r) => setTimeout(r, 100));
+  const ms = lastFrameAt - (s - t0);
+  const got = Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, v - (k0[k] ?? 0)]).filter(([, v]) => v > 0));
+  emit({ name: "reread", recordMb: mb(whole.length), writtenMs: +writtenMs.toFixed(0), ms: +ms.toFixed(0), frames: got, lineFps: got.line ? +((got.line * 1000) / Math.max(ms, 1)).toFixed(0) : 0, cpuMs: cpuMs() - c0, overflow: overflows.slice(-3), reread: reread() });
 }
 
 // 骨架在旁线程上落（几十 MB）：等它落完再停后端，不然下一趟（warm）当没有骨架、整份重扫。

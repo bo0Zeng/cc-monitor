@@ -32,8 +32,9 @@
 //!   重起归起外部前端的那一方（宿主），不归本文件。
 
 use super::wire::{
-    err_to_wire, item_to_wire, read_frame, write_frame, Body, By, CallError, CancelToken, Cursor,
-    Head, HopFault, HopId, Item, Kind, Offer, Op, Origin, OursFault, Reach, ReadFault,
+    emit_to_wire, err_to_wire, item_to_wire, read_frame, shut_from_wire, shut_to_wire, write_frame,
+    Body, By, CallError, CancelToken, Cursor, Emit, Flows, Head, HopFault, HopId, Item, Kind, Link,
+    Offer, Op, Origin, OursFault, PeerFault, Reach, ReadFault, StreamEnd,
 };
 use copy_core::discard::{Discard, Why};
 use futures::future::BoxFuture;
@@ -73,6 +74,33 @@ pub trait Backends: Send + Sync {
     fn offer(&self, _origin: &Origin) -> Option<Offer> {
         None
     }
+
+    /// 开一条流：开成 ⇒ 交回句柄那一侧造的一对里给路由器的那一端（[`super::wire::pair`]），路由器把它接到连接上；
+    /// 开不成 ⇒ 那个 `CallError`。`left` · `cancel` 与 `call` 同义，只管开那一下。默认 ⇒ 这个句柄不接流（`Peer{Unsupported}`）。
+    fn stream(
+        &self,
+        _origin: Origin,
+        _op: Op,
+        _payload: Body,
+        _left: Duration,
+        _cancel: CancelToken,
+    ) -> BoxFuture<'static, Result<StreamEnd, CallError>> {
+        Box::pin(async {
+            Err(CallError::Peer {
+                why: PeerFault::Unsupported,
+            })
+        })
+    }
+}
+
+/// 回环那条的介质：流要写的三样换成帧、进写队列（与别的帧同一条队列，按序）。
+struct Wire(mpsc::Sender<Out>);
+
+impl Link for Wire {
+    fn emit(&self, id: u64, what: Emit) -> BoxFuture<'static, bool> {
+        let tx = self.0.clone();
+        Box::pin(async move { tx.send(emit_to_wire(id, what)).await.is_ok() })
+    }
 }
 
 /// 宿主交进来的全部条件（`C4`：一个都不由路由器自己去拿）。
@@ -87,8 +115,21 @@ pub struct Terms {
 pub enum Ended {
     /// 对面正常走了。
     Left,
-    /// 对面没按协议说话，或读写出错。
-    Broken(String),
+    /// 对面没按协议说话，或读写出错。装的是类型，不是人话：宿主记日志时照 `Debug` 打。
+    Broken(Broke),
+}
+
+/// 连接坏在哪（[`Ended::Broken`]）。
+#[derive(Debug)]
+pub enum Broke {
+    /// 读到一半断了 / 读出错。
+    Read(std::io::ErrorKind),
+    /// 帧长过了上限，或头解不出来（拆帧那一层给的那一句，取自文案表）。
+    Frame(String),
+    /// 编号还在飞（在等答的 · 开着的流）又来了一次：客户端的编号必须在连接内唯一。
+    Reused { id: u64 },
+    /// 客户端发来了一帧只该由路由器发的头。
+    RouterHead,
 }
 
 /// 写出去的一帧。
@@ -129,17 +170,19 @@ where
 
     // ── ③ 读循环：配对、撤单、credit。
     let inflight: Inflight = Arc::new(Mutex::new(HashMap::new()));
+    let flows = Flows::new(Arc::new(Wire(tx.clone())), terms.frame);
     // 本函数无论怎么结束（正常返回，或宿主把这个 future 整个丢掉），收尾都由它做。
     let _teardown = Teardown {
         inflight: Arc::clone(&inflight),
+        flows: flows.clone(),
         writer,
     };
     let ended = loop {
         let (head, body) = match read_frame(&mut rd, terms.frame).await {
             Ok(f) => f,
             Err(ReadFault::Eof) => break Ended::Left,
-            Err(ReadFault::Io(e)) => break Ended::Broken(format!("读出错：{e}")),
-            Err(ReadFault::Bad(why)) => break Ended::Broken(why),
+            Err(ReadFault::Io(e)) => break Ended::Broken(Broke::Read(e.kind())),
+            Err(ReadFault::Bad(why)) => break Ended::Broken(Broke::Frame(why)),
         };
         match head {
             Head::Call {
@@ -149,8 +192,9 @@ where
                 left,
                 view,
             } => {
-                let Some(cancel) = open_slot(&inflight, id, None) else {
-                    break Ended::Broken(format!("编号 {id} 还在飞，又来了一次"));
+                let cancel = match open_slot(&inflight, &flows, id, None) {
+                    Ok(c) => c,
+                    Err(e) => break e,
                 };
                 let call = backends.call(origin, Op(op), Body(body), view, left, cancel.clone());
                 tokio::spawn(run_call(
@@ -170,8 +214,9 @@ where
                 want,
             } => {
                 let credit = Arc::new(Semaphore::new(want as usize));
-                let Some(cancel) = open_slot(&inflight, id, Some(credit.clone())) else {
-                    break Ended::Broken(format!("编号 {id} 还在飞，又来了一次"));
+                let cancel = match open_slot(&inflight, &flows, id, Some(credit.clone())) {
+                    Ok(c) => c,
+                    Err(e) => break e,
                 };
                 let stream = backends.subscribe(origin, Kind(kind), from);
                 tokio::spawn(pump(
@@ -200,8 +245,41 @@ where
                     credit.add_permits(more as usize);
                 }
             }
+            Head::Stream {
+                id,
+                origin,
+                op,
+                left,
+                credit,
+            } => {
+                let cancel = match open_slot(&inflight, &flows, id, None) {
+                    Ok(c) => c,
+                    Err(e) => break e,
+                };
+                let open = backends.stream(origin, Op(op), Body(body), left, cancel.clone());
+                tokio::spawn(run_open(
+                    id,
+                    open,
+                    left,
+                    cancel,
+                    credit,
+                    flows.clone(),
+                    tx.clone(),
+                    inflight.clone(),
+                ));
+            }
+            Head::Bytes { id } => flows.bytes(id, Body(body)),
+            Head::Credit { id, bytes } => flows.credit(id, bytes),
+            Head::Shut { id, err } => {
+                if flows.has(id) {
+                    flows.shut(id, shut_from_wire(err, body));
+                } else if let Some(slot) = lock(&inflight).get(&id) {
+                    // 还在开：撤掉开的那一下（开成之后 `run_open` 看见撤了，当场关）。
+                    slot.cancel.cancel();
+                }
+            }
             Head::Done { .. } | Head::Failed { .. } | Head::Next { .. } => {
-                break Ended::Broken("客户端发来了一帧只该由路由器发的头".to_string());
+                break Ended::Broken(Broke::RouterHead);
             }
         }
     };
@@ -219,6 +297,7 @@ where
 /// 而一个「不读也不关」的对面会让排空那一下永远等下去。
 struct Teardown {
     inflight: Inflight,
+    flows: Flows,
     writer: tokio::task::JoinHandle<()>,
 }
 
@@ -227,15 +306,34 @@ impl Drop for Teardown {
         for slot in lock(&self.inflight).values() {
             slot.cancel.cancel();
         }
+        // 句柄那头的每条流恰好收一次结束：客户端那一跳断了。
+        self.flows.lost(&dropped());
         self.writer.abort();
     }
 }
 
-/// 登记一个编号。已在飞 ⇒ `None`（客户端的编号必须在连接内唯一）。
-fn open_slot(inflight: &Inflight, id: u64, credit: Option<Arc<Semaphore>>) -> Option<CancelToken> {
+/// 客户端那一跳（第 0 跳）断了：流在句柄那头收的那一句。
+fn dropped() -> CallError {
+    CallError::Hop {
+        at: HopId {
+            idx: 0,
+            tag: "read",
+        },
+        reach: Reach::Unknown,
+        why: HopFault::Dropped,
+    }
+}
+
+/// 登记一个编号。已在飞（连同开成了的流）⇒ 这条连接按「对面没按协议说话」结束（客户端的编号必须在连接内唯一）。
+fn open_slot(
+    inflight: &Inflight,
+    flows: &Flows,
+    id: u64,
+    credit: Option<Arc<Semaphore>>,
+) -> Result<CancelToken, Ended> {
     let mut map = lock(inflight);
-    if map.contains_key(&id) {
-        return None;
+    if map.contains_key(&id) || flows.has(id) {
+        return Err(Ended::Broken(Broke::Reused { id }));
     }
     let cancel = CancelToken::new();
     map.insert(
@@ -245,7 +343,7 @@ fn open_slot(inflight: &Inflight, id: u64, credit: Option<Arc<Semaphore>>) -> Op
             credit,
         },
     );
-    Some(cancel)
+    Ok(cancel)
 }
 
 /// 句柄那一跳超了期限：拨下它的撤单手柄，回那一格。
@@ -266,11 +364,11 @@ fn overrun(cancel: &CancelToken) -> CallError {
 /// 从 [`run_call`] 里抽出来，让第二条进来的路（webview 那一侧，`chan/webview.rs`）
 /// **用同一份**：两处各写一份 `timeout(left, …)` ＋「超了拨撤单、回 `Hop{1 wait, Unknown, Overrun}`」，
 /// 迟早一份改了另一份没改（`D1`：一个判定只有一个家）。它不认识帧、编号、连接 —— 只认句柄那一跳。
-pub async fn settle(
-    call: BoxFuture<'static, Result<Body, CallError>>,
+pub async fn settle<T>(
+    call: BoxFuture<'static, Result<T, CallError>>,
     left: Duration,
     cancel: CancelToken,
-) -> Result<Body, CallError> {
+) -> Result<T, CallError> {
     tokio::select! {
         r = tokio::time::timeout(left, call) => match r {
             Ok(r) => r,
@@ -303,6 +401,54 @@ async fn run_call(
     };
     // 连接已经没了 ⇒ 写不出去；这一格的结局本来也没人收了。
     tx.send(out).await.discard(Why::PeerGone);
+}
+
+/// 开一条流：期限与撤单照 `call` 那一份（[`settle`]）。开成 ⇒ 先回头一回额度（＝ 开成了），再把句柄那一端接到连接上；
+/// 开不成 ⇒ 回 `Shut` 带原因。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "开一条流要的几样各是一格，捆成结构体也只在这一处拆开"
+)]
+async fn run_open(
+    id: u64,
+    open: BoxFuture<'static, Result<StreamEnd, CallError>>,
+    left: Duration,
+    cancel: CancelToken,
+    credit: u64,
+    flows: Flows,
+    tx: mpsc::Sender<Out>,
+    inflight: Inflight,
+) {
+    match settle(open, left, cancel.clone()).await {
+        Ok(end) => {
+            let granted = end.tx.reserve_now();
+            // 先记账、再回「开成了」、再起往外发的任务：客户端一见额度就会写，早到的字节与额度要认得；
+            // 往外的字节又不许抢在「开成了」前头。连接已经没了 ⇒ `register` 当场照那一句关。
+            let parked = flows.register(id, end, credit, granted);
+            lock(&inflight).remove(&id);
+            let Some(parked) = parked else { return };
+            if tx
+                .send((Head::Credit { id, bytes: granted }, Vec::new()))
+                .await
+                .is_err()
+            {
+                flows.shut(id, Err(dropped()));
+                return;
+            }
+            parked.start();
+            if cancel.is_cancelled() {
+                // 开成的那一下客户端已经说了关：照它关（对端已经关了，不再回）。
+                flows.shut(id, Err(OursFault::Cancelled.into()));
+            }
+        }
+        Err(e) => {
+            lock(&inflight).remove(&id);
+            let (err, body) = shut_to_wire(Err(e));
+            tx.send((Head::Shut { id, err }, body))
+                .await
+                .discard(Why::PeerGone);
+        }
+    }
 }
 
 /// 按 credit 把句柄的流抽到连接上。credit 用完就停下不取 —— 回推给句柄那一侧。
@@ -351,3 +497,7 @@ async fn pump(
 #[cfg(test)]
 #[path = "../../../../tests/comms/inward/chan/router_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/comms/inward/chan/stream_tests.rs"]
+mod stream_tests;

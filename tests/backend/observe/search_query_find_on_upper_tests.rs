@@ -1,4 +1,4 @@
-//! 会话内查找判据里经帧面宿主问 `history-find` 的那几条（`faces::history_face::find_at`：常驻索引那一臂 · 不归它管就现扫）：
+//! 会话内查找判据里经帧面宿主问 `history-find` 的那几条（`faces::sessions::history::history_face::find_at`：常驻索引那一臂 · 不归它管就现扫）：
 //! 观测面是独立的包（`backend-observe`）、够不到帧面 ⇒ 挂在主 crate（经 `cross/observe.rs`）。夹具是**合成的结构**，不含任何真会话正文。
 
 use crate::agents::claudecode::AGENT_KIND;
@@ -17,7 +17,7 @@ fn find_wire(
 ) -> Result<serde_json::Value, crate::common::said::Said> {
     assert_eq!(cmd, "history-find");
     let req = crate::wire::typed::take(args)?;
-    crate::faces::history_face::find_at(home, req, tz)
+    crate::faces::sessions::history::history_face::find_at(home, req, tz)
         .map(|r| serde_json::to_value(r).unwrap())
         .map_err(crate::wire::typed::Codes::into_said)
 }

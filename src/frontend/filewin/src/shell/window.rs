@@ -157,9 +157,17 @@ pub fn open_detached_seeded(
             opts,
             Box::new(move |cc| {
                 let mut w = FileWindow::seeded(source, cwd, rt, Vec::<Listed>::new());
+                // 开窗前那一屏只是头一窗（`source::list_dir`）⇒ 接上通道之后带它的记号要余下的。
+                let rest = crate::source::partial(&first);
                 w.listing.adopt(first);
+                // 选框由调用方交：只有开出来的真窗口用操作系统的框（新标签页 · 编辑页沿用这一个）。
+                w.picker = crate::picker::native();
                 if let Some(line) = line {
                     w.attach_line(line);
+                }
+                // 没接上通道 ⇒ 不去要（`reload` 会把头一窗换成「没接上」那一句）。
+                if rest && w.line.is_some() {
+                    w.reload();
                 }
                 // 🔴开窗就高亮那一行。**在这里设而不是进 `seeded` 的签名** ——
                 //    `seeded` 有 5 处调用点（判据 4 处），而 reveal 只有开窗那一条路用得上。

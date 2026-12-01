@@ -92,21 +92,69 @@ impl TermRow {
     }
 }
 
-/// 两种宿主合起来的名单：tmux 那几行在前、托管的在后；连着的客户端两种宿主合一份（`(行的 id, 接上, 最近动静)`），「报全了没有」照 tmux 那一份。
-pub fn list(on: tmux::On<'_>) -> Result<tmux::Listed, crate::common::said::Said> {
-    list_with(on, &managed::listed)
+/// 两种宿主各交各的那一份（[`arms`]）：哪一臂列不出只少那一臂；调用方只从 [`Arms::rows`] · [`Arms::listed`] · [`Arms::whole`]
+/// 里挑一样说，或者直接取两臂，不自己拼。
+#[derive(Debug)]
+pub struct Arms {
+    /// tmux 那一臂：`Ok(None)` ＝ 没装 tmux；`Err` ＝ 列不出（卡住过了期限 · 装了起不来 · `list-panes` 失败）。
+    pub tmux: Result<Option<tmux::Listed>, crate::common::said::Said>,
+    /// 托管那一臂：列得出的行 ＋ 连着的真终端（问不到的那一行照列，整臂不会错）。
+    pub managed: managed::Hosted,
 }
 
-/// [`list`] 的本体，托管那一臂由调用方交进来（生产 = [`managed::listed`]；判据交一个报一行的假托管）。
+/// **两种宿主合成一份名单的唯一一处**：tmux 那一臂（[`tmux::rows_found_on`]）与托管那一臂（调用方交：生产 =
+/// [`managed::listed`] · [`managed::listed_at`]；判据交假托管）各交各的，一臂列不出不丢另一臂。
+pub fn arms(on: tmux::On<'_>, managed: &dyn Fn() -> managed::Hosted) -> Arms {
+    Arms {
+        tmux: tmux::rows_found_on(on),
+        managed: managed(),
+    }
+}
+
+impl Arms {
+    /// 列得出的行：tmux 那几行在前、托管在后；列不出的那一臂没有行。
+    pub fn rows(self) -> Vec<TermRow> {
+        let mut rows = self.tmux.ok().flatten().map(|l| l.0).unwrap_or_default();
+        rows.extend(self.managed.0);
+        rows
+    }
+
+    /// 列得出的行 ＋ 连着的客户端（两种宿主合一份，`(行的 id, 接上, 最近动静)`）；「报全了没有」照 tmux 那一份，
+    /// tmux 那一臂列不出 ⇒ 否（名单画「部分」），那一臂的原话记一行日志。
+    pub fn listed(self) -> tmux::Listed {
+        let (mut rows, mut clients, complete) = match self.tmux {
+            Ok(got) => got.unwrap_or((vec![], vec![], true)),
+            Err(f) => {
+                tracing::warn!(
+                    "CCM_TMUX_ARM_UNLISTED tmux 那一臂列不出，名单只带托管那几行：{}",
+                    f.logged()
+                );
+                (vec![], vec![], false)
+            }
+        };
+        let (m_rows, m_clients) = self.managed;
+        rows.extend(m_rows);
+        clients.extend(m_clients);
+        (rows, clients, complete)
+    }
+
+    /// 要凭「名单里没有它」下结论的那一份：tmux 那一臂列不出 ⇒ 整份错，码同那一臂。
+    pub fn whole(self) -> Result<tmux::Listed, crate::common::said::Said> {
+        let tmux = self.tmux?;
+        Ok(Self {
+            tmux: Ok(tmux),
+            managed: self.managed,
+        }
+        .listed())
+    }
+}
+
+/// [`arms`] 的 [`Arms::whole`] 那一份（tmux 那一臂列不出 ⇒ 整份错）。
 pub fn list_with(
     on: tmux::On<'_>,
     managed: &dyn Fn() -> managed::Hosted,
 ) -> Result<tmux::Listed, crate::common::said::Said> {
-    let (mut rows, mut clients, complete) = tmux::rows_on(on)?;
-    let (m_rows, m_clients) = managed();
-    rows.extend(m_rows);
-    clients.extend(m_clients);
-    Ok((rows, clients, complete))
+    arms(on, managed).whole()
 }
 
 /// 进程内那一张会话快照（判活 · 铸名避让），探测器是 tmux 那一形的 [`tmux::list_sessions`]。
@@ -184,11 +232,9 @@ impl<'a> Housing<'a> {
     }
 }
 
-/// [`Housing::here`] 那一发：tmux 那几行（没装 · 列不出 ⇒ 没有）＋ 托管那几行。
+/// [`Housing::here`] 那一发：两臂合一份的 [`Arms::rows`]（tmux 没装 · 列不出 ⇒ 只有托管那几行）。
 fn rows_here() -> Vec<TermRow> {
-    let mut rows = tmux::rows_here().ok().flatten().unwrap_or_default();
-    rows.extend(managed::listed().0);
-    rows
+    arms(tmux::On::default(), &managed::listed).rows()
 }
 
 #[cfg(test)]

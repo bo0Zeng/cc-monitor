@@ -51,6 +51,10 @@ pub enum Over {
     Chunk,
 }
 
+/// 🔴**进后端的一行最多多少字节**（一条命令信封连它的入参）。后端入方向读行的上限（`stream::inbound::MAX_LINE_BYTES`，超了整行拒）
+/// 与文件窗口存盘「一行装不装得下」（`editor::SAVE_LINE_CAP`，装不下改走分块）都取这一个数：窗口给得比它大 ⇒ 后端整行丢弃。
+pub const INBOUND_LINE_BYTES: u64 = 1 << 20;
+
 /// 一次带上限整读的结果（同步 [`read_capped_from`] 与 `comms_inward::line` 的异步那一形同一个类型）。
 #[derive(Debug, PartialEq, Eq)]
 pub enum CappedAll {

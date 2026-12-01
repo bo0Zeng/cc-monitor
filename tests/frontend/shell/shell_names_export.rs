@@ -3,8 +3,13 @@
 //! 值取 Rust 常量本身，界面 import 生成物，不另写一份字面量。`npm run gen:types`（= `cargo test --lib export_bindings`）重写它；
 //! 门禁 `generated` 格（`generated-drift.sh`）盖住「改了常量不重跑生成」。
 
-use crate::event_replay::{CHANGED_KIND, PROBE_PROGRESS_KIND, TERMINAL_SCREEN_KIND};
-use crate::ui_contract::events::{FRONTEND_READY, LOCAL_BACKEND, UI_ERROR};
+use crate::event_replay::{
+    CHANGED_KIND, PROBE_PROGRESS_KIND, SESSION_LINES_KIND, SESSION_LIVE_CARD_KIND,
+    TERMINAL_SCREEN_KIND,
+};
+use crate::ui_contract::events::{
+    CHAN_ITEMS, FRONTEND_READY, LOCAL_BACKEND, SETTINGS_TARGET, UI_ERROR,
+};
 
 /// 生成物的头。`generated-boundary-guard.vitest.ts` 认两样东西：「谁生成的」那一行 ＋「不许手改」那句话。
 const HEADER: &str = "\
@@ -14,6 +19,16 @@ const HEADER: &str = "\
 
 /// `(TS 里的名字, 值, 一句说明)`：名字与 Rust 常量同名。
 const NAMES: &[(&str, &str, &str)] = &[
+    (
+        "SESSION_LINES_KIND",
+        SESSION_LINES_KIND,
+        "会话内容流（`event_replay.rs::SESSION_LINES_KIND`）；整台订它本身，一个会话订 `<它>/<sid>`。",
+    ),
+    (
+        "SESSION_LIVE_CARD_KIND",
+        SESSION_LIVE_CARD_KIND,
+        "活卡流（`event_replay.rs::SESSION_LIVE_CARD_KIND`）；每台一条。",
+    ),
     (
         "CHANGED_KIND",
         CHANGED_KIND,
@@ -44,6 +59,16 @@ const NAMES: &[(&str, &str, &str)] = &[
         UI_ERROR,
         "要让用户知道的出错（`ui_contract::events::UI_ERROR`）。",
     ),
+    (
+        "CHAN_ITEMS",
+        CHAN_ITEMS,
+        "通道交给 webview 的流格（`ui_contract::events::CHAN_ITEMS`）：`{sub, items}`，按窗口作用域听。",
+    ),
+    (
+        "SETTINGS_TARGET",
+        SETTINGS_TARGET,
+        "设置窗已开着时要跳到哪一页（`ui_contract::events::SETTINGS_TARGET`）。",
+    ),
 ];
 
 fn render_shell_names() -> String {
@@ -53,6 +78,93 @@ fn render_shell_names() -> String {
         s.push_str(&format!("\n/** {doc} */\nexport const {name} = {lit};\n"));
     }
     s
+}
+
+/// 壳 ↔ 界面过边界的流名与事件名都进生成物，界面那一侧（`src/frontend/ui` · `src/comms/inward` 的 TS 生产段）不另写字面量。
+#[test]
+fn every_name_crossing_to_the_ui_is_generated_not_spelled_twice() {
+    let names: Vec<&str> = NAMES.iter().map(|(n, _, _)| *n).collect();
+    // 人群：`ui_contract::events` 里每一个事件名常量 ＋ `event_replay.rs` 里每一个 `*_KIND` 流名，都要在生成物里。
+    let mut want: Vec<String> = Vec::new();
+    let contract = include_str!("../../../src/frontend/shell/src/ui_contract.rs");
+    let events = contract
+        .split("pub mod events {")
+        .nth(1)
+        .and_then(|s| s.split("\n}\n").next())
+        .expect("ui_contract.rs 里找不到 `pub mod events`");
+    let replay = guard_core::production_code(include_str!(
+        "../../../src/frontend/shell/src/event_replay.rs"
+    ));
+    for (text, only_kind) in [(events, false), (replay.as_str(), true)] {
+        for l in text.lines() {
+            let Some(rest) = l.trim_start().strip_prefix("pub const ") else {
+                continue;
+            };
+            let Some((name, _)) = rest.split_once(':') else {
+                continue;
+            };
+            if !only_kind || name.ends_with("_KIND") {
+                want.push(name.trim().to_string());
+            }
+        }
+    }
+    assert!(
+        want.len() >= 10 && want.iter().any(|w| w == "CHAN_ITEMS"),
+        "人群只认出 {want:?} —— 取法坏了"
+    );
+    for w in &want {
+        assert!(names.contains(&w.as_str()), "生成物里没有 `{w}`：{names:?}");
+    }
+    let root = guard_core::addr::repo_root();
+    let mut files = guard_core::scan_tree_excluding(&root.join("src/frontend/ui"), &["ts"], &[]);
+    files.extend(guard_core::scan_tree_excluding(
+        &root.join("src/comms/inward"),
+        &["ts"],
+        &[],
+    ));
+    assert!(files.len() > 100, "扫描面塌了：{}", files.len());
+    let mut bad = Vec::new();
+    for (p, raw) in files {
+        let rel = p
+            .strip_prefix(&root)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if guard_core::contains_word(&rel, "/generated/") || rel.ends_with(".d.ts") {
+            continue;
+        }
+        let body = guard_core::strip_comment_lines(&raw);
+        for value in spelled_names(&body) {
+            bad.push(format!("{rel}：{value}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "这几处在界面那一侧另写了壳的名字（改 import `generated/shell-names`）：\n{}",
+        bad.join("\n")
+    );
+    // 正控：整串（双引号 · 单引号 · 反引号）与「名字/…」前缀那一形都要认出来；只出现在别的词里的不算。
+    assert_eq!(
+        spelled_names(
+            "a(\"chan-items\")\nb('settings-target')\nc(`session-lines/${sid}`)\nd(\"session-live-card/\" + x)\ne(\"unchanged\")\n"
+        ),
+        vec!["session-lines", "session-live-card", "chan-items", "settings-target"],
+        "正控没认出来 —— 量法坏了"
+    );
+}
+
+/// 一段 TS 里照字面写着的壳的名字：引号紧贴的整串，或引号起头、`/` 接着的前缀形（`"session-lines/" + sid` · `` `session-lines/${sid}` ``）。
+fn spelled_names(body: &str) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for (_, value, _) in NAMES {
+        let hit = ['"', '\'', '`'].iter().any(|q| {
+            body.contains(&format!("{q}{value}{q}")) || body.contains(&format!("{q}{value}/"))
+        });
+        if hit {
+            out.push(*value);
+        }
+    }
+    out
 }
 
 /// 生成 `src/frontend/ui/generated/shell-names.ts`。
