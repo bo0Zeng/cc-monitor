@@ -17,6 +17,12 @@ pub(crate) const SESSION_ENV_KEYS: super::super::SessionEnvKeys = super::super::
     config_dir: CONFIG_DIR_ENV,
     base_url: Some(BASE_URL_ENV),
     settings_may_set_base_url,
+    // `claude setup-token` 生成的长期令牌：Claude Code 认 `CLAUDE_CODE_OAUTH_TOKEN`，设了就照它发 `Authorization: Bearer`，不读也不续号目录里的短期凭据；
+    // 它在 Claude Code 的凭据优先级里排在 key 那两个变量之后 ⇒ 交它时一并摘掉那两个（不然令牌被忽略）。
+    long_token: Some(super::super::LongTokenEnv {
+        var: "CLAUDE_CODE_OAUTH_TOKEN",
+        clears: &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+    }),
 };
 
 /// claude 的设置文件里 `env.ANTHROPIC_BASE_URL` **压过**进程环境（GAP1 件 3 取证：真跑一次，settings 那个口收到请求、

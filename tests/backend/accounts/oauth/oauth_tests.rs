@@ -123,7 +123,7 @@ fn nowhere() -> TokenEndpoint {
 
 fn expose(s: &SecretKey) -> String {
     // 判据里看值只经 `same_secret`：拿已知的假值比。
-    for cand in ["acc-old", "acc-new", "acc-by-claude"] {
+    for cand in ["acc-old", "acc-new", "acc-by-claude", "tok-long-fake"] {
         if s.same_secret(&SecretKey::new(cand)) {
             return cand.to_string();
         }
@@ -1927,4 +1927,72 @@ fn a_deferred_token_that_is_itself_near_expiry_does_not_renew_with_the_spent_ref
         "锁放了 ⇒ 写回"
     );
     let _ = std::fs::remove_dir_all(&d);
+}
+
+// ── 长期令牌（号目录里的 `oauth-token`，`store::long_token`）：有它只用它，读不出照实报，不退回短期凭据 ──
+
+/// ★ 短期凭据已过期、本该去续 ⇒ 号目录里有长期令牌就只交它：不发续期那一发、凭据文件一个字节不动。首尾空白去掉。
+#[test]
+fn a_long_lived_token_in_the_account_dir_is_used_instead_of_renewing_the_expired_one() {
+    let d = temp_dir("long-used");
+    let acct = d.join("acct");
+    write_creds(&acct, "acc-old", "ref-old", NOW_MS - 1);
+    std::fs::write(acct.join("oauth-token"), "  tok-long-fake\n").expect("夹具");
+    let (addr, posted) = spawn_token_endpoint(NEW_TOKENS, 200, None);
+    let got = access_token(
+        &own(),
+        &acct,
+        &FACE,
+        Some(&endpoint_at(addr)),
+        NOW_MS,
+        "q",
+        ANYTIME,
+    )
+    .map(|s| expose(&s));
+    assert_eq!(got, Ok("tok-long-fake".to_string()));
+    assert!(
+        posted.lock().expect("lock").is_empty(),
+        "有长期令牌还去续了"
+    );
+    assert!(
+        disk_has(&acct, "acc-old", "ref-old"),
+        "有长期令牌还动了凭据文件"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// 号目录里只有长期令牌、没有凭据文件（从没登过 / 删了）⇒ 照样拿得到。
+#[test]
+fn a_long_lived_token_alone_is_enough_without_a_credentials_file() {
+    let d = temp_dir("long-alone");
+    let acct = d.join("acct");
+    std::fs::write(acct.join("oauth-token"), "tok-long-fake").expect("夹具");
+    let got = access_token(&own(), &acct, &FACE, Some(&nowhere()), NOW_MS, "q", ANYTIME)
+        .map(|s| expose(&s));
+    assert_eq!(got, Ok("tok-long-fake".to_string()));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ★ 长期令牌那份在却读不出（空的 · 是个目录）⇒ 照实报读不出，不悄悄退回旁边那份还没过期的短期凭据。
+#[test]
+fn an_unreadable_long_lived_token_is_reported_and_never_falls_back_to_the_short_one() {
+    for (tag, lay) in [
+        (
+            "long-empty",
+            (|p: &Path| std::fs::write(p, " \n").expect("夹具")) as fn(&Path),
+        ),
+        ("long-dir", |p: &Path| std::fs::create_dir(p).expect("夹具")),
+    ] {
+        let d = temp_dir(tag);
+        let acct = d.join("acct");
+        write_creds(&acct, "acc-old", "ref-old", NOW_MS + 3_600_000);
+        lay(&acct.join("oauth-token"));
+        let r = access_token(&own(), &acct, &FACE, Some(&nowhere()), NOW_MS, "q", ANYTIME);
+        assert!(
+            matches!(r, Err(Unusable::Unreadable(_))),
+            "{tag}：长期令牌读不出，没照实报（得到 {:?}）",
+            r.map(|s| expose(&s))
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

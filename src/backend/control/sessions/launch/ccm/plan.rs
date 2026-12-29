@@ -271,6 +271,8 @@ pub struct Env {
     /// **账号维度的载体**：切账号靠改哪个环境变量。由 `mod.rs` 从
     /// `agents::account_env_of(<这一趟的 agent>)` 取来 —— 本文件不认识任何 agent 的名字。
     pub account_env: String,
+    /// 号目录里有长期令牌时起会话那一刻设进哪个环境变量：由 `mod.rs` 从 `agents::long_token_env_of(<这一趟的 agent>)` 取来；那一家没有 ⇒ `None`。
+    pub long_token_env: Option<crate::agents::LongTokenEnv>,
     pub self_argv: Vec<String>,
     /// resume 之前问不问「这条会话此刻在不在别处跑着」（问的是这一趟那个账号目录的活会话表，`history::live_table::now`）：
     /// 真跑 ⇒ 问；预览 · 判据 ⇒ 不问（`Default` 是不问）。
@@ -401,6 +403,7 @@ impl Env {
             // 继承值与载体名一样，要等**解析完 argv 知道是哪一家**才填得了 ⇒ 由 `mod.rs` 补。
             inherited_config_dir: None,
             account_env: String::new(),
+            long_token_env: None,
             // 🔴 内层载荷要用**「我是被当作什么叫的」**那一段：这个进程**自己被怎么叫的**
             //   （`[argv0]`，`self_invocation`；分流不看名字）。
             //   远端 shim `exec <后端> ccm "$@"` 之后 `argv[0]` 是真身路径，`self_invocation` 连 `ccm` 那个词一起取
@@ -453,6 +456,7 @@ impl Env {
             accts_manifest: accts_manifest_under(&home),
             inherited_config_dir: None,
             account_env: String::new(),
+            long_token_env: None,
             self_argv: vec![super::SUBCOMMAND_WORD.to_string()],
             asks_live: false,
             relay: Some(relay_preview),
@@ -598,6 +602,9 @@ pub struct Direct {
     pub(crate) ccm_env: String,
     /// 账号维度的载体（环境变量名）—— 见 [`Env::account_env`]。
     pub(crate) account_env: String,
+    /// 号目录里有长期令牌时设进哪个环境变量（[`Env::long_token_env`]）· 到哪个号目录里找（那个进程真用的那一个：具名号 ⇒ 它的目录；
+    /// 继承来的账号目录 ⇒ 它；账号 0 ⇒ 那一家的共享根）。只在最终 exec 那一刻读盘、设进那个进程，不进打印的命令。那一家没有这一形 ⇒ `None`。
+    pub long_token: Option<(crate::agents::LongTokenEnv, String)>,
     /// 要 export 的账号目录。
     pub config_dir: String,
     /// 那个目录是账号库里哪个号（说不出 ⇒ 空串：`--account-dir` / 继承来的）。
@@ -1721,9 +1728,24 @@ pub fn build_among(
     };
     argv.extend(passthru);
 
+    let long_token = env.long_token_env.map(|var| {
+        let inherited = env
+            .inherited_config_dir
+            .as_deref()
+            .filter(|d| !d.is_empty());
+        let dir = match (config_dir.as_str(), inherited) {
+            ("", Some(d)) if !o.use_base => d.to_string(),
+            ("", _) => crate::agents::accounts_face(&o.agent)
+                .map(|f| (f.shared_root)(&env.home).display().to_string())
+                .unwrap_or_default(),
+            (d, _) => d.to_string(),
+        };
+        (var, dir)
+    });
     Ok(Plan::Direct(Direct {
         ccm_env: env.ccm_env.clone(),
         account_env: env.account_env.clone(),
+        long_token,
         config_dir,
         account_name: account,
         unset_config_dir: o.use_base,

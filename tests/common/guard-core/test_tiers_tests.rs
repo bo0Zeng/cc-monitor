@@ -356,6 +356,11 @@ const REAL_MACHINE: &[(&str, &str, Trigger)] = &[
         Trigger::Filter { by: "tests/backend/control/sessions/launch/ccm/launch_note_e2e_tests.rs", needle: "cross_control::launch_note_e2e::launch_note_child_entry_point" },
     ),
     (
+        "tests/backend/control/sessions/launch/ccm/long_token_e2e_tests.rs",
+        "long_token_child_entry_point",
+        Trigger::Filter { by: "tests/backend/control/sessions/launch/ccm/long_token_e2e_tests.rs", needle: "cross_control::long_token_e2e::long_token_child_entry_point" },
+    ),
+    (
         "tests/backend/platform/shell/dialect_tests.rs",
         "on_path_child_reports_what_it_sees",
         Trigger::Filter { by: "tests/backend/platform/shell/dialect_tests.rs", needle: "shell::dialect::tests::on_path_child_reports_what_it_sees" },

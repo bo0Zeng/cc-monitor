@@ -704,3 +704,23 @@ fn every_secret_item_is_judged_by_the_one_verdict() {
         "{all:?}"
     );
 }
+
+/// 号目录里没有凭据文件、却放了长期令牌（`oauth-token`）⇒ 不说未登录（号表判「已登录」同认它）。
+#[test]
+fn a_long_lived_token_is_not_reported_as_not_logged_in() {
+    let said = copy_text("beAcctVerify.acct.notLoggedIn", &[]);
+    let mut z = BTreeMap::new();
+    z.insert(
+        "oauth-token".to_string(),
+        Item::File {
+            mode: Some(0o600),
+            size: 14,
+            mtime: None,
+        },
+    );
+    let r = verify(&snap(z), &[]);
+    assert!(
+        !warns(&r).contains(&said.as_str()),
+        "放了长期令牌还说未登录"
+    );
+}

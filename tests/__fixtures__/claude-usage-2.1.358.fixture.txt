@@ -1,0 +1,22 @@
+You are currently using your subscription to power your Claude Code usage
+
+Current session: 99% used · 4h 30m of 5h · resets Dec 29, 3:40am (UTC)
+
+What's contributing to your usage?
+Approximate · sessions on this machine only · shares overlap
+
+Last 24h · 68047 requests · 33 sessions
+  99%  Run fewer sessions at once · up to 19 at once
+  91%  Review sessions active over many hours · whole sessions with requests in 8 or more separate hours
+  91%  Start fresh when you switch tasks · run /clear
+  47%  Check which model "lane" subagents use
+  15%  Compact before you step away · run /compact
+  Top subagents: lane 47%, general-purpose 26%
+
+Last 7d · 470587 requests · 65 sessions
+  99%  Run fewer sessions at once · up to 31 at once
+  97%  Review sessions active over many hours · whole sessions with requests in 8 or more separate hours
+  87%  Start fresh when you switch tasks · run /clear
+  42%  Check which model "lane" subagents use
+  16%  Compact before you step away · run /compact
+  Top subagents: lane 42%, general-purpose 32%, fork 1%, devsched 1%, workflow-authoring 1%, Explore 1%

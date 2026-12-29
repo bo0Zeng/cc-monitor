@@ -13,6 +13,10 @@ pub(crate) mod ccm_plan_tests;
 #[cfg(unix)]
 #[path = "../control/sessions/launch/ccm/launch_note_e2e_tests.rs"]
 mod launch_note_e2e;
+// 号目录里的长期令牌经 ccm 起会话时只经环境交给那个进程（假启动器是 POSIX shell 脚本）。
+#[cfg(unix)]
+#[path = "../control/sessions/launch/ccm/long_token_e2e_tests.rs"]
+mod long_token_e2e;
 // 从历史里恢复一条会话的那一行端到端（判号要帧面宿主交的账号清单成品；假启动器是 POSIX shell 脚本）。
 #[cfg(unix)]
 #[path = "../control/sessions/launch/launch_render/history_resume_e2e_tests.rs"]

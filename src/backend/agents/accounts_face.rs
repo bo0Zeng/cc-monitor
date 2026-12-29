@@ -208,6 +208,24 @@ pub struct SessionEnvKeys {
     pub base_url: Option<&'static str>,
     /// 这条会话自己的设置文件会不会压过进程环境里的上游地址：`(配置根, cwd, 家目录)` ⇒ 说不清就是 `true`。
     pub settings_may_set_base_url: fn(Option<&Path>, &Path, Option<&Path>) -> bool,
+    /// 号目录里有长期令牌（`oauth::store::long_token`）时，起会话那一刻怎么交给那一家（[`LongTokenEnv`]）。
+    /// 那一家没有这一形 ⇒ `None`（号目录里放了也不交）。
+    pub long_token: Option<LongTokenEnv>,
+}
+
+/// 订阅号的长期令牌（`claude setup-token` 生成的那一种）住号目录里的这一份：一行令牌，首尾空白去掉。用户手放，我方只读。
+/// 认法只在 `accounts::oauth::store::long_token`；号表判「已登录」· 文件事件也认这个名字。
+pub const LONG_TOKEN_FILE: &str = "oauth-token";
+
+/// 设了它 ⇒ 这一趟 ccm 只用号目录里的短期凭据、不交长期令牌（查用量那一形：长期令牌只有推理权限，没有 `user:profile`，查用量会被拒）。
+/// 起这一趟的那一方（`accounts::quota::probe`）设它；ccm 读完就摘，不往下传。
+pub const SHORT_LOGIN_ENV: &str = "CCM_SHORT_LOGIN";
+
+/// 起会话时把号目录里的长期令牌交给那一家进程：设哪个变量 · 同时摘掉哪几个（那一家照它们的优先级会压过这把令牌）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LongTokenEnv {
+    pub var: &'static str,
+    pub clears: &'static [&'static str],
 }
 
 /// `kind` 那一家的账号库布局。认不出 / 那一家没有 ⇒ `None`。
@@ -233,6 +251,16 @@ pub fn account_env_among(registry: &[Adapter], kind: &str) -> Option<&'static st
 /// `agent_locality_guard` 判据④的读数凭空上涨，而那个数只许降（见 [`Adapter::account_env`]）。
 pub fn account_env_of(kind: &str) -> Option<&'static str> {
     account_env_among(REGISTRY, kind)
+}
+
+/// `kind` 那一家起会话时收长期令牌的那个环境变量（[`SessionEnvKeys::long_token`]）。认不出 · 那一家没声明 ⇒ `None`。
+pub fn long_token_env_among(registry: &[Adapter], kind: &str) -> Option<LongTokenEnv> {
+    accounts_face_among(registry, kind).and_then(|f| f.session_env.long_token)
+}
+
+/// [`long_token_env_among`] 在生产注册表上。
+pub fn long_token_env_of(kind: &str) -> Option<LongTokenEnv> {
+    long_token_env_among(REGISTRY, kind)
 }
 
 /// `kind` 那一家的号目录里那份凭据文件的名字（[`LoginFace::creds_file`]）：判号登没登 · 导入凭据写成哪一名都只问它。

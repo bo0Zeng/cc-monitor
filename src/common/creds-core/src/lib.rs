@@ -120,7 +120,7 @@ mod sealed {
     /// 2. **把明文 `clone()` 进一个普通 `String` 再打印** ——
     ///    一旦出了 [`SecretKey::expose_for_auth_header`] 那道门，本类型就管不着了。
     ///
-    /// 这两形由「明文出口有数」那条判据兜（`the_plaintext_has_exactly_four_named_exits`）：出口逐个具名、条数钉死，每一处被逐字钉住。
+    /// 这两形由「明文出口有数」那条判据兜（`the_plaintext_has_exactly_five_named_exits`）：出口逐个具名、条数钉死，每一处被逐字钉住。
     /// **两条判据缺一都不成立**：只有本条 ⇒ 换个类型就绕过；只有「明文出口有数」那条 ⇒ 出口有数，
     /// 但那几处拿到的东西照样能被 `{:?}` 印出来。
     ///
@@ -209,6 +209,14 @@ mod sealed {
         /// 那把钥匙要派生只许直通那一把（HMAC 的输入）· 落盘 · 插进给 agent 的地址；这几样都在宿主的钥匙模块里，
         /// 经那里一个函数取一次。门上比对不取明文（[`SecretKey::matches`]）。
         pub fn expose_for_relay_key(&self) -> &str {
+            &self.0
+        }
+
+        /// **明文的第五个出口：起会话时交给那一家进程的长期令牌环境变量**（`src/backend/control/sessions/launch/ccm/mod.rs` 一处）。
+        ///
+        /// 号目录里用户手放的长期令牌（`claude setup-token` 那一种）要在最终 exec 那一刻设进那个进程的环境（Claude Code 认 `CLAUDE_CODE_OAUTH_TOKEN`）：
+        /// 它不是鉴权头、不落盘、不是续期请求体、不是中转钥匙 ⇒ 单独具名。只进那个进程的环境，不进打印出来的命令 · argv · `sh -c` 的参数。
+        pub fn expose_for_session_env(&self) -> &str {
             &self.0
         }
     }

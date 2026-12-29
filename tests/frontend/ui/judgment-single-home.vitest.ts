@@ -1412,6 +1412,8 @@ const CORE_ITEMS: Record<string, Record<string, Entry>> = {
     // 中转口的钥匙：给门造比对口（定长时间）· 宿主取明文；TS 侧零处碰钥匙。
     matches: NONE,
     expose_for_relay_key: NONE,
+    // 起会话时把号目录里的长期令牌设进那一家进程的环境（宿主取明文）；TS 侧零处碰令牌。
+    expose_for_session_env: NONE,
     field_value: NONE,
     from_field_value: NONE,
     is_configured: NONE,

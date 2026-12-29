@@ -263,7 +263,9 @@ fn checks_among(
                     }
                 }
                 Item::Absent if Some(item) == creds => {
-                    if !a.is_api_key() {
+                    // 号目录里放了长期令牌 ⇒ 不缺登录（号表判「已登录」同认它）。
+                    let long = d.get(crate::agents::LONG_TOKEN_FILE);
+                    if !a.is_api_key() && matches!(long, Item::Absent) {
                         o.push(
                             CheckLevel::Warn,
                             n,

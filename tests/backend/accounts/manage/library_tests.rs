@@ -3228,3 +3228,33 @@ fn the_list_carries_each_remove_ask_and_commands_refill_it() {
     assert!(json["removeAsk"]["rows"].is_array(), "{json}");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// ★ 号目录里只放了长期令牌（`oauth-token`，没有 `.credentials.json`）⇒ 号表照样判已登录、登录就绪、选得上（起会话 · 轮换都读这几格）。
+#[test]
+fn a_long_lived_token_alone_counts_as_logged_in_and_selectable() {
+    let root = test_home::scratch("long-token");
+    let accts = root.join("accts");
+    let z = accts.join("z");
+    fs::create_dir_all(&z).unwrap();
+    fs::write(z.join("oauth-token"), "tok-long-FAKE-SECRET\n").unwrap();
+    write_manifest(
+        &accts,
+        &format!(
+            r#"{{"version":1,"updatedAt":"2026-07-23T00:00:00Z","sharedStore":"/s",
+                    "acctsDir":"{a}","accounts":[
+                    {{"name":"z","email":"","configDir":"{z}","isDefault":true,"mode":"isolated"}}]}}"#,
+            a = accts.display(),
+            z = z.display()
+        ),
+    );
+    let lines = list_accounts(&accts);
+    let a0: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+    assert_eq!(a0["name"], "z");
+    assert_eq!(a0["loggedIn"], true, "只有长期令牌也该判已登录");
+    assert_eq!(a0["authReady"], true, "只有长期令牌也该判登录就绪");
+    assert_eq!(a0["selectable"], true, "只有长期令牌也该选得上");
+    for l in &lines {
+        assert!(!l.contains("FAKE-SECRET"), "输出里出现了令牌内容：{l}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}

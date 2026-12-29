@@ -661,11 +661,20 @@ impl Hop {
         let mut named_known = undeclared;
         let mut hits: Vec<String> = Vec::new();
         for id in self.subs_of(&lib, agent) {
-            // 号盘上的访问令牌（读不到 ⇒ 这个号说不出）：定长比对，比完就丢。
-            let Some(held) = self
+            // 号盘上的访问令牌（读不到 ⇒ 这个号说不出）：定长比对，比完就丢。号目录里的长期令牌（起会话注入的那一把）同样认。
+            let long = self.dir_of(agent, &lib, &id).and_then(|(dir, _)| {
+                match oauth::store::long_token(&dir) {
+                    crate::common::own_state::Read::Present(t) => Some(t.matches(presented)),
+                    _ => None,
+                }
+            });
+            let disk = self
                 .cred_field(agent, &lib, &id, face.access)
-                .map(|disk| SecretKey::new(disk).matches(presented))
-            else {
+                .map(|disk| SecretKey::new(disk).matches(presented));
+            let Some(held) = (match (long, disk) {
+                (None, None) => None,
+                (l, d) => Some(l.unwrap_or(false) || d.unwrap_or(false)),
+            }) else {
                 continue;
             };
             named_known |= id == named;
@@ -837,6 +846,20 @@ impl Hop {
         when: oauth::When,
         now: u64,
     ) -> show::Facts {
+        // 号目录里放了长期令牌（[`oauth::store::long_token`]）⇒ 不看凭据文件、不看续不上、不看账号 0 续不续：读得出 ＋ 认得出身份 ⇒ 正常；
+        // 读不出 ⇒ 接不上（那一句由拿令牌那一下照实进日志），不退回短期凭据那一判。
+        match oauth::store::long_token(dir) {
+            crate::common::own_state::Read::Present(_) => {
+                return match self.identity(face, dir, base) {
+                    Some(_) => sub_facts(LoginState::Ok, None),
+                    None => sub_facts(LoginState::NeedsLogin, None),
+                };
+            }
+            crate::common::own_state::Read::Unreadable(_) => {
+                return sub_facts(LoginState::NeedsLogin, None)
+            }
+            crate::common::own_state::Read::Absent => {}
+        }
         if !matches!(
             oauth::store::read(dir, face),
             oauth::store::Read::Present(_)
@@ -922,6 +945,13 @@ impl Hop {
     ) -> Option<oauth::missed::Unrenewed> {
         let face = self.login_face(agent)?;
         let (dir, _) = self.dir_of(agent, lib, account)?;
+        // 号目录里放了长期令牌 ⇒ 不续，续不上那一本（照凭据文件记的）对它不作数（同 [`Self::sub_login`]）。
+        if !matches!(
+            oauth::store::long_token(&dir),
+            crate::common::own_state::Read::Absent
+        ) {
+            return None;
+        }
         oauth::missed::missed(&dir, &face, now)
     }
 

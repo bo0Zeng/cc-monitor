@@ -199,7 +199,7 @@ cap bash-ver = ^bash {v}$
 # 跟 github 发布页那一份同一个档（sha256 取自 api.adoptium.net 给的 checksum）。镜像只留每个大版本最新的一版：21 出了新版这个地址就没了，
 # 那时把地址与 sha256 一起换成新版的（装不上时对账照实报「下不来」）
 [jdk]
-fetch = https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/linux/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c strip=1
+fetch = https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/linux/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e strip=1
 path = bin
 env = JAVA_HOME={dir}
 # 作业里没有 locale ⇒ JVM 按 ASCII 编文件名，测试类名里的中文落盘就崩（Kotlin 增量编译 InvalidPathException）：字符编码给 UTF-8（只 LC_CTYPE，不动排序）

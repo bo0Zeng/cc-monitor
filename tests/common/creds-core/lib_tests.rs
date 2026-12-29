@@ -159,6 +159,11 @@ const INNER_FIELD_USERS: &[(&str, Handling, &str)] = &[
         Handling::HandsOut("src/backend/relay/key.rs"),
         "唯一的**中转口钥匙**出口：宿主那一侧派生只许直通那一把 · 落盘 · 插进地址（门上比对走 `matches`，不取明文）",
     ),
+    (
+        "expose_for_session_env",
+        Handling::HandsOut("src/backend/control/sessions/launch/ccm/mod.rs"),
+        "唯一的**起会话环境变量**出口：号目录里的长期令牌在最终 exec 那一刻设进那一家进程的环境（不进打印的命令 · argv）",
+    ),
 ];
 
 /// `INNER_FIELD_USERS` 里标 `HandsOut` 的那几个名字。
@@ -227,6 +232,10 @@ const SEALED_FNS: &[(&str, &str)] = &[
         "**出口**：续登录令牌那一发的请求体",
     ),
     ("expose_for_relay_key", "**出口**：中转口的钥匙在宿主那一侧"),
+    (
+        "expose_for_session_env",
+        "**出口**：起会话时把长期令牌设进那一家进程的环境",
+    ),
 ];
 
 /// ★★★ **「明文只在私有模块里够得到」的正主：边界由编译器守，本条只守登记表。**
@@ -407,7 +416,7 @@ fn every_fn_touching_the_inner_field_is_classified() {
         "人群与登记表条数不等"
     );
 
-    // ③ `HandsOut` 有几条、叫什么，由 `the_plaintext_has_exactly_four_named_exits` 照源码里交出内层字段的处数钉。
+    // ③ `HandsOut` 有几条、叫什么，由 `the_plaintext_has_exactly_five_named_exits` 照源码里交出内层字段的处数钉。
     // ④ 每一行都要写得出理由（空理由 = 「谁红了就加一行」的症状）。
 
     // ⑤ 结构性纵深：块里**任何 fn 都不许有 `&mut` 出参**。
@@ -575,7 +584,7 @@ fn the_type_has_no_second_impl_block_that_hands_the_inner_string_out() {
 /// 量法：在 `impl SecretKey` 的**函数体窗口**里数「返回内层字段」的写法。
 /// ⚠ 窗口是**花括号配平切出来的 impl 块**，不是 `[\s\S]*?`（`KP4` 那两个价钱之一）。
 #[test]
-fn the_plaintext_has_exactly_four_named_exits() {
+fn the_plaintext_has_exactly_five_named_exits() {
     let prod = production();
     let at = guard_core::find_pinned(&prod, "impl SecretKey {")
         .expect("切不出 `impl SecretKey` —— 本条按红处理，不是绿");
@@ -594,12 +603,13 @@ fn the_plaintext_has_exactly_four_named_exits() {
     // 「把内层字段原样交出去」的唯一写法。
     let exits = block.matches("&self.0").count();
     assert_eq!(
-        exits, 4,
-        "`SecretKey` 交出明文的地方有 {exits} 处，登记的是 **4** 处：\n\
+        exits, 5,
+        "`SecretKey` 交出明文的地方有 {exits} 处，登记的是 **5** 处：\n\
              · `expose_for_auth_header` —— 上游选择算鉴权头的值、交中转写进上游请求（只在后端生产段）\n\
              · `expose_for_persisting`  —— 把它写回那份文件（只在 creds-core 生产段）\n\
              · `expose_for_token_request` —— 续登录令牌那一发的请求体（只在 creds-core 生产段）\n\
              · `expose_for_relay_key` —— 中转口的钥匙：派生 · 落盘 · 插地址（只在后端 `relay/key.rs`）\n\
+             · `expose_for_session_env` —— 起会话时把长期令牌设进那一家进程的环境（只在后端 `launch/ccm/mod.rs`）\n\
              多一处 ⇒ **必须先说清那一处是什么**（\
              加行是收紧、动断言是放宽，不许在实现里顺手把断言改大）"
     );

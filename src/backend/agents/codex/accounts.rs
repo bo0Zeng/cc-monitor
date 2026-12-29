@@ -65,6 +65,7 @@ const SESSION_ENV: SessionEnvKeys = SessionEnvKeys {
     config_dir: super::parse::HOME_ENV,
     base_url: None,
     settings_may_set_base_url: |_, _, _| true,
+    long_token: None,
 };
 
 /// 账号 0 的配置目录（没设 `CODEX_HOME` 时 Codex 用的那一个）。

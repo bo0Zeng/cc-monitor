@@ -3312,7 +3312,7 @@ Used by:
     crate: serde_core 1.0.229
     crate: serde_derive 1.0.229
     crate: serde_derive_internals 0.29.1
-    crate: serde_json 1.0.150
+    crate: serde_json 1.0.157
     crate: serde_repr 0.1.21
     crate: servo_arc 0.4.3
     crate: smol_str 0.2.2
@@ -5644,7 +5644,7 @@ DEALINGS IN THE SOFTWARE.
 
 -------- MIT License (MIT) --------
 Used by:
-    crate: ecdsa 0.17.0
+    crate: ecdsa 0.17.1
     crate: ed25519 3.0.0
     crate: rfc6979 0.6.0
     crate: signature 3.0.0
@@ -5742,7 +5742,7 @@ DEALINGS IN THE SOFTWARE.
 Used by:
     crate: elliptic-curve 0.14.3
     crate: p256 0.14.0
-    crate: p521 0.14.0
+    crate: p521 0.14.1
 
 Copyright (c) 2020-2026 RustCrypto Developers
 
@@ -11032,8 +11032,8 @@ SOFTWARE.
 
 -------- MIT License (MIT) --------
 Used by:
-    crate: zbus 5.19.0
-    crate: zbus_macros 5.19.0
+    crate: zbus 5.19.1
+    crate: zbus_macros 5.19.1
     crate: zbus_names 4.3.5
     crate: zbus_xml 5.2.1
     crate: zvariant 5.15.1

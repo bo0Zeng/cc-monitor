@@ -7,11 +7,12 @@
 //!
 //! | 行 | 读成的窗口名 |
 //! |---|---|
-//! | `Current session: <N>% used[ · resets <时刻> (<时区>)]` | `five_hour` |
+//! | `Current session: <N>% used[ · <别的段>…][ · resets <时刻> (<时区>)]` | `five_hour` |
 //! | `Current week (all models): …` | `seven_day` |
 //! | `Current week (Sonnet only): …` | `seven_day_sonnet`（claude 自己就是这么对的） |
 //! | `Current week (<名>): …` | `seven_day_<名的小写，非字母数字换成 _>` |
 //!
+//! 打头那一段必须是用量；`resets ` 打头的那一段是重置时刻；别的段不读（2.1.358 起中间多了「4h 30m of 5h」那一段已用多久）。
 //! `<N>` 是整数百分比（claude 向下取整）；`<时刻>` 是 `Mon D, h[:mm]am|pm`，年份不同时 `Mon D, YYYY, h[:mm]am|pm`；
 //! 没写年份 ⇒ 按「离此刻最近的将来」补。有重置时刻 ＝ 这个窗口在计时；没有 ⇒ 没在计时（`resetsAt` 缺）。
 //! 时区那一格不是 UTC · 一行这几种都对不上 · 一行都没有 ⇒ 整份「读不懂」（不猜、不写账）。
@@ -151,10 +152,10 @@ fn row_of(line: &str, now: u64) -> Result<Option<QuotaWindow>, String> {
     let bad = || format!("usage line `{line}`");
     let (title, rest) = line.split_once(": ").ok_or_else(bad)?;
     let name = window_of(title).ok_or_else(bad)?;
-    let (used, reset) = match rest.split_once(" \u{b7} resets ") {
-        Some((u, r)) => (u, Some(r)),
-        None => (rest, None),
-    };
+    // 照 ` · ` 切段：打头那一段是用量，`resets ` 打头的那一段是重置时刻；别的段（2.1.358 起多了「4h 30m of 5h」那一段已用多久）不读。
+    let mut segs = rest.split(" \u{b7} ");
+    let used = segs.next().unwrap_or_default();
+    let reset = segs.find_map(|s| s.strip_prefix("resets "));
     let pct: u32 = used
         .strip_suffix("% used")
         .and_then(|n| n.parse().ok())

@@ -1251,3 +1251,102 @@ fn a_codex_session_named_at_launch_is_pinned_on_first_sight() {
     hop.pin_new(&Turn { sid: "t", ..a }, &own);
     assert_eq!(hop.store.now().sessions["t"], had);
 }
+
+// ── 长期令牌（号目录里的 `oauth-token`）：有它就用、不续不看短期凭据；读不出照实报；起会话注入的那一把认得出是谁的 ──
+
+/// ★ b 的短期凭据早过期、续期端点拨了必被拒、上游还回过 401（记成要重新登录）⇒ 没有长期令牌时接不上、列进要重新登录；
+/// 号目录里放了 `oauth-token` ⇒ 接得上、换上 `Bearer <长期令牌>`、身份照换、凭据文件一个字节不动、不再列进要重新登录；
+/// 那一份读不出（空的）⇒ 接不上，不退回短期凭据。
+#[test]
+fn a_long_lived_token_brings_an_expired_account_back_without_renewing() {
+    let home = Home::new("long");
+    home.sub("b", -7_200, Some(UUID_B));
+    let hop = home.hop(&["a", "b"], &[]);
+    let own = home.own();
+    let sent = body_of(UUID_A, false);
+    assert!(
+        prep(&hop, &own, &sent, &no_row, "b").is_err(),
+        "前提：过期又续不上，该接不上"
+    );
+    hop.heard(&own, AGENT, "b", 401);
+    assert!(
+        hop.needs_relogin(AGENT, now()).iter().any(|id| id == "b"),
+        "前提：上游回过 401，该列进要重新登录"
+    );
+    let creds = home.dir("b").join(".credentials.json");
+    let before = std::fs::read(&creds).expect("read");
+
+    std::fs::write(home.dir("b").join("oauth-token"), "  tok-long-of-b\n").expect("夹具");
+    let Ok(Go::Sub {
+        account,
+        heads,
+        body,
+        ..
+    }) = prep(&hop, &own, &sent, &no_row, "b")
+    else {
+        panic!("有长期令牌，b 该备成订阅号那一发");
+    };
+    assert_eq!(account, "b");
+    match heads.as_slice() {
+        [(
+            "Authorization",
+            HeadValue::Token {
+                prefix: "Bearer ",
+                token,
+            },
+        )] => assert!(
+            token.same_secret(&SecretKey::new("tok-long-of-b")),
+            "换上的不是 b 的长期令牌"
+        ),
+        _ => panic!("Claude 那一家换号只写 Authorization 一个头"),
+    }
+    assert_eq!(
+        identity_in(&body.expect("身份格该换")).as_deref(),
+        Some(UUID_B)
+    );
+    assert_eq!(
+        std::fs::read(&creds).expect("read"),
+        before,
+        "有长期令牌还动了凭据文件"
+    );
+    assert!(
+        !hop.needs_relogin(AGENT, now()).iter().any(|id| id == "b"),
+        "有长期令牌还列进要重新登录"
+    );
+    let lib = hop.book();
+    let shown = hop.show_facts(AGENT, &lib, "b", &no_row, now());
+    assert!(
+        shown.login == LoginState::Ok && shown.retry_at.is_none(),
+        "有长期令牌，帧面该说登录正常（得到 {:?} / {:?}）",
+        shown.login,
+        shown.retry_at
+    );
+
+    std::fs::write(home.dir("b").join("oauth-token"), "\n").expect("夹具");
+    assert_eq!(
+        prep(&hop, &own, &sent, &no_row, "b").err(),
+        Some(Unready::NeedsLogin),
+        "长期令牌读不出，该接不上（不退回短期凭据）"
+    );
+}
+
+/// ★ 起会话注入的那一把（`CLAUDE_CODE_OAUTH_TOKEN`）带进中转：认得出是 b 的（不当成「谁都对不上」改记到未声明那一号）。
+#[test]
+fn the_injected_long_lived_token_is_recognised_as_its_account() {
+    let home = Home::new("long-holder");
+    home.sub("a", 3_600, Some(UUID_A));
+    home.sub("b", 3_600, Some(UUID_B));
+    let hop = home.hop(&["a", "b"], &[]);
+    std::fs::write(home.dir("b").join("oauth-token"), "tok-long-of-b").expect("夹具");
+    let pairs = [("Authorization", "Bearer tok-long-of-b")];
+    let got = hop.holder(AGENT, backend_relay::Credentials::new(&pairs), "b");
+    assert!(
+        matches!(&got, Holder::Is(id) if id == "b"),
+        "长期令牌没认出是 b 的"
+    );
+    let other = hop.holder(AGENT, backend_relay::Credentials::new(&pairs), "a");
+    assert!(
+        matches!(&other, Holder::Is(id) if id == "b"),
+        "路由写 a、带的是 b 的长期令牌，该认成 b"
+    );
+}

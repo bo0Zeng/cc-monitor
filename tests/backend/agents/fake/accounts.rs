@@ -42,6 +42,7 @@ pub(super) fn accounts_face(account_env: &'static str) -> crate::agents::Account
             // 与 Claude 那一行不同形：不从环境变量读中转地址（经参数注入的那一形）。
             base_url: None,
             settings_may_set_base_url: |_, _, _| false,
+            long_token: None,
         },
         trust: Some(TRUST_CELLS),
         // 与 Claude 那一行不同形：只在没有活会话用这个号时续。

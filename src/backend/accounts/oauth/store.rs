@@ -190,6 +190,42 @@ pub(crate) fn holds_key_at(path: &Path, face: &crate::agents::AccountsFace) -> b
     held
 }
 
+/// 订阅号的长期令牌住号目录里的这一份（名字住 [`crate::agents::LONG_TOKEN_FILE`]）。
+/// 中转换号那一发（[`super::access_token`]）· 接不接得上（`relay::rotate` 的 `sub_login`）· 起会话注入那一下都只经 [`long_token`] 认它。
+pub(crate) use crate::agents::LONG_TOKEN_FILE;
+
+/// 长期令牌那份文件的读上限（一行令牌；超了当读不出）。
+const LONG_TOKEN_CAP: cap_core::Cap = cap_core::Cap {
+    bytes: 64 * 1024,
+    over: cap_core::Over::Reject,
+};
+
+/// ★ 号目录 `dir` 里的长期令牌（唯一一处认法）：不在 ⇒ `Absent`（照旧走短期凭据）；读得出、去掉首尾空白非空 ⇒ `Present`
+/// （一读出就封进秘密类型）；读不出 · 不是 UTF-8 · 去完是空的 ⇒ `Unreadable`（一句原因带路径，不带内容）——
+/// 不当成没有、不退回短期凭据：用户放了令牌却悄悄走了另一份，症状是一条查不出来的「要重新登录」。
+pub(crate) fn long_token(dir: &Path) -> crate::common::own_state::Read<creds_core::SecretKey> {
+    use crate::common::own_state::Read as R;
+    let path = dir.join(LONG_TOKEN_FILE);
+    if matches!(Ro::metadata(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        return R::Absent;
+    }
+    let at = |e: Said| {
+        e.wrap(|why| {
+            copy_text(
+                "reason.fs.readFailed",
+                &[("path", &path.display().to_string()), ("why", why)],
+            )
+        })
+    };
+    match Ro::read_string_capped(&path, LONG_TOKEN_CAP) {
+        Ok(s) if s.trim().is_empty() => {
+            R::Unreadable(at(Said::from(copy_text("reason.content.unparsable", &[]))))
+        }
+        Ok(s) => R::Present(creds_core::SecretKey::new(s.trim().to_string())),
+        Err(e) => R::Unreadable(at(e)),
+    }
+}
+
 /// 一个号在 `kind` 那一家（问的那一家，账号 0 哪一家都算）的号目录：清单写了号目录 ⇒ 它；账号 0 ⇒ 那一家账号面的共享根
 /// 照家 `home` 推（家说不出 · 那一家没有账号面 ⇒ 没有）。号目录在哪只这一处答；清单的 `sharedStore` 不拿来认号目录。
 pub(crate) fn account_dir(

@@ -191,10 +191,11 @@ fn scan_accounts_among(
                 // 登没登只 stat 存在性。文件名只问这个号那一家声明的那一份（`agents::creds_file_among`）。
                 // 号目录说不出（账号 0 而家说不出）· 认不出家 · 那一家没声明凭据文件 ⇒ false，那是「不知道」，不假装已登录。
                 let creds_file = family.and_then(|k| crate::agents::creds_file_among(registry, k));
-                let credentials_present = probe_dir
-                    .as_ref()
-                    .zip(creds_file)
-                    .is_some_and(|(d, f)| d.join(f).exists());
+                // 号目录里放了长期令牌（`agents::LONG_TOKEN_FILE`）同样算登了：有它中转与起会话都只用它、不看凭据文件。
+                let credentials_present =
+                    probe_dir.as_ref().zip(creds_file).is_some_and(|(d, f)| {
+                        d.join(f).exists() || d.join(crate::agents::LONG_TOKEN_FILE).exists()
+                    });
                 // 鉴权方式这一维：分类 `kind_of` 并好（经 `acct_core::auth_kind_with_apikey_table`），就绪照 `acct_core::auth_ready`。
                 let dir_key = said.dir_key;
                 let auth_kind = said.auth_kind;

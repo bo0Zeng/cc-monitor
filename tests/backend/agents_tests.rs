@@ -787,6 +787,7 @@ const fn accounts(config_file: &'static str) -> AccountsFace {
             config_dir: "",
             base_url: None,
             settings_may_set_base_url: |_, _, _| false,
+            long_token: None,
         },
         trust: None,
         renew: crate::agents::Renew::Anytime,

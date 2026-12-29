@@ -12,8 +12,8 @@ use relay_route_core::account_ok;
 /// 失败带码 ＋ 那一句 ＋ 原话（落账写不进那一形的原话进复制详情，[`Said`]）。
 type Answer = Result<Probed, crate::common::said::Said>;
 
-/// 这条命令的总期限（分派那一层装；略长于查额度那一次子进程的 30 秒）。
-pub const PROBE_CAP: Deadline = Deadline::secs(32);
+/// 这条命令的总期限（分派那一层装；略长于查额度那一次子进程的 90 秒，`accounts::quota::probe` 的 `PROBE_SECS`）。
+pub const PROBE_CAP: Deadline = Deadline::secs(92);
 
 fn bad(detail: &str) -> crate::common::said::Said {
     crate::common::said::Said::new("bad_args", crate::common::contract::malformed_said(detail))

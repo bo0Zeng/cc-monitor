@@ -77,8 +77,15 @@ pub fn sends(plan: &Plan, rw: &Rewriter) -> Vec<Send> {
     v
 }
 
+/// 送源码那两条 `--rsync-path` 末了 exec 远端 rsync 的那一截：那台的 rsync 认 `--insecure-links` 就带上，不认照旧。
+/// rsync 3.5 起接收端不带它就不跟指到目的目录外的目录链接（`--keep-dirlinks` 也不跟），产物目录放内存盘的那台
+///（节点建的链接指到树外）送进产物目录的那几份就不成；它只认接收端自己命令行上的，客户端带了不传过去。
+/// 放开这一条不放进外人：根已过查根那道检查（只本账号 · root 的、0700）。
+const EXEC_RSYNC: &str =
+    "L=;rsync --help 2>/dev/null|grep -q -e --insecure-links&&L=--insecure-links;exec rsync $L \"$@\"";
+
 /// `--rsync-path` 那一项：先在那台过查根那道检查（`devsched_wire::guard`，根 `base`），过了由远端 shell 建目的目录
-/// （远端 rsync 3.1 没有 --mkpath）再 exec rsync。送源码与送工具共用。
+/// （远端 rsync 3.1 没有 --mkpath）再 exec rsync（[`EXEC_RSYNC`]）。送源码与送工具共用。
 pub fn rsync_path_mkdir(base: &str, own: bool, dest: &str) -> String {
     use devsched_wire::guard::{q, wrap};
     format!(
@@ -89,7 +96,7 @@ pub fn rsync_path_mkdir(base: &str, own: bool, dest: &str) -> String {
             base,
             &format!(
                 "sh -c {} {}",
-                q("mkdir -p \"$0\"&&exec rsync \"$@\""),
+                q(&format!("mkdir -p \"$0\"||exit;{EXEC_RSYNC}")),
                 q(dest)
             )
         )
@@ -153,7 +160,7 @@ pub fn rsync_argv_probe(
     v
 }
 
-/// 增量那一条的 `--rsync-path`：过查根那道检查，再看 `<目的目录>/<probe>` 在不在，在才 exec rsync。
+/// 增量那一条的 `--rsync-path`：过查根那道检查，再看 `<目的目录>/<probe>` 在不在，在才 exec rsync（[`EXEC_RSYNC`]）。
 pub fn rsync_path_probe(base: &str, own: bool, dest: &str, probe: &str) -> String {
     use devsched_wire::guard::{q, wrap};
     format!(
@@ -164,7 +171,7 @@ pub fn rsync_path_probe(base: &str, own: bool, dest: &str, probe: &str) -> Strin
             base,
             &format!(
                 "sh -c {} {} {}",
-                q("[ -e \"$0/$1\" ]||exit 97;shift;exec rsync \"$@\""),
+                q(&format!("[ -e \"$0/$1\" ]||exit 97;shift;{EXEC_RSYNC}")),
                 q(dest),
                 q(probe)
             )
@@ -1704,6 +1711,73 @@ mod tests {
         assert!(send(true).success(), "可信台照送");
         assert!(root.join("projects/p/w").is_dir());
         std::fs::set_permissions(&up, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// 送源码那两条 `--rsync-path` 在本机 sh 里跑（`rsync` 换成记参数的假程序）：那台的 rsync 认 `--insecure-links`
+    ///（3.5 起接收端不带它就不跟指到树外的产物目录链接）⇒ exec 时带上；不认 ⇒ 参数原样。
+    #[test]
+    fn remote_rsync_gets_insecure_links_only_when_it_knows_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = TempDir::new("insecure-links");
+        let base = t.path().join("root");
+        std::fs::create_dir_all(base.join("state")).unwrap();
+        let dest = base.join("projects/p/w");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("seen"), "").unwrap();
+        let b = base.to_string_lossy().into_owned();
+        let d = dest.to_string_lossy().into_owned();
+        for (help, want) in [
+            (
+                "  --keep-dirlinks, -K  treat symlinked dir on receiver as dir\n  --insecure-links  follow attacker-owned symlinks in operator paths\n",
+                "--insecure-links --server -logDtpre.iLsfxC . x/",
+            ),
+            (
+                "  --keep-dirlinks, -K  treat symlinked dir on receiver as dir\n",
+                "--server -logDtpre.iLsfxC . x/",
+            ),
+        ] {
+            let bin = t.path().join("bin");
+            let _ = std::fs::remove_dir_all(&bin);
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("help"), help).unwrap();
+            let out = t.path().join("argv");
+            let _ = std::fs::remove_file(&out);
+            std::fs::write(
+                bin.join("rsync"),
+                format!(
+                    "#!/bin/sh\n[ \"$1\" = --help ]&&exec cat '{}'\necho \"$*\" > '{}'\n",
+                    bin.join("help").display(),
+                    out.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(bin.join("rsync"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+            let path = format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            for arg in [
+                rsync_path_mkdir(&b, false, &d),
+                rsync_path_probe(&b, false, &d, "seen"),
+            ] {
+                let cmd = arg.strip_prefix("--rsync-path=").unwrap();
+                let st = Command::new("sh")
+                    .arg("-c")
+                    .arg(format!("{cmd} --server -logDtpre.iLsfxC . x/"))
+                    .env("PATH", &path)
+                    .status()
+                    .unwrap();
+                assert!(st.success(), "{cmd}");
+                assert_eq!(
+                    std::fs::read_to_string(&out).unwrap().trim_end(),
+                    want,
+                    "{cmd}"
+                );
+                std::fs::remove_file(&out).unwrap();
+            }
+        }
     }
 
     /// 项目配置写着 `git = 1` · `mirror`、`exclude` 不写 `.git`、树根是 git 仓：可信台 · 不可信台各送一趟（真 rsync ＋ 在本机起对面的假 ssh），

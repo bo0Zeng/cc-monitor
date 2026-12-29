@@ -1016,9 +1016,10 @@ fn credentials_touched_among(
     accts_dir: &Path,
 ) -> bool {
     p.file_name().is_some_and(|n| {
-        crate::agents::creds_file_names_among(registry)
-            .iter()
-            .any(|c| n == *c)
+        n == crate::agents::LONG_TOKEN_FILE
+            || crate::agents::creds_file_names_among(registry)
+                .iter()
+                .any(|c| n == *c)
     }) && p.parent().and_then(Path::parent) == Some(accts_dir)
 }
 

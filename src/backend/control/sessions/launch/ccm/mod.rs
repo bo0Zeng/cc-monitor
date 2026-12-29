@@ -381,6 +381,7 @@ fn agent_env(agent: &str, env: &mut Env, inherit: Option<&dyn Fn(&str) -> Option
     env.account_env = crate::agents::account_env_of(agent)
         .unwrap_or_default()
         .to_string();
+    env.long_token_env = crate::agents::long_token_env_of(agent);
     env.base_url_env = crate::agents::base_url_env_of(agent)
         .unwrap_or_default()
         .to_string();
@@ -1324,6 +1325,25 @@ fn exec_direct(
         // `sh -c` 那一趟照它最后 exec 的那个程序判（[`shell_hop_wraps`]）；直起那一趟照起的那个程序判（下面）。
         wraps: shell_hop_wraps(d, cfg!(windows)),
     };
+    // 号目录里的长期令牌（[`crate::accounts::oauth::long_token_at`]）：最终 exec 这一刻读盘、设进那个进程的环境 —— 不进打印的命令 · argv · `sh -c` 的参数；
+    // 交它时一并摘掉那一家优先级压过它的那几个（[`crate::agents::LongTokenEnv::clears`]）。
+    // 这个号没有 · 这一趟只用短期凭据（[`crate::agents::SHORT_LOGIN_ENV`]，查用量那一形）⇒ 摘掉继承来的那一格（外层会话可能是别的号起的、带着它的令牌，
+    // 不摘就悄悄用了别的号）；读不出 ⇒ 不起，照实说。
+    let short_only = std::env::var_os(crate::agents::SHORT_LOGIN_ENV).is_some();
+    std::env::remove_var(crate::agents::SHORT_LOGIN_ENV);
+    if let Some((lt, dir)) = &d.long_token {
+        match crate::accounts::oauth::long_token_at(dir) {
+            _ if short_only => std::env::remove_var(lt.var),
+            Ok(Some(t)) => {
+                for k in lt.clears {
+                    std::env::remove_var(k);
+                }
+                std::env::set_var(lt.var, t.expose_for_session_env());
+            }
+            Ok(None) => std::env::remove_var(lt.var),
+            Err(say) => return die(&say),
+        }
+    }
     let get = |k: &str| std::env::var(k).ok();
     // 非得要 shell 的那几趟（判定与归因都只住 `needs_shell` 一处）⇒ 整条走 `sh -c`（它最后一句 `exec`，pid 不变）。
     if let Some(why) = needs_shell(d) {

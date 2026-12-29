@@ -192,7 +192,7 @@ row?: number, };
 
 用指定账号查询一次额度。
 
-接受 `args` · 不可取消（阻塞类，`cancel` 返回 `not_cancellable`） · 总期限上限 32 秒（带 `within_ms` / `--within-ms` 时收紧为该值减 2 秒） · CLI：`ccm -- --quota-probe` · 写入语义：动作（不自动重试）
+接受 `args` · 不可取消（阻塞类，`cancel` 返回 `not_cancellable`） · 总期限上限 92 秒（带 `within_ms` / `--within-ms` 时收紧为该值减 2 秒） · CLI：`ccm -- --quota-probe` · 写入语义：动作（不自动重试）
 
 请求参数 `QuotaProbeReq` · 响应 `Probed`（由 Rust 生成的 TS 声明，界面使用的版本位于 `generated/accounts/TypedCommands.ts`）：
 

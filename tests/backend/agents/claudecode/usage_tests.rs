@@ -155,3 +155,50 @@ fn the_ask_once_reply_is_the_result_field() {
     assert!(read(r#"{"type":"result","is_error":false}"#).is_err());
     assert!(read("").is_err());
 }
+
+/// 夹具：Claude Code 2.1.358 的 `/usage` 原样输出（12-28 真机，`TZ=UTC`）。用量行中间多了一段「已用多久 of 窗口长」，
+/// 后面跟着一大段本机用量分析（只是本机会话，不是按号的，不读）。
+const FIXTURE_2_1_358: &str =
+    include_str!("../../../__fixtures__/claude-usage-2.1.358.fixture.txt");
+
+/// 2026-12-28 23:00 UTC（那份读数前后）。
+const NOW_1228: u64 = 1_798_498_800;
+
+/// ★ 2.1.358 的形：`Current session: 99% used · 4h 30m of 5h · resets Dec 29, 3:40am (UTC)` 照样读出用量与重置时刻；
+/// 中间那一段（已用多久 of 窗口长）不读、不当成读不懂；后面那段分析不带歪。
+#[test]
+fn the_2_1_358_shape_with_elapsed_time_and_analysis_still_reads() {
+    assert_eq!(utc(2026, 12, 28, 23, 0), NOW_1228);
+    let got = read(FIXTURE_2_1_358, NOW_1228).expect("2.1.358 的输出该读得懂");
+    let names: Vec<&str> = got.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["five_hour"], "那段分析里没有用量行，不该多读出窗口");
+    assert_eq!(got[0].used, Some(0.99));
+    assert_eq!(got[0].resets_at, Some(utc(2026, 12, 29, 3, 40)));
+}
+
+/// 登录快到期时 2.1.358 在最前面多一行警告（照真机那一句的形造的）：跳过，不影响读数。
+#[test]
+fn a_sign_in_warning_line_in_front_is_skipped() {
+    let out = format!(
+        "Warning: this sign-in ends between Dec 29, 1:00am and Dec 29, 2:00am (UTC). \
+         Run claude auth login before then, or use claude setup-token for unattended jobs.\n{FIXTURE_2_1_358}"
+    );
+    let got = read(&out, NOW_1228).expect("前面多一行警告也该读得懂");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].used, Some(0.99));
+    assert_eq!(got[0].resets_at, Some(utc(2026, 12, 29, 3, 40)));
+}
+
+/// 中间那几段只认「<N>% used」打头、「resets …」那一段给时刻；多出来的段不读。打头那一段不是用量 ⇒ 仍是读不懂（不猜）。
+#[test]
+fn extra_middle_segments_are_ignored_but_the_lead_must_still_be_a_percentage() {
+    let ok = "Current week (all models): 12% used · 2d 3h of 7d · resets Jan 2, 3pm (UTC)\n";
+    let got = read(ok, NOW_1228).expect("多一段也该读得懂");
+    assert_eq!(got[0].name, "seven_day");
+    assert_eq!(got[0].used, Some(0.12));
+    assert_eq!(got[0].resets_at, Some(utc(2027, 1, 2, 15, 0)));
+    let no_reset = "Current session: 5% used · 10m of 5h\n";
+    let got = read(no_reset, NOW_1228).expect("没有重置那一段也读得懂");
+    assert_eq!(got[0].resets_at, None);
+    assert!(read("Current session: 4h 30m of 5h · 99% used\n", NOW_1228).is_err());
+}

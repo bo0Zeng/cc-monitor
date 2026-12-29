@@ -139,7 +139,8 @@ fn logins_arm(
     let concerns = move |p: &std::path::Path| {
         let name = p.file_name().and_then(|n| n.to_str());
         (p.parent() == Some(md.as_path()) && name == Some(relay_route_core::ACCOUNTS_MANIFEST_NAME))
-            || name.is_some_and(|n| ln.iter().any(|l| *l == n))
+            || name
+                .is_some_and(|n| ln.iter().any(|l| *l == n) || n == crate::agents::LONG_TOKEN_FILE)
     };
     let (h2, tx2, home2, md2, lib2) = (
         held.clone(),

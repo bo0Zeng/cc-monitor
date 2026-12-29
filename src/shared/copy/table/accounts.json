@@ -1543,6 +1543,18 @@
       "zh": "{program} 查询用量失败 · 原因不明",
       "args": ["program"]
     },
+    "beQuotaProbe.run.slow": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{program} 查询用量超时 · {dur} · 它的本机用量分析较慢",
+      "args": ["program", "dur"]
+    },
+    "beQuotaProbe.run.longTokenNoProfile": {
+      "kind": "error",
+      "role": "报错",
+      "zh": "{program} 查询用量失败 · 无权限 · 长期令牌缺 user:profile",
+      "args": ["program"]
+    },
     "beOauthStore.apiKey.noCell": {
       "kind": "error",
       "role": "报错",

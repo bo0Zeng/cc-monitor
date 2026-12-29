@@ -15,8 +15,12 @@ use crate::platform::fs::Own;
 use copy_core::copy_text;
 use std::sync::mpsc;
 
-/// 起官方客户端报一次用量的期限（它要起进程、读登录、问一次上游）。
-const PROBE_WITHIN: Deadline = Deadline::secs(30);
+/// 起官方客户端报一次用量的期限（它要起进程、读登录、问一次上游）。90 秒的来由：Claude Code 2.1.358 的 `/usage` 先打额度那几行，
+/// 再把本机近 24 小时 · 7 天的会话逐条做用量分析才退；12-28 真机实测四种起法 31.5–36.6 秒（几十万条请求的机器），原来的 30 秒每次都超。
+/// 这个数是我方声明的上限，不是它的承诺：机器上会话越多它越慢，超了照实说（`beQuotaProbe.run.slow`）。
+const PROBE_SECS: u64 = 90;
+/// [`PROBE_SECS`] 做成的期限（`Deadline` 不交回时长，报超时那一句照 [`PROBE_SECS`] 写）。
+const PROBE_WITHIN: Deadline = Deadline::secs(PROBE_SECS);
 
 /// 查回来的：读得懂（已记进额度账）· 读不懂（哪一处，英文诊断；不写账）。
 pub enum Probe {
@@ -143,9 +147,25 @@ pub(crate) fn probe_by(
             &[("program", face.program), ("why", why)],
         )
     };
+    // 到期限还没退 ⇒ 照实说是它慢（它把本机会话逐条分析完才退），原话留在复制详情。
     let child_failed = |e: ChildFail| {
+        let timed_out = e.is_timed_out();
         let (code, said) = e.into_cmd_said("failed", failed);
-        crate::common::said::Said::new(code, said)
+        if timed_out {
+            crate::common::said::Said::new(
+                code,
+                copy_text(
+                    "beQuotaProbe.run.slow",
+                    &[
+                        ("program", face.program),
+                        ("dur", &copy_core::format_duration(PROBE_SECS * 1000)),
+                    ],
+                ),
+            )
+            .and_raw(Some(&said.logged()))
+        } else {
+            crate::common::said::Said::new(code, said)
+        }
     };
     let (me, lead) = crate::history::ask_once::ccm_program(ask.path, &failed)?;
     // 号是账号库里那一行的号（账号 0 不设号目录 ⇒ `--base`）。
@@ -166,6 +186,8 @@ pub(crate) fn probe_by(
     for (k, v) in face.env_set {
         child = child.env(k, v);
     }
+    // 查用量只用号目录里的短期凭据：长期令牌（`claude setup-token` 那一种）没有 `user:profile`，查用量会被拒（ccm 那一侧照它不交长期令牌）。
+    child = child.env(crate::agents::SHORT_LOGIN_ENV, "1");
     let ran = match face.enough {
         Some(enough) => until_enough(child, &face, enough).map_err(child_failed)?,
         None => {
@@ -182,16 +204,26 @@ pub(crate) fn probe_by(
         }
     };
     if !ran.ok {
+        // 这个号放了长期令牌：查不到多半是短期凭据也用不了，而长期令牌没有查用量的权限 —— 照实说，不判成要登录。
+        let long = crate::accounts::oauth::store::account_dir(reg, family, found, kinds.home)
+            .is_some_and(|d| {
+                !matches!(
+                    crate::accounts::oauth::store::long_token(&d),
+                    crate::common::own_state::Read::Absent
+                )
+            });
+        let said = if long {
+            copy_text(
+                "beQuotaProbe.run.longTokenNoProfile",
+                &[("program", face.program)],
+            )
+        } else {
+            copy_text("beQuotaProbe.run.exit", &[("program", face.program)])
+        };
         // 退出码与它说的那一行是原话：进复制详情，不上句子。
-        return Err(crate::common::said::Said::new(
-            "failed",
-            copy_text("beQuotaProbe.run.exit", &[("program", face.program)]),
-        )
-        .and_raw(Some(&crate::history::ask_once::exit_raw(
-            ran.code,
-            &ran.stdout,
-            &ran.stderr,
-        ))));
+        return Err(crate::common::said::Said::new("failed", said).and_raw(Some(
+            &crate::history::ask_once::exit_raw(ran.code, &ran.stdout, &ran.stderr),
+        )));
     }
     match (face.read)(&ran.stdout, now) {
         Err(why) => Ok(Probe::Unreadable(why)),

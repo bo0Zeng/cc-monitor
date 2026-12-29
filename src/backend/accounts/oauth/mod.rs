@@ -235,6 +235,19 @@ pub(crate) fn access_token(
     account: &str,
     when: When,
 ) -> Result<SecretKey, Unusable> {
+    // 号目录里放了长期令牌 ⇒ 只用它：不读凭据文件、不续、不记续不上（[`store::long_token`]）；读不出照实报，不退回短期凭据。
+    match store::long_token(dir) {
+        crate::common::own_state::Read::Present(t) => {
+            tracing::debug!("[auth] 号 {account} · 用号目录里的长期令牌（不续、不读凭据文件）");
+            return Ok(t);
+        }
+        crate::common::own_state::Read::Unreadable(why) => {
+            let u = Unusable::Unreadable(why);
+            tracing::warn!("[auth] {}", u.said(account).logged());
+            return Err(u);
+        }
+        crate::common::own_state::Read::Absent => {}
+    }
     let mut logged = false;
     let r = fetch(own, dir, face, endpoint, now_ms, account, when, &mut logged);
     if let Err(u) = &r {
@@ -245,6 +258,20 @@ pub(crate) fn access_token(
     // 不归我方续的账号 0 那一句不是号的事实（`Unusable::is_account_fact`），记账那一下照它不记。
     missed::note(dir, face, now_ms / 1000, &r);
     r
+}
+
+/// 起会话那个号目录里的长期令牌（ccm 最终 exec 那一刻问它）（认法只在 [`store::long_token`]）：号目录说不出（空串）· 号目录里没有 ⇒ `Ok(None)`；
+/// 读不出 ⇒ `Err(那一句，带路径)`：不悄悄起成用短期凭据。
+pub fn long_token_at(config_dir: &str) -> Result<Option<creds_core::SecretKey>, String> {
+    use crate::common::own_state::Read;
+    if config_dir.is_empty() {
+        return Ok(None);
+    }
+    match store::long_token(Path::new(config_dir)) {
+        Read::Present(t) => Ok(Some(t)),
+        Read::Absent => Ok(None),
+        Read::Unreadable(why) => Err(why.logged()),
+    }
 }
 
 /// 这个号是那一家声明不续不写的账号 0（[`crate::agents::BaseLogin::Untouched`]）。

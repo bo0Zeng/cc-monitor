@@ -163,10 +163,10 @@ gate_nonet_e2e() {
 GATE_ONLY="${GATE_ONLY:-}"; GATE_ONLY="${GATE_ONLY//,/ }"
 # `GATE_SKIP`：空格或逗号分隔的格名，这一趟不跑（照 skip 记，裁决因此 PARTIAL）；派到编译机的那一段带它（见上面 `--segs`）
 GATE_SKIP="${GATE_SKIP:-}"; GATE_SKIP="${GATE_SKIP//,/ }"
-# 要 node_modules 的那几格（tsc · npm · coverage）这一趟有一格要跑 ⇒ 先补（新树 · 送去编译机的树都不带它）；补法只一份，快检同用。
+# 要 node_modules 的那几格（tsc · npm · coverage · mobile：手机包的屏幕一格要从里面拷 noVNC 查看器）这一趟有一格要跑 ⇒ 先补（新树 · 送去编译机的树都不带它）；补法只一份，快检同用。
 gate_needs_node_modules() {
   local c
-  for c in tsc npm coverage; do
+  for c in tsc npm coverage mobile; do
     if [ -n "$GATE_ONLY" ]; then case " $GATE_ONLY " in *" $c "*) ;; *) continue ;; esac; fi
     case " $GATE_SKIP " in *" $c "*) continue ;; esac
     return 0
@@ -174,7 +174,7 @@ gate_needs_node_modules() {
   return 1
 }
 if gate_needs_node_modules && ! bash tests/scripts/node-modules-ready.sh "$PWD"; then
-  echo "  ·    node_modules 补不上（npm ci 没成，原文见上）⇒ tsc · npm · coverage 照跑，会红在找不到工具上"
+  echo "  ·    node_modules 补不上（npm ci 没成，原文见上）⇒ tsc · npm · coverage · mobile 照跑，会红在找不到工具上"
 fi
 GATE_DECLARED=()   # 盘上声明过的格（短名，现算）
 GATE_GROUPS=()     # 盘上声明过的组名（`GATE_ONLY` 里写组名 = 点名组里每一格；今天只有 `e2e`）
