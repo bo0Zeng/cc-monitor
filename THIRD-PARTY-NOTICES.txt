@@ -3334,7 +3334,7 @@ Used by:
     crate: zbus-lockstep 0.5.2
     crate: zbus-lockstep-macros 0.5.2
     crate: zmij 1.0.21
-    crate: zvariant_utils 4.2.0
+    crate: zvariant_utils 4.2.1
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -11032,11 +11032,11 @@ SOFTWARE.
 
 -------- MIT License (MIT) --------
 Used by:
-    crate: zbus 5.19.1
-    crate: zbus_macros 5.19.1
+    crate: zbus 5.19.2
+    crate: zbus_macros 5.19.2
     crate: zbus_names 4.3.5
     crate: zbus_xml 5.2.1
-    crate: zvariant 5.15.1
+    crate: zvariant 5.15.2
     crate: zvariant_derive 5.15.1
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
